@@ -70,7 +70,12 @@ internal fun DesktopToolsScreen(model: HomeViewModel, onBack: () -> Unit) {
   var copied by remember { mutableStateOf(false) }
   val behavior = MiuixScrollBehavior()
   val backdrop = rememberKeiHomeBlurBackdrop()
-  LaunchedEffect(model) { model.readDesktopAppearance() }
+  LaunchedEffect(model) {
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+      DesktopAppearanceInbox.load(context.applicationContext)
+    }
+    model.readDesktopAppearance()
+  }
   LaunchedEffect(copied) {
     if (copied) {
       delay(2000)

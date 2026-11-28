@@ -20,6 +20,12 @@ internal class CurrentIconSnapshotCache(
     marker(key).isFile && validArchive(file(key))
   }
 
+  /** Fast reader check that confirms the snapshot is currently marked ready before opening it. */
+  fun readyFile(key: String): File? = synchronized(lock) {
+    val archive = file(key)
+    if (marker(key).isFile && archive.isFile) archive else null
+  }
+
   fun <T> openWriter(key: String, open: (File) -> T): T = synchronized(lock) {
     val archive = file(key)
     remove(marker(key))

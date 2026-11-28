@@ -8,6 +8,9 @@ import android.os.Binder
 import android.os.Bundle
 import android.os.Process
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -15,21 +18,35 @@ internal object RuntimeStatusInbox {
   const val AUTHORITY = "os.kei.hyper.home.runtime"
   const val REPORT_METHOD = "report"
   private val latest = MutableStateFlow<RuntimeStatusReport?>(null)
+  private val pending = ConcurrentHashMap<String, CompletableDeferred<RuntimeStatusReport>>()
   val reports = latest.asStateFlow()
+
+  fun register(requestId: String): CompletableDeferred<RuntimeStatusReport> {
+    val deferred = CompletableDeferred<RuntimeStatusReport>()
+    pending[requestId] = deferred
+    return deferred
+  }
+
+  fun unregister(requestId: String, deferred: CompletableDeferred<RuntimeStatusReport>) {
+    pending.remove(requestId, deferred)
+  }
 
   fun accept(raw: String?): Boolean {
     val report = RuntimeStatusReport.decode(raw) ?: return false
     latest.value = report
+    pending[report.requestId]?.let { waiter ->
+      if (report.userId == Process.myUid() / 100_000 &&
+        report.isFresh(SystemClock.elapsedRealtime())) {
+        waiter.complete(report)
+      }
+    }
     return true
   }
 }
 
 /** System UID may reach an unexported provider; other apps cannot publish a health receipt. */
 class RuntimeStatusProvider : ContentProvider() {
-  override fun onCreate(): Boolean {
-    context?.let(DesktopAppearanceInbox::load)
-    return true
-  }
+  override fun onCreate(): Boolean = true
 
   override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
     check(Binder.getCallingUid() == Process.SYSTEM_UID) { "Runtime status requires the system owner" }
@@ -41,8 +58,12 @@ class RuntimeStatusProvider : ContentProvider() {
           ?.let { DesktopAppearanceInbox.accept(requireNotNull(context), it) } ?: false
         ThemeMaterialAutoEnable.METHOD -> ThemeMaterialAutoEnable.request()
         NavigationBackdropInbox.METHOD -> NavigationBackdropInbox.accept(requireNotNull(context), extras ?: Bundle.EMPTY)
-        "preview_exists" -> CurrentIconSnapshot.cache(requireNotNull(context)).exists(requireNotNull(arg))
-        "preview_ready" -> CurrentIconSnapshot.cache(requireNotNull(context)).ready(requireNotNull(arg))
+        "preview_exists" -> arg != null && runCatching {
+          CurrentIconSnapshot.cache(requireNotNull(context)).exists(arg)
+        }.getOrDefault(false)
+        "preview_ready" -> arg != null && runCatching {
+          CurrentIconSnapshot.cache(requireNotNull(context)).ready(arg)
+        }.getOrDefault(false)
         RuntimeStatusInbox.REPORT_METHOD -> RuntimeStatusInbox.accept(arg)
         IconPackImportProtocol.REPORT_METHOD -> IconPackImportProtocol.accept(requireNotNull(context), extras)
         else -> false

@@ -39,8 +39,8 @@ internal data class IconBrowserRow(val app: InstalledIconCapability, val entry: 
 internal suspend fun readBrowserSource(context: Context, report: SystemIconThemeReport): IconBrowserSource? =
   withContext(Dispatchers.IO) {
     val key = report.previewKey ?: return@withContext null
-    val file = CurrentIconSnapshot.file(context, key)
-    val scratch = java.io.File(context.cacheDir, "browser-scratch.zip")
+    val file = CurrentIconSnapshot.cache(context).readyFile(key) ?: return@withContext null
+    val scratch = java.io.File.createTempFile("browser-scratch-", ".zip", context.cacheDir)
     val caller = currentCoroutineContext()
     val index = try { IconPackArchive().inspect(file, scratch, android.os.Build.VERSION.SDK_INT) { caller.ensureActive() } }
       finally { scratch.delete() }

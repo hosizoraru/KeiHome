@@ -4,14 +4,14 @@ import io.github.libxposed.service.HookedTarget
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
 import java.util.Collections
-import java.util.IdentityHashMap
+import java.util.WeakHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 internal object FrameworkConnection : XposedServiceHelper.OnServiceListener {
   private val lock = Any()
   private val live = mutableListOf<XposedService>()
-  private val dead = Collections.newSetFromMap(IdentityHashMap<XposedService, Boolean>())
+  private val dead = Collections.newSetFromMap(WeakHashMap<XposedService, Boolean>())
   private val mutableService = MutableStateFlow<XposedService?>(null)
   val service = mutableService.asStateFlow()
 
@@ -56,11 +56,11 @@ internal fun XposedService.readFrameworkSnapshot(): FrameworkSnapshot {
     it.uid == android.os.Process.SYSTEM_UID &&
       (it.processName == "system_server" || it.processName == "system")
   }
-  val launcherTarget = targets.firstOrNull {
-    // A launcher subprocess does not report the state of the visible launcher process.
-    it.processName == "com.miui.home"
-  }
   val user = android.os.Process.myUid() / 100_000
+  val launcherTarget = targets.firstOrNull {
+    // A launcher subprocess or another user's launcher does not report this user's visible launcher.
+    it.processName == "com.miui.home" && it.uid / 100_000 == user
+  }
   val systemUiTarget = targets.firstOrNull {
     it.processName == "com.android.systemui" && it.uid / 100_000 == user
   }

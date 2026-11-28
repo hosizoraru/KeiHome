@@ -17,12 +17,19 @@ internal object DesktopAppearanceInbox {
   private val mutableLastRefresh = MutableStateFlow<AppearanceRefreshReceipt?>(null)
   val lastRefresh = mutableLastRefresh.asStateFlow()
 
+  private var loaded = false
+
+  @Synchronized
   fun load(context: Context) {
+    if (loaded) return
+    loaded = true
     val prefs = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
     val result = prefs.getString("result", null)?.let { value ->
       AppearanceRefreshResult.entries.firstOrNull { it.name == value }
     }
-    mutableLastRefresh.value = result?.let { AppearanceRefreshReceipt(it, prefs.getLong("at", 0)) }
+    if (mutableLastRefresh.value == null) {
+      mutableLastRefresh.value = result?.let { AppearanceRefreshReceipt(it, prefs.getLong("at", 0)) }
+    }
   }
 
   @Synchronized

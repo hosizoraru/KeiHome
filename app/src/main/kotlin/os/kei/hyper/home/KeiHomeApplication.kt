@@ -21,9 +21,10 @@ class KeiHomeApplication : Application() {
     logStartupPhase("onCreate.begin")
     super.onCreate()
     if (!Process.isIsolated()) {
+      // Check onboarding before AppLaunchAppearance opens/migrates MMKV display storage.
+      OnboardingPreferences.get(this)
       AppLaunchAppearance.initialize(this)
       DeferredProfileInstaller(this)
-      OnboardingPreferences.get(this)
       XposedServiceHelper.registerListener(FrameworkConnection)
       AppLogStore.start(this)
       AppLogStore.record(this, AppLogStore.Level.INFO, "App process started")

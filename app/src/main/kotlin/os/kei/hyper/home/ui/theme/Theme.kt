@@ -93,8 +93,14 @@ fun KeiHomeTheme(content: @Composable () -> Unit) {
       trySend(Unit)
       awaitClose { resolver.unregisterContentObserver(observer) }
     }.conflate().collect {
-      value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        paletteReader.read()
+      value = try {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+          paletteReader.read()
+        }
+      } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        null
       }
     }
     }

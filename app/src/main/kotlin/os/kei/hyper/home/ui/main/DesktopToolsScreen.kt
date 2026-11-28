@@ -150,10 +150,11 @@ internal fun DesktopToolsScreen(model: HomeViewModel, onBack: () -> Unit) {
             Text(stringResource(R.string.desktop_tools_provenance),
               style = MiuixTheme.textStyles.footnote1, color = MiuixTheme.colorScheme.onSurfaceSecondary)
             if (report != null) {
+              val clipLabel = stringResource(R.string.desktop_tools_status)
               Button(
                 onClick = {
                   val clip = ClipData.newPlainText(
-                    context.getString(R.string.desktop_tools_status),
+                    clipLabel,
                     report.formatFeedbackSummary(BuildConfig.VERSION_NAME),
                   )
                   context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)

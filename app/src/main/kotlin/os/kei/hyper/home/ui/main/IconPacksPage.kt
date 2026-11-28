@@ -150,6 +150,24 @@ internal fun IconPacksPage(model: HomeViewModel, listState: LazyListState, paddi
           )
           SystemIconThemeCard(runtime, badges, activePack) { model.refresh(3) }
         }
+        val homeFailure = state.nativeResult?.takeIf { !it.imported && state.nativeImporting == null }
+        val homeError = state.error?.takeIf { it.isNotBlank() && state.nativeImporting == null }
+        if (homeFailure != null || homeError != null) {
+          item("home-import-alert") {
+            val failedPackName = homeFailure?.sourceId?.let { sourceId ->
+              state.packs.firstOrNull {
+                it.pack.id == sourceId || preferences.systemIconFallback.sourceId(it.pack.id) == sourceId
+              }?.pack?.displayName
+            } ?: activeTheme?.title
+            IconPackHomeFailureCard(
+              result = homeFailure,
+              errorText = homeError,
+              packName = failedPackName,
+              onRecheck = model::recheckNativeIconImport,
+              onDismiss = model::dismissIconPackImportFailure,
+            )
+          }
+        }
         if (activeTheme?.source == os.kei.hyper.home.status.SystemIconThemeReport.Source.DEFAULT) {
           item("system-appearance") {
             PackInfoCard(stringResource(R.string.pack_system_appearance_note),
@@ -610,6 +628,11 @@ internal fun IconPackCard(card: IconPackCardData, previews: IconPackPreviewRepos
           Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(failed.failureLabel()), style = MiuixTheme.textStyles.footnote2,
               color = if (failed.pending) MiuixTheme.colorScheme.onSurfaceSecondary else MiuixTheme.colorScheme.error)
+            val detail = failed.message?.trim()?.takeIf { it.isNotEmpty() }
+            if (detail != null && !failed.pending) {
+              Text(detail, style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.onSurfaceSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
             if (failed.pending) TextButton(stringResource(R.string.icon_pack_recheck), onClick = onRecheck)
           }
         }
@@ -633,6 +656,84 @@ internal fun NativeIconImportReport.failureLabel(): Int = when (status) {
   "UNSUPPORTED" -> R.string.icon_pack_native_unsupported
   "PREPARATION_FAILED" -> R.string.icon_pack_native_preparation_failed
   else -> R.string.icon_pack_native_failed
+}
+
+@Composable
+private fun IconPackHomeFailureCard(
+  result: NativeIconImportReport?,
+  errorText: String?,
+  packName: String?,
+  onRecheck: () -> Unit,
+  onDismiss: () -> Unit,
+) {
+  val isPending = result?.pending == true
+  val accent = if (isPending) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.error
+  val headline = when {
+    result != null -> stringResource(result.failureLabel())
+    else -> errorText.orEmpty()
+  }
+  val detail = when {
+    result != null -> result.message?.trim()?.takeIf { it.isNotEmpty() && it != headline }
+    else -> null
+  }
+  Card(
+    Modifier.fillMaxWidth().os4ContentSize().testTag("icon-packs.home-import-alert"),
+    insideMargin = PaddingValues(16.dp),
+  ) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+      Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Row(
+          Modifier.weight(1f),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          MetadataPill(
+            stringResource(if (isPending) R.string.icon_pack_native_pending_badge else R.string.icon_pack_native_failed_badge),
+            accent,
+          )
+          if (!packName.isNullOrBlank()) {
+            Text(
+              packName,
+              style = MiuixTheme.textStyles.footnote1,
+              color = MiuixTheme.colorScheme.onSurfaceSecondary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+        TextButton(
+          text = stringResource(R.string.icon_pack_dismiss_notice),
+          onClick = onDismiss,
+          modifier = Modifier.testTag("icon-packs.home-import-alert.dismiss"),
+        )
+      }
+      Text(
+        headline,
+        style = MiuixTheme.textStyles.body2,
+        color = if (isPending) MiuixTheme.colorScheme.onSurface else MiuixTheme.colorScheme.error,
+      )
+      if (detail != null) {
+        Text(
+          detail,
+          style = MiuixTheme.textStyles.footnote2,
+          color = MiuixTheme.colorScheme.onSurfaceSecondary,
+          maxLines = 3,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      if (isPending) {
+        TextButton(
+          text = stringResource(R.string.icon_pack_recheck),
+          onClick = onRecheck,
+          modifier = Modifier.testTag("icon-packs.home-import-alert.recheck"),
+        )
+      }
+    }
+  }
 }
 
 @Composable

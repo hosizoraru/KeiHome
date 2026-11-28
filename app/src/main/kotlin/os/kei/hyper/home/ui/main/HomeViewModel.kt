@@ -1046,6 +1046,15 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     if (iconPacks.value.preparing) iconPackPreparationJob?.cancel()
   }
 
+  fun dismissIconPackImportFailure() {
+    iconPacks.update { current ->
+      current.copy(
+        error = null,
+        nativeResult = current.nativeResult?.takeIf { it.imported },
+      )
+    }
+  }
+
   fun setSystemIconFallback(value: os.kei.hyper.home.data.SystemIconFallback) {
     preferences.setSystemIconFallback(value)
   }

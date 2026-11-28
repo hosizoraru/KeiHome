@@ -47,7 +47,7 @@ internal class MonetController(
   private val colorOsPaletteUnavailable: () -> Boolean,
 ) {
   val state: StateFlow<MonetUiState>
-    field = MutableStateFlow(MonetUiState())
+    field = MutableStateFlow(MonetUiState(loading = true))
 
   private val paletteReader = MonetPaletteReader(application)
   private val paletteMutex = Mutex()
@@ -56,11 +56,11 @@ internal class MonetController(
   suspend fun readPalette() = paletteMutex.withLock {
     try {
       val result = withContext(Dispatchers.IO) { paletteReader.read() }
-      state.update { it.copy(snapshot = result, readFailed = false) }
+      state.update { it.copy(snapshot = result, readFailed = false, loading = false) }
     } catch (cancellation: CancellationException) {
       throw cancellation
     } catch (_: Exception) {
-      state.update { it.copy(readFailed = true) }
+      state.update { it.copy(readFailed = true, loading = false) }
     }
   }
 

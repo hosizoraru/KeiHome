@@ -197,6 +197,9 @@ internal class StaticScopeRequests(
   fun onResumed() {
     val token = requestId
     val pending = mutable.value.requesting
+    // Cold start and active page observation already reconcile scope; only run an immediate
+    // ON_RESUME refresh when returning from a pending request or when no read is in flight/loaded.
+    if (!pending && (mutable.value.checking || mutable.value.plan != null)) return
     owner.launch {
       if (pending) delay(resumeGraceMillis)
       refresh()

@@ -28,6 +28,27 @@ internal class InitialActivationPreferences(
   private val mutableState = MutableStateFlow<InitialActivationStatus?>(null)
   val state = mutableState.asStateFlow()
 
+  /** Loads already-persisted activation state without mutating policy during cold start. */
+  suspend fun preload() = withContext(Dispatchers.IO) {
+    mutex.withLock {
+      if (record != null) return@withLock
+      val previous = InitialActivationRecord.decode(runCatching {
+        storage.readFully().toString(Charsets.UTF_8)
+      }.getOrNull())
+      if (previous.completed) {
+        record = previous
+        mutableState.value = InitialActivationStatus.COMPLETE
+      } else if (previous.scopeGranted && previous.bootCount != null) {
+        val boot = readBootCount()
+        val status = InitialActivationPolicy.status(previous, boot)
+        if (status == InitialActivationStatus.REBOOT_REQUIRED) {
+          record = previous
+          mutableState.value = status
+        }
+      }
+    }
+  }
+
   suspend fun observe(snapshot: FrameworkSnapshot?) = withContext(Dispatchers.IO) {
     mutex.withLock {
       val previous = record ?: InitialActivationRecord.decode(runCatching {

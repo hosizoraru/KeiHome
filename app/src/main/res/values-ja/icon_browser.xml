@@ -115,9 +115,9 @@
   <string name="browser_rule_mono_guard_title">単色レイヤー品質保護</string>
   <string name="browser_rule_mono_guard_desc">APK の単色レイヤーが品質基準を満たさないため保護フォールバックを推奨します。</string>
   <string name="browser_apk_drawable_type">APK アイコン形式</string>
-  <string name="browser_apk_drawable_adaptive">AdaptiveIconDrawable（二層）</string>
-  <string name="browser_apk_drawable_vector">VectorDrawable（ベクター）</string>
-  <string name="browser_apk_drawable_bitmap">BitmapDrawable（旧形式）</string>
+  <string name="browser_apk_drawable_adaptive">AdaptiveIcon（二層）</string>
+  <string name="browser_apk_drawable_vector">Vector（ベクター）</string>
+  <string name="browser_apk_drawable_bitmap">Bitmap（旧形式）</string>
   <string name="browser_apk_drawable_other">カスタム Drawable</string>
   <string name="browser_apk_native_night">APK 明暗対応</string>
   <string name="browser_apk_native_monochrome">APK &lt;monochrome&gt;</string>

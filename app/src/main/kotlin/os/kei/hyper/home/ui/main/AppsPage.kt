@@ -32,6 +32,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -410,8 +411,8 @@ internal class AppsInspectionUi(
 @Composable
 internal fun rememberAppsInspectionState(sourceRevision: String?, display: AppsBrowserDisplay): AppsInspectionUi {
   // Reset when the active source changes, before a new source can be paired with the old selection.
-  var selectedKey by remember(sourceRevision) { mutableStateOf<String?>(null) }
-  var show by remember(sourceRevision) { mutableStateOf(false) }
+  var selectedKey by rememberSaveable(sourceRevision) { mutableStateOf<String?>(null) }
+  var show by rememberSaveable(sourceRevision) { mutableStateOf(false) }
   val rows = display.rows
   val focused = remember(selectedKey, SnapshotIdentity(rows)) {
     selectedKey?.let { key -> rows.firstOrNull { it.key == key } }

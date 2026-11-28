@@ -115,9 +115,9 @@
   <string name="browser_rule_mono_guard_title">单色图层质量保护</string>
   <string name="browser_rule_mono_guard_desc">APK 自带单色层未通过对比度检测，已触发防色块退化保护。</string>
   <string name="browser_apk_drawable_type">APK 图标格式</string>
-  <string name="browser_apk_drawable_adaptive">AdaptiveIconDrawable（自适应双层）</string>
-  <string name="browser_apk_drawable_vector">VectorDrawable（矢量）</string>
-  <string name="browser_apk_drawable_bitmap">BitmapDrawable（传统位图）</string>
+  <string name="browser_apk_drawable_adaptive">AdaptiveIcon（自适应双层）</string>
+  <string name="browser_apk_drawable_vector">Vector（矢量）</string>
+  <string name="browser_apk_drawable_bitmap">Bitmap（传统位图）</string>
   <string name="browser_apk_drawable_other">自定义 Drawable</string>
   <string name="browser_apk_native_night">APK 原生深浅色</string>
   <string name="browser_apk_native_monochrome">APK 原生 &lt;monochrome&gt;</string>

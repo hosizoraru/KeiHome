@@ -449,7 +449,7 @@ private fun DetailKeyValueRow(label: String, value: String) {
   Row(
     Modifier.fillMaxWidth(),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
-    verticalAlignment = Alignment.CenterVertically,
+    verticalAlignment = Alignment.Top,
   ) {
     Text(
       label,

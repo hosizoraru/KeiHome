@@ -377,13 +377,15 @@ private fun FrameworkHero(state: FrameworkCardState, runtime: RuntimeCardState, 
   }
   val device = deviceEnvironment ?: fallbackEnvironment
   val environmentDetails = if (device == null) emptyList() else listOfNotNull(
-    "${device.marketName} · ${android.os.Build.VERSION.INCREMENTAL.substringBeforeLast('.', android.os.Build.VERSION.INCREMENTAL)}",
-    listOfNotNull(device.launcherVersion?.let { version ->
+    device.marketName.takeIf(String::isNotBlank),
+    android.os.Build.VERSION.INCREMENTAL
+      .substringBeforeLast('.', android.os.Build.VERSION.INCREMENTAL)
+      .takeIf(String::isNotBlank),
+    device.launcherVersion?.let { version ->
       compactLauncherVersion(version) ?: stringResource(R.string.desktop_connection_version_unknown)
     },
-      device.rustVersion?.takeIf(String::isNotBlank)?.let { "Rust $it" },
-      device.flutterVersion?.takeIf(String::isNotBlank)?.let { "Flutter ${it.substringBefore("-mi-")}" })
-      .takeIf { it.isNotEmpty() }?.joinToString(" · "),
+    device.rustVersion?.takeIf(String::isNotBlank)?.let { "Rust $it" },
+    device.flutterVersion?.takeIf(String::isNotBlank)?.let { "Flutter ${it.substringBefore("-mi-")}" },
   )
   val presentation = if (activation != InitialActivationStatus.COMPLETE)
     ModuleStatusPresentation(R.string.activation_reboot_title, StatusTone.WARNING)
@@ -459,15 +461,23 @@ private fun RuntimeStatusCard(
     StatusTone.ERROR -> MiuixTheme.colorScheme.error
     StatusTone.CHECKING -> MiuixTheme.colorScheme.onSurfaceSecondary
   }
-  val cardSubtitle = listOfNotNull(
-    report?.launcherPid?.let { stringResource(R.string.runtime_launcher_pid, it) },
-    state.apiVersion?.let { "API $it" },
-  ).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+  val launcherPidLabel = report?.launcherPid?.let { stringResource(R.string.runtime_launcher_pid, it) }
+  val apiLabel = state.apiVersion?.let { "API $it" }
   DashboardSheetCard(
     title = stringResource(R.string.dashboard_runtime),
-    subtitle = cardSubtitle,
     icon = MiuixIcons.Glass.Link,
     iconTint = badgeTint,
+    headerEnd = if (launcherPidLabel != null || apiLabel != null) {
+      {
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(5.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          launcherPidLabel?.let { MetadataPill(it, MiuixTheme.colorScheme.onSurfaceSecondary, compact = true) }
+          apiLabel?.let { MetadataPill(it, MiuixTheme.colorScheme.primary, compact = true) }
+        }
+      }
+    } else null,
     tag = "status.runtime",
     overview = {
       Row(
@@ -814,7 +824,7 @@ private fun DashboardActivePackCard(
         Os4IconBadge(sourceIcon, sourceTint, size = 30.dp, cornerRadius = 9.dp, iconSize = 16.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Row(
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Text(
@@ -824,19 +834,7 @@ private fun DashboardActivePackCard(
               maxLines = 1,
             )
             if (sourceLabel != null) {
-              Text(
-                "·",
-                style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onSurfaceSecondary,
-              )
-              Text(
-                sourceLabel,
-                style = MiuixTheme.textStyles.footnote2,
-                fontWeight = FontWeight.Medium,
-                color = sourceTint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
+              MetadataPill(sourceLabel, sourceTint, compact = true)
             }
           }
           Text(
@@ -997,16 +995,24 @@ private fun AppCapabilitiesCard(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
         Os4IconBadge(actionIcon(PageActionIcon.APPS), Os4BadgePalette.Blue, size = 30.dp, cornerRadius = 9.dp, iconSize = 16.dp)
+        val rawHeader = when {
+          installedApps != null -> stringResource(R.string.dashboard_apps)
+          loading -> "${stringResource(R.string.dashboard_apps)} · ${stringResource(R.string.browser_loading)}"
+          else -> stringResource(R.string.dashboard_apps_unscanned)
+        }
+        val headerTitle = rawHeader.substringBefore(" · ").trim()
+        val headerTag = rawHeader.substringAfter(" · ", "").trim().takeIf { it.isNotEmpty() }
         Text(
-          when {
-            installedApps != null -> stringResource(R.string.dashboard_apps)
-            loading -> "${stringResource(R.string.dashboard_apps)} · ${stringResource(R.string.browser_loading)}"
-            else -> stringResource(R.string.dashboard_apps_unscanned)
-          },
+          headerTitle,
           modifier = Modifier.weight(1f),
           style = MiuixTheme.textStyles.body1,
           fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
         )
+        if (headerTag != null) {
+          MetadataPill(headerTag, MiuixTheme.colorScheme.onSurfaceSecondary, compact = true)
+        }
         DashboardArrow()
       }
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1131,13 +1137,7 @@ private fun DashboardSheetCard(
           overflow = TextOverflow.Ellipsis,
         )
         if (!subtitle.isNullOrBlank()) {
-          Text(
-            subtitle,
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceSecondary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
+          MetadataPill(subtitle, MiuixTheme.colorScheme.onSurfaceSecondary, compact = true)
         }
         headerEnd?.invoke()
         DashboardArrow()
@@ -1389,11 +1389,11 @@ internal fun StatusOverviewCard(
           FlowRow(
             modifier = Modifier.fillMaxWidth().padding(start = 18.dp,
               end = symbolClearance, bottom = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
             environmentDetails.forEach {
-              Text(it, style = MiuixTheme.textStyles.footnote2, color = contentColor.copy(alpha = 0.86f))
+              MetadataPill(it, contentColor, compact = true)
             }
           }
         }

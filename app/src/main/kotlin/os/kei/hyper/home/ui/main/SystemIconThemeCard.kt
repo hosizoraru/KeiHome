@@ -23,8 +23,11 @@ internal fun SystemIconThemeCard(
     SystemIconThemeReport.Source.THEME -> R.string.icon_pack_system_theme
     else -> R.string.status_unknown
   })
-  val footer = if (theme?.complete == true) {
+  val inventoryBadge = if (theme?.complete == true) {
     stringResource(R.string.icon_pack_inventory, theme.resourceCount, theme.nightResourceCount)
+  } else null
+  val footer = if (theme?.complete == true) {
+    null
   } else stringResource(if (available) R.string.icon_pack_inventory_incomplete else R.string.icon_pack_waiting_system)
   val sourceLabel = activePackSourceLabel(activePack.sourceSection, theme?.source)
   val resolvedVersion = activePack.version
@@ -42,6 +45,6 @@ internal fun SystemIconThemeCard(
     onRefresh = onRefresh,
     titleBadge = sourceLabel,
     summaryBadge = resolvedVersion?.let { stringResource(R.string.icon_pack_version_label, it) },
-    badges = badges + listOfNotNull(appliedBadge),
+    badges = listOfNotNull(inventoryBadge) + badges + listOfNotNull(appliedBadge),
   )
 }

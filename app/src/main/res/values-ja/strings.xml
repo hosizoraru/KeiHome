@@ -251,9 +251,9 @@
   <string name="app_scale_preview_title">ライブプレビュー</string>
     <string name="monet_unadapted_title">未対応アイコンの配色補完</string>
     <string name="monet_full_bleed_padding_title">全面アイコンに余白を追加</string>
-    <string name="monet_full_bleed_padding_summary">画面端まで広がる大きな配色図柄に余白を設けます。変更後はアイコンパックの再生成と適用が必要です。</string>
-    <string name="monet_unadapted_summary">未対応の静止アイコンに2色のレイヤーを追加します。変更後はパックの再生成と適用が必要です。</string>
-    <string name="monet_unadapted_help">Pixel / AOSP と ColorOS インスピレーションの両方で配色補完と余白調整を利用できます。対象の静止アイコンに2色のレイヤーを追加し、KeiHome が生成または変換した前景に余白を設けます。既存の Monet レイヤー、動的アイコン、カスタムアイコン、元のアイコンの保持を優先します。</string>
+    <string name="monet_full_bleed_padding_summary">実際に端まで広がる生成図柄のみ余白を設けます。通常余白やネイティブ単色アイコンは変更しません。変更後は再生成と適用が必要です。</string>
+    <string name="monet_unadapted_summary">未対応の静止アイコンと利用可能なネイティブ単色レイヤーを持たないアプリのみ補完します。ネイティブ Monet 対応済みアプリはそのまま維持されます。変更後は再生成と適用が必要です。</string>
+    <string name="monet_unadapted_help">Pixel / AOSP と ColorOS インスピレーションの両方で利用できます。配色補完は対象の静止アイコンと、利用可能な Android ネイティブ &lt;monochrome&gt; を持たない未収録アプリにのみ適用され、ネイティブ対応済みアプリは無駄な再描画を行いません。余白調整は実際に両端へ接する全面生成前景のみ内側に縮小します。既存の Monet レイヤー、動的アイコン、カスタムアイコン、元のアイコンの保持を優先します。</string>
     <string name="monet_artwork_pack_title">アイコンの変更を適用</string>
     <string name="monet_artwork_update_steps">「%1$s」を更新してアイコンレイヤーを再生成します。自動適用がオフの場合は、テーマアプリで更新済みのパックを適用してください。その後、Monet アイコンを有効にして配色を適用します。</string>
     <string name="monet_artwork_choose_steps">ライブラリで元のパックを選び、インポートまたは更新してからテーマアプリで適用します。パックの適用後に Monet アイコンを有効にして配色を適用します。</string>

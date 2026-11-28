@@ -254,9 +254,9 @@
   <string name="app_scale_preview_title">Live preview</string>
     <string name="monet_unadapted_title">Color unthemed icons</string>
     <string name="monet_full_bleed_padding_title">Inset full-bleed icons</string>
-    <string name="monet_full_bleed_padding_summary">Inset large, edge-filling themed artwork to reveal its background. Regenerate and apply the icon pack after changing this option.</string>
-    <string name="monet_unadapted_summary">Add two-tone layers to unthemed static icons. Regenerate and apply the icon pack after changing this option.</string>
-    <string name="monet_unadapted_help">Icon coloring and padding work with both Pixel / AOSP and ColorOS Inspiration. Coloring adds two-tone layers to eligible static artwork. Padding adjusts full-bleed foregrounds generated or converted by KeiHome. Authored Monet layers, dynamic icons, custom icons and preserved originals take priority.</string>
+    <string name="monet_full_bleed_padding_summary">Only inset generated foregrounds that actually fill or touch opposite edges. Normal-margin and native monochrome icons stay untouched. Regenerate and apply the icon pack after changing this option.</string>
+    <string name="monet_unadapted_summary">Add two-tone layers only to static pack icons and unadapted apps without a usable native monochrome layer. Regenerate and apply the icon pack after changing this option.</string>
+    <string name="monet_unadapted_help">Icon coloring and padding work with both Pixel / AOSP and ColorOS Inspiration. Coloring adds two-tone layers only to eligible static pack artwork and uncovered apps that lack a usable native Android monochrome layer—apps that already provide official monochrome layers stay native. Padding only insets generated full-bleed foregrounds that touch opposite edges. Authored Monet layers, dynamic icons, custom icons and preserved originals take priority.</string>
     <string name="monet_artwork_pack_title">Apply icon changes</string>
     <string name="monet_artwork_update_steps">Update %1$s to rebuild the icon layers. If automatic application is off, apply the updated pack in Themes. Then enable Monet icons and apply your palette.</string>
     <string name="monet_artwork_choose_steps">Choose the original pack in the library, then import or update it and apply it in Themes. Enable Monet icons and apply your palette once the pack is active.</string>

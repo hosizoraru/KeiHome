@@ -12,8 +12,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalConfiguration
@@ -27,13 +31,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Date
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import os.kei.hyper.home.R
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
+import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.os4ContentSize
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -42,14 +49,29 @@ import top.yukonga.miuix.kmp.icon.glass.Info
 import top.yukonga.miuix.kmp.icon.glass.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+private const val REFRESH_SUCCESS_DISMISS_MS = 3_500L
+
 @Composable
 internal fun RefreshFeedback(model: HomeViewModel, page: Int) {
   val result by remember(model, page) { model.refreshResults.map { it[page] }.distinctUntilChanged() }
     .collectAsStateWithLifecycle(initialValue = null)
+  var dismissedAt by rememberSaveable(page) { mutableLongStateOf(0L) }
+  LaunchedEffect(result?.completedAt, result?.failed) {
+    val current = result ?: return@LaunchedEffect
+    if (!current.failed && current.completedAt != dismissedAt) {
+      delay(REFRESH_SUCCESS_DISMISS_MS)
+      dismissedAt = current.completedAt
+    }
+  }
+  val visible = result != null && (result!!.failed || result!!.completedAt != dismissedAt)
   val context = LocalContext.current
-  Os4AnimatedVisibility(visible = result != null, label = "refresh-feedback") {
+  val locales = LocalConfiguration.current.locales.toLanguageTags()
+  val use24HourTime = DateFormat.is24HourFormat(context)
+  Os4AnimatedVisibility(visible = visible, label = "refresh-feedback") {
     val value = result ?: return@Os4AnimatedVisibility
-    val time = remember(value.completedAt, context) { DateFormat.getTimeFormat(context).format(Date(value.completedAt)) }
+    val time = remember(value.completedAt, context, locales, use24HourTime) {
+      DateFormat.getTimeFormat(context).format(Date(value.completedAt))
+    }
     val message = if (value.failed) R.string.refresh_partial else when (page) {
       0 -> R.string.refresh_status_completed
       1 -> R.string.refresh_apps_completed
@@ -57,10 +79,37 @@ internal fun RefreshFeedback(model: HomeViewModel, page: Int) {
       5 -> R.string.desktop_refresh_completed
       else -> R.string.refresh_monet_completed
     }
-    Text(stringResource(message, time),
-      modifier = Modifier.padding(horizontal = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
-      style = MiuixTheme.textStyles.footnote2,
-      color = if (value.failed) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceSecondary)
+    val accent = if (value.failed) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
+    val cardModifier = Modifier.fillMaxWidth().let { base ->
+      if (value.failed) base.os4Clickable(
+        cornerRadius = CardDefaults.CornerRadius,
+        onClickLabel = stringResource(R.string.refresh),
+        onClick = { model.refresh(page) },
+      ) else base
+    }
+    Card(modifier = cardModifier, insideMargin = PaddingValues(horizontal = 12.dp, vertical = 9.dp)) {
+      Row(
+        modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Icon(
+          if (value.failed) MiuixIcons.Glass.Info else MiuixIcons.Glass.Ok,
+          contentDescription = null,
+          modifier = Modifier.size(18.dp),
+          tint = accent,
+        )
+        Text(
+          stringResource(message, time),
+          modifier = Modifier.weight(1f),
+          style = MiuixTheme.textStyles.footnote1,
+          color = if (value.failed) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceSecondary,
+        )
+        if (value.failed) {
+          MetadataPill(stringResource(R.string.refresh), MiuixTheme.colorScheme.error)
+        }
+      }
+    }
   }
 }
 

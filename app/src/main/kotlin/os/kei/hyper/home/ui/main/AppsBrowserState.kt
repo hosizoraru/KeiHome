@@ -2,6 +2,7 @@ package os.kei.hyper.home.ui.main
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -20,8 +21,30 @@ internal class AppsBrowserUi(
   val origin: Int,
   val display: AppsBrowserDisplay,
   val search: LocalSearchStatus = LocalSearchStatus(),
+  val scan: AppsUiState = AppsUiState(),
+  val source: IconBrowserSource? = null,
 ) {
   val visibleRows get() = display.originRows[origin.coerceIn(0, 2)]
+}
+
+private class AppsRefreshContent {
+  var display: AppsBrowserDisplay? = null
+  var pending = false
+}
+
+@Composable
+internal fun rememberAppsRefreshContent(browser: AppsBrowserUi, busy: Boolean): AppsBrowserUi {
+  val retained = remember(browser.query) { AppsRefreshContent() }
+  val display = if ((busy || retained.pending) && browser.display.loading) {
+    retained.display ?: browser.display
+  } else browser.display
+  // A committed holder avoids snapshot writes for the display object recreated each composition.
+  SideEffect {
+    if (!browser.display.loading) retained.display = browser.display
+    retained.pending = busy || (retained.pending && browser.display.loading)
+  }
+  return AppsBrowserUi(browser.query, browser.onQueryChange, browser.origin, display,
+    browser.search, browser.scan, browser.source)
 }
 
 @Composable
@@ -55,5 +78,6 @@ internal fun rememberAppsBrowserState(model: HomeViewModel, enabled: Boolean): A
     computeAppsBrowserMatches(request, checkNotNull(readyRows), request.query, rowsRequest, dataset)
   }
   return AppsBrowserUi(query, { query = it }, options.origin,
-    AppsBrowserDisplay(result.request, result.value, rowsRequest, dataset), result.status)
+    AppsBrowserDisplay(result.request, result.value, rowsRequest, dataset),
+    result.status, scan, currentSource)
 }

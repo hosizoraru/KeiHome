@@ -3,30 +3,28 @@ package os.kei.hyper.home.ui.main
 import android.graphics.Bitmap
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.ColorDrawable
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.GenericShape
-import os.kei.hyper.home.ui.components.Os4LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -40,17 +38,19 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.asComposePath
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.currentCoroutineContext
@@ -61,13 +61,14 @@ import os.kei.hyper.home.data.IconCapabilityStatus
 import os.kei.hyper.home.data.IconPreviewRepository
 import os.kei.hyper.home.data.InstalledIconCapability
 import os.kei.hyper.home.data.MonetPaletteSnapshot
-import os.kei.hyper.home.data.MonetIconRole
 import os.kei.hyper.home.iconpack.NativeAdaptiveIconMask
-import os.kei.hyper.home.ui.components.IconPreviewComparison
 import os.kei.hyper.home.ui.components.IconPreviewArtworkFrame
+import os.kei.hyper.home.ui.components.IconPreviewComparison
 import os.kei.hyper.home.ui.components.IconPreviewInspectionSheet
 import os.kei.hyper.home.ui.components.IconPreviewMode
+import os.kei.hyper.home.ui.components.Os4LazyColumn
 import os.kei.hyper.home.ui.components.Os4ShimmerPlaceholder
+import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.Card
@@ -77,10 +78,21 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Help
 import top.yukonga.miuix.kmp.icon.glass.Ok
+import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private data class AppsPreviewConfigKey(val densityDpi: Int, val locales: String)
+
+private enum class PreviewWellTone { LIGHT, DARK }
+
+private val defaultAdaptiveIconMaskPath by lazy {
+  AdaptiveIconDrawable(ColorDrawable(android.graphics.Color.WHITE), null).apply {
+    setBounds(0, 0, 100, 100)
+  }.iconMask.asComposePath()
+}
 
 @Composable
 internal fun AppsPage(
@@ -91,8 +103,8 @@ internal fun AppsPage(
   browser: AppsBrowserUi,
   scrollBehavior: ScrollBehavior,
 ) {
-  val scan by model.apps.collectAsStateWithLifecycle()
-  val source by model.browserSource.collectAsStateWithLifecycle()
+  val scan = browser.scan
+  val source = browser.source
   val monet by model.monet.collectAsStateWithLifecycle()
   val preferences by model.preferences.state.collectAsStateWithLifecycle()
   val display = browser.display
@@ -108,9 +120,13 @@ internal fun AppsPage(
   }
   val colors = remember(monet.snapshot?.activePalette, monet.snapshot?.customization,
     monet.snapshot?.customizationActive) { previewColors(monet.snapshot) }
-  val configuration = LocalConfiguration.current.toString()
+  val localConfig = LocalConfiguration.current
+  val configKey = remember(localConfig.densityDpi, localConfig.locales) {
+    AppsPreviewConfigKey(localConfig.densityDpi, localConfig.locales.toLanguageTags())
+  }
+  val showOriginBadge = browser.origin == 0
   Os4LazyColumn(state = listState, modifier = modifier, contentPadding = padding,
-    verticalArrangement = Arrangement.spacedBy(8.dp), topAppBarScrollBehavior = scrollBehavior) {
+    verticalArrangement = Arrangement.spacedBy(10.dp), topAppBarScrollBehavior = scrollBehavior) {
     item(key = "search", contentType = "search") {
       Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Os4SearchField(query = browser.query, onQueryChange = browser.onQueryChange,
@@ -122,17 +138,20 @@ internal fun AppsPage(
     }
     if (((display.loading && !display.hasSnapshot && browser.search.error == null) || scan.loading) &&
       visible.isEmpty()) item(key = "loading", contentType = "message") {
-      Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
-        Text(stringResource(R.string.browser_loading), style = MiuixTheme.textStyles.body2)
+      Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+          CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+          Text(stringResource(R.string.browser_loading), style = MiuixTheme.textStyles.body2)
+        }
       }
     }
     scan.error?.let { error -> item(key = "error", contentType = "message") {
       Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
-        Text(stringResource(R.string.scan_failed, error.ifEmpty { stringResource(R.string.unknown_error) }),
-          style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error)
-        TextButton(stringResource(R.string.refresh), onClick = { model.refresh(1) })
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(stringResource(R.string.scan_failed, error.ifEmpty { stringResource(R.string.unknown_error) }),
+            style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.error)
+          TextButton(stringResource(R.string.refresh), onClick = { model.refresh(1) })
+        }
       }
     } }
     if (!display.loading && visible.isEmpty() && !scan.loading) item(key = "empty", contentType = "message") {
@@ -141,8 +160,9 @@ internal fun AppsPage(
       }
     }
     items(visible, key = { it.key }, contentType = { "application" }) { row ->
-      AppCapabilityCard(row.app, model.previews, scan.previewGeneration, configuration, colors,
+      AppCapabilityCard(row.app, model.previews, scan.previewGeneration, configKey.toString(), colors,
         preferences.showIconPreviews, row, source, model,
+        showOriginBadge = showOriginBadge,
         onInspect = { inspection.open(row) },
         modifier = Modifier.animateItem(fadeInSpec = tween(180), fadeOutSpec = tween(120), placementSpec = null)
           .graphicsLayer { alpha = rowAlpha })
@@ -150,8 +170,8 @@ internal fun AppsPage(
   }
   inspection.row?.let { focused ->
     androidx.compose.runtime.key(focused.key) {
-      val previews by androidx.compose.runtime.key(focused, scan.previewGeneration, configuration, source?.revision) {
-        produceState<AppIconPreviews?>(null) { value = browserPreview(model, focused, source) }
+      val previews by produceState<AppIconPreviews?>(null, focused, scan.previewGeneration, configKey, source?.revision) {
+        value = browserPreview(model, focused, source)
       }
       IconPreviewInspectionSheet(show = inspection.show, onDismissRequest = inspection.dismiss,
         title = focused.app.label, modifier = Modifier.testTag("apps.preview.details"),
@@ -180,16 +200,18 @@ internal class AppsInspectionUi(
 
 @Composable
 internal fun rememberAppsInspectionState(sourceRevision: String?, display: AppsBrowserDisplay): AppsInspectionUi {
-  // Reset during composition, before a new source can be paired with the old selected entry.
+  // Reset when the active source changes, before a new source can be paired with the old selection.
   var selectedKey by remember(sourceRevision) { mutableStateOf<String?>(null) }
   var show by remember(sourceRevision) { mutableStateOf(false) }
   val rows = display.rows
   val focused = remember(selectedKey, SnapshotIdentity(rows)) {
     selectedKey?.let { key -> rows.firstOrNull { it.key == key } }
   }
-  if (selectedKey != null && focused == null && !display.loading) {
-    selectedKey = null
-    show = false
+  LaunchedEffect(selectedKey, focused, display.loading) {
+    if (selectedKey != null && focused == null && !display.loading) {
+      selectedKey = null
+      show = false
+    }
   }
   return AppsInspectionUi(focused, show && focused != null,
     open = {
@@ -250,34 +272,47 @@ internal fun previewColors(snapshot: MonetPaletteSnapshot?): IconPreviewColors? 
 internal fun AppCapabilityCard(app: InstalledIconCapability, repository: IconPreviewRepository,
   generation: Int, configuration: String, colors: IconPreviewColors?, showPreviews: Boolean,
   browser: IconBrowserRow? = null, source: IconBrowserSource? = null, model: HomeViewModel? = null,
+  showOriginBadge: Boolean = true,
   onInspect: () -> Unit, modifier: Modifier = Modifier,
 ) {
-  val previews by androidx.compose.runtime.key(app, generation, configuration, source?.revision) {
-    produceState<AppIconPreviews?>(null) {
-      value = if (model != null && browser != null) browserPreview(model, browser, source) else repository.load(app)
-    }
+  val previews by produceState<AppIconPreviews?>(null, app, generation, configuration, source?.revision) {
+    value = if (model != null && browser != null) browserPreview(model, browser, source) else repository.load(app)
   }
+  val loading = previews == null
   Card(modifier = modifier.fillMaxWidth().os4Clickable(cornerRadius = CardDefaults.CornerRadius,
     onClickLabel = stringResource(R.string.preview_glass_inspect), onClick = onInspect),
-    insideMargin = PaddingValues(12.dp)) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    insideMargin = PaddingValues(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         val dark = LocalKeiHomeDarkTheme.current
-        val icon = previews?.let { if (dark) it.dark else it.light }
-        PreviewIcon(icon, null, null, Modifier.size(40.dp))
+        val icon = previews?.let { if (dark) it.dark ?: it.light else it.light ?: it.dark }
+        Crossfade(
+          targetState = loading,
+          modifier = Modifier.size(44.dp),
+          animationSpec = tween(180),
+          label = "app-card-header-icon",
+        ) { isLoading ->
+          if (isLoading) Os4ShimmerPlaceholder(Modifier.size(44.dp), cornerRadius = 11.dp)
+          else PreviewIcon(icon, null, null, Modifier.size(44.dp), maskPathData = previews?.maskPathData)
+        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          Text(app.label, style = MiuixTheme.textStyles.body1, maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Text(app.label, style = MiuixTheme.textStyles.body1.copy(fontWeight = FontWeight.SemiBold),
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
           Text(app.packageName, style = MiuixTheme.textStyles.footnote2,
             color = MiuixTheme.colorScheme.onSurfaceSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (browser?.installed == true) MetadataPill(
+        if (showOriginBadge && browser?.installed == true) MetadataPill(
           stringResource(if (app.systemApp) R.string.browser_badge_system else R.string.browser_badge_user),
           if (app.systemApp) MiuixTheme.colorScheme.onSurfaceSecondary else MiuixTheme.colorScheme.primary)
+        Os4TrailingChevron()
       }
       IconInfoDetails(app, browser, source, previews, includeFallbackNote = false)
-      if (showPreviews) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        IconVariant(stringResource(R.string.monet_preview_light), previews?.light, modifier = Modifier.weight(1f))
-        IconVariant(stringResource(R.string.monet_preview_dark), previews?.dark, modifier = Modifier.weight(1f))
+      if (showPreviews) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top) {
+        IconVariant(stringResource(R.string.monet_preview_light), previews?.light,
+          modifier = Modifier.weight(1f), size = 42.dp, loading = loading, wellTone = PreviewWellTone.LIGHT)
+        IconVariant(stringResource(R.string.monet_preview_dark), previews?.dark ?: previews?.light,
+          modifier = Modifier.weight(1f), size = 42.dp, loading = loading, wellTone = PreviewWellTone.DARK)
         IconVariant(stringResource(R.string.browser_preview_monet_light),
           if (colors != null) previews?.lightMonochrome ?: previews?.light else null,
           foreground = colors?.lightForeground?.takeIf { previews?.lightMonochrome != null },
@@ -285,15 +320,15 @@ internal fun AppCapabilityCard(app: InstalledIconCapability, repository: IconPre
           backgroundMask = previews?.backgroundMask,
           maskPathData = previews?.maskPathData,
           original = previews != null && colors != null && previews?.lightMonochrome == null,
-          modifier = Modifier.weight(1f))
+          modifier = Modifier.weight(1f), size = 42.dp, loading = loading, wellTone = PreviewWellTone.LIGHT)
         IconVariant(stringResource(R.string.browser_preview_monet_dark),
-          if (colors != null) previews?.darkMonochrome ?: previews?.dark else null,
+          if (colors != null) previews?.darkMonochrome ?: previews?.dark ?: previews?.light else null,
           foreground = colors?.darkForeground?.takeIf { previews?.darkMonochrome != null },
           background = colors?.darkBackground?.takeIf { previews?.darkMonochrome != null },
           backgroundMask = previews?.backgroundMask,
           maskPathData = previews?.maskPathData,
           original = previews != null && colors != null && previews?.darkMonochrome == null,
-          modifier = Modifier.weight(1f))
+          modifier = Modifier.weight(1f), size = 42.dp, loading = loading, wellTone = PreviewWellTone.DARK)
       }
       if (app.monochromeFallbackRecommended) Text(stringResource(R.string.apps_fallback_note),
         style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceSecondary)
@@ -305,7 +340,7 @@ internal fun AppCapabilityCard(app: InstalledIconCapability, repository: IconPre
 private fun IconInfoDetails(app: InstalledIconCapability, browser: IconBrowserRow?, source: IconBrowserSource?,
   previews: AppIconPreviews?, includeFallbackNote: Boolean = true,
 ) {
-  FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+  FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
     if (browser != null) {
       val label = when {
         source == null -> R.string.browser_badge_pending
@@ -340,11 +375,11 @@ private fun AppIconInspectionComparison(previews: AppIconPreviews?, colors: Icon
   IconPreviewComparison(mode) { dark, modifier ->
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(20.dp)) {
+      val original = if (dark) previews?.dark ?: previews?.light else previews?.light ?: previews?.dark
       IconVariant(stringResource(if (dark) R.string.preview_glass_dark else R.string.preview_glass_light),
-        if (dark) previews?.dark else previews?.light, modifier = Modifier.fillMaxWidth(), size = 88.dp,
+        original, modifier = Modifier.fillMaxWidth(), size = 88.dp,
         loading = previews == null, surfaceDark = dark)
       val monochrome = if (dark) previews?.darkMonochrome else previews?.lightMonochrome
-      val original = if (dark) previews?.dark else previews?.light
       IconVariant(stringResource(if (dark) R.string.browser_preview_monet_dark else R.string.browser_preview_monet_light),
         if (colors != null) monochrome ?: original else null,
         foreground = if (monochrome != null) {
@@ -373,8 +408,8 @@ private fun CapabilityPill(label: String, status: IconCapabilityStatus, positive
     IconCapabilityStatus.UNKNOWN -> colorResource(
       if (LocalKeiHomeDarkTheme.current) R.color.status_hero_warning_accent_dark else R.color.status_hero_warning_accent)
   }
-  Row(Modifier.clip(CircleShape).background(color.copy(alpha = 0.10f))
-    .padding(horizontal = 7.dp, vertical = 3.dp).semantics(mergeDescendants = true) { stateDescription = value },
+  Row(Modifier.squircleBackground(color.copy(alpha = 0.11f), 9.dp)
+    .padding(horizontal = 8.dp, vertical = 3.5.dp).semantics(mergeDescendants = true) { stateDescription = value },
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
     Text(label, style = MiuixTheme.textStyles.footnote2, color = color)
     when (status) {
@@ -389,8 +424,10 @@ private fun CapabilityPill(label: String, status: IconCapabilityStatus, positive
 private fun IconVariant(label: String, bitmap: Bitmap?, modifier: Modifier,
   foreground: Int? = null, background: Int? = null, original: Boolean = false, backgroundMask: Bitmap? = null,
   maskPathData: String? = null, size: Dp = 44.dp, loading: Boolean = false, surfaceDark: Boolean? = null,
+  wellTone: PreviewWellTone? = null,
 ) {
-  Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+  val darkTheme = LocalKeiHomeDarkTheme.current
+  Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp)) {
     val artwork: @Composable () -> Unit = {
       Crossfade(
         targetState = loading,
@@ -403,11 +440,42 @@ private fun IconVariant(label: String, bitmap: Bitmap?, modifier: Modifier,
           backgroundMask, maskPathData)
       }
     }
-    if (surfaceDark == null) artwork()
-    else IconPreviewArtworkFrame { artwork() }
-    Text(if (original) stringResource(R.string.browser_preview_original, label) else label,
-      style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceSecondary,
-      textAlign = TextAlign.Center, maxLines = 2)
+    when {
+      surfaceDark != null -> IconPreviewArtworkFrame { artwork() }
+      wellTone != null -> {
+        val wellColor = when (wellTone) {
+          PreviewWellTone.LIGHT -> if (darkTheme) Color(0xFF31343C) else Color(0xFFF3F4F8)
+          PreviewWellTone.DARK -> if (darkTheme) Color(0xFF22252D) else Color(0xFFE6E8EF)
+        }
+        Box(
+          modifier = Modifier.fillMaxWidth().height(size + 14.dp).squircleBackground(wellColor, 14.dp),
+          contentAlignment = Alignment.Center,
+        ) { artwork() }
+      }
+      else -> artwork()
+    }
+    Text(
+      label,
+      style = MiuixTheme.textStyles.footnote2,
+      color = MiuixTheme.colorScheme.onSurfaceSecondary,
+      textAlign = TextAlign.Center,
+      maxLines = 1,
+      softWrap = false,
+      overflow = TextOverflow.Ellipsis,
+    )
+    if (original) {
+      Text(
+        stringResource(R.string.apps_original_icon),
+        modifier = Modifier
+          .squircleBackground(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.07f), 6.dp)
+          .padding(horizontal = 5.dp, vertical = 1.dp),
+        style = MiuixTheme.textStyles.footnote2,
+        color = MiuixTheme.colorScheme.onSurfaceSecondary.copy(alpha = 0.85f),
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+      )
+    }
   }
 }
 
@@ -448,9 +516,6 @@ internal fun PreviewIcon(bitmap: Bitmap?, foreground: Int?, background: Int?, mo
       }
     }
   }
-  val shape = remember { AdaptiveIconDrawable(ColorDrawable(android.graphics.Color.WHITE), null).apply {
-    setBounds(0, 0, 100, 100)
-  }.iconMask.asComposePath() }
   val placeholder = MiuixTheme.colorScheme.surfaceVariant
   if (image != null && foreground == null) {
     Image(image, contentDescription = null,
@@ -460,19 +525,11 @@ internal fun PreviewIcon(bitmap: Bitmap?, foreground: Int?, background: Int?, mo
       colorFilter = ColorFilter.tint(Color(background)))
     else if (publishedShape != null) drawRect(background?.let(::Color) ?: placeholder)
     else scale(size.width / 100f, size.height / 100f, pivot = Offset.Zero) {
-      drawPath(shape, background?.let(::Color) ?: placeholder)
+      drawPath(defaultAdaptiveIconMaskPath, background?.let(::Color) ?: placeholder)
     }
     if (image != null && foreground != null) drawImage(image, dstSize = IntSize(size.width.toInt(), size.height.toInt()),
       colorFilter = ColorFilter.tint(Color(foreground)))
   }
-}
-
-internal fun InstalledIconCapability.matchesFilter(filter: Int): Boolean = when (filter) {
-  0 -> nightMode == IconCapabilityStatus.DETECTED || monochrome == IconCapabilityStatus.DETECTED
-  1 -> nightMode == IconCapabilityStatus.DETECTED
-  2 -> monochrome == IconCapabilityStatus.DETECTED
-  3 -> nightMode == IconCapabilityStatus.UNKNOWN || monochrome == IconCapabilityStatus.UNKNOWN
-  else -> true
 }
 
 internal fun InstalledIconCapability.matchesQuery(query: String): Boolean = query.trim().let {

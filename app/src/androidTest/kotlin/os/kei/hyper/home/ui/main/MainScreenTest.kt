@@ -27,7 +27,7 @@ class MainScreenTest {
   fun appOriginSwitchIsVisibleAboveSearchAndSurvivesPageNavigation() {
     val context = composeTestRule.activity
     composeTestRule.onNode(hasText(context.getString(R.string.navigation_apps)) and isSelectable()).performClick()
-    val labels = listOf(R.string.browser_all, R.string.browser_origin_user, R.string.browser_origin_system)
+    val labels = listOf(R.string.browser_all, R.string.browser_badge_user, R.string.browser_badge_system)
       .map { context.getString(it) }
     val initial = labels.indexOfFirst { label ->
       composeTestRule.onNodeWithText(label, substring = true).fetchSemanticsNode().config

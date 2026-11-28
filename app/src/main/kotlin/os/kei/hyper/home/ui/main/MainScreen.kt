@@ -19,7 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,8 +28,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import os.kei.hyper.home.ui.components.keiHomeTopBarScroll
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import os.kei.hyper.home.ui.components.Os4ViewTabs
+import os.kei.hyper.home.ui.components.os4ViewTabsShadowPadding
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -111,7 +112,7 @@ internal fun MainScreen(model: HomeViewModel, onOpenPackSection: (String) -> Uni
           actions = {
             if (selectedTab == 1) {
               AppsPreviewHelp(model)
-              AppsFilterMenu(model)
+              AppsFilterMenu(model) { navigationScope.launch { appList.scrollToItem(0) } }
               AppsSortMenu(model) { navigationScope.launch { appList.scrollToItem(0) } }
             }
             if (page != 1 && page != 3 && page != 4) RefreshAction(model, page)
@@ -264,8 +265,10 @@ private fun StatusPage(model: HomeViewModel, onOpenApps: () -> Unit, onOpenMonet
 @Composable
 private fun AppsOriginTabs(model: HomeViewModel, browser: AppsBrowserUi) {
   val options by model.browserOptions.collectAsStateWithLifecycle()
+  val shadowPadding = os4ViewTabsShadowPadding(LocalDensity.current)
+  val horizontalInset = (16.dp - shadowPadding).coerceAtLeast(0.dp)
   Os4ViewTabs(
-    items = listOf(R.string.browser_all, R.string.browser_origin_user, R.string.browser_origin_system)
+    items = listOf(R.string.browser_all, R.string.browser_badge_user, R.string.browser_badge_system)
       .mapIndexed { index, label ->
         val title = stringResource(label)
         browser.display.counts?.get(index)?.let { stringResource(R.string.browser_view_count, title, it) } ?: title
@@ -274,7 +277,7 @@ private fun AppsOriginTabs(model: HomeViewModel, browser: AppsBrowserUi) {
     onSelect = {
       model.updateBrowserOptions(model.browserOptions.value.copy(origin = it))
     },
-    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+    modifier = Modifier.fillMaxWidth().padding(horizontal = horizontalInset)
       .testTag("apps.origins"),
   )
 }
@@ -295,27 +298,31 @@ private fun AppsPreviewHelp(model: HomeViewModel) {
 }
 
 @Composable
-private fun AppsFilterMenu(model: HomeViewModel) {
+private fun AppsFilterMenu(model: HomeViewModel, onFilterChange: () -> Unit) {
   val options by model.browserOptions.collectAsStateWithLifecycle()
+  fun applyOptions(updated: IconBrowserOptions) {
+    model.updateBrowserOptions(updated)
+    onFilterChange()
+  }
   @Composable
   fun group(title: Int, labels: List<Int>, selected: Int, update: (Int) -> Unit) =
     DropdownItem(text = stringResource(title),
       children = labels.mapIndexed { index, label -> DropdownItem(text = stringResource(label),
         selected = selected == index, onClick = { update(index) }) })
   val filters = DropdownEntry(items = listOf(
-    group(R.string.browser_scope, browserScopeLabels(), options.scope) { model.updateBrowserOptions(options.copy(scope = it)) },
+    group(R.string.browser_scope, browserScopeLabels(), options.scope) { applyOptions(options.copy(scope = it)) },
     group(R.string.browser_coverage, listOf(R.string.browser_all, R.string.browser_covered, R.string.browser_original),
-      options.coverage) { model.updateBrowserOptions(options.copy(coverage = it)) },
+      options.coverage) { applyOptions(options.copy(coverage = it)) },
     group(R.string.browser_support, listOf(R.string.browser_all, R.string.filter_night, R.string.filter_monochrome,
-      R.string.browser_both, R.string.filter_unknown), options.support) { model.updateBrowserOptions(options.copy(support = it)) },
+      R.string.browser_both, R.string.filter_unknown), options.support) { applyOptions(options.copy(support = it)) },
   ))
   val controls = DropdownEntry(items = listOf(
     DropdownItem(text = stringResource(R.string.browser_show_overlays), selected = options.showOverlays,
-      onClick = { model.updateBrowserOptions(options.copy(showOverlays = !options.showOverlays)) }),
+      onClick = { applyOptions(options.copy(showOverlays = !options.showOverlays)) }),
     DropdownItem(text = stringResource(R.string.browser_show_development), selected = options.showDevelopmentPackages,
-      onClick = { model.updateBrowserOptions(options.copy(showDevelopmentPackages = !options.showDevelopmentPackages)) }),
+      onClick = { applyOptions(options.copy(showDevelopmentPackages = !options.showDevelopmentPackages)) }),
     DropdownItem(text = stringResource(R.string.browser_reset), onClick = {
-      model.updateBrowserOptions(IconBrowserOptions(sort = options.sort, reverse = options.reverse))
+      applyOptions(IconBrowserOptions(sort = options.sort, reverse = options.reverse))
     }),
   ))
   OverlayIconCascadingDropdownMenu(entries = listOf(filters, controls)) {
@@ -367,25 +374,6 @@ internal fun PagePullToRefresh(
   val busy = refreshing || loading
   Os4PullToRefresh(refreshing = refreshing, enabled = !loading, onRefresh = { model.refresh(page) },
     contentPadding = padding, modifier = modifier) { content(busy) }
-}
-
-private class AppsRefreshContent {
-  var display: AppsBrowserDisplay? = null
-  var pending = false
-}
-
-@Composable
-internal fun rememberAppsRefreshContent(browser: AppsBrowserUi, busy: Boolean): AppsBrowserUi {
-  val retained = remember(browser.query) { AppsRefreshContent() }
-  val display = if ((busy || retained.pending) && browser.display.loading) {
-    retained.display ?: browser.display
-  } else browser.display
-  // A committed holder avoids snapshot writes for the display object recreated each composition.
-  SideEffect {
-    if (!browser.display.loading) retained.display = browser.display
-    retained.pending = busy || (retained.pending && browser.display.loading)
-  }
-  return AppsBrowserUi(browser.query, browser.onQueryChange, browser.origin, display, browser.search)
 }
 
 @Composable

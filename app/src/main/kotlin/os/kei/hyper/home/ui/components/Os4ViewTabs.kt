@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -30,6 +31,14 @@ import top.yukonga.miuix.kmp.material.GlassShadows
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.ceil
+
+/** Shadow halo reserved around native glass tabs so callers can align the visible track edge. */
+internal fun os4ViewTabsShadowPadding(density: Density): Dp {
+  val shadow = GlassShadows.Float
+  val shadowReach = (shadow.radius + maxOf(abs(shadow.offsetX), abs(shadow.offsetY))) /
+    GlassDefaults.SourceDensity
+  return with(density) { (ceil(shadowReach * this.density).toInt() + 1).toDp() }
+}
 
 /** Mutually exclusive views of the same content share the native joined track. */
 @Composable
@@ -96,14 +105,9 @@ private fun Os4NativeTabs(
   val minimumWidth = (textWidth + horizontalPadding * 2) * items.size +
     tabGap * (items.size - 1) + trackPadding * 2
   val scroll = rememberScrollState()
-  val shadow = GlassShadows.Float
   // Native shadow ink lies outside the track. Keep its full reach and one clear
   // physical pixel inside any scroll viewport or clipping parent.
-  val shadowReach = (shadow.radius + maxOf(abs(shadow.offsetX), abs(shadow.offsetY))) /
-    GlassDefaults.SourceDensity
-  val shadowPadding = with(density) {
-    (ceil(shadowReach * this.density).toInt() + 1).toDp()
-  }
+  val shadowPadding = os4ViewTabsShadowPadding(density)
   BoxWithConstraints(modifier.fillMaxWidth()) {
     val viewportWidth = with(density) { constraints.maxWidth.toDp() }
     val availableWidth = (viewportWidth - shadowPadding * 2).coerceAtLeast(0.dp)

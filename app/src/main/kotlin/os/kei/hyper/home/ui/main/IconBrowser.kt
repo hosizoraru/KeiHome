@@ -26,10 +26,12 @@ internal data class IconBrowserSource(val revision: String, val pack: IconPackDe
   val entries: Map<String, IconPackEntry>, val paletteNames: Set<String>, val dynamicNames: Set<String>,
   val nightNames: Set<String> = emptySet(), val systemFallback: SystemIconFallbackManifest? = null,
   val nativeNames: Set<String>? = null, val buildSource: String? = null,
-  val generation: IconGenerationManifest? = null)
+  val generation: IconGenerationManifest? = null,
+  val resourceFormats: Map<String, IconResourceFormat> = emptyMap())
 internal data class IconBrowserRow(val app: InstalledIconCapability, val entry: IconPackEntry?,
   val installed: Boolean = true, val dynamic: Boolean = false,
-  val systemFallback: os.kei.hyper.home.data.SystemIconFallback? = null) {
+  val systemFallback: os.kei.hyper.home.data.SystemIconFallback? = null,
+  val apkApp: InstalledIconCapability = app) {
   val covered get() = entry != null && systemFallback == null
   val key get() = if (installed) "${app.userId}:${app.packageName}" else "resource:${entry?.key}"
 }
@@ -74,8 +76,10 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
           })
         }.getOrNull()
       }
+      val layerAnimatingNames = hashSetOf<String>()
       val animatingNames = hashSetOf<String>()
       val nightFancyNames = hashSetOf<String>()
+      val formats = hashMapOf<String, IconResourceFormat>()
       val allEntries = zip.entries()
       while (allEntries.hasMoreElements()) {
         caller.ensureActive()
@@ -87,7 +91,12 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
         val parts = stripped.split('/')
         if (parts.size >= 3) {
           when (parts[0]) {
-            "animating_icons", "layer_animating_icons" -> {
+            "layer_animating_icons" -> {
+              layerAnimatingNames += parts[1]
+              animatingNames += parts[1]
+              if (nightPrefixed) nightFancyNames += parts[1]
+            }
+            "animating_icons" -> {
               animatingNames += parts[1]
               if (nightPrefixed) nightFancyNames += parts[1]
             }
@@ -124,12 +133,26 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
           selectArchiveVariant(it.variants, dark, context.resources.displayMetrics.densityDpi,
             android.os.Build.VERSION.SDK_INT)?.path
         }
-        if (staticLayersDiffer(selectedPath(false), selectedPath(true)) ||
+        val lightPath = selectedPath(false)
+        val darkPath = selectedPath(true)
+        if (staticLayersDiffer(lightPath, darkPath) ||
           differs("fancy_icons/$name/day.png", "fancy_icons/$name/night.png") ||
           name in nightFancyNames) nights += name
         val manifest = zip.getEntry("fancy_icons/$name/manifest.xml")
         if (manifest == null) {
-          if (name in animatingNames) dynamic += name
+          when {
+            name in layerAnimatingNames -> {
+              dynamic += name
+              formats[name] = IconResourceFormat.LAYER_ANIMATING
+            }
+            name in animatingNames -> {
+              dynamic += name
+              formats[name] = IconResourceFormat.ANIMATING
+            }
+            lightPath?.endsWith("/0.png") == true || darkPath?.endsWith("/0.png") == true ->
+              formats[name] = IconResourceFormat.LAYERED_STATIC
+            else -> formats[name] = IconResourceFormat.STATIC_PNG
+          }
           return@forEach
         }
         val xmlBytes = zip.getInputStream(manifest).use { it.readNBytes(256 * 1024) }
@@ -143,14 +166,28 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
             NativePaletteIcon.recognizes(name, xmlBytes, dayBytes, nightBytes ?: dayBytes, maskBytes, bgBytes)
           else -> isGeneratedPaletteSelector(xml) && maskBytes != null
         }
-        if (paletteBindings) palettes += name
-        if (!paletteBindings && (name in animatingNames ||
-            runCatching { os.kei.hyper.home.iconpack.NativeMamlPair.parse(xmlBytes) }.getOrNull() == null)
-        ) dynamic += name
+        val parsedDayNight = if (paletteBindings) null else {
+          runCatching { os.kei.hyper.home.iconpack.NativeMamlPair.parse(xmlBytes) }.getOrNull()
+        }
+        if (paletteBindings) {
+          palettes += name
+          formats[name] = IconResourceFormat.PALETTE_MAML
+        } else if (name in layerAnimatingNames) {
+          dynamic += name
+          formats[name] = IconResourceFormat.LAYER_ANIMATING
+        } else if (name in animatingNames) {
+          dynamic += name
+          formats[name] = IconResourceFormat.ANIMATING
+        } else if (parsedDayNight != null) {
+          formats[name] = IconResourceFormat.DAY_NIGHT_MAML
+        } else {
+          dynamic += name
+          formats[name] = IconResourceFormat.FANCY_MAML
+        }
       }
+      IconBrowserSource(key, pack, pack.entries.mapNotNull { e -> e.nativeName?.let { it to e } }.toMap(),
+        palettes, dynamic, nights, fallback, nativeNames, buildSource, generation, formats)
     }
-    IconBrowserSource(key, pack, pack.entries.mapNotNull { e -> e.nativeName?.let { it to e } }.toMap(),
-      palettes, dynamic, nights, fallback, nativeNames, buildSource, generation)
   }
 
 private const val MAX_PALETTE_ASSET_BYTES = 4 * 1024 * 1024
@@ -209,7 +246,7 @@ internal fun currentIconBrowserRow(
       dynamic -> IconCapabilityStatus.UNKNOWN; else -> IconCapabilityStatus.NOT_DETECTED },
     monochromeFallbackRecommended = false)
   return IconBrowserRow(resolved, effectiveEntry, installed, dynamic,
-    source?.systemFallback?.takeIf { name in it.names }?.style)
+    source?.systemFallback?.takeIf { name in it.names }?.style, apkApp = app)
 }
 
 internal fun isDevelopmentPackage(packageName: String): Boolean =

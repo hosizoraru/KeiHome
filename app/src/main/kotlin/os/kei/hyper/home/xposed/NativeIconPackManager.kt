@@ -402,6 +402,45 @@ internal object NativeIconPackManager {
     }
   }
 
+  data class AppearancePrimary(
+    val sha256: String,
+    val descriptor: android.os.ParcelFileDescriptor?,
+  ) : java.io.Closeable {
+    override fun close() { descriptor?.close() }
+  }
+
+  /**
+   * Resolves the authoritative primary archive when the active icons file is a flattened
+   * fixed-appearance copy (`light.icons` or `dark.icons`). Returns null when unmanaged or
+   * when Themes does not support this query yet.
+   */
+  fun resolveAppearancePrimary(context: Context, openFd: Boolean = false): AppearancePrimary? = try {
+    asSystemWorker {
+      verifyInstalledContract(context)
+      withNativeImporter(context) { pc ->
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        try {
+          data.writeInterfaceToken(ThemeIconImportRuntime.GRANT_DESCRIPTOR)
+          data.writeInt(if (openFd) 1 else 0)
+          if (!pc.transact(ThemeIconImportRuntime.OPEN_APPEARANCE_PRIMARY, data, reply, 0)) {
+            return@withNativeImporter null
+          }
+          reply.readException()
+          if (reply.readInt() != 1) return@withNativeImporter null
+          val sha256 = reply.readString()?.takeIf { it.length == 64 } ?: return@withNativeImporter null
+          val fd = if (reply.readInt() == 1) {
+            android.os.ParcelFileDescriptor.CREATOR.createFromParcel(reply)
+          } else null
+          AppearancePrimary(sha256, fd)
+        } finally { data.recycle(); reply.recycle() }
+      }
+    }
+  } catch (failure: Exception) {
+    if (failure is InterruptedException) Thread.currentThread().interrupt()
+    null
+  }
+
   private fun approveConverted(pc: IBinder, stage: File, archive: Archive, origin: String?,
     result: ImportResult): ImportResult {
     if (origin == null) return result

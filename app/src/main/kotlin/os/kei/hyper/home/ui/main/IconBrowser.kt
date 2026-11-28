@@ -74,10 +74,48 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
           })
         }.getOrNull()
       }
+      val animatingNames = hashSetOf<String>()
+      val nightFancyNames = hashSetOf<String>()
+      val allEntries = zip.entries()
+      while (allEntries.hasMoreElements()) {
+        caller.ensureActive()
+        val zipEntry = allEntries.nextElement()
+        if (zipEntry.isDirectory) continue
+        val path = zipEntry.name
+        val nightPrefixed = path.startsWith("nightmode/")
+        val stripped = if (nightPrefixed) path.removePrefix("nightmode/") else path
+        val parts = stripped.split('/')
+        if (parts.size >= 3) {
+          when (parts[0]) {
+            "animating_icons", "layer_animating_icons" -> {
+              animatingNames += parts[1]
+              if (nightPrefixed) nightFancyNames += parts[1]
+            }
+            "fancy_icons" -> {
+              if (nightPrefixed || parts[2] == "nightmode") nightFancyNames += parts[1]
+            }
+          }
+        }
+      }
+      fun readBounded(path: String, maxBytes: Int): ByteArray? {
+        val entry = zip.getEntry(path) ?: return null
+        if (entry.isDirectory || entry.size !in 1..maxBytes.toLong()) return null
+        val bytes = zip.getInputStream(entry).use { it.readNBytes(maxBytes + 1) }
+        return bytes.takeIf { it.size <= maxBytes }
+      }
       fun differs(first: String?, second: String?): Boolean {
         val a = first?.let { zip.getEntry(it) } ?: return false
         val b = second?.let { zip.getEntry(it) } ?: return false
         return a.crc != b.crc || a.size != b.size
+      }
+      fun staticLayersDiffer(lightPath: String?, darkPath: String?): Boolean {
+        if (differs(lightPath, darkPath)) return true
+        if (lightPath != null && darkPath != null && lightPath.endsWith("/0.png") && darkPath.endsWith("/0.png")) {
+          val lightLayer1 = lightPath.removeSuffix("/0.png") + "/1.png"
+          val darkLayer1 = darkPath.removeSuffix("/0.png") + "/1.png"
+          if (differs(lightLayer1, darkLayer1)) return true
+        }
+        return false
       }
       index.entries.forEach { entry ->
         caller.ensureActive()
@@ -86,22 +124,36 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
           selectArchiveVariant(it.variants, dark, context.resources.displayMetrics.densityDpi,
             android.os.Build.VERSION.SDK_INT)?.path
         }
-        if (differs(selectedPath(false), selectedPath(true)) ||
-          differs("fancy_icons/$name/day.png", "fancy_icons/$name/night.png")) nights += name
-        val manifest = zip.getEntry("fancy_icons/$name/manifest.xml") ?: return@forEach
+        if (staticLayersDiffer(selectedPath(false), selectedPath(true)) ||
+          differs("fancy_icons/$name/day.png", "fancy_icons/$name/night.png") ||
+          name in nightFancyNames) nights += name
+        val manifest = zip.getEntry("fancy_icons/$name/manifest.xml")
+        if (manifest == null) {
+          if (name in animatingNames) dynamic += name
+          return@forEach
+        }
         val xmlBytes = zip.getInputStream(manifest).use { it.readNBytes(256 * 1024) }
         val xml = String(xmlBytes, Charsets.UTF_8)
-        val paletteBindings = isGeneratedPaletteSelector(xml)
-        if (paletteBindings &&
-          zip.getEntry("fancy_icons/$name/mask.png") != null) palettes += name
-        if (!paletteBindings &&
-          runCatching { os.kei.hyper.home.iconpack.NativeMamlPair.parse(xmlBytes) }.getOrNull() == null
+        val dayBytes = readBounded("fancy_icons/$name/day.png", MAX_PALETTE_ASSET_BYTES)
+        val nightBytes = readBounded("fancy_icons/$name/night.png", MAX_PALETTE_ASSET_BYTES)
+        val maskBytes = readBounded("fancy_icons/$name/mask.png", MAX_PALETTE_ASSET_BYTES)
+        val bgBytes = readBounded("fancy_icons/$name/bg.png", MAX_PALETTE_ASSET_BYTES)
+        val paletteBindings = when {
+          dayBytes != null && maskBytes != null && bgBytes != null ->
+            NativePaletteIcon.recognizes(name, xmlBytes, dayBytes, nightBytes ?: dayBytes, maskBytes, bgBytes)
+          else -> isGeneratedPaletteSelector(xml) && maskBytes != null
+        }
+        if (paletteBindings) palettes += name
+        if (!paletteBindings && (name in animatingNames ||
+            runCatching { os.kei.hyper.home.iconpack.NativeMamlPair.parse(xmlBytes) }.getOrNull() == null)
         ) dynamic += name
       }
     }
     IconBrowserSource(key, pack, pack.entries.mapNotNull { e -> e.nativeName?.let { it to e } }.toMap(),
       palettes, dynamic, nights, fallback, nativeNames, buildSource, generation)
   }
+
+private const val MAX_PALETTE_ASSET_BYTES = 4 * 1024 * 1024
 
 internal fun browserRows(apps: List<InstalledIconCapability>, source: IconBrowserSource?,
   options: IconBrowserOptions, query: String): List<IconBrowserRow> {
@@ -145,16 +197,18 @@ internal fun currentIconBrowserRow(
   },
   installed: Boolean = true,
 ): IconBrowserRow {
-  val name = entry?.nativeName
+  val preserved = installed && app.packageName in source?.generation?.preservedIconPackages.orEmpty()
+  val effectiveEntry = if (preserved) null else entry
+  val name = effectiveEntry?.nativeName
   val dynamic = name in source?.dynamicNames.orEmpty()
-  val resolved = if (entry == null) app else app.copy(
+  val resolved = if (effectiveEntry == null) app else app.copy(
     nightMode = when { dynamic -> IconCapabilityStatus.UNKNOWN
       name in source?.nightNames.orEmpty() -> IconCapabilityStatus.DETECTED
       else -> IconCapabilityStatus.NOT_DETECTED },
     monochrome = when { name in source?.paletteNames.orEmpty() -> IconCapabilityStatus.DETECTED
       dynamic -> IconCapabilityStatus.UNKNOWN; else -> IconCapabilityStatus.NOT_DETECTED },
     monochromeFallbackRecommended = false)
-  return IconBrowserRow(resolved, entry, installed, dynamic,
+  return IconBrowserRow(resolved, effectiveEntry, installed, dynamic,
     source?.systemFallback?.takeIf { name in it.names }?.style)
 }
 
@@ -167,7 +221,8 @@ internal suspend fun browserPreview(model: HomeViewModel, row: IconBrowserRow,
 ) {
     if (source == null || row.entry == null) {
       if (row.installed) model.currentPreviews.loadOriginal(source, row.app, model.previews) else AppIconPreviews()
-    } else model.currentPreviews.load(source, row.entry)
+    } else model.currentPreviews.load(source, row.entry,
+      packageName = row.app.packageName.takeIf { row.installed }, userSerial = row.app.userId)
 }
 
 internal suspend fun loadPreviewOrEmpty(onFailure: (Exception) -> Unit = {},

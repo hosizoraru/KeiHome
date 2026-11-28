@@ -91,7 +91,7 @@ internal class IconPreviewRepository(
         return previewOrNull {
           application.packageManager.getResourcesForApplication(
             target.applicationInfo,
-            Configuration(target.key.configuration).apply {
+            Configuration(target.configuration).apply {
               uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
             },
           )
@@ -149,11 +149,15 @@ internal class IconPreviewRepository(
       ?.getActivityList(app.packageName, user)?.firstOrNull()
     // The scanner groups a package's entries and uses its first entry's label. Preserve that order.
     val info = entry?.activityInfo
-    val appInfo = info?.applicationInfo ?: application.packageManager.getApplicationInfo(app.packageName, 0)
+    val personal = user == android.os.Process.myUserHandle()
+    val appInfo = info?.applicationInfo ?: if (personal) {
+      application.packageManager.getApplicationInfo(app.packageName, 0)
+    } else return null
     val iconId = info?.iconResource ?: appInfo.icon
     val base = Configuration(hostResources.configuration).apply {
       uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
     }
+    val configKey = PreviewConfigKey(base.densityDpi, base.layoutDirection, base.locales.toLanguageTags())
     val applicationInfo = appInfo
     val paths = (listOfNotNull(applicationInfo.sourceDir, applicationInfo.publicSourceDir) +
       applicationInfo.splitSourceDirs.orEmpty().toList() +
@@ -161,14 +165,17 @@ internal class IconPreviewRepository(
     val files = paths.map { path -> File(path).let { ApkStamp(path, it.lastModified(), it.length()) } }
     return Target(
       PreviewKey(
-        app.userId, entry?.componentName ?: ComponentName(app.packageName, app.packageName), app.versionCode, iconId, sizePx, files, base,
+        app.userId, entry?.componentName ?: ComponentName(app.packageName, app.packageName), app.versionCode, iconId, sizePx, files, configKey,
         hostResources.displayMetrics.densityDpi,
       ),
       applicationInfo,
+      base,
     )
   }
 
   private data class ApkStamp(val path: String, val modified: Long, val length: Long)
+
+  private data class PreviewConfigKey(val densityDpi: Int, val layoutDirection: Int, val locales: String)
 
   private data class PreviewKey(
     val userSerial: Long,
@@ -177,12 +184,12 @@ internal class IconPreviewRepository(
     val iconId: Int,
     val size: Int,
     val apks: List<ApkStamp>,
-    val configuration: Configuration,
+    val configuration: PreviewConfigKey,
     val density: Int,
     val maskPath: String? = null,
   )
 
-  private data class Target(val key: PreviewKey, val applicationInfo: ApplicationInfo)
+  private data class Target(val key: PreviewKey, val applicationInfo: ApplicationInfo, val configuration: Configuration)
 
   private class CachedPreview(
     val previews: AppIconPreviews,

@@ -111,4 +111,20 @@ class IconBrowserTest {
         browserRows(apps, source(), IconBrowserOptions(sort = sort, reverse = true), "").map { it.app.packageName })
     }
   }
+
+  @Test fun preservedPackagesBypassThemeEntriesAndKeepOriginalApkCapabilities() {
+    val source = source().copy(
+      generation = IconGenerationManifest(schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,
+        preservedIconPackages = setOf("os.demo.covered")),
+    )
+    val apk = app("os.demo.covered").copy(
+      nightMode = IconCapabilityStatus.DETECTED,
+      monochrome = IconCapabilityStatus.DETECTED,
+    )
+    val row = currentIconBrowserRow(apk, source)
+    assertNull(row.entry)
+    assertFalse(row.covered)
+    assertEquals(IconCapabilityStatus.DETECTED, row.app.nightMode)
+    assertEquals(IconCapabilityStatus.DETECTED, row.app.monochrome)
+  }
 }

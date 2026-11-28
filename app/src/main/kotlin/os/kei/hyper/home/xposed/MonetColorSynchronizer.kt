@@ -49,6 +49,19 @@ internal class MonetColorSynchronizer(
   private val launcherLabels = LauncherLabelLease()
   private val dockGlass = DockGlassLease()
   private val launcherGlass = LauncherGlassLease()
+  @Volatile private var cachedAppearancePrimary: Pair<ActiveIconTheme.SourceStamp, String?>? = null
+
+  private fun resolveAppearancePrimarySha256(context: Context): String? {
+    val stamp = iconTheme.activeArchiveStamp()
+    if (stamp.kind != ActiveIconTheme.Kind.FILE) {
+      cachedAppearancePrimary = null
+      return null
+    }
+    cachedAppearancePrimary?.takeIf { it.first == stamp }?.let { return it.second }
+    val resolved = NativeIconPackManager.resolveAppearancePrimary(context, openFd = false)?.use { it.sha256 }
+    cachedAppearancePrimary = stamp to resolved
+    return resolved
+  }
 
   fun synchronizeLauncherGlass(baseContext: Context, preferences: SharedPreferences?, mayWrite: () -> Boolean): Boolean {
     if (!mayWrite() || Thread.currentThread().isInterrupted) return false
@@ -224,12 +237,25 @@ internal class MonetColorSynchronizer(
       launcherGlassStyle = glassPolicy?.and(3),
       launcherSearchGlassStyle = glassPolicy?.takeIf { searchGlassAvailable }?.ushr(2),
       iconTheme = if (request.includeIconTheme && activeUser == request.userId) {
-        val inventory = iconTheme.describe()
+        val primarySha256 = resolveAppearancePrimarySha256(context)
+        val inventory = iconTheme.describe(primaryIdentity = primarySha256)
         val identity = NativeIconPackManager.identity(context)
+        val openPrimary: (() -> java.io.InputStream?)? = if (primarySha256 == null) null else ({
+          val resolved = NativeIconPackManager.resolveAppearancePrimary(context, openFd = true)
+          if (resolved != null && resolved.sha256 == primarySha256 && resolved.descriptor != null) {
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(resolved.descriptor)
+          } else {
+            resolved?.close()
+            null
+          }
+        })
         inventory.withIdentity(
           identity?.title, identity?.localId, identity?.default, identity?.hash).copy(
-          previewKey = CurrentIconSnapshotPublisher.publish(context, inventory, isCurrent, request.userId)
-            ?.takeIf { isCurrent() && iconTheme.describe().revision == inventory.revision })
+          previewKey = CurrentIconSnapshotPublisher.publish(context, inventory, isCurrent, request.userId, openPrimary)
+            ?.takeIf {
+              isCurrent() &&
+                iconTheme.describe(primaryIdentity = resolveAppearancePrimarySha256(context)).revision == inventory.revision
+            })
       } else null,
       detail = if (state == NativeRuntimeState.UNAVAILABLE) {
         if (activeUser == null) "Foreground user unavailable"

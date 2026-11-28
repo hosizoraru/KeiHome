@@ -402,6 +402,34 @@ internal class ThemeIconImportRuntime(
           }
           return true
         }
+        if (code == OPEN_APPEARANCE_PRIMARY) {
+          require(flags and IBinder.FLAG_ONEWAY == 0 && reply != null)
+          data.enforceInterface(GRANT_DESCRIPTOR)
+          val openFd = data.readInt() == 1
+          require(data.dataAvail() == 0)
+          val resolved = try {
+            appearance(context).openActivePrimary(openFd)
+          } catch (failure: Exception) {
+            if (failure is InterruptedException) Thread.currentThread().interrupt()
+            xposed.log(Log.WARN, TAG, "Primary appearance archive unavailable", failure)
+            null
+          }
+          reply.writeNoException()
+          if (resolved == null) {
+            reply.writeInt(0)
+          } else {
+            val (sha256, fd) = resolved
+            try {
+              reply.writeInt(1)
+              reply.writeString(sha256)
+              reply.writeInt(if (fd == null) 0 else 1)
+              fd?.writeToParcel(reply, android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE)
+            } finally {
+              runCatching { fd?.close() }
+            }
+          }
+          return true
+        }
         if (code != 2 && code != 5) throw SecurityException("Unsupported Themes import bridge transaction")
         return native.transact(code, data, reply, flags)
       } finally { gate.leave() }
@@ -421,6 +449,7 @@ internal class ThemeIconImportRuntime(
     const val REGISTER_APPEARANCE_VARIANTS = 0x004b4803
     const val SYNC_APPEARANCE_VARIANT = 0x004b4804
     const val UNREGISTER_APPEARANCE_VARIANTS = 0x004b4805
+    const val OPEN_APPEARANCE_PRIMARY = 0x004b4806
     private const val AUTO_APPLY_HOOK_ID = "keihome.theme.icon.auto_apply.v1"
     private const val RIGHTS_HOOK_ID = "keihome.theme.converted_icon.rights.v1"
     private const val DOWNLOAD_RIGHTS_HOOK_ID = "keihome.theme.converted_icon.download_rights.v1"

@@ -515,4 +515,20 @@ class ActiveIconThemeTest {
     index.invalidate()
     assertEquals(setOf("com.sample"), index.snapshot(setOf("com.sample"), components).coveredPackages)
   }
+
+  @Test fun appearancePrimaryIdentityKeepsRevisionStableAcrossLightAndDarkArchiveSwaps() {
+    val primaryHash = "a".repeat(64)
+    archive(active, mapOf("res/drawable-xxhdpi/com.sample.app.png" to png()))
+    val index = reader()
+    val lightReport = index.describe(primaryIdentity = primaryHash)
+    val modified = Files.getLastModifiedTime(active.toPath())
+    archive(active, mapOf(
+      "res/drawable-xxhdpi/com.sample.app.png" to png(),
+      "nightmode/res/drawable-xxhdpi/com.sample.app.png" to png(),
+    ))
+    Files.setLastModifiedTime(active.toPath(), FileTime.fromMillis(modified.toMillis() + 5_000))
+    val darkReport = index.describe(primaryIdentity = primaryHash)
+    assertEquals(lightReport.revision, darkReport.revision)
+    assertNotEquals(darkReport.revision, index.describe().revision)
+  }
 }

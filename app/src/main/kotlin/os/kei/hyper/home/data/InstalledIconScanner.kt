@@ -50,8 +50,10 @@ class InstalledIconScanner(private val context: Context) {
   private val overlayRevision = AtomicLong()
   private var inventory: Inventory? = null
 
+  private data class ScannerConfigKey(val densityDpi: Int, val layoutDirection: Int, val locales: String)
+
   private data class Inventory(
-    val scope: PackageInventoryScope<Configuration>,
+    val scope: PackageInventoryScope<ScannerConfigKey>,
     val rows: List<InstalledIconCapability>,
   )
 
@@ -75,7 +77,7 @@ class InstalledIconScanner(private val context: Context) {
     val version: Long,
     val updated: Long,
     val activities: List<Pair<String, Int>>,
-    val configuration: Configuration,
+    val configuration: ScannerConfigKey,
     val overlayRevision: Long,
   )
 
@@ -92,8 +94,15 @@ class InstalledIconScanner(private val context: Context) {
     val users = userManager?.userProfiles.orEmpty()
     check(users.isNotEmpty()) { "User profiles unavailable" }
     val profiles = users.associateBy { userManager?.getSerialNumberForUser(it) ?: -1L }
-    val configuration = Configuration(context.resources.configuration)
-    var scope = PackageInventoryScope(configuration, profiles.keys.toSet(), overlayRevision.get())
+    val configuration = Configuration(context.resources.configuration).apply {
+      uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
+    }
+    val configKey = ScannerConfigKey(
+      configuration.densityDpi,
+      configuration.layoutDirection,
+      configuration.locales.toLanguageTags(),
+    )
+    var scope = PackageInventoryScope(configKey, profiles.keys.toSet(), overlayRevision.get())
     val previous = inventory
     val inspector = IconResourceInspector(packageManager)
     val revision = assessments.revision
@@ -186,9 +195,14 @@ class InstalledIconScanner(private val context: Context) {
       val apk = app.sourceDir?.let {
         overlayApkIdentity(packageName, app.uid, listOf(it) + app.splitSourceDirs.orEmpty())
       }
+      val configKey = ScannerConfigKey(
+        configuration.densityDpi,
+        configuration.layoutDirection,
+        configuration.locales.toLanguageTags(),
+      )
       val key = apk?.let { AssessmentKey(packageName, serial, it, version, updated,
         sourceActivities.map { activity -> activity.name to activity.iconResource },
-        configuration, overlayRevision) }
+        configKey, overlayRevision) }
       assessments.resolve(key, revision, cacheable = {
         it.nightMode != IconSupportStatus.UNKNOWN && it.monochrome != IconSupportStatus.UNKNOWN
       }) {

@@ -278,8 +278,6 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     field = MutableStateFlow(ThemeEffectsUiState())
   val apps: StateFlow<AppsUiState>
     field = MutableStateFlow(AppsUiState())
-  val filter: StateFlow<Int>
-    field = MutableStateFlow(0)
   val refreshing: StateFlow<Set<Int>>
     field = MutableStateFlow(emptySet())
   val refreshResults: StateFlow<Map<Int, PageRefreshResult>>
@@ -604,8 +602,6 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     launch { while (true) { readPalette(); delay(5_000) } }
   }
 
-  fun setFilter(value: Int) { filter.value = value }
-
   fun refresh(page: Int, desktopSection: DesktopSection = DesktopSection.OVERVIEW) {
     if (page in refreshing.value) return
     refreshing.update { it + page }
@@ -664,7 +660,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
           }
         }
         val failed = !wallpaperRefreshed || monet.value.readFailed ||
-          ((page == 0 || page == 3) && (runtime.value.readFailed || runtime.value.timedOut)) ||
+          ((page == 0 || page == 1 || page == 3) && (runtime.value.readFailed || runtime.value.timedOut)) ||
           ((page == 0 || page == 2 || page == 3) && framework.value.readFailed) ||
           (page == 3 && (iconPacks.value.error != null || iconPacks.value.failedSources > 0)) ||
           (page == 3 && (themeEffects.value.readFailed || themeEffects.value.saveFailed)) ||
@@ -1204,10 +1200,14 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     }
   }
 
-  private fun clearBrowserSource() {
+  private fun cancelBrowserSourceRead() {
     browserSourceRequest++
     browserSourceRead?.cancel()
     browserSourceRead = null
+  }
+
+  private fun clearBrowserSource() {
+    cancelBrowserSourceRead()
     browserSource.value = null
   }
 
@@ -1264,7 +1264,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
             }
             if (theme?.previewKey == null) clearBrowserSource()
             else if (browserSource.value?.revision != theme.previewKey) {
-              clearBrowserSource()
+              cancelBrowserSourceRead()
               val request = browserSourceRequest
               val sourceJob = viewModelScope.async(start = CoroutineStart.LAZY) {
                 readBrowserSource(getApplication(), theme)

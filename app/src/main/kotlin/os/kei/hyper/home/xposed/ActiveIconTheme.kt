@@ -92,9 +92,11 @@ internal class ActiveIconTheme(
     }.toMap().takeIf { generation == revision.get() }.orEmpty()
   }
 
+  fun activeArchiveStamp(): SourceStamp = stamp(activeIcons)
+
   /** Uses the same cached source inventory as the native-selection policy. */
   @Synchronized
-  fun describe(): SystemIconThemeReport {
+  fun describe(primaryIdentity: String? = null): SystemIconThemeReport {
     val generation = revision.get()
     val active = index(activeIcons, directory = false, generation)
     val primary = if (active.stamp.kind == Kind.MISSING) index(stockIcons, directory = false, generation) else active
@@ -102,6 +104,7 @@ internal class ActiveIconTheme(
     val complete = generation == revision.get() && sources.all { it.inventory?.complete == true }
     val names = if (complete) sources.flatMap { it.inventory?.names.orEmpty() }.toSet() else emptySet()
     val nightNames = if (complete) sources.flatMap { it.inventory?.nightNames.orEmpty() }.toSet() else emptySet()
+    val stablePrimary = primaryIdentity?.takeIf { active.stamp.kind == Kind.FILE }
     return SystemIconThemeReport(
       source = when (active.stamp.kind) {
         Kind.MISSING -> SystemIconThemeReport.Source.DEFAULT
@@ -113,7 +116,10 @@ internal class ActiveIconTheme(
       resourceCount = if (complete) names.size else 0,
       nightResourceCount = if (complete) nightNames.size else 0,
       complete = complete,
-      revision = sources.joinToString(";") { "${it.stamp.identity}:${it.stamp.size}:${it.stamp.modified}:$generation" },
+      revision = sources.mapIndexed { index, source ->
+        if (index == 0 && stablePrimary != null) "appearance-primary:$stablePrimary:$generation"
+        else "${source.stamp.identity}:${source.stamp.size}:${source.stamp.modified}:$generation"
+      }.joinToString(";"),
       version = primary.inventory?.version,
     )
   }

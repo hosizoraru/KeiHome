@@ -58,30 +58,44 @@ internal class CurrentIconPreviewRepository(
       if (!file.isFile) return@withContext originals.load(app)
       val maskKey = MaskKey(source.revision, file.absolutePath, file.length(), file.lastModified(), epoch)
       val cached = synchronized(maskLock) { masks.get(maskKey) }
-      val mask = if (cached != null) cached.mask else ZipFile(file).use {
-        publishedMask(it, file, source.revision, epoch)
+      val mask = if (cached != null) cached.mask else try {
+        ZipFile(file).use { publishedMask(it, file, source.revision, epoch) }
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        null
       }
       val original = originals.load(app, colorMask = mask)
       return@withContext if (mask == null) original else original.copy(maskPathData = mask.pathData)
     }
   }
 
-  suspend fun load(source: IconBrowserSource, entry: IconPackEntry): AppIconPreviews {
+  suspend fun load(
+    source: IconBrowserSource,
+    entry: IconPackEntry,
+    packageName: String? = null,
+    userSerial: Long = -1L,
+  ): AppIconPreviews {
     val epoch = synchronized(lock) { generation }
     return withContext(worker) {
       val caller = currentCoroutineContext()
       caller.ensureActive()
       val file = (source.pack.source as IconPackSource.Imported).record.originalFile
+      val config = application.resources.configuration
+      val configKey = ConfigKey(config.densityDpi, config.layoutDirection, config.locales.toLanguageTags())
       val key = Key(source.revision, source.pack.id, entry.key, file.absolutePath,
-        file.length(), file.lastModified(), Configuration(application.resources.configuration))
+        file.length(), file.lastModified(), configKey, packageName, userSerial)
       requests[(key.hashCode() and Int.MAX_VALUE) % requests.size].withLock {
-        synchronized(lock) { cache.get(key)?.let { return@withContext it } }
+        synchronized(lock) {
+          if (epoch == generation) cache.get(key)?.let { return@withContext it }
+        }
         running.withPermit {
           var day: Bitmap? = null
           var night: Bitmap? = null
           var mono: Bitmap? = null
           var background: Bitmap? = null
           val name = entry.nativeName
+          var compactFancyPair = false
           val mask = ZipFile(file).use { zip ->
             val applied = publishedMask(zip, file, source.revision, epoch)
             fun png(path: String, colored: Boolean = false): Bitmap? {
@@ -108,10 +122,15 @@ internal class CurrentIconPreviewRepository(
             if (name !in source.dynamicNames) {
               day = png("fancy_icons/$name/day.png", colored = true) ?: day
               night = png("fancy_icons/$name/night.png", colored = true) ?: night
+              if (day != null && night == null && zip.getEntry("fancy_icons/$name/night.png") == null &&
+                zip.getEntry("fancy_icons/$name/manifest.xml") != null) {
+                compactFancyPair = true
+                night = day
+              }
             }
             applied
           }
-          if (day == null || night == null) {
+          if (!compactFancyPair && (day == null || night == null)) {
             val pair = loadArtwork(source.pack, entry)
             day = day ?: pair.light?.let {
               IconMaskPolicy.clipIfExceeds(it, mask, check = { caller.ensureActive() }, recycleSource = false)
@@ -120,6 +139,8 @@ internal class CurrentIconPreviewRepository(
               IconMaskPolicy.clipIfExceeds(it, mask, check = { caller.ensureActive() }, recycleSource = false)
             }
           }
+          if (night == null && day != null) night = day
+          if (day == null && night != null) day = night
           caller.ensureActive()
           val result = AppIconPreviews(day, night, mono, mono, backgroundMask = background,
             maskPathData = mask?.pathData)
@@ -156,8 +177,9 @@ internal class CurrentIconPreviewRepository(
     }.forEach(cache::remove)
   }
 
+  private data class ConfigKey(val densityDpi: Int, val layoutDirection: Int, val locales: String)
   private data class Key(val revision: String, val pack: String, val entry: String,
-    val path: String, val bytes: Long, val modified: Long, val configuration: Configuration,
+    val path: String, val bytes: Long, val modified: Long, val configuration: ConfigKey,
     val packageName: String? = null, val userSerial: Long = -1L)
   private data class MaskKey(val revision: String, val path: String, val bytes: Long, val modified: Long, val epoch: Long)
   private data class PublishedMask(val mask: NativeAdaptiveIconMask?)

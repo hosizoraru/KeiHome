@@ -1,6 +1,7 @@
 package os.kei.hyper.home.xposed
 
 import android.content.Context
+import android.os.ParcelFileDescriptor
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -68,6 +69,23 @@ internal class ThemeAppearanceVariants(private val context: Context) {
   } catch (failure: Exception) {
     if (failure is InterruptedException) Thread.currentThread().interrupt()
     emptySet()
+  }
+
+  /**
+   * When the active icons archive is a flattened fixed-appearance copy (`light.icons` or
+   * `dark.icons`), resolves its verified primary archive so status reports and preview snapshots
+   * retain full day/night artwork, Monet masks, and a stable revision across appearance swaps.
+   */
+  fun openActivePrimary(openFd: Boolean = true): Pair<String, ParcelFileDescriptor?>? = synchronized(lock) {
+    val active = File(ACTIVE)
+    val key = statKey(active) ?: return null
+    val current = currentDigest(active, key)
+    val record = records().lastOrNull { current == it.light || current == it.dark } ?: return null
+    val primaryFile = File(record.primaryContent)
+    val primaryKey = statKey(primaryFile) ?: return null
+    if (currentDigest(primaryFile, primaryKey) != record.primary) return null
+    val fd = if (openFd) ParcelFileDescriptor.open(primaryFile, ParcelFileDescriptor.MODE_READ_ONLY) else null
+    record.primary.sha256 to fd
   }
 
   fun register(

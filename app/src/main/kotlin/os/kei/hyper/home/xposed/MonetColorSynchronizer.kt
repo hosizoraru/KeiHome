@@ -240,10 +240,10 @@ internal class MonetColorSynchronizer(
         val primarySha256 = resolveAppearancePrimarySha256(context)
         val inventory = iconTheme.describe(primaryIdentity = primarySha256)
         val identity = NativeIconPackManager.identity(context)
-        val openPrimary: (() -> java.io.InputStream?)? = if (primarySha256 == null) null else ({
+        val openPrimary: (() -> android.os.ParcelFileDescriptor?)? = if (primarySha256 == null) null else ({
           val resolved = NativeIconPackManager.resolveAppearancePrimary(context, openFd = true)
           if (resolved != null && resolved.sha256 == primarySha256 && resolved.descriptor != null) {
-            android.os.ParcelFileDescriptor.AutoCloseInputStream(resolved.descriptor)
+            resolved.descriptor
           } else {
             resolved?.close()
             null

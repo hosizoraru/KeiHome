@@ -402,13 +402,18 @@ private fun CapabilityPill(label: String, status: IconCapabilityStatus, positive
     IconCapabilityStatus.NOT_DETECTED -> R.string.apps_not_provided
     IconCapabilityStatus.UNKNOWN -> R.string.status_needs_verification
   })
+  val darkTheme = LocalKeiHomeDarkTheme.current
   val color = when (status) {
     IconCapabilityStatus.DETECTED -> positiveColor ?: MiuixTheme.colorScheme.primary
     IconCapabilityStatus.NOT_DETECTED -> MiuixTheme.colorScheme.onSurfaceSecondary
     IconCapabilityStatus.UNKNOWN -> colorResource(
-      if (LocalKeiHomeDarkTheme.current) R.color.status_hero_warning_accent_dark else R.color.status_hero_warning_accent)
+      if (darkTheme) R.color.status_hero_warning_accent_dark else R.color.status_hero_warning_accent)
   }
-  Row(Modifier.squircleBackground(color.copy(alpha = 0.11f), 9.dp)
+  val fillAlpha = when {
+    status == IconCapabilityStatus.NOT_DETECTED -> if (darkTheme) 0.14f else 0.10f
+    else -> if (darkTheme) 0.18f else 0.15f
+  }
+  Row(Modifier.squircleBackground(color.copy(alpha = fillAlpha), 9.dp)
     .padding(horizontal = 8.dp, vertical = 3.5.dp).semantics(mergeDescendants = true) { stateDescription = value },
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
     Text(label, style = MiuixTheme.textStyles.footnote2, color = color)
@@ -444,8 +449,8 @@ private fun IconVariant(label: String, bitmap: Bitmap?, modifier: Modifier,
       surfaceDark != null -> IconPreviewArtworkFrame { artwork() }
       wellTone != null -> {
         val wellColor = when (wellTone) {
-          PreviewWellTone.LIGHT -> if (darkTheme) Color(0xFF31343C) else Color(0xFFF3F4F8)
-          PreviewWellTone.DARK -> if (darkTheme) Color(0xFF22252D) else Color(0xFFE6E8EF)
+          PreviewWellTone.LIGHT -> if (darkTheme) Color(0xFF343842) else Color(0xFFF3F4F8)
+          PreviewWellTone.DARK -> if (darkTheme) Color(0xFF282B33) else Color(0xFFE6E8EF)
         }
         Box(
           modifier = Modifier.fillMaxWidth().height(size + 14.dp).squircleBackground(wellColor, 14.dp),

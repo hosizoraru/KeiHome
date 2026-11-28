@@ -425,7 +425,7 @@ internal class ThemeIconImportRuntime(
               reply.writeInt(if (fd == null) 0 else 1)
               fd?.writeToParcel(reply, android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE)
             } finally {
-              runCatching { fd?.close() }
+              try { fd?.close() } catch (_: Exception) {}
             }
           }
           return true

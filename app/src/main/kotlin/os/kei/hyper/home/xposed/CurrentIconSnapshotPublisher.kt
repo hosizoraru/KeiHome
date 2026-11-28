@@ -2,17 +2,18 @@ package os.kei.hyper.home.xposed
 
 import android.content.Context
 import android.content.pm.LauncherApps
+import android.os.ParcelFileDescriptor
 import android.os.UserHandle
+import android.util.Log
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.zip.CRC32
 import java.util.zip.CheckedInputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
-import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import os.kei.hyper.home.status.CurrentIconSnapshot
 import os.kei.hyper.home.status.RuntimeStatusInbox
@@ -33,7 +34,7 @@ internal object CurrentIconSnapshotPublisher {
     report: SystemIconThemeReport,
     current: () -> Boolean,
     userId: Int = 0,
-    openPrimary: (() -> InputStream?)? = null,
+    openPrimary: (() -> ParcelFileDescriptor?)? = null,
   ): String? { return try {
     val path = report.archivePath ?: return null
     require(path in setOf("/data/system/theme/icons", "/system/media/theme/default/icons"))
@@ -57,7 +58,7 @@ internal object CurrentIconSnapshotPublisher {
       checkCurrent()
       return key
     }
-    val primaryStream = if (openPrimary != null) openPrimary() ?: return null else null
+    val primaryDescriptor = if (openPrimary != null) openPrimary() ?: return null else null
     val written = hashSetOf<String>()
     val nativeArt = hashSetOf<String>()
     var preservedPackages = emptySet<String>()
@@ -76,57 +77,42 @@ internal object CurrentIconSnapshotPublisher {
             open().use { budget.copy(it, output, size) }
             output.closeEntry()
           }
-          fun writeEntryNoClose(name: String, size: Long, input: InputStream) {
-            checkCurrent()
-            IconPackArchive.validatePath(name)
-            if (!written.add(name)) return
-            output.putNextEntry(ZipEntry(name))
-            if (size >= 0L) budget.copy(input, output, size) else budget.copyUnbounded(input, output)
-            output.closeEntry()
-          }
-          if (primaryStream != null) {
-            val allNames = arrayListOf<String>()
-            ZipInputStream(primaryStream).use { zis ->
-              var count = 0
-              while (true) {
-                checkCurrent()
-                val entry = zis.nextEntry ?: break
-                count++
-                require(count <= limits.maxEntries)
-                IconPackArchive.validatePath(entry.name)
-                allNames += entry.name
-                if (!entry.isDirectory && entry.name != IconBuildInventory.NAMES_PATH &&
-                  selection.includes(entry.name)) {
-                  if (entry.size >= 0L) {
-                    require(entry.size <= limits.maxEntryBytes)
-                    if (entry.compressedSize >= 0L) {
-                      require(entry.size <= maxOf(1L, entry.compressedSize) * limits.maxCompressionRatio)
-                    }
-                  }
+          if (primaryDescriptor != null) {
+            FileInputStream(primaryDescriptor.fileDescriptor).use { fis ->
+              ChannelZipArchive(fis.channel, limits.maxEntries, limits.maxInputBytes) {}.use { archive ->
+                val originalNames = nativeFallbackProtectedNames(archive.entries.asSequence().map {
+                  checkCurrent()
+                  IconPackArchive.validatePath(it.name)
+                  it.name
+                })
+                archive.entries.asSequence().filterNot { it.isDirectory }.forEach { entry ->
+                  checkCurrent()
+                  if (entry.name == IconBuildInventory.NAMES_PATH) return@forEach
+                  if (!selection.includes(entry.name)) return@forEach
+                  require(entry.size in 0..limits.maxEntryBytes && entry.compressedSize >= 0 &&
+                    entry.size <= maxOf(1L, entry.compressedSize) * limits.maxCompressionRatio)
                   recordOwner(entry.name)
-                  if (entry.name == IconGenerationManifest.PATH) {
-                    val captured = ByteArrayOutputStream()
-                    val copied = if (entry.size >= 0L) budget.copy(zis, captured, entry.size)
-                      else budget.copyUnbounded(zis, captured)
-                    val bytes = captured.toByteArray()
+                  val crc = CRC32()
+                  if (entry.name == IconGenerationManifest.PATH && entry.size in 1..IconGenerationManifest.MAX_BYTES) {
+                    val bytes = CheckedInputStream(archive.openEntry(entry), crc).use {
+                      it.readNBytes(IconGenerationManifest.MAX_BYTES + 1)
+                    }
+                    require(bytes.size.toLong() == entry.size && crc.value == entry.crc) {
+                      "Snapshot source CRC mismatch"
+                    }
                     preservedPackages = runCatching {
                       IconGenerationManifest.decode(bytes).preservedIconPackages
                     }.getOrDefault(emptySet())
-                    IconPackArchive.validatePath(entry.name)
-                    if (written.add(entry.name)) {
-                      output.putNextEntry(ZipEntry(entry.name))
-                      output.write(bytes, 0, copied.toInt())
-                      output.closeEntry()
-                    }
+                    write(entry.name, entry.size) { ByteArrayInputStream(bytes) }
                   } else {
-                    writeEntryNoClose(entry.name, entry.size, zis)
+                    write(entry.name, entry.size) { CheckedInputStream(archive.openEntry(entry), crc) }
+                    require(crc.value == entry.crc) { "Snapshot source CRC mismatch" }
                   }
                 }
-                zis.closeEntry()
+                val encodedNames = IconBuildInventory.encodeNames(originalNames)
+                write(IconBuildInventory.NAMES_PATH, encodedNames.size.toLong()) { encodedNames.inputStream() }
               }
             }
-            val encodedNames = IconBuildInventory.encodeNames(nativeFallbackProtectedNames(allNames.asSequence()))
-            write(IconBuildInventory.NAMES_PATH, encodedNames.size.toLong()) { encodedNames.inputStream() }
           } else {
             ZipFile(path).use { zip ->
               require(zip.size() <= limits.maxEntries)
@@ -182,12 +168,15 @@ internal object CurrentIconSnapshotPublisher {
         }
       }
     } finally {
-      runCatching { primaryStream?.close() }
+      try { primaryDescriptor?.close() } catch (_: Exception) {}
     }
     checkCurrent()
     val publishedReady = context.contentResolver.call(RuntimeStatusInbox.AUTHORITY, "preview_ready", key, null)
       ?.getBoolean("accepted") == true
     if (publishedReady) key else null
-  } catch (_: Exception) { null }
+  } catch (failure: Exception) {
+    Log.w("KeiHomeSnapshot", "Snapshot publish unavailable", failure)
+    null
+  }
   }
 }

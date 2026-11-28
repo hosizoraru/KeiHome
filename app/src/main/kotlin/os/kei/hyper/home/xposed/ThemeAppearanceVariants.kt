@@ -83,9 +83,9 @@ internal class ThemeAppearanceVariants(private val context: Context) {
     val record = records().lastOrNull { current == it.light || current == it.dark } ?: return null
     val primaryFile = File(record.primaryContent)
     val primaryKey = statKey(primaryFile) ?: return null
+    if (!openFd) return record.primary.sha256 to null
     if (currentDigest(primaryFile, primaryKey) != record.primary) return null
-    val fd = if (openFd) ParcelFileDescriptor.open(primaryFile, ParcelFileDescriptor.MODE_READ_ONLY) else null
-    record.primary.sha256 to fd
+    record.primary.sha256 to ParcelFileDescriptor.open(primaryFile, ParcelFileDescriptor.MODE_READ_ONLY)
   }
 
   fun register(

@@ -171,10 +171,6 @@ internal fun SettingsSectionContent(model: HomeViewModel, section: SettingsSecti
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.observeDesktopStatus() }
       }
     }) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(model, lifecycle) {
-      lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.observeFallbackResources() }
-    }
     onOpenPerfectIcons?.let { IconFallbackSettingsEntry(it) }
   }
 }

@@ -23,4 +23,7 @@
     <string name="extra_icons_fileyan">Fileyan</string>
     <string name="extra_icons_uu_remote">UU Remote</string>
     <string name="extra_icons_original">元のアイコン</string>
+    <string name="extra_icons_summary_count">有効 %1$d / %2$d</string>
+    <string name="extra_icons_light_mode_note">現在の外観が「常にライト」のため、ダーク追加アイコンはシステム準拠またはダーク時に適用されます。</string>
+    <string name="extra_icons_not_installed">未インストール</string>
 </resources>

@@ -102,8 +102,11 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
     }
   }
   BackHandler(enabled = !root) { back() }
+  // Track last handled save counter so configuration changes or returning from library never wipe navigation state.
+  var lastHandledSaved by rememberSaveable { mutableLongStateOf(state.saved) }
   LaunchedEffect(state.saved) {
-    if (state.saved > 0) {
+    if (state.saved > lastHandledSaved) {
+      lastHandledSaved = state.saved
       showCandidate = false; targetPackage = null; packId = null; uncustomized = false; rootQuery = ""
     }
   }
@@ -157,9 +160,21 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
   val apps = remember(SnapshotIdentity(newApps), appOrigin) {
     newApps.filter { customIconMatchesOrigin(it.systemApp, appOrigin) }
   }
-  val searchedSaved = remember(SnapshotIdentity(state.selections), query) {
-    state.selections.filter { it.appLabel.contains(query, true) || it.packageName.contains(query, true) ||
-      it.sourceTitle.contains(query, true) }
+  val localizedSourceTitles = remember(catalogIdentity, styleLabels) {
+    catalog.packs.associate { card ->
+      val p = card.pack
+      val localized = if (p.source is IconPackSource.Builtin && p.colorOsProfile != null) {
+        styleLabels[p.colorOsProfile.style]?.let { "ColorOS · $it" } ?: p.displayName
+      } else p.displayName
+      p.id to localized
+    }
+  }
+  val searchedSaved = remember(SnapshotIdentity(state.selections), rootQuery, localizedSourceTitles) {
+    state.selections.filter { item ->
+      item.appLabel.contains(rootQuery, true) || item.packageName.contains(rootQuery, true) ||
+        item.sourceTitle.contains(rootQuery, true) ||
+        localizedSourceTitles[item.sourceId]?.contains(rootQuery, true) == true
+    }
   }
   val savedRows = remember(SnapshotIdentity(searchedSaved), SnapshotIdentity(state.origins), appOrigin) {
     searchedSaved.filter { customIconMatchesOrigin(state.origins[it.packageName], appOrigin) }
@@ -194,8 +209,7 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
   // Retain search results while the worker computes; origin switching uses these cached buckets.
   val grid = matches.value ?: List(3) { emptyList() }
   val entries = grid[iconOrigin]
-  val entryRows = remember(SnapshotIdentity(entries)) { entries.chunked(3) }
-  Scaffold(backdrop = backdrop, topBar = {
+  Scaffold(backdrop = backdrop, modifier = Modifier.testTag("custom-icons.page"), topBar = {
     BlurredBar(backdrop, backdrop != null) {
       TopAppBar(title = title, scrollBehavior = behavior,
         color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
@@ -220,9 +234,9 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
                 state.apps.count { it.packageName !in savedPackages && (state.showHidden || !it.hiddenByDefault ||
                   it.packageName in preferences.preservedIconPackages) })),
             selectedIndex = if (uncustomized) 1 else 0, onSelect = { uncustomized = it == 1 },
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).testTag("custom-icons.views"))
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("custom-icons.views"))
           else if (packId != null) CustomIconOriginTabs(grid.map { it.size }, iconOrigin,
-            onSelect = { iconOrigin = it }, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+            onSelect = { iconOrigin = it }, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         })
     }
   }) { padding ->
@@ -231,10 +245,15 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
       packId == null -> 1
       else -> 2
     }
+    BoxWithConstraints(
+      Modifier.fillMaxSize()
+        .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
+    ) {
+      val gridColumns = ((maxWidth - 32.dp) / 108.dp).toInt().coerceIn(3, 6)
+      val entryRows = remember(SnapshotIdentity(entries), gridColumns) { entries.chunked(gridColumns) }
     AnimatedContent(
       targetState = depth,
-      modifier = Modifier.fillMaxSize()
-        .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
+      modifier = Modifier.fillMaxSize(),
       transitionSpec = {
         val forward = targetState > initialState
         val enterOffset: (Int) -> Int = { if (forward) it / 5 else -it / 5 }
@@ -250,40 +269,66 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
         1 -> sourceList
         else -> iconList
       }
+      val levelQuery = when (level) {
+        0 -> rootQuery
+        1 -> sourceQuery
+        else -> iconQuery
+      }
       Os4LazyColumn(state = levelList,
         modifier = Modifier.fillMaxSize().keiHomeTopBarScroll(behavior),
         listModifier = Modifier.testTag("custom-icons.list"),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp,
           top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 24.dp),
         topAppBarScrollBehavior = behavior,
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
       if (levelRoot) item("origins", contentType = "origins") {
           val origins = if (uncustomized) newApps.map { it.systemApp }
             else searchedSaved.map { state.origins[it.packageName] }
-          CustomIconOriginTabs(listOf(origins.size, origins.count { it == false }, origins.count { it == true }),
+          CustomIconOriginChips(listOf(origins.size, origins.count { it == false }, origins.count { it == true }),
             appOrigin, onSelect = { appOrigin = it })
       }
       item("search", contentType = "search") {
         Column {
-          Os4SearchField(query = query, onQueryChange = {
+          Os4SearchField(query = levelQuery, onQueryChange = {
             when { levelRoot -> rootQuery = it; level == 1 -> sourceQuery = it; else -> iconQuery = it }
           },
             modifier = Modifier.fillMaxWidth(), inputModifier = Modifier.testTag("custom-icons.search"),
             label = stringResource(if (levelRoot) R.string.preserved_icons_search else R.string.custom_icons_search),
-            searching = matches.status.showProgress)
+            searching = level == 2 && matches.status.showProgress)
           if (level == 2) LocalSearchError(matches.status)
+        }
+      }
+      if (!state.ready || state.loading || state.busy || catalog.loading && !levelRoot) item("loading") {
+        Row(Modifier.padding(horizontal = 4.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+          verticalAlignment = Alignment.CenterVertically) {
+          CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
+          Text(stringResource(if (state.busy) R.string.custom_icons_saving else R.string.custom_icons_loading),
+            style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceSecondary)
+        }
+      }
+      if (state.failed) item("error") {
+        Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+          BasicComponent(title = stringResource(R.string.custom_icons_error), onClick = controller::load)
         }
       }
       if (levelRoot) {
         if (uncustomized) items(apps, key = { it.packageName }, contentType = { "app" }) { app ->
           val pressSource = rememberOs4PressSource()
+          val isPreserved = app.packageName in preferences.preservedIconPackages
           Card(Modifier.fillMaxWidth().animateItem(), insideMargin = PaddingValues(0.dp)) {
             BasicComponent(title = app.label, summary = app.packageName, enabled = state.ready && !state.busy,
               interactionSource = pressSource,
               modifier = Modifier.glassPress(pressSource, state.ready && !state.busy)
                 .testTag("custom-icons.app.${app.packageName}"),
               startAction = { OriginalPreservedIcon(app, controller.inventory, configuration) },
-              endActions = { Os4TrailingChevron() },
+              endActions = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                  if (isPreserved) {
+                    MetadataPill(stringResource(R.string.pack_completion_badge_preserved), Os4BadgePalette.Blue)
+                  }
+                  Os4TrailingChevron()
+                }
+              },
               onClick = { dismissSearch(); targetPackage = app.packageName })
           }
         } else items(savedRows, key = { it.packageName }, contentType = { "custom" }) { item ->
@@ -412,26 +457,14 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
                       style = MiuixTheme.textStyles.footnote2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                   }
                 }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                repeat(gridColumns - row.size) { Spacer(Modifier.weight(1f)) }
               }
             }
           }
           else -> item("unavailable") { Text(stringResource(R.string.custom_icons_source_missing)) }
         }
       }
-      if (!state.ready || state.loading || state.busy || catalog.loading && !levelRoot) item("loading") {
-        Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
-          verticalAlignment = Alignment.CenterVertically) {
-          CircularProgressIndicator(size = 18.dp, strokeWidth = 2.dp)
-          Text(stringResource(if (state.busy) R.string.custom_icons_saving else R.string.custom_icons_loading),
-            style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceSecondary)
-        }
-      }
-      if (state.failed) item("error") {
-        Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-          BasicComponent(title = stringResource(R.string.custom_icons_error), onClick = controller::load)
-        }
-      }
+    }
     }
     }
     val inspectedItem = inspecting
@@ -661,6 +694,43 @@ private fun CustomIconOriginTabs(counts: List<Int>, selected: Int, onSelect: (In
   Os4ViewTabs(items = listOf(R.string.browser_all, R.string.browser_badge_user, R.string.browser_badge_system)
     .mapIndexed { index, label -> "${stringResource(label)} (${counts[index]})" },
     selectedIndex = selected, onSelect = onSelect, modifier = modifier.fillMaxWidth().testTag("custom-icons.origins"))
+}
+
+@Composable
+private fun CustomIconOriginChips(
+  counts: List<Int>,
+  selected: Int,
+  onSelect: (Int) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val labels = listOf(R.string.browser_all, R.string.browser_badge_user, R.string.browser_badge_system)
+  FlowRow(
+    modifier = modifier.fillMaxWidth().testTag("custom-icons.origins"),
+    horizontalArrangement = Arrangement.spacedBy(8.dp),
+    verticalArrangement = Arrangement.spacedBy(6.dp),
+  ) {
+    labels.forEachIndexed { index, labelRes ->
+      val isSelected = selected == index
+      val accent = MiuixTheme.colorScheme.primary
+      val bg = if (isSelected) accent.copy(alpha = 0.16f) else MiuixTheme.colorScheme.surfaceContainer
+      val fg = if (isSelected) accent else MiuixTheme.colorScheme.onSurfaceSecondary
+      Box(
+        Modifier
+          .squircleBackground(bg, 10.dp)
+          .os4Clickable(cornerRadius = 10.dp) { onSelect(index) }
+          .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+      ) {
+        Text(
+          "${stringResource(labelRes)} (${counts[index]})",
+          style = MiuixTheme.textStyles.footnote1,
+          fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.SemiBold
+          else androidx.compose.ui.text.font.FontWeight.Normal,
+          color = fg,
+        )
+      }
+    }
+  }
 }
 
 @Composable

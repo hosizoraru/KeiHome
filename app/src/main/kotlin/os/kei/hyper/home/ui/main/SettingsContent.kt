@@ -100,7 +100,8 @@ internal fun SettingsContent(
       R.string.recommended_mappings_weibo_lite_help,
       R.string.recommended_mappings_coloros_title, R.string.recommended_mappings_coloros_summary,
       R.string.recommended_mappings_coloros_help)
-  val fallback = migratedSearch && matches(SettingsSection.HOOK, R.string.settings_hook_section,
+  val fallback = migratedSearch && matches(SettingsSection.PACKS, R.string.icon_fallback_title,
+    R.string.icon_fallback_entry_summary, R.string.perfect_completion_title, R.string.perfect_completion_summary,
     R.string.system_fallback_title, R.string.system_fallback_summary, R.string.system_fallback_default,
     R.string.system_fallback_classic, R.string.system_fallback_boundless,
     R.string.coloros_other_packs_title, R.string.coloros_other_packs_summary, extra = "ColorOS ART+")

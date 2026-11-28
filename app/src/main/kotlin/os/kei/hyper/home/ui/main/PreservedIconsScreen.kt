@@ -111,7 +111,8 @@ internal fun PreservedIconsScreen(model: HomeViewModel, onBack: () -> Unit) {
   var conflict by rememberSaveable { mutableStateOf<String?>(null) }
   var showConflict by rememberSaveable { mutableStateOf(false) }
   val context = LocalContext.current
-  val inventory = remember(context) { PreservedIconInventory(context) }
+  // Share HomeViewModel's single PreservedIconInventory instead of launching a second full package scan.
+  val inventory = customController.inventory
   val configuration = LocalConfiguration.current
   val configurationKey = configuration.toString()
   val localeTag = androidx.compose.ui.text.intl.Locale.current.toLanguageTag()
@@ -145,7 +146,10 @@ internal fun PreservedIconsScreen(model: HomeViewModel, onBack: () -> Unit) {
       }.conflate().collect {
         val batch = pending.drain()
         if (!batch.global && batch.targets.isEmpty()) return@collect
-        value = value.copy(loading = true, failed = false)
+        // Avoid flashing the loading banner on incremental single-package checkbox updates so scroll stays stable.
+        if (batch.global || value.apps.isEmpty()) {
+          value = value.copy(loading = true, failed = false)
+        }
         value = try {
           PreservedAppsState(apps = inventory.read(locale,
             if (batch.global) null else batch.targets.mapTo(linkedSetOf()) { it.packageName },
@@ -159,18 +163,21 @@ internal fun PreservedIconsScreen(model: HomeViewModel, onBack: () -> Unit) {
       }
     } } finally { if (retry == request) manualRefreshing = false }
   }
-  PreservedIconsPage(state.apps, prefs.preservedIconPackages, state.loading, state.failed,
+  PreservedIconsPage(state.apps, prefs.preservedIconPackages, state.loading, state.failed || (!customState.ready && customState.failed),
     onToggle = { pkg ->
       val current = model.preferences.state.value.preservedIconPackages
       if (pkg !in current && customState.selections.any { it.packageName == pkg }) {
         conflict = pkg
         showConflict = true
       } else model.setPreservedIconPackages(if (pkg in current) current - pkg else current + pkg)
-    }, onRetry = { manualRefreshing = true; retry++ }, onBack = onBack,
+    }, onRetry = {
+      if (!customState.ready && customState.failed) customController.load()
+      manualRefreshing = true; retry++
+    }, onBack = onBack,
     refreshing = manualRefreshing,
     showHidden = showHidden, onShowHiddenChange = { showHidden = it },
     configuredPackages = customized,
-    editingEnabled = customState.ready && !customState.busy && !customState.loading,
+    editingEnabled = customState.ready && !customState.busy,
     dialogs = {
       os.kei.hyper.home.ui.components.Os4DetailsSheet(showConflict && conflict != null,
         onDismissRequest = { showConflict = false },
@@ -305,13 +312,13 @@ internal fun PreservedIconsPage(
               stringResource(R.string.preserved_icons_all)),
             selectedIndex = if (allApps) 1 else 0,
             onSelect = { allApps = it == 1 },
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
               .testTag("preserved-icons.views"),
           )
         })
     }
   }) { padding ->
-    val listPadding = PaddingValues(start = 12.dp, end = 12.dp,
+    val listPadding = PaddingValues(start = 16.dp, end = 16.dp,
       top = padding.calculateTopPadding() + 12.dp, bottom = padding.calculateBottomPadding() + 24.dp)
     Os4PullToRefresh(refreshing = refreshing, enabled = !loading, onRefresh = onRetry, contentPadding = listPadding,
       modifier = Modifier.testTag("preserved-icons.pull-to-refresh")) {
@@ -381,6 +388,7 @@ internal fun PreservedIconsPage(
       items(filtered, key = { "app:$it" }, contentType = { "app" }) { pkg ->
         val app = appsByPackage[pkg]
         val checked = pkg in preserved
+        val hasCustom = pkg in configuredPackages
         Card(Modifier.fillMaxWidth().animateItem(fadeInSpec = tween(180), fadeOutSpec = tween(120), placementSpec = null),
           insideMargin = PaddingValues(0.dp)) {
           BasicComponent(title = app?.label ?: pkg,
@@ -391,8 +399,18 @@ internal fun PreservedIconsPage(
             }), modifier = Modifier.testTag("preserved-icons.app:$pkg")
               .os4Toggleable(checked, enabled = editingEnabled, role = Role.Checkbox, onValueChange = { onToggle(pkg) }),
             startAction = { appIcon(app) },
-            endActions = { Checkbox(if (checked) ToggleableState.On else ToggleableState.Off, onClick = null,
-              enabled = editingEnabled, modifier = Modifier.clearAndSetSemantics {}) })
+            endActions = {
+              Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (hasCustom && !checked) {
+                  MetadataPill(
+                    stringResource(R.string.pack_completion_badge_customized),
+                    os.kei.hyper.home.ui.components.Os4BadgePalette.Purple,
+                  )
+                }
+                Checkbox(if (checked) ToggleableState.On else ToggleableState.Off, onClick = null,
+                  enabled = editingEnabled, modifier = Modifier.clearAndSetSemantics {})
+              }
+            })
         }
       }
     }

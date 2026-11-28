@@ -131,7 +131,7 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
     lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       coroutineScope {
         launch { model.observePage(3, locales) }
-        if (fallback || fallbackSettings) model.observeFallbackResources(pageObserved = true)
+        if (fallback || fallbackSettings || extraIcons) model.observeFallbackResources(pageObserved = true)
       }
     }
   }
@@ -176,6 +176,14 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
                 summary = stringResource(R.string.extra_icons_instructions),
                 modifier = Modifier.testTag("extra-icons.help"),
                 icon = MiuixIcons.Glass.UsageHelp)
+              "fallback-settings" -> Os4InfoPopup(
+                title = stringResource(R.string.icon_fallback_title),
+                summary = stringResource(R.string.icon_fallback_priority_rules) + "\n\n" +
+                  stringResource(R.string.icon_fallback_pending_note) + "\n\n" +
+                  stringResource(R.string.system_fallback_update_note),
+                presentation = os.kei.hyper.home.ui.components.Os4InfoPresentation.Sheet,
+                modifier = Modifier.testTag("icon-fallback.help"),
+                icon = MiuixIcons.Glass.UsageHelp)
               "coloros" -> PackHelpAction(colorOsPackGuidance(prefs.autoApplyIconPack), PackGuidancePage.COLOROS)
             }
             if (section == "installed" || section == "imported") {
@@ -183,7 +191,7 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
                 scope.launch { list.scrollToItem(0) }
               }
             }
-            if (!fileImport) RefreshAction(model, 3)
+            if (!fileImport && !fallbackSettings) RefreshAction(model, 3)
           }, bottomContent = {
             if (builtin) Os4ViewTabs(listOf("HyperOS", "ColorOS"), builtinTab, { builtinTab = it },
               Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("icon-packs.builtin.tabs"))
@@ -222,12 +230,14 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
               onDismiss = model::dismissIconPackImportFailure,
             )
           }
-          IconFallbackOrderCard(model)
-          SystemIconFallbackCard(model, onOpenPerfectIcons = onNavigate)
+          IconFallbackSettingsContent(model, onOpenPerfectIcons = onNavigate)
           IconPackRefreshFeedback(model)
         }
       } else if (fallback) {
         val packState by model.iconPacks.collectAsStateWithLifecycle()
+        val runtime by model.runtime.collectAsStateWithLifecycle()
+        val updateNeeded by model.iconPackUpdateNeeded.collectAsStateWithLifecycle()
+        val currentFingerprint by model.currentPackBuildFingerprint.collectAsStateWithLifecycle()
         val customState by model.customIcons.state.collectAsStateWithLifecycle()
         val preservedCount = prefs.preservedIconPackages.size
         val customCount = customState.selections.size
@@ -239,7 +249,17 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
           prefs.colorOsThemeStoreMapping,
         ).count { it }
         val extraCount = prefs.extraIconPackages.size
-        val fallbackLabel = systemFallbackName(prefs.systemIconFallback)
+        val fallbackLabel = compactFallbackBadge(prefs.systemIconFallback)
+        val activePack = model.currentFallbackSource(runtime.report?.iconTheme, packState, prefs.colorOsComponents)
+        val activeTitle = activePack?.displayName ?: runtime.report?.iconTheme?.title
+          ?: stringResource(R.string.icon_fallback_no_active_pack)
+        val pendingApply = pendingNativeApplication(
+          state = packState,
+          activeId = runtime.report?.iconTheme?.localId,
+          fallback = prefs.systemIconFallback,
+          expectedBaseSourceId = activePack?.id,
+          expectedFingerprint = currentFingerprint,
+        ) != null
         val failure = packState.nativeResult?.takeIf {
           (!it.imported || it.convertedReady == false) && !packState.preparing &&
             (it.pending || packState.nativeImporting == null)
@@ -256,6 +276,39 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
               onRecheck = model::recheckNativeIconImport,
               onDismiss = model::dismissIconPackImportFailure,
             )
+          }
+          Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              top.yukonga.miuix.kmp.basic.Text(
+                stringResource(R.string.pack_completion_overview_title),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+              )
+              top.yukonga.miuix.kmp.basic.Text(
+                activeTitle,
+                style = MiuixTheme.textStyles.title4,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+              )
+              androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                MetadataPill(
+                  fallbackLabel,
+                  if (prefs.systemIconFallback.isPerfect) Os4BadgePalette.Pink else Os4BadgePalette.Blue,
+                )
+                if (prefs.colorOsForOtherPacks || activePack?.colorOsProfile != null) {
+                  MetadataPill(stringResource(R.string.icon_fallback_chip_coloros_art), Os4BadgePalette.Orange)
+                }
+                if (pendingApply) {
+                  MetadataPill(stringResource(R.string.pack_pending_apply), MiuixTheme.colorScheme.primary)
+                } else if (updateNeeded) {
+                  MetadataPill(stringResource(R.string.pack_update_available_short), MiuixTheme.colorScheme.primary)
+                }
+              }
+            }
           }
           SmallTitle(stringResource(R.string.pack_completion_section_overrides))
           Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {

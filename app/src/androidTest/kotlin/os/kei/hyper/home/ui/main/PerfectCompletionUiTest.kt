@@ -61,7 +61,7 @@ class PerfectCompletionUiTest {
         verified.set(verified.get() + style)
       }, onResources = { navigations++ })
 
-    click("icon-packs.perfect-completion")
+    selectPerfectMode()
     waitForResourcesDialog()
     compose.runOnIdle {
       assertEquals(SystemIconFallback.CLASSIC, selected)
@@ -77,17 +77,17 @@ class PerfectCompletionUiTest {
       assertEquals(0, saves)
       fresh.set(listOf("HyperOS4", "OriginOS"))
     }
-    click("icon-packs.perfect-completion")
+    selectPerfectMode()
     compose.waitUntil(5_000) { selected == originOs }
-    compose.onNodeWithTag("icon-packs.system-fallback").performScrollTo().assertIsNotEnabled()
-    compose.onNodeWithText(context.getString(R.string.system_fallback_off)).assertIsDisplayed()
+    compose.onNodeWithTag("icon-packs.system-fallback").assertDoesNotExist()
+    compose.onNodeWithTag("icon-packs.perfect-completion-style").assertIsEnabled()
     compose.runOnIdle {
       assertEquals(2, reads.get())
       assertEquals(listOf("OriginOS"), verified.get())
       assertFalse(readOnMain.get())
       assertEquals(1, saves)
     }
-    click("icon-packs.perfect-completion")
+    selectNativeMode()
     compose.runOnIdle {
       assertEquals(SystemIconFallback.CLASSIC, selected)
       assertEquals(2, reads.get())
@@ -128,21 +128,18 @@ class PerfectCompletionUiTest {
       assertEquals(originOs, selected)
       assertEquals(0, saves)
     }
-    click("icon-packs.perfect-completion")
+    selectNativeMode()
     compose.runOnIdle {
       assertEquals(SystemIconFallback.DEFAULT, selected)
       assertEquals(1, saves)
     }
   }
 
-  @Test fun perfectIsIndependentAndNativeDropdownShowsLocalizedOffWithoutResourceReadsOnRender() {
+  @Test fun perfectIsIndependentAndHidesNativePickerWithoutResourceReadsOnRender() {
     setContent(selected = { hyperOs4 }, downloaded = { listOf("HyperOS4") },
       onSelect = {}, readStyles = { error("Rendering must not scan resources") },
       verify = { error("Rendering must not open resources") })
-    compose.onNodeWithTag("icon-packs.system-fallback").performScrollTo()
-    compose.onNodeWithText(context.getString(R.string.system_fallback_title)).assertIsDisplayed()
-    compose.onNodeWithText(context.getString(R.string.system_fallback_off)).assertIsDisplayed()
-    compose.onNodeWithTag("icon-packs.system-fallback").assertIsNotEnabled()
+    compose.onNodeWithTag("icon-packs.system-fallback").assertDoesNotExist()
     compose.onNodeWithTag("icon-packs.perfect-completion-style").assertIsEnabled()
   }
 
@@ -157,7 +154,7 @@ class PerfectCompletionUiTest {
         verified.set(verified.get() + style)
         if (style == "OriginOS") throw IOException("Corrupt local resource")
       })
-    click("icon-packs.perfect-completion")
+    selectPerfectMode()
     waitForResourcesDialog()
     compose.runOnIdle {
       assertEquals(SystemIconFallback.CLASSIC, selected)
@@ -165,6 +162,8 @@ class PerfectCompletionUiTest {
       assertEquals(listOf("OriginOS"), verified.get())
     }
     compose.onNodeWithTag("perfect.completion.cancel").performClick()
+    // Switching explicitly to another downloaded style succeeds after fixing the saved style.
+    compose.runOnIdle { selected = hyperOs4 }
     click("icon-packs.perfect-completion-style")
     compose.onNodeWithText("ColorOS").performClick()
     val colorOs = SystemIconFallback.perfect("ColorOS")
@@ -173,8 +172,16 @@ class PerfectCompletionUiTest {
       assertEquals(listOf("OriginOS", "ColorOS"), verified.get())
       assertEquals(1, saves)
     }
-    click("icon-packs.perfect-completion")
+    selectNativeMode()
     compose.runOnIdle { assertEquals(SystemIconFallback.CLASSIC, selected) }
+  }
+
+  private fun selectPerfectMode() {
+    compose.onNodeWithText(context.getString(R.string.icon_fallback_mode_perfect)).performClick()
+  }
+
+  private fun selectNativeMode() {
+    compose.onNodeWithText(context.getString(R.string.icon_fallback_mode_native)).performClick()
   }
 
   private fun setContent(

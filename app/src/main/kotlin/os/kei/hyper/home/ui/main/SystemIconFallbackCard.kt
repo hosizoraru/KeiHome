@@ -1,15 +1,17 @@
 package os.kei.hyper.home.ui.main
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,14 +22,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -43,27 +40,22 @@ import os.kei.hyper.home.iconpack.perfect.PerfectIconRepository
 import os.kei.hyper.home.iconpack.perfect.PerfectSystemFallback
 import os.kei.hyper.home.ui.components.Os4ActionDialog
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
+import os.kei.hyper.home.ui.components.Os4BadgePalette
 import os.kei.hyper.home.ui.components.Os4DialogAction
-import os.kei.hyper.home.ui.components.Os4Motion
-import os.kei.hyper.home.ui.components.Os4TrailingChevron
+import os.kei.hyper.home.ui.components.Os4ExplainedSwitchPreference
+import os.kei.hyper.home.ui.components.Os4InsetDivider
+import os.kei.hyper.home.ui.components.Os4NavigationRow
+import os.kei.hyper.home.ui.components.Os4TitleInfoButton
+import os.kei.hyper.home.ui.components.Os4ViewTabs
 import os.kei.hyper.home.ui.components.OverlaySpinnerPreference
 import os.kei.hyper.home.ui.components.os4ContentSize
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.ui.perfect.ObservePerfectResources
-import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.DropdownItem
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Theme
-import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -170,123 +162,121 @@ internal fun PerfectCompletionPreferences(
     }
   }
 
-  val styleRowAlpha by animateFloatAsState(
-    if (selected.isPerfect) 1f else 0.78f,
-    Os4Motion.stateSpring(),
-    label = "perfect-style-row-alpha",
-  )
-  val nativeCardAlpha by animateFloatAsState(
-    if (selected.isPerfect) 0.72f else 1f,
-    Os4Motion.stateSpring(),
-    label = "native-fallback-card-alpha",
-  )
-
-  Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    SmallTitle(
-      stringResource(R.string.icon_fallback_section_completion),
-      insideMargin = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-      modifier = Modifier.semantics { heading() },
-    )
-    Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
-      SwitchPreference(
-        title = stringResource(R.string.perfect_completion_title),
-        summary = stringResource(R.string.perfect_completion_summary),
-        checked = selected.isPerfect,
-        enabled = enabled && !checking,
-        onCheckedChange = { checked ->
-          if (checked) selectPerfect(null)
-          else if (selected.isPerfect) onSelectPerfect(null)
-        },
-        modifier = Modifier.testTag("icon-packs.perfect-completion"),
-      )
-      HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-      OverlaySpinnerPreference(
-        title = stringResource(R.string.perfect_completion_choices_title),
-        summary = stringResource(R.string.perfect_completion_choices_summary),
-        items = perfectChoices.map { DropdownItem(text = requireNotNull(it.perfectStyle)) }
-          .ifEmpty { listOf(DropdownItem(text = stringResource(R.string.perfect_completion_no_styles))) },
-        selectedIndex = perfectChoices.indexOf(displayedPerfect).coerceAtLeast(0),
-        onSelectedIndexChange = { index -> perfectChoices.getOrNull(index)?.let(selectPerfect) },
-        enabled = enabled && !checking && perfectChoices.isNotEmpty(),
-        modifier = Modifier.graphicsLayer { alpha = styleRowAlpha }
-          .testTag("icon-packs.perfect-completion-style"),
-      )
-      HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-      val resourcesPress = rememberOs4PressSource()
-      val perfectAccent = Color(0xFFE95C88)
-      BasicComponent(
-        title = stringResource(
-          if (resourcesAvailable) R.string.system_fallback_perfect_source_title
-          else R.string.system_fallback_perfect_download_title,
-        ),
-        summary = stringResource(
-          if (resourcesAvailable) R.string.system_fallback_perfect_source_summary
-          else R.string.system_fallback_perfect_download_summary,
-        ),
-        enabled = onOpenPerfectIcons != null && !checking,
-        interactionSource = resourcesPress,
-        onClick = { onOpenPerfectIcons?.invoke() },
-        startAction = {
-          Box(
-            Modifier.size(34.dp).squircleBackground(perfectAccent.copy(alpha = 0.14f), 10.dp),
-            contentAlignment = Alignment.Center,
-          ) {
-            Icon(MiuixIcons.Glass.Theme, contentDescription = null, modifier = Modifier.size(18.dp),
-              tint = perfectAccent)
-          }
-        },
-        endActions = {
-          Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-          ) {
-            if (localStyles.isNotEmpty()) {
-              MetadataPill("${localStyles.size}", perfectAccent)
-            }
-            Os4TrailingChevron()
-          }
-        },
-        modifier = Modifier.glassPress(resourcesPress, onOpenPerfectIcons != null && !checking)
-          .testTag("icon-packs.perfect-fallback-resources"),
-      )
-      Os4AnimatedVisibility(selected.isPerfect && selected.perfectStyle !in localStyles) {
+  Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
+    Column(Modifier.fillMaxWidth()) {
+      Row(
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+      ) {
         Text(
-          stringResource(
-            R.string.system_fallback_perfect_unavailable,
-            systemFallbackName(selected, completion = true),
-          ),
-          modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
-            .testTag("icon-packs.system-fallback-unavailable"),
-          style = MiuixTheme.textStyles.footnote2,
-          color = MiuixTheme.colorScheme.error,
+          stringResource(R.string.icon_fallback_mode_title),
+          style = MiuixTheme.textStyles.body1,
+          fontWeight = FontWeight.Medium,
+        )
+        Os4TitleInfoButton(
+          title = stringResource(R.string.icon_fallback_mode_title),
+          explanation = stringResource(R.string.perfect_completion_summary) + "\n\n" +
+            stringResource(R.string.system_fallback_summary),
         )
       }
-    }
-
-    SmallTitle(
-      stringResource(R.string.icon_fallback_section_system),
-      insideMargin = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-      modifier = Modifier.semantics { heading() },
-    )
-    Card(
-      Modifier.fillMaxWidth().os4ContentSize().graphicsLayer { alpha = nativeCardAlpha },
-      insideMargin = PaddingValues(0.dp),
-    ) {
-      OverlaySpinnerPreference(
-        title = stringResource(R.string.system_fallback_title),
-        summary = if (selected.isPerfect) stringResource(
-          R.string.system_fallback_disabled_summary,
-          systemFallbackName(nativeSelected),
-        ) else stringResource(R.string.system_fallback_summary),
-        items = if (selected.isPerfect) listOf(DropdownItem(text = stringResource(R.string.system_fallback_off)))
-        else nativeChoices.map { DropdownItem(text = systemFallbackName(it)) },
-        selectedIndex = if (selected.isPerfect) 0 else nativeChoices.indexOf(nativeSelected).coerceAtLeast(0),
-        onSelectedIndexChange = { index ->
-          if (!currentSelected.isPerfect) nativeChoices.getOrNull(index)?.let(onSelectNative)
+      Os4ViewTabs(
+        items = listOf(
+          stringResource(R.string.icon_fallback_mode_native),
+          stringResource(R.string.icon_fallback_mode_perfect),
+        ),
+        selectedIndex = if (selected.isPerfect) 1 else 0,
+        onSelect = { index ->
+          if (!enabled || checking) return@Os4ViewTabs
+          if (index == 1) {
+            if (!selected.isPerfect) selectPerfect(null)
+          } else {
+            if (selected.isPerfect) onSelectPerfect(null)
+          }
         },
-        enabled = enabled && !checking && !selected.isPerfect,
-        modifier = Modifier.testTag("icon-packs.system-fallback"),
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 16.dp, vertical = 6.dp)
+          .testTag("icon-packs.perfect-completion"),
       )
+      AnimatedContent(
+        targetState = selected.isPerfect,
+        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+        label = "fallback-primary-mode",
+      ) { isPerfectMode ->
+        Column(Modifier.fillMaxWidth()) {
+          if (!isPerfectMode) {
+            OverlaySpinnerPreference(
+              title = stringResource(R.string.system_fallback_title),
+              summary = stringResource(R.string.icon_fallback_system_compact_summary),
+              items = nativeChoices.map { DropdownItem(text = systemFallbackName(it)) },
+              selectedIndex = nativeChoices.indexOf(nativeSelected).coerceAtLeast(0),
+              onSelectedIndexChange = { index ->
+                nativeChoices.getOrNull(index)?.let(onSelectNative)
+              },
+              enabled = enabled && !checking,
+              modifier = Modifier.testTag("icon-packs.system-fallback"),
+            )
+            if (perfectChoices.isNotEmpty() || onOpenPerfectIcons != null) {
+              Os4InsetDivider()
+              Os4NavigationRow(
+                title = stringResource(
+                  if (localStyles.isNotEmpty()) R.string.system_fallback_perfect_source_title
+                  else R.string.system_fallback_perfect_download_title,
+                ),
+                summary = stringResource(R.string.icon_fallback_perfect_compact_summary),
+                icon = MiuixIcons.Glass.Theme,
+                tint = Os4BadgePalette.Pink,
+                badgeText = if (localStyles.isNotEmpty()) {
+                  stringResource(R.string.icon_fallback_perfect_count, localStyles.size)
+                } else stringResource(R.string.icon_fallback_perfect_get),
+                enabled = onOpenPerfectIcons != null && !checking,
+                modifier = Modifier.testTag("icon-packs.perfect-fallback-resources"),
+                onClick = { onOpenPerfectIcons?.invoke() },
+              )
+            }
+          } else {
+            OverlaySpinnerPreference(
+              title = stringResource(R.string.perfect_completion_choices_title),
+              summary = stringResource(R.string.icon_fallback_perfect_compact_summary),
+              items = perfectChoices.map { DropdownItem(text = requireNotNull(it.perfectStyle)) }
+                .ifEmpty { listOf(DropdownItem(text = stringResource(R.string.perfect_completion_no_styles))) },
+              selectedIndex = perfectChoices.indexOf(displayedPerfect).coerceAtLeast(0),
+              onSelectedIndexChange = { index -> perfectChoices.getOrNull(index)?.let(selectPerfect) },
+              enabled = enabled && !checking && perfectChoices.isNotEmpty(),
+              modifier = Modifier.testTag("icon-packs.perfect-completion-style"),
+            )
+            Os4AnimatedVisibility(selected.perfectStyle !in localStyles) {
+              Text(
+                stringResource(
+                  R.string.system_fallback_perfect_unavailable,
+                  systemFallbackName(selected, completion = true),
+                ),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp)
+                  .testTag("icon-packs.system-fallback-unavailable"),
+                style = MiuixTheme.textStyles.footnote2,
+                color = MiuixTheme.colorScheme.error,
+              )
+            }
+            Os4InsetDivider()
+            Os4NavigationRow(
+              title = stringResource(
+                if (resourcesAvailable) R.string.system_fallback_perfect_source_title
+                else R.string.system_fallback_perfect_download_title,
+              ),
+              summary = stringResource(R.string.perfect_completion_choices_summary),
+              icon = MiuixIcons.Glass.Theme,
+              tint = Os4BadgePalette.Pink,
+              badgeText = if (localStyles.isNotEmpty()) {
+                stringResource(R.string.icon_fallback_perfect_count, localStyles.size)
+              } else stringResource(R.string.icon_fallback_perfect_get),
+              enabled = onOpenPerfectIcons != null && !checking,
+              modifier = Modifier.testTag("icon-packs.perfect-fallback-resources"),
+              onClick = { onOpenPerfectIcons?.invoke() },
+            )
+          }
+        }
+      }
     }
   }
 
@@ -316,15 +306,41 @@ internal fun PerfectCompletionPreferences(
 }
 
 @Composable
+internal fun IconFallbackSettingsContent(
+  model: HomeViewModel,
+  onOpenPerfectIcons: ((String) -> Unit)? = null,
+) {
+  BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val wide = maxWidth >= 680.dp
+    if (wide) {
+      Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.Top,
+      ) {
+        Column(Modifier.weight(0.42f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          IconFallbackOrderCard(model, expandedInline = true)
+        }
+        Column(Modifier.weight(0.58f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          SystemIconFallbackCard(model, onOpenPerfectIcons = onOpenPerfectIcons)
+        }
+      }
+    } else {
+      Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        IconFallbackOrderCard(model, expandedInline = false)
+        SystemIconFallbackCard(model, onOpenPerfectIcons = onOpenPerfectIcons)
+      }
+    }
+  }
+}
+
+@Composable
 internal fun SystemIconFallbackCard(model: HomeViewModel, onOpenPerfectIcons: ((String) -> Unit)? = null) {
   val context = LocalContext.current.applicationContext
   val repository = remember(context) { PerfectIconRepository(context) }
   val preferences by model.preferences.state.collectAsStateWithLifecycle()
   val state by model.iconPacks.collectAsStateWithLifecycle()
-  val source by model.browserSource.collectAsStateWithLifecycle()
   val runtime by model.runtime.collectAsStateWithLifecycle()
-  val apps by model.apps.collectAsStateWithLifecycle()
-  val updateNeeded by model.iconPackUpdateNeeded.collectAsStateWithLifecycle()
   val perfect by model.perfectPacks.state.collectAsStateWithLifecycle()
   ObservePerfectResources(model.perfectPacks)
   LaunchedEffect(model, perfect.clearingCache) {
@@ -334,80 +350,14 @@ internal fun SystemIconFallbackCard(model: HomeViewModel, onOpenPerfectIcons: ((
   val missingResources = !preferences.systemIconFallback.isPerfect &&
     preferences.systemIconFallback !in model.preferences.systemIconFallbackChoices
   val pack = model.currentFallbackSource(runtime.report?.iconTheme, state, preferences.colorOsComponents)
+  val isCurrentColorOs = pack?.colorOsProfile != null
   val busy = state.nativeImporting != null
-  val result = state.nativeResult?.takeIf { pack != null &&
-    it.sourceId == preferences.systemIconFallback.sourceId(pack.id) }
-  val applied = source?.systemFallback
-  val hasAppliedBanner = applied != null || updateNeeded
+  val importedResult = state.nativeResult?.takeIf {
+    it.imported && it.convertedReady != false && pack != null &&
+      it.sourceId == preferences.systemIconFallback.sourceId(pack.id)
+  }
 
   Column(Modifier.fillMaxWidth().os4ContentSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Os4AnimatedVisibility(hasAppliedBanner) {
-      Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(16.dp)) {
-        Row(
-          Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-          Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-              stringResource(R.string.icon_fallback_applied_status),
-              style = MiuixTheme.textStyles.footnote1,
-              fontWeight = FontWeight.Medium,
-              color = MiuixTheme.colorScheme.onSurfaceSecondary,
-            )
-            FlowRow(
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-              verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-              if (applied != null) {
-                val completion = applied.style.isPerfect
-                MetadataPill(
-                  stringResource(
-                    if (completion) R.string.perfect_completion_applied
-                    else R.string.system_fallback_applied,
-                    if (completion) requireNotNull(applied.style.perfectStyle)
-                    else systemFallbackName(applied.style),
-                    applied.names.size,
-                  ),
-                  MiuixTheme.colorScheme.primary,
-                )
-              }
-              source?.generation?.colorOsPackages?.size?.let { count ->
-                if (count > 0) MetadataPill(
-                  stringResource(R.string.coloros_fallback_applied, count),
-                  Color(0xFFFF963A),
-                )
-              }
-              if (pendingNativeApplication(state, runtime.report?.iconTheme?.localId, preferences.systemIconFallback) != null) {
-                MetadataPill(stringResource(R.string.pack_pending_apply), MiuixTheme.colorScheme.primary)
-              } else if (updateNeeded) {
-                val description = stringResource(R.string.pack_update_available)
-                MetadataPill(
-                  stringResource(R.string.pack_update_available_short),
-                  MiuixTheme.colorScheme.primary,
-                  Modifier.semantics { contentDescription = description },
-                )
-              }
-            }
-          }
-          if (applied != null && source != null) {
-            val current = source!!
-            val launcherNames = apps.capabilities.orEmpty().filter { it.hasLauncher }.map { it.packageName }
-            val names = launcherNames.filter { it in applied.names }.distinct().take(2)
-              .ifEmpty { applied.names.sorted().take(2) }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-              names.mapNotNull(current.entries::get).distinctBy { it.key }.forEach {
-                AppliedPackThumbnail(
-                  current, it, model.currentPreviews,
-                  runtime.report?.iconTheme, apps.previewGeneration,
-                )
-              }
-            }
-          }
-        }
-      }
-    }
-
     PerfectCompletionPreferences(
       bundled = model.preferences.systemIconFallbackChoices,
       selected = preferences.systemIconFallback,
@@ -426,26 +376,32 @@ internal fun SystemIconFallbackCard(model: HomeViewModel, onOpenPerfectIcons: ((
       onOpenPerfectIcons = onOpenPerfectIcons?.let { open -> { open("perfect-sources") } },
     )
 
-    SmallTitle(
-      stringResource(R.string.icon_fallback_section_coloros),
-      insideMargin = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
-      modifier = Modifier.semantics { heading() },
-    )
-    Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-      SwitchPreference(
+    Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
+      Os4ExplainedSwitchPreference(
         title = stringResource(R.string.coloros_other_packs_title),
-        summary = stringResource(R.string.coloros_other_packs_summary),
+        summary = stringResource(
+          if (isCurrentColorOs) R.string.icon_fallback_coloros_builtin_summary
+          else R.string.icon_fallback_coloros_compact_summary,
+        ),
+        explanation = stringResource(R.string.coloros_other_packs_summary),
         checked = preferences.colorOsForOtherPacks,
         enabled = !busy,
         onCheckedChange = model.preferences::setColorOsForOtherPacks,
-        modifier = Modifier.testTag("icon-packs.coloros-fallback"),
+        tag = "icon-packs.coloros-fallback",
       )
+      Os4AnimatedVisibility(isCurrentColorOs) {
+        Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
+          MetadataPill(
+            stringResource(R.string.icon_fallback_coloros_builtin_badge),
+            Os4BadgePalette.Orange,
+          )
+        }
+      }
     }
 
-    val hasFeedbackCard = (missingResources && !perfect.loading) ||
-      (pack == null && !state.loading && state.scanned &&
-        runtime.report?.iconTheme?.source == os.kei.hyper.home.status.SystemIconThemeReport.Source.THEME) ||
-      result != null
+    val needsSourceNotice = pack == null && !state.loading && state.scanned &&
+      runtime.report?.iconTheme?.source == os.kei.hyper.home.status.SystemIconThemeReport.Source.THEME
+    val hasFeedbackCard = (missingResources && !perfect.loading) || needsSourceNotice || importedResult != null
     Os4AnimatedVisibility(hasFeedbackCard) {
       Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(16.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -460,49 +416,23 @@ internal fun SystemIconFallbackCard(model: HomeViewModel, onOpenPerfectIcons: ((
               color = MiuixTheme.colorScheme.error,
             )
           }
-          Os4AnimatedVisibility(
-            pack == null && !state.loading && state.scanned &&
-              runtime.report?.iconTheme?.source == os.kei.hyper.home.status.SystemIconThemeReport.Source.THEME,
-          ) {
+          Os4AnimatedVisibility(needsSourceNotice) {
             Text(
               stringResource(R.string.system_fallback_source_needed),
               style = MiuixTheme.textStyles.footnote2,
               color = MiuixTheme.colorScheme.onSurfaceSecondary,
             )
           }
-          Os4AnimatedVisibility(result?.imported == true) {
-            result?.takeIf { it.imported }?.let { imported ->
+          Os4AnimatedVisibility(importedResult != null) {
+            importedResult?.let { imported ->
               NativeThemeLink(
                 imported, preferences.autoApplyIconPack, enabled = !busy,
                 manualFallback = preferences.manualThemeFallback,
               )
             }
           }
-          Os4AnimatedVisibility(result != null && !result.imported) {
-            result?.takeIf { !it.imported }?.let { failed ->
-              Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                  stringResource(failed.failureLabel()),
-                  style = MiuixTheme.textStyles.footnote2,
-                  color = if (failed.pending) MiuixTheme.colorScheme.onSurfaceSecondary
-                  else MiuixTheme.colorScheme.error,
-                )
-                if (failed.pending) TextButton(
-                  stringResource(R.string.icon_pack_recheck),
-                  onClick = model::recheckNativeIconImport,
-                )
-              }
-            }
-          }
         }
       }
     }
-
-    Text(
-      stringResource(R.string.system_fallback_update_note),
-      modifier = Modifier.padding(horizontal = 8.dp),
-      style = MiuixTheme.textStyles.footnote2,
-      color = MiuixTheme.colorScheme.onSurfaceSecondary,
-    )
   }
 }

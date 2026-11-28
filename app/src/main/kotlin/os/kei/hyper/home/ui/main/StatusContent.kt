@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -1038,10 +1039,12 @@ private fun CapabilityMetricTile(
   val ready = count != null && count >= 0
   val value = count?.takeIf { it >= 0 }?.let { stringResource(R.string.polish_apps_count, it) }
     ?: stringResource(R.string.polish_value_pending)
+  val darkTheme = LocalKeiHomeDarkTheme.current
   val accent = if (ready) color else MiuixTheme.colorScheme.onSurfaceSecondary
   Row(
     modifier
-      .squircleBackground(accent.copy(alpha = 0.10f), 11.dp)
+      .clip(RoundedCornerShape(11.dp))
+      .background(accent.copy(alpha = if (darkTheme) 0.14f else 0.11f))
       .padding(horizontal = 8.dp, vertical = 6.dp),
     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     verticalAlignment = Alignment.CenterVertically,

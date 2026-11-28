@@ -1,13 +1,16 @@
 package os.kei.hyper.home.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -19,7 +22,6 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.glassPress
-import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal object Os4BadgePalette {
@@ -43,7 +45,7 @@ internal fun Os4IconBadge(
   iconSize: Dp = 19.dp,
 ) {
   Box(
-    modifier.size(size).squircleBackground(tint.copy(alpha = 0.14f), cornerRadius),
+    modifier.size(size).clip(RoundedCornerShape(cornerRadius)).background(tint.copy(alpha = 0.14f)),
     contentAlignment = Alignment.Center,
   ) {
     Icon(icon, contentDescription = null, modifier = Modifier.size(iconSize), tint = tint)
@@ -95,7 +97,8 @@ internal fun Os4NavigationRow(
             fontWeight = FontWeight.Medium,
             color = badgeTint,
             modifier = Modifier
-              .squircleBackground(badgeTint.copy(alpha = 0.14f), 9.dp)
+              .clip(RoundedCornerShape(9.dp))
+              .background(badgeTint.copy(alpha = 0.14f))
               .padding(horizontal = 8.dp, vertical = 3.dp),
           )
         }

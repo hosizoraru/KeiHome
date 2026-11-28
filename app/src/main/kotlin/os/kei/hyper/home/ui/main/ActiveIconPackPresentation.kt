@@ -119,6 +119,7 @@ internal fun activePackSourceLabel(
   }
 }
 
+@Composable
 internal fun activePackSourceTint(
   section: String?,
   source: SystemIconThemeReport.Source?,

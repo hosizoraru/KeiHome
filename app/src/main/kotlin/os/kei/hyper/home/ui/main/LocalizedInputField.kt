@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
@@ -78,6 +79,17 @@ internal fun LocalizedInputField(
     if (expanded && enabled) focusRequester.requestFocus()
     else if (focused) focusManager.clearFocus()
   }
+  val dark = os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme.current
+  val resolvedColor = if (!dark && color == MiuixTheme.colorScheme.surfaceContainerHigh) {
+    MiuixTheme.colorScheme.surfaceContainer
+  } else {
+    color
+  }
+  val borderColor = when {
+    focused -> MiuixTheme.colorScheme.primary.copy(alpha = if (dark) 0.55f else 0.45f)
+    !dark -> Color(0xFF1F2430).copy(alpha = 0.10f)
+    else -> Color.Transparent
+  }
   BasicTextField(
     value = query,
     onValueChange = onQueryChange,
@@ -93,9 +105,20 @@ internal fun LocalizedInputField(
     keyboardActions = KeyboardActions(onSearch = { onSearch(query) }),
     interactionSource = source,
     decorationBox = { input ->
-      Row(Modifier.fillMaxWidth().background(color, CircleShape)
-        .heightIn(min = SearchBarDefaults.InputFieldMinHeight),
-        verticalAlignment = Alignment.CenterVertically) {
+      Row(
+        Modifier
+          .fillMaxWidth()
+          .background(resolvedColor, CircleShape)
+          .then(
+            if (borderColor.alpha > 0.01f) {
+              Modifier.border(if (focused) 1.dp else 0.5.dp, borderColor, CircleShape)
+            } else {
+              Modifier
+            },
+          )
+          .heightIn(min = SearchBarDefaults.InputFieldMinHeight),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
         Crossfade(
           targetState = leadingIcon != null,
           animationSpec = tween(150),

@@ -80,11 +80,13 @@ internal fun KeiHomeBarSurface(
 }
 
 @Composable
-private fun barBlurColors(): BlurColors =
-  BlurDefaults.blurColors(
+private fun barBlurColors(): BlurColors {
+  val dark = os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme.current
+  return BlurDefaults.blurColors(
     blendColors = listOf(
       BlendColorEntry(
-        color = MiuixTheme.colorScheme.surface.copy(alpha = 0.8f),
+        color = MiuixTheme.colorScheme.surface.copy(alpha = if (dark) 0.8f else 0.88f),
       ),
     ),
   )
+}

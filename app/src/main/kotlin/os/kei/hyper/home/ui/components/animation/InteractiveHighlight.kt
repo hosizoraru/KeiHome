@@ -25,6 +25,7 @@ import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 
 internal class InteractiveHighlight(
     private val animationScope: CoroutineScope,
+    private val isDark: Boolean = true,
     private val position: (size: Size, offset: Offset) -> Offset = { _, offset -> offset },
 ) {
 
@@ -43,9 +44,11 @@ internal class InteractiveHighlight(
     val modifier: Modifier = Modifier.drawWithContent {
         val progress = pressProgressAnimation.value
         if (progress > 0f) {
+            val baseColor = if (isDark) Color.White else Color.Black
+            val mode = if (isDark) BlendMode.Plus else BlendMode.SrcOver
             drawRect(
-                color = Color.White.copy(alpha = 0.06f * progress),
-                blendMode = BlendMode.Plus,
+                color = baseColor.copy(alpha = (if (isDark) 0.06f else 0.035f) * progress),
+                blendMode = mode,
             )
             val pos = position(size, positionAnimation.value)
             val radius = (size.minDimension * 1.2f).coerceAtLeast(1f)
@@ -53,14 +56,14 @@ internal class InteractiveHighlight(
                 x = pos.x.coerceIn(0f, size.width),
                 y = pos.y.coerceIn(0f, size.height),
             )
-            val spotColor = Color.White.copy(alpha = 0.12f * progress)
+            val spotColor = baseColor.copy(alpha = (if (isDark) 0.12f else 0.065f) * progress)
             if (spotShader != null) {
                 spotShader.setColorUniform("color", spotColor)
                 spotShader.setFloatUniform("radius", radius)
                 spotShader.setFloatUniform("position", center.x, center.y)
                 drawRect(
                     brush = spotShader.asBrush(),
-                    blendMode = BlendMode.Plus,
+                    blendMode = mode,
                 )
             } else {
                 drawRect(
@@ -68,12 +71,12 @@ internal class InteractiveHighlight(
                         colorStops = arrayOf(
                             0.0f to spotColor,
                             0.5f to spotColor,
-                            1.0f to Color.White.copy(alpha = 0f),
+                            1.0f to baseColor.copy(alpha = 0f),
                         ),
                         center = center,
                         radius = radius,
                     ),
-                    blendMode = BlendMode.Plus,
+                    blendMode = mode,
                 )
             }
         }

@@ -106,6 +106,8 @@ import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.Platform
 import top.yukonga.miuix.kmp.utils.platform
+import androidx.compose.foundation.border
+import os.kei.hyper.home.ui.components.os4ReadableAccent
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import kotlin.math.PI
 import kotlin.math.abs
@@ -117,12 +119,21 @@ import kotlin.math.sin
 
 private val LocalIosTabScale = staticCompositionLocalOf { { 1f } }
 
-private val iosIndicatorSpecular = EdgeStroke(
+private val iosIndicatorSpecularDark = EdgeStroke(
     width = 1.dp,
     bevel = 2.0.dp,
-    color = Color.White.copy(alpha = 0.12f),
+    color = Color.White.copy(alpha = 0.14f),
     primary = EdgeLightSource(0.5f, -0.3f, -0.05f, intensity = 1f),
     secondary = EdgeLightSource(0.5f, 0.8f, -0.5f, intensity = 0.4f),
+    peak = EdgePeak.Dual,
+)
+
+private val iosIndicatorSpecularLight = EdgeStroke(
+    width = 1.dp,
+    bevel = 1.5.dp,
+    color = Color(0xFF1F2430).copy(alpha = 0.13f),
+    primary = EdgeLightSource(0.5f, -0.3f, -0.05f, intensity = 0.9f),
+    secondary = EdgeLightSource(0.5f, 0.8f, -0.5f, intensity = 0.45f),
     peak = EdgePeak.Dual,
 )
 
@@ -198,10 +209,15 @@ internal fun IosLiquidGlassNavigationBar(
 ) {
     val isDark = LocalKeiHomeDarkTheme.current
     val pillShape = remember { CircleShape }
-    val accentColor = MiuixTheme.colorScheme.primary
+    val accentColor = os4ReadableAccent(MiuixTheme.colorScheme.primary, isDark)
     val tabContentColor = MiuixTheme.colorScheme.onSurface
     val surfaceContainer = MiuixTheme.colorScheme.surfaceContainer
-    val containerColor = if (isBlurActive) surfaceContainer.copy(alpha = 0.4f) else surfaceContainer
+    // Light mode needs higher white frost opacity so dark scrolled cards do not bleed through as gray smudges.
+    val containerColor = if (isBlurActive) {
+        surfaceContainer.copy(alpha = if (isDark) 0.4f else 0.78f)
+    } else {
+        surfaceContainer
+    }
 
     val tabsBackdrop = rememberLayerBackdrop()
     val density = LocalDensity.current
@@ -297,10 +313,11 @@ internal fun IosLiquidGlassNavigationBar(
         dampedDrag.animateToValue(index.toFloat())
     }
 
-    // Keyed on dampedDrag: the position lambda captures it; a stale capture would freeze the press spot.
-    val interactiveHighlight = remember(animationScope, isLtr, dampedDrag) {
+    // Keyed on dampedDrag and isDark so press highlight adapts cleanly to Light and Dark canvases.
+    val interactiveHighlight = remember(animationScope, isLtr, dampedDrag, isDark) {
         InteractiveHighlight(
             animationScope = animationScope,
+            isDark = isDark,
             position = { layerSize, _ ->
                 Offset(
                     x = if (isLtr) {
@@ -330,13 +347,14 @@ internal fun IosLiquidGlassNavigationBar(
         }
     }
 
+    val indicatorSpecular = if (isDark) iosIndicatorSpecularDark else iosIndicatorSpecularLight
     // Read .value only inside highlight lambdas (draw phase), never in composition.
     val baseHighlight = if (isBlurActive && interactionEnabled) {
-        rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = -45f)
-    } else remember { derivedStateOf { iosIndicatorSpecular } }
+        rememberGravityRotatedHighlight(indicatorSpecular, extraDegrees = -45f)
+    } else remember(indicatorSpecular) { derivedStateOf { indicatorSpecular } }
     val pillHighlight = if (isBlurActive && interactionEnabled) {
-        rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = 90f)
-    } else remember { derivedStateOf { iosIndicatorSpecular } }
+        rememberGravityRotatedHighlight(indicatorSpecular, extraDegrees = 90f)
+    } else remember(indicatorSpecular) { derivedStateOf { indicatorSpecular } }
 
     val combinedBackdrop = backdrop?.let { rememberCombinedBackdrop(it, tabsBackdrop) }
 
@@ -494,6 +512,10 @@ internal fun IosLiquidGlassNavigationBar(
                             } else {
                                 Modifier
                                     .background(containerColor, pillShape)
+                                    .then(
+                                        if (isDark) Modifier
+                                        else Modifier.border(0.5.dp, Color(0xFF1F2430).copy(alpha = 0.10f), pillShape),
+                                    )
                             },
                         )
                         .then(
@@ -580,7 +602,7 @@ internal fun IosLiquidGlassNavigationBar(
                                 onDrawSurface = {
                                     val progress = dampedDrag.pressProgress
                                     drawRect(
-                                        color = if (!isDark) Color.Black.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.1f),
+                                        color = if (!isDark) accentColor.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.1f),
                                         alpha = 1f - progress,
                                     )
                                     drawRect(Color.Black.copy(alpha = 0.03f * progress))

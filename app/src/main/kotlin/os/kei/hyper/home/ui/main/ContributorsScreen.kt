@@ -56,7 +56,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private data class ContributorHighlight(
   val version: String,
   val badgeRes: Int,
-  val badgeTint: Color,
+  val badgeTint: @Composable () -> Color,
   val titleRes: Int,
   val detailRes: Int,
   val url: String,
@@ -67,7 +67,7 @@ private val JIZIZR_HIGHLIGHTS = listOf(
   ContributorHighlight(
     version = "v1.18.0",
     badgeRes = R.string.about_contributors_jizizr_pr3_badge,
-    badgeTint = Os4BadgePalette.Green,
+    badgeTint = { Os4BadgePalette.Green },
     titleRes = R.string.about_contributors_jizizr_pr3_title,
     detailRes = R.string.about_contributors_jizizr_pr3_detail,
     url = "${ProjectLinks.SOURCE_URL}/pull/3",
@@ -76,7 +76,7 @@ private val JIZIZR_HIGHLIGHTS = listOf(
   ContributorHighlight(
     version = "v1.17.0",
     badgeRes = R.string.about_contributors_jizizr_pr2_badge,
-    badgeTint = Os4BadgePalette.Teal,
+    badgeTint = { Os4BadgePalette.Teal },
     titleRes = R.string.about_contributors_jizizr_pr2_title,
     detailRes = R.string.about_contributors_jizizr_pr2_detail,
     url = "${ProjectLinks.SOURCE_URL}/pull/2",
@@ -85,7 +85,7 @@ private val JIZIZR_HIGHLIGHTS = listOf(
   ContributorHighlight(
     version = "v1.16.0",
     badgeRes = R.string.about_contributors_jizizr_pr1_badge,
-    badgeTint = Os4BadgePalette.Purple,
+    badgeTint = { Os4BadgePalette.Purple },
     titleRes = R.string.about_contributors_jizizr_pr1_title,
     detailRes = R.string.about_contributors_jizizr_pr1_detail,
     url = "${ProjectLinks.SOURCE_URL}/pull/1",
@@ -167,7 +167,7 @@ internal fun ContributorsScreen(onBack: () -> Unit) {
                 modifier = Modifier
                   .size(52.dp)
                   .clip(CircleShape)
-                  .border(1.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.12f), CircleShape),
+                  .border(1.dp, MiuixTheme.colorScheme.outline, CircleShape),
               )
               Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 FlowRow(
@@ -223,7 +223,7 @@ internal fun ContributorsScreen(onBack: () -> Unit) {
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                   ) {
                     MetadataPill(item.version, Os4BadgePalette.Blue)
-                    MetadataPill(stringResource(item.badgeRes), item.badgeTint)
+                    MetadataPill(stringResource(item.badgeRes), item.badgeTint())
                   }
                   Icon(
                     actionIcon(PageActionIcon.OPEN_EXTERNAL),

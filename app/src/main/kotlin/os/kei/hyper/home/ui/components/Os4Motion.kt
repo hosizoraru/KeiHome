@@ -99,10 +99,11 @@ internal fun Os4ShimmerPlaceholder(
   modifier: Modifier = Modifier,
   cornerRadius: Dp = 10.dp,
 ) {
+  val dark = os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme.current
   val transition = rememberInfiniteTransition(label = "os4-shimmer")
   val alpha by transition.animateFloat(
-    initialValue = 0.055f,
-    targetValue = 0.135f,
+    initialValue = if (dark) 0.055f else 0.06f,
+    targetValue = if (dark) 0.135f else 0.115f,
     animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
     label = "os4-shimmer-alpha",
   )

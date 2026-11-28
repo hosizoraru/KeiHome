@@ -150,19 +150,18 @@ internal fun IconPacksPage(model: HomeViewModel, listState: LazyListState, paddi
           )
           SystemIconThemeCard(runtime, badges, activePack) { model.refresh(3) }
         }
-        val homeFailure = state.nativeResult?.takeIf { !it.imported && state.nativeImporting == null }
-        val homeError = state.error?.takeIf { it.isNotBlank() && state.nativeImporting == null }
+        val homeFailure = state.nativeResult?.takeIf {
+          (!it.imported || it.convertedReady == false) && !state.preparing &&
+            (it.pending || state.nativeImporting == null)
+        }
+        val homeError = state.error?.takeIf { it.isNotBlank() && !state.preparing }
         if (homeFailure != null || homeError != null) {
           item("home-import-alert") {
-            val failedPackName = homeFailure?.sourceId?.let { sourceId ->
-              state.packs.firstOrNull {
-                it.pack.id == sourceId || preferences.systemIconFallback.sourceId(it.pack.id) == sourceId
-              }?.pack?.displayName
-            } ?: activeTheme?.title
-            IconPackHomeFailureCard(
+            IconPackImportFailureBanner(
+              state = state,
               result = homeFailure,
               errorText = homeError,
-              packName = failedPackName,
+              manualThemeFallback = preferences.manualThemeFallback,
               onRecheck = model::recheckNativeIconImport,
               onDismiss = model::dismissIconPackImportFailure,
             )
@@ -267,6 +266,21 @@ internal fun IconPacksPage(model: HomeViewModel, listState: LazyListState, paddi
             Os4AnimatedVisibility(!state.importing && state.importName != null) {
               PackInfoCard(stringResource(R.string.icon_pack_imported_name, state.importName.orEmpty()),
                 Modifier.padding(top = 12.dp).testTag("packs.file-import.status"))
+            }
+            val listError = state.error?.takeIf { it.isNotBlank() && !state.preparing && !state.importing }
+            Os4AnimatedVisibility(listError != null) {
+              if (listError != null) {
+                Box(Modifier.padding(top = 12.dp)) {
+                  IconPackImportFailureBanner(
+                    state = state,
+                    result = null,
+                    errorText = listError,
+                    manualThemeFallback = preferences.manualThemeFallback,
+                    onRecheck = model::recheckNativeIconImport,
+                    onDismiss = model::dismissIconPackImportFailure,
+                  )
+                }
+              }
             }
           }
         }
@@ -637,14 +651,14 @@ internal fun IconPackCard(card: IconPackCardData, previews: IconPackPreviewRepos
           }
         }
       }
-      val showNativeLink = result?.imported == true && result.convertedReady == false
-      val showDetailLink = !showNativeLink && manualThemeFallback && generated && nativeId != null &&
-        (result == null || result.imported)
-      Os4AnimatedVisibility(showNativeLink || showDetailLink) {
-        if (showNativeLink && result != null) {
-          NativeThemeLink(result, autoApply = false, enabled = !importing, manualFallback = manualThemeFallback)
-        } else if (showDetailLink && nativeId != null) {
-          NativeThemeDetailLink(nativeId, enabled = !importing)
+      val nativeLinkReport = result?.takeIf { it.imported && it.convertedReady == false }
+      val detailLinkId = if (nativeLinkReport == null && manualThemeFallback && generated &&
+        (result == null || result.imported)) nativeId else null
+      Os4AnimatedVisibility(nativeLinkReport != null || detailLinkId != null) {
+        if (nativeLinkReport != null) {
+          NativeThemeLink(nativeLinkReport, autoApply = false, enabled = !importing, manualFallback = manualThemeFallback)
+        } else if (detailLinkId != null) {
+          NativeThemeDetailLink(detailLinkId, enabled = !importing)
         }
       }
     }
@@ -659,16 +673,27 @@ internal fun NativeIconImportReport.failureLabel(): Int = when (status) {
 }
 
 @Composable
-private fun IconPackHomeFailureCard(
+internal fun IconPackImportFailureBanner(
+  state: IconPacksUiState,
   result: NativeIconImportReport?,
   errorText: String?,
-  packName: String?,
+  manualThemeFallback: Boolean,
   onRecheck: () -> Unit,
   onDismiss: () -> Unit,
 ) {
+  if (result == null && errorText.isNullOrBlank()) return
   val isPending = result?.pending == true
+  val isEligibilityFailure = result?.imported == true && result.convertedReady == false
   val accent = if (isPending) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.error
+  val packName = result?.sourceId?.let { sourceId ->
+    val base = os.kei.hyper.home.data.SystemIconFallback.baseSourceId(sourceId)
+    state.packs.firstOrNull {
+      it.pack.id == sourceId || it.pack.id == base ||
+        os.kei.hyper.home.data.SystemIconFallback.baseSourceId(it.pack.id) == base
+    }?.pack?.displayName
+  }
   val headline = when {
+    isEligibilityFailure -> stringResource(R.string.icon_pack_native_eligibility_failed)
     result != null -> stringResource(result.failureLabel())
     else -> errorText.orEmpty()
   }
@@ -676,6 +701,9 @@ private fun IconPackHomeFailureCard(
     result != null -> result.message?.trim()?.takeIf { it.isNotEmpty() && it != headline }
     else -> null
   }
+  val secondaryError = if (result != null) errorText?.trim()?.takeIf {
+    it.isNotEmpty() && it != headline && it != detail
+  } else null
   Card(
     Modifier.fillMaxWidth().os4ContentSize().testTag("icon-packs.home-import-alert"),
     insideMargin = PaddingValues(16.dp),
@@ -705,11 +733,13 @@ private fun IconPackHomeFailureCard(
             )
           }
         }
-        TextButton(
-          text = stringResource(R.string.icon_pack_dismiss_notice),
-          onClick = onDismiss,
-          modifier = Modifier.testTag("icon-packs.home-import-alert.dismiss"),
-        )
+        if (!isPending) {
+          TextButton(
+            text = stringResource(R.string.icon_pack_dismiss_notice),
+            onClick = onDismiss,
+            modifier = Modifier.testTag("icon-packs.home-import-alert.dismiss"),
+          )
+        }
       }
       Text(
         headline,
@@ -725,12 +755,23 @@ private fun IconPackHomeFailureCard(
           overflow = TextOverflow.Ellipsis,
         )
       }
+      if (secondaryError != null) {
+        Text(
+          secondaryError,
+          style = MiuixTheme.textStyles.footnote2,
+          color = MiuixTheme.colorScheme.error,
+          maxLines = 2,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
       if (isPending) {
         TextButton(
           text = stringResource(R.string.icon_pack_recheck),
           onClick = onRecheck,
           modifier = Modifier.testTag("icon-packs.home-import-alert.recheck"),
         )
+      } else if (isEligibilityFailure && manualThemeFallback) {
+        NativeThemeLink(result, autoApply = false, enabled = true, manualFallback = true)
       }
     }
   }

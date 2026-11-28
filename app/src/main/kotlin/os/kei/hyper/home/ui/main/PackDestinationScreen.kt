@@ -204,13 +204,30 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
       if (extraIcons) {
         ExtraIconsPage(model, contentModifier, padding)
       } else if (fallbackSettings) {
+        val packState by model.iconPacks.collectAsStateWithLifecycle()
+        val failure = packState.nativeResult?.takeIf {
+          (!it.imported || it.convertedReady == false) && !packState.preparing &&
+            (it.pending || packState.nativeImporting == null)
+        }
+        val errorText = packState.error?.takeIf { it.isNotBlank() && !packState.preparing }
         Column(contentModifier.verticalScroll(rememberScrollState(), overscrollEffect = null).padding(padding),
           verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          if (failure != null || errorText != null) {
+            IconPackImportFailureBanner(
+              state = packState,
+              result = failure,
+              errorText = errorText,
+              manualThemeFallback = prefs.manualThemeFallback,
+              onRecheck = model::recheckNativeIconImport,
+              onDismiss = model::dismissIconPackImportFailure,
+            )
+          }
           IconFallbackOrderCard(model)
           SystemIconFallbackCard(model, onOpenPerfectIcons = onNavigate)
           IconPackRefreshFeedback(model)
         }
       } else if (fallback) {
+        val packState by model.iconPacks.collectAsStateWithLifecycle()
         val customState by model.customIcons.state.collectAsStateWithLifecycle()
         val preservedCount = prefs.preservedIconPackages.size
         val customCount = customState.selections.size
@@ -223,8 +240,23 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
         ).count { it }
         val extraCount = prefs.extraIconPackages.size
         val fallbackLabel = systemFallbackName(prefs.systemIconFallback)
+        val failure = packState.nativeResult?.takeIf {
+          (!it.imported || it.convertedReady == false) && !packState.preparing &&
+            (it.pending || packState.nativeImporting == null)
+        }
+        val errorText = packState.error?.takeIf { it.isNotBlank() && !packState.preparing }
         Column(contentModifier.verticalScroll(rememberScrollState(), overscrollEffect = null).padding(padding),
           verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          if (failure != null || errorText != null) {
+            IconPackImportFailureBanner(
+              state = packState,
+              result = failure,
+              errorText = errorText,
+              manualThemeFallback = prefs.manualThemeFallback,
+              onRecheck = model::recheckNativeIconImport,
+              onDismiss = model::dismissIconPackImportFailure,
+            )
+          }
           SmallTitle(stringResource(R.string.pack_completion_section_overrides))
           Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
             Os4NavigationRow(

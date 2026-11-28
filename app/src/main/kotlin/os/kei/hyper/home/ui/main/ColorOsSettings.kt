@@ -130,7 +130,7 @@ internal fun ColorOsSettings(model: HomeViewModel) {
           color = MiuixTheme.colorScheme.error)
       }
     }
-    val result = state.nativeResult?.takeIf { !busy }?.takeIf {
+    val result = state.nativeResult?.takeIf { !state.preparing && (it.pending || !busy) }?.takeIf {
       if (card == null) {
         it.sourceId.startsWith(style.importSourceId("", preferences.iconPackAppearance))
       } else it.sourceId == card.pack.id.let { id ->
@@ -148,6 +148,12 @@ internal fun ColorOsSettings(model: HomeViewModel) {
             } else {
               Text(stringResource(currentResult.failureLabel()),
                 color = if (currentResult.pending) MiuixTheme.colorScheme.onSurfaceSecondary else MiuixTheme.colorScheme.error)
+              val detail = currentResult.message?.trim()?.takeIf { it.isNotEmpty() }
+              if (detail != null && !currentResult.pending) {
+                Text(detail, style = MiuixTheme.textStyles.footnote2,
+                  color = MiuixTheme.colorScheme.onSurfaceSecondary, maxLines = 3,
+                  overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+              }
               if (currentResult.pending) TextButton(stringResource(R.string.icon_pack_recheck),
                 onClick = model::recheckNativeIconImport)
             }

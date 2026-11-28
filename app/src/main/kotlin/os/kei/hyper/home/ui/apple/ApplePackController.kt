@@ -271,8 +271,15 @@ internal class ApplePackController(
 
   fun cancelBatch() { if (mutable.value.batchRunning) work?.cancel() }
 
-  fun generate(refresh: Boolean = false, onReady: ((IconPackDescriptor) -> Unit)? = null) {
-    if (mutable.value.busy || mutable.value.loading) return
+  fun generate(
+    refresh: Boolean = false,
+    onReady: ((IconPackDescriptor) -> Unit)? = null,
+    onFailure: ((ApplePackError?) -> Unit)? = null,
+  ) {
+    if (mutable.value.busy || mutable.value.loading) {
+      onFailure?.invoke(null)
+      return
+    }
     search?.cancel()
     mutable.update { it.copy(busy = true, progress = AppleGenerationProgress(AppleGenerationStage.APPLICATIONS),
       generatingForApply = onReady != null, result = null, error = null, searching = false,
@@ -285,6 +292,7 @@ internal class ApplePackController(
         mutable.update { it.copy(rows = mapped) }
         if (mapped.none { it.app != null }) {
           mutable.update { it.copy(error = ApplePackError.EMPTY) }
+          onFailure?.invoke(ApplePackError.EMPTY)
           return@launch
         }
         var lastProgressNanos = 0L
@@ -307,7 +315,9 @@ internal class ApplePackController(
         if (onReady == null) kotlinx.coroutines.delay(650)
       } catch (cancelled: CancellationException) { throw cancelled
       } catch (failure: Exception) {
-        mutable.update { it.copy(error = failure.uiError()) }
+        val error = failure.uiError()
+        mutable.update { it.copy(error = error) }
+        onFailure?.invoke(error)
         android.util.Log.w("KeiHomeAppleIcons", "Apple icon generation failed", failure)
       } finally {
         mutable.update { it.copy(busy = false, progress = null, generatingForApply = false,

@@ -550,15 +550,17 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
       }
     }
     viewModelScope.launch {
-      if (readImportState() == null) return@launch
+      readImportState()
       IconPackImportProtocol.states(application).filterNotNull().collect { stored ->
         stored.result?.takeIf { it.imported }?.let { result ->
           val id = requireNotNull(result.localId)
           val palette = stored.componentPalette[id]
           preferences.recordColorOsComponent(result.sourceId, id, confirmedPalette = palette, onlyIfMissing = palette == null)
         }
+        val presented = stored.presentationResult(Process.myUid() / 100_000)
+        val filtered = presented?.takeUnless { !it.imported && !it.pending && it.token.isNotEmpty() && it.token == dismissedImportResultToken }
         iconPacks.update { it.copy(nativeAssociations = stored.associations, nativeSources = stored.allSources,
-          nativeResult = stored.presentationResult(Process.myUid() / 100_000),
+          nativeResult = filtered,
           nativeImporting = stored.pendingSource ?: it.nativeImporting.takeIf { _ -> it.preparing }) }
       }
     }
@@ -932,7 +934,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         throw cancelled
       } catch (failure: Exception) {
         readIconPacks()
-        iconPacks.update { it.copy(error = failure.message.orEmpty()) }
+        iconPacks.update { it.copy(error = failure.readableMessage()) }
       } finally {
         iconPacks.update { it.copy(removing = null) }
       }
@@ -944,7 +946,24 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     if (iconPacks.value.removing != null || iconPacks.value.importing || iconPacks.value.preparing) return
     if (original.source is os.kei.hyper.home.iconpack.IconPackSource.Generated) {
       if (iconPacks.value.nativeImporting != null) return
-      applePacks.generate { fresh -> importPreparedIconPack(fresh, includePalette, appearanceOverride, afterAppleGeneration = true) }
+      applePacks.generate(
+        onReady = { fresh -> importPreparedIconPack(fresh, includePalette, appearanceOverride, afterAppleGeneration = true) },
+        onFailure = { error ->
+          val selected = preferences.state.value
+          val sourceId = selected.systemIconFallback.sourceId(original.id)
+          val reason = when (error) {
+            os.kei.hyper.home.ui.apple.ApplePackError.EMPTY -> getApplication<Application>().getString(R.string.apple_error_empty)
+            os.kei.hyper.home.ui.apple.ApplePackError.NETWORK -> getApplication<Application>().getString(R.string.apple_error_network)
+            os.kei.hyper.home.ui.apple.ApplePackError.LIMITED -> getApplication<Application>().getString(R.string.apple_error_limited)
+            os.kei.hyper.home.ui.apple.ApplePackError.SIZE -> getApplication<Application>().getString(R.string.apple_error_size)
+            os.kei.hyper.home.ui.apple.ApplePackError.GENERATION -> getApplication<Application>().getString(R.string.apple_error_generation)
+            null -> getApplication<Application>().getString(R.string.icon_pack_native_preparation_failed)
+          }
+          iconPacks.update { it.copy(nativeResult = NativeIconImportReport(
+            "", Process.myUid() / 100_000, sourceId, "PREPARATION_FAILED", message = reason,
+          )) }
+        },
+      )
       return
     }
     importPreparedIconPack(original, includePalette, appearanceOverride)
@@ -953,13 +972,21 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   private fun importPreparedIconPack(original: IconPackDescriptor, includePalette: Boolean,
     appearanceOverride: IconPackAppearance?, afterAppleGeneration: Boolean = false) {
     if (iconPacks.value.nativeImporting != null) return
-    val service = FrameworkConnection.service.value ?: return
+    val service = FrameworkConnection.service.value ?: run {
+      val selected = preferences.state.value
+      iconPacks.update { it.copy(nativeResult = NativeIconImportReport(
+        "", Process.myUid() / 100_000, selected.systemIconFallback.sourceId(original.id), "UNSUPPORTED",
+      )) }
+      return
+    }
     val generation = ++nativeImportGeneration
     val selected = preferences.state.value
     val appearance = appearanceOverride ?: selected.iconPackAppearance
     val pack = original.copy(id = selected.systemIconFallback.sourceId(original.id))
-    // Retain the previous receipt while replacing it so detail rows keep their height.
+    dismissedImportResultToken = null
+    // Retain the previous receipt only when it is imported/pending; drop stale terminal failures.
     iconPacks.update { it.copy(nativeImporting = pack.id, preparing = true, error = null,
+      nativeResult = it.nativeResult?.takeIf { previous -> previous.imported || previous.pending },
       generationProgress = IconPackOperationProgress(IconPackOperation.SYSTEM_IMPORT,
         IconPackStep.APPLICATIONS, if (afterAppleGeneration) 40 else 0, cancellable = true)) }
     val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
@@ -997,7 +1024,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
           staticAppearance = selected.staticAppearanceIcons && appearance == IconPackAppearance.SYSTEM)
           ?: NativeIconImportReport(handoff.token, Process.myUid() / 100_000, pack.id, "UNCERTAIN")
         readIconPacks()
-        if (generation == nativeImportGeneration && result.imported && result.autoApplyToken == null) {
+        if (generation == nativeImportGeneration && result.imported &&
+          result.convertedReady != false && result.autoApplyToken == null) {
           iconPacks.update { it.copy(generationProgress = IconPackOperationProgress(
             IconPackOperation.SYSTEM_IMPORT, IconPackStep.COMPLETE, 100)) }
           delay(650)
@@ -1017,10 +1045,11 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         withContext(Dispatchers.IO) { AppLogStore.record(getApplication(), AppLogStore.Level.ERROR, "$detail: $causes") }
         val stored = readImportState()
         if (generation != nativeImportGeneration) return@launch
-        if (stored?.pendingSource == pack.id) iconPacks.update { it.copy(error = failure.message.orEmpty()) }
+        val readable = failure.readableMessage()
+        if (stored?.pendingSource == pack.id) iconPacks.update { it.copy(error = readable) }
         else iconPacks.update { it.copy(nativeResult = NativeIconImportReport(handoff?.token.orEmpty(),
           Process.myUid() / 100_000, pack.id, if (handoff == null) "PREPARATION_FAILED" else "FAILED",
-          message = failure.message)) }
+          message = readable)) }
       } finally {
         val pending = withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
           // Unknown storage state must retain the handoff, never turn into a false failure/cleanup.
@@ -1046,11 +1075,20 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     if (iconPacks.value.preparing) iconPackPreparationJob?.cancel()
   }
 
+  @Volatile private var dismissedImportResultToken: String? = null
+
+  private fun Throwable.readableMessage(): String =
+    message?.trim()?.takeIf { it.isNotEmpty() } ?: javaClass.simpleName
+
   fun dismissIconPackImportFailure() {
     iconPacks.update { current ->
+      val existing = current.nativeResult
+      if (existing != null && (!existing.imported || existing.convertedReady == false) && !existing.pending) {
+        dismissedImportResultToken = existing.token.takeIf { it.isNotEmpty() }
+      }
       current.copy(
         error = null,
-        nativeResult = current.nativeResult?.takeIf { it.imported },
+        nativeResult = existing?.takeIf { it.pending || (it.imported && it.convertedReady != false) },
       )
     }
   }

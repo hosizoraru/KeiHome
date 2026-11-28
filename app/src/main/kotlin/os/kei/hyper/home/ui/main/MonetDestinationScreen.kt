@@ -316,7 +316,9 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
     val inspirationCard = packs.packs.firstOrNull {
       it.pack.builtinKey == os.kei.hyper.home.data.ColorOsStyle.INSPIRATION.builtinKey(true)
     }
-    val inspirationResult = packs.nativeResult?.takeIf { !busy && it.sourceId != sourceId }?.takeIf {
+    val inspirationResult = packs.nativeResult?.takeIf {
+      !packs.preparing && (it.pending || !busy) && it.sourceId != sourceId
+    }?.takeIf {
       if (inspirationCard == null) it.sourceId.startsWith(inspirationPrefix)
       else it.sourceId == preferences.systemIconFallback.sourceId(
         os.kei.hyper.home.data.ColorOsStyle.INSPIRATION.importSourceId(
@@ -353,6 +355,12 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
             } else {
               Text(stringResource(currentResult.failureLabel()), style = MiuixTheme.textStyles.footnote1,
                 color = if (currentResult.pending) MiuixTheme.colorScheme.onSurfaceSecondary else MiuixTheme.colorScheme.error)
+              val detail = currentResult.message?.trim()?.takeIf { it.isNotEmpty() }
+              if (detail != null && !currentResult.pending) {
+                Text(detail, style = MiuixTheme.textStyles.footnote2,
+                  color = MiuixTheme.colorScheme.onSurfaceSecondary, maxLines = 3,
+                  overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+              }
               if (currentResult.pending) PackInlineAction(stringResource(R.string.icon_pack_recheck),
                 onClick = model::recheckNativeIconImport)
             }

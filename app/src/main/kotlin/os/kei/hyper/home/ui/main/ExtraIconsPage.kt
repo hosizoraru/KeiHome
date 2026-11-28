@@ -111,9 +111,24 @@ internal fun ExtraIconsPage(model: HomeViewModel, modifier: Modifier, padding: P
     icon.label.contains(term, ignoreCase = true) || icon.packageName.contains(term, ignoreCase = true) ||
       names.getValue(icon).contains(term, ignoreCase = true)
   }
+  val extraFailure = packs.nativeResult?.takeIf {
+    (!it.imported || it.convertedReady == false) && !packs.preparing &&
+      (it.pending || packs.nativeImporting == null)
+  }
+  val extraError = packs.error?.takeIf { it.isNotBlank() && !packs.preparing }
   Column(modifier.verticalScroll(rememberScrollState(), overscrollEffect = null).padding(padding),
     horizontalAlignment = Alignment.CenterHorizontally) {
     Column(Modifier.widthIn(max = 560.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+      if (extraFailure != null || extraError != null) {
+        IconPackImportFailureBanner(
+          state = packs,
+          result = extraFailure,
+          errorText = extraError,
+          manualThemeFallback = prefs.manualThemeFallback,
+          onRecheck = model::recheckNativeIconImport,
+          onDismiss = model::dismissIconPackImportFailure,
+        )
+      }
       Os4SearchField(query = query, onQueryChange = { query = it }, label = stringResource(R.string.search_apps),
         inputModifier = Modifier.testTag("extra-icons.search"))
       if (visible.isEmpty()) {

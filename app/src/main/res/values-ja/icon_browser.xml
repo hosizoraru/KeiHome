@@ -74,7 +74,10 @@
   <string name="browser_origin_pill_extra">追加補完</string>
   <string name="browser_origin_pill_coloros">ColorOS 動的</string>
   <string name="browser_origin_pill_pack">パック適用</string>
+  <string name="browser_origin_pill_apk_monet">原画 · Monet</string>
   <string name="browser_origin_pill_apk">APK 原画</string>
+  <string name="browser_origin_title_apk_monet">APK 原画（汎用 Monet 適応）</string>
+  <string name="browser_origin_subtitle_apk_monet">適用中パック未収録 · アプリ本来のアイコンを使用</string>
   <string name="browser_format_palette_maml">MAML パレット</string>
   <string name="browser_format_day_night_maml">MAML 明暗</string>
   <string name="browser_format_layer_animating">多層動的</string>
@@ -88,6 +91,8 @@
   <string name="browser_detail_section_apk">Android APK アイコン診断</string>
   <string name="browser_detail_section_actions">クイック操作</string>
   <string name="browser_detail_active_pack">適用中のパック</string>
+  <string name="browser_detail_origin_mode">適用方式</string>
+  <string name="browser_detail_origin_apk_monet_value">APK 原画 + KeiHome Monet ラップ</string>
   <string name="browser_detail_matched_resource">一致リソース名</string>
   <string name="browser_detail_resource_format">リソース形式</string>
   <string name="browser_detail_custom_source">カスタム元</string>
@@ -104,8 +109,10 @@
   <string name="browser_rule_fallback_desc">未対応アプリをシステムフォールバック（%1$s）で補完しています。</string>
   <string name="browser_rule_coloros_title">ColorOS 動的アイコン</string>
   <string name="browser_rule_coloros_desc">KeiHome が移植した時刻連動 MAML 動的アイコンです。</string>
+  <string name="browser_rule_uncovered_monet_title">原画アイコン Monet ラップ</string>
+  <string name="browser_rule_uncovered_monet_desc">現在のパック未収録のため、KeiHome がアプリ本来の APK アイコン（明暗・単色レイヤー保持）を MAML パレット化して Monet に対応しています。</string>
   <string name="browser_rule_generic_monet_title">汎用 Monet 自動生成</string>
-  <string name="browser_rule_generic_monet_desc">KeiHome が NativePaletteIcon MAML レイヤーを生成し、Monet 配色に対応しています。</string>
+  <string name="browser_rule_generic_monet_desc">アイコンパックの静的アイコンに対し、KeiHome が NativePaletteIcon MAML レイヤーを生成して Monet 配色に対応しています。</string>
   <string name="browser_rule_full_bleed_title">全面 Monet 安全余白</string>
   <string name="browser_rule_full_bleed_desc">全面単色アイコンの端切れを防ぐため安全な内側余白を適用しています。</string>
   <string name="browser_rule_shape_mask_title">アイコン形状マスク</string>
@@ -132,6 +139,9 @@
   <string name="browser_action_preserve_original">元のアイコンを保持</string>
   <string name="browser_action_unpreserve_original">パック適用に戻す</string>
   <string name="browser_action_preserve_hint">保存しました。アイコンパックを再適用すると反映されます。</string>
+  <string name="browser_action_preserved_enabled_hint">元のアイコンを保持に設定しました。パックを再適用すると反映されます。</string>
+  <string name="browser_action_preserved_disabled_hint">パック適用に戻しました。パックを再適用すると反映されます。</string>
   <string name="browser_action_copy_package">パッケージ名をコピー</string>
   <string name="browser_action_copied">コピー済み</string>
+  <string name="browser_action_copied_package">パッケージ名をコピーしました：%1$s</string>
 </resources>

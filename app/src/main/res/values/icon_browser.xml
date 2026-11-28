@@ -74,7 +74,10 @@
   <string name="browser_origin_pill_extra">Extra</string>
   <string name="browser_origin_pill_coloros">ColorOS Live</string>
   <string name="browser_origin_pill_pack">Pack</string>
+  <string name="browser_origin_pill_apk_monet">Original · Monet</string>
   <string name="browser_origin_pill_apk">APK</string>
+  <string name="browser_origin_title_apk_monet">Original APK (Generic Monet)</string>
+  <string name="browser_origin_subtitle_apk_monet">Not redrawn by active pack · Uses app\'s native icon</string>
   <string name="browser_format_palette_maml">MAML Monet</string>
   <string name="browser_format_day_night_maml">MAML Day/Night</string>
   <string name="browser_format_layer_animating">Multi-layer Live</string>
@@ -88,6 +91,8 @@
   <string name="browser_detail_section_apk">Android APK icon diagnostics</string>
   <string name="browser_detail_section_actions">Quick actions</string>
   <string name="browser_detail_active_pack">Active pack</string>
+  <string name="browser_detail_origin_mode">Active mode</string>
+  <string name="browser_detail_origin_apk_monet_value">App native APK + KeiHome Monet wrapper</string>
   <string name="browser_detail_matched_resource">Matched key</string>
   <string name="browser_detail_resource_format">Resource type</string>
   <string name="browser_detail_custom_source">Custom source</string>
@@ -104,8 +109,10 @@
   <string name="browser_rule_fallback_desc">Uncovered app completed by system fallback (%1$s).</string>
   <string name="browser_rule_coloros_title">ColorOS dynamic icon</string>
   <string name="browser_rule_coloros_desc">Live time-driven MAML dynamic artwork ported by KeiHome.</string>
+  <string name="browser_rule_uncovered_monet_title">Native icon Monet wrapper</string>
+  <string name="browser_rule_uncovered_monet_desc">Not covered by the active pack; KeiHome wrapped the app\'s native APK icon (keeping its day/night and monochrome layers) in a MAML palette for launcher Monet.</string>
   <string name="browser_rule_generic_monet_title">Universal Monet synthesis</string>
-  <string name="browser_rule_generic_monet_desc">KeiHome generated a NativePaletteIcon MAML layer for Monet tinting.</string>
+  <string name="browser_rule_generic_monet_desc">Active pack provides a static icon; KeiHome generated a NativePaletteIcon MAML layer for day/night and Monet tinting.</string>
   <string name="browser_rule_full_bleed_title">Full-bleed Monet inset</string>
   <string name="browser_rule_full_bleed_desc">Applied safe inner padding so full-bleed Monet icons avoid edge clipping.</string>
   <string name="browser_rule_shape_mask_title">Icon shape mask</string>
@@ -132,6 +139,9 @@
   <string name="browser_action_preserve_original">Preserve original</string>
   <string name="browser_action_unpreserve_original">Use pack icon</string>
   <string name="browser_action_preserve_hint">Saved. Re-apply the active icon pack to take effect.</string>
+  <string name="browser_action_preserved_enabled_hint">Set to preserve original icon. Re-apply the active pack to take effect.</string>
+  <string name="browser_action_preserved_disabled_hint">Restored icon pack adaptation. Re-apply the active pack to take effect.</string>
   <string name="browser_action_copy_package">Copy package</string>
   <string name="browser_action_copied">Copied</string>
+  <string name="browser_action_copied_package">Copied package: %1$s</string>
 </resources>

@@ -74,7 +74,10 @@
   <string name="browser_origin_pill_extra">额外补全</string>
   <string name="browser_origin_pill_coloros">ColorOS 动态</string>
   <string name="browser_origin_pill_pack">主包重绘</string>
+  <string name="browser_origin_pill_apk_monet">原图 · Monet</string>
   <string name="browser_origin_pill_apk">APK 原图</string>
+  <string name="browser_origin_title_apk_monet">APK 原图（通用 Monet 适配）</string>
+  <string name="browser_origin_subtitle_apk_monet">未由当前图标包重绘 · 沿用应用原生图标</string>
   <string name="browser_format_palette_maml">MAML 调色板</string>
   <string name="browser_format_day_night_maml">MAML 深浅色</string>
   <string name="browser_format_layer_animating">多层动态</string>
@@ -88,6 +91,8 @@
   <string name="browser_detail_section_apk">Android APK 原生图标诊断</string>
   <string name="browser_detail_section_actions">快捷操作</string>
   <string name="browser_detail_active_pack">当前图标包</string>
+  <string name="browser_detail_origin_mode">生效方式</string>
+  <string name="browser_detail_origin_apk_monet_value">应用原生 APK + KeiHome Monet 包装</string>
   <string name="browser_detail_matched_resource">命中资源名</string>
   <string name="browser_detail_resource_format">资源形态</string>
   <string name="browser_detail_custom_source">自定义来源</string>
@@ -104,8 +109,10 @@
   <string name="browser_rule_fallback_desc">未覆盖应用由系统图标回退（%1$s）自动补齐。</string>
   <string name="browser_rule_coloros_title">ColorOS 动态图标</string>
   <string name="browser_rule_coloros_desc">由 KeiHome 适配的时间驱动 MAML 动态时钟/日历图标。</string>
+  <string name="browser_rule_uncovered_monet_title">原生图标 Monet 包装</string>
+  <string name="browser_rule_uncovered_monet_desc">当前图标包未覆盖此应用；KeiHome 已提取应用自身原生 APK 图标（保留其深浅色与单色图层）并封装为 MAML 调色板以支持桌面 Monet。</string>
   <string name="browser_rule_generic_monet_title">通用 Monet 自动补全</string>
-  <string name="browser_rule_generic_monet_desc">KeiHome 已生成 NativePaletteIcon MAML 图层，提供深浅色与 Monet 取色。</string>
+  <string name="browser_rule_generic_monet_desc">当前图标包仅提供静态图标；KeiHome 已生成 NativePaletteIcon MAML 图层，提供深浅色与 Monet 取色。</string>
   <string name="browser_rule_full_bleed_title">满幅 Monet 安全内缩</string>
   <string name="browser_rule_full_bleed_desc">已对满幅单色前景应用安全内边距，避免桌面裁切贴边。</string>
   <string name="browser_rule_shape_mask_title">图标形状蒙版裁切</string>
@@ -132,6 +139,9 @@
   <string name="browser_action_preserve_original">保留原图</string>
   <string name="browser_action_unpreserve_original">恢复图标包适配</string>
   <string name="browser_action_preserve_hint">已记录偏好，重新应用当前图标包后生效。</string>
+  <string name="browser_action_preserved_enabled_hint">已设为保留原图，重新应用当前图标包后生效。</string>
+  <string name="browser_action_preserved_disabled_hint">已恢复图标包适配，重新应用当前图标包后生效。</string>
   <string name="browser_action_copy_package">复制包名</string>
   <string name="browser_action_copied">已复制</string>
+  <string name="browser_action_copied_package">已复制包名：%1$s</string>
 </resources>

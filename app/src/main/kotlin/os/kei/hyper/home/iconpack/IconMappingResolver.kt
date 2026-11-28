@@ -192,39 +192,45 @@ internal object MappingProvenance {
     val shieldedOriginal: Set<String> = emptySet(),
     val shieldedAuthored: Set<String> = emptySet(),
     val mappedRules: Map<String, IconMappingRule> = emptyMap(),
+    val extraApplied: Set<String> = emptySet(),
   ) {
     val isEmpty: Boolean
-      get() = shieldedOriginal.isEmpty() && shieldedAuthored.isEmpty() && mappedRules.isEmpty()
+      get() = shieldedOriginal.isEmpty() && shieldedAuthored.isEmpty() &&
+        mappedRules.isEmpty() && extraApplied.isEmpty()
   }
 
   class Recorder(
     val shieldedOriginal: MutableSet<String> = linkedSetOf(),
     val shieldedAuthored: MutableSet<String> = linkedSetOf(),
     val mappedRules: MutableMap<String, IconMappingRule> = linkedMapOf(),
+    val extraApplied: MutableSet<String> = linkedSetOf(),
   ) {
     fun recordRule(nativeName: String, rule: IconMappingRule) {
-      if (rule.isRecommended && validNativeIconName(nativeName)) {
+      if (rule.isRecommended && NativeArchivePaths.isValidOwner(nativeName)) {
         mappedRules[nativeName] = rule
       }
     }
 
     fun snapshot(): Snapshot = Snapshot(
-      shieldedOriginal = shieldedOriginal.filterTo(linkedSetOf(), ::validNativeIconName),
-      shieldedAuthored = shieldedAuthored.filterTo(linkedSetOf(), ::validNativeIconName),
-      mappedRules = mappedRules.filterKeys(::validNativeIconName).toMap(),
+      shieldedOriginal = shieldedOriginal.filterTo(linkedSetOf(), NativeArchivePaths::isValidOwner),
+      shieldedAuthored = shieldedAuthored.filterTo(linkedSetOf(), NativeArchivePaths::isValidOwner),
+      mappedRules = mappedRules.filterKeys(NativeArchivePaths::isValidOwner).toMap(),
+      extraApplied = extraApplied.filterTo(linkedSetOf(), NativeArchivePaths::isValidOwner),
     )
   }
 
   fun encode(snapshot: Snapshot): ByteArray = buildList {
     add(HEADER)
-    snapshot.shieldedOriginal.asSequence().filter(::validNativeIconName).sorted().distinct()
+    snapshot.shieldedOriginal.asSequence().filter(NativeArchivePaths::isValidOwner).sorted().distinct()
       .forEach { add("shield-original\t$it") }
-    snapshot.shieldedAuthored.asSequence().filter(::validNativeIconName).sorted().distinct()
+    snapshot.shieldedAuthored.asSequence().filter(NativeArchivePaths::isValidOwner).sorted().distinct()
       .forEach { add("shield-authored\t$it") }
     snapshot.mappedRules.entries.asSequence()
-      .filter { (name, rule) -> validNativeIconName(name) && rule.isRecommended }
+      .filter { (name, rule) -> NativeArchivePaths.isValidOwner(name) && rule.isRecommended }
       .sortedBy { it.key }
       .forEach { (name, rule) -> add("rule\t$name\t${rule.code}") }
+    snapshot.extraApplied.asSequence().filter(NativeArchivePaths::isValidOwner).sorted().distinct()
+      .forEach { add("extra-applied\t$it") }
   }.joinToString("\n", postfix = "\n").toByteArray(Charsets.UTF_8)
 
   fun decode(bytes: ByteArray): Snapshot? {
@@ -234,17 +240,20 @@ internal object MappingProvenance {
     val shieldedOriginal = linkedSetOf<String>()
     val shieldedAuthored = linkedSetOf<String>()
     val mappedRules = linkedMapOf<String, IconMappingRule>()
+    val extraApplied = linkedSetOf<String>()
     for (line in lines.drop(1)) {
       val parts = line.split('\t')
       when {
-        parts.size == 2 && parts[0] == "shield-original" && validNativeIconName(parts[1]) ->
+        parts.size == 2 && parts[0] == "shield-original" && NativeArchivePaths.isValidOwner(parts[1]) ->
           shieldedOriginal += parts[1]
-        parts.size == 2 && parts[0] == "shield-authored" && validNativeIconName(parts[1]) ->
+        parts.size == 2 && parts[0] == "shield-authored" && NativeArchivePaths.isValidOwner(parts[1]) ->
           shieldedAuthored += parts[1]
-        parts.size == 3 && parts[0] == "rule" && validNativeIconName(parts[1]) ->
+        parts.size == 3 && parts[0] == "rule" && NativeArchivePaths.isValidOwner(parts[1]) ->
           IconMappingRule.fromCode(parts[2])?.takeIf { it.isRecommended }?.let { mappedRules[parts[1]] = it }
+        parts.size == 2 && parts[0] == "extra-applied" && NativeArchivePaths.isValidOwner(parts[1]) ->
+          extraApplied += parts[1]
       }
     }
-    return Snapshot(shieldedOriginal, shieldedAuthored, mappedRules)
+    return Snapshot(shieldedOriginal, shieldedAuthored, mappedRules, extraApplied)
   }
 }

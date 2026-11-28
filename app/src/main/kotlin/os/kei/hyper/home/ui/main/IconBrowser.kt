@@ -34,14 +34,18 @@ internal data class IconBrowserSource(val revision: String, val pack: IconPackDe
   val monetProvenancePresent: Boolean = false,
   val shieldedOriginalNames: Set<String> = emptySet(),
   val shieldedAuthoredNames: Set<String> = emptySet(),
-  val mappedRules: Map<String, IconMappingRule> = emptyMap())
+  val mappedRules: Map<String, IconMappingRule> = emptyMap(),
+  val extraAppliedNames: Set<String> = emptySet(),
+  val extraProvenancePresent: Boolean = false,
+  val hasShapeMaskConfig: Boolean = true)
 internal data class IconBrowserRow(val app: InstalledIconCapability, val entry: IconPackEntry?,
   val installed: Boolean = true, val dynamic: Boolean = false,
   val systemFallback: os.kei.hyper.home.data.SystemIconFallback? = null,
   val apkApp: InstalledIconCapability = app,
   val uncoveredMonet: Boolean = false,
-  val shieldedOriginal: Boolean = false) {
-  val covered get() = entry != null && systemFallback == null && !uncoveredMonet && !shieldedOriginal
+  val shieldedOriginal: Boolean = false,
+  val stockModFallback: Boolean = false) {
+  val covered get() = entry != null && systemFallback == null && !uncoveredMonet && !shieldedOriginal && !stockModFallback
   val key get() = if (installed) "${app.userId}:${app.packageName}" else "resource:${entry?.key}"
 }
 
@@ -65,7 +69,9 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
     var monetProvenance: os.kei.hyper.home.status.PublishedGenericMonet.MonetProvenance? = null
     var mappingProvenance: MappingProvenance.Snapshot? = null
     var uncoveredMonetNames: Set<String> = emptySet()
+    var hasShapeMaskConfig = false
     ZipFile(file).use { zip ->
+      hasShapeMaskConfig = zip.getEntry(NativeIconShapeConfig.PATH) != null
       zip.getEntry(MappingProvenance.PATH)
         ?.takeIf { it.size in 1..MappingProvenance.MAX_BYTES }?.let {
           mappingProvenance = runCatching {
@@ -239,6 +245,9 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
         shieldedOriginalNames = mappingProvenance?.shieldedOriginal.orEmpty(),
         shieldedAuthoredNames = mappingProvenance?.shieldedAuthored.orEmpty(),
         mappedRules = mappingProvenance?.mappedRules.orEmpty(),
+        extraAppliedNames = mappingProvenance?.extraApplied.orEmpty(),
+        extraProvenancePresent = mappingProvenance != null,
+        hasShapeMaskConfig = hasShapeMaskConfig,
       )
     }
   }
@@ -250,7 +259,12 @@ internal fun browserRows(apps: List<InstalledIconCapability>, source: IconBrowse
   val installed = apps.map { app -> currentIconBrowserRow(app, source) }
   val rows = if (options.scope == 2) {
     val used = installed.mapNotNull { it.entry?.key }.toSet()
-    installed.filter { it.entry != null } + source?.pack?.entries.orEmpty().filter { it.key !in used }.map { entry ->
+    val preservedPkgs = source?.generation?.preservedIconPackages.orEmpty()
+    installed.filter { it.entry != null } + source?.pack?.entries.orEmpty().filter { entry ->
+      entry.key !in used &&
+        entry.component?.packageName !in preservedPkgs &&
+        entry.nativeName?.substringBefore('#') !in preservedPkgs
+    }.map { entry ->
       val name = entry.component?.packageName ?: entry.nativeName ?: entry.key
       currentIconBrowserRow(InstalledIconCapability(name, name, -1, true, IconCapabilityStatus.UNKNOWN,
         IconCapabilityStatus.UNKNOWN, hasLauncher = false), source, entry, false)
@@ -298,13 +312,16 @@ internal fun currentIconBrowserRow(
     monochrome = when { name in source?.paletteNames.orEmpty() -> IconCapabilityStatus.DETECTED
       dynamic -> IconCapabilityStatus.UNKNOWN; else -> IconCapabilityStatus.NOT_DETECTED },
     monochromeFallbackRecommended = false)
-  val fallbackStyle = source?.systemFallback?.takeIf { name in it.names }?.style
-  val uncoveredMonet = installed && effectiveEntry != null && name != null && fallbackStyle == null &&
+  val stockModFallback = installed && effectiveEntry != null && name != null &&
+    source?.nativeNames != null && name !in source.nativeNames
+  val fallbackStyle = source?.systemFallback?.takeIf { !stockModFallback && name in it.names }?.style
+  val uncoveredMonet = installed && effectiveEntry != null && name != null && !stockModFallback && fallbackStyle == null &&
     (name in source?.uncoveredMonetNames.orEmpty() || app.packageName in source?.uncoveredMonetNames.orEmpty())
-  val shieldedOriginal = installed && effectiveEntry != null && name != null && fallbackStyle == null &&
+  val shieldedOriginal = installed && effectiveEntry != null && name != null && !stockModFallback && fallbackStyle == null &&
     (name in source?.shieldedOriginalNames.orEmpty() || app.packageName in source?.shieldedOriginalNames.orEmpty())
   return IconBrowserRow(resolved, effectiveEntry, installed, dynamic,
-    fallbackStyle, apkApp = app, uncoveredMonet = uncoveredMonet, shieldedOriginal = shieldedOriginal)
+    fallbackStyle, apkApp = app, uncoveredMonet = uncoveredMonet, shieldedOriginal = shieldedOriginal,
+    stockModFallback = stockModFallback)
 }
 
 internal fun inferUncoveredMonetNames(

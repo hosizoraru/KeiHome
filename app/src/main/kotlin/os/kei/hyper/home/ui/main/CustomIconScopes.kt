@@ -13,10 +13,12 @@ internal class CustomIconOrigins(
   private val packages: Map<String, Boolean>,
   apps: List<PreservedIconApp>,
 ) {
-  private val activities = apps.filter { it.activeLauncherClass != null }
-    .groupBy { it.activeLauncherClass }
+  private val activities = apps.flatMap { app ->
+    val classes = app.launcherClasses.ifEmpty { listOfNotNull(app.activeLauncherClass) }
+    classes.map { it to app }
+  }.groupBy({ it.first }, { it.second })
     .mapNotNull { (name, owners) ->
-      owners.singleOrNull()?.let { name!! to it.systemApp }
+      owners.distinctBy { it.packageName }.singleOrNull()?.let { name to it.systemApp }
     }.toMap()
 
   fun system(entry: IconPackEntry): Boolean? {

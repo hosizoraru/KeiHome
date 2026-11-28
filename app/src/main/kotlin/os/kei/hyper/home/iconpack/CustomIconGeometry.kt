@@ -11,23 +11,36 @@ internal object CustomIconGeometry {
     val pending = CustomIconStore.selections(context)
       .filter { it.captureRevision < CustomIconStore.CAPTURE_REVISION }
     if (pending.isEmpty()) return
-    val sources = repository.listBuiltins().packs.filter { it.colorOsProfile != null }.associateBy { it.id }
+    val hasBuiltinCandidates = pending.any { it.sourceId.startsWith("builtin:") }
+    val sources = if (hasBuiltinCandidates) {
+      repository.listBuiltins().packs.filter { it.colorOsProfile != null }.associateBy { it.id }
+    } else emptyMap()
     for (selection in pending) {
       check()
-      // Only the exact immutable builtin source establishes a safe migration.
-      val pack = sources[selection.sourceId] ?: continue
-      val entry = pack.entries.singleOrNull { it.key == selection.sourceEntry } ?: continue
-      val target = entry.component ?: continue
+      // Only the exact immutable builtin source establishes a safe migration; other selections
+      // don't need mask regeneration and are marked current so future opens don't rescan builtins.
+      val pack = sources[selection.sourceId]
+      if (pack == null) {
+        CustomIconStore.markCaptureRevision(context, selection)
+        continue
+      }
+      val entry = pack.entries.singleOrNull { it.key == selection.sourceEntry }
+      val target = entry?.component
+      if (target == null) {
+        CustomIconStore.markCaptureRevision(context, selection)
+        continue
+      }
       val resources = CustomIconStore.readSelection(context, selection, check) ?: continue
       val replacement = try {
-        regenerate(context, pack, target, resources, check) ?: continue
+        regenerate(context, pack, target, resources, check)
       } catch (cancelled: CancellationException) { throw cancelled
       } catch (interrupted: InterruptedException) { throw interrupted
       } catch (failure: Exception) {
         android.util.Log.w("KeiHomeCustomIcons", "Cannot refresh saved mask for ${selection.packageName}", failure)
         continue
       }
-      CustomIconStore.refresh(context, selection, replacement, check)
+      if (replacement != null) CustomIconStore.refresh(context, selection, replacement, check)
+      else CustomIconStore.markCaptureRevision(context, selection)
     }
   }
 
@@ -44,7 +57,12 @@ internal object CustomIconGeometry {
     if (!NativePaletteIcon.recognizes("custom.icon", manifest, day, night, oldMask, background)) return null
     val size = GeneratedIconPng.squareSize(day)
     check()
-    val png = IconPackRenderer(context).open(pack, false).use { session ->
+    val png = IconPackRenderer(context).open(
+      pack,
+      dark = false,
+      preservedPackages = emptySet(),
+      recommendedMappings = os.kei.hyper.home.data.RecommendedIconMappings(colorOsThemeStores = true),
+    ).use { session ->
       val mask = session.colorOsMonochrome(target, size, check) ?: return null
       try {
         ByteArrayOutputStream().also {

@@ -36,6 +36,7 @@ internal data class PreservedIconApp(
   val installedAt: Long = 0,
   val systemApp: Boolean = false,
   val hiddenByDefault: Boolean = false,
+  val launcherClasses: List<String> = listOfNotNull(activeLauncherClass),
 )
 
 internal data class IconInventoryVisibility(
@@ -60,7 +61,7 @@ private class AndroidPreservedIconInventorySource(context: Context) : PreservedI
   private val pm = context.packageManager
 
   @Suppress("DEPRECATION")
-  private suspend fun launchers(packageName: String? = null): Map<String, String?> =
+  private suspend fun launchers(packageName: String? = null): Map<String, List<String>> =
     pm.queryIntentActivities(
       Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(packageName), 0,
     ).mapNotNull { resolved ->
@@ -68,10 +69,10 @@ private class AndroidPreservedIconInventorySource(context: Context) : PreservedI
       val activity = resolved.activityInfo ?: return@mapNotNull null
       IconPackComponent.parse("${activity.packageName}/${activity.name}")
     }.groupBy { it.packageName }.mapValues { (_, components) ->
-      components.mapNotNull { it.className }.distinct().singleOrNull()
+      components.mapNotNull { it.className }.distinct()
     }
 
-  private fun app(pkg: PackageInfo, launcher: String?, hasLauncher: Boolean,
+  private fun app(pkg: PackageInfo, launcherList: List<String>, hasLauncher: Boolean,
     visibility: IconInventoryVisibility): PreservedIconApp? {
     val info = pkg.applicationInfo ?: return null
     val hidden = hiddenIconInventoryPackage(pkg.packageName, hasLauncher, info.icon, false) ||
@@ -83,9 +84,15 @@ private class AndroidPreservedIconInventorySource(context: Context) : PreservedI
     } catch (_: RuntimeException) {
       pkg.packageName
     }
-    return PreservedIconApp(pkg.packageName, label, PackageInfoCompat.getLongVersionCode(pkg),
-      pkg.lastUpdateTime, info.sourceDir.orEmpty(), info.icon, launcher, pkg.firstInstallTime,
-      systemApp = info.flags and ApplicationInfo.FLAG_SYSTEM != 0, hiddenByDefault = hidden)
+    return PreservedIconApp(
+      pkg.packageName, label, PackageInfoCompat.getLongVersionCode(pkg),
+      pkg.lastUpdateTime, info.sourceDir.orEmpty(), info.icon,
+      activeLauncherClass = launcherList.firstOrNull(),
+      installedAt = pkg.firstInstallTime,
+      systemApp = info.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+      hiddenByDefault = hidden,
+      launcherClasses = launcherList,
+    )
   }
 
   @Suppress("DEPRECATION")
@@ -93,7 +100,8 @@ private class AndroidPreservedIconInventorySource(context: Context) : PreservedI
     val launchers = launchers()
     return pm.getInstalledPackages(0).mapNotNull { pkg ->
       currentCoroutineContext().ensureActive()
-      app(pkg, launchers[pkg.packageName], pkg.packageName in launchers, visibility)
+      val list = launchers[pkg.packageName].orEmpty()
+      app(pkg, list, pkg.packageName in launchers, visibility)
     }
   }
 
@@ -102,9 +110,9 @@ private class AndroidPreservedIconInventorySource(context: Context) : PreservedI
     val pkg = try { pm.getPackageInfo(packageName, 0) }
     catch (_: PackageManager.NameNotFoundException) { return null }
     currentCoroutineContext().ensureActive()
-    checkNotNull(pkg.applicationInfo) { "Missing package metadata" }
+    if (pkg.applicationInfo == null) return null
     val launchers = launchers(packageName)
-    return app(pkg, launchers[packageName], packageName in launchers, visibility)
+    return app(pkg, launchers[packageName].orEmpty(), packageName in launchers, visibility)
   }
 }
 
@@ -113,10 +121,12 @@ internal class PreservedIconInventory(
   context: Context,
   private val source: PreservedIconInventorySource = AndroidPreservedIconInventorySource(context.applicationContext),
 ) {
+  private data class ConfigStamp(val densityDpi: Int, val layoutDirection: Int, val localeTags: String)
+
   private val appContext = context.applicationContext
   private val inventoryLock = Mutex()
   private var previous: List<PreservedIconApp>? = null
-  private var previousConfiguration: Configuration? = null
+  private var previousConfig: ConfigStamp? = null
   private var previousLocale: Locale? = null
   private var previousVisibility: IconInventoryVisibility? = null
   private val iconWorkers = Semaphore(2)
@@ -133,10 +143,11 @@ internal class PreservedIconInventory(
           (old - visibility.retainedPackages) + (visibility.retainedPackages - old)
         }
         val targets = packages?.toSet()?.plus(retainedChanges)
-        val configuration = Configuration(appContext.resources.configuration)
+        val cfg = appContext.resources.configuration
+        val configStamp = ConfigStamp(cfg.densityDpi, cfg.layoutDirection, cfg.locales.toLanguageTags())
         val old = previous
         val full = targets == null || old == null || previousLocale != locale ||
-          previousConfiguration != configuration || previousVisibility?.showHidden != visibility.showHidden
+          previousConfig != configStamp || previousVisibility?.showHidden != visibility.showHidden
         if (!full && targets.isNullOrEmpty()) return@withLock old.orEmpty()
         val replacements = (if (full) source.readAll(visibility) else targets.orEmpty().mapNotNull {
           currentCoroutineContext().ensureActive()
@@ -156,7 +167,7 @@ internal class PreservedIconInventory(
         val result = if (old != null && old.size == merged.size && old.indices.all { old[it] === merged[it] })
           old else merged
         previous = result
-        previousConfiguration = configuration
+        previousConfig = configStamp
         previousLocale = locale
         previousVisibility = visibility
         result

@@ -145,8 +145,11 @@ internal class IconPreviewRepository(
     // InstalledIconCapability.userId is a persistent SERIAL, not UserHandle.identifier.
     val user = application.getSystemService(UserManager::class.java)
       ?.getUserForSerialNumber(app.userId) ?: return null
-    val entry = application.getSystemService(LauncherApps::class.java)
-      ?.getActivityList(app.packageName, user)?.firstOrNull()
+    val activities = application.getSystemService(LauncherApps::class.java)
+      ?.getActivityList(app.packageName, user).orEmpty()
+    val entry = app.componentName?.let { cls ->
+      activities.firstOrNull { it.componentName.className == cls }
+    } ?: activities.firstOrNull()
     // The scanner groups a package's entries and uses its first entry's label. Preserve that order.
     val info = entry?.activityInfo
     val personal = user == android.os.Process.myUserHandle()

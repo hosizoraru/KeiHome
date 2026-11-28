@@ -210,13 +210,19 @@ internal fun MainScreen(model: HomeViewModel, onOpenPackSection: (String) -> Uni
 internal fun PackNavigationBadge(model: HomeViewModel) {
   val packUpdate by model.iconPackUpdateNeeded.collectAsStateWithLifecycle()
   val packState by model.iconPacks.collectAsStateWithLifecycle()
-  val activeComponent by remember(model) {
-    model.runtime.map { it.report?.iconTheme?.localId }.distinctUntilChanged()
+  val currentFingerprint by model.currentPackBuildFingerprint.collectAsStateWithLifecycle()
+  val activeTheme by remember(model) {
+    model.runtime.map { it.report?.iconTheme }.distinctUntilChanged()
   }.collectAsStateWithLifecycle(initialValue = null)
-  val fallback by remember(model) {
-    model.preferences.state.map { it.systemIconFallback }.distinctUntilChanged()
-  }.collectAsStateWithLifecycle(initialValue = os.kei.hyper.home.data.SystemIconFallback.DEFAULT)
-  if (packUpdate && pendingNativeApplication(packState, activeComponent, fallback) == null) {
+  val preferences by model.preferences.state.collectAsStateWithLifecycle()
+  val activePack = model.currentFallbackSource(activeTheme, packState, preferences.colorOsComponents)
+  if (packUpdate && pendingNativeApplication(
+      state = packState,
+      activeId = activeTheme?.localId,
+      fallback = preferences.systemIconFallback,
+      expectedBaseSourceId = activePack?.id,
+      expectedFingerprint = currentFingerprint,
+    ) == null) {
     val updateLabel = stringResource(R.string.pack_update_available)
     top.yukonga.miuix.kmp.basic.Badge(modifier = Modifier.semantics { contentDescription = updateLabel })
   }

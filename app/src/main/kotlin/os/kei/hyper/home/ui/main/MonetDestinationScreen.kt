@@ -262,8 +262,14 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
   val theme = runtime.report?.iconTheme
   val source = model.currentFallbackSource(theme, packs, preferences.colorOsComponents)
   val sourceId = source?.let { preferences.systemIconFallback.sourceId(it.id) }
-  val pending = pendingNativeApplication(packs, theme?.localId)
-    ?.takeIf { it.sourceId == sourceId }
+  val currentFingerprint by model.currentPackBuildFingerprint.collectAsStateWithLifecycle()
+  val pending = pendingNativeApplication(
+    state = packs,
+    activeId = theme?.localId,
+    fallback = preferences.systemIconFallback,
+    expectedBaseSourceId = source?.id,
+    expectedFingerprint = currentFingerprint,
+  )
   val updateNeeded by model.iconPackUpdateNeeded.collectAsStateWithLifecycle()
   val busy = packs.importing || packs.preparing || packs.nativeImporting != null || packs.removing != null
   Card(Modifier.fillMaxWidth().os4ContentSize().testTag("monet.artwork.pack"),

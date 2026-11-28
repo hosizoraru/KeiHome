@@ -196,6 +196,11 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     field = MutableStateFlow(false)
   val activeInstalledPackUpdated: StateFlow<Boolean>
     field = MutableStateFlow(false)
+  val currentPackBuildFingerprint: StateFlow<String?>
+    field = MutableStateFlow(null)
+  private val preparedFingerprintPrefs by lazy {
+    application.getSharedPreferences("icon_pack_prepared_fp_v1", android.content.Context.MODE_PRIVATE)
+  }
   internal val packageInventoryRevision: StateFlow<Int>
     field = MutableStateFlow(0)
   internal val importedPackRevision: StateFlow<Int>
@@ -489,67 +494,109 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         .combine(preferences.state.map { it.monetUnadaptedIcons to
           it.monetFullBleedIconPadding }.distinctUntilChanged()) { _, _ -> Unit }
         .combine(preferences.state.map { it.extraIconPackages }.distinctUntilChanged()) { _, _ -> Unit }
+        .combine(preferences.state.map { it.iconPackAppearance to it.staticAppearanceIcons }.distinctUntilChanged()) { _, _ -> Unit }
         .combine(os.kei.hyper.home.iconpack.CustomIconStore.revision) { _, _ -> Unit }.collectLatest {
-        val (needed, sourceUpdated) = try {
+        val (needed, sourceUpdated, fingerprint) = try {
           if (iconPacks.value.loading) return@collectLatest
           val source = browserSource.value
-          if (source == null || iconPacks.value.nativeImporting != null) {
-            false to false
+          val selected = preferences.state.value
+          val activePack = currentFallbackSource()
+          if (source == null || iconPacks.value.nativeImporting != null || activePack == null) {
+            Triple(false, false, null)
           } else {
             delay(250)
             withContext(Dispatchers.IO) {
-          val selected = preferences.state.value
-          val mappings = selected.recommendedIconMappings
-          val pack = os.kei.hyper.home.iconpack.BuiltinColorOsMappings.selected(
-            currentFallbackSource() ?: return@withContext false to false, mappings.colorOsThemeStores)
-          val fallback = preferences.state.value.systemIconFallback
-          val apkSourceUpdated = iconPackSourceUpdated(pack, source, fallback)
-          val targets = launcherIconTargets()
-          val system = application.packageManager.getInstalledApplications(
-            android.content.pm.PackageManager.ApplicationInfoFlags.of(0)).filter {
-            it.flags and (android.content.pm.ApplicationInfo.FLAG_SYSTEM or
-              android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
-          }.mapTo(hashSetOf()) { it.packageName }
-          val perfectSource = if (fallback.isPerfect)
-            os.kei.hyper.home.iconpack.perfect.PerfectIconRepository(application).catalog()?.sourceHash else null
-          val nameMatching = selected.systemAppNameMatching &&
-            pack.format != IconPackFormat.MIUI_MTZ && pack.format != IconPackFormat.MIUI_ICONS
-          val caller = currentCoroutineContext()
-          val colorOsExtra = selected.colorOsForOtherPacks
-          val colorOsFallback = if (colorOsExtra && pack.colorOsProfile == null) packRepository.runtimeFallback() else null
-          val exporter = os.kei.hyper.home.iconpack.IconPackExporter(application,
-            os.kei.hyper.home.iconpack.IconPackLimits())
-          val nameMatcher = os.kei.hyper.home.iconpack.SystemAppNameMatcher(application,
-            pack.entries, nameMatching,
-            os.kei.hyper.home.iconpack.BuiltinColorOsMappings.excludedNameMatches(pack, mappings.colorOsThemeStores))
-          val fingerprints = nativeIconAdaptations.read(source.generation?.nativeAdaptations?.keys.orEmpty()) {
-            caller.ensureActive()
+              val mappings = selected.recommendedIconMappings
+              val pack = os.kei.hyper.home.iconpack.BuiltinColorOsMappings.selected(
+                activePack, mappings.colorOsThemeStores,
+              )
+              val fallback = selected.systemIconFallback
+              val apkSourceUpdated = iconPackSourceUpdated(pack, source, fallback)
+              val targets = launcherIconTargets()
+              val system = application.packageManager.getInstalledApplications(
+                android.content.pm.PackageManager.ApplicationInfoFlags.of(0)).filter {
+                it.flags and (android.content.pm.ApplicationInfo.FLAG_SYSTEM or
+                  android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+              }.mapTo(hashSetOf()) { it.packageName }
+              val perfectSource = if (fallback.isPerfect) {
+                val catalog = os.kei.hyper.home.iconpack.perfect.PerfectIconRepository(application).catalog()
+                val style = fallback.perfectStyle
+                if (catalog != null && style != null && style in catalog.downloadedStyles) catalog.sourceHash else null
+              } else null
+              val nameMatching = selected.systemAppNameMatching &&
+                pack.format != IconPackFormat.MIUI_MTZ && pack.format != IconPackFormat.MIUI_ICONS
+              val caller = currentCoroutineContext()
+              val colorOsExtra = selected.colorOsForOtherPacks
+              val colorOsFallback = if (colorOsExtra && pack.colorOsProfile == null) packRepository.runtimeFallback() else null
+              val exporter = os.kei.hyper.home.iconpack.IconPackExporter(application,
+                os.kei.hyper.home.iconpack.IconPackLimits())
+              val fingerprints = nativeIconAdaptations.read(source.generation?.nativeAdaptations?.keys.orEmpty()) {
+                caller.ensureActive()
+              }
+              val custom = os.kei.hyper.home.iconpack.CustomIconSnapshot(
+                os.kei.hyper.home.iconpack.CustomIconStore.selections(application), emptyMap())
+              val maskIdentity = os.kei.hyper.home.iconpack.IconMaskPolicy.snapshot(
+                application, selected.completeSystemIconConfig,
+              ).identity
+              val buildFp = computeIconPackBuildFingerprint(
+                baseSourceId = pack.id,
+                appearance = selected.iconPackAppearance,
+                fallback = fallback,
+                perfectSourceHash = perfectSource,
+                systemAppNameMatching = selected.systemAppNameMatching,
+                colorOsForOtherPacks = colorOsExtra,
+                installedIconsOnly = selected.installedIconsOnly,
+                completeSystemIconConfig = selected.completeSystemIconConfig,
+                iconMaskIdentity = maskIdentity,
+                preservedPackages = selected.preservedIconPackages - custom.packages,
+                recommendedMappings = mappings,
+                customIconIdentity = custom.identity,
+                extraIconPackages = selected.extraIconPackages,
+                monetUnadaptedIcons = selected.monetUnadaptedIcons,
+                monetFullBleedIconPadding = selected.monetFullBleedIconPadding,
+                staticAppearanceIcons = selected.staticAppearanceIcons,
+              )
+              val update = apkSourceUpdated || exporter.openCompletionProbe(
+                pack = pack,
+                systemFallback = fallback,
+                systemAppNameMatching = nameMatching,
+                colorOsFallback = colorOsFallback,
+                preservedPackages = selected.preservedIconPackages - custom.packages,
+                recommendedMappings = mappings,
+                packageMappingExclusions = custom.packages,
+              ).use { probe ->
+                iconPackNeedsUpdate(pack, source, targets, fallback, system,
+                  nameMatching, colorOsExtra, fingerprints,
+                  installedOnly = selected.installedIconsOnly, perfectSource = perfectSource,
+                  completeSystemIconConfig = selected.completeSystemIconConfig,
+                  iconMaskIdentity = maskIdentity,
+                  preservedPackages = selected.preservedIconPackages, recommendedMappings = mappings,
+                  customizedPackages = custom.packages, customIconIdentity = custom.identity,
+                  monetUnadaptedIcons = selected.monetUnadaptedIcons,
+                  monetFullBleedIconPadding = selected.monetFullBleedIconPadding,
+                  extraIconPackages = selected.extraIconPackages) {
+                  probe.canComplete(it) { caller.ensureActive() }
+                }
+              }
+              Triple(update, apkSourceUpdated, buildFp)
+            }
           }
-          val custom = os.kei.hyper.home.iconpack.CustomIconSnapshot(
-            os.kei.hyper.home.iconpack.CustomIconStore.selections(application), emptyMap())
-          val update = apkSourceUpdated || iconPackNeedsUpdate(pack, source, targets, fallback, system,
-            nameMatching, colorOsExtra, fingerprints,
-            installedOnly = selected.installedIconsOnly, perfectSource = perfectSource,
-            completeSystemIconConfig = selected.completeSystemIconConfig,
-            iconMaskIdentity = os.kei.hyper.home.iconpack.IconMaskPolicy.snapshot(application).identity,
-            preservedPackages = selected.preservedIconPackages, recommendedMappings = mappings,
-            customizedPackages = custom.packages, customIconIdentity = custom.identity,
-            monetUnadaptedIcons = selected.monetUnadaptedIcons,
-            monetFullBleedIconPadding = selected.monetFullBleedIconPadding,
-            extraIconPackages = selected.extraIconPackages) {
-            exporter.canComplete(pack, it, fallback, nameMatching, nameMatcher, colorOsFallback, mappings) { caller.ensureActive() }
-          }
-          update to apkSourceUpdated
-        } } } catch (cancelled: CancellationException) { throw cancelled
+        } catch (cancelled: CancellationException) { throw cancelled
         } catch (failure: Exception) {
           android.util.Log.w("KeiHomePackUpdate", "Icon update inventory unavailable", failure)
-          false to false
+          Triple(false, false, null)
         }
         iconPackUpdateNeeded.value = needed
         activeInstalledPackUpdated.value = sourceUpdated
+        currentPackBuildFingerprint.value = fingerprint
       }
     }
     viewModelScope.launch {
+      val savedToken = preparedFingerprintPrefs.getString("token", null)
+      val savedFp = preparedFingerprintPrefs.getString("fingerprint", null)
+      if (!savedToken.isNullOrEmpty() && !savedFp.isNullOrEmpty()) {
+        iconPacks.update { it.copy(preparedBuildFingerprint = savedToken to savedFp) }
+      }
       readImportState()
       IconPackImportProtocol.states(application).filterNotNull().collect { stored ->
         stored.result?.takeIf { it.imported }?.let { result ->
@@ -1014,10 +1061,42 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
           monetUnadaptedIcons = selected.monetUnadaptedIcons,
           monetFullBleedIconPadding = selected.monetFullBleedIconPadding, onProgress = progress::update)
         caller.ensureActive()
+        val preparedFp = withContext(Dispatchers.IO) {
+          val customSnap = os.kei.hyper.home.iconpack.CustomIconSnapshot(
+            os.kei.hyper.home.iconpack.CustomIconStore.selections(getApplication()), emptyMap())
+          val perfectHash = if (selected.systemIconFallback.isPerfect) {
+            val cat = os.kei.hyper.home.iconpack.perfect.PerfectIconRepository(getApplication()).catalog()
+            val style = selected.systemIconFallback.perfectStyle
+            if (cat != null && style != null && style in cat.downloadedStyles) cat.sourceHash else null
+          } else null
+          computeIconPackBuildFingerprint(
+            baseSourceId = original.id,
+            appearance = appearance,
+            fallback = selected.systemIconFallback,
+            perfectSourceHash = perfectHash,
+            systemAppNameMatching = selected.systemAppNameMatching,
+            colorOsForOtherPacks = selected.colorOsForOtherPacks,
+            installedIconsOnly = selected.installedIconsOnly,
+            completeSystemIconConfig = selected.completeSystemIconConfig,
+            iconMaskIdentity = os.kei.hyper.home.iconpack.IconMaskPolicy.snapshot(
+              getApplication(), selected.completeSystemIconConfig).identity,
+            preservedPackages = selected.preservedIconPackages - customSnap.packages,
+            recommendedMappings = selected.recommendedIconMappings,
+            customIconIdentity = customSnap.identity,
+            extraIconPackages = selected.extraIconPackages,
+            monetUnadaptedIcons = selected.monetUnadaptedIcons,
+            monetFullBleedIconPadding = selected.monetFullBleedIconPadding,
+            staticAppearanceIcons = selected.staticAppearanceIcons,
+          )
+        }
+        preparedFingerprintPrefs.edit()
+          .putString("token", handoff.token)
+          .putString("fingerprint", preparedFp)
+          .apply()
         if (generation == nativeImportGeneration) iconPacks.update {
           it.copy(preparing = false, generationProgress = IconPackOperationProgress(
             IconPackOperation.SYSTEM_IMPORT, IconPackStep.SYSTEM_IMPORT, 94),
-            extraIconPreparation = handoff.token to selected.extraIconPackages)
+            preparedBuildFingerprint = handoff.token to preparedFp)
         }
         val result = IconPackImportProtocol.submit(getApplication(), service, handoff, selected.autoApplyIconPack,
           preparedPalette = if (pack.builtinKey != null) includePalette else null,

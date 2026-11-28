@@ -93,10 +93,13 @@ internal fun resolveAppIconProvenance(
   val preserved = row.installed && pkg in generation?.preservedIconPackages.orEmpty()
   val customApplied = row.installed && row.entry != null && customSelection != null &&
     generation?.customIconIdentity != null
-  val extraIcon = if (row.installed && row.entry != null && pkg in generation?.extraIconPackages.orEmpty()) {
-    ExtraIcon.entries.firstOrNull { it.packageName == pkg }
-  } else null
-  val colorOsDynamic = row.entry != null && pkg in generation?.colorOsPackages.orEmpty()
+  val extraApplied = if (row.installed && row.entry != null && !row.stockModFallback) {
+    if (source?.extraProvenancePresent == true) {
+      matchedName != null && (matchedName in source.extraAppliedNames || pkg in source.extraAppliedNames)
+    } else pkg in generation?.extraIconPackages.orEmpty()
+  } else false
+  val extraIcon = if (extraApplied) ExtraIcon.entries.firstOrNull { it.packageName == pkg } else null
+  val colorOsDynamic = row.entry != null && !row.stockModFallback && pkg in generation?.colorOsPackages.orEmpty()
   val format = if (matchedName == null) IconResourceFormat.APK_NATIVE
   else source?.resourceFormats?.get(matchedName) ?: when {
     matchedName in source?.paletteNames.orEmpty() -> IconResourceFormat.PALETTE_MAML
@@ -105,26 +108,26 @@ internal fun resolveAppIconProvenance(
   }
 
   val uncoveredMonet = row.uncoveredMonet ||
-    (row.installed && matchedName != null &&
+    (row.installed && matchedName != null && !row.stockModFallback &&
       (matchedName in source?.uncoveredMonetNames.orEmpty() || pkg in source?.uncoveredMonetNames.orEmpty()))
   val shieldedOriginal = row.shieldedOriginal ||
-    (row.installed && matchedName != null &&
+    (row.installed && matchedName != null && !row.stockModFallback &&
       (matchedName in source?.shieldedOriginalNames.orEmpty() || pkg in source?.shieldedOriginalNames.orEmpty()))
-  val shieldedAuthored = row.installed && matchedName != null &&
+  val shieldedAuthored = row.installed && matchedName != null && !row.stockModFallback &&
     (matchedName in source?.shieldedAuthoredNames.orEmpty() || pkg in source?.shieldedAuthoredNames.orEmpty())
-  val mappedRule = if (!preserved && !customApplied && matchedName != null) {
+  val mappedRule = if (!preserved && !customApplied && !row.stockModFallback && matchedName != null) {
     source?.mappedRules?.get(matchedName) ?: source?.mappedRules?.get(pkg)
   } else null
 
   val origin = when {
-    preserved -> IconOriginKind.PRESERVED_ORIGINAL
     customApplied -> IconOriginKind.CUSTOM_ICON
+    preserved -> IconOriginKind.PRESERVED_ORIGINAL
     extraIcon != null -> IconOriginKind.EXTRA_ICON
     colorOsDynamic -> IconOriginKind.COLOR_OS_DYNAMIC
     row.systemFallback?.isPerfect == true -> IconOriginKind.PERFECT_COMPLETION
     row.systemFallback != null -> IconOriginKind.SYSTEM_FALLBACK
     uncoveredMonet -> IconOriginKind.APK_MONET_ADAPTED
-    shieldedOriginal -> IconOriginKind.APK_ORIGINAL
+    shieldedOriginal || row.stockModFallback -> IconOriginKind.APK_ORIGINAL
     row.entry != null -> IconOriginKind.PACK_REDRAWN
     else -> IconOriginKind.APK_ORIGINAL
   }
@@ -163,7 +166,7 @@ internal fun resolveAppIconProvenance(
       add(KeiHomeTriggeredRule.MONET_FULL_BLEED_INSET)
     }
     if (!preserved && generation?.completeSystemIconConfig == true &&
-      generation.iconMaskIdentity != "original") {
+      generation.iconMaskIdentity != "original" && source?.hasShapeMaskConfig != false) {
       add(KeiHomeTriggeredRule.ICON_SHAPE_MASK)
     }
     if (staticAppearanceEnabled && (format == IconResourceFormat.PALETTE_MAML ||
@@ -176,7 +179,9 @@ internal fun resolveAppIconProvenance(
   }
 
   val maskIdentity = if (!preserved && generation?.completeSystemIconConfig == true &&
-    generation.iconMaskIdentity != "original") generation.iconMaskIdentity else null
+    generation.iconMaskIdentity != "original" && source?.hasShapeMaskConfig != false) {
+    generation.iconMaskIdentity
+  } else null
 
   return AppIconProvenance(
     origin = origin,
@@ -223,8 +228,11 @@ internal suspend fun inspectInstalledApkIcon(
     val user = appContext.getSystemService(UserManager::class.java)
       ?.getUserForSerialNumber(apkApp.userId) ?: return@withContext null
     val personal = user == Process.myUserHandle()
-    val entry = appContext.getSystemService(LauncherApps::class.java)
-      ?.getActivityList(apkApp.packageName, user)?.firstOrNull()
+    val activities = appContext.getSystemService(LauncherApps::class.java)
+      ?.getActivityList(apkApp.packageName, user).orEmpty()
+    val entry = apkApp.componentName?.let { cls ->
+      activities.firstOrNull { it.componentName.className == cls }
+    } ?: activities.firstOrNull()
     val pkgInfo = if (personal) {
       try { pm.getPackageInfo(apkApp.packageName, PackageManager.PackageInfoFlags.of(0)) }
       catch (_: PackageManager.NameNotFoundException) { null }

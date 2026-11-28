@@ -96,6 +96,16 @@ internal object CustomIconStore {
     true
   }
 
+  /** Advance captureRevision without rewriting zip bytes or emitting a redundant store revision. */
+  fun markCaptureRevision(context: Context, expected: CustomIconSelection): Boolean = synchronized(lock) {
+    val previous = selections(context)
+    if (previous.singleOrNull { it.packageName == expected.packageName } != expected) return@synchronized false
+    publish(context, previous.map {
+      if (it.packageName == expected.packageName) it.copy(captureRevision = CAPTURE_REVISION) else it
+    })
+    true
+  }
+
   private fun write(context: Context, packageName: String, appLabel: String, sourceId: String,
     sourceTitle: String, sourceEntry: String, resources: Map<String, ByteArray>,
     check: () -> Unit): CustomIconSelection =
@@ -173,28 +183,46 @@ internal object CustomIconStore {
   internal fun digest(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
     .digest(bytes).joinToString("") { "%02x".format(it) }
 
-  fun preview(context: Context, item: CustomIconSelection, dark: Boolean): ByteArray? = synchronized(lock) {
-    val file = File(root(context), "${item.token}.zip")
-    if (!file.isFile) return@synchronized null
-    ZipFile(file).use { zip ->
-      // Saved pairs and dynamic snapshots need the same completed geometry as applied surfaces.
-      val bitmap = os.kei.hyper.home.xposed.SurfaceIconSnapshotRenderer.render(
-        zip, "custom.icon", dark, java.util.Locale.getDefault(), System.currentTimeMillis())
-      if (bitmap != null) {
-        try {
-          return@synchronized java.io.ByteArrayOutputStream().also {
-            require(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
-          }.toByteArray()
-        } finally { bitmap.recycle() }
+  fun previewBitmap(context: Context, item: CustomIconSelection, dark: Boolean): android.graphics.Bitmap? {
+    val file = synchronized(lock) {
+      File(root(context), "${item.token}.zip").takeIf { it.isFile }
+    } ?: return null
+    return try {
+      ZipFile(file).use { zip ->
+        os.kei.hyper.home.xposed.SurfaceIconSnapshotRenderer.render(
+          zip, "custom.icon", dark, java.util.Locale.getDefault(), System.currentTimeMillis(),
+        )?.let { return@use it }
+        val entries = zip.entries().asSequence().filter { !it.isDirectory }.toList()
+        val preferred = if (dark) listOf("fancy_icons/custom.icon/night.png", "fancy_icons/custom.icon/day.png")
+          else listOf("fancy_icons/custom.icon/day.png")
+        val entry = preferred.firstNotNullOfOrNull(zip::getEntry)
+          ?: entries.firstOrNull {
+            it.name.startsWith(if (dark) "nightmode/res/" else "res/") &&
+              (it.name.endsWith("/custom.icon.png") || it.name.endsWith("/custom.icon.webp"))
+          }
+          ?: entries.firstOrNull {
+            it.name.startsWith("res/") &&
+              (it.name.endsWith("/custom.icon.png") || it.name.endsWith("/custom.icon.webp"))
+          }
+          ?: entries.firstOrNull { it.name == "custom.icon.png" || it.name == "custom.icon.webp" }
+          ?: return@use null
+        val bytes = zip.getInputStream(entry).use { it.readNBytes(4 * 1024 * 1024 + 1) }
+          .takeIf { it.size <= 4 * 1024 * 1024 } ?: return@use null
+        android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
       }
-      val entries = zip.entries().asSequence().filter { !it.isDirectory }.toList()
-      val preferred = if (dark) listOf("fancy_icons/custom.icon/night.png", "fancy_icons/custom.icon/day.png")
-        else listOf("fancy_icons/custom.icon/day.png")
-      val entry = preferred.firstNotNullOfOrNull(zip::getEntry)
-        ?: entries.firstOrNull { it.name.startsWith(if (dark) "nightmode/res/" else "res/") && it.name.endsWith("/custom.icon.png") }
-        ?: entries.firstOrNull { it.name.startsWith("res/") && it.name.endsWith("/custom.icon.png") }
-        ?: return@synchronized null
-      zip.getInputStream(entry).use { it.readNBytes(4 * 1024 * 1024 + 1) }.takeIf { it.size <= 4 * 1024 * 1024 }
+    } catch (_: Exception) {
+      null
+    }
+  }
+
+  fun preview(context: Context, item: CustomIconSelection, dark: Boolean): ByteArray? {
+    val bitmap = previewBitmap(context, item, dark) ?: return null
+    return try {
+      java.io.ByteArrayOutputStream().also {
+        require(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+      }.toByteArray()
+    } finally {
+      bitmap.recycle()
     }
   }
 }

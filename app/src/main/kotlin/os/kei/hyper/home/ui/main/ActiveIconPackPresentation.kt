@@ -42,6 +42,8 @@ internal fun rememberActiveIconPackSummary(
   updateNeeded: Boolean,
   sourceUpdated: Boolean = false,
   perfectPackId: String? = null,
+  expectedBaseSourceId: String? = null,
+  expectedFingerprint: String? = null,
 ): ActiveIconPackSummary {
   val context = LocalContext.current
   val matchedPack = remember(theme?.localId, theme?.nativeHash, packs) {
@@ -73,8 +75,8 @@ internal fun rememberActiveIconPackSummary(
     }
     catalogVersion?.trim()?.takeUnless(KeiHomePackVersion::isPlaceholder)
   }
-  val pendingApply = remember(packs, theme?.localId, fallback) {
-    pendingNativeApplication(packs, theme?.localId, fallback) != null
+  val pendingApply = remember(packs, theme?.localId, fallback, expectedBaseSourceId, expectedFingerprint) {
+    pendingNativeApplication(packs, theme?.localId, fallback, expectedBaseSourceId, expectedFingerprint) != null
   }
   return ActiveIconPackSummary(
     sourceSection = section,

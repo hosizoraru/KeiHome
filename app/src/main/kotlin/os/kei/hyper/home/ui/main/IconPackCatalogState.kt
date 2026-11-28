@@ -49,7 +49,7 @@ internal data class IconPacksUiState(
   val nativeAssociations: Map<String, String> = emptyMap(),
   val nativeSources: Map<String, String> = emptyMap(),
   val nativeResult: os.kei.hyper.home.status.NativeIconImportReport? = null,
-  val extraIconPreparation: Pair<String, Set<String>>? = null,
+  val preparedBuildFingerprint: Pair<String, String>? = null,
 )
 
 internal enum class IconPackCatalogStatus { ALL, CURRENT, OTHER }
@@ -73,14 +73,64 @@ internal data class IconPackCatalogFilter(
     }
 }
 
-/** Reuse an imported component only while its fallback choice still matches the requested one. */
-internal fun pendingNativeApplication(state: IconPacksUiState, activeId: String?,
-  fallback: SystemIconFallback? = null) =
-  state.nativeResult?.takeIf {
-    activeId != null && it.imported && it.convertedReady != false && it.localId != activeId &&
-      (fallback == null || it.sourceId == fallback.sourceId(it.sourceId) ||
-        (fallback == SystemIconFallback.DEFAULT && it.sourceId == SystemIconFallback.baseSourceId(it.sourceId)))
+internal fun computeIconPackBuildFingerprint(
+  baseSourceId: String,
+  appearance: os.kei.hyper.home.data.IconPackAppearance,
+  fallback: SystemIconFallback,
+  perfectSourceHash: String?,
+  systemAppNameMatching: Boolean,
+  colorOsForOtherPacks: Boolean,
+  installedIconsOnly: Boolean,
+  completeSystemIconConfig: Boolean,
+  iconMaskIdentity: String,
+  preservedPackages: Set<String>,
+  recommendedMappings: os.kei.hyper.home.data.RecommendedIconMappings,
+  customIconIdentity: String?,
+  extraIconPackages: Set<String>,
+  monetUnadaptedIcons: Boolean,
+  monetFullBleedIconPadding: Boolean,
+  staticAppearanceIcons: Boolean,
+): String {
+  val payload = buildString {
+    append("base=").append(SystemIconFallback.baseSourceId(baseSourceId)).append('\n')
+    append("appearance=").append(appearance.name).append('\n')
+    append("fallback=").append(fallback.name).append('\n')
+    append("perfect=").append(perfectSourceHash.orEmpty()).append('\n')
+    append("nameMatch=").append(systemAppNameMatching).append('\n')
+    append("colorOs=").append(colorOsForOtherPacks).append('\n')
+    append("installedOnly=").append(installedIconsOnly).append('\n')
+    append("completeConfig=").append(completeSystemIconConfig).append('\n')
+    append("mask=").append(iconMaskIdentity).append('\n')
+    append("preserved=").append(preservedPackages.sorted().joinToString(",")).append('\n')
+    append("mappings=").append(recommendedMappings).append('\n')
+    append("custom=").append(customIconIdentity.orEmpty()).append('\n')
+    append("extra=").append(extraIconPackages.sorted().joinToString(",")).append('\n')
+    append("monet=").append(monetUnadaptedIcons).append('\n')
+    append("monetInset=").append(monetFullBleedIconPadding).append('\n')
+    append("static=").append(staticAppearanceIcons)
   }
+  return java.security.MessageDigest.getInstance("SHA-256")
+    .digest(payload.toByteArray(Charsets.UTF_8))
+    .joinToString("") { "%02x".format(it) }
+}
+
+/** Reuse an imported component only while its source pack, fallback choice, and build settings still match. */
+internal fun pendingNativeApplication(
+  state: IconPacksUiState,
+  activeId: String?,
+  fallback: SystemIconFallback? = null,
+  expectedBaseSourceId: String? = null,
+  expectedFingerprint: String? = null,
+) = state.nativeResult?.takeIf {
+  activeId != null && it.imported && it.convertedReady != false && it.localId != activeId &&
+    (fallback == null || it.sourceId == fallback.sourceId(it.sourceId) ||
+      (fallback == SystemIconFallback.DEFAULT && it.sourceId == SystemIconFallback.baseSourceId(it.sourceId))) &&
+    (expectedBaseSourceId == null ||
+      SystemIconFallback.baseSourceId(it.sourceId) == SystemIconFallback.baseSourceId(expectedBaseSourceId)) &&
+    (expectedFingerprint == null || state.preparedBuildFingerprint?.let { (token, fp) ->
+      token != it.token || fp == expectedFingerprint
+    } != false)
+}
 
 internal fun activeCatalogPackId(activeId: String?, state: IconPacksUiState): String? {
   if (activeId == null) return null

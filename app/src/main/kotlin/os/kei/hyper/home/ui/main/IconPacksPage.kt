@@ -105,10 +105,18 @@ internal fun IconPacksPage(model: HomeViewModel, listState: LazyListState, paddi
   val source by model.browserSource.collectAsStateWithLifecycle()
   val needsUpdate by model.iconPackUpdateNeeded.collectAsStateWithLifecycle()
   val sourceUpdated by model.activeInstalledPackUpdated.collectAsStateWithLifecycle()
-  val pending = pendingNativeApplication(state, runtime.report?.iconTheme?.localId, preferences.systemIconFallback)
-  var query by rememberSaveable(section) { mutableStateOf("") }
+  val currentFingerprint by model.currentPackBuildFingerprint.collectAsStateWithLifecycle()
   val activeTheme = runtime.report?.takeIf { it.isFresh(android.os.SystemClock.elapsedRealtime()) &&
     !runtime.readFailed && !runtime.timedOut }?.iconTheme
+  val activeFallbackSource = model.currentFallbackSource(runtime.report?.iconTheme, state, preferences.colorOsComponents)
+  val pending = pendingNativeApplication(
+    state = state,
+    activeId = runtime.report?.iconTheme?.localId,
+    fallback = preferences.systemIconFallback,
+    expectedBaseSourceId = activeFallbackSource?.id,
+    expectedFingerprint = currentFingerprint,
+  )
+  var query by rememberSaveable(section) { mutableStateOf("") }
   val activeId = activeTheme?.localId
   val importReady = framework.connected && framework.snapshot?.themesInScope == true &&
     runtime.report?.moduleVersion == BuildConfig.VERSION_CODE.toLong() && !runtime.readFailed && !runtime.timedOut
@@ -137,7 +145,8 @@ internal fun IconPacksPage(model: HomeViewModel, listState: LazyListState, paddi
             val applied = source?.systemFallback
             add(if (applied != null) stringResource(
               if (applied.style.isPerfect) R.string.perfect_completion_applied else R.string.system_fallback_applied,
-              systemFallbackName(applied.style), applied.names.size)
+              if (applied.style.isPerfect) requireNotNull(applied.style.perfectStyle) else systemFallbackName(applied.style),
+              applied.names.size)
             else stringResource(R.string.pack_completion_selected,
               systemFallbackName(preferences.systemIconFallback)))
           }
@@ -147,6 +156,8 @@ internal fun IconPacksPage(model: HomeViewModel, listState: LazyListState, paddi
             fallback = preferences.systemIconFallback,
             updateNeeded = needsUpdate,
             sourceUpdated = sourceUpdated,
+            expectedBaseSourceId = activeFallbackSource?.id,
+            expectedFingerprint = currentFingerprint,
           )
           SystemIconThemeCard(runtime, badges, activePack) { model.refresh(3) }
         }

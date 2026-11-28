@@ -93,4 +93,14 @@ class IconPackCatalogSortTest {
     assertNotNull(pendingNativeApplication(legacy, "old", os.kei.hyper.home.data.SystemIconFallback.DEFAULT))
     assertNull(pendingNativeApplication(legacy, "old", hyper))
   }
+
+  @Test fun pendingNativeApplicationRejectsCrossPackAndStaleBuildFingerprints() {
+    val hyper = os.kei.hyper.home.data.SystemIconFallback.perfect("HyperOS4")
+    val receipt = os.kei.hyper.home.status.NativeIconImportReport("token-1", 0,
+      hyper.sourceId("pack-a"), "IMPORTED", "new")
+    val ready = state.copy(nativeResult = receipt, preparedBuildFingerprint = "token-1" to "fp-abc")
+    assertEquals(receipt, pendingNativeApplication(ready, "old", hyper, "pack-a", "fp-abc"))
+    assertNull(pendingNativeApplication(ready, "old", hyper, "pack-b", "fp-abc"))
+    assertNull(pendingNativeApplication(ready, "old", hyper, "pack-a", "fp-changed"))
+  }
 }

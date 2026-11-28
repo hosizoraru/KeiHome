@@ -106,7 +106,7 @@ internal class CurrentIconPreviewRepository(
               if (bytes.size > MAX_BYTES) return null
               val dimensions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
               BitmapFactory.decodeByteArray(bytes, 0, bytes.size, dimensions)
-              if (dimensions.outWidth !in 1..512 || dimensions.outHeight !in 1..512) return null
+              if (dimensions.outWidth !in 1..1024 || dimensions.outHeight !in 1..1024) return null
               var sample = 1
               while (maxOf(dimensions.outWidth, dimensions.outHeight) / sample > 256) sample *= 2
               caller.ensureActive()
@@ -122,7 +122,11 @@ internal class CurrentIconPreviewRepository(
             if (name !in source.dynamicNames) {
               day = png("fancy_icons/$name/day.png", colored = true) ?: day
               night = png("fancy_icons/$name/night.png", colored = true) ?: night
-              if (day != null && night == null && zip.getEntry("fancy_icons/$name/night.png") == null &&
+              val hasNightDir = name != null && zip.entries().asSequence().any {
+                !it.isDirectory && it.name.startsWith("fancy_icons/$name/nightmode/")
+              }
+              if (day != null && night == null && !hasNightDir &&
+                zip.getEntry("fancy_icons/$name/night.png") == null &&
                 zip.getEntry("fancy_icons/$name/manifest.xml") != null) {
                 compactFancyPair = true
                 night = day
@@ -168,7 +172,10 @@ internal class CurrentIconPreviewRepository(
   }
 
   fun sizeBytes(): Int = synchronized(lock) { cache.size() }
-  fun clear() = synchronized(lock) { generation++; cache.evictAll() }
+  fun clear() {
+    synchronized(lock) { generation++; cache.evictAll() }
+    synchronized(maskLock) { masks.evictAll() }
+  }
 
   internal fun invalidatePackages(targets: Set<PackageRefreshTarget>) = synchronized(lock) {
     generation++

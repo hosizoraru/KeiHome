@@ -35,13 +35,17 @@ internal fun PackActionFab(model: HomeViewModel, page: Int, section: String,
   val busy = state.nativeImporting != null
   // Read the observed report before deciding visibility so a later source discovery animates the FAB in.
   val activeSource = runtime.report?.iconTheme?.localId
-  val pending = if (update) pendingNativeApplication(state, activeSource, preferences.systemIconFallback)
-    ?.takeIf { section != "extra-icons" || state.extraIconPreparation == (it.token to preferences.extraIconPackages) }
-    else null
+  val activePack = model.currentFallbackSource(runtime.report?.iconTheme, state, preferences.colorOsComponents)
+  val currentFingerprint by model.currentPackBuildFingerprint.collectAsStateWithLifecycle()
+  val pending = if (update) pendingNativeApplication(
+    state = state,
+    activeId = activeSource,
+    fallback = preferences.systemIconFallback,
+    expectedBaseSourceId = activePack?.id,
+    expectedFingerprint = currentFingerprint,
+  ) else null
   val context = LocalContext.current
-  val visible = (update || generate) &&
-    (!update || (activeSource != null &&
-      model.currentFallbackSource(runtime.report?.iconTheme, state, preferences.colorOsComponents) != null))
+  val visible = (update || generate) && (!update || (activeSource != null && activePack != null))
   LaunchedEffect(visible) {
     if (!visible) onHeightChanged(0)
   }

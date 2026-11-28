@@ -134,12 +134,22 @@ internal fun AppsPage(
     }
   }
   val customIdentity = source?.generation?.customIconIdentity
-  val customSelections by produceState<Map<String, CustomIconSelection>>(emptyMap(), customIdentity) {
-    value = if (customIdentity == null) emptyMap()
-    else withContext(Dispatchers.IO) {
-      runCatching { CustomIconStore.selections(context).associateBy { it.packageName } }.getOrDefault(emptyMap())
+  val customRevision by CustomIconStore.revision.collectAsStateWithLifecycle()
+  val storeCustomSelections by produceState<List<CustomIconSelection>>(emptyList(), customRevision) {
+    value = withContext(Dispatchers.IO) {
+      runCatching { CustomIconStore.selections(context) }.getOrDefault(emptyList())
     }
   }
+  val customSelections = remember(customIdentity, storeCustomSelections) {
+    if (customIdentity == null) emptyMap()
+    else {
+      val snapshot = os.kei.hyper.home.iconpack.CustomIconSnapshot(storeCustomSelections, emptyMap())
+      if (snapshot.identity == customIdentity) storeCustomSelections.associateBy { it.packageName }
+      else emptyMap()
+    }
+  }
+  var preserveConflictPkg by rememberSaveable { mutableStateOf<String?>(null) }
+  var showPreserveConflict by rememberSaveable { mutableStateOf(false) }
   val colors = remember(monet.snapshot?.activePalette, monet.snapshot?.customization,
     monet.snapshot?.customizationActive) { previewColors(monet.snapshot) }
   val localConfig = LocalConfiguration.current
@@ -248,11 +258,33 @@ internal fun AppsPage(
         isPreservedPreference = preservedPreference,
         onTogglePreserveOriginal = {
           val pkg = focused.app.packageName
-          val current = preferences.preservedIconPackages
-          model.setPreservedIconPackages(if (pkg in current) current - pkg else current + pkg)
+          val current = model.preferences.state.value.preservedIconPackages
+          if (pkg !in current && storeCustomSelections.any { it.packageName == pkg }) {
+            preserveConflictPkg = pkg
+            showPreserveConflict = true
+          } else {
+            model.setPreservedIconPackages(if (pkg in current) current - pkg else current + pkg)
+          }
         },
       )
     }
+  }
+  os.kei.hyper.home.ui.components.Os4DetailsSheet(
+    show = showPreserveConflict && preserveConflictPkg != null,
+    onDismissRequest = { showPreserveConflict = false },
+    onDismissFinished = { if (!showPreserveConflict) preserveConflictPkg = null },
+    title = stringResource(R.string.custom_icons_conflict_title),
+    summary = stringResource(R.string.custom_icons_conflict_custom),
+  ) {
+    os.kei.hyper.home.ui.components.Os4DialogButton(
+      text = stringResource(R.string.custom_icons_conflict_preserve_action),
+      onClick = {
+        preserveConflictPkg?.let { model.customIcons.remove(it, preserveOriginal = true) }
+        showPreserveConflict = false
+      },
+      role = top.yukonga.miuix.kmp.glass.GlassDialogButtonRole.Primary,
+      modifier = Modifier.fillMaxWidth(),
+    )
   }
 }
 

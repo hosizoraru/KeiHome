@@ -43,6 +43,7 @@ internal enum class IconOriginKind {
   PERFECT_COMPLETION,
   SYSTEM_FALLBACK,
   PACK_REDRAWN,
+  APK_MONET_ADAPTED,
   APK_ORIGINAL,
 }
 
@@ -53,6 +54,7 @@ internal enum class KeiHomeTriggeredRule {
   PERFECT_FALLBACK_COMPLETION,
   SYSTEM_FALLBACK_COMPLETION,
   COLOR_OS_DYNAMIC_PORT,
+  UNCOVERED_APK_MONET_WRAP,
   GENERIC_MONET_SYNTHESIS,
   MONET_FULL_BLEED_INSET,
   ICON_SHAPE_MASK,
@@ -98,6 +100,10 @@ internal fun resolveAppIconProvenance(
     else -> IconResourceFormat.STATIC_PNG
   }
 
+  val uncoveredMonet = row.uncoveredMonet ||
+    (row.installed && matchedName != null &&
+      (matchedName in source?.uncoveredMonetNames.orEmpty() || pkg in source?.uncoveredMonetNames.orEmpty()))
+
   val origin = when {
     preserved -> IconOriginKind.PRESERVED_ORIGINAL
     customApplied -> IconOriginKind.CUSTOM_ICON
@@ -105,6 +111,7 @@ internal fun resolveAppIconProvenance(
     colorOsDynamic -> IconOriginKind.COLOR_OS_DYNAMIC
     row.systemFallback?.isPerfect == true -> IconOriginKind.PERFECT_COMPLETION
     row.systemFallback != null -> IconOriginKind.SYSTEM_FALLBACK
+    uncoveredMonet -> IconOriginKind.APK_MONET_ADAPTED
     row.entry != null -> IconOriginKind.PACK_REDRAWN
     else -> IconOriginKind.APK_ORIGINAL
   }
@@ -117,9 +124,11 @@ internal fun resolveAppIconProvenance(
       IconOriginKind.COLOR_OS_DYNAMIC -> add(KeiHomeTriggeredRule.COLOR_OS_DYNAMIC_PORT)
       IconOriginKind.PERFECT_COMPLETION -> add(KeiHomeTriggeredRule.PERFECT_FALLBACK_COMPLETION)
       IconOriginKind.SYSTEM_FALLBACK -> add(KeiHomeTriggeredRule.SYSTEM_FALLBACK_COMPLETION)
+      IconOriginKind.APK_MONET_ADAPTED -> add(KeiHomeTriggeredRule.UNCOVERED_APK_MONET_WRAP)
       IconOriginKind.PACK_REDRAWN, IconOriginKind.APK_ORIGINAL -> Unit
     }
-    if (format == IconResourceFormat.PALETTE_MAML && generation?.monetUnadaptedIcons == true) {
+    if (origin != IconOriginKind.APK_MONET_ADAPTED &&
+      format == IconResourceFormat.PALETTE_MAML && generation?.monetUnadaptedIcons == true) {
       add(KeiHomeTriggeredRule.GENERIC_MONET_SYNTHESIS)
     }
     if (format == IconResourceFormat.PALETTE_MAML && generation?.monetFullBleedIconPadding == true) {

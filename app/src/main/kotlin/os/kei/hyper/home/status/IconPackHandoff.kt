@@ -463,6 +463,7 @@ internal object IconPackHandoffs {
                   onProgress = { done, total -> monetProgress(done, total, "") },
                   check = { caller.ensureActive() },
                 )
+                val uncoveredMonetNames = linkedSetOf<String>()
                 val uncoveredApplied = if (monetUnadaptedIcons) {
                   PublishedGenericMonet.applyUncoveredInstalled(
                     context = context,
@@ -472,9 +473,18 @@ internal object IconPackHandoffs {
                     targets = targets,
                     excluded = monetExcluded,
                     insetFullBleed = monetFullBleedIconPadding,
+                    writtenNames = uncoveredMonetNames,
                     check = { caller.ensureActive() },
                   )
                 } else false
+                if (uncoveredMonetNames.isNotEmpty()) {
+                  overlay.putInMemory(
+                    PublishedGenericMonet.UNCOVERED_MANIFEST_PATH,
+                    PublishedGenericMonet.encodeUncoveredNames(uncoveredMonetNames),
+                  )
+                } else {
+                  overlay.exclude(PublishedGenericMonet.UNCOVERED_MANIFEST_PATH)
+                }
                 if (monetApplied || uncoveredApplied) {
                   overlay.excludeReplaced(replacedFancyPaths, writtenMonetPaths)
                   writeStage = ColorOsGenerationStage.MONET_WRITING

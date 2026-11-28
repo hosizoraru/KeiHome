@@ -144,4 +144,53 @@ class AppIconProvenanceTest {
     assertTrue(KeiHomeTriggeredRule.STATIC_APPEARANCE_DUAL_COPY in packProv.rules)
     assertTrue(KeiHomeTriggeredRule.MONOCHROME_QUALITY_GUARD in packProv.rules)
   }
+
+  @Test fun distinguishesUncoveredApkMonetWrappedFromPackRedrawn() {
+    val generation = IconGenerationManifest(
+      schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,
+      activeLauncherTargets = setOf(
+        "os.kei.hyper.home/os.kei.hyper.home.LauncherEntry",
+        "com.example.packapp/com.example.packapp.MainActivity",
+      ),
+      monetUnadaptedIcons = true,
+      monetFullBleedIconPadding = true,
+    )
+    val baseSource = browserSource(
+      names = listOf("os.kei.hyper.home.LauncherEntry", "com.example.packapp"),
+      paletteNames = setOf("os.kei.hyper.home.LauncherEntry", "com.example.packapp"),
+      formats = mapOf(
+        "os.kei.hyper.home.LauncherEntry" to IconResourceFormat.PALETTE_MAML,
+        "com.example.packapp" to IconResourceFormat.PALETTE_MAML,
+      ),
+      generation = generation,
+    )
+    // Source pack only drew com.example.packapp, NOT os.kei.hyper.home.
+    val originalPackRecord = StoredIconPack("orig", "Perfect", 0, IconPackFormat.MIUI_ICONS, File("unused"), null, 0, null)
+    val originalPack = IconPackDescriptor(
+      "orig",
+      "Perfect",
+      IconPackFormat.MIUI_ICONS,
+      IconPackSource.Imported(originalPackRecord),
+      listOf(IconPackEntry("com.example.packapp", nativeName = "com.example.packapp")),
+    )
+    val inferred = inferUncoveredMonetNames(baseSource, originalPack)
+    assertEquals(setOf("os.kei.hyper.home.LauncherEntry"), inferred)
+
+    val enrichedSource = baseSource.copy(uncoveredMonetNames = inferred)
+    val keiHomeCap = capability("os.kei.hyper.home").copy(componentName = "os.kei.hyper.home.LauncherEntry")
+    val keiHomeRow = currentIconBrowserRow(keiHomeCap, enrichedSource)
+    assertTrue(keiHomeRow.uncoveredMonet)
+    assertEquals(false, keiHomeRow.covered)
+    val keiHomeProv = resolveAppIconProvenance(keiHomeRow, enrichedSource)
+    assertEquals(IconOriginKind.APK_MONET_ADAPTED, keiHomeProv.origin)
+    assertTrue(KeiHomeTriggeredRule.UNCOVERED_APK_MONET_WRAP in keiHomeProv.rules)
+    assertEquals(false, KeiHomeTriggeredRule.GENERIC_MONET_SYNTHESIS in keiHomeProv.rules)
+
+    val packAppRow = currentIconBrowserRow(capability("com.example.packapp"), enrichedSource)
+    assertEquals(false, packAppRow.uncoveredMonet)
+    assertTrue(packAppRow.covered)
+    val packAppProv = resolveAppIconProvenance(packAppRow, enrichedSource)
+    assertEquals(IconOriginKind.PACK_REDRAWN, packAppProv.origin)
+    assertTrue(KeiHomeTriggeredRule.GENERIC_MONET_SYNTHESIS in packAppProv.rules)
+  }
 }

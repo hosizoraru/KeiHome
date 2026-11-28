@@ -438,6 +438,32 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
       }
     }
     viewModelScope.launch {
+      combine(
+        browserSource.map { it?.revision to it?.uncoveredMonetNames?.isNotEmpty() }.distinctUntilChanged(),
+        iconPacks.map { it.packs }.distinctUntilChanged(),
+        os.kei.hyper.home.iconpack.CustomIconStore.revision,
+      ) { (revision, hasManifest), _, _ -> revision to hasManifest }.collectLatest { (revision, hasManifest) ->
+        if (revision == null || hasManifest == true) return@collectLatest
+        val current = browserSource.value?.takeIf { it.revision == revision } ?: return@collectLatest
+        if (current.generation?.monetUnadaptedIcons != true) return@collectLatest
+        val sourcePack = currentFallbackSource() ?: return@collectLatest
+        val inferred = withContext(Dispatchers.Default) {
+          val customPackages = if (current.generation.customIconIdentity == null) emptySet()
+          else runCatching {
+            os.kei.hyper.home.iconpack.CustomIconStore.selections(application).mapTo(hashSetOf()) { it.packageName }
+          }.getOrDefault(emptySet())
+          inferUncoveredMonetNames(current, sourcePack, customPackages)
+        }
+        if (inferred.isNotEmpty()) {
+          browserSource.update { existing ->
+            if (existing?.revision == revision && existing.uncoveredMonetNames.isEmpty()) {
+              existing.copy(uncoveredMonetNames = inferred)
+            } else existing
+          }
+        }
+      }
+    }
+    viewModelScope.launch {
       preferences.state.map { Triple(it.completeSystemIconConfig, it.recommendedIconMappings, it.systemAppNameMatching) }
         .distinctUntilChanged()
         .drop(1)

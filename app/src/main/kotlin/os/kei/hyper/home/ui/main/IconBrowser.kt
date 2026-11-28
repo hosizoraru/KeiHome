@@ -27,12 +27,14 @@ internal data class IconBrowserSource(val revision: String, val pack: IconPackDe
   val nightNames: Set<String> = emptySet(), val systemFallback: SystemIconFallbackManifest? = null,
   val nativeNames: Set<String>? = null, val buildSource: String? = null,
   val generation: IconGenerationManifest? = null,
-  val resourceFormats: Map<String, IconResourceFormat> = emptyMap())
+  val resourceFormats: Map<String, IconResourceFormat> = emptyMap(),
+  val uncoveredMonetNames: Set<String> = emptySet())
 internal data class IconBrowserRow(val app: InstalledIconCapability, val entry: IconPackEntry?,
   val installed: Boolean = true, val dynamic: Boolean = false,
   val systemFallback: os.kei.hyper.home.data.SystemIconFallback? = null,
-  val apkApp: InstalledIconCapability = app) {
-  val covered get() = entry != null && systemFallback == null
+  val apkApp: InstalledIconCapability = app,
+  val uncoveredMonet: Boolean = false) {
+  val covered get() = entry != null && systemFallback == null && !uncoveredMonet
   val key get() = if (installed) "${app.userId}:${app.packageName}" else "resource:${entry?.key}"
 }
 
@@ -53,7 +55,18 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
     var nativeNames: Set<String>? = null
     var buildSource: String? = null
     var generation: IconGenerationManifest? = null
+    var uncoveredMonetNames: Set<String> = emptySet()
     ZipFile(file).use { zip ->
+      zip.getEntry(os.kei.hyper.home.status.PublishedGenericMonet.UNCOVERED_MANIFEST_PATH)
+        ?.takeIf { it.size in 1..os.kei.hyper.home.status.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES }?.let {
+          uncoveredMonetNames = runCatching {
+            os.kei.hyper.home.status.PublishedGenericMonet.decodeUncoveredNames(
+              zip.getInputStream(it).use { stream ->
+                stream.readNBytes(os.kei.hyper.home.status.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES + 1)
+              },
+            )
+          }.getOrDefault(emptySet())
+        }
       zip.getEntry(IconGenerationManifest.PATH)?.takeIf { it.size in 1..IconGenerationManifest.MAX_BYTES }?.let {
         generation = runCatching { IconGenerationManifest.decode(zip.getInputStream(it).use { stream ->
           stream.readNBytes(IconGenerationManifest.MAX_BYTES + 1)
@@ -186,7 +199,7 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
         }
       }
       IconBrowserSource(key, pack, pack.entries.mapNotNull { e -> e.nativeName?.let { it to e } }.toMap(),
-        palettes, dynamic, nights, fallback, nativeNames, buildSource, generation, formats)
+        palettes, dynamic, nights, fallback, nativeNames, buildSource, generation, formats, uncoveredMonetNames)
     }
   }
 
@@ -245,8 +258,50 @@ internal fun currentIconBrowserRow(
     monochrome = when { name in source?.paletteNames.orEmpty() -> IconCapabilityStatus.DETECTED
       dynamic -> IconCapabilityStatus.UNKNOWN; else -> IconCapabilityStatus.NOT_DETECTED },
     monochromeFallbackRecommended = false)
+  val fallbackStyle = source?.systemFallback?.takeIf { name in it.names }?.style
+  val uncoveredMonet = installed && effectiveEntry != null && name != null && fallbackStyle == null &&
+    (name in source?.uncoveredMonetNames.orEmpty() || app.packageName in source?.uncoveredMonetNames.orEmpty())
   return IconBrowserRow(resolved, effectiveEntry, installed, dynamic,
-    source?.systemFallback?.takeIf { name in it.names }?.style, apkApp = app)
+    fallbackStyle, apkApp = app, uncoveredMonet = uncoveredMonet)
+}
+
+internal fun inferUncoveredMonetNames(
+  source: IconBrowserSource,
+  sourcePack: IconPackDescriptor,
+  customPackages: Set<String> = emptySet(),
+): Set<String> {
+  val generation = source.generation ?: return emptySet()
+  if (!generation.monetUnadaptedIcons || source.paletteNames.isEmpty()) return emptySet()
+  val effectivePack = BuiltinColorOsMappings.selected(sourcePack, generation.recommendedMappings.colorOsThemeStores)
+  val packNames = hashSetOf<String>()
+  effectivePack.entries.forEach { entry ->
+    entry.nativeName?.let(packNames::add)
+    entry.component?.let { component ->
+      packNames += component.packageName
+      packNames.addAll(nativeLauncherIconNames(component))
+    }
+  }
+  val ownerByNativeName = hashMapOf<String, String>()
+  generation.activeLauncherTargets.forEach { flattened ->
+    IconPackComponent.parse(flattened)?.let { component ->
+      nativeLauncherIconNames(component).forEach { nativeName ->
+        ownerByNativeName.putIfAbsent(nativeName, component.packageName)
+      }
+    }
+  }
+  val extra = generation.extraIconPackages
+  val colorOs = generation.colorOsPackages
+  val fallbackNames = source.systemFallback?.names.orEmpty()
+  return buildSet {
+    for (name in source.paletteNames) {
+      if (name in packNames || name in fallbackNames) continue
+      val ownerPkg = ownerByNativeName[name] ?: name.substringBefore('#')
+      if (ownerPkg in packNames || ownerPkg in extra || ownerPkg in colorOs || ownerPkg in customPackages) continue
+      if (ownerPkg.startsWith("org.telegram.") && "org.telegram.messenger" in packNames) continue
+      if (ownerPkg == "com.sina.weibolite" && "com.sina.weibo" in packNames) continue
+      add(name)
+    }
+  }
 }
 
 internal fun isDevelopmentPackage(packageName: String): Boolean =

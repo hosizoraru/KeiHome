@@ -13,9 +13,24 @@ import os.kei.hyper.home.iconpack.*
 
 /** Adds native palette layers only to static artwork; authored programs and custom choices win. */
 internal object PublishedGenericMonet {
+  const val UNCOVERED_MANIFEST_PATH = "keihome-uncovered-monet.txt"
+  const val MAX_UNCOVERED_MANIFEST_BYTES = 2 * 1024 * 1024
   private const val MAX_IMAGE = 4 * 1024 * 1024
   private val flat = Regex("res/drawable(?:-[A-Za-z0-9]+)*/([^/]+)\\.png")
   private data class NativePair(val image: ByteArray, val foreground: IntArray?)
+
+  fun encodeUncoveredNames(names: Set<String>): ByteArray =
+    names.asSequence().filter(::validNativeIconName).sorted().distinct()
+      .joinToString("\n", postfix = if (names.isEmpty()) "" else "\n")
+      .toByteArray(Charsets.UTF_8)
+
+  fun decodeUncoveredNames(bytes: ByteArray): Set<String> {
+    if (bytes.isEmpty() || bytes.size > MAX_UNCOVERED_MANIFEST_BYTES) return emptySet()
+    return bytes.toString(Charsets.UTF_8).lineSequence()
+      .map { it.trim() }
+      .filter { it.isNotEmpty() && validNativeIconName(it) }
+      .toSet()
+  }
 
   fun write(source: File, output: File, enabled: Boolean,
     excluded: PreservedIconResources, insetFullBleed: Boolean = false,
@@ -408,6 +423,7 @@ internal object PublishedGenericMonet {
     targets: List<IconPackComponent>,
     excluded: PreservedIconResources,
     insetFullBleed: Boolean = false,
+    writtenNames: MutableSet<String>? = null,
     check: () -> Unit = {},
   ): Boolean {
     check()
@@ -504,6 +520,7 @@ internal object PublishedGenericMonet {
         for (name in namesToWrite) {
           entries.putAll(NativePaletteIcon.entries(name, dayBytes, nightBytes, maskBytes, plateBytes))
           written += name
+          writtenNames?.add(name)
           coveredOwners += name
         }
         writeEntries(entries)

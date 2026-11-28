@@ -152,7 +152,7 @@ internal class SystemIconFallbackRenderer(
         }
       } finally { layers.forEach(Bitmap::recycle) }
     }
-    rawAdaptive(target)?.let { return renderAdaptive(it, size, check) }
+    rawAdaptive(target, darkMode)?.let { return renderAdaptive(it, size, check) }
     val data = names.firstNotNullOfOrNull { name ->
       readSource(File("/product/media/theme/miui_mod_icons", "$name.png"))
     } ?: return null
@@ -186,18 +186,26 @@ internal class SystemIconFallbackRenderer(
     } catch (failure: Throwable) { result.recycle(); throw failure }
   }
 
-  private fun rawAdaptive(target: IconPackComponent): AdaptiveIconDrawable? {
-    val app = apps[target.packageName] ?: return null
+  private fun rawAdaptive(target: IconPackComponent, darkMode: Boolean): AdaptiveIconDrawable? {
+    val app = application(target.packageName) ?: return null
     val pm = context.packageManager
-    return try {
-      val activityIcon = target.className?.let {
-        pm.getActivityInfo(android.content.ComponentName(target.packageName, it),
+    val activityIcon = target.className?.let { cls ->
+      try {
+        pm.getActivityInfo(android.content.ComponentName.createRelative(target.packageName, cls),
           PackageManager.ComponentInfoFlags.of(0)).icon
-      } ?: 0
-      val id = activityIcon.takeIf { it != 0 } ?: app.icon
-      if (id == 0) null else
-        (pm.getResourcesForApplication(app).getDrawable(id, null) as? AdaptiveIconDrawable)?.mutate()
-          as? AdaptiveIconDrawable
+      } catch (_: PackageManager.NameNotFoundException) { 0 }
+        catch (_: SecurityException) { 0 }
+    } ?: 0
+    val id = activityIcon.takeIf { it != 0 } ?: app.icon
+    if (id == 0) return null
+    return try {
+      val config = android.content.res.Configuration(context.resources.configuration).apply {
+        uiMode = (uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK.inv()) or
+          if (darkMode) android.content.res.Configuration.UI_MODE_NIGHT_YES
+          else android.content.res.Configuration.UI_MODE_NIGHT_NO
+      }
+      val res = pm.getResourcesForApplication(app, config)
+      (res.getDrawable(id, null) as? AdaptiveIconDrawable)?.mutate() as? AdaptiveIconDrawable
     } catch (_: PackageManager.NameNotFoundException) { null }
       catch (_: android.content.res.Resources.NotFoundException) { null }
   }
@@ -257,7 +265,8 @@ internal class SystemIconFallbackRenderer(
     val app = application(target.packageName) ?: return false
     val metadata = listOfNotNull(app.metaData, target.className?.let {
       try {
-        context.packageManager.getActivityInfo(android.content.ComponentName(target.packageName, it),
+        context.packageManager.getActivityInfo(
+          android.content.ComponentName.createRelative(target.packageName, it),
           PackageManager.ComponentInfoFlags.of(PackageManager.GET_META_DATA.toLong())).metaData
       } catch (_: PackageManager.NameNotFoundException) { null }
     })

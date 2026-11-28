@@ -133,12 +133,17 @@ internal class ColorOsFallbackRenderer(
     check()
     val reason = try {
       val pm = context.packageManager
-      val activity = if (applicationIconOnly) null else sources.activity(target) { activity(target, pm) }
+      val activity = if (applicationIconOnly) null else try {
+        sources.activity(target) { activity(target, pm) }
+      } catch (unavailable: Unavailable) {
+        if (target.className == null && unavailable.reason == SkipReason.MISSING_ACTIVITY) null
+        else throw unavailable
+      }
       activity?.let { dynamicReason(target.packageName, it.metaData) }?.let { throw Unavailable(it) }
       // ActivityInfo.applicationInfo does not promise application-level GET_META_DATA contents.
       val app = sources.app(target.packageName)
       dynamicReason(target.packageName, app.metaData)?.let { throw Unavailable(it) }
-      val id = activity?.iconResource ?: app.icon
+      val id = activity?.iconResource?.takeIf { it != 0 } ?: app.icon
       if (id == 0) throw Unavailable(SkipReason.MISSING_ICON)
       val configuration = Configuration(context.resources.configuration).apply {
         uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
@@ -374,13 +379,21 @@ internal class ColorOsFallbackRenderer(
 
   private fun hasDeclaredTint(drawable: Drawable): Boolean {
     val state = drawable.constantState ?: return false
-    return try {
-      state.javaClass.getDeclaredField("mTint").apply { isAccessible = true }.get(state) != null
-    } catch (_: ReflectiveOperationException) {
-      false
-    } catch (_: SecurityException) {
-      false
+    var cls: Class<*>? = state.javaClass
+    while (cls != null && cls != Any::class.java) {
+      try {
+        val field = cls.getDeclaredField("mTint")
+        field.isAccessible = true
+        return field.get(state) != null
+      } catch (_: NoSuchFieldException) {
+        cls = cls.superclass
+      } catch (_: ReflectiveOperationException) {
+        return false
+      } catch (_: SecurityException) {
+        return false
+      }
     }
+    return false
   }
 
   private fun hasTransparentEdges(drawable: Drawable, check: () -> Unit): Boolean {
@@ -524,7 +537,7 @@ internal class ColorOsFallbackRenderer(
     private val CLOCK_PACKAGES = setOf("com.android.deskclock", "com.google.android.deskclock",
       "com.coloros.alarmclock", "com.oplus.alarmclock", "com.oneplus.deskclock", "com.sec.android.app.clockpackage")
     private val CALENDAR_PACKAGES = setOf("com.android.calendar", "com.google.android.calendar",
-      "com.coloros.calendar", "com.oplus.calendar", "com.samsung.android.calendar")
+      "com.xiaomi.calendar", "com.coloros.calendar", "com.oplus.calendar", "com.samsung.android.calendar")
 
     internal fun dynamicReason(packageName: String, metadata: Bundle?): SkipReason? {
       if (packageName in CLOCK_PACKAGES) return SkipReason.DYNAMIC_CLOCK

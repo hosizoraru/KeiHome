@@ -73,8 +73,11 @@ internal class IconPackPreviewRepository(
       val policy = maskPolicy ?: defaultMaskPolicy()
       val preserved = preservedPackages ?: os.kei.hyper.home.data.PreservedIcons.snapshot(application)
       val mappings = recommendedMappings ?: RecommendedIconMappings.snapshot(application)
-      val key = Key(pack.id, pack.source, entry.key, sizePx, Configuration(application.resources.configuration),
-        application.resources.displayMetrics.densityDpi, policy.identity, clipOutput, preserved, mappings)
+      val cfg = application.resources.configuration
+      val isPreserved = entry.component?.packageName in preserved
+      val key = Key(pack.id, pack.source, entry.key, sizePx, cfg.layoutDirection,
+        cfg.locales.toLanguageTags(), application.resources.displayMetrics.densityDpi,
+        policy.identity, clipOutput, isPreserved, mappings)
       synchronized(lock) { cache.get(key)?.let { return@withContext it } }
       fun render(dark: Boolean): Pair<Bitmap?, String?> = try {
         caller.ensureActive()
@@ -90,7 +93,7 @@ internal class IconPackPreviewRepository(
       val result = IconPackPreviews(light, dark, lightFailure, darkFailure)
       synchronized(lock) {
         caller.ensureActive()
-        if (generation == requestedGeneration && light != null && dark != null) cache.put(key, result)
+        if (generation == requestedGeneration && (light != null || dark != null)) cache.put(key, result)
       }
       result
     }
@@ -122,8 +125,8 @@ internal class IconPackPreviewRepository(
 
   private data class PolicyStamp(val enabled: Boolean, val size: Long, val modified: Long, val generation: Long)
   private data class Key(val packId: String, val source: IconPackSource, val entry: String,
-    val size: Int, val configuration: Configuration, val density: Int, val mask: String, val clipped: Boolean,
-    val preserved: Set<String>, val mappings: RecommendedIconMappings)
+    val size: Int, val layoutDirection: Int, val localeTags: String, val density: Int,
+    val mask: String, val clipped: Boolean, val preserved: Boolean, val mappings: RecommendedIconMappings)
 }
 
 /** Used by preview and explicit static export, with one resource session for a batch. */
@@ -198,7 +201,9 @@ internal class IconPackRenderer(
     maskPolicy: IconMaskPolicy? = null, clipOutput: Boolean = true,
     preservedPackages: Set<String> = os.kei.hyper.home.data.PreservedIcons.snapshot(context),
     recommendedMappings: RecommendedIconMappings = RecommendedIconMappings.snapshot(context),
-    packageMappingExclusions: Set<String> = emptySet()): Session {
+    packageMappingExclusions: Set<String> = emptySet(),
+    allowColorOsGeneric: Boolean = true,
+    fallbackForeignOriginal: Boolean = true): Session {
     val pack = BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores)
     val resources = when (val source = pack.source) {
       is IconPackSource.Installed -> {
@@ -213,7 +218,8 @@ internal class IconPackRenderer(
       is IconPackSource.Generated -> null
     }
     return Session(pack, dark, resources, colorOsFallback, maskPolicy, clipOutput,
-      preservedPackages, recommendedMappings, packageMappingExclusions)
+      preservedPackages, recommendedMappings, packageMappingExclusions,
+      allowColorOsGeneric, fallbackForeignOriginal)
   }
 
   inner class Session(
@@ -226,6 +232,8 @@ internal class IconPackRenderer(
     private val preservedPackages: Set<String>,
     private val recommendedMappings: RecommendedIconMappings,
     private val packageMappingExclusions: Set<String>,
+    private val allowColorOsGeneric: Boolean = true,
+    private val fallbackForeignOriginal: Boolean = true,
   ) : Closeable {
     private val nativeMask by lazy(LazyThreadSafetyMode.NONE) { NativeAdaptiveIconMask.load() }
     private val previewMask by lazy(LazyThreadSafetyMode.NONE) {
@@ -235,9 +243,12 @@ internal class IconPackRenderer(
       sources = colorOsSources ?: ColorOsFallbackRenderer.Sources(context)) }
     private val nativePairs = mutableMapOf<IconPackComponent, Boolean>()
     private val supplementState = lazy(LazyThreadSafetyMode.NONE) {
+      // Supplemental ColorOS artwork runs BEFORE Perfect/System fallback, so it must only supply
+      // explicit ColorOS artwork and never pre-empt Perfect/System fallback with generic APK rasterization.
       supplementary?.let { open(it, dark, maskPolicy = maskPolicy, clipOutput = false,
         preservedPackages = preservedPackages, recommendedMappings = recommendedMappings,
-        packageMappingExclusions = packageMappingExclusions + packageMappings.authoredTargets) }
+        packageMappingExclusions = packageMappingExclusions + packageMappings.authoredTargets,
+        allowColorOsGeneric = false, fallbackForeignOriginal = fallbackForeignOriginal) }
     }
     private val supplement by supplementState
     private val mappingResolver by lazy(LazyThreadSafetyMode.NONE) {
@@ -284,6 +295,7 @@ internal class IconPackRenderer(
     }
 
     fun prefersAppIcon(target: IconPackComponent, entry: IconPackEntry?, check: () -> Unit): Boolean {
+      if (!allowColorOsGeneric) return false
       val source = pack.colorOsProfile?.source(target)
       if (originals == null || entry?.artwork(dark) != null && source?.runtimeArtwork(dark) != true) return false
       nativeConsulted += target
@@ -341,8 +353,14 @@ internal class IconPackRenderer(
         val foreign = TelegramChannelIcons.foreignLauncherClass(target)
         if (foreign != null && (entry == null || entry.nativeName == foreign)) {
           val owned = matching(target)
-          if (owned == null) return OriginalAppIcons.render(context, target, sizePx, dark, check)
-          return renderArtwork(owned, sizePx, check, adaptiveMask)
+          if (owned != null) return renderArtwork(owned, sizePx, check, adaptiveMask)
+          // During export, let ColorOS Artwork -> Perfect/System -> ColorOS Generic run first;
+          // ForeignTelegramAliases will apply an original-icon shield only if all stages miss.
+          if (supplementary != null) {
+            supplement?.renderTargetArtwork(supplement?.matching(target), target, sizePx, check, adaptiveMask)
+              ?.let { return it }
+          }
+          return if (fallbackForeignOriginal) OriginalAppIcons.render(context, target, sizePx, dark, check) else null
         }
       }
       if (target != null) completionDonor(target, entry)?.let { donor ->

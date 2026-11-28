@@ -8,15 +8,20 @@ import java.util.Locale
 
 /** Optional label fallback for system/verified native factory apps, after exact appfilter matching. */
 internal class SystemAppNameMatcher(private val context: Context, entries: List<IconPackEntry>, private val enabled: Boolean,
-  private val excludedPackages: Set<String> = emptySet()) {
+  private val excludedPackages: Set<String> = emptySet()) : java.io.Closeable {
   private val pm = context.packageManager
   private val byArtworkName = HashMap<String, IconPackEntry>()
   private val ambiguousArtwork = HashSet<String>()
   private val byRole = HashMap<String, IconPackEntry>()
   private val ambiguousRole = HashSet<String>()
   private val labels = HashMap<IconPackComponent, String?>()
-  private val nativeEligibility by lazy {
+  private val nativeEligibilityHolder = lazy {
     SystemIconFallbackRenderer(context, os.kei.hyper.home.data.SystemIconFallback.DEFAULT)
+  }
+  private val nativeEligibility get() = nativeEligibilityHolder.value
+
+  override fun close() {
+    if (nativeEligibilityHolder.isInitialized()) nativeEligibility.close()
   }
 
   init {

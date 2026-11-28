@@ -38,33 +38,74 @@ internal data class IconPackExportResult(
 internal class IconPackExporter(private val context: Context, private val limits: IconPackLimits,
   private val perfectSources: (String) -> os.kei.hyper.home.iconpack.perfect.PerfectSystemFallback.Source =
     { os.kei.hyper.home.iconpack.perfect.PerfectSystemFallback.open(context, it) }) {
+  /** Reusable completion probe across all uncovered targets; avoids per-app renderer/session allocation. */
+  inner class CompletionProbeSession(
+    pack: IconPackDescriptor,
+    private val systemFallback: SystemIconFallback,
+    systemAppNameMatching: Boolean = false,
+    colorOsFallback: IconPackDescriptor? = null,
+    preservedPackages: Set<String> = emptySet(),
+    recommendedMappings: RecommendedIconMappings = RecommendedIconMappings.snapshot(context),
+    packageMappingExclusions: Set<String> = emptySet(),
+  ) : java.io.Closeable {
+    private val effectivePack = BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores)
+    private val matcher = SystemAppNameMatcher(context, effectivePack.entries, systemAppNameMatching,
+      BuiltinColorOsMappings.excludedNameMatches(effectivePack, recommendedMappings.colorOsThemeStores))
+    private val resolver = IconMappingResolver(effectivePack, recommendedMappings, packageMappingExclusions, matcher)
+    private val requiresLive = livePolicy(effectivePack)
+    private val system = SystemIconFallbackRenderer(context, systemFallback, clipOutput = false,
+      perfectOpener = perfectSources)
+    private val colorOs = (effectivePack.colorOsProfile ?: colorOsFallback?.colorOsProfile)?.let {
+      ColorOsFallbackRenderer(context, style = it.style)
+    }
+    private val renderer = IconPackRenderer(context).open(
+      effectivePack, false, colorOsFallback, clipOutput = false,
+      preservedPackages = preservedPackages, recommendedMappings = recommendedMappings,
+      packageMappingExclusions = packageMappingExclusions, fallbackForeignOriginal = false,
+    )
+
+    fun canComplete(target: IconPackComponent, check: () -> Unit): Boolean {
+      val entry = resolver.baseMatch(target)?.entry
+      if (effectivePack.colorOsProfile?.source(target)?.requiresLiveIcon == true || requiresLive(target, entry)) return false
+      return try {
+        val missingMode = entry == null || (colorOs != null && entry.artwork(false) == null)
+        val bitmap = renderer.renderTarget(entry, target, 48, check)
+          ?: if (missingMode && system.requiresLiveSource(target)) null
+          else if (missingMode && (systemFallback.isPerfect || system.isSystem(target)))
+            system.render(target, 48, check) ?: colorOs?.render(target, false, 48, check = check)
+          else if (missingMode) colorOs?.render(target, false, 48, check = check) else null
+        (bitmap != null).also { bitmap?.recycle() }
+      } catch (cancelled: CancellationException) { throw cancelled
+      } catch (_: Exception) { false }
+    }
+
+    override fun close() {
+      try { renderer.close() } finally {
+        try { system.close() } finally { matcher.close() }
+      }
+    }
+  }
+
+  fun openCompletionProbe(
+    pack: IconPackDescriptor,
+    systemFallback: SystemIconFallback,
+    systemAppNameMatching: Boolean = false,
+    colorOsFallback: IconPackDescriptor? = null,
+    preservedPackages: Set<String> = emptySet(),
+    recommendedMappings: RecommendedIconMappings = RecommendedIconMappings.snapshot(context),
+    packageMappingExclusions: Set<String> = emptySet(),
+  ): CompletionProbeSession = CompletionProbeSession(
+    pack, systemFallback, systemAppNameMatching, colorOsFallback,
+    preservedPackages, recommendedMappings, packageMappingExclusions,
+  )
+
   /** Probe only missing candidates; use the same guarded renderers and live-source policy. */
   fun canComplete(pack: IconPackDescriptor, target: IconPackComponent,
     systemFallback: SystemIconFallback, systemAppNameMatching: Boolean = false,
     nameMatcher: SystemAppNameMatcher? = null, colorOsFallback: IconPackDescriptor? = null,
-    recommendedMappings: RecommendedIconMappings = RecommendedIconMappings.snapshot(context), check: () -> Unit): Boolean {
-    val effectivePack = BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores)
-    val effectiveMatcher = nameMatcher ?: SystemAppNameMatcher(context, effectivePack.entries, systemAppNameMatching,
-      BuiltinColorOsMappings.excludedNameMatches(effectivePack, recommendedMappings.colorOsThemeStores))
-    val resolver = IconMappingResolver(effectivePack, recommendedMappings, nameMatcher = effectiveMatcher)
-    val entry = resolver.baseMatch(target)?.entry
-    if (effectivePack.colorOsProfile?.source(target)?.requiresLiveIcon == true || livePolicy(effectivePack)(target, entry)) return false
-    return try {
-      SystemIconFallbackRenderer(context, systemFallback, clipOutput = false, perfectOpener = perfectSources).use { system ->
-        val colorOs = (effectivePack.colorOsProfile ?: colorOsFallback?.colorOsProfile)?.let { ColorOsFallbackRenderer(context, style = it.style) }
-        IconPackRenderer(context).open(effectivePack, false, colorOsFallback, clipOutput = false, recommendedMappings = recommendedMappings).use { renderer ->
-          val missingMode = entry == null || (colorOs != null && entry.artwork(false) == null)
-          val bitmap = renderer.renderTarget(entry, target, 48, check)
-            ?: if (missingMode && system.requiresLiveSource(target)) null
-            else if (missingMode && (systemFallback.isPerfect || system.isSystem(target)))
-              system.render(target, 48, check) ?: colorOs?.render(target, false, 48, check = check)
-            else if (missingMode) colorOs?.render(target, false, 48, check = check) else null
-          (bitmap != null).also { bitmap?.recycle() }
-        }
-      }
-    } catch (cancelled: CancellationException) { throw cancelled
-    } catch (_: Exception) { false }
-  }
+    recommendedMappings: RecommendedIconMappings = RecommendedIconMappings.snapshot(context), check: () -> Unit): Boolean =
+    openCompletionProbe(pack, systemFallback, systemAppNameMatching, colorOsFallback,
+      recommendedMappings = recommendedMappings).use { it.canComplete(target, check) }
 
   private fun livePolicy(pack: IconPackDescriptor): (IconPackComponent, IconPackEntry?) -> Boolean {
     val directives = pack.directives.filter { it.tag == "calendar" || it.tag == "dynamic-clock" }
@@ -92,15 +133,17 @@ internal class IconPackExporter(private val context: Context, private val limits
     val declared = preservedPackages.flatMap { pkg ->
       check()
       try {
-        val flags = android.content.pm.PackageManager.GET_ACTIVITIES or
-          android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS
-        context.packageManager.getPackageInfo(pkg,
-          android.content.pm.PackageManager.PackageInfoFlags.of(flags.toLong())).activities.orEmpty()
-          .map { IconPackComponent(pkg, it.name) }
+        val intent = android.content.Intent(android.content.Intent.ACTION_MAIN)
+          .addCategory(android.content.Intent.CATEGORY_LAUNCHER).setPackage(pkg)
+        val flags = android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS.toLong()
+        context.packageManager.queryIntentActivities(
+          intent, android.content.pm.PackageManager.ResolveInfoFlags.of(flags),
+        ).mapNotNull { it.activityInfo?.name }.map { IconPackComponent(pkg, it) }
       } catch (_: android.content.pm.PackageManager.NameNotFoundException) { emptyList()
       } catch (_: SecurityException) { emptyList() }
     }
     val components = (known + declared).distinct()
+    val packagesWithActivities = components.filter { it.className != null }.mapTo(hashSetOf()) { it.packageName }
     val packages = components.mapTo(hashSetOf()) { it.packageName } + preservedPackages
     val owners = linkedMapOf<String, MutableSet<IconPackComponent>>()
     for (component in components) {
@@ -112,12 +155,17 @@ internal class IconPackExporter(private val context: Context, private val limits
     }
     return completion.flatMap { target ->
       check()
-      if (target.className != null || target.packageName in packages) listOf(target)
-      else {
-        val matches = owners[target.packageName]
-        // A bare activity stem is not a new package. Drop shared aliases if any owner is preserved.
-        if (matches?.any { it.packageName in preservedPackages } == true) emptyList()
-        else matches?.toList() ?: listOf(target)
+      when {
+        // Never add a bare package target when an explicit launcher activity already exists for
+        // the same package; otherwise APK packs split pkg.Activity (primary) vs pkg (fallback).
+        target.className == null && target.packageName in packagesWithActivities -> emptyList()
+        target.className != null || target.packageName in packages -> listOf(target)
+        else -> {
+          val matches = owners[target.packageName]
+          // A bare activity stem is not a new package. Drop shared aliases if any owner is preserved.
+          if (matches?.any { it.packageName in preservedPackages } == true) emptyList()
+          else matches?.toList() ?: listOf(target)
+        }
       }
     }.filterNot { it.packageName in preservedPackages }.distinct()
   }
@@ -162,17 +210,26 @@ internal class IconPackExporter(private val context: Context, private val limits
           } catch (_: android.content.pm.PackageManager.NameNotFoundException) { false
           } catch (_: SecurityException) { false } }
         }
-      val candidates = targets + packageTargets + if (installedOnly) emptyList() else
-        (if (pack.colorOsProfile != null) pack.entries.mapNotNull { it.component }
-        else colorOsFallback?.entries.orEmpty().mapNotNull { it.component }) +
-          (if (recommendedMappings.telegramChannels) TelegramChannelIcons.offlineTargets() else emptyList())
-            .filterNot { it.packageName in alternateChannels } +
-          offlineCompletionTargets(systemRenderer?.completionTargets().orEmpty(),
-            targets + pack.entries.mapNotNull { it.component } +
-              colorOsFallback?.entries.orEmpty().mapNotNull { it.component },
-            preservedPackages, check)
-      if (candidates.distinct().size > minOf(5000, limits.maxEntries / 2))
-        throw IconPackException("Export target limit exceeded")
+      val installedPackagesWithActivities = targets.filter { it.className != null }.mapTo(hashSetOf()) { it.packageName }
+      val mandatory = (targets + packageTargets).distinct()
+      val offline = if (installedOnly) emptyList() else {
+        val packOffline = (if (pack.colorOsProfile != null) pack.entries.mapNotNull { it.component }
+        else colorOsFallback?.entries.orEmpty().mapNotNull { it.component }).filterNot {
+          it.className == null && it.packageName in installedPackagesWithActivities
+        }
+        val telegramOffline = (if (recommendedMappings.telegramChannels) TelegramChannelIcons.offlineTargets() else emptyList())
+          .filterNot { it.packageName in alternateChannels }
+        val systemOffline = offlineCompletionTargets(
+          systemRenderer?.completionTargets().orEmpty(),
+          targets + pack.entries.mapNotNull { it.component } +
+            colorOsFallback?.entries.orEmpty().mapNotNull { it.component },
+          preservedPackages, check,
+        )
+        (packOffline + telegramOffline + systemOffline).distinct() - mandatory.toSet()
+      }
+      val maxTargets = minOf(SystemIconFallbackManifest.MAX_NAMES, limits.maxEntries / 2)
+      if (mandatory.size > maxTargets) throw IconPackException("Export target limit exceeded")
+      val candidates = mandatory + offline.take((maxTargets - mandatory.size).coerceAtLeast(0))
       val normalized = candidates.map { target ->
         IconPackComponent.parse(target.flattened) ?: throw IconPackException("Invalid launcher component")
       }.distinct().filterNot { it.packageName in preservedPackages }
@@ -187,8 +244,8 @@ internal class IconPackExporter(private val context: Context, private val limits
           throw failure
         }
       }
-      val nameMatcher = SystemAppNameMatcher(context, pack.entries, systemAppNameMatching,
-        BuiltinColorOsMappings.excludedNameMatches(pack, recommendedMappings.colorOsThemeStores))
+      SystemAppNameMatcher(context, pack.entries, systemAppNameMatching,
+        BuiltinColorOsMappings.excludedNameMatches(pack, recommendedMappings.colorOsThemeStores)).use { nameMatcher ->
       val mappingResolver = IconMappingResolver(pack, recommendedMappings, packageMappingExclusions, nameMatcher)
       val requiresLive = livePolicy(pack)
       val directory = File(context.cacheDir, "icon-pack-exports")
@@ -230,7 +287,8 @@ internal class IconPackExporter(private val context: Context, private val limits
         IconPackRenderer(context, colorOsSources).open(pack, darkMode, colorOsFallback,
           maskPolicy = maskPolicy, clipOutput = false, preservedPackages = preservedPackages,
           recommendedMappings = recommendedMappings,
-          packageMappingExclusions = packageMappingExclusions).use { renderer ->
+          packageMappingExclusions = packageMappingExclusions,
+          fallbackForeignOriginal = false).use { renderer ->
           try {
           ZipOutputStream(LimitedOutput(archive.outputStream(), limits.maxInputBytes)).use { zip ->
             fun write(name: String, png: ByteArray) {
@@ -385,6 +443,7 @@ internal class IconPackExporter(private val context: Context, private val limits
         nested.delete()
         if (!success) archive.delete()
       }
+      }
     }
   }
 
@@ -414,16 +473,7 @@ internal class IconPackExporter(private val context: Context, private val limits
         onValidating = { onNativeProgress?.invoke(ColorOsGenerationProgress(ColorOsGenerationStage.VALIDATING_NATIVE)) })
       onNativeProgress?.invoke(ColorOsGenerationProgress(ColorOsGenerationStage.COMPLETING_NATIVE))
       if (preservedPackages.isNotEmpty()) {
-        val components = preservedPackages.flatMap { pkg ->
-          check()
-          try {
-            context.packageManager.getPackageInfo(pkg, android.content.pm.PackageManager.PackageInfoFlags.of(
-              (android.content.pm.PackageManager.GET_ACTIVITIES or
-                android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS).toLong()))
-              .activities.orEmpty().map { IconPackComponent(pkg, it.name) }
-          } catch (_: android.content.pm.PackageManager.NameNotFoundException) { emptyList() }
-        }
-        val exclusions = PreservedIconResources.fromInstalled(context, preservedPackages, components, check)
+        val exclusions = PreservedIconResources.fromInstalled(context, preservedPackages, targets, check)
         val replacements = ZipFile(archive).use { source ->
           source.getEntry(SystemIconFallbackManifest.PATH)?.let { item ->
             val previous = SystemIconFallbackManifest.decode(source.getInputStream(item).use {
@@ -630,20 +680,20 @@ internal class IconPackExporter(private val context: Context, private val limits
     check: () -> Unit): ColorOsFallbackAdditions {
     require(fallback.colorOsProfile != null && fallback.format == IconPackFormat.CLASSIC_ZIP)
     val protected = java.util.zip.ZipFile(archive).use { source ->
-      covered + nativeFallbackProtectedNames(source.entries().asSequence().map { it.name })
+      covered + nativeFallbackProtectedNames(source.entries().asSequence().filterNot { it.isDirectory }.map { it.name })
     }
     val missing = targets.filter { target -> nativeLauncherIconNames(target).none { it in protected } }
     if (missing.isEmpty()) return ColorOsFallbackAdditions(emptySet(), emptySet(), emptySet())
     // The outer export already expanded offline targets and resolved their ownership.
     val day = export(fallback, missing, false, size, style, installedOnly = true,
       maskPolicy = maskPolicy, preservedPackages = preservedPackages, recommendedMappings = recommendedMappings,
-      packageMappingExclusions = packageMappingExclusions, check = check)
+      packageMappingExclusions = packageMappingExclusions, allowEmpty = true, check = check)
     var night: IconPackExportResult? = null
     val copy = File.createTempFile("native-coloros-fallback-", ".zip", archive.parentFile)
     try {
       night = export(fallback, missing, true, size, style, installedOnly = true,
         maskPolicy = maskPolicy, preservedPackages = preservedPackages, recommendedMappings = recommendedMappings,
-        packageMappingExclusions = packageMappingExclusions, check = check)
+        packageMappingExclusions = packageMappingExclusions, allowEmpty = true, check = check)
       val addedNames = linkedSetOf<String>()
       val addedPaletteNames = linkedSetOf<String>()
       val systemNames = linkedSetOf<String>()
@@ -655,6 +705,11 @@ internal class IconPackExporter(private val context: Context, private val limits
               val manifest = SystemIconFallbackManifest.decode(light.getInputStream(entry).use { it.readBytes() })
               systemNames += manifest.names - protected
               perfectSource = manifest.perfectSource
+            }
+            dark.getEntry(SystemIconFallbackManifest.PATH)?.let { entry ->
+              val manifest = SystemIconFallbackManifest.decode(dark.getInputStream(entry).use { it.readBytes() })
+              systemNames += manifest.names - protected
+              if (perfectSource == null) perfectSource = manifest.perfectSource
             }
             light.entries().asSequence().filter { !it.isDirectory &&
               it.name.startsWith("res/drawable-xxhdpi/") && it.name.endsWith(".png") }.forEach { entry ->
@@ -688,14 +743,19 @@ internal class IconPackExporter(private val context: Context, private val limits
             replacements = mapOf(SystemIconFallbackManifest.PATH to
               SystemIconFallbackManifest(style, systemNames + previous?.names.orEmpty(),
                 previous?.nameMatching == true, colorOsFallback = true,
-                perfectSource = previous?.perfectSource ?: perfectSource).encode()),
+                perfectSource = perfectSource ?: previous?.perfectSource).encode()),
             check = check, maxOutputBytes = limits.maxInputBytes, limits = limits)
         }
       }
       check()
       check(copy.renameTo(archive)) { "Cannot publish native ColorOS fallback copy" }
+      val addedPackages = (day.exportedTargets + night.exportedTargets)
+        .filter { target -> nativeLauncherIconNames(target).any { it in addedNames } }
+        .mapTo(linkedSetOf()) { it.packageName }
       return ColorOsFallbackAdditions(
-        colorOsPackages = (day.colorOsPackages + night.colorOsPackages).filterTo(linkedSetOf()) { it in addedNames },
+        colorOsPackages = (day.colorOsPackages + night.colorOsPackages).filterTo(linkedSetOf()) {
+          it in addedNames || it in addedPackages
+        },
         nativeAdaptationTargets = (day.nativeAdaptationTargets + night.nativeAdaptationTargets).filterTo(linkedSetOf()) {
           nativeLauncherIconNames(it).none { name -> name in protected }
         },
@@ -714,7 +774,7 @@ internal class IconPackExporter(private val context: Context, private val limits
           source.getInputStream(entry).use { it.readBytes() }
         }
         (maskPolicy ?: IconMaskPolicy.snapshot(context)).resolve(config,
-          NativeIconShapeConfig.hasLegacyStyle(source.entries().asSequence().map { it.name }))
+          NativeIconShapeConfig.hasLegacyStyle(source.entries().asSequence().filterNot { it.isDirectory }.map { it.name }))
       }
       val previous = java.util.zip.ZipFile(archive).use { source ->
         source.getEntry(SystemIconFallbackManifest.PATH)?.let { entry ->
@@ -726,10 +786,9 @@ internal class IconPackExporter(private val context: Context, private val limits
       }
       if (previous != null) {
         require(previous.style == style) { "Use the original pack source to change an already-generated fallback" }
-        return
       }
       val protected = java.util.zip.ZipFile(archive).use { zip ->
-        covered + nativeFallbackProtectedNames(zip.entries().asSequence().map { it.name })
+        covered + nativeFallbackProtectedNames(zip.entries().asSequence().filterNot { it.isDirectory }.map { it.name })
       }
       val additions = linkedMapOf<String, Pair<ByteArray, ByteArray>>()
       for ((pkg, group) in targets.groupBy { it.packageName }) {
@@ -747,11 +806,11 @@ internal class IconPackExporter(private val context: Context, private val limits
             }.toByteArray() } finally { bitmap.recycle() }
           }
           val day = render(false) ?: continue
-          val night = if (style.isPerfect) render(true) ?: day else day
+          val night = render(true) ?: day
           val bytes = day to night
           nativeLauncherActivityName(target)?.let { name ->
-            val previous = additions[name]
-            require(previous == null || previous.first.contentEquals(day) && previous.second.contentEquals(night)) {
+            val prevBytes = additions[name]
+            require(prevBytes == null || prevBytes.first.contentEquals(day) && prevBytes.second.contentEquals(night)) {
               "Native fallback filename collision: $name"
             }
             additions[name] = bytes
@@ -760,7 +819,12 @@ internal class IconPackExporter(private val context: Context, private val limits
         }
       }
       renderer.validateCompletionSource()
-      if (additions.isEmpty()) return
+      val mergedNames = previous?.names.orEmpty() + additions.keys
+      val manifestUnchanged = previous != null &&
+        previous.names == mergedNames &&
+        previous.perfectSource == renderer.perfectSourceHash &&
+        !previous.colorOsFallback
+      if (additions.isEmpty() && manifestUnchanged) return
       val copy = File.createTempFile("native-fallback-", ".zip", archive.parentFile)
       try {
         val resources = linkedMapOf<String, ByteArray>()
@@ -779,8 +843,13 @@ internal class IconPackExporter(private val context: Context, private val limits
             }
           }
         }
-        resources[SystemIconFallbackManifest.PATH] =
-          SystemIconFallbackManifest(style, additions.keys, perfectSource = renderer.perfectSourceHash).encode()
+        resources[SystemIconFallbackManifest.PATH] = SystemIconFallbackManifest(
+          style,
+          mergedNames,
+          nameMatching = previous?.nameMatching == true,
+          colorOsFallback = false,
+          perfectSource = renderer.perfectSourceHash,
+        ).encode()
         RawIconArchive.write(archive, copy, replacements = resources,
           check = check, maxOutputBytes = limits.maxInputBytes)
         check(copy.renameTo(archive)) { "Cannot publish native fallback copy" }

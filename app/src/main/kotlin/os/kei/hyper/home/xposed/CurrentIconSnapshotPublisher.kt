@@ -60,7 +60,7 @@ internal object CurrentIconSnapshotPublisher {
     val sourceFile = stagedPrimary ?: File(path)
     val written = hashSetOf<String>()
     val nativeArt = hashSetOf<String>()
-    var preservedPackages = emptySet<String>()
+    var preservedResources: os.kei.hyper.home.iconpack.PreservedIconResources? = null
     val budget = CurrentIconSnapshotBudget(limits, checkCurrent)
     try {
       require(sourceFile.isFile && sourceFile.length() in 1..limits.maxInputBytes)
@@ -81,7 +81,7 @@ internal object CurrentIconSnapshotPublisher {
             require(zip.size() <= limits.maxEntries)
             val hasPrecomputedNames = stagedPrimary != null && zip.getEntry(IconBuildInventory.NAMES_PATH) != null
             val originalNames = if (hasPrecomputedNames) null else nativeFallbackProtectedNames(
-              zip.entries().asSequence().map {
+              zip.entries().asSequence().filterNot { it.isDirectory }.map {
                 checkCurrent()
                 IconPackArchive.validatePath(it.name)
                 it.name
@@ -101,9 +101,13 @@ internal object CurrentIconSnapshotPublisher {
                 require(bytes.size.toLong() == entry.size && crc.value == entry.crc) {
                   "Snapshot source CRC mismatch"
                 }
-                preservedPackages = runCatching {
-                  IconGenerationManifest.decode(bytes).preservedIconPackages
-                }.getOrDefault(emptySet())
+                preservedResources = runCatching {
+                  val manifest = IconGenerationManifest.decode(bytes)
+                  os.kei.hyper.home.iconpack.PreservedIconResources(
+                    manifest.preservedIconPackages,
+                    manifest.activeLauncherTargets.mapNotNull(os.kei.hyper.home.iconpack.IconPackComponent::parse),
+                  )
+                }.getOrNull()
                 write(entry.name, entry.size) { ByteArrayInputStream(bytes) }
               } else {
                 write(entry.name, entry.size) { CheckedInputStream(zip.getInputStream(entry), crc) }
@@ -125,7 +129,7 @@ internal object CurrentIconSnapshotPublisher {
           }.filter {
             checkCurrent()
             it.isFile && it.extension == "png" && it.name !in nativeArt &&
-              it.nameWithoutExtension !in preservedPackages &&
+              preservedResources?.containsName(it.nameWithoutExtension) != true &&
               selection.includes("res/drawable-xxhdpi/${it.name}")
           }.forEach { file ->
             require(file.canonicalPath.startsWith(root.path + File.separator))

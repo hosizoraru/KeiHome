@@ -21,7 +21,8 @@ internal data class SystemIconFallback private constructor(val name: String) {
         .substringBefore(":system-fallback-v5:")
         .substringBefore(SOURCE_SUFFIX)
     fun perfect(style: String): SystemIconFallback {
-      require(style.length in 1..128 && style.isNotBlank() && style !in setOf(".", "..") &&
+      require(style.length in 1..128 && style.isNotBlank() && style != "common" &&
+        !style.startsWith('.') && style !in setOf(".", "..") &&
         style.none { it.code < 32 || it in "/\\\u007f" }) { "Invalid Perfect Icons fallback style" }
       return SystemIconFallback("$PERFECT_PREFIX$style")
     }

@@ -26,16 +26,7 @@ internal object CustomIconResources {
       .mapNotNullTo(this, ::nativeLauncherActivityName)
   }
 
-  fun owner(path: String): String? {
-    val parts = path.removePrefix("nightmode/").split('/')
-    return when {
-      parts.size >= 3 && parts[0] == "res" && parts[1].substringBefore('-') == "drawable" ->
-        parts[2].removeSuffix(".png")
-      parts.size >= 3 && parts[0] in programs -> parts[1]
-      parts.size == 1 && validNativeIconName(parts[0].removeSuffix(".png")) -> parts[0].removeSuffix(".png")
-      else -> null
-    }
-  }
+  fun owner(path: String): String? = NativeArchivePaths.owner(path)
 
   fun select(entries: Map<String, ByteArray>, candidates: List<String>): Map<String, ByteArray> {
     val name = candidates.firstOrNull { candidate -> entries.keys.any { owner(it) == candidate } }
@@ -69,8 +60,9 @@ internal object CustomIconResources {
       parts[start] in programs -> start + 1
       else -> start
     }
-    require(parts[index] == source || parts[index] == "$source.png")
-    parts[index] = if (parts[index].endsWith(".png")) "$target.png" else target
+    val ext = NativeArchivePaths.imageExtension(parts[index])
+    require(parts[index] == source || (ext != null && parts[index] == "$source$ext"))
+    parts[index] = if (ext != null) "$target$ext" else target
     // LocalLayerIconValidator only admits an unreferenced Lottie sidecar when its filename matches the group name.
     if (parts[start] == "layer_animating_icons" && parts.size >= start + 4 &&
       parts[parts.lastIndex - 1] == "fancy" && parts.last() == "$source.json") {
@@ -86,7 +78,7 @@ internal object CustomIconResources {
     programs.forEach { root ->
       text = text.replace(Regex("$root/$escaped(?=/|[\"'\\s<]|$)")) { "$root/$target" }
     }
-    text = text.replace(Regex("res/(drawable(?:-[A-Za-z0-9-]+)?)/$escaped(?=\\.png|/)")) {
+    text = text.replace(Regex("res/(drawable(?:-[A-Za-z0-9-]+)?)/$escaped(?=\\.(?:png|webp)|/)")) {
       "res/${it.groupValues[1]}/$target"
     }
     if (path.removePrefix("nightmode/").startsWith("layer_animating_icons/")) {

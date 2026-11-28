@@ -61,4 +61,16 @@ class PreservedIconResourcesTest {
     assertFalse(betaPreserved.containsName("org.telegram.messenger.DefaultIcon"))
     assertFalse(betaPreserved.containsPath("fancy_icons/org.telegram.messenger.DefaultIcon/manifest.xml"))
   }
+
+  @Test fun preservingNonTelegramForkDoesNotStripUpstreamPackageClassAndHandlesWebp() {
+    val forkPreserved = PreservedIconResources(
+      packages = setOf("com.neoruaa.meilox"),
+      components = listOf(IconPackComponent("com.neoruaa.meilox", "com.ljyh.mei.MainActivity")),
+      otherInstalledPackages = setOf("com.ljyh.mei"),
+    )
+    assertTrue(forkPreserved.containsPath("res/drawable-xxhdpi/com.neoruaa.meilox.webp"))
+    assertTrue(forkPreserved.containsPath("fancy_icons/com.neoruaa.meilox#com.ljyh.mei.MainActivity/manifest.xml"))
+    assertFalse(forkPreserved.containsName("com.ljyh.mei.MainActivity"))
+    assertFalse(forkPreserved.containsPath("res/drawable-xxhdpi/com.ljyh.mei.MainActivity.png"))
+  }
 }

@@ -331,4 +331,21 @@ class StaticScopeRequestsTest {
     assertFalse(requests.state.value.requesting)
     assertTrue(requests.state.value.plan!!.complete)
   }
+
+  @Test fun onResumedSkipsRedundantReadWhileCheckingOrAlreadyLoaded() = runTest {
+    val client = Client().apply { granted = declared.toSet() }
+    val requests = StaticScopeRequests(backgroundScope, StandardTestDispatcher(testScheduler), 100, 10)
+    requests.connect(client, checking = true)
+    requests.onResumed()
+    runCurrent()
+    assertEquals(0, client.reads)
+
+    requests.check()
+    runCurrent()
+    assertEquals(1, client.reads)
+
+    requests.onResumed()
+    runCurrent()
+    assertEquals(1, client.reads)
+  }
 }

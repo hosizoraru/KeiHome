@@ -121,6 +121,7 @@ internal fun AppsPage(
   val preferences by model.preferences.state.collectAsStateWithLifecycle()
   val options by model.browserOptions.collectAsStateWithLifecycle()
   val framework by model.framework.collectAsStateWithLifecycle()
+  val sourceLoading by model.browserSourceLoading.collectAsStateWithLifecycle()
   val display = browser.display
   val inspection = rememberAppsInspectionState(source?.revision, display)
   val visible = browser.visibleRows
@@ -167,7 +168,7 @@ internal fun AppsPage(
         RefreshFeedback(model, 1)
         AppsSourceOverviewCard(
           source = source,
-          syncing = scan.loading || display.loading || framework.checking,
+          syncing = scan.loading || display.loading || framework.checking || sourceLoading,
           shownCount = visible.size,
           totalCount = display.total,
           stats = stats,

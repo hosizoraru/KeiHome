@@ -163,18 +163,24 @@ internal fun StatusBody(
   activation: InitialActivationStatus = InitialActivationStatus.COMPLETE,
   onOpenGuide: () -> Unit = {},
   frameworkChecking: Boolean = false,
+  monetLoading: Boolean = false,
+  appsLoading: Boolean = false,
+  packChecking: Boolean = false,
+  coverageLoading: Boolean = false,
+  deviceEnvironment: AboutDeviceDetails? = null,
 ) {
   val framework = frameworkCardState(connected, readFailed, snapshot, frameworkChecking)
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-    RuntimeStatusSection(framework, runtime, onRefresh, onOpenEnvironment, activation, onOpenGuide)
+    RuntimeStatusSection(framework, runtime, onRefresh, onOpenEnvironment, activation, onOpenGuide, deviceEnvironment)
     scopeContent()
     DashboardMonetCard(
       snapshot = monetSnapshot,
       readFailed = monetReadFailed,
+      loading = monetLoading,
       onOpenMonet = onOpenMonet,
     )
-    DashboardActivePackCard(iconSource, coveredApps, activePack, onOpenPacks)
-    AppCapabilitiesCard(installedApps, nightApps, monetApps, onOpenApps)
+    DashboardActivePackCard(iconSource, coveredApps, activePack, packChecking, coverageLoading, onOpenPacks)
+    AppCapabilitiesCard(installedApps, nightApps, monetApps, appsLoading, onOpenApps)
   }
 }
 
@@ -318,8 +324,13 @@ private fun RuntimeStatusSection(
   onOpenEnvironment: (() -> Unit)?,
   activation: InitialActivationStatus,
   onOpenGuide: () -> Unit,
+  deviceEnvironment: AboutDeviceDetails? = null,
 ) {
-  val current = if (framework.connected && !framework.readFailed) runtime else RuntimeStatusUiState()
+  val current = when {
+    framework.connected && !framework.readFailed -> runtime
+    framework.checking -> RuntimeStatusUiState(checking = true)
+    else -> RuntimeStatusUiState()
+  }
   val checkedAt = current.report?.checkedAtElapsed
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   var elapsed by remember(checkedAt) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -338,7 +349,7 @@ private fun RuntimeStatusSection(
     }
   }
   val native = runtimeCardState(current, maxOf(elapsed, SystemClock.elapsedRealtime()))
-  FrameworkHero(framework, native, onRefresh, onOpenEnvironment, activation)
+  FrameworkHero(framework, native, onRefresh, onOpenEnvironment, activation, deviceEnvironment)
   Os4AnimatedVisibility(visible = activation != InitialActivationStatus.COMPLETE, label = "status-activation") {
     Card(Modifier.fillMaxWidth().testTag("status.activation"), insideMargin = PaddingValues(16.dp)) {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -355,12 +366,15 @@ private fun RuntimeStatusSection(
 
 @Composable
 private fun FrameworkHero(state: FrameworkCardState, runtime: RuntimeCardState, onRefresh: () -> Unit,
-  onOpenEnvironment: (() -> Unit)?, activation: InitialActivationStatus) {
+  onOpenEnvironment: (() -> Unit)?, activation: InitialActivationStatus,
+  deviceEnvironment: AboutDeviceDetails? = null) {
   val context = LocalContext.current
-  val environment by produceState<AboutDeviceDetails?>(null, context) {
-    value = withContext(Dispatchers.IO) { loadAboutDeviceDetails(context) }
+  val fallbackEnvironment by produceState<AboutDeviceDetails?>(null, context, deviceEnvironment == null) {
+    if (deviceEnvironment == null) {
+      value = withContext(Dispatchers.IO) { loadAboutDeviceDetails(context) }
+    }
   }
-  val device = environment
+  val device = deviceEnvironment ?: fallbackEnvironment
   val environmentDetails = if (device == null) emptyList() else listOfNotNull(
     "${device.marketName} · ${android.os.Build.VERSION.INCREMENTAL.substringBeforeLast('.', android.os.Build.VERSION.INCREMENTAL)}",
     listOfNotNull(device.launcherVersion?.let { version ->
@@ -468,7 +482,8 @@ private fun RuntimeStatusCard(
             fontWeight = FontWeight.SemiBold,
           )
           Text(
-            listOfNotNull(state.name, frameworkVersionLabel(state.frameworkVersion, state.frameworkVersionCode))
+            if (state.checking && !state.reported) stringResource(R.string.dashboard_reading_status)
+            else listOfNotNull(state.name, frameworkVersionLabel(state.frameworkVersion, state.frameworkVersionCode))
               .joinToString(" · "),
             style = MiuixTheme.textStyles.footnote2,
             color = MiuixTheme.colorScheme.onSurfaceSecondary,
@@ -488,11 +503,11 @@ private fun RuntimeStatusCard(
       val suffix = if (sheet) ".sheet" else ""
       DashboardPillRow {
         DashboardStatePill(stringResource(R.string.dashboard_pill_system),
-          targetLabel(state.systemState, state.reported), when (state.systemState) {
+          targetLabel(state.systemState, state.reported, checking = state.checking), when (state.systemState) {
             HookedTarget.State.UP_TO_DATE -> StatusTone.READY
             HookedTarget.State.FAILED -> StatusTone.ERROR
             HookedTarget.State.RELOADING, HookedTarget.State.STALE -> StatusTone.WARNING
-            null -> null
+            null -> if (state.checking) StatusTone.CHECKING else null
           }, "status.runtime.system$suffix")
         DashboardStatePill(stringResource(R.string.dashboard_pill_launcher),
           stringResource(if (runtime.kind == NativeStatusKind.READY) R.string.dashboard_pill_ready
@@ -601,21 +616,27 @@ private fun TargetDetail(name: String, state: HookedTarget.State?, version: Long
 }
 
 @Composable
-private fun targetLabel(state: HookedTarget.State?, reported: Boolean): String = stringResource(when (state) {
+private fun targetLabel(state: HookedTarget.State?, reported: Boolean, checking: Boolean = false): String = stringResource(when (state) {
   HookedTarget.State.UP_TO_DATE -> R.string.status_target_current
   HookedTarget.State.STALE -> R.string.status_target_stale
   HookedTarget.State.RELOADING -> R.string.status_target_reloading
   HookedTarget.State.FAILED -> R.string.status_target_failed
-  null -> if (reported) R.string.status_target_unreported else R.string.status_unknown
+  null -> when {
+    checking -> R.string.browser_loading
+    reported -> R.string.status_target_unreported
+    else -> R.string.status_unknown
+  }
 })
 
 @Composable
 private fun DashboardMonetCard(
   snapshot: MonetPaletteSnapshot?,
   readFailed: Boolean,
+  loading: Boolean = false,
   onOpenMonet: () -> Unit,
 ) {
   val current = snapshot.takeUnless { readFailed }
+  val initialLoading = loading && current == null && !readFailed
   val palette = current?.activePalette
   val swatches = remember(current) {
     val fromFamilies = palette?.families.orEmpty().mapNotNull { family ->
@@ -625,6 +646,7 @@ private fun DashboardMonetCard(
     else current?.wallpaper?.colors.orEmpty().distinct().take(5)
   }
   val paletteLabel = stringResource(when {
+    initialLoading -> R.string.browser_loading
     readFailed -> R.string.monet_state_unavailable
     palette == null -> R.string.status_unknown
     palette.state == MonetReadState.UNAVAILABLE -> R.string.monet_state_unavailable
@@ -632,10 +654,11 @@ private fun DashboardMonetCard(
       R.string.monet_state_not_provided
     else -> R.string.dashboard_palette_available
   })
-  val iconsLabel = stringResource(when (current?.monochrome?.enabled) {
-    true -> R.string.dashboard_on
-    false -> R.string.dashboard_off
-    null -> R.string.status_unknown
+  val iconsLabel = stringResource(when {
+    initialLoading -> R.string.browser_loading
+    current?.monochrome?.enabled == true -> R.string.dashboard_on
+    current?.monochrome?.enabled == false -> R.string.dashboard_off
+    else -> R.string.status_unknown
   })
   val badgeTint = swatches.firstOrNull()?.let { Color(it) } ?: Os4BadgePalette.Purple
   DashboardSheetCard(
@@ -750,6 +773,8 @@ private fun DashboardActivePackCard(
   iconSource: os.kei.hyper.home.status.SystemIconThemeReport?,
   coveredApps: Int?,
   activePack: ActiveIconPackSummary,
+  checking: Boolean = false,
+  coverageLoading: Boolean = false,
   onOpenPacks: () -> Unit,
 ) {
   val pressSource = rememberOs4PressSource()
@@ -761,9 +786,10 @@ private fun DashboardActivePackCard(
   val appliedAtMillis = activePack.appliedAtMillis ?: iconSource?.appliedAtMillis
   val warningAccent = colorResource(if (LocalKeiHomeDarkTheme.current)
     R.color.status_hero_warning_accent_dark else R.color.status_hero_warning_accent)
-  val packTitle = iconSource?.title ?: stringResource(when (iconSource?.source) {
-    os.kei.hyper.home.status.SystemIconThemeReport.Source.DEFAULT -> R.string.icon_pack_system_default
-    os.kei.hyper.home.status.SystemIconThemeReport.Source.THEME -> R.string.icon_pack_system_theme
+  val packTitle = iconSource?.title ?: stringResource(when {
+    checking -> R.string.browser_loading
+    iconSource?.source == os.kei.hyper.home.status.SystemIconThemeReport.Source.DEFAULT -> R.string.icon_pack_system_default
+    iconSource?.source == os.kei.hyper.home.status.SystemIconThemeReport.Source.THEME -> R.string.icon_pack_system_theme
     else -> R.string.status_unknown
   })
   Card(
@@ -820,10 +846,18 @@ private fun DashboardActivePackCard(
       }
       DashboardPillRow {
         MetadataPill(
-          if (iconSource?.previewKey != null && coveredApps != null)
-            stringResource(R.string.browser_dashboard_coverage, coveredApps)
-          else stringResource(if (iconSource?.previewKey != null) R.string.browser_resources_ready
-            else R.string.status_needs_verification),
+          when {
+            iconSource?.previewKey != null && coveredApps != null ->
+              stringResource(R.string.browser_dashboard_coverage, coveredApps)
+            iconSource?.previewKey != null && coverageLoading ->
+              stringResource(R.string.browser_loading)
+            iconSource?.previewKey != null ->
+              stringResource(R.string.browser_resources_ready)
+            checking ->
+              stringResource(R.string.dashboard_reading_status)
+            else ->
+              stringResource(R.string.status_needs_verification)
+          },
           color = if (iconSource?.previewKey != null) MiuixTheme.colorScheme.primary
             else MiuixTheme.colorScheme.onSurfaceSecondary,
         )
@@ -933,6 +967,7 @@ private fun AppCapabilitiesCard(
   installedApps: Int?,
   nightApps: Int?,
   monetApps: Int?,
+  loading: Boolean = false,
   onOpenApps: () -> Unit,
 ) {
   val pressSource = rememberOs4PressSource()
@@ -958,7 +993,11 @@ private fun AppCapabilitiesCard(
       ) {
         Os4IconBadge(actionIcon(PageActionIcon.APPS), Os4BadgePalette.Blue, size = 30.dp, cornerRadius = 9.dp, iconSize = 16.dp)
         Text(
-          stringResource(if (installedApps == null) R.string.dashboard_apps_unscanned else R.string.dashboard_apps),
+          when {
+            installedApps != null -> stringResource(R.string.dashboard_apps)
+            loading -> "${stringResource(R.string.dashboard_apps)} · ${stringResource(R.string.browser_loading)}"
+            else -> stringResource(R.string.dashboard_apps_unscanned)
+          },
           modifier = Modifier.weight(1f),
           style = MiuixTheme.textStyles.body1,
           fontWeight = FontWeight.SemiBold,

@@ -229,33 +229,34 @@ private fun StatusPage(model: HomeViewModel, onOpenApps: () -> Unit, onOpenMonet
   val framework by model.framework.collectAsStateWithLifecycle()
   val runtime by model.runtime.collectAsStateWithLifecycle()
   val monet by model.monet.collectAsStateWithLifecycle()
-  val apps by model.apps.collectAsStateWithLifecycle()
-  val source by model.browserSource.collectAsStateWithLifecycle()
+  val appSummary by model.statusAppSummary.collectAsStateWithLifecycle()
+  val deviceEnvironment by model.deviceEnvironment.collectAsStateWithLifecycle()
   val packs by model.iconPacks.collectAsStateWithLifecycle()
   val preferences by model.preferences.state.collectAsStateWithLifecycle()
   val packUpdateNeeded by model.iconPackUpdateNeeded.collectAsStateWithLifecycle()
   val packSourceUpdated by model.activeInstalledPackUpdated.collectAsStateWithLifecycle()
+  val effectiveIconTheme = if (framework.connected && !framework.readFailed &&
+    !runtime.readFailed && !runtime.timedOut) runtime.report?.iconTheme else null
   val activePack = rememberActiveIconPackSummary(
-    theme = runtime.report?.iconTheme,
+    theme = effectiveIconTheme,
     packs = packs,
     fallback = preferences.systemIconFallback,
     updateNeeded = packUpdateNeeded,
     sourceUpdated = packSourceUpdated,
   )
-  val effective = remember(apps.capabilities, source) { apps.capabilities?.let { browserRows(it, source, IconBrowserOptions(), "") } }
-  val counts = remember(effective) { effective?.map { it.app }?.let { list ->
-    Triple(list.size, list.count { it.nightMode == IconCapabilityStatus.DETECTED },
-      list.count { it.monochrome == IconCapabilityStatus.DETECTED })
-  } }
-  val covered = remember(effective) { effective?.count { it.covered } }
   StatusBody(connected = framework.connected, snapshot = framework.snapshot, readFailed = framework.readFailed,
     frameworkChecking = framework.checking,
-    monetSnapshot = monet.snapshot, monetReadFailed = monet.readFailed, onRefresh = { model.refresh(0) },
+    monetSnapshot = monet.snapshot, monetReadFailed = monet.readFailed, monetLoading = monet.loading,
+    onRefresh = { model.refresh(0) },
     onOpenMonet = onOpenMonet, onOpenApps = onOpenApps,
-    installedApps = counts?.first, nightApps = counts?.second, monetApps = counts?.third,
+    installedApps = appSummary.installedApps, nightApps = appSummary.nightApps, monetApps = appSummary.monetApps,
+    appsLoading = appSummary.scanning,
     runtime = runtime,
-    iconSource = runtime.report?.iconTheme, coveredApps = covered,
+    iconSource = effectiveIconTheme, coveredApps = appSummary.coveredApps,
+    packChecking = framework.checking || runtime.checking,
+    coverageLoading = appSummary.coverageLoading,
     activePack = activePack,
+    deviceEnvironment = deviceEnvironment,
     onOpenPacks = onOpenPacks, onOpenEnvironment = onOpenEnvironment,
     scopeContent = { StaticScopeCard(model, attentionOnly = true) },
     activation = activation ?: os.kei.hyper.home.data.InitialActivationStatus.COMPLETE,
@@ -378,16 +379,24 @@ internal fun PagePullToRefresh(
 
 @Composable
 internal fun RefreshAction(model: HomeViewModel, page: Int, modifier: Modifier = Modifier) {
-  val scanning by remember(model) { model.apps.map { it.loading }.distinctUntilChanged() }
-    .collectAsStateWithLifecycle(initialValue = false)
   val refreshing by remember(model, page) { model.refreshing.map { page in it }.distinctUntilChanged() }
     .collectAsStateWithLifecycle(initialValue = false)
+  val scanning = if (page == 1) {
+    val loading by remember(model) { model.apps.map { it.loading }.distinctUntilChanged() }
+      .collectAsStateWithLifecycle(initialValue = false)
+    loading
+  } else false
   val catalogLoading = if (page == 3) {
     val loading by remember(model) { model.iconPacks.map { it.loading }.distinctUntilChanged() }
       .collectAsStateWithLifecycle(initialValue = false)
     loading
   } else false
-  val busy = refreshing || (page == 1 && scanning) || catalogLoading
+  val statusChecking = if (page == 0) {
+    val checking by remember(model) { model.framework.map { it.checking }.distinctUntilChanged() }
+      .collectAsStateWithLifecycle(initialValue = false)
+    checking
+  } else false
+  val busy = refreshing || scanning || catalogLoading || statusChecking
   val label = stringResource(R.string.refresh)
   val progress = stringResource(R.string.refresh_in_progress)
   IconButton(onClick = { model.refresh(page) }, enabled = !busy,

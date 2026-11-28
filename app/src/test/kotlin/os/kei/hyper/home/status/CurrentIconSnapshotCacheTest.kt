@@ -179,4 +179,15 @@ class CurrentIconSnapshotCacheTest {
       assertThrows(IllegalArgumentException::class.java) { cache.openWriter(key) {} }
     }
   }
+
+  @Test fun readyFileRequiresBothMarkerAndArchive() = inCache { _, cache ->
+    assertEquals(null, cache.readyFile(first))
+    zip(cache.file(first))
+    assertEquals(null, cache.readyFile(first))
+    assertTrue(cache.ready(first))
+    assertEquals(cache.file(first), cache.readyFile(first))
+    cache.openWriter(first) {
+      assertEquals(null, cache.readyFile(first))
+    }
+  }
 }

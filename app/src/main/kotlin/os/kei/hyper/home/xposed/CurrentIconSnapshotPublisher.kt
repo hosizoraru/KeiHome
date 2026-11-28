@@ -2,12 +2,10 @@ package os.kei.hyper.home.xposed
 
 import android.content.Context
 import android.content.pm.LauncherApps
-import android.os.ParcelFileDescriptor
 import android.os.UserHandle
 import android.util.Log
 import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.FileInputStream
 import java.io.InputStream
 import java.security.MessageDigest
 import java.util.zip.CRC32
@@ -34,7 +32,7 @@ internal object CurrentIconSnapshotPublisher {
     report: SystemIconThemeReport,
     current: () -> Boolean,
     userId: Int = 0,
-    openPrimary: (() -> ParcelFileDescriptor?)? = null,
+    exportPrimary: ((Set<String>) -> File?)? = null,
   ): String? { return try {
     val path = report.archivePath ?: return null
     require(path in setOf("/data/system/theme/icons", "/system/media/theme/default/icons"))
@@ -58,12 +56,14 @@ internal object CurrentIconSnapshotPublisher {
       checkCurrent()
       return key
     }
-    val primaryDescriptor = if (openPrimary != null) openPrimary() ?: return null else null
+    val stagedPrimary = if (exportPrimary != null) exportPrimary(names) ?: return null else null
+    val sourceFile = stagedPrimary ?: File(path)
     val written = hashSetOf<String>()
     val nativeArt = hashSetOf<String>()
     var preservedPackages = emptySet<String>()
     val budget = CurrentIconSnapshotBudget(limits, checkCurrent)
     try {
+      require(sourceFile.isFile && sourceFile.length() in 1..limits.maxInputBytes)
       context.contentResolver.openOutputStream(CurrentIconSnapshot.uri(key), "w")!!.use { stream ->
         ZipOutputStream(budget.boundedOutput(stream)).use { output ->
           fun recordOwner(entryName: String) {
@@ -77,74 +77,40 @@ internal object CurrentIconSnapshotPublisher {
             open().use { budget.copy(it, output, size) }
             output.closeEntry()
           }
-          if (primaryDescriptor != null) {
-            FileInputStream(primaryDescriptor.fileDescriptor).use { fis ->
-              ChannelZipArchive(fis.channel, limits.maxEntries, limits.maxInputBytes) {}.use { archive ->
-                val originalNames = nativeFallbackProtectedNames(archive.entries.asSequence().map {
-                  checkCurrent()
-                  IconPackArchive.validatePath(it.name)
-                  it.name
-                })
-                archive.entries.asSequence().filterNot { it.isDirectory }.forEach { entry ->
-                  checkCurrent()
-                  if (entry.name == IconBuildInventory.NAMES_PATH) return@forEach
-                  if (!selection.includes(entry.name)) return@forEach
-                  require(entry.size in 0..limits.maxEntryBytes && entry.compressedSize >= 0 &&
-                    entry.size <= maxOf(1L, entry.compressedSize) * limits.maxCompressionRatio)
-                  recordOwner(entry.name)
-                  val crc = CRC32()
-                  if (entry.name == IconGenerationManifest.PATH && entry.size in 1..IconGenerationManifest.MAX_BYTES) {
-                    val bytes = CheckedInputStream(archive.openEntry(entry), crc).use {
-                      it.readNBytes(IconGenerationManifest.MAX_BYTES + 1)
-                    }
-                    require(bytes.size.toLong() == entry.size && crc.value == entry.crc) {
-                      "Snapshot source CRC mismatch"
-                    }
-                    preservedPackages = runCatching {
-                      IconGenerationManifest.decode(bytes).preservedIconPackages
-                    }.getOrDefault(emptySet())
-                    write(entry.name, entry.size) { ByteArrayInputStream(bytes) }
-                  } else {
-                    write(entry.name, entry.size) { CheckedInputStream(archive.openEntry(entry), crc) }
-                    require(crc.value == entry.crc) { "Snapshot source CRC mismatch" }
-                  }
-                }
-                val encodedNames = IconBuildInventory.encodeNames(originalNames)
-                write(IconBuildInventory.NAMES_PATH, encodedNames.size.toLong()) { encodedNames.inputStream() }
-              }
-            }
-          } else {
-            ZipFile(path).use { zip ->
-              require(zip.size() <= limits.maxEntries)
-              val originalNames = nativeFallbackProtectedNames(zip.entries().asSequence().map {
+          ZipFile(sourceFile).use { zip ->
+            require(zip.size() <= limits.maxEntries)
+            val hasPrecomputedNames = stagedPrimary != null && zip.getEntry(IconBuildInventory.NAMES_PATH) != null
+            val originalNames = if (hasPrecomputedNames) null else nativeFallbackProtectedNames(
+              zip.entries().asSequence().map {
                 checkCurrent()
                 IconPackArchive.validatePath(it.name)
                 it.name
               })
-              zip.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
-                checkCurrent()
-                if (entry.name == IconBuildInventory.NAMES_PATH) return@forEach
-                if (!selection.includes(entry.name)) return@forEach
-                require(entry.size in 0..limits.maxEntryBytes && entry.compressedSize >= 0 &&
-                  entry.size <= maxOf(1L, entry.compressedSize) * limits.maxCompressionRatio)
-                recordOwner(entry.name)
-                val crc = CRC32()
-                if (entry.name == IconGenerationManifest.PATH && entry.size in 1..IconGenerationManifest.MAX_BYTES) {
-                  val bytes = CheckedInputStream(zip.getInputStream(entry), crc).use {
-                    it.readNBytes(IconGenerationManifest.MAX_BYTES + 1)
-                  }
-                  require(bytes.size.toLong() == entry.size && crc.value == entry.crc) {
-                    "Snapshot source CRC mismatch"
-                  }
-                  preservedPackages = runCatching {
-                    IconGenerationManifest.decode(bytes).preservedIconPackages
-                  }.getOrDefault(emptySet())
-                  write(entry.name, entry.size) { ByteArrayInputStream(bytes) }
-                } else {
-                  write(entry.name, entry.size) { CheckedInputStream(zip.getInputStream(entry), crc) }
-                  require(crc.value == entry.crc) { "Snapshot source CRC mismatch" }
+            zip.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
+              checkCurrent()
+              if (entry.name == IconBuildInventory.NAMES_PATH && !hasPrecomputedNames) return@forEach
+              if (!hasPrecomputedNames && !selection.includes(entry.name)) return@forEach
+              require(entry.size in 0..limits.maxEntryBytes && entry.compressedSize >= 0 &&
+                entry.size <= maxOf(1L, entry.compressedSize) * limits.maxCompressionRatio)
+              recordOwner(entry.name)
+              val crc = CRC32()
+              if (entry.name == IconGenerationManifest.PATH && entry.size in 1..IconGenerationManifest.MAX_BYTES) {
+                val bytes = CheckedInputStream(zip.getInputStream(entry), crc).use {
+                  it.readNBytes(IconGenerationManifest.MAX_BYTES + 1)
                 }
+                require(bytes.size.toLong() == entry.size && crc.value == entry.crc) {
+                  "Snapshot source CRC mismatch"
+                }
+                preservedPackages = runCatching {
+                  IconGenerationManifest.decode(bytes).preservedIconPackages
+                }.getOrDefault(emptySet())
+                write(entry.name, entry.size) { ByteArrayInputStream(bytes) }
+              } else {
+                write(entry.name, entry.size) { CheckedInputStream(zip.getInputStream(entry), crc) }
+                require(crc.value == entry.crc) { "Snapshot source CRC mismatch" }
               }
+            }
+            if (originalNames != null) {
               val encodedNames = IconBuildInventory.encodeNames(originalNames)
               write(IconBuildInventory.NAMES_PATH, encodedNames.size.toLong()) { encodedNames.inputStream() }
             }
@@ -168,7 +134,9 @@ internal object CurrentIconSnapshotPublisher {
         }
       }
     } finally {
-      try { primaryDescriptor?.close() } catch (_: Exception) {}
+      if (stagedPrimary != null) {
+        try { stagedPrimary.delete() } catch (_: Exception) {}
+      }
     }
     checkCurrent()
     val publishedReady = context.contentResolver.call(RuntimeStatusInbox.AUTHORITY, "preview_ready", key, null)

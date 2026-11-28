@@ -402,19 +402,11 @@ internal object NativeIconPackManager {
     }
   }
 
-  data class AppearancePrimary(
-    val sha256: String,
-    val descriptor: android.os.ParcelFileDescriptor?,
-  ) : java.io.Closeable {
-    override fun close() { descriptor?.close() }
-  }
-
   /**
-   * Resolves the authoritative primary archive when the active icons file is a flattened
-   * fixed-appearance copy (`light.icons` or `dark.icons`). Returns null when unmanaged or
-   * when Themes does not support this query yet.
+   * Returns the authoritative primary SHA-256 when `/data/system/theme/icons` is a flattened
+   * fixed-appearance copy (`light.icons` or `dark.icons`), or null when unmanaged.
    */
-  fun resolveAppearancePrimary(context: Context, openFd: Boolean = false): AppearancePrimary? = try {
+  fun activeAppearancePrimarySha256(context: Context): String? = try {
     asSystemWorker {
       verifyInstalledContract(context)
       withNativeImporter(context) { pc ->
@@ -422,17 +414,53 @@ internal object NativeIconPackManager {
         val reply = Parcel.obtain()
         try {
           data.writeInterfaceToken(ThemeIconImportRuntime.GRANT_DESCRIPTOR)
-          data.writeInt(if (openFd) 1 else 0)
+          data.writeInt(0)
           if (!pc.transact(ThemeIconImportRuntime.OPEN_APPEARANCE_PRIMARY, data, reply, 0)) {
             return@withNativeImporter null
           }
           reply.readException()
           if (reply.readInt() != 1) return@withNativeImporter null
-          val sha256 = reply.readString()?.takeIf { it.length == 64 } ?: return@withNativeImporter null
-          val fd = if (reply.readInt() == 1) {
-            android.os.ParcelFileDescriptor.CREATOR.createFromParcel(reply)
-          } else null
-          AppearancePrimary(sha256, fd)
+          reply.readString()?.takeIf { it.length == 64 }
+        } finally { data.recycle(); reply.recycle() }
+      }
+    }
+  } catch (failure: Exception) {
+    if (failure is InterruptedException) Thread.currentThread().interrupt()
+    null
+  }
+
+  /**
+   * Asks Themes to filter only [selectionNames] from the verified primary archive into a
+   * temporary `theme_data_file` archive beside `/data/system/theme/icons`. Caller deletes it.
+   */
+  fun exportAppearancePrimaryPreview(
+    context: Context,
+    expectedPrimarySha256: String,
+    selectionNames: Set<String>,
+  ): File? = try {
+    if (selectionNames.isEmpty() || selectionNames.size > 16_384) null
+    else asSystemWorker {
+      verifyInstalledContract(context)
+      withNativeImporter(context) { pc ->
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        try {
+          data.writeInterfaceToken(ThemeIconImportRuntime.GRANT_DESCRIPTOR)
+          data.writeInt(1)
+          data.writeString(expectedPrimarySha256)
+          data.writeInt(selectionNames.size)
+          for (name in selectionNames) data.writeString(name)
+          if (!pc.transact(ThemeIconImportRuntime.OPEN_APPEARANCE_PRIMARY, data, reply, 0)) {
+            return@withNativeImporter null
+          }
+          reply.readException()
+          if (reply.readInt() != 1) return@withNativeImporter null
+          val stagedPath = reply.readString() ?: return@withNativeImporter null
+          val file = File(stagedPath)
+          if (file.parentFile?.path == "/data/system/theme" &&
+            file.name.startsWith("${ThemeAppearanceVariants.STAGED_PREFIX}preview-") &&
+            file.name.endsWith(".tmp") && file.isFile) file
+          else null
         } finally { data.recycle(); reply.recycle() }
       }
     }

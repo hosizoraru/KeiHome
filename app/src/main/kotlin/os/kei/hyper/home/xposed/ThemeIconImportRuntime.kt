@@ -405,28 +405,31 @@ internal class ThemeIconImportRuntime(
         if (code == OPEN_APPEARANCE_PRIMARY) {
           require(flags and IBinder.FLAG_ONEWAY == 0 && reply != null)
           data.enforceInterface(GRANT_DESCRIPTOR)
-          val openFd = data.readInt() == 1
+          val exportPreview = data.readInt() == 1
+          val expectedSha256 = if (exportPreview) requireNotNull(data.readString()) else null
+          val selectionNames = if (exportPreview) {
+            val count = data.readInt()
+            require(count in 1..16_384)
+            HashSet<String>(count).apply {
+              repeat(count) { add(requireNotNull(data.readString())) }
+            }
+          } else null
           require(data.dataAvail() == 0)
-          val resolved = try {
-            appearance(context).openActivePrimary(openFd)
+          val result = try {
+            if (!exportPreview) appearance(context).activePrimarySha256()
+            else appearance(context).exportActivePrimaryPreview(
+              requireNotNull(expectedSha256), requireNotNull(selectionNames))
           } catch (failure: Exception) {
             if (failure is InterruptedException) Thread.currentThread().interrupt()
-            xposed.log(Log.WARN, TAG, "Primary appearance archive unavailable", failure)
+            xposed.log(Log.WARN, TAG, "Primary appearance preview unavailable", failure)
             null
           }
           reply.writeNoException()
-          if (resolved == null) {
+          if (result == null) {
             reply.writeInt(0)
           } else {
-            val (sha256, fd) = resolved
-            try {
-              reply.writeInt(1)
-              reply.writeString(sha256)
-              reply.writeInt(if (fd == null) 0 else 1)
-              fd?.writeToParcel(reply, android.os.Parcelable.PARCELABLE_WRITE_RETURN_VALUE)
-            } finally {
-              try { fd?.close() } catch (_: Exception) {}
-            }
+            reply.writeInt(1)
+            reply.writeString(result)
           }
           return true
         }

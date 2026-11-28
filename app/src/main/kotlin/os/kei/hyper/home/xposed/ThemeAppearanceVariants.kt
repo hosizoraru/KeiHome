@@ -1,7 +1,6 @@
 package os.kei.hyper.home.xposed
 
 import android.content.Context
-import android.os.ParcelFileDescriptor
 import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
@@ -10,9 +9,18 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.util.UUID
+import java.util.zip.CRC32
+import java.util.zip.CheckedInputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
+import os.kei.hyper.home.iconpack.IconBuildInventory
+import os.kei.hyper.home.iconpack.IconPackArchive
+import os.kei.hyper.home.iconpack.IconPackLimits
 import os.kei.hyper.home.iconpack.NativeAppearanceVariants
+import os.kei.hyper.home.iconpack.nativeFallbackProtectedNames
 
 /**
  * Themes-owned fixed light and dark copies of converted icon archives.
@@ -73,20 +81,84 @@ internal class ThemeAppearanceVariants(private val context: Context) {
 
   /**
    * When the active icons archive is a flattened fixed-appearance copy (`light.icons` or
-   * `dark.icons`), resolves its verified primary archive so status reports and preview snapshots
-   * retain full day/night artwork, Monet masks, and a stable revision across appearance swaps.
+   * `dark.icons`), returns the registered primary archive's SHA-256 so status reports keep a
+   * stable revision across light/dark swaps.
    */
-  fun openActivePrimary(openFd: Boolean = true): Pair<String, ParcelFileDescriptor?>? = synchronized(lock) {
+  fun activePrimarySha256(): String? = synchronized(lock) {
     val active = File(ACTIVE)
     val key = statKey(active) ?: return null
     val current = currentDigest(active, key)
     val record = records().lastOrNull { current == it.light || current == it.dark } ?: return null
     val primaryFile = File(record.primaryContent)
-    val primaryKey = statKey(primaryFile) ?: return null
-    if (!openFd) return record.primary.sha256 to null
-    if (currentDigest(primaryFile, primaryKey) != record.primary) return null
-    record.primary.sha256 to ParcelFileDescriptor.open(primaryFile, ParcelFileDescriptor.MODE_READ_ONLY)
+    statKey(primaryFile) ?: return null
+    record.primary.sha256
   }
+
+  /**
+   * Filters only the requested installed-app entries from the verified primary archive into a
+   * temporary `theme_data_file` archive beside [ACTIVE]. Themes reads its own FUSE-backed `.mrc`
+   * directly with random-access [ZipFile], avoiding SELinux `fuse` FD denials in `system_server`.
+   */
+  fun exportActivePrimaryPreview(expectedPrimarySha256: String, selectionNames: Set<String>): String? =
+    synchronized(lock) {
+      sweepTemporaries()
+      val active = File(ACTIVE)
+      val key = statKey(active) ?: return null
+      val current = currentDigest(active, key)
+      val record = records().lastOrNull {
+        it.primary.sha256 == expectedPrimarySha256 && (current == it.light || current == it.dark)
+      } ?: return null
+      val primaryFile = File(record.primaryContent)
+      val primaryKey = statKey(primaryFile) ?: return null
+      if (currentDigest(primaryFile, primaryKey) != record.primary) return null
+      val limits = IconPackLimits()
+      require(primaryFile.length() in 1..limits.maxInputBytes)
+      val selection = CurrentIconSnapshotSelection(selectionNames)
+      val staged = File(active.parentFile, "${STAGED_PREFIX}preview-${UUID.randomUUID()}.tmp")
+      val written = hashSetOf<String>()
+      val budget = CurrentIconSnapshotBudget(limits) {
+        if (Thread.currentThread().isInterrupted) throw InterruptedException()
+      }
+      var keep = false
+      try {
+        staged.outputStream().use { stream ->
+          ZipOutputStream(budget.boundedOutput(stream)).use { output ->
+            fun writeEntry(name: String, size: Long, open: () -> java.io.InputStream) {
+              IconPackArchive.validatePath(name)
+              if (!written.add(name)) return
+              output.putNextEntry(ZipEntry(name))
+              open().use { budget.copy(it, output, size) }
+              output.closeEntry()
+            }
+            ZipFile(primaryFile).use { zip ->
+              require(zip.size() <= limits.maxEntries)
+              val originalNames = nativeFallbackProtectedNames(zip.entries().asSequence().map {
+                if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                IconPackArchive.validatePath(it.name)
+                it.name
+              })
+              zip.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
+                if (Thread.currentThread().isInterrupted) throw InterruptedException()
+                if (entry.name == IconBuildInventory.NAMES_PATH) return@forEach
+                if (!selection.includes(entry.name)) return@forEach
+                require(entry.size in 0..limits.maxEntryBytes && entry.compressedSize >= 0 &&
+                  entry.size <= maxOf(1L, entry.compressedSize) * limits.maxCompressionRatio)
+                val crc = CRC32()
+                writeEntry(entry.name, entry.size) { CheckedInputStream(zip.getInputStream(entry), crc) }
+                require(crc.value == entry.crc) { "Primary preview source CRC mismatch" }
+              }
+              val encoded = IconBuildInventory.encodeNames(originalNames)
+              writeEntry(IconBuildInventory.NAMES_PATH, encoded.size.toLong()) { encoded.inputStream() }
+            }
+          }
+        }
+        matchActiveMetadata(active, staged)
+        keep = true
+        staged.path
+      } finally {
+        if (!keep) Files.deleteIfExists(staged.toPath())
+      }
+    }
 
   fun register(
     localId: String,

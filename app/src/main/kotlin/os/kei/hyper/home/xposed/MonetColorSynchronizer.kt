@@ -58,7 +58,7 @@ internal class MonetColorSynchronizer(
       return null
     }
     cachedAppearancePrimary?.takeIf { it.first == stamp }?.let { return it.second }
-    val resolved = NativeIconPackManager.resolveAppearancePrimary(context, openFd = false)?.use { it.sha256 }
+    val resolved = NativeIconPackManager.activeAppearancePrimarySha256(context)
     cachedAppearancePrimary = stamp to resolved
     return resolved
   }
@@ -240,18 +240,12 @@ internal class MonetColorSynchronizer(
         val primarySha256 = resolveAppearancePrimarySha256(context)
         val inventory = iconTheme.describe(primaryIdentity = primarySha256)
         val identity = NativeIconPackManager.identity(context)
-        val openPrimary: (() -> android.os.ParcelFileDescriptor?)? = if (primarySha256 == null) null else ({
-          val resolved = NativeIconPackManager.resolveAppearancePrimary(context, openFd = true)
-          if (resolved != null && resolved.sha256 == primarySha256 && resolved.descriptor != null) {
-            resolved.descriptor
-          } else {
-            resolved?.close()
-            null
-          }
+        val exportPrimary: ((Set<String>) -> java.io.File?)? = if (primarySha256 == null) null else ({ names ->
+          NativeIconPackManager.exportAppearancePrimaryPreview(context, primarySha256, names)
         })
         inventory.withIdentity(
           identity?.title, identity?.localId, identity?.default, identity?.hash).copy(
-          previewKey = CurrentIconSnapshotPublisher.publish(context, inventory, isCurrent, request.userId, openPrimary)
+          previewKey = CurrentIconSnapshotPublisher.publish(context, inventory, isCurrent, request.userId, exportPrimary)
             ?.takeIf {
               isCurrent() &&
                 iconTheme.describe(primaryIdentity = resolveAppearancePrimarySha256(context)).revision == inventory.revision

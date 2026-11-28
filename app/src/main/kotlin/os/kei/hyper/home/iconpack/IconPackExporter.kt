@@ -475,7 +475,7 @@ internal class IconPackExporter(private val context: Context, private val limits
         preservesNativeResources = true, colorOsPackages = extra?.colorOsPackages.orEmpty(),
         nativeAdaptationTargets = extra?.nativeAdaptationTargets.orEmpty(),
         fallbackPaletteNames = paletteNames + extra?.paletteNames.orEmpty(),
-        mappedRules = nativeMappingProvenance.snapshot().mappedRules)
+        mappedRules = extra?.mappedRules.orEmpty() + nativeMappingProvenance.snapshot().mappedRules)
     } finally {
       nested.delete()
       if (!success) archive.delete()
@@ -619,6 +619,7 @@ internal class IconPackExporter(private val context: Context, private val limits
     val colorOsPackages: Set<String>,
     val nativeAdaptationTargets: Set<IconPackComponent>,
     val paletteNames: Set<String>,
+    val mappedRules: Map<String, IconMappingRule> = emptyMap(),
   )
 
   /** Add only uncovered names; supplied native animations, night trees and artwork stay authoritative. */
@@ -699,6 +700,7 @@ internal class IconPackExporter(private val context: Context, private val limits
           nativeLauncherIconNames(it).none { name -> name in protected }
         },
         paletteNames = addedPaletteNames,
+        mappedRules = day.mappedRules.filterKeys { it in addedNames },
       )
     } finally { copy.delete(); day.archive.delete(); night?.archive?.delete() }
   }

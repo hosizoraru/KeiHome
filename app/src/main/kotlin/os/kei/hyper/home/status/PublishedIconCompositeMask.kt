@@ -56,10 +56,19 @@ internal object PublishedIconCompositeMask {
     fun add(name: String) {
       if (name in paths) candidates += name
     }
+    val paletteOwners = paths.mapNotNullTo(hashSetOf()) { path ->
+      if (path.startsWith("fancy_icons/") && path.endsWith("/mask.png")) {
+        path.removePrefix("fancy_icons/").substringBefore('/').takeIf(::validNativeIconName)
+      } else null
+    }
     val groups = linkedMapOf<String, MutableSet<String>>()
     for (name in paths) {
       check()
-      flat.matchEntire(name)?.groupValues?.get(1)?.takeIf(::validNativeIconName)?.let { add(name) }
+      // Never clip flat fallbacks of a NativePaletteIcon without clipping its fancy day/night PNGs
+      // in lockstep; otherwise GeneratedNativeIconValidator rejects the byte mismatch.
+      flat.matchEntire(name)?.groupValues?.get(1)?.takeIf {
+        validNativeIconName(it) && it !in paletteOwners
+      }?.let { add(name) }
       for (pattern in groupPatterns) {
         val match = pattern.find(name)?.takeIf { it.range.first == 0 } ?: continue
         if (validNativeIconName(match.groupValues[1]))

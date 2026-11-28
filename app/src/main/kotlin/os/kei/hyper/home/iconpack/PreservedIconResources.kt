@@ -6,7 +6,13 @@ internal class PreservedIconResources(
   components: List<IconPackComponent>,
 ) {
   private val names = packages + components.filter { it.packageName in packages }
-    .flatMapTo(linkedSetOf(), ::nativeLauncherIconNames)
+    .flatMapTo(linkedSetOf()) { component ->
+      val foreign = ForeignLauncherClasses.foreignClass(component)
+      nativeLauncherIconNames(component).filterNot { name ->
+        // Preserving Telegram Web/Beta (or any fork) must never strip official Telegram's bare DefaultIcon.
+        foreign != null && name == foreign && foreign.startsWith("org.telegram.")
+      }
+    }
 
   fun containsName(name: String): Boolean =
     name in names || '#' in name && name.substringBefore('#') in packages

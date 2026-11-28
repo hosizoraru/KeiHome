@@ -71,6 +71,11 @@ internal object CustomIconResources {
     }
     require(parts[index] == source || parts[index] == "$source.png")
     parts[index] = if (parts[index].endsWith(".png")) "$target.png" else target
+    // LocalLayerIconValidator only admits an unreferenced Lottie sidecar when its filename matches the group name.
+    if (parts[start] == "layer_animating_icons" && parts.size >= start + 4 &&
+      parts[parts.lastIndex - 1] == "fancy" && parts.last() == "$source.json") {
+      parts[parts.lastIndex] = "$target.json"
+    }
     return parts.joinToString("/")
   }
 
@@ -83,6 +88,9 @@ internal object CustomIconResources {
     }
     text = text.replace(Regex("res/(drawable(?:-[A-Za-z0-9-]+)?)/$escaped(?=\\.png|/)")) {
       "res/${it.groupValues[1]}/$target"
+    }
+    if (path.removePrefix("nightmode/").startsWith("layer_animating_icons/")) {
+      text = text.replace("$source.json", "$target.json")
     }
     return text.toByteArray(Charsets.UTF_8)
   }

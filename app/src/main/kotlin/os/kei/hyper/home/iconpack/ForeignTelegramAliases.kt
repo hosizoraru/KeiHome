@@ -122,14 +122,20 @@ internal object ForeignTelegramAliases {
           shieldedAuthored += exact
         }
         if (needsPackageProgram) {
-          val entries = NativeDayNightIcon.entries(pkg, day, night)
-          putAll(entries.filterKeys { it !in packageResources })
+          val pkgDay = flatPng(packageResources, false, read) ?: day
+          val pkgNight = flatPng(packageResources, true, read)
+            ?.takeIf { NativeDayNightIcon.pngSize(it) == NativeDayNightIcon.pngSize(pkgDay) }
+            ?: if (packageResources.isEmpty()) night else pkgDay
+          // Keep flat fallbacks byte-identical to fancy_icons/$pkg/day.png & night.png so
+          // GeneratedNativeIconValidator never rejects mismatched sizes or bytes.
+          val entries = NativeDayNightIcon.entries(pkg, pkgDay, pkgNight)
+          putAll(entries)
           if (nativeLayers) {
             val root = "layer_animating_icons/$pkg"
             put("$root/config.xml", CONFIG)
-            put("$root/0/quiet/quietImage.png", day)
+            put("$root/0/quiet/quietImage.png", pkgDay)
             put("nightmode/$root/config.xml", CONFIG)
-            put("nightmode/$root/0/quiet/quietImage.png", night)
+            put("nightmode/$root/0/quiet/quietImage.png", pkgNight)
           }
           if (fromOriginal) shieldedOriginal += pkg else shieldedAuthored += pkg
         }

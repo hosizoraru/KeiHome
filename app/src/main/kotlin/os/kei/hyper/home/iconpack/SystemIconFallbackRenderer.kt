@@ -70,8 +70,9 @@ internal class SystemIconFallbackRenderer(
   }
 
   fun completionTargets(): List<IconPackComponent> = perfectSource?.nativeNames.orEmpty().mapNotNull { name ->
-    val packageName = name.substringBefore('-')
-    val activity = name.substringAfter('-', "").takeIf { it.isNotEmpty() }
+    val separator = if ('#' in name) '#' else '-'
+    val packageName = name.substringBefore(separator)
+    val activity = name.substringAfter(separator, "").takeIf { it.isNotEmpty() }
     IconPackComponent.parse(if (activity == null) packageName else "$packageName/$activity")
   }.distinct()
 

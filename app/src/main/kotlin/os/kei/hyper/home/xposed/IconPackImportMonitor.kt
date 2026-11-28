@@ -202,15 +202,19 @@ internal class IconPackImportMonitor(
         if (hasAppearanceVariants()) unregisterAppearanceVariants(context, proof, localId)
         return
       }
+      var registeredInRuntime = false
       try {
-        val variants = NativeIconPackManager.registerAppearanceVariants(context, input.path, localId, proof,
-          onAppearanceVariants)
+        val variants = NativeIconPackManager.registerAppearanceVariants(context, input.path, localId, proof) { digests ->
+          onAppearanceVariants(digests)
+          registeredInRuntime = true
+        }
         onAppearanceStatus("Fixed-appearance icons registered for $localId: " +
           "${variants.flattened} selectors flattened, ${variants.paletteFlattened} with palette")
         requestAppearanceSync()
       } catch (unsupported: NativeAppearanceVariants.NothingToFlatten) {
         onAppearanceStatus("Fixed-appearance icons skipped for $localId: no generated selectors")
       } catch (failure: Exception) {
+        if (registeredInRuntime) try { onAppearanceVariantsRemoved(proof.icons.sha256) } catch (_: Exception) {}
         if (failure is InterruptedException) Thread.currentThread().interrupt()
         else if (!closed) onAppearanceStatus("Fixed-appearance icons unavailable for $localId: $failure".take(512))
       }
@@ -319,6 +323,7 @@ internal class IconPackImportMonitor(
               title = result.title, message = result.message, convertedReady = result.convertedReady)
             outcome = report
             persist(report, result.mayHaveImported, retainedStage)
+            if (report.imported && isCurrent()) registerAppearanceVariants(context, input, request, result)
           } else if (stored.imported && retainedStage != null) {
             NativeIconPackManager.cleanupConfirmedImport(input.path, retainedStage)
             retainedStage = null

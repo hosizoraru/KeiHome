@@ -50,4 +50,15 @@ class PreservedIconResourcesTest {
     }
     assertFalse(custom.containsPath("fancy_icons/com.taobao.taobao.beta/manifest.xml"))
   }
+
+  @Test fun preservingOfficialTelegramBetaDoesNotStripStoreDefaultIcon() {
+    val betaPreserved = PreservedIconResources(
+      setOf("org.telegram.messenger.beta"),
+      listOf(IconPackComponent("org.telegram.messenger.beta", "org.telegram.messenger.DefaultIcon")),
+    )
+    assertTrue(betaPreserved.containsName("org.telegram.messenger.beta"))
+    assertTrue(betaPreserved.containsName("org.telegram.messenger.beta#org.telegram.messenger.DefaultIcon"))
+    assertFalse(betaPreserved.containsName("org.telegram.messenger.DefaultIcon"))
+    assertFalse(betaPreserved.containsPath("fancy_icons/org.telegram.messenger.DefaultIcon/manifest.xml"))
+  }
 }

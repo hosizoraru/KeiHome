@@ -41,6 +41,21 @@ class FrameworkManagerDeviceTest {
     assertEquals("android", vector.`package`)
   }
 
+  @Test fun logsFollowUpClonesOnlyMatchingManagerLaunchIntent() {
+    val base = Intent(Intent.ACTION_MAIN)
+      .addCategory("org.lsposed.manager.LAUNCH_MANAGER")
+      .setPackage("com.android.shell")
+    val logs = FrameworkManagerProtocol.logsFollowUpIntent(base, FrameworkManagerProtocol.LSPOSED)
+    assertNotNull(logs)
+    assertEquals("logs", logs!!.dataString)
+    assertEquals("com.android.shell", logs.`package`)
+    assertTrue(logs.hasCategory("org.lsposed.manager.LAUNCH_MANAGER"))
+    assertNotEquals(0, logs.flags and Intent.FLAG_ACTIVITY_NEW_TASK)
+    assertNotEquals(0, logs.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    assertNull(FrameworkManagerProtocol.logsFollowUpIntent(base, FrameworkManagerProtocol.VECTOR))
+    assertNull(FrameworkManagerProtocol.logsFollowUpIntent(Intent(Intent.ACTION_MAIN), FrameworkManagerProtocol.LSPOSED))
+  }
+
   @Test fun opensParasiticManagerFromActualAppUid() = runBlocking {
     assertTrue(FrameworkManagerLauncher.requestParasitic(context,
       FrameworkManagerProtocol.MAIN, FrameworkManagerProtocol.LSPOSED))

@@ -66,6 +66,22 @@ internal object FrameworkManagerProtocol {
 
   fun secretCodeUri(flavor: Int): String = "$SECRET_CODE_SCHEME://${secretCode(flavor)}"
 
+  fun launchManagerCategory(flavor: Int): String = managerPackage(flavor) + ".LAUNCH_MANAGER"
+
+  fun isManagerLaunchIntent(intent: Intent?, flavor: Int): Boolean =
+    intent != null && intent.hasCategory(launchManagerCategory(flavor))
+
+  /**
+   * Builds a `SINGLE_TOP` logs navigation intent by cloning the live parasitic manager task's own
+   * `LAUNCH_MANAGER` base intent, avoiding any hardcoded host package or cold-start host misfire.
+   */
+  fun logsFollowUpIntent(baseIntent: Intent, flavor: Int): Intent? {
+    if (!isManagerLaunchIntent(baseIntent, flavor)) return null
+    return Intent(baseIntent)
+      .setData(Uri.parse("logs"))
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+  }
+
   /**
    * Matches the system dialer / `am broadcast` secret-code protocol handled by LSPosed and Vector
    * inside `system_server` (`android` package, user 0).

@@ -50,6 +50,10 @@ class FrameworkManagerProtocolTest {
     assertEquals("android_secret_code://832867", FrameworkManagerProtocol.secretCodeUri(FrameworkManagerProtocol.VECTOR))
     assertEquals("*#*#5776733#*#*", FrameworkManagerProtocol.dialCode(FrameworkManagerProtocol.LSPOSED))
     assertEquals("*#*#832867#*#*", FrameworkManagerProtocol.dialCode(FrameworkManagerProtocol.VECTOR))
+    assertEquals("org.lsposed.manager.LAUNCH_MANAGER",
+      FrameworkManagerProtocol.launchManagerCategory(FrameworkManagerProtocol.LSPOSED))
+    assertEquals("org.matrix.vector.manager.LAUNCH_MANAGER",
+      FrameworkManagerProtocol.launchManagerCategory(FrameworkManagerProtocol.VECTOR))
     assertThrows(IllegalStateException::class.java) { FrameworkManagerProtocol.secretCode(FrameworkManagerProtocol.AUTO) }
   }
 }

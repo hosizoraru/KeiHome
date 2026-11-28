@@ -1,5 +1,6 @@
 package os.kei.hyper.home.xposed
 
+import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -20,6 +21,7 @@ internal class FrameworkManagerReceiver(
   private data class Registration(val context: Context, val handler: Handler, val epoch: Long)
 
   private val epoch = AtomicLong()
+  private val logsNavigationSeq = AtomicLong()
   private val lifecycle = RestartableMonitor<Registration>(::createWorker, onFailure)
 
   @Synchronized fun start(context: Context, handler: Handler) {
@@ -29,6 +31,7 @@ internal class FrameworkManagerReceiver(
   @Synchronized fun stop() {
     // Reject delivery immediately, including registration still in flight during worker startup.
     epoch.incrementAndGet()
+    logsNavigationSeq.incrementAndGet()
     lifecycle.stop()
   }
 
@@ -59,6 +62,7 @@ internal class FrameworkManagerReceiver(
             }
             val broadcast = FrameworkManagerProtocol.secretCodeIntent(resolvedFlavor)
             if (accepting() && deadline > SystemClock.elapsedRealtime()) {
+              val requestSeq = logsNavigationSeq.incrementAndGet()
               val identity = Binder.clearCallingIdentity()
               try {
                 context.sendBroadcast(broadcast)
@@ -66,6 +70,9 @@ internal class FrameworkManagerReceiver(
                 Binder.restoreCallingIdentity(identity)
               }
               resultCode = FrameworkManagerProtocol.OPENED
+              if (target == FrameworkManagerProtocol.LOGS) {
+                scheduleLogsFollowUp(registration, resolvedFlavor, requestSeq, ::accepting)
+              }
             }
           }
         } catch (failure: Exception) { onFailure(failure) }
@@ -89,6 +96,72 @@ internal class FrameworkManagerReceiver(
       onFailure = onFailure,
     )
     return worker
+  }
+
+  /**
+   * After `SECRET_CODE` wakes and injects the parasitic manager, wait for the live `LAUNCH_MANAGER`
+   * task to reach foreground and settle, then deliver a `SINGLE_TOP` `"logs"` intent cloned from
+   * that task's own base intent so `MainActivity.onNewIntent` navigates directly to Logs.
+   */
+  private fun scheduleLogsFollowUp(
+    registration: Registration,
+    flavor: Int,
+    requestSeq: Long,
+    accepting: () -> Boolean,
+  ) {
+    val activityManager = registration.context.getSystemService(ActivityManager::class.java) ?: return
+    var attempts = 0
+    var seenTaskId = -1
+    val poll = object : Runnable {
+      override fun run() {
+        if (!accepting() || logsNavigationSeq.get() != requestSeq) return
+        try {
+          val topTask = topRunningTask(activityManager)
+          if (topTask != null && FrameworkManagerProtocol.isManagerLaunchIntent(topTask.baseIntent, flavor)) {
+            if (seenTaskId != topTask.taskId) {
+              seenTaskId = topTask.taskId
+              registration.handler.postDelayed(this, LOGS_SETTLE_DELAY_MS)
+              return
+            }
+            val logsIntent = FrameworkManagerProtocol.logsFollowUpIntent(topTask.baseIntent, flavor) ?: return
+            runActive {
+              if (!accepting() || logsNavigationSeq.get() != requestSeq) return@runActive
+              val identity = Binder.clearCallingIdentity()
+              try {
+                registration.context.startActivity(logsIntent)
+              } finally {
+                Binder.restoreCallingIdentity(identity)
+              }
+            }
+            return
+          }
+          val topPackage = topTask?.topActivity?.packageName
+          if (topPackage != null && topPackage != BuildConfig.APPLICATION_ID) return
+          if (++attempts < LOGS_POLL_MAX_ATTEMPTS) {
+            registration.handler.postDelayed(this, LOGS_POLL_INTERVAL_MS)
+          }
+        } catch (failure: Exception) {
+          onFailure(failure)
+        }
+      }
+    }
+    registration.handler.postDelayed(poll, LOGS_POLL_INTERVAL_MS)
+  }
+
+  @Suppress("DEPRECATION")
+  private fun topRunningTask(activityManager: ActivityManager): ActivityManager.RunningTaskInfo? {
+    val identity = Binder.clearCallingIdentity()
+    return try {
+      activityManager.getRunningTasks(1)?.firstOrNull()
+    } finally {
+      Binder.restoreCallingIdentity(identity)
+    }
+  }
+
+  private companion object {
+    const val LOGS_POLL_INTERVAL_MS = 150L
+    const val LOGS_SETTLE_DELAY_MS = 250L
+    const val LOGS_POLL_MAX_ATTEMPTS = 12
   }
 }
 

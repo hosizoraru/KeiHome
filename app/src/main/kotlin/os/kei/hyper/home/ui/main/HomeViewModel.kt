@@ -1262,8 +1262,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
                 if (visiblePage in 0..1) scanApps()
               }
             }
-            if (theme?.previewKey == null) clearBrowserSource()
-            else if (browserSource.value?.revision != theme.previewKey) {
+            if (report != null && theme?.previewKey == null) clearBrowserSource()
+            else if (theme?.previewKey != null && browserSource.value?.revision != theme.previewKey) {
               cancelBrowserSourceRead()
               val request = browserSourceRequest
               val sourceJob = viewModelScope.async(start = CoroutineStart.LAZY) {

@@ -8,6 +8,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -411,10 +413,10 @@ private fun CapabilityPill(label: String, status: IconCapabilityStatus, positive
   }
   val fillAlpha = when {
     status == IconCapabilityStatus.NOT_DETECTED -> if (darkTheme) 0.14f else 0.10f
-    else -> if (darkTheme) 0.18f else 0.15f
+    else -> if (darkTheme) 0.16f else 0.13f
   }
-  Row(Modifier.squircleBackground(color.copy(alpha = fillAlpha), 9.dp)
-    .padding(horizontal = 8.dp, vertical = 3.5.dp).semantics(mergeDescendants = true) { stateDescription = value },
+  Row(Modifier.clip(CircleShape).background(color.copy(alpha = fillAlpha))
+    .padding(horizontal = 8.dp, vertical = 4.dp).semantics(mergeDescendants = true) { stateDescription = value },
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
     Text(label, style = MiuixTheme.textStyles.footnote2, color = color)
     when (status) {

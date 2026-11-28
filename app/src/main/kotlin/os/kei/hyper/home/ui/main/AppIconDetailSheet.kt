@@ -544,6 +544,8 @@ private fun TriggeredRuleItem(
     KeiHomeTriggeredRule.PRESERVED_ORIGINAL -> R.string.browser_rule_preserved_title
     KeiHomeTriggeredRule.CUSTOM_ICON_REPLACEMENT -> R.string.browser_rule_custom_title
     KeiHomeTriggeredRule.EXTRA_ICON_COMPLETION -> R.string.browser_rule_extra_title
+    KeiHomeTriggeredRule.RECOMMENDED_MAPPING -> R.string.browser_rule_recommended_mapping_title
+    KeiHomeTriggeredRule.FOREIGN_CLASS_SHIELD -> R.string.browser_rule_foreign_shield_title
     KeiHomeTriggeredRule.PERFECT_FALLBACK_COMPLETION -> R.string.browser_rule_perfect_title
     KeiHomeTriggeredRule.SYSTEM_FALLBACK_COMPLETION -> R.string.browser_rule_fallback_title
     KeiHomeTriggeredRule.COLOR_OS_DYNAMIC_PORT -> R.string.browser_rule_coloros_title
@@ -561,6 +563,18 @@ private fun TriggeredRuleItem(
       provenance.customSelection?.sourceTitle ?: stringResource(R.string.status_unknown),
     )
     KeiHomeTriggeredRule.EXTRA_ICON_COMPLETION -> stringResource(R.string.browser_rule_extra_desc)
+    KeiHomeTriggeredRule.RECOMMENDED_MAPPING -> stringResource(
+      R.string.browser_rule_recommended_mapping_desc,
+      stringResource(when (provenance.mappedRule) {
+        os.kei.hyper.home.iconpack.IconMappingRule.TELEGRAM_CHANNEL -> R.string.recommended_mappings_telegram_title
+        os.kei.hyper.home.iconpack.IconMappingRule.PHONE_COMPANION -> R.string.recommended_mappings_phone_companions_title
+        os.kei.hyper.home.iconpack.IconMappingRule.WEIBO_LITE -> R.string.recommended_mappings_weibo_lite_title
+        os.kei.hyper.home.iconpack.IconMappingRule.COLOROS_THEME_STORE -> R.string.recommended_mappings_coloros_title
+        os.kei.hyper.home.iconpack.IconMappingRule.SYSTEM_APP_NAME -> R.string.system_name_matching_title
+        else -> R.string.recommended_mappings_title
+      }),
+    )
+    KeiHomeTriggeredRule.FOREIGN_CLASS_SHIELD -> stringResource(R.string.browser_rule_foreign_shield_desc)
     KeiHomeTriggeredRule.PERFECT_FALLBACK_COMPLETION -> stringResource(
       R.string.browser_rule_perfect_desc,
       provenance.systemFallback?.perfectStyle ?: stringResource(R.string.status_unknown),
@@ -651,6 +665,7 @@ private fun ruleAccentColor(rule: KeiHomeTriggeredRule, darkTheme: Boolean): Col
   KeiHomeTriggeredRule.EXTRA_ICON_COMPLETION,
   KeiHomeTriggeredRule.COLOR_OS_DYNAMIC_PORT ->
     colorResource(if (darkTheme) R.color.status_hero_loaded_accent_dark else R.color.status_hero_loaded_accent)
-  KeiHomeTriggeredRule.UNCOVERED_APK_MONET_WRAP -> Os4BadgePalette.Teal
+  KeiHomeTriggeredRule.UNCOVERED_APK_MONET_WRAP,
+  KeiHomeTriggeredRule.FOREIGN_CLASS_SHIELD -> Os4BadgePalette.Teal
   else -> MiuixTheme.colorScheme.primary
 }

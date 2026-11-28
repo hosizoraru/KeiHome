@@ -121,6 +121,10 @@
   <string name="browser_rule_static_appearance_desc">Light and dark copies swap atomically before system night-mode dispatch.</string>
   <string name="browser_rule_mono_guard_title">Monochrome quality guard</string>
   <string name="browser_rule_mono_guard_desc">APK monochrome mask failed contrast checks; fallback protection is recommended.</string>
+  <string name="browser_rule_recommended_mapping_title">Recommended mapping rule</string>
+  <string name="browser_rule_recommended_mapping_desc">Matched through the %1$s rule without overwriting explicit pack artwork.</string>
+  <string name="browser_rule_foreign_shield_title">Cross-package alias shield</string>
+  <string name="browser_rule_foreign_shield_desc">This app launches through a shared foreign activity class; KeiHome locked an isolated MAML descriptor so HyperOS Launcher will not substitute another app\'s icon.</string>
   <string name="browser_apk_drawable_type">APK icon format</string>
   <string name="browser_apk_drawable_adaptive">AdaptiveIcon (layered)</string>
   <string name="browser_apk_drawable_vector">Vector</string>

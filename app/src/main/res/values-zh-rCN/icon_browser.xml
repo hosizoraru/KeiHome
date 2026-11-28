@@ -121,6 +121,10 @@
   <string name="browser_rule_static_appearance_desc">系统切换深浅色前原子切换静态副本，同时保留完整主包预览与 Monet 资源。</string>
   <string name="browser_rule_mono_guard_title">单色图层质量保护</string>
   <string name="browser_rule_mono_guard_desc">APK 自带单色层未通过对比度检测，已触发防色块退化保护。</string>
+  <string name="browser_rule_recommended_mapping_title">推荐映射规则补齐</string>
+  <string name="browser_rule_recommended_mapping_desc">通过「%1$s」规则补齐图标，不覆盖图标包已有专属映射。</string>
+  <string name="browser_rule_foreign_shield_title">跨包启动入口防劫持保护</string>
+  <string name="browser_rule_foreign_shield_desc">此应用复用了其他包名的启动类；KeiHome 已为其锁定独立 MAML 描述符，防止 HyperOS 桌面错误套用其他应用图标。</string>
   <string name="browser_apk_drawable_type">APK 图标格式</string>
   <string name="browser_apk_drawable_adaptive">AdaptiveIcon（自适应双层）</string>
   <string name="browser_apk_drawable_vector">Vector（矢量）</string>

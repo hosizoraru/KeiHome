@@ -10,6 +10,7 @@ import os.kei.hyper.home.data.SystemIconFallback
 import os.kei.hyper.home.iconpack.CustomIconSelection
 import os.kei.hyper.home.iconpack.ExtraIcon
 import os.kei.hyper.home.iconpack.IconGenerationManifest
+import os.kei.hyper.home.iconpack.IconMappingRule
 import os.kei.hyper.home.iconpack.IconMaskPolicy
 import os.kei.hyper.home.iconpack.IconPackDescriptor
 import os.kei.hyper.home.iconpack.IconPackEntry
@@ -254,5 +255,44 @@ class AppIconProvenanceTest {
     )
     assertTrue(KeiHomeTriggeredRule.GENERIC_MONET_SYNTHESIS in fullBleedProv.rules)
     assertTrue(KeiHomeTriggeredRule.MONET_FULL_BLEED_INSET in fullBleedProv.rules)
+  }
+
+  @Test fun distinguishesShieldedOriginalForkAndRecommendedMappingRuleProvenance() {
+    val nnngramPkg = "xyz.nextalone.nnngram"
+    val betaPkg = "org.telegram.messenger.beta"
+    val source = browserSource(
+      names = listOf(nnngramPkg, betaPkg),
+      formats = mapOf(
+        nnngramPkg to IconResourceFormat.DAY_NIGHT_MAML,
+        betaPkg to IconResourceFormat.DAY_NIGHT_MAML,
+      ),
+      generation = IconGenerationManifest(schemaVersion = IconGenerationManifest.CURRENT_SCHEMA),
+    ).copy(
+      shieldedOriginalNames = setOf(nnngramPkg),
+      shieldedAuthoredNames = setOf(betaPkg),
+      mappedRules = mapOf(betaPkg to IconMappingRule.TELEGRAM_CHANNEL),
+    )
+
+    val nnngramRow = currentIconBrowserRow(
+      capability(nnngramPkg).copy(componentName = "org.telegram.messenger.DefaultIcon"),
+      source,
+    )
+    assertTrue(nnngramRow.shieldedOriginal)
+    assertEquals(false, nnngramRow.covered)
+    val nnngramProv = resolveAppIconProvenance(nnngramRow, source)
+    assertEquals(IconOriginKind.APK_ORIGINAL, nnngramProv.origin)
+    assertTrue(KeiHomeTriggeredRule.FOREIGN_CLASS_SHIELD in nnngramProv.rules)
+    assertEquals(false, KeiHomeTriggeredRule.RECOMMENDED_MAPPING in nnngramProv.rules)
+
+    val betaRow = currentIconBrowserRow(
+      capability(betaPkg).copy(componentName = "org.telegram.messenger.DefaultIcon"),
+      source,
+    )
+    assertTrue(betaRow.covered)
+    val betaProv = resolveAppIconProvenance(betaRow, source)
+    assertEquals(IconOriginKind.PACK_REDRAWN, betaProv.origin)
+    assertEquals(IconMappingRule.TELEGRAM_CHANNEL, betaProv.mappedRule)
+    assertTrue(KeiHomeTriggeredRule.RECOMMENDED_MAPPING in betaProv.rules)
+    assertTrue(KeiHomeTriggeredRule.FOREIGN_CLASS_SHIELD in betaProv.rules)
   }
 }

@@ -31,13 +31,17 @@ internal data class IconBrowserSource(val revision: String, val pack: IconPackDe
   val uncoveredMonetNames: Set<String> = emptySet(),
   val synthesizedMonetNames: Set<String> = emptySet(),
   val insetMonetNames: Set<String> = emptySet(),
-  val monetProvenancePresent: Boolean = false)
+  val monetProvenancePresent: Boolean = false,
+  val shieldedOriginalNames: Set<String> = emptySet(),
+  val shieldedAuthoredNames: Set<String> = emptySet(),
+  val mappedRules: Map<String, IconMappingRule> = emptyMap())
 internal data class IconBrowserRow(val app: InstalledIconCapability, val entry: IconPackEntry?,
   val installed: Boolean = true, val dynamic: Boolean = false,
   val systemFallback: os.kei.hyper.home.data.SystemIconFallback? = null,
   val apkApp: InstalledIconCapability = app,
-  val uncoveredMonet: Boolean = false) {
-  val covered get() = entry != null && systemFallback == null && !uncoveredMonet
+  val uncoveredMonet: Boolean = false,
+  val shieldedOriginal: Boolean = false) {
+  val covered get() = entry != null && systemFallback == null && !uncoveredMonet && !shieldedOriginal
   val key get() = if (installed) "${app.userId}:${app.packageName}" else "resource:${entry?.key}"
 }
 
@@ -59,8 +63,19 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
     var buildSource: String? = null
     var generation: IconGenerationManifest? = null
     var monetProvenance: os.kei.hyper.home.status.PublishedGenericMonet.MonetProvenance? = null
+    var mappingProvenance: MappingProvenance.Snapshot? = null
     var uncoveredMonetNames: Set<String> = emptySet()
     ZipFile(file).use { zip ->
+      zip.getEntry(MappingProvenance.PATH)
+        ?.takeIf { it.size in 1..MappingProvenance.MAX_BYTES }?.let {
+          mappingProvenance = runCatching {
+            MappingProvenance.decode(
+              zip.getInputStream(it).use { stream ->
+                stream.readNBytes(MappingProvenance.MAX_BYTES + 1)
+              },
+            )
+          }.getOrNull()
+        }
       zip.getEntry(os.kei.hyper.home.status.PublishedGenericMonet.PROVENANCE_MANIFEST_PATH)
         ?.takeIf { it.size in 1..os.kei.hyper.home.status.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES }?.let {
           monetProvenance = runCatching {
@@ -221,6 +236,9 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
         synthesizedMonetNames = monetProvenance?.synthesized.orEmpty(),
         insetMonetNames = monetProvenance?.inset.orEmpty(),
         monetProvenancePresent = monetProvenance != null,
+        shieldedOriginalNames = mappingProvenance?.shieldedOriginal.orEmpty(),
+        shieldedAuthoredNames = mappingProvenance?.shieldedAuthored.orEmpty(),
+        mappedRules = mappingProvenance?.mappedRules.orEmpty(),
       )
     }
   }
@@ -283,8 +301,10 @@ internal fun currentIconBrowserRow(
   val fallbackStyle = source?.systemFallback?.takeIf { name in it.names }?.style
   val uncoveredMonet = installed && effectiveEntry != null && name != null && fallbackStyle == null &&
     (name in source?.uncoveredMonetNames.orEmpty() || app.packageName in source?.uncoveredMonetNames.orEmpty())
+  val shieldedOriginal = installed && effectiveEntry != null && name != null && fallbackStyle == null &&
+    (name in source?.shieldedOriginalNames.orEmpty() || app.packageName in source?.shieldedOriginalNames.orEmpty())
   return IconBrowserRow(resolved, effectiveEntry, installed, dynamic,
-    fallbackStyle, apkApp = app, uncoveredMonet = uncoveredMonet)
+    fallbackStyle, apkApp = app, uncoveredMonet = uncoveredMonet, shieldedOriginal = shieldedOriginal)
 }
 
 internal fun inferUncoveredMonetNames(
@@ -319,8 +339,8 @@ internal fun inferUncoveredMonetNames(
       if (name in packNames || name in fallbackNames) continue
       val ownerPkg = ownerByNativeName[name] ?: name.substringBefore('#')
       if (ownerPkg in packNames || ownerPkg in extra || ownerPkg in colorOs || ownerPkg in customPackages) continue
-      if (ownerPkg.startsWith("org.telegram.") && "org.telegram.messenger" in packNames) continue
-      if (ownerPkg == "com.sina.weibolite" && "com.sina.weibo" in packNames) continue
+      if (TelegramChannelIcons.isFamily(ownerPkg) && "org.telegram.messenger" in packNames) continue
+      if (ownerPkg == RecommendedPackageIcons.WEIBO_LITE && RecommendedPackageIcons.WEIBO in packNames) continue
       add(name)
     }
   }

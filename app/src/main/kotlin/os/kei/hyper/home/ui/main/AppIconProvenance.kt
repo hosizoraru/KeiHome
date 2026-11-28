@@ -21,6 +21,7 @@ import os.kei.hyper.home.data.InstalledIconCapability
 import os.kei.hyper.home.data.SystemIconFallback
 import os.kei.hyper.home.iconpack.CustomIconSelection
 import os.kei.hyper.home.iconpack.ExtraIcon
+import os.kei.hyper.home.iconpack.IconMappingRule
 import os.kei.hyper.home.iconpack.IconMaskPolicy
 import os.kei.hyper.home.xposed.MonochromeMaskQuality
 
@@ -51,6 +52,8 @@ internal enum class KeiHomeTriggeredRule {
   PRESERVED_ORIGINAL,
   CUSTOM_ICON_REPLACEMENT,
   EXTRA_ICON_COMPLETION,
+  RECOMMENDED_MAPPING,
+  FOREIGN_CLASS_SHIELD,
   PERFECT_FALLBACK_COMPLETION,
   SYSTEM_FALLBACK_COMPLETION,
   COLOR_OS_DYNAMIC_PORT,
@@ -70,6 +73,7 @@ internal data class AppIconProvenance(
   val systemFallback: SystemIconFallback? = null,
   val extraIcon: ExtraIcon? = null,
   val maskIdentity: String? = null,
+  val mappedRule: IconMappingRule? = null,
   val rules: List<KeiHomeTriggeredRule> = emptyList(),
 ) {
   val isKeiHomeEnhanced: Boolean
@@ -103,6 +107,14 @@ internal fun resolveAppIconProvenance(
   val uncoveredMonet = row.uncoveredMonet ||
     (row.installed && matchedName != null &&
       (matchedName in source?.uncoveredMonetNames.orEmpty() || pkg in source?.uncoveredMonetNames.orEmpty()))
+  val shieldedOriginal = row.shieldedOriginal ||
+    (row.installed && matchedName != null &&
+      (matchedName in source?.shieldedOriginalNames.orEmpty() || pkg in source?.shieldedOriginalNames.orEmpty()))
+  val shieldedAuthored = row.installed && matchedName != null &&
+    (matchedName in source?.shieldedAuthoredNames.orEmpty() || pkg in source?.shieldedAuthoredNames.orEmpty())
+  val mappedRule = if (!preserved && !customApplied && matchedName != null) {
+    source?.mappedRules?.get(matchedName) ?: source?.mappedRules?.get(pkg)
+  } else null
 
   val origin = when {
     preserved -> IconOriginKind.PRESERVED_ORIGINAL
@@ -112,6 +124,7 @@ internal fun resolveAppIconProvenance(
     row.systemFallback?.isPerfect == true -> IconOriginKind.PERFECT_COMPLETION
     row.systemFallback != null -> IconOriginKind.SYSTEM_FALLBACK
     uncoveredMonet -> IconOriginKind.APK_MONET_ADAPTED
+    shieldedOriginal -> IconOriginKind.APK_ORIGINAL
     row.entry != null -> IconOriginKind.PACK_REDRAWN
     else -> IconOriginKind.APK_ORIGINAL
   }
@@ -127,8 +140,14 @@ internal fun resolveAppIconProvenance(
       IconOriginKind.APK_MONET_ADAPTED -> add(KeiHomeTriggeredRule.UNCOVERED_APK_MONET_WRAP)
       IconOriginKind.PACK_REDRAWN, IconOriginKind.APK_ORIGINAL -> Unit
     }
+    if (mappedRule != null) {
+      add(KeiHomeTriggeredRule.RECOMMENDED_MAPPING)
+    }
+    if (!preserved && (shieldedOriginal || shieldedAuthored)) {
+      add(KeiHomeTriggeredRule.FOREIGN_CLASS_SHIELD)
+    }
     val synthesizedByKeiHome = when {
-      origin == IconOriginKind.APK_MONET_ADAPTED -> false
+      origin == IconOriginKind.APK_MONET_ADAPTED || shieldedOriginal -> false
       source?.monetProvenancePresent == true ->
         matchedName != null && (matchedName in source.synthesizedMonetNames || pkg in source.synthesizedMonetNames)
       else -> format == IconResourceFormat.PALETTE_MAML &&
@@ -167,6 +186,7 @@ internal fun resolveAppIconProvenance(
     systemFallback = row.systemFallback,
     extraIcon = extraIcon,
     maskIdentity = maskIdentity,
+    mappedRule = mappedRule,
     rules = rules,
   )
 }

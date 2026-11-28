@@ -63,7 +63,12 @@ internal object NativeAppearanceVariants {
     return Result(plan.flattened.size, plan.flattened.count { it.palette }, plan.retained)
   }
 
-  private class Selector(val name: String, val files: Set<String>, val night: ByteArray, val palette: Boolean)
+  private class Selector(
+    val name: String,
+    val files: Set<String>,
+    val night: ByteArray,
+    val palette: Boolean,
+  )
   private class Plan(val flattened: List<Selector>, val retained: Int)
 
   private fun plan(zip: ZipFile, check: () -> Unit, limits: IconPackLimits): Plan {

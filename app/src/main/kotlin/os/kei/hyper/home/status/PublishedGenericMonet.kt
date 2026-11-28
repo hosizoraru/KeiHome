@@ -15,7 +15,7 @@ import os.kei.hyper.home.iconpack.*
 internal object PublishedGenericMonet {
   const val UNCOVERED_MANIFEST_PATH = "keihome-uncovered-monet.txt"
   const val PROVENANCE_MANIFEST_PATH = "keihome-monet-provenance.txt"
-  const val MAX_UNCOVERED_MANIFEST_BYTES = 2 * 1024 * 1024
+  const val MAX_UNCOVERED_MANIFEST_BYTES = 8 * 1024 * 1024
   private const val MAX_IMAGE = 4 * 1024 * 1024
   private val flat = Regex("res/drawable(?:-[A-Za-z0-9]+)*/([^/]+)\\.png")
   private data class NativePair(val image: ByteArray, val foreground: IntArray?)
@@ -378,8 +378,12 @@ internal object PublishedGenericMonet {
         }
         val maskPng = png(foreground)
         val platePng = png(plate)
-        val layers = NativePaletteIcon.entries(name, day, night, maskPng, platePng)
-          .filterKeys { it.startsWith(root) }.toMutableMap()
+        val baseEntries = try {
+          NativePaletteIcon.entries(name, day, night, maskPng, platePng)
+        } catch (_: IllegalArgumentException) {
+          continue
+        }
+        val layers = baseEntries.filterKeys { it.startsWith(root) }.toMutableMap()
         // Keep alias-free native artwork alias-free. If either canonical flat
         // alias exists, publish both aliases from the same day/night pair.
         val dayFallback = "res/drawable-xxhdpi/$name.png"
@@ -394,15 +398,20 @@ internal object PublishedGenericMonet {
         if (pkgRoot != null && pkgRoot != name && pkgRoot !in writtenPackageRoots &&
           pkgRoot !in protectedNames && !excluded.containsName(pkgRoot) &&
           pkgRoot !in fancyGroups && (pkgRoot !in candidates || pkgRoot in staticAnimatingNames)) {
-          layers.putAll(NativePaletteIcon.entries(pkgRoot, day, night, maskPng, platePng))
-          animatingGroups[pkgRoot]?.let(replacedFancyPaths::addAll)
-          writtenPackageRoots += pkgRoot
-          if (isShieldedOriginal || pkgRoot in shieldedOriginalNames) {
-            provenance?.uncovered?.add(pkgRoot)
-          } else {
-            provenance?.synthesized?.add(pkgRoot)
+          val mirrored = try {
+            NativePaletteIcon.entries(pkgRoot, day, night, maskPng, platePng)
+          } catch (_: IllegalArgumentException) { null }
+          if (mirrored != null) {
+            layers.putAll(mirrored)
+            animatingGroups[pkgRoot]?.let(replacedFancyPaths::addAll)
+            writtenPackageRoots += pkgRoot
+            if (isShieldedOriginal || pkgRoot in shieldedOriginalNames) {
+              provenance?.uncovered?.add(pkgRoot)
+            } else {
+              provenance?.synthesized?.add(pkgRoot)
+            }
+            if (actuallyInset) provenance?.inset?.add(pkgRoot)
           }
-          if (actuallyInset) provenance?.inset?.add(pkgRoot)
         }
         writeEntries(layers)
         writtenPackageRoots += name
@@ -598,13 +607,17 @@ internal object PublishedGenericMonet {
         val plateBytes = encodeMask(plate)
         val entries = linkedMapOf<String, ByteArray>()
         for (name in namesToWrite) {
-          entries.putAll(NativePaletteIcon.entries(name, dayBytes, nightBytes, maskBytes, plateBytes))
+          val generated = try {
+            NativePaletteIcon.entries(name, dayBytes, nightBytes, maskBytes, plateBytes)
+          } catch (_: IllegalArgumentException) { continue }
+          entries.putAll(generated)
           written += name
           writtenNames?.add(name)
           provenance?.uncovered?.add(name)
           if (actuallyInset) provenance?.inset?.add(name)
           coveredOwners += name
         }
+        if (entries.isEmpty()) continue
         writeEntries(entries)
         modified = true
       } finally {

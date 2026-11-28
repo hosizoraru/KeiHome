@@ -68,23 +68,11 @@ internal object LocalNativeIconValidator {
       }
       for (path in paths) {
         if (Thread.currentThread().isInterrupted) throw InterruptedException("Local icon inspection interrupted")
+        val metadata = os.kei.hyper.home.iconpack.KeiHomeArchiveMetadata.descriptor(path)
         when {
           path in layered -> Unit
           path in validatedImages -> Unit
-          path == IconBuildInventory.SOURCE_PATH -> IconBuildInventory.decodeSource(read(path, 4096))
-          path == IconGenerationManifest.PATH -> IconGenerationManifest.decode(read(path, IconGenerationManifest.MAX_BYTES.toLong()))
-          path == os.kei.hyper.home.iconpack.IconThemeMetadata.PATH ->
-            requireNotNull(os.kei.hyper.home.iconpack.IconThemeMetadata.decode(read(path, 4096)))
-          path == SystemIconFallbackManifest.PATH -> SystemIconFallbackManifest.decode(read(path, 1024 * 1024))
-          path == os.kei.hyper.home.status.PublishedGenericMonet.PROVENANCE_MANIFEST_PATH ->
-            requireNotNull(os.kei.hyper.home.status.PublishedGenericMonet.decodeProvenance(
-              read(path, os.kei.hyper.home.status.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES.toLong())))
-          path == os.kei.hyper.home.status.PublishedGenericMonet.UNCOVERED_MANIFEST_PATH ->
-            os.kei.hyper.home.status.PublishedGenericMonet.decodeUncoveredNames(
-              read(path, os.kei.hyper.home.status.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES.toLong()))
-          path == os.kei.hyper.home.iconpack.MappingProvenance.PATH ->
-            requireNotNull(os.kei.hyper.home.iconpack.MappingProvenance.decode(
-              read(path, os.kei.hyper.home.iconpack.MappingProvenance.MAX_BYTES.toLong())))
+          metadata != null -> metadata.validate(read(path, metadata.maxBytes.toLong()))
           path == "transform_config.xml" -> xml(read(path, limits.maxXmlBytes.toLong()), transform = true)
           path.startsWith("fancy_icons/") && path.endsWith("/manifest.xml") -> {
             val parts = path.split('/')
@@ -215,15 +203,15 @@ internal object LocalNativeIconValidator {
     require(stringVariables.containsAll(imageVariables)) { "Unverified computed image source" }
   }
 
-  /** Bounded SVG geometry, not a general expression, URI, or executable configuration. */
+  /** Bounded SVG geometry, including elliptical arcs, without arbitrary expressions or URIs. */
   private fun maskPath(value: String) {
     require(value.length in 1..4096)
-    val token = Regex("[MLHVCSQTZmlhvcsqtz]|[-+]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?")
+    val token = Regex("[MLHVCSQTAZmlhvcsqtaz]|[-+]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?")
     val tokens = token.findAll(value).map { it.value }.toList()
     require(tokens.joinToString("") == value.filterNot { it.isWhitespace() || it == ',' })
     require(tokens.firstOrNull() in setOf("M", "m") && tokens.lastOrNull() in setOf("Z", "z"))
     val arity = mapOf('M' to 2, 'L' to 2, 'H' to 1, 'V' to 1, 'C' to 6,
-      'S' to 4, 'Q' to 4, 'T' to 2, 'Z' to 0)
+      'S' to 4, 'Q' to 4, 'T' to 2, 'A' to 7, 'Z' to 0)
     var index = 0
     var segments = 0
     while (index < tokens.size) {
@@ -231,11 +219,16 @@ internal object LocalNativeIconValidator {
       val count = arity[command] ?: error("Invalid icon mask command")
       if (count == 0) continue
       var groups = 0
-      while (index < tokens.size && tokens[index].first() !in "MLHVCSQTZmlhvcsqtz") {
+      while (index < tokens.size && tokens[index].first() !in "MLHVCSQTAZmlhvcsqtaz") {
         require(index + count <= tokens.size && ++segments <= 256)
-        repeat(count) {
+        val params = DoubleArray(count) {
           val coordinate = tokens[index++].toDoubleOrNull()
           require(coordinate != null && coordinate.isFinite() && coordinate in -1000.0..1000.0)
+          coordinate
+        }
+        if (command == 'A') {
+          require(params[0] >= 0.0 && params[1] >= 0.0 &&
+            (params[3] == 0.0 || params[3] == 1.0) && (params[4] == 0.0 || params[4] == 1.0))
         }
         groups++
       }

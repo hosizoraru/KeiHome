@@ -309,6 +309,9 @@ internal object NativeIconPackManager {
       ConvertedIconArchive.validateIconsFile(dark, proof.origin)
       val lightDigest = ConvertedIconArchive.digest(light)
       val darkDigest = ConvertedIconArchive.digest(dark)
+      if (setOf(proof.icons.sha256, lightDigest.sha256, darkDigest.sha256).size != 3) {
+        throw NativeAppearanceVariants.NothingToFlatten()
+      }
       val digests = ConvertedAppearanceVariants(proof.icons.sha256, lightDigest.sha256, darkDigest.sha256)
       digests.validate()
       beforeThemes(digests)

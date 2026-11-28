@@ -93,6 +93,25 @@ class ConvertedIconArchiveTest {
     }
   }
 
+  @Test fun acceptsSvgArcMasksInLocalNativeAndSingleSegmentNamesInConvertedArchives() {
+    val arcTransform = os.kei.hyper.home.iconpack.NativeIconShapeConfig.generated(
+      "M 50 0 A 50 50 0 1 1 50 100 A 50 50 0 1 1 50 0 Z",
+    )
+    withArchive(zip(generatedPair() + ("transform_config.xml" to arcTransform))) { file ->
+      ConvertedIconArchive.inspect(file, ConvertedIconArchive.LOCAL_NATIVE)
+      ConvertedIconArchive.inspect(file, "CONVERTED_APK")
+    }
+    val singleSegment = mapOf(
+      "res/drawable-xxhdpi/android.png" to png(4),
+      "nightmode/res/drawable-xxhdpi/android.png" to png(4),
+      "res/drawable-xxhdpi/android#com.android.internal.app.ResolverActivity.png" to png(4),
+      "nightmode/res/drawable-xxhdpi/android#com.android.internal.app.ResolverActivity.png" to png(4),
+    )
+    withArchive(zip(singleSegment)) { file ->
+      ConvertedIconArchive.inspect(file, "CONVERTED_APK")
+    }
+  }
+
   @Test fun buildProvenanceDoesNotAdmitXmlPathsOrOversizedPayloads() {
     for (value in listOf("<script/>\ncom.example", "file:///data/theme\ncom.example",
         "valid\ninvalid\nextra", "a".repeat(4097))) {

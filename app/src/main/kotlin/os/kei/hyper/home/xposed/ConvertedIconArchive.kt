@@ -23,9 +23,9 @@ internal object ConvertedIconArchive {
   private val origins = setOf("CONVERTED_APK", "CONVERTED_CLASSIC_ZIP", LOCAL_NATIVE)
   fun supportsOrigin(origin: String): Boolean = origin in origins
   private const val DOTTED_NAME = "[\\p{L}\\p{N}_$]+(?:\\.[\\p{L}\\p{N}_$]+)+"
-  private const val NATIVE_NAME = "$DOTTED_NAME(?:#$DOTTED_NAME)?"
-  private val iconName = Regex("(?:nightmode/)?res/drawable-xxhdpi/$NATIVE_NAME\\.png")
-  private val staticLayerName = Regex("(?:nightmode/)?res/drawable-xxhdpi/$NATIVE_NAME/[01]\\.png")
+  private const val NATIVE_NAME = "(?:android|$DOTTED_NAME)(?:#$DOTTED_NAME)?"
+  private val iconName = Regex("(?:nightmode/)?res/drawable-xxhdpi/($NATIVE_NAME)\\.png")
+  private val staticLayerName = Regex("(?:nightmode/)?res/drawable-xxhdpi/($NATIVE_NAME)/[01]\\.png")
   private val fancyIconName = Regex("fancy_icons/($NATIVE_NAME)/(manifest\\.xml|day\\.png|night\\.png|mask\\.png|bg\\.png|" +
     "(?:night_)?(?:hour|minute|second)\\.png|fallback(?:-night)?\\.png|" +
     "clock_day_bg\\.png|clock_day_hour_rectangle\\.png|clock_day_minute_rectangle\\.png|" +
@@ -137,45 +137,38 @@ internal object ConvertedIconArchive {
       require(zip.size() in 2..entryLimit) { "Converted icon count limit" }
       zip.entries().asSequence().forEach { entry ->
         checkInterrupted()
-        val fancy = fancyIconName.matchEntire(entry.name)
-        val raster = iconName.matches(entry.name)
-        val staticLayer = staticLayerName.matches(entry.name)
-        val buildSource = entry.name == os.kei.hyper.home.iconpack.IconBuildInventory.SOURCE_PATH
-        val provenance = entry.name == SystemIconFallbackManifest.PATH
-        val generation = entry.name == os.kei.hyper.home.iconpack.IconGenerationManifest.PATH
-        val metadata = entry.name == os.kei.hyper.home.iconpack.IconThemeMetadata.PATH
+        val fancy = fancyIconName.matchEntire(entry.name)?.takeIf {
+          os.kei.hyper.home.iconpack.validNativeIconName(it.groupValues[1])
+        }
+        val raster = iconName.matchEntire(entry.name)?.let {
+          os.kei.hyper.home.iconpack.validNativeIconName(it.groupValues[1])
+        } == true
+        val staticLayer = staticLayerName.matchEntire(entry.name)?.let {
+          os.kei.hyper.home.iconpack.validNativeIconName(it.groupValues[1])
+        } == true
+        val metadataEntry = os.kei.hyper.home.iconpack.KeiHomeArchiveMetadata.descriptor(entry.name)
         val shape = entry.name == os.kei.hyper.home.iconpack.NativeIconShapeConfig.PATH
-        val monetProvenance = entry.name == os.kei.hyper.home.status.PublishedGenericMonet.PROVENANCE_MANIFEST_PATH
-        val uncoveredMonet = entry.name == os.kei.hyper.home.status.PublishedGenericMonet.UNCOVERED_MANIFEST_PATH
-        val mappingProvenance = entry.name == os.kei.hyper.home.iconpack.MappingProvenance.PATH
         require(!entry.isDirectory &&
-          (raster || staticLayer || fancy != null || provenance || buildSource || generation ||
-            metadata || shape || monetProvenance || uncoveredMonet || mappingProvenance) &&
+          (raster || staticLayer || fancy != null || metadataEntry != null || shape) &&
           entry.name.length <= 300 && names.add(entry.name)) {
           "Unsupported converted icon resource: ${entry.name}"
         }
         val manifest = fancy?.groupValues?.get(2) == "manifest.xml"
         val limit = minOf(when {
           shape -> os.kei.hyper.home.iconpack.NativeIconShapeConfig.MAX_BYTES.toLong()
-          buildSource || metadata -> 4096L
-          monetProvenance || uncoveredMonet ->
-            os.kei.hyper.home.status.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES.toLong()
-          mappingProvenance -> os.kei.hyper.home.iconpack.MappingProvenance.MAX_BYTES.toLong()
+          metadataEntry != null -> metadataEntry.maxBytes.toLong()
           manifest -> 64L * 1024
           else -> 8L * 1024 * 1024
         }, MAX_BYTES - total)
         val bytes = readIconEntry(zip, entry, limit)
         total += bytes.size
-        if (buildSource) os.kei.hyper.home.iconpack.IconBuildInventory.decodeSource(bytes)
-        else if (shape) os.kei.hyper.home.iconpack.NativeIconShapeConfig.validateGenerated(bytes)
-        else if (generation) genericMonet =
-          os.kei.hyper.home.iconpack.IconGenerationManifest.decode(bytes).monetUnadaptedIcons
-        else if (metadata) requireNotNull(os.kei.hyper.home.iconpack.IconThemeMetadata.decode(bytes))
-        else if (provenance) fallback = SystemIconFallbackManifest.decode(bytes)
-        else if (monetProvenance) requireNotNull(
-          os.kei.hyper.home.status.PublishedGenericMonet.decodeProvenance(bytes))
-        else if (uncoveredMonet) os.kei.hyper.home.status.PublishedGenericMonet.decodeUncoveredNames(bytes)
-        else if (mappingProvenance) requireNotNull(os.kei.hyper.home.iconpack.MappingProvenance.decode(bytes))
+        if (metadataEntry != null) {
+          val decoded = metadataEntry.decode(bytes)
+          when (decoded) {
+            is os.kei.hyper.home.iconpack.IconGenerationManifest -> genericMonet = decoded.monetUnadaptedIcons
+            is SystemIconFallbackManifest -> fallback = decoded
+          }
+        } else if (shape) os.kei.hyper.home.iconpack.NativeIconShapeConfig.validateGenerated(bytes)
         else if (staticLayer) {
           try {
             LocalNativeIconValidator.validateStaticImage(bytes)

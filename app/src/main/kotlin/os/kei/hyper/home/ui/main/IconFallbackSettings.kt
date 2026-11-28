@@ -50,6 +50,7 @@ import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Layers
 import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private data class FallbackPipelineStep(
@@ -272,6 +273,7 @@ internal fun IconFallbackOrderCard(model: HomeViewModel, expandedInline: Boolean
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
           ) {
+            val darkTheme = os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme.current
             steps.forEachIndexed { index, step ->
               key(step.id) {
                 Row(
@@ -279,7 +281,11 @@ internal fun IconFallbackOrderCard(model: HomeViewModel, expandedInline: Boolean
                   horizontalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                   Row(
-                    Modifier.squircleBackground(step.accent.copy(alpha = 0.14f), 9.dp)
+                    Modifier.squircleBackground(step.accent.copy(alpha = if (darkTheme) 0.16f else 0.10f), 9.dp)
+                      .then(
+                        if (darkTheme) Modifier
+                        else Modifier.squircleBorder(0.5.dp, step.accent.copy(alpha = 0.22f), 9.dp),
+                      )
                       .padding(horizontal = 8.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -303,7 +309,7 @@ internal fun IconFallbackOrderCard(model: HomeViewModel, expandedInline: Boolean
                     Text(
                       "›",
                       style = MiuixTheme.textStyles.footnote1,
-                      color = scheme.onSurfaceSecondary.copy(alpha = 0.6f),
+                      color = scheme.onSurfaceSecondary.copy(alpha = if (darkTheme) 0.65f else 0.80f),
                     )
                   }
                 }
@@ -352,8 +358,9 @@ private fun FallbackVerticalSteps(steps: List<FallbackPipelineStep>) {
             Modifier.width(26.dp).fillMaxHeight(),
             horizontalAlignment = Alignment.CenterHorizontally,
           ) {
+            val darkTheme = os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme.current
             Box(
-              Modifier.size(26.dp).squircleBackground(step.accent.copy(alpha = 0.16f), 8.dp),
+              Modifier.size(26.dp).squircleBackground(step.accent.copy(alpha = if (darkTheme) 0.18f else 0.11f), 8.dp),
               contentAlignment = Alignment.Center,
             ) {
               Text(
@@ -367,7 +374,7 @@ private fun FallbackVerticalSteps(steps: List<FallbackPipelineStep>) {
               Box(
                 Modifier.width(2.dp).weight(1f)
                   .padding(vertical = 3.dp)
-                  .background(scheme.outline.copy(alpha = 0.35f)),
+                  .background(scheme.dividerLine),
               )
             }
           }

@@ -701,7 +701,11 @@ private fun DashboardMonetCard(
                 .height(20.dp)
                 .clip(CircleShape)
                 .background(Color(argb))
-                .border(0.75.dp, MiuixTheme.colorScheme.onSurface.copy(alpha = 0.14f), CircleShape),
+                .border(
+                  0.75.dp,
+                  os.kei.hyper.home.ui.components.os4SubtleBorderColor(alphaLight = 0.16f, alphaDark = 0.16f),
+                  CircleShape,
+                ),
             )
           }
         }
@@ -1040,11 +1044,17 @@ private fun CapabilityMetricTile(
   val value = count?.takeIf { it >= 0 }?.let { stringResource(R.string.polish_apps_count, it) }
     ?: stringResource(R.string.polish_value_pending)
   val darkTheme = LocalKeiHomeDarkTheme.current
-  val accent = if (ready) color else MiuixTheme.colorScheme.onSurfaceSecondary
+  val accent = if (ready) os.kei.hyper.home.ui.components.os4ReadableAccent(color, darkTheme)
+    else MiuixTheme.colorScheme.onSurfaceSecondary
+  val shape = RoundedCornerShape(11.dp)
   Row(
     modifier
-      .clip(RoundedCornerShape(11.dp))
-      .background(accent.copy(alpha = if (darkTheme) 0.14f else 0.11f))
+      .clip(shape)
+      .background(accent.copy(alpha = if (darkTheme) 0.15f else 0.09f))
+      .then(
+        if (darkTheme) Modifier
+        else Modifier.border(0.5.dp, accent.copy(alpha = if (ready) 0.20f else 0.12f), shape),
+      )
       .padding(horizontal = 8.dp, vertical = 6.dp),
     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
     verticalAlignment = Alignment.CenterVertically,
@@ -1183,7 +1193,7 @@ private fun DashboardSheetCard(
 
 @Composable
 private fun DashboardDetailDivider() {
-  HorizontalDivider(color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+  HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
 }
 
 @Composable
@@ -1307,14 +1317,21 @@ internal fun StatusOverviewCard(
   val symbolClearance = 64.dp
   val summaryEndPadding = if (hasLowerContent) symbolClearance - 18.dp else 0.dp
 
+  val isTintedHero = tone != StatusTone.CHECKING
   Card(
-    modifier = modifier.fillMaxWidth().os4ContentSize(),
+    modifier = modifier.fillMaxWidth().os4ContentSize()
+      .then(
+        if (!dark && isTintedHero) {
+          Modifier.border(0.75.dp, accentColor.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
+        } else Modifier,
+      ),
     insideMargin = PaddingValues(0.dp),
     colors = CardDefaults.defaultColors(color = backgroundColor, contentColor = contentColor),
     onClick = onOpen ?: onRefresh,
     showIndication = true,
     pressFeedbackType = PressFeedbackType.Tilt,
   ) {
+    androidx.compose.runtime.CompositionLocalProvider(LocalOnTintedSurface provides isTintedHero) {
     // MIUIX owns the clickable inner column; its semantics merge this content label.
     Box(Modifier.fillMaxWidth().clipToBounds().semantics {
       this.onClick(label = actionLabel ?: refreshLabel, action = null)
@@ -1421,6 +1438,7 @@ internal fun StatusOverviewCard(
         }
       }
     }
+    }
   }
 }
 
@@ -1435,6 +1453,8 @@ internal fun BoxScope.StatusOverviewCornerSymbol(tone: StatusTone, color: Color)
       label = "status-checking-alpha",
     )
   } else null
+  val darkTheme = LocalKeiHomeDarkTheme.current
+  val symbolTint = if (darkTheme) color else color.copy(alpha = 0.78f)
   // Only the card clips this square ornament; it never participates in content measurement.
   Box(Modifier.matchParentSize()) {
     AnimatedContent(
@@ -1456,9 +1476,9 @@ internal fun BoxScope.StatusOverviewCornerSymbol(tone: StatusTone, color: Color)
         imageVector = icon,
         modifier = Modifier.requiredSize(72.dp).testTag("status.overview.symbol")
           .then(if (target == StatusTone.READY) Modifier.padding(8.dp)
-            .border(3.dp, color, CircleShape).padding(10.dp)
+            .border(3.dp, symbolTint, CircleShape).padding(10.dp)
             else Modifier),
-        tint = color,
+        tint = symbolTint,
         contentDescription = null,
       )
     }

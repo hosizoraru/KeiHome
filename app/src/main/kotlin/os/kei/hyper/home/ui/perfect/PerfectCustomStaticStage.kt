@@ -399,7 +399,11 @@ internal fun StaticArtwork(
             MiuixIcons.Glass.ImageOutline,
             contentDescription = description,
             modifier = Modifier.size(28.dp),
-            tint = if (backdropMode == StageBackdrop.LIGHT) Color(0xFF666B75) else scheme.onSurfaceSecondary,
+            tint = when (backdropMode) {
+              StageBackdrop.LIGHT -> Color(0xFF555B66)
+              StageBackdrop.DARK -> Color(0xFFB4B9C6)
+              StageBackdrop.GRID -> scheme.onSurfaceSecondary
+            },
           )
         } else {
           activeLayers.forEachIndexed { index, layer ->

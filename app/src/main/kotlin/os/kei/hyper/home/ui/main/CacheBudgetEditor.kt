@@ -63,28 +63,10 @@ internal fun CacheBudgetEditor(customBudget: Long, effectiveBudget: Long, onChan
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         cacheBudgetPresetsMb.forEach { (mb, label) ->
-          val active = draftMb == mb
-          val bg by animateColorAsState(
-            if (active) scheme.primary.copy(alpha = 0.16f) else scheme.surfaceContainerHigh,
-            Os4Motion.colorSpring(),
-            label = "budget-preset-bg",
-          )
-          val fg by animateColorAsState(
-            if (active) scheme.primary else scheme.onSurfaceSecondary,
-            Os4Motion.colorSpring(),
-            label = "budget-preset-fg",
-          )
-          Text(
-            label,
-            style = MiuixTheme.textStyles.footnote1,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-            color = fg,
-            modifier = Modifier
-              .squircleBackground(bg, 12.dp)
-              .os4Clickable(role = Role.Button, cornerRadius = 12.dp) {
-                draft.setTextAndPlaceCursorAtEnd(mb.toString())
-              }
-              .padding(horizontal = 12.dp, vertical = 7.dp),
+          os.kei.hyper.home.ui.components.Os4FilterChip(
+            label = label,
+            selected = draftMb == mb,
+            onClick = { draft.setTextAndPlaceCursorAtEnd(mb.toString()) },
           )
         }
       }

@@ -176,12 +176,14 @@ internal fun PerfectStaticEditorSheet(
       },
     ),
     startAction = {
+      val dark = os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme.current
       GlassIconButton(
         onClick = {
           if (pickingApp) pickingApp = false
           else if (available) onClose()
         },
         backdrop = LocalKeiHomeBackdrop.current,
+        style = top.yukonga.miuix.kmp.material.GlassDefaults.style(dark),
       ) {
         Icon(
           if (pickingApp) MiuixIcons.Glass.ChevronBackward else MiuixIcons.Glass.Close,
@@ -191,6 +193,7 @@ internal fun PerfectStaticEditorSheet(
     },
     endAction = if (!pickingApp) {
       {
+        val dark = os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme.current
         GlassIconButton(
           onClick = {
             if (canSave) {
@@ -198,6 +201,7 @@ internal fun PerfectStaticEditorSheet(
             }
           },
           backdrop = LocalKeiHomeBackdrop.current,
+          style = top.yukonga.miuix.kmp.material.GlassDefaults.style(dark),
         ) {
           Icon(
             MiuixIcons.Glass.Ok,
@@ -468,7 +472,7 @@ private fun InSheetInstalledAppPicker(vm: HomeViewModel, onPick: (String) -> Uni
 
 @Composable
 private fun AppPickerThumbnail(vm: HomeViewModel, capability: InstalledIconCapability) {
-  val darkTheme = isSystemInDarkTheme()
+  val darkTheme = os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme.current
   val icon by produceState<ImageBitmap?>(null, vm, capability, darkTheme) {
     val previews = vm.previews.load(capability, sizePx = 96)
     val bitmap = if (darkTheme) previews.dark ?: previews.light else previews.light ?: previews.dark

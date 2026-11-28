@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleBorder
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -127,6 +129,7 @@ internal fun AppIconDetailSheet(
             preserveToggled = true
           },
           backdrop = backdrop,
+          style = top.yukonga.miuix.kmp.material.GlassDefaults.style(darkTheme),
           modifier = Modifier.testTag("apps.detail.preserve"),
         ) {
           Crossfade(
@@ -156,6 +159,7 @@ internal fun AppIconDetailSheet(
           copied = true
         },
         backdrop = backdrop,
+        style = top.yukonga.miuix.kmp.material.GlassDefaults.style(darkTheme),
         modifier = Modifier.testTag("apps.detail.copy"),
       ) {
         Crossfade(
@@ -228,14 +232,20 @@ internal fun AppIconDetailSheet(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
           ) {
             val originAccent = originAccentColor(provenance.origin, darkTheme)
-            Box(
-              Modifier.size(36.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(originAccent.copy(alpha = if (darkTheme) 0.18f else 0.13f)),
-              contentAlignment = Alignment.Center,
+            val originBadgeTint = if (provenance.origin == IconOriginKind.APK_ORIGINAL ||
+              provenance.origin == IconOriginKind.SYSTEM_FALLBACK
             ) {
-              Icon(MiuixIcons.Glass.Theme, null, Modifier.size(20.dp), tint = originAccent)
+              if (darkTheme) Color(0xFF9AA5B8) else Color(0xFF475569)
+            } else {
+              originAccent
             }
+            os.kei.hyper.home.ui.components.Os4IconBadge(
+              icon = MiuixIcons.Glass.Theme,
+              tint = originBadgeTint,
+              size = 36.dp,
+              cornerRadius = 10.dp,
+              iconSize = 20.dp,
+            )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
               Text(
                 if (provenance.origin == IconOriginKind.APK_MONET_ADAPTED)
@@ -264,7 +274,7 @@ internal fun AppIconDetailSheet(
             if (source != null) {
               MetadataPill(
                 resourceFormatLabel(provenance.resourceFormat),
-                MiuixTheme.colorScheme.primary,
+                Os4BadgePalette.Indigo,
               )
             }
             CapabilityPill(
@@ -286,6 +296,8 @@ internal fun AppIconDetailSheet(
               MetadataPill(stringResource(R.string.profile_user, row.app.userId), MiuixTheme.colorScheme.primary)
             }
           }
+
+          top.yukonga.miuix.kmp.basic.HorizontalDivider(color = MiuixTheme.colorScheme.dividerLine)
 
           Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (provenance.origin == IconOriginKind.APK_MONET_ADAPTED) {
@@ -412,16 +424,42 @@ private fun AppIconDetailPreviewStage(
   colors: IconPreviewColors?,
   mode: IconPreviewMode,
 ) {
+  val appDark = LocalKeiHomeDarkTheme.current
   IconPreviewComparison(mode) { dark, modifier ->
+    val stageBg = when {
+      dark -> Color(0xFF1E2129)
+      appDark -> Color(0xFF343842)
+      else -> Color(0xFFECEFF6)
+    }
+    val stageBorder = when {
+      dark -> Color.White.copy(alpha = 0.08f)
+      appDark -> Color.White.copy(alpha = 0.08f)
+      else -> Color(0xFF1F2430).copy(alpha = 0.10f)
+    }
+    val stageTextColor = when {
+      dark -> Color(0xFFDCE0EA)
+      appDark -> Color(0xFFDCE0EA)
+      else -> Color(0xFF3C404B)
+    }
+    val originalPillBg = when {
+      dark -> Color.White.copy(alpha = 0.12f)
+      appDark -> Color.White.copy(alpha = 0.12f)
+      else -> Color.White.copy(alpha = 0.78f)
+    }
     Column(
-      modifier,
+      modifier
+        .squircleBackground(stageBg, 18.dp)
+        .squircleBorder(0.5.dp, stageBorder, 18.dp)
+        .padding(horizontal = 10.dp, vertical = 14.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.spacedBy(18.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       val original = if (dark) previews?.dark ?: previews?.light else previews?.light ?: previews?.dark
       DetailPreviewSlot(
         label = stringResource(if (dark) R.string.preview_glass_dark else R.string.preview_glass_light),
         bitmap = original,
+        labelColor = stageTextColor,
+        originalPillBg = originalPillBg,
         loading = previews == null,
       )
       val monochrome = if (dark) previews?.darkMonochrome else previews?.lightMonochrome
@@ -436,6 +474,8 @@ private fun AppIconDetailPreviewStage(
         } else null,
         backgroundMask = previews?.backgroundMask,
         maskPathData = previews?.maskPathData,
+        labelColor = stageTextColor,
+        originalPillBg = originalPillBg,
         original = previews != null && colors != null && monochrome == null,
         loading = previews == null,
       )
@@ -447,6 +487,8 @@ private fun AppIconDetailPreviewStage(
 private fun DetailPreviewSlot(
   label: String,
   bitmap: Bitmap?,
+  labelColor: Color,
+  originalPillBg: Color,
   foreground: Int? = null,
   background: Int? = null,
   backgroundMask: Bitmap? = null,
@@ -480,7 +522,8 @@ private fun DetailPreviewSlot(
     Text(
       label,
       style = MiuixTheme.textStyles.footnote1,
-      color = MiuixTheme.colorScheme.onSurfaceSecondary,
+      fontWeight = FontWeight.Medium,
+      color = labelColor,
       textAlign = TextAlign.Center,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
@@ -490,10 +533,11 @@ private fun DetailPreviewSlot(
         stringResource(R.string.apps_original_icon),
         modifier = Modifier
           .clip(CircleShape)
-          .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+          .background(originalPillBg)
           .padding(horizontal = 7.dp, vertical = 2.dp),
         style = MiuixTheme.textStyles.footnote2,
-        color = MiuixTheme.colorScheme.onSurfaceSecondary,
+        fontWeight = FontWeight.Medium,
+        color = labelColor,
         maxLines = 1,
       )
     }
@@ -595,17 +639,11 @@ private fun TriggeredRuleItem(
     KeiHomeTriggeredRule.MONOCHROME_QUALITY_GUARD -> stringResource(R.string.browser_rule_mono_guard_desc)
   }
   Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    Row(
-      modifier = Modifier
-        .clip(CircleShape)
-        .background(accent.copy(alpha = if (darkTheme) 0.16f else 0.13f))
-        .padding(horizontal = 8.dp, vertical = 3.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-      Icon(MiuixIcons.Glass.Ok, null, Modifier.size(12.dp), tint = accent)
-      Text(title, style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium), color = accent)
-    }
+    MetadataPill(
+      label = title,
+      color = accent,
+      leadingIcon = MiuixIcons.Glass.Ok,
+    )
     Text(
       description,
       style = MiuixTheme.textStyles.footnote2,

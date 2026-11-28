@@ -52,6 +52,7 @@ import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
 import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -572,10 +573,16 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
         val sourceTitle = (if (pack.source is IconPackSource.Builtin && pack.colorOsProfile != null) "ColorOS · " else "") +
           customIconSourceTitle(pack)
         top.yukonga.miuix.kmp.glass.GlassCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+          val wellBorder = os.kei.hyper.home.ui.components.os4SubtleBorderColor(alphaLight = 0.10f, alphaDark = 0.08f)
           Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(
               Modifier.weight(1f)
-                .squircleBackground(MiuixTheme.colorScheme.surfaceContainerHigh, 16.dp)
+                .squircleBackground(os.kei.hyper.home.ui.components.os4InsetSurfaceColor(), 16.dp)
+                .then(
+                  if (!os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme.current) {
+                    Modifier.squircleBorder(0.5.dp, wellBorder, 16.dp)
+                  } else Modifier,
+                )
                 .padding(vertical = 12.dp, horizontal = 6.dp),
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -589,7 +596,8 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
             }
             Column(
               Modifier.weight(1f)
-                .squircleBackground(Color(0xFFF2F3F7), 16.dp)
+                .squircleBackground(Color(0xFFECEFF5), 16.dp)
+                .squircleBorder(0.5.dp, Color(0xFF1F2430).copy(alpha = 0.10f), 16.dp)
                 .padding(vertical = 12.dp, horizontal = 6.dp),
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -604,6 +612,7 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
             Column(
               Modifier.weight(1f)
                 .squircleBackground(Color(0xFF1E2026), 16.dp)
+                .squircleBorder(0.5.dp, Color.White.copy(alpha = 0.08f), 16.dp)
                 .padding(vertical = 12.dp, horizontal = 6.dp),
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -710,25 +719,11 @@ private fun CustomIconOriginChips(
     verticalArrangement = Arrangement.spacedBy(6.dp),
   ) {
     labels.forEachIndexed { index, labelRes ->
-      val isSelected = selected == index
-      val accent = MiuixTheme.colorScheme.primary
-      val bg = if (isSelected) accent.copy(alpha = 0.16f) else MiuixTheme.colorScheme.surfaceContainer
-      val fg = if (isSelected) accent else MiuixTheme.colorScheme.onSurfaceSecondary
-      Box(
-        Modifier
-          .squircleBackground(bg, 10.dp)
-          .os4Clickable(cornerRadius = 10.dp) { onSelect(index) }
-          .padding(horizontal = 12.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-      ) {
-        Text(
-          "${stringResource(labelRes)} (${counts[index]})",
-          style = MiuixTheme.textStyles.footnote1,
-          fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.SemiBold
-          else androidx.compose.ui.text.font.FontWeight.Normal,
-          color = fg,
-        )
-      }
+      os.kei.hyper.home.ui.components.Os4FilterChip(
+        label = "${stringResource(labelRes)} (${counts[index]})",
+        selected = selected == index,
+        onClick = { onSelect(index) },
+      )
     }
   }
 }

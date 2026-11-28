@@ -27,6 +27,7 @@ import os.kei.hyper.home.ui.components.os4ContentSize
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -95,10 +96,12 @@ internal fun MonetDetailCard(
           snapshot.wallpaper.colors.forEach { color ->
             val hex = "#%06X".format(java.util.Locale.ROOT, color and 0xFFFFFF)
             val description = stringResource(R.string.monet_wallpaper_color_description, hex)
+            val swatchBorder = os.kei.hyper.home.ui.components.os4SubtleBorderColor(0.16f, 0.16f)
             Box(
               modifier = Modifier
                 .size(24.dp)
                 .squircleBackground(Color(color), 6.dp)
+                .squircleBorder(0.75.dp, swatchBorder, 6.dp)
                 .semantics { contentDescription = description },
             )
           }
@@ -230,10 +233,12 @@ private fun MonetFamilySwatch(family: MonetColorFamily) {
           val description = color.tone?.let { tone ->
             stringResource(R.string.monet_swatch_tone_description, name, tone, hex)
           } ?: stringResource(R.string.monet_swatch_description, name, hex)
+          val swatchBorder = os.kei.hyper.home.ui.components.os4SubtleBorderColor(0.16f, 0.16f)
           Box(
             modifier = Modifier
               .size(18.dp)
               .squircleBackground(Color(color.value), 5.dp)
+              .squircleBorder(0.5.dp, swatchBorder, 5.dp)
               .semantics { contentDescription = description },
           )
         }

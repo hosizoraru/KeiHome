@@ -79,7 +79,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Info
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal val cacheStorageColors = listOf(
+private val cacheStorageColorsDark = listOf(
   Color(0xFFFCD231), // current icons
   Color(0xFFFF963A), // builtin copy
   Color(0xFF38E191), // transfer
@@ -89,7 +89,18 @@ internal val cacheStorageColors = listOf(
   Color(0xFF14CBCB), // logs
   Color(0xFFC8A654), // imported packs
 )
-private val storageColors get() = cacheStorageColors
+private val cacheStorageColorsLight = listOf(
+  Color(0xFFC99300), // current icons (rich amber)
+  Color(0xFFD96400), // builtin copy (deep orange)
+  Color(0xFF1B9A53), // transfer (crisp emerald)
+  Color(0xFF667085), // temporary (cool slate)
+  Color(0xFF146AE0), // Apple resources (HyperOS blue)
+  Color(0xFFCB2B64), // Perfect icons (deep rose)
+  Color(0xFF0E8782), // logs (deep teal)
+  Color(0xFF966B00), // imported packs (rich gold)
+)
+internal fun cacheStorageColors(dark: Boolean): List<Color> =
+  if (dark) cacheStorageColorsDark else cacheStorageColorsLight
 private val storageLabels = listOf(R.string.storage_icons, R.string.storage_builtin,
   R.string.storage_transfer, R.string.storage_temporary, R.string.storage_apple, R.string.storage_perfect,
   R.string.storage_logs, R.string.storage_imported)
@@ -140,7 +151,8 @@ internal fun CacheStorageChart(bytes: List<Long>, budget: Long, ready: Boolean, 
       animationSpec = tween(720), label = "cache storage fill")
   }
   val scheme = MiuixTheme.colorScheme
-  val darkSurface = scheme.surface.luminance() < 0.5f
+  val darkSurface = os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme.current
+  val storageColors = cacheStorageColors(darkSurface)
   val focusAlphas = List(bytes.size) { index ->
     animateFloatAsState(
       targetValue = if (selectedIndex < 0 || selectedIndex == index) 1f else if (darkSurface) 0.22f else 0.16f,
@@ -398,9 +410,10 @@ private fun Cylinder(
       )
     }
 
+    val bandColors = cacheStorageColors(darkSurface)
     // Draw from bottom to top so each upper segment's curved bottom arc overlaps cleanly in 3D.
     metrics.bands.asReversed().forEach { band ->
-      val color = storageColors[band.index]
+      val color = bandColors[band.index]
       val alpha = focusAlphas[band.index].value
       drawCylinderBand(
         left = metrics.left, right = metrics.right, width = metrics.width,

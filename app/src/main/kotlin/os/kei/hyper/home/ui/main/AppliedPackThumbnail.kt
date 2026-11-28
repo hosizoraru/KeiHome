@@ -27,6 +27,7 @@ import os.kei.hyper.home.iconpack.IconPackEntry
 import os.kei.hyper.home.status.SystemIconThemeReport
 import os.kei.hyper.home.ui.apple.appleCurrentThemeSourceReady
 import os.kei.hyper.home.ui.components.Os4ShimmerPlaceholder
+import os.kei.hyper.home.ui.components.os4IconHairline
 
 /** Applied artwork must never inherit pending mask or preservation settings. */
 @Composable
@@ -61,7 +62,7 @@ internal fun AppliedPackThumbnail(
       }
     }
   }
-  val dark = configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+  val dark = os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme.current
   val artwork = if (dark) preview?.dark else preview?.light
   val image = remember(artwork) { artwork?.asImageBitmap() }
   Crossfade(
@@ -71,7 +72,11 @@ internal fun AppliedPackThumbnail(
     label = "applied-pack-thumbnail",
   ) { (img, loading) ->
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-      if (img != null) Image(img, contentDescription = null, modifier = Modifier.size(50.dp))
+      if (img != null) Image(
+        img,
+        contentDescription = null,
+        modifier = Modifier.size(50.dp).os4IconHairline(12.dp),
+      )
       else if (loading) Os4ShimmerPlaceholder(Modifier.size(46.dp), cornerRadius = 12.dp)
     }
   }

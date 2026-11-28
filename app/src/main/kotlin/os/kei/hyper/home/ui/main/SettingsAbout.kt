@@ -97,6 +97,7 @@ import top.yukonga.miuix.kmp.icon.glass.Link
 import top.yukonga.miuix.kmp.icon.glass.Log
 import top.yukonga.miuix.kmp.icon.glass.Share
 import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -213,13 +214,23 @@ internal fun AboutHero(model: HomeViewModel, scrollProgress: () -> Float = { 0f 
     Text(appName, modifier = Modifier.heroFade(0.18f),
       style = MiuixTheme.textStyles.title1.copy(brush = Brush.linearGradient(titleColors),
         fontSize = 36.sp, fontWeight = FontWeight.Bold), textAlign = TextAlign.Center)
+    val darkTheme = LocalKeiHomeDarkTheme.current
     Text(
       version,
       modifier = Modifier.heroFade(0.05f)
-        .squircleBackground(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f), 12.dp)
+        .squircleBackground(
+          if (darkTheme) MiuixTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+          else Color.White.copy(alpha = 0.66f),
+          12.dp,
+        )
+        .then(
+          if (darkTheme) Modifier
+          else Modifier.squircleBorder(0.5.dp, Color.White.copy(alpha = 0.88f), 12.dp),
+        )
         .padding(horizontal = 12.dp, vertical = 5.dp),
       style = MiuixTheme.textStyles.footnote1,
-      color = MiuixTheme.colorScheme.onSurfaceSecondary,
+      fontWeight = FontWeight.Medium,
+      color = if (darkTheme) MiuixTheme.colorScheme.onSurfaceSecondary else Color(0xFF3C404B),
       textAlign = TextAlign.Center,
     )
   }

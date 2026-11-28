@@ -115,7 +115,7 @@ internal fun AppScalePreference(percent: Int, onChange: (Int) -> Unit) {
           ) {
             Row(
               Modifier.fillMaxWidth()
-                .squircleBackground(scheme.surfaceContainerHigh, 14.dp)
+                .squircleBackground(os.kei.hyper.home.ui.components.os4InsetSurfaceColor(), 14.dp)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
               horizontalArrangement = Arrangement.spacedBy(10.dp),
               verticalAlignment = Alignment.CenterVertically,
@@ -141,28 +141,10 @@ internal fun AppScalePreference(percent: Int, onChange: (Int) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         appScalePresets.forEach { preset ->
-          val active = previewPercent == preset
-          val bg by animateColorAsState(
-            if (active) scheme.primary.copy(alpha = 0.16f) else scheme.surfaceContainerHigh,
-            Os4Motion.colorSpring(),
-            label = "scale-preset-bg",
-          )
-          val fg by animateColorAsState(
-            if (active) scheme.primary else scheme.onSurfaceSecondary,
-            Os4Motion.colorSpring(),
-            label = "scale-preset-fg",
-          )
-          Text(
-            stringResource(R.string.app_scale_percent, preset),
-            style = MiuixTheme.textStyles.footnote1,
-            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-            color = fg,
-            modifier = Modifier
-              .squircleBackground(bg, 12.dp)
-              .os4Clickable(role = Role.Button, cornerRadius = 12.dp) {
-                input.setTextAndPlaceCursorAtEnd(preset.toString())
-              }
-              .padding(horizontal = 12.dp, vertical = 7.dp),
+          os.kei.hyper.home.ui.components.Os4FilterChip(
+            label = stringResource(R.string.app_scale_percent, preset),
+            selected = previewPercent == preset,
+            onClick = { input.setTextAndPlaceCursorAtEnd(preset.toString()) },
           )
         }
       }

@@ -1,6 +1,7 @@
 package os.kei.hyper.home.ui.main
 
 import androidx.compose.foundation.background
+import top.yukonga.miuix.kmp.squircle.squircleBorder
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -189,8 +190,17 @@ private fun ColorEditRow(
     onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag).glassPress(press, enabled), endActions = {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (summary != null) MetadataPill(summary, MiuixTheme.colorScheme.primary)
-        Box(Modifier.size(28.dp).clip(CircleShape).background(Color(color))
-          .semantics { contentDescription = hex })
+        Box(
+          Modifier.size(28.dp).clip(CircleShape).background(Color(color))
+            .then(
+              Modifier.squircleBorder(
+                0.75.dp,
+                os.kei.hyper.home.ui.components.os4SubtleBorderColor(0.18f, 0.16f),
+                14.dp,
+              ),
+            )
+            .semantics { contentDescription = hex },
+        )
       }
     })
 }

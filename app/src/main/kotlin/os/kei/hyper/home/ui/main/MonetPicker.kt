@@ -18,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,6 +84,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.glass.Theme
 import os.kei.hyper.home.ui.components.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal enum class MonetSection(val title: Int) {
@@ -300,8 +302,14 @@ internal fun MonetPicker(
                 color = if (choice.source == MonetSeedSource.BASIC_COLOR) color else choice.color)) },
               showIndication = true,
             ) {
-              Box(Modifier.size(40.dp).clip(CircleShape).background(Color(pair?.background ?: color)),
-                contentAlignment = Alignment.Center) {
+              val bgArgb = pair?.background ?: color
+              val fgArgb = pair?.foreground ?: color
+              val avgLuminance = (Color(bgArgb).luminance() + Color(fgArgb).luminance()) * 0.5f
+              Box(
+                Modifier.size(40.dp).clip(CircleShape).background(Color(bgArgb))
+                  .border(0.75.dp, os.kei.hyper.home.ui.components.os4SubtleBorderColor(0.16f, 0.16f), CircleShape),
+                contentAlignment = Alignment.Center,
+              ) {
                 if (pair != null) Canvas(Modifier.size(40.dp)) {
                   drawPath(androidx.compose.ui.graphics.Path().apply {
                     moveTo(size.width, 0f); lineTo(size.width, size.height); lineTo(0f, size.height); close()
@@ -309,7 +317,7 @@ internal fun MonetPicker(
                 }
                 RadioButton(selectedColor, onClick = null,
                   colors = RadioButtonDefaults.radioButtonColors(
-                    selectedColor = if (Color(color).luminance() > 0.5f) Color.Black else Color.White))
+                    selectedColor = if (avgLuminance > 0.45f) Color.Black else Color.White))
               }
             }
           }
@@ -474,7 +482,10 @@ private fun IconPalettePreview(
     MonetSchemes.nearestTone(palette, "neutral", if (dark) 90 else 10)?.let(::Color)
       ?: MiuixTheme.colorScheme.onSurface,
     Os4Motion.colorSpring(), label = "monet-preview-content")
-  Column(modifier.squircleBackground(neutral, 16.dp).padding(12.dp),
+  Column(
+    modifier.squircleBackground(neutral, 16.dp)
+      .squircleBorder(0.5.dp, os.kei.hyper.home.ui.components.os4SubtleBorderColor(0.10f, 0.08f), 16.dp)
+      .padding(12.dp),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Text(stringResource(if (dark) R.string.monet_preview_dark else R.string.monet_preview_light),

@@ -212,32 +212,33 @@ internal fun CacheStorageContent(
         contentDescription = stringResource(R.string.storage_category_info, stringResource(R.string.storage_manage_title)),
       )
     }
+    val storageColors = cacheStorageColors(os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme.current)
     Card(Modifier.fillMaxWidth().testTag("cache.storage.manage"), insideMargin = PaddingValues(0.dp)) {
       StorageManageRow(
         title = stringResource(R.string.storage_manage_imported),
         summary = stringResource(R.string.storage_manage_imported_summary),
         icon = MiuixIcons.Glass.FolderOutline,
-        accent = cacheStorageColors[7],
+        accent = storageColors[7],
         sizeText = sample?.let { size(it.disk.bytes[CacheBucket.IMPORTED_PACKS] ?: 0L) } ?: "\u2014",
         tag = "cache.storage.manage.imported",
         onClick = { onOpenPack("imported") },
       )
-      HorizontalDivider(Modifier.padding(start = 66.dp, end = 16.dp))
+      os.kei.hyper.home.ui.components.Os4InsetDivider()
       StorageManageRow(
         title = stringResource(R.string.storage_manage_perfect),
         summary = stringResource(R.string.storage_manage_perfect_summary),
         icon = MiuixIcons.Glass.Theme,
-        accent = cacheStorageColors[5],
+        accent = storageColors[5],
         sizeText = sample?.let { size(it.perfect) } ?: "\u2014",
         tag = "cache.storage.manage.perfect",
         onClick = { onOpenPack("perfect") },
       )
-      HorizontalDivider(Modifier.padding(start = 66.dp, end = 16.dp))
+      os.kei.hyper.home.ui.components.Os4InsetDivider()
       StorageManageRow(
         title = stringResource(R.string.storage_manage_apple),
         summary = stringResource(R.string.storage_manage_apple_summary),
         icon = MiuixIcons.Glass.Iphone,
-        accent = cacheStorageColors[4],
+        accent = storageColors[4],
         sizeText = sample?.let { size(it.apple) } ?: "\u2014",
         tag = "cache.storage.manage.apple",
         onClick = { onOpenPack("apple") },
@@ -254,11 +255,7 @@ internal fun CacheStorageContent(
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-          Box(Modifier.size(36.dp).squircleBackground(badgeAccent.copy(alpha = 0.14f), 11.dp),
-            contentAlignment = Alignment.Center) {
-            Icon(MiuixIcons.Glass.Layers, contentDescription = null,
-              modifier = Modifier.size(20.dp), tint = badgeAccent)
-          }
+          os.kei.hyper.home.ui.components.Os4IconBadge(MiuixIcons.Glass.Layers, badgeAccent, iconSize = 20.dp)
           Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(stringResource(R.string.storage_memory), style = MiuixTheme.textStyles.body1,
               fontWeight = FontWeight.Medium)
@@ -316,10 +313,7 @@ private fun StorageManageRow(
     onClick = onClick,
     interactionSource = pressSource,
     startAction = {
-      Box(Modifier.size(36.dp).squircleBackground(accent.copy(alpha = 0.15f), 11.dp),
-        contentAlignment = Alignment.Center) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp), tint = accent)
-      }
+      os.kei.hyper.home.ui.components.Os4IconBadge(icon, accent, iconSize = 20.dp)
     },
     endActions = {
       Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

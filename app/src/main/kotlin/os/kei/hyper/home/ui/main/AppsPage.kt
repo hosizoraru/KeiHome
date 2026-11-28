@@ -86,6 +86,7 @@ import top.yukonga.miuix.kmp.icon.glass.Help
 import top.yukonga.miuix.kmp.icon.glass.Ok
 import top.yukonga.miuix.kmp.icon.glass.Theme
 import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private data class AppsPreviewConfigKey(val densityDpi: Int, val locales: String)
@@ -406,25 +407,35 @@ private fun OverviewFilterChip(
   onClick: () -> Unit,
 ) {
   val darkTheme = LocalKeiHomeDarkTheme.current
+  val readableAccent = os.kei.hyper.home.ui.components.os4ReadableAccent(accent, darkTheme)
   val bg = when {
-    selected -> accent.copy(alpha = if (darkTheme) 0.28f else 0.18f)
-    else -> MiuixTheme.colorScheme.onSurface.copy(alpha = if (darkTheme) 0.08f else 0.06f)
+    selected -> readableAccent.copy(alpha = if (darkTheme) 0.26f else 0.12f)
+    darkTheme -> MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
+    else -> readableAccent.copy(alpha = 0.07f)
   }
-  val contentColor = if (selected) accent else MiuixTheme.colorScheme.onSurfaceSecondary
-  val borderMod = if (selected) Modifier.border(1.dp, accent.copy(alpha = 0.45f), CircleShape) else Modifier
+  val contentColor = when {
+    selected -> readableAccent
+    darkTheme -> MiuixTheme.colorScheme.onSurfaceSecondary
+    else -> readableAccent.copy(alpha = 0.88f)
+  }
+  val borderMod = when {
+    selected -> Modifier.border(1.dp, readableAccent.copy(alpha = if (darkTheme) 0.48f else 0.36f), CircleShape)
+    !darkTheme -> Modifier.border(0.5.dp, readableAccent.copy(alpha = 0.16f), CircleShape)
+    else -> Modifier
+  }
   Box(
     modifier = Modifier
       .clip(CircleShape)
       .background(bg)
       .then(borderMod)
       .clickable(onClick = onClick)
-      .padding(horizontal = 8.dp, vertical = 3.dp),
+      .padding(horizontal = 9.dp, vertical = 4.dp),
     contentAlignment = Alignment.Center,
   ) {
     Text(
       label,
       style = MiuixTheme.textStyles.footnote2.copy(
-        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
       ),
       color = contentColor,
       maxLines = 1,
@@ -552,7 +563,16 @@ internal fun AppCapabilityCard(
           label = "app-card-header-icon",
         ) { isLoading ->
           if (isLoading) Os4ShimmerPlaceholder(Modifier.size(40.dp), cornerRadius = 10.dp)
-          else PreviewIcon(icon, null, null, Modifier.size(40.dp), maskPathData = previews?.maskPathData)
+          else PreviewIcon(
+            icon,
+            null,
+            null,
+            Modifier.size(40.dp).let { base ->
+              if (!dark) base.squircleBorder(0.5.dp, Color(0xFF1F2430).copy(alpha = 0.10f), 10.dp)
+              else base
+            },
+            maskPathData = previews?.maskPathData,
+          )
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
           Row(
@@ -685,24 +705,7 @@ private fun IconResourceFormat.isNotableFormat(): Boolean = when (this) {
 
 @Composable
 private fun CompactTagPill(text: String, accent: Color) {
-  val darkTheme = LocalKeiHomeDarkTheme.current
-  val fillAlpha = if (darkTheme) 0.16f else 0.12f
-  Box(
-    modifier = Modifier
-      .clip(CircleShape)
-      .background(accent.copy(alpha = fillAlpha))
-      .padding(horizontal = 6.dp, vertical = 2.dp),
-    contentAlignment = Alignment.Center,
-  ) {
-    Text(
-      text,
-      style = MiuixTheme.textStyles.footnote2,
-      color = accent,
-      maxLines = 1,
-      softWrap = false,
-      overflow = TextOverflow.Ellipsis,
-    )
-  }
+  MetadataPill(label = text, color = accent, compact = true)
 }
 
 @Composable
@@ -718,33 +721,29 @@ internal fun CapabilityPill(
     IconCapabilityStatus.UNKNOWN -> R.string.status_needs_verification
   })
   val darkTheme = LocalKeiHomeDarkTheme.current
-  val color = when (status) {
+  val rawColor = when (status) {
     IconCapabilityStatus.DETECTED -> positiveColor ?: MiuixTheme.colorScheme.primary
     IconCapabilityStatus.NOT_DETECTED -> MiuixTheme.colorScheme.onSurfaceSecondary
-    IconCapabilityStatus.UNKNOWN -> colorResource(
-      if (darkTheme) R.color.status_hero_warning_accent_dark else R.color.status_hero_warning_accent,
-    )
+    IconCapabilityStatus.UNKNOWN -> os.kei.hyper.home.ui.components.Os4BadgePalette.Warning
   }
-  val fillAlpha = when {
-    status == IconCapabilityStatus.NOT_DETECTED -> if (darkTheme) 0.14f else 0.10f
-    else -> if (darkTheme) 0.16f else 0.13f
+  val tint = if (status == IconCapabilityStatus.NOT_DETECTED) {
+    if (darkTheme) MiuixTheme.colorScheme.onSurfaceSecondary else Color(0xFF424650)
+  } else {
+    os.kei.hyper.home.ui.components.os4ReadableAccent(rawColor, darkTheme)
   }
-  Row(
-    modifier = Modifier
-      .clip(CircleShape)
-      .background(color.copy(alpha = fillAlpha))
-      .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = if (compact) 2.dp else 4.dp)
-      .semantics(mergeDescendants = true) { stateDescription = value },
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 3.dp),
-  ) {
-    Text(label, style = MiuixTheme.textStyles.footnote2, color = color, maxLines = 1, softWrap = false)
-    when (status) {
-      IconCapabilityStatus.DETECTED -> Icon(MiuixIcons.Glass.Ok, null, Modifier.size(11.dp), tint = color)
-      IconCapabilityStatus.UNKNOWN -> Icon(MiuixIcons.Glass.Help, null, Modifier.size(11.dp), tint = color)
-      IconCapabilityStatus.NOT_DETECTED -> Text("\u2014", style = MiuixTheme.textStyles.footnote2, color = color)
-    }
-  }
+  MetadataPill(
+    label = label,
+    color = rawColor,
+    compact = compact,
+    modifier = Modifier.semantics(mergeDescendants = true) { stateDescription = value },
+    trailingContent = {
+      when (status) {
+        IconCapabilityStatus.DETECTED -> Icon(MiuixIcons.Glass.Ok, null, Modifier.size(11.dp), tint = tint)
+        IconCapabilityStatus.UNKNOWN -> Icon(MiuixIcons.Glass.Help, null, Modifier.size(11.dp), tint = tint)
+        IconCapabilityStatus.NOT_DETECTED -> Text("\u2014", style = MiuixTheme.textStyles.footnote2, color = tint)
+      }
+    },
+  )
 }
 
 @Composable
@@ -762,14 +761,32 @@ private fun CompactPreviewSlot(
   wellTone: PreviewWellTone,
 ) {
   val darkTheme = LocalKeiHomeDarkTheme.current
+  // Light slots use cool daylight slate so white squircles pop; Dark slots use an authentic dark stage.
   val wellColor = when (wellTone) {
-    PreviewWellTone.LIGHT -> if (darkTheme) Color(0xFF343842) else Color(0xFFF3F4F8)
-    PreviewWellTone.DARK -> if (darkTheme) Color(0xFF282B33) else Color(0xFFE6E8EF)
+    PreviewWellTone.LIGHT -> if (darkTheme) Color(0xFF343842) else Color(0xFFECEFF5)
+    PreviewWellTone.DARK -> if (darkTheme) Color(0xFF282B33) else Color(0xFF21242D)
+  }
+  val wellBorder = when (wellTone) {
+    PreviewWellTone.LIGHT -> if (darkTheme) Color.White.copy(alpha = 0.08f) else Color(0xFF1F2430).copy(alpha = 0.10f)
+    PreviewWellTone.DARK -> if (darkTheme) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.14f)
+  }
+  val labelColor = when (wellTone) {
+    PreviewWellTone.LIGHT -> if (darkTheme) {
+      MiuixTheme.colorScheme.onSurfaceSecondary.copy(alpha = if (fallbackToOriginal) 0.60f else 0.92f)
+    } else {
+      Color(if (fallbackToOriginal) 0xFF6B707D else 0xFF3E424D)
+    }
+    PreviewWellTone.DARK -> if (darkTheme) {
+      MiuixTheme.colorScheme.onSurfaceSecondary.copy(alpha = if (fallbackToOriginal) 0.60f else 0.92f)
+    } else {
+      Color(if (fallbackToOriginal) 0xFF9EA4B3 else 0xFFDCE0EA)
+    }
   }
   Row(
     modifier = modifier
       .height(38.dp)
       .squircleBackground(wellColor, 11.dp)
+      .squircleBorder(0.5.dp, wellBorder, 11.dp)
       .padding(horizontal = 5.dp),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
@@ -793,7 +810,8 @@ private fun CompactPreviewSlot(
     Text(
       shortLabel,
       style = MiuixTheme.textStyles.footnote2,
-      color = MiuixTheme.colorScheme.onSurfaceSecondary.copy(alpha = if (fallbackToOriginal) 0.45f else 0.92f),
+      fontWeight = FontWeight.Medium,
+      color = labelColor,
       maxLines = 1,
       softWrap = false,
       overflow = TextOverflow.Clip,
@@ -804,7 +822,7 @@ private fun CompactPreviewSlot(
 @Composable
 internal fun CurrentAppearanceIcon(previews: AppIconPreviews?, monetEnabled: Boolean,
   colors: IconPreviewColors?, modifier: Modifier, placeholder: (@Composable () -> Unit)? = null) {
-  val night = androidx.compose.foundation.isSystemInDarkTheme()
+  val night = LocalKeiHomeDarkTheme.current
   val bitmap = previews?.let { if (night) it.dark ?: it.light else it.light }
   val mono = previews?.let { if (night) it.darkMonochrome ?: it.lightMonochrome else it.lightMonochrome }
   val palette = colors?.takeIf { monetEnabled && mono != null }

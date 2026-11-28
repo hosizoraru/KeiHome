@@ -6,6 +6,8 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import os.kei.hyper.home.ui.components.Os4BadgePalette
+import top.yukonga.miuix.kmp.squircle.squircleBorder
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -578,12 +580,13 @@ internal fun IconPackCard(card: IconPackCardData, previews: IconPackPreviewRepos
         }
         if (current) MetadataPill(stringResource(R.string.icon_pack_current),
           MiuixTheme.colorScheme.primary)
+        val warningTint = Os4BadgePalette.Warning
         if (current && sourceUpdated) MetadataPill(
           stringResource(R.string.pack_source_updated_short),
-          Color(0xFFFF963A),
+          warningTint,
         ) else if (current && updateNeeded) MetadataPill(
           stringResource(R.string.pack_update_available_short),
-          Color(0xFFFF963A),
+          warningTint,
         )
         metadataContent?.invoke()
       }
@@ -592,7 +595,7 @@ internal fun IconPackCard(card: IconPackCardData, previews: IconPackPreviewRepos
       if (current && sourceUpdated) Text(
         stringResource(R.string.pack_source_updated_reapply_hint),
         style = MiuixTheme.textStyles.footnote1,
-        color = Color(0xFFFF963A),
+        color = Os4BadgePalette.Warning,
         modifier = Modifier.testTag("pack.source-updated.${pack.id}"),
       )
       if (pack.colorOsProfile != null) Text(stringResource(R.string.icon_pack_coloros_originals, card.originalApps, card.dynamicApps),
@@ -827,19 +830,30 @@ internal fun PackIconPair(pack: IconPackDescriptor, entry: IconPackEntry, reposi
     verticalArrangement = Arrangement.spacedBy(4.dp)) {
     val appearances = if (distinctOnly && entry.light == entry.dark) listOf(light to false)
       else listOf(light to false, dark to true)
+    val appDark = os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme.current
     appearances.forEach { (bitmap, isDark) ->
       val iconSize = if (compact) 32.dp else 50.dp
+      val wellRadius = if (compact) 8.dp else 12.dp
       Crossfade(
         targetState = bitmap to (preview == null),
         modifier = Modifier.size(iconSize),
         animationSpec = tween(180),
         label = "pack-icon-pair",
       ) { (image, loading) ->
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(
+          Modifier
+            .fillMaxSize()
+            .then(
+              if (!appDark && image != null) {
+                Modifier.squircleBorder(0.5.dp, Color(0xFF1F2430).copy(alpha = 0.10f), wellRadius)
+              } else Modifier,
+            ),
+          contentAlignment = Alignment.Center,
+        ) {
           when {
             image != null -> Image(image, stringResource(if (isDark) R.string.icon_pack_dark_preview else R.string.icon_pack_light_preview),
               Modifier.fillMaxSize(), colorFilter = if (isDark) nightFilter else null)
-            loading -> Os4ShimmerPlaceholder(Modifier.fillMaxSize(), cornerRadius = if (compact) 8.dp else 12.dp)
+            loading -> Os4ShimmerPlaceholder(Modifier.fillMaxSize(), cornerRadius = wellRadius)
             else -> Text("—", color = MiuixTheme.colorScheme.onSurfaceSecondary)
           }
         }
@@ -852,8 +866,8 @@ internal fun PackIconPair(pack: IconPackDescriptor, entry: IconPackEntry, reposi
 internal fun PackStyleThumbnail(pack: IconPackDescriptor, entry: IconPackEntry,
   repository: IconPackPreviewRepository, appearance: IconPackAppearance) {
   val configuration = LocalConfiguration.current
-  val dark = appearance.sourceDarkMode(configuration.uiMode and
-    android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES)
+  val appDark = os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme.current
+  val dark = appearance.sourceDarkMode(appDark)
   val maskRevision by repository.revision.collectAsStateWithLifecycle()
   val preview by androidx.compose.runtime.key(pack.id, pack.source, entry, configuration.toString(), maskRevision) {
     produceState<IconPackPreviews?>(null) { value = repository.load(pack, entry, 144) }
@@ -867,7 +881,14 @@ internal fun PackStyleThumbnail(pack: IconPackDescriptor, entry: IconPackEntry,
     label = "pack-style-thumbnail",
   ) { (image, loading) ->
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-      if (image != null) Image(image, null, Modifier.size(50.dp))
+      if (image != null) Image(
+        image,
+        null,
+        Modifier.size(50.dp).then(
+          if (!appDark) Modifier.squircleBorder(0.5.dp, Color(0xFF1F2430).copy(alpha = 0.10f), 12.dp)
+          else Modifier,
+        ),
+      )
       else if (loading) Os4ShimmerPlaceholder(Modifier.size(46.dp), cornerRadius = 12.dp)
     }
   }

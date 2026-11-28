@@ -92,6 +92,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import os.kei.hyper.home.ui.components.Os4ViewTabs
 import os.kei.hyper.home.ui.components.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -273,7 +274,7 @@ private fun MaskIconComparison(
   var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
   val selectedIndex = packs.indexOfFirst { it.pack.id == selectedId }.coerceAtLeast(0)
   val selected = packs.getOrNull(selectedIndex)
-  val darkFromSystem = isSystemInDarkTheme()
+  val darkFromSystem = os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme.current
   var darkOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
   val dark = darkOverride ?: darkFromSystem
   val originalPolicy = remember { IconMaskPolicy(false) }
@@ -370,19 +371,27 @@ internal fun MaskComparisonIcon(
   val artwork = if (dark) preview?.dark else preview?.light
   val bitmap = remember(artwork) { artwork?.asImageBitmap() }
   val tileBg by animateColorAsState(
-    if (dark) Color(0xff232428) else Color(0xfff0f1f4),
+    if (dark) Color(0xff232428) else Color(0xffeceff5),
     Os4Motion.colorSpring(),
     label = "mask-compare-bg",
   )
   // No clip or shape is added by the UI: every column shows the shared renderer's output.
-  Box(modifier.size(56.dp).background(tileBg), contentAlignment = Alignment.Center) {
+  Box(
+    modifier.size(56.dp)
+      .background(tileBg)
+      .then(
+        if (!dark) Modifier.squircleBorder(0.5.dp, Color(0xFF1F2430).copy(alpha = 0.10f), 0.dp)
+        else Modifier,
+      ),
+    contentAlignment = Alignment.Center,
+  ) {
     Crossfade(targetState = bitmap to (preview == null), animationSpec = tween(180), label = "mask-compare-icon") { (image, loading) ->
       Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when {
           image != null -> Image(image, label, Modifier.size(50.dp))
           loading -> Os4ShimmerPlaceholder(Modifier.size(44.dp), cornerRadius = 10.dp)
           else -> Text(stringResource(R.string.icon_mask_compare_unavailable),
-            style = MiuixTheme.textStyles.footnote2, color = if (dark) Color.White else Color.DarkGray)
+            style = MiuixTheme.textStyles.footnote2, color = if (dark) Color(0xFFDCE0EA) else Color(0xFF4A4D55))
         }
       }
     }
@@ -396,7 +405,9 @@ private fun MaskShapePreview(pathData: String?) {
   }
   val color = MiuixTheme.colorScheme.primary
   val description = stringResource(R.string.icon_mask_shape)
-  Box(Modifier.size(72.dp).squircleBackground(MiuixTheme.colorScheme.surfaceContainer, 16.dp)
+  val borderColor = os.kei.hyper.home.ui.components.os4SubtleBorderColor(alphaLight = 0.10f, alphaDark = 0.08f)
+  Box(Modifier.size(72.dp).squircleBackground(os.kei.hyper.home.ui.components.os4InsetSurfaceColor(), 16.dp)
+    .squircleBorder(0.5.dp, borderColor, 16.dp)
     .testTag("icon-mask.shape").semantics { contentDescription = description },
     contentAlignment = Alignment.Center) {
     Crossfade(targetState = mask, animationSpec = tween(200), label = "mask-shape-preview") { activeMask ->

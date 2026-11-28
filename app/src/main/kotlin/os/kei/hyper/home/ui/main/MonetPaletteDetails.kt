@@ -181,15 +181,19 @@ private fun MonetToneValue(family: String, tone: Int, color: Int, modifier: Modi
   val hex = monetHex(color)
   val copyLabel = stringResource(R.string.monet_details_copy, "$family · $label", hex)
   val copyFeedback = rememberCopyFeedback()
+  val idleBorder = os.kei.hyper.home.ui.components.os4SubtleBorderColor(alphaLight = 0.12f, alphaDark = 0.08f)
   val borderColor by animateColorAsState(
-    targetValue = if (copyFeedback.copied) MiuixTheme.colorScheme.primary else Color.Transparent,
+    targetValue = if (copyFeedback.copied) MiuixTheme.colorScheme.primary else idleBorder,
     animationSpec = Os4Motion.colorSpring(),
     label = "monet-tone-copied",
   )
   Card(
     modifier = modifier.widthIn(min = 96.dp)
-      .squircleBorder(1.5.dp, borderColor, 16.dp)
+      .squircleBorder(if (copyFeedback.copied) 1.5.dp else 0.5.dp, borderColor, 16.dp)
       .semantics { onClick(label = copyLabel, action = null) },
+    colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(
+      color = os.kei.hyper.home.ui.components.os4InsetSurfaceColor(),
+    ),
     insideMargin = PaddingValues(10.dp),
     onClick = {
       context.getSystemService(ClipboardManager::class.java)

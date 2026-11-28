@@ -54,6 +54,45 @@ class ConvertedIconArchiveTest {
     withArchive(content) { ConvertedIconArchive.inspect(it, "CONVERTED_APK") }
   }
 
+  @Test fun acceptsMonetAndMappingProvenanceManifestsInConvertedAndLocalNativeArchives() {
+    val monetBytes = os.kei.hyper.home.status.PublishedGenericMonet.encodeProvenance(
+      os.kei.hyper.home.status.PublishedGenericMonet.MonetProvenance(
+        uncovered = setOf("com.example"),
+        synthesized = setOf("com.example.synth"),
+        inset = setOf("com.example.inset"),
+      ),
+    )
+    val mappingBytes = os.kei.hyper.home.iconpack.MappingProvenance.encode(
+      os.kei.hyper.home.iconpack.MappingProvenance.Snapshot(
+        shieldedOriginal = setOf("xyz.nextalone.nnngram"),
+        shieldedAuthored = setOf("org.telegram.messenger.beta"),
+        mappedRules = mapOf("org.telegram.messenger.beta" to os.kei.hyper.home.iconpack.IconMappingRule.TELEGRAM_CHANNEL),
+      ),
+    )
+    val valid = zip(generatedPair() + mapOf(
+      os.kei.hyper.home.status.PublishedGenericMonet.PROVENANCE_MANIFEST_PATH to monetBytes,
+      os.kei.hyper.home.iconpack.MappingProvenance.PATH to mappingBytes,
+    ))
+    withArchive(valid) { file ->
+      for (origin in listOf("CONVERTED_APK", "CONVERTED_CLASSIC_ZIP", ConvertedIconArchive.LOCAL_NATIVE)) {
+        ConvertedIconArchive.inspect(file, origin)
+      }
+    }
+    // Malformed provenance headers are rejected in both converted and local-native validators.
+    for (badPath in listOf(
+      os.kei.hyper.home.status.PublishedGenericMonet.PROVENANCE_MANIFEST_PATH,
+      os.kei.hyper.home.iconpack.MappingProvenance.PATH,
+    )) {
+      val bad = zip(generatedPair() + (badPath to "NotAValidHeader\nfoo\tbar\n".toByteArray()))
+      rejects(bad)
+      withArchive(bad) { file ->
+        assertThrows(IllegalArgumentException::class.java) {
+          ConvertedIconArchive.inspect(file, ConvertedIconArchive.LOCAL_NATIVE)
+        }
+      }
+    }
+  }
+
   @Test fun buildProvenanceDoesNotAdmitXmlPathsOrOversizedPayloads() {
     for (value in listOf("<script/>\ncom.example", "file:///data/theme\ncom.example",
         "valid\ninvalid\nextra", "a".repeat(4097))) {

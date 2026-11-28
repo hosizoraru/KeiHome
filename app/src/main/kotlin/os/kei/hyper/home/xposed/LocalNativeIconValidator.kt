@@ -76,6 +76,15 @@ internal object LocalNativeIconValidator {
           path == os.kei.hyper.home.iconpack.IconThemeMetadata.PATH ->
             requireNotNull(os.kei.hyper.home.iconpack.IconThemeMetadata.decode(read(path, 4096)))
           path == SystemIconFallbackManifest.PATH -> SystemIconFallbackManifest.decode(read(path, 1024 * 1024))
+          path == os.kei.hyper.home.status.PublishedGenericMonet.PROVENANCE_MANIFEST_PATH ->
+            requireNotNull(os.kei.hyper.home.status.PublishedGenericMonet.decodeProvenance(
+              read(path, os.kei.hyper.home.status.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES.toLong())))
+          path == os.kei.hyper.home.status.PublishedGenericMonet.UNCOVERED_MANIFEST_PATH ->
+            os.kei.hyper.home.status.PublishedGenericMonet.decodeUncoveredNames(
+              read(path, os.kei.hyper.home.status.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES.toLong()))
+          path == os.kei.hyper.home.iconpack.MappingProvenance.PATH ->
+            requireNotNull(os.kei.hyper.home.iconpack.MappingProvenance.decode(
+              read(path, os.kei.hyper.home.iconpack.MappingProvenance.MAX_BYTES.toLong())))
           path == "transform_config.xml" -> xml(read(path, limits.maxXmlBytes.toLong()), transform = true)
           path.startsWith("fancy_icons/") && path.endsWith("/manifest.xml") -> {
             val parts = path.split('/')

@@ -444,6 +444,7 @@ internal object IconPackHandoffs {
                 val monetExcluded = PreservedIconResources.fromInstalled(context, preserved + custom.packages, targets) {
                   caller.ensureActive()
                 }
+                val monetProvenance = PublishedGenericMonet.ProvenanceRecorder()
                 val monetApplied = PublishedGenericMonet.apply(
                   paths = overlay.paths(),
                   read = { path, limit -> overlay.read(path, limit) { caller.ensureActive() } },
@@ -460,10 +461,10 @@ internal object IconPackHandoffs {
                     }
                   } else emptySet(),
                   targets = targets,
+                  provenance = monetProvenance,
                   onProgress = { done, total -> monetProgress(done, total, "") },
                   check = { caller.ensureActive() },
                 )
-                val uncoveredMonetNames = linkedSetOf<String>()
                 val uncoveredApplied = if (monetUnadaptedIcons) {
                   PublishedGenericMonet.applyUncoveredInstalled(
                     context = context,
@@ -473,18 +474,15 @@ internal object IconPackHandoffs {
                     targets = targets,
                     excluded = monetExcluded,
                     insetFullBleed = monetFullBleedIconPadding,
-                    writtenNames = uncoveredMonetNames,
+                    provenance = monetProvenance,
                     check = { caller.ensureActive() },
                   )
                 } else false
-                if (uncoveredMonetNames.isNotEmpty()) {
-                  overlay.putInMemory(
-                    PublishedGenericMonet.UNCOVERED_MANIFEST_PATH,
-                    PublishedGenericMonet.encodeUncoveredNames(uncoveredMonetNames),
-                  )
-                } else {
-                  overlay.exclude(PublishedGenericMonet.UNCOVERED_MANIFEST_PATH)
-                }
+                overlay.putInMemory(
+                  PublishedGenericMonet.PROVENANCE_MANIFEST_PATH,
+                  PublishedGenericMonet.encodeProvenance(monetProvenance.snapshot()),
+                )
+                overlay.exclude(PublishedGenericMonet.UNCOVERED_MANIFEST_PATH)
                 if (monetApplied || uncoveredApplied) {
                   overlay.excludeReplaced(replacedFancyPaths, writtenMonetPaths)
                   writeStage = ColorOsGenerationStage.MONET_WRITING

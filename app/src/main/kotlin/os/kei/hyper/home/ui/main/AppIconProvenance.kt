@@ -127,11 +127,20 @@ internal fun resolveAppIconProvenance(
       IconOriginKind.APK_MONET_ADAPTED -> add(KeiHomeTriggeredRule.UNCOVERED_APK_MONET_WRAP)
       IconOriginKind.PACK_REDRAWN, IconOriginKind.APK_ORIGINAL -> Unit
     }
-    if (origin != IconOriginKind.APK_MONET_ADAPTED &&
-      format == IconResourceFormat.PALETTE_MAML && generation?.monetUnadaptedIcons == true) {
+    val synthesizedByKeiHome = when {
+      origin == IconOriginKind.APK_MONET_ADAPTED -> false
+      source?.monetProvenancePresent == true ->
+        matchedName != null && (matchedName in source.synthesizedMonetNames || pkg in source.synthesizedMonetNames)
+      else -> format == IconResourceFormat.PALETTE_MAML &&
+        generation?.monetUnadaptedIcons == true &&
+        source.pack.colorOsProfile == null
+    }
+    if (synthesizedByKeiHome) {
       add(KeiHomeTriggeredRule.GENERIC_MONET_SYNTHESIS)
     }
-    if (format == IconResourceFormat.PALETTE_MAML && generation?.monetFullBleedIconPadding == true) {
+    val actuallyInset = matchedName != null &&
+      (matchedName in source?.insetMonetNames.orEmpty() || pkg in source?.insetMonetNames.orEmpty())
+    if (actuallyInset) {
       add(KeiHomeTriggeredRule.MONET_FULL_BLEED_INSET)
     }
     if (!preserved && generation?.completeSystemIconConfig == true &&

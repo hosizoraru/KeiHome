@@ -36,6 +36,10 @@ class AppIconProvenanceTest {
     formats: Map<String, IconResourceFormat> = emptyMap(),
     fallback: SystemIconFallbackManifest? = null,
     generation: IconGenerationManifest? = null,
+    uncoveredMonetNames: Set<String> = emptySet(),
+    synthesizedMonetNames: Set<String> = emptySet(),
+    insetMonetNames: Set<String> = emptySet(),
+    monetProvenancePresent: Boolean = false,
   ): IconBrowserSource {
     val entries = names.map { IconPackEntry(it, nativeName = it) }
     val record = StoredIconPack("test", "Test Pack", 0, IconPackFormat.MIUI_ICONS, File("unused"), null, 0, null)
@@ -49,6 +53,10 @@ class AppIconProvenanceTest {
       systemFallback = fallback,
       generation = generation,
       resourceFormats = formats,
+      uncoveredMonetNames = uncoveredMonetNames,
+      synthesizedMonetNames = synthesizedMonetNames,
+      insetMonetNames = insetMonetNames,
+      monetProvenancePresent = monetProvenancePresent,
     )
   }
 
@@ -87,6 +95,9 @@ class AppIconProvenanceTest {
       ),
       fallback = fallback,
       generation = generation,
+      synthesizedMonetNames = setOf("os.demo.pack"),
+      insetMonetNames = setOf("os.demo.pack"),
+      monetProvenancePresent = true,
     )
 
     val preservedProv = resolveAppIconProvenance(
@@ -192,5 +203,56 @@ class AppIconProvenanceTest {
     val packAppProv = resolveAppIconProvenance(packAppRow, enrichedSource)
     assertEquals(IconOriginKind.PACK_REDRAWN, packAppProv.origin)
     assertTrue(KeiHomeTriggeredRule.GENERIC_MONET_SYNTHESIS in packAppProv.rules)
+  }
+
+  @Test fun monetProvenanceManifestRoundTripsAndAvoidsFalseInsetOrSynthesisRules() {
+    val expected = os.kei.hyper.home.status.PublishedGenericMonet.MonetProvenance(
+      uncovered = setOf("com.example.unadapted"),
+      synthesized = setOf("com.example.staticpack"),
+      inset = setOf("com.example.fullbleed"),
+    )
+    val encoded = os.kei.hyper.home.status.PublishedGenericMonet.encodeProvenance(expected)
+    assertEquals(expected, os.kei.hyper.home.status.PublishedGenericMonet.decodeProvenance(encoded))
+
+    val generation = IconGenerationManifest(
+      schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,
+      monetUnadaptedIcons = true,
+      monetFullBleedIconPadding = true,
+    )
+    val source = browserSource(
+      names = listOf("com.example.authored", "com.example.staticpack", "com.example.fullbleed"),
+      paletteNames = setOf("com.example.authored", "com.example.staticpack", "com.example.fullbleed"),
+      formats = mapOf(
+        "com.example.authored" to IconResourceFormat.PALETTE_MAML,
+        "com.example.staticpack" to IconResourceFormat.PALETTE_MAML,
+        "com.example.fullbleed" to IconResourceFormat.PALETTE_MAML,
+      ),
+      generation = generation,
+      synthesizedMonetNames = setOf("com.example.staticpack", "com.example.fullbleed"),
+      insetMonetNames = setOf("com.example.fullbleed"),
+      monetProvenancePresent = true,
+    )
+
+    // Authored Monet pack icon: neither synthesized nor inset.
+    val authoredProv = resolveAppIconProvenance(
+      currentIconBrowserRow(capability("com.example.authored"), source), source,
+    )
+    assertEquals(IconOriginKind.PACK_REDRAWN, authoredProv.origin)
+    assertEquals(false, KeiHomeTriggeredRule.GENERIC_MONET_SYNTHESIS in authoredProv.rules)
+    assertEquals(false, KeiHomeTriggeredRule.MONET_FULL_BLEED_INSET in authoredProv.rules)
+
+    // Synthesized non-full-bleed icon: synthesized, NOT inset.
+    val staticProv = resolveAppIconProvenance(
+      currentIconBrowserRow(capability("com.example.staticpack"), source), source,
+    )
+    assertTrue(KeiHomeTriggeredRule.GENERIC_MONET_SYNTHESIS in staticProv.rules)
+    assertEquals(false, KeiHomeTriggeredRule.MONET_FULL_BLEED_INSET in staticProv.rules)
+
+    // Synthesized full-bleed icon: both synthesized AND inset.
+    val fullBleedProv = resolveAppIconProvenance(
+      currentIconBrowserRow(capability("com.example.fullbleed"), source), source,
+    )
+    assertTrue(KeiHomeTriggeredRule.GENERIC_MONET_SYNTHESIS in fullBleedProv.rules)
+    assertTrue(KeiHomeTriggeredRule.MONET_FULL_BLEED_INSET in fullBleedProv.rules)
   }
 }

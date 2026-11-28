@@ -439,13 +439,15 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     }
     viewModelScope.launch {
       combine(
-        browserSource.map { it?.revision to it?.uncoveredMonetNames?.isNotEmpty() }.distinctUntilChanged(),
+        browserSource.map {
+          it?.revision to (it?.monetProvenancePresent == true || it?.uncoveredMonetNames?.isNotEmpty() == true)
+        }.distinctUntilChanged(),
         iconPacks.map { it.packs }.distinctUntilChanged(),
         os.kei.hyper.home.iconpack.CustomIconStore.revision,
       ) { (revision, hasManifest), _, _ -> revision to hasManifest }.collectLatest { (revision, hasManifest) ->
-        if (revision == null || hasManifest == true) return@collectLatest
+        if (revision == null || hasManifest) return@collectLatest
         val current = browserSource.value?.takeIf { it.revision == revision } ?: return@collectLatest
-        if (current.generation?.monetUnadaptedIcons != true) return@collectLatest
+        if (current.monetProvenancePresent || current.generation?.monetUnadaptedIcons != true) return@collectLatest
         val sourcePack = currentFallbackSource() ?: return@collectLatest
         val inferred = withContext(Dispatchers.Default) {
           val customPackages = if (current.generation.customIconIdentity == null) emptySet()
@@ -456,7 +458,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         }
         if (inferred.isNotEmpty()) {
           browserSource.update { existing ->
-            if (existing?.revision == revision && existing.uncoveredMonetNames.isEmpty()) {
+            if (existing?.revision == revision && !existing.monetProvenancePresent &&
+              existing.uncoveredMonetNames.isEmpty()) {
               existing.copy(uncoveredMonetNames = inferred)
             } else existing
           }

@@ -28,7 +28,10 @@ internal data class IconBrowserSource(val revision: String, val pack: IconPackDe
   val nativeNames: Set<String>? = null, val buildSource: String? = null,
   val generation: IconGenerationManifest? = null,
   val resourceFormats: Map<String, IconResourceFormat> = emptyMap(),
-  val uncoveredMonetNames: Set<String> = emptySet())
+  val uncoveredMonetNames: Set<String> = emptySet(),
+  val synthesizedMonetNames: Set<String> = emptySet(),
+  val insetMonetNames: Set<String> = emptySet(),
+  val monetProvenancePresent: Boolean = false)
 internal data class IconBrowserRow(val app: InstalledIconCapability, val entry: IconPackEntry?,
   val installed: Boolean = true, val dynamic: Boolean = false,
   val systemFallback: os.kei.hyper.home.data.SystemIconFallback? = null,
@@ -55,18 +58,31 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
     var nativeNames: Set<String>? = null
     var buildSource: String? = null
     var generation: IconGenerationManifest? = null
+    var monetProvenance: os.kei.hyper.home.status.PublishedGenericMonet.MonetProvenance? = null
     var uncoveredMonetNames: Set<String> = emptySet()
     ZipFile(file).use { zip ->
-      zip.getEntry(os.kei.hyper.home.status.PublishedGenericMonet.UNCOVERED_MANIFEST_PATH)
+      zip.getEntry(os.kei.hyper.home.status.PublishedGenericMonet.PROVENANCE_MANIFEST_PATH)
         ?.takeIf { it.size in 1..os.kei.hyper.home.status.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES }?.let {
-          uncoveredMonetNames = runCatching {
-            os.kei.hyper.home.status.PublishedGenericMonet.decodeUncoveredNames(
+          monetProvenance = runCatching {
+            os.kei.hyper.home.status.PublishedGenericMonet.decodeProvenance(
               zip.getInputStream(it).use { stream ->
                 stream.readNBytes(os.kei.hyper.home.status.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES + 1)
               },
             )
-          }.getOrDefault(emptySet())
+          }.getOrNull()
         }
+      if (monetProvenance == null) {
+        zip.getEntry(os.kei.hyper.home.status.PublishedGenericMonet.UNCOVERED_MANIFEST_PATH)
+          ?.takeIf { it.size in 1..os.kei.hyper.home.status.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES }?.let {
+            uncoveredMonetNames = runCatching {
+              os.kei.hyper.home.status.PublishedGenericMonet.decodeUncoveredNames(
+                zip.getInputStream(it).use { stream ->
+                  stream.readNBytes(os.kei.hyper.home.status.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES + 1)
+                },
+              )
+            }.getOrDefault(emptySet())
+          }
+      }
       zip.getEntry(IconGenerationManifest.PATH)?.takeIf { it.size in 1..IconGenerationManifest.MAX_BYTES }?.let {
         generation = runCatching { IconGenerationManifest.decode(zip.getInputStream(it).use { stream ->
           stream.readNBytes(IconGenerationManifest.MAX_BYTES + 1)
@@ -198,8 +214,14 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
           formats[name] = IconResourceFormat.FANCY_MAML
         }
       }
-      IconBrowserSource(key, pack, pack.entries.mapNotNull { e -> e.nativeName?.let { it to e } }.toMap(),
-        palettes, dynamic, nights, fallback, nativeNames, buildSource, generation, formats, uncoveredMonetNames)
+      IconBrowserSource(
+        key, pack, pack.entries.mapNotNull { e -> e.nativeName?.let { it to e } }.toMap(),
+        palettes, dynamic, nights, fallback, nativeNames, buildSource, generation, formats,
+        uncoveredMonetNames = monetProvenance?.uncovered ?: uncoveredMonetNames,
+        synthesizedMonetNames = monetProvenance?.synthesized.orEmpty(),
+        insetMonetNames = monetProvenance?.inset.orEmpty(),
+        monetProvenancePresent = monetProvenance != null,
+      )
     }
   }
 

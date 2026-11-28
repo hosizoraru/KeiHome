@@ -14,10 +14,54 @@ import os.kei.hyper.home.iconpack.*
 /** Adds native palette layers only to static artwork; authored programs and custom choices win. */
 internal object PublishedGenericMonet {
   const val UNCOVERED_MANIFEST_PATH = "keihome-uncovered-monet.txt"
+  const val PROVENANCE_MANIFEST_PATH = "keihome-monet-provenance.txt"
   const val MAX_UNCOVERED_MANIFEST_BYTES = 2 * 1024 * 1024
   private const val MAX_IMAGE = 4 * 1024 * 1024
   private val flat = Regex("res/drawable(?:-[A-Za-z0-9]+)*/([^/]+)\\.png")
   private data class NativePair(val image: ByteArray, val foreground: IntArray?)
+
+  internal data class MonetProvenance(
+    val uncovered: Set<String> = emptySet(),
+    val synthesized: Set<String> = emptySet(),
+    val inset: Set<String> = emptySet(),
+  )
+
+  internal class ProvenanceRecorder(
+    val uncovered: MutableSet<String> = linkedSetOf(),
+    val synthesized: MutableSet<String> = linkedSetOf(),
+    val inset: MutableSet<String> = linkedSetOf(),
+  ) {
+    fun snapshot(): MonetProvenance = MonetProvenance(uncovered.toSet(), synthesized.toSet(), inset.toSet())
+  }
+
+  fun encodeProvenance(provenance: MonetProvenance): ByteArray = buildList {
+    add("KeiHomeMonetProvenance1")
+    provenance.uncovered.asSequence().filter(::validNativeIconName).sorted().distinct()
+      .forEach { add("uncovered\t$it") }
+    provenance.synthesized.asSequence().filter(::validNativeIconName).sorted().distinct()
+      .forEach { add("synthesized\t$it") }
+    provenance.inset.asSequence().filter(::validNativeIconName).sorted().distinct()
+      .forEach { add("inset\t$it") }
+  }.joinToString("\n", postfix = "\n").toByteArray(Charsets.UTF_8)
+
+  fun decodeProvenance(bytes: ByteArray): MonetProvenance? {
+    if (bytes.isEmpty() || bytes.size > MAX_UNCOVERED_MANIFEST_BYTES) return null
+    val lines = bytes.toString(Charsets.UTF_8).lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+    if (lines.firstOrNull() != "KeiHomeMonetProvenance1") return null
+    val uncovered = linkedSetOf<String>()
+    val synthesized = linkedSetOf<String>()
+    val inset = linkedSetOf<String>()
+    for (line in lines.drop(1)) {
+      val parts = line.split('\t')
+      if (parts.size != 2 || !validNativeIconName(parts[1])) continue
+      when (parts[0]) {
+        "uncovered" -> uncovered += parts[1]
+        "synthesized" -> synthesized += parts[1]
+        "inset" -> inset += parts[1]
+      }
+    }
+    return MonetProvenance(uncovered, synthesized, inset)
+  }
 
   fun encodeUncoveredNames(names: Set<String>): ByteArray =
     names.asSequence().filter(::validNativeIconName).sorted().distinct()
@@ -82,6 +126,7 @@ internal object PublishedGenericMonet {
     insetFullBleed: Boolean = false,
     generatedPaletteNames: Set<String> = emptySet(),
     targets: List<IconPackComponent> = emptyList(),
+    provenance: ProvenanceRecorder? = null,
     onProgress: (Int, Int) -> Unit = { _, _ -> },
     check: () -> Unit = {},
   ): Boolean {
@@ -230,6 +275,7 @@ internal object PublishedGenericMonet {
         val padded = insetGeneratedPalette(name, manifest, read, ::paddingCoverage, check)
         if (padded != null) {
           writeEntries(mapOf(root + "mask.png" to padded))
+          provenance?.inset?.add(name)
           modified = true
           continue
         }
@@ -297,6 +343,7 @@ internal object PublishedGenericMonet {
         } ?: GenericMonetMask.foreground(pixels, size, plate, check) ?: continue
         val foreground = if (insetFullBleed)
           GenericMonetMask.insetFullBleed(extracted, size, paddingCoverage(size), check) else extracted
+        val actuallyInset = insetFullBleed && foreground !== extracted
         fun png(colors: IntArray): ByteArray {
           check()
           val mask = Bitmap.createBitmap(colors, size, size, Bitmap.Config.ARGB_8888)
@@ -327,9 +374,13 @@ internal object PublishedGenericMonet {
           layers.putAll(NativePaletteIcon.entries(pkgRoot, day, night, maskPng, platePng))
           animatingGroups[pkgRoot]?.let(replacedFancyPaths::addAll)
           writtenPackageRoots += pkgRoot
+          provenance?.synthesized?.add(pkgRoot)
+          if (actuallyInset) provenance?.inset?.add(pkgRoot)
         }
         writeEntries(layers)
         writtenPackageRoots += name
+        provenance?.synthesized?.add(name)
+        if (actuallyInset) provenance?.inset?.add(name)
         replacedFancyPaths.addAll(fancyGroups[name].orEmpty())
         animatingGroups[name]?.let(replacedFancyPaths::addAll)
         modified = true
@@ -407,13 +458,12 @@ internal object PublishedGenericMonet {
   }
 
   /**
-   * Generates native palette icons for installed launcher apps that are not covered by the
-   * theme archive at all. HyperOS sets `DeviceConfig.isDefaultIcon = false` whenever a custom
-   * icon pack is active, which disables the launcher's native APK monochrome path for every
-   * uncovered app. Generating verified `NativePaletteIcon` entries (preferring each app's
-   * official usable `<monochrome>` layer, falling back to `GenericMonetMask`) restores Monet
-   * coverage across Launcher and all cross-surface consumers while preserving real light/dark
-   * original artwork when Monet is off.
+   * Generates native palette fallbacks ONLY for installed launcher apps that are neither covered
+   * by the theme archive NOR already providing a usable native Android `<monochrome>` layer.
+   * Apps with a verified official `<monochrome>` layer stay native (zero redundant rasterization,
+   * zero ZIP bloat, live app-update tracking) and are tinted directly by HyperOS Launcher's native
+   * monochrome path (unlocked via KeiHome's monochrome gate + MonetResourcePolicy) and KeiHome's
+   * cross-surface renderers.
    */
   internal fun applyUncoveredInstalled(
     context: Context,
@@ -424,6 +474,7 @@ internal object PublishedGenericMonet {
     excluded: PreservedIconResources,
     insetFullBleed: Boolean = false,
     writtenNames: MutableSet<String>? = null,
+    provenance: ProvenanceRecorder? = null,
     check: () -> Unit = {},
   ): Boolean {
     check()
@@ -482,6 +533,14 @@ internal object PublishedGenericMonet {
       }.filterNot { it in written }
       if (namesToWrite.isEmpty()) continue
 
+      // Skip uncovered apps that already ship a usable official Android <monochrome> layer:
+      // they adapt to Monet natively without redundant PNG rasterization, MAML wrapping, or inset.
+      val officialMonochrome = OriginalAppIcons.renderMonochromeMask(context, target, 128, dark = false, check = check)
+      if (officialMonochrome != null) {
+        officialMonochrome.recycle()
+        continue
+      }
+
       val dayBitmap = OriginalAppIcons.render(context, target, size, dark = false, check = check, mask = shape)
         ?: continue
       val nightBitmap = OriginalAppIcons.render(context, target, size, dark = true, check = check, mask = shape)
@@ -491,27 +550,17 @@ internal object PublishedGenericMonet {
           if (i % size == 0) check()
           (minOf(dayPixels[i] ushr 24, maskAlpha[i]) shl 24) or 0x00ffffff
         }
-        val monoBitmap = OriginalAppIcons.renderMonochromeMask(context, target, size, dark = false, check = check)
-        val extracted = if (monoBitmap != null) {
+        val fgBitmap = OriginalAppIcons.renderAdaptiveForeground(context, target, size, dark = false, mask = shape, check = check)
+        val layered = if (fgBitmap != null) {
           try {
-            val monoPixels = IntArray(size * size).also { monoBitmap.getPixels(it, 0, size, 0, 0, size, size) }
-            IntArray(monoPixels.size) { i ->
-              if (i % size == 0) check()
-              (minOf(monoPixels[i] ushr 24, plate[i] ushr 24) shl 24) or 0x00ffffff
-            }
-          } finally { monoBitmap.recycle() }
-        } else {
-          val fgBitmap = OriginalAppIcons.renderAdaptiveForeground(context, target, size, dark = false, mask = shape, check = check)
-          val layered = if (fgBitmap != null) {
-            try {
-              val fgPixels = IntArray(size * size).also { fgBitmap.getPixels(it, 0, size, 0, 0, size, size) }
-              GenericMonetMask.layeredForeground(fgPixels, dayPixels, plate, size, check)
-            } finally { fgBitmap.recycle() }
-          } else null
-          layered ?: GenericMonetMask.foreground(dayPixels, size, plate, check) ?: continue
-        }
+            val fgPixels = IntArray(size * size).also { fgBitmap.getPixels(it, 0, size, 0, 0, size, size) }
+            GenericMonetMask.layeredForeground(fgPixels, dayPixels, plate, size, check)
+          } finally { fgBitmap.recycle() }
+        } else null
+        val extracted = layered ?: GenericMonetMask.foreground(dayPixels, size, plate, check) ?: continue
         val foreground = if (insetFullBleed)
           GenericMonetMask.insetFullBleed(extracted, size, maskAlpha, check) else extracted
+        val actuallyInset = insetFullBleed && foreground !== extracted
         val dayBytes = encodePng(dayBitmap)
         val nightBytes = if (nightBitmap != null && !nightBitmap.sameAs(dayBitmap)) encodePng(nightBitmap) else dayBytes
         val maskBytes = encodeMask(foreground)
@@ -521,6 +570,8 @@ internal object PublishedGenericMonet {
           entries.putAll(NativePaletteIcon.entries(name, dayBytes, nightBytes, maskBytes, plateBytes))
           written += name
           writtenNames?.add(name)
+          provenance?.uncovered?.add(name)
+          if (actuallyInset) provenance?.inset?.add(name)
           coveredOwners += name
         }
         writeEntries(entries)

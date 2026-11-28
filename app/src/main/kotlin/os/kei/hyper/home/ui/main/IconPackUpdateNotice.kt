@@ -7,9 +7,9 @@ import os.kei.hyper.home.iconpack.ColorOsFallbackRenderer
 import os.kei.hyper.home.iconpack.ExtraIcon
 import os.kei.hyper.home.iconpack.IconBuildInventory
 import os.kei.hyper.home.iconpack.IconGenerationManifest
+import os.kei.hyper.home.iconpack.IconMappingResolver
 import os.kei.hyper.home.iconpack.IconPackComponent
 import os.kei.hyper.home.iconpack.IconPackDescriptor
-import os.kei.hyper.home.iconpack.IconPackEntryIndex
 import os.kei.hyper.home.iconpack.IconPackFormat
 import os.kei.hyper.home.iconpack.IconPackSource
 import os.kei.hyper.home.iconpack.RecommendedPackageIcons
@@ -49,7 +49,7 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
   val pack = BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores)
   val previousMappings = source.generation?.recommendedMappings ?: RecommendedIconMappings()
   if (previousMappings.copy(weiboLite = recommendedMappings.weiboLite) != recommendedMappings) return true
-  val packageMappings by lazy { RecommendedPackageIcons(pack.entries, recommendedMappings) }
+  val resolver by lazy { IconMappingResolver(pack, recommendedMappings, customizedPackages) }
   if (source.generation?.customIconIdentity != customIconIdentity) return true
   if (source.generation?.extraIconPackages.orEmpty() != extraIconPackages) return true
   if ((source.generation?.monetUnadaptedIcons ?: false) != monetUnadaptedIcons) return true
@@ -70,7 +70,7 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
   if (previousMappings.weiboLite != recommendedMappings.weiboLite &&
     targets.any { it.packageName == RecommendedPackageIcons.WEIBO_LITE &&
       it.packageName !in effectivePreserved && it.packageName !in customizedPackages }) {
-    val withWeibo = if (recommendedMappings.weiboLite) packageMappings
+    val withWeibo = if (recommendedMappings.weiboLite) resolver.packageMappings
       else RecommendedPackageIcons(pack.entries, previousMappings)
     if (withWeibo.donor(IconPackComponent(RecommendedPackageIcons.WEIBO_LITE), null) != null) return true
   }
@@ -95,7 +95,7 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
   if (eligible.any { target ->
       target.packageName !in customizedPackages &&
         TelegramChannelIcons.foreignLauncherClass(target) != null &&
-        ((source.generation?.schemaVersion ?: 0) < IconGenerationManifest.TELEGRAM_COMPONENT_SCHEMA ||
+        ((source.generation?.schemaVersion ?: 0) < IconGenerationManifest.FOREIGN_SHIELD_SCHEMA ||
           nativeLauncherActivityName(target) !in names)
     }) return true
   val converted = pack.format !in setOf(IconPackFormat.MIUI_MTZ, IconPackFormat.MIUI_ICONS)
@@ -104,23 +104,21 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
     activeLauncherSelectionChanged(source, eligible, names)) return true
   if (source.generation?.nativeAdaptations?.any { (target, fingerprint) ->
       nativeAdaptations[target]?.let { it != fingerprint } == true } == true) return true
-  val components = pack.entries.mapNotNull { it.component }.toSet()
-  val channelFamily = os.kei.hyper.home.iconpack.TelegramChannelIcons(pack.entries, recommendedMappings.telegramChannels)
-  val index by lazy { IconPackEntryIndex(pack.entries) }
   return eligible.any { target ->
     if (target.packageName in customizedPackages) return@any false
     val aliases = nativeLauncherIconNames(target)
     val perfect = fallback.isPerfect
     if (aliases.any { it in names } || target.flattened in source.generation?.considered.orEmpty() ||
       pack.colorOsProfile?.source(target)?.requiresLiveIcon == true) false else {
-      val mapped = target in components || IconPackComponent(target.packageName) in components
+      val exact = resolver.exactMatch(target)
+      val mapped = exact != null
       val colorOs = (pack.colorOsProfile != null || colorOsForOtherPacks) &&
         ColorOsFallbackRenderer.dynamicReason(target.packageName, null) == null &&
         target.packageName != "com.xiaomi.calendar"
       val nativeFallback = target.packageName in systemPackages && aliases.any { it in source.entries }
-      val channel = channelFamily.donor(target, true, null) != null
+      val channel = resolver.telegram.donor(target, true, null) != null
       val packageMapping = target.packageName in RecommendedPackageIcons.TARGETS &&
-        packageMappings.donor(target, index.find(target)) != null
+        resolver.packageDonor(target, exact) != null
       (mapped || channel || packageMapping || colorOs || nativeFallback || perfect ||
         (effectiveNameMatching && target.packageName in systemPackages)) && canComplete(target)
     }

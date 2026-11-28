@@ -240,9 +240,10 @@ internal class IconPackRenderer(
         packageMappingExclusions = packageMappingExclusions + packageMappings.authoredTargets) }
     }
     private val supplement by supplementState
-    private val sourceEntries by lazy(LazyThreadSafetyMode.NONE) { IconPackEntryIndex(pack.entries) }
-    private val telegram by lazy(LazyThreadSafetyMode.NONE) { TelegramChannelIcons(pack.entries, recommendedMappings.telegramChannels) }
-    private val packageMappings by lazy(LazyThreadSafetyMode.NONE) { RecommendedPackageIcons(pack.entries, recommendedMappings) }
+    private val mappingResolver by lazy(LazyThreadSafetyMode.NONE) {
+      IconMappingResolver(pack, recommendedMappings, packageMappingExclusions)
+    }
+    private val packageMappings get() = mappingResolver.packageMappings
     private val nightProofs = mutableMapOf<String, Boolean>()
     private val nightResourceState = lazy(LazyThreadSafetyMode.NONE) {
       if (dark) android else when (val source = pack.source) {
@@ -265,7 +266,7 @@ internal class IconPackRenderer(
     fun usedRuntimeMonochrome(target: IconPackComponent): Boolean = target in runtimeMonochrome ||
       supplementState.isInitialized() && supplement?.usedRuntimeMonochrome(target) == true
 
-    private fun matching(target: IconPackComponent): IconPackEntry? = sourceEntries.find(target)
+    private fun matching(target: IconPackComponent): IconPackEntry? = mappingResolver.exactMatch(target)
 
     private fun hasNight(entry: IconPackEntry): Boolean = nightProofs.getOrPut(entry.key) {
       TelegramChannelIcons.declaredNight(entry) || run {
@@ -308,30 +309,31 @@ internal class IconPackRenderer(
       }
     }
 
-    fun completedEntry(target: IconPackComponent, existing: IconPackEntry?): IconPackEntry? {
-      val entry = allowedEntry(existing)
-      val donor = completionDonor(target, entry) ?: return entry
-      return if (target.packageName in RecommendedPackageIcons.TARGETS) donor.copy(component = target) else donor
+    fun completedEntry(target: IconPackComponent, existing: IconPackEntry?): IconPackEntry? =
+      mappingResolver.resolve(target, dark, existing, useExplicitExisting = true, supportsNight = ::hasNight)?.entry
+
+    fun completedResolution(target: IconPackComponent, base: IconMappingResolution?): IconMappingResolution? {
+      val entry = allowedEntry(base?.entry)
+      val donor = mappingResolver.completionDonor(target, dark, entry, ::hasNight) ?: return base?.takeIf { entry != null }
+      val resolvedEntry = if (target.packageName in RecommendedPackageIcons.TARGETS) donor.entry.copy(component = target)
+      else donor.entry
+      return donor.copy(entry = resolvedEntry)
     }
 
     private fun completionDonor(target: IconPackComponent, entry: IconPackEntry?): IconPackEntry? =
-      packageDonor(target, entry) ?: if ((pack.format == IconPackFormat.MIUI_ICONS || pack.format == IconPackFormat.MIUI_MTZ) &&
-        entry != null) null else telegram.donor(target, dark, entry, ::hasNight)
+      mappingResolver.completionDonor(target, dark, entry, ::hasNight)?.entry
 
     private fun monochromeTarget(target: IconPackComponent): IconPackComponent =
       completionDonor(target, allowedEntry(matching(target)))?.component ?: target
 
     private fun packageDonor(target: IconPackComponent, entry: IconPackEntry? = null): IconPackEntry? =
-      if (target.packageName in packageMappingExclusions) null
-      else packageMappings.donor(target, entry ?: matching(target))
+      mappingResolver.packageDonor(target, entry ?: matching(target))?.entry
 
     fun hasPackageMapping(target: IconPackComponent): Boolean =
       target.packageName in RecommendedPackageIcons.TARGETS && target.packageName !in preservedPackages &&
         (packageDonor(target) != null || supplement?.hasPackageMapping(target) == true)
 
-    private fun allowedEntry(entry: IconPackEntry?): IconPackEntry? = entry?.takeUnless {
-      !recommendedMappings.colorOsThemeStores && it.component in pack.recommendedAliases
-    }
+    private fun allowedEntry(entry: IconPackEntry?): IconPackEntry? = mappingResolver.allowedEntry(entry)
 
     private fun renderTargetArtwork(entry: IconPackEntry?, target: IconPackComponent?, sizePx: Int,
       check: () -> Unit, adaptiveMask: NativeAdaptiveIconMask?): Bitmap? {

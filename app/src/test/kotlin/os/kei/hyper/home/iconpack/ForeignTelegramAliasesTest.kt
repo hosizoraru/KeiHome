@@ -56,6 +56,60 @@ class ForeignTelegramAliasesTest {
     ), additions.keys)
   }
 
+  @Test fun shieldsMultiActivityForeignForkAndRecordsProvenance() {
+    val first = IconPackComponent("xyz.nextalone.nnngram", "org.telegram.messenger.DefaultIcon")
+    val second = IconPackComponent("xyz.nextalone.nnngram", "org.telegram.messenger.AquaIcon")
+    val image = png(3)
+    val result = ForeignTelegramAliases.build(
+      paths = sequenceOf("fancy_icons/org.telegram.messenger.DefaultIcon/manifest.xml"),
+      targets = listOf(first, second),
+      nativeLayers = false,
+      check = {},
+      read = { error("Foreign artwork must never be copied") },
+      original = { _, _ -> image },
+    )
+    val firstExact = "${first.packageName}#org.telegram.messenger.DefaultIcon"
+    assertTrue("Multi-activity fork needs an exact MAML descriptor",
+      "fancy_icons/$firstExact/manifest.xml" in result.resources)
+    assertTrue(firstExact in result.shieldedOriginalNames)
+    assertTrue(result.shieldedAuthoredNames.isEmpty())
+  }
+
+  @Test fun shieldsOfficialBetaAndDoesNotOverwriteAuthoredLayeredIcons() {
+    val beta = IconPackComponent("org.telegram.messenger.beta", "org.telegram.messenger.DefaultIcon")
+    val betaFlat = png(4)
+    val betaResult = ForeignTelegramAliases.build(
+      paths = sequenceOf(
+        "fancy_icons/org.telegram.messenger.DefaultIcon/manifest.xml",
+        "res/drawable-xxhdpi/org.telegram.messenger.beta.png",
+      ),
+      targets = listOf(beta),
+      nativeLayers = false,
+      check = {},
+      read = { betaFlat },
+      original = { _, _ -> error("Authored beta artwork must be used") },
+    )
+    assertTrue("fancy_icons/org.telegram.messenger.beta/manifest.xml" in betaResult.resources)
+    assertTrue("org.telegram.messenger.beta" in betaResult.shieldedAuthoredNames)
+    assertTrue(betaResult.shieldedOriginalNames.isEmpty())
+
+    // Layered static 0.png/1.png must not be overwritten with APK original.
+    val layered = ForeignTelegramAliases.build(
+      paths = sequenceOf(
+        "fancy_icons/org.telegram.messenger.DefaultIcon/manifest.xml",
+        "res/drawable-xxhdpi/xyz.nextalone.nnngram/0.png",
+        "res/drawable-xxhdpi/xyz.nextalone.nnngram/1.png",
+      ),
+      targets = listOf(IconPackComponent("xyz.nextalone.nnngram", "org.telegram.messenger.DefaultIcon")),
+      nativeLayers = false,
+      check = {},
+      read = { png(5) },
+      original = { _, _ -> error("Authored layered static icon must not fall back to APK original") },
+    )
+    assertTrue("res/drawable-xxhdpi/xyz.nextalone.nnngram#org.telegram.messenger.DefaultIcon/0.png" in layered.resources)
+    assertTrue(layered.shieldedOriginalNames.isEmpty())
+  }
+
   private fun png(marker: Byte): ByteArray = ByteBuffer.allocate(33)
     .putLong(0x89504e470d0a1a0aUL.toLong()).putInt(13).putInt(0x49484452)
     .putInt(64).putInt(64).put(marker).array()

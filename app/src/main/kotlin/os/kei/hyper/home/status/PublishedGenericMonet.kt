@@ -127,11 +127,19 @@ internal object PublishedGenericMonet {
     generatedPaletteNames: Set<String> = emptySet(),
     targets: List<IconPackComponent> = emptyList(),
     provenance: ProvenanceRecorder? = null,
+    shieldedOriginalNames: Set<String> = emptySet(),
+    context: Context? = null,
     onProgress: (Int, Int) -> Unit = { _, _ -> },
     check: () -> Unit = {},
   ): Boolean {
     check()
     if (!enabled && !insetFullBleed) return false
+    val targetByName = buildMap {
+      for (target in targets) {
+        nativeLauncherActivityName(target)?.let { putIfAbsent(it, target) }
+        putIfAbsent(target.packageName, target)
+      }
+    }
     val fancyGroups = paths.filter { it.startsWith("fancy_icons/") }
       .groupBy { it.split('/', limit = 3)[1] }
     val animatingGroups = paths.filter {
@@ -338,12 +346,27 @@ internal object PublishedGenericMonet {
             GenericMonetMask.background(pixels, size, check)
           }
         }
-        val extracted = nativeDay?.foreground?.let {
-          GenericMonetMask.layeredForeground(it, pixels, plate, size, check)
-        } ?: GenericMonetMask.foreground(pixels, size, plate, check) ?: continue
-        val foreground = if (insetFullBleed)
-          GenericMonetMask.insetFullBleed(extracted, size, paddingCoverage(size), check) else extracted
-        val actuallyInset = insetFullBleed && foreground !== extracted
+        val isShieldedOriginal = name in shieldedOriginalNames
+        val officialMask = if (isShieldedOriginal && context != null) {
+          targetByName[name]?.let { target ->
+            OriginalAppIcons.renderMonochromeMask(context, target, size, dark = false, check = check)
+          }
+        } else null
+        val foreground: IntArray
+        val actuallyInset: Boolean
+        if (officialMask != null) {
+          foreground = try {
+            IntArray(size * size).also { officialMask.getPixels(it, 0, size, 0, 0, size, size) }
+          } finally { officialMask.recycle() }
+          actuallyInset = false
+        } else {
+          val extracted = nativeDay?.foreground?.let {
+            GenericMonetMask.layeredForeground(it, pixels, plate, size, check)
+          } ?: GenericMonetMask.foreground(pixels, size, plate, check) ?: continue
+          foreground = if (insetFullBleed)
+            GenericMonetMask.insetFullBleed(extracted, size, paddingCoverage(size), check) else extracted
+          actuallyInset = insetFullBleed && foreground !== extracted
+        }
         fun png(colors: IntArray): ByteArray {
           check()
           val mask = Bitmap.createBitmap(colors, size, size, Bitmap.Config.ARGB_8888)
@@ -374,12 +397,20 @@ internal object PublishedGenericMonet {
           layers.putAll(NativePaletteIcon.entries(pkgRoot, day, night, maskPng, platePng))
           animatingGroups[pkgRoot]?.let(replacedFancyPaths::addAll)
           writtenPackageRoots += pkgRoot
-          provenance?.synthesized?.add(pkgRoot)
+          if (isShieldedOriginal || pkgRoot in shieldedOriginalNames) {
+            provenance?.uncovered?.add(pkgRoot)
+          } else {
+            provenance?.synthesized?.add(pkgRoot)
+          }
           if (actuallyInset) provenance?.inset?.add(pkgRoot)
         }
         writeEntries(layers)
         writtenPackageRoots += name
-        provenance?.synthesized?.add(name)
+        if (isShieldedOriginal) {
+          provenance?.uncovered?.add(name)
+        } else {
+          provenance?.synthesized?.add(name)
+        }
         if (actuallyInset) provenance?.inset?.add(name)
         replacedFancyPaths.addAll(fancyGroups[name].orEmpty())
         animatingGroups[name]?.let(replacedFancyPaths::addAll)

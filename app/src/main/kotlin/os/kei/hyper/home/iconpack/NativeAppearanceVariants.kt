@@ -97,17 +97,57 @@ internal object NativeAppearanceVariants {
     // System frontends can ignore a flat override; their explicit descriptors stay authoritative.
     val systemNames = read(SystemIconFallbackManifest.PATH, SystemIconFallbackManifest.MAX_BYTES)
       ?.let { SystemIconFallbackManifest.decode(it).names }.orEmpty()
-    val competing = competingNames(entries.values.filterNot { it.isDirectory }.map { it.name })
+    val nonDirectoryPaths = entries.values.filterNot { it.isDirectory }.map { it.name }
+    val competing = competingNames(nonDirectoryPaths)
+    val generation = read(IconGenerationManifest.PATH, IconGenerationManifest.MAX_BYTES)?.let { bytes ->
+      runCatching { IconGenerationManifest.decode(bytes) }.getOrNull()
+    }
+    val foreignProtected = protectedForeignNames(nonDirectoryPaths, generation)
     val flattened = ArrayList<Selector>()
     var retained = 0
     for ((name, files) in groups) {
       check()
       val selector = if (name in systemNames || requiresDescriptor(name) || name in competing ||
-        "$FANCY$name/manifest.xml" !in files) null
+        name in foreignProtected || "$FANCY$name/manifest.xml" !in files) null
         else recognize(name, files, ::read)
       if (selector == null) retained++ else flattened += selector
     }
     return Plan(flattened, retained)
+  }
+
+  /**
+   * Packages launching through a foreign class (e.g. `xyz.nextalone.nnngram/org.telegram.messenger.DefaultIcon`
+   * or `org.telegram.messenger.beta/org.telegram.messenger.DefaultIcon`) must keep their `fancy_icons/`
+   * descriptor intact in static light/dark copies; otherwise HyperOS Launcher falls through to a bare
+   * foreign MAML program (like `fancy_icons/org.telegram.messenger.DefaultIcon/`) before checking flat PNGs.
+   */
+  private fun protectedForeignNames(
+    paths: Collection<String>,
+    generation: IconGenerationManifest?,
+  ): Set<String> {
+    val allOwners = hashSetOf<String>()
+    for (path in paths) {
+      CustomIconResources.owner(path)?.let(allOwners::add)
+    }
+    val protected = hashSetOf<String>()
+    for (owner in allOwners) {
+      val separator = owner.indexOf('#')
+      if (separator <= 0 || separator >= owner.lastIndex) continue
+      val pkg = owner.substring(0, separator)
+      val cls = owner.substring(separator + 1)
+      if (cls in allOwners || cls.startsWith("org.telegram.")) {
+        protected += pkg
+        protected += owner
+      }
+    }
+    generation?.activeLauncherTargets?.forEach { flattened ->
+      val component = IconPackComponent.parse(flattened) ?: return@forEach
+      if (ForeignLauncherClasses.needsArchiveShield(component, allOwners)) {
+        protected += component.packageName
+        nativeLauncherActivityName(component)?.let(protected::add)
+      }
+    }
+    return protected
   }
 
   /**

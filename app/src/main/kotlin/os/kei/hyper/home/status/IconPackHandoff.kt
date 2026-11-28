@@ -343,19 +343,46 @@ internal object IconPackHandoffs {
                 metadata(resolvedVersion, 80),
                 metadata(pack.description.author ?: pack.description.designer, 120),
               ).encode())
-              val telegramTargets = exportTargets.filterNot { it.packageName in custom.packages }
-              if (telegramTargets.any { TelegramChannelIcons.foreignLauncherClass(it) != null }) {
-                overlay.putAllInMemory(ForeignTelegramAliases.additions(sourceZip, telegramTargets, light.preservesNativeResources,
-                  { caller.ensureActive() }) { component, dark ->
-                  OriginalAppIcons.render(context, component, 144, dark) { caller.ensureActive() }?.let { bitmap ->
-                    try {
-                      java.io.ByteArrayOutputStream().use { buffer ->
-                        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, buffer))
-                        buffer.toByteArray()
-                      }
-                    } finally { bitmap.recycle() }
-                  }
-                })
+              val mappingProvenance = os.kei.hyper.home.iconpack.MappingProvenance.Recorder()
+              for (export in exports) {
+                export.mappedRules.forEach(mappingProvenance::recordRule)
+              }
+              val renderOriginalShield: (IconPackComponent, Boolean) -> ByteArray? = { component, dark ->
+                OriginalAppIcons.render(context, component, 144, dark) { caller.ensureActive() }?.let { bitmap ->
+                  try {
+                    java.io.ByteArrayOutputStream().use { buffer ->
+                      check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, buffer))
+                      buffer.toByteArray()
+                    }
+                  } finally { bitmap.recycle() }
+                }
+              }
+              val foreignCandidates = exportTargets.filterNot { it.packageName in custom.packages }
+              val preservedForeign = targets.filter {
+                it.packageName in preserved && it.packageName !in custom.packages &&
+                  os.kei.hyper.home.iconpack.ForeignLauncherClasses.foreignClass(it) != null
+              }
+              if (foreignCandidates.any { os.kei.hyper.home.iconpack.ForeignLauncherClasses.foreignClass(it) != null } ||
+                preservedForeign.isNotEmpty()) {
+                val bareOwners = if (preservedForeign.isNotEmpty()) {
+                  sourceZip.entries().asSequence().filterNot { it.isDirectory }
+                    .mapNotNullTo(hashSetOf()) { os.kei.hyper.home.iconpack.CustomIconResources.owner(it.name) }
+                } else emptySet()
+                val collidingPreserved = preservedForeign.filter { component ->
+                  os.kei.hyper.home.iconpack.ForeignLauncherClasses.foreignClass(component) in bareOwners
+                }
+                val shieldResult = ForeignTelegramAliases.build(
+                  sourceZip,
+                  foreignCandidates + collidingPreserved,
+                  light.preservesNativeResources,
+                  { caller.ensureActive() },
+                  renderOriginalShield,
+                )
+                if (shieldResult.resources.isNotEmpty()) {
+                  overlay.putAllInMemory(shieldResult.resources)
+                  mappingProvenance.shieldedOriginal += shieldResult.shieldedOriginalNames
+                  mappingProvenance.shieldedAuthored += shieldResult.shieldedAuthoredNames
+                }
               }
               if (completeSystemIconConfig) {
                 val paths = overlay.paths()
@@ -462,6 +489,8 @@ internal object IconPackHandoffs {
                   } else emptySet(),
                   targets = targets,
                   provenance = monetProvenance,
+                  shieldedOriginalNames = mappingProvenance.shieldedOriginal,
+                  context = context,
                   onProgress = { done, total -> monetProgress(done, total, "") },
                   check = { caller.ensureActive() },
                 )
@@ -487,6 +516,15 @@ internal object IconPackHandoffs {
                   overlay.excludeReplaced(replacedFancyPaths, writtenMonetPaths)
                   writeStage = ColorOsGenerationStage.MONET_WRITING
                 }
+              }
+              val mappingSnapshot = mappingProvenance.snapshot()
+              if (!mappingSnapshot.isEmpty) {
+                overlay.putInMemory(
+                  os.kei.hyper.home.iconpack.MappingProvenance.PATH,
+                  os.kei.hyper.home.iconpack.MappingProvenance.encode(mappingSnapshot),
+                )
+              } else {
+                overlay.exclude(os.kei.hyper.home.iconpack.MappingProvenance.PATH)
               }
 
               if (custom.selections.isNotEmpty()) {

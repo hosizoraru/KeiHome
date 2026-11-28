@@ -4,33 +4,71 @@ import java.util.zip.ZipFile
 
 /** Static lookup and MAML use different filenames for a launcher class outside its APK namespace. */
 internal object ForeignTelegramAliases {
+  data class ShieldResult(
+    val resources: Map<String, ByteArray> = emptyMap(),
+    val shieldedOriginalNames: Set<String> = emptySet(),
+    val shieldedAuthoredNames: Set<String> = emptySet(),
+  )
+
   fun additions(archive: ZipFile, targets: List<IconPackComponent>, nativeLayers: Boolean, check: () -> Unit,
     original: (IconPackComponent, dark: Boolean) -> ByteArray?): Map<String, ByteArray> =
-    additions(archive.entries().asSequence().filterNot { it.isDirectory }.map { it.name }, targets, nativeLayers, check,
+    build(archive, targets, nativeLayers, check, original).resources
+
+  fun build(
+    archive: ZipFile,
+    targets: List<IconPackComponent>,
+    nativeLayers: Boolean,
+    check: () -> Unit,
+    original: (IconPackComponent, dark: Boolean) -> ByteArray?,
+  ): ShieldResult =
+    build(
+      paths = archive.entries().asSequence().filterNot { it.isDirectory }.map { it.name },
+      targets = targets,
+      nativeLayers = nativeLayers,
+      check = check,
       read = { path ->
         archive.getInputStream(archive.getEntry(path)).use { it.readNBytes(CustomIconResources.MAX_BYTES + 1) }
-      }, original = original)
+      },
+      original = original,
+    )
 
   fun additions(
     paths: Sequence<String>, targets: List<IconPackComponent>, nativeLayers: Boolean, check: () -> Unit,
     read: (String) -> ByteArray,
     original: (IconPackComponent, dark: Boolean) -> ByteArray?,
-  ): Map<String, ByteArray> {
-    val candidates = targets.filter { TelegramChannelIcons.foreignLauncherClass(it) != null }.distinct()
-    if (candidates.isEmpty()) return emptyMap()
-    val wanted = candidates.flatMapTo(hashSetOf()) { target ->
+  ): Map<String, ByteArray> =
+    build(paths, targets, nativeLayers, check, read, original).resources
+
+  fun build(
+    paths: Sequence<String>,
+    targets: List<IconPackComponent>,
+    nativeLayers: Boolean,
+    check: () -> Unit,
+    read: (String) -> ByteArray,
+    original: (IconPackComponent, dark: Boolean) -> ByteArray?,
+  ): ShieldResult {
+    val distinctTargets = targets.distinct()
+    val foreignTargets = distinctTargets.filter { ForeignLauncherClasses.foreignClass(it) != null }
+    if (foreignTargets.isEmpty()) return ShieldResult()
+    val wanted = foreignTargets.flatMapTo(hashSetOf()) { target ->
       listOfNotNull(target.packageName, nativeLauncherActivityName(target))
     }
+    val allOwners = hashSetOf<String>()
     val owners = linkedMapOf<String, MutableList<String>>()
     for (path in paths) {
       check()
       val owner = CustomIconResources.owner(path) ?: continue
+      allOwners += owner
       if (owner in wanted) owners.getOrPut(owner) { arrayListOf() }.add(path)
     }
-    return buildMap {
+    val candidates = foreignTargets.filter { ForeignLauncherClasses.needsArchiveShield(it, allOwners) }
+    if (candidates.isEmpty()) return ShieldResult()
+    val shieldedOriginal = linkedSetOf<String>()
+    val shieldedAuthored = linkedSetOf<String>()
+    val resources = buildMap {
       var bytesCopied = 0L
-      fun copy(source: String, target: String, resources: List<String>) {
-        for (path in resources) {
+      fun copy(source: String, target: String, sourcePaths: List<String>) {
+        for (path in sourcePaths) {
           check()
           val payload = read(path)
           bytesCopied += payload.size
@@ -40,30 +78,49 @@ internal object ForeignTelegramAliases {
           put(name, bytes)
         }
       }
-      val activeCounts = targets.filter { it.className != null }.distinct().groupingBy { it.packageName }.eachCount()
+      val activeCounts = distinctTargets.filter { it.className != null }.groupingBy { it.packageName }.eachCount()
       for (target in candidates) {
         check()
         val pkg = target.packageName
         val exact = nativeLauncherActivityName(target) ?: continue
         val exactResources = owners[exact].orEmpty()
         val packageResources = owners[pkg].orEmpty()
-        if (exactResources.isEmpty() && packageResources.isNotEmpty()) copy(pkg, exact, packageResources)
+        if (exactResources.isEmpty() && packageResources.isNotEmpty()) {
+          copy(pkg, exact, packageResources)
+          shieldedAuthored += exact
+        }
 
         // A foreign class can use the package MAML root. Only derive that root from an
-        // activity when the package has a single active launcher component.
+        // activity when the package has a single active launcher component; multi-activity
+        // foreign packages get an explicit MAML descriptor on their qualified component name.
+        val singleLauncher = activeCounts[pkg] == 1
         val packageProgram = packageResources.any { isProgram(it, pkg) }
-        val needsPackageProgram = activeCounts[pkg] == 1 && !packageProgram
         val exactProgram = exactResources.filter { isProgram(it, exact) }
+        val needsPackageProgram = singleLauncher && !packageProgram
+        val needsExactProgram = !singleLauncher && exactProgram.isEmpty() && !packageProgram
         if (needsPackageProgram && exactProgram.isNotEmpty()) {
           copy(exact, pkg, exactProgram)
+          shieldedAuthored += pkg
         }
         val needsExact = exactResources.isEmpty() && packageResources.isEmpty()
-        if (!needsExact && (!needsPackageProgram || exactProgram.isNotEmpty())) continue
+        val needsDescriptor = (needsPackageProgram && exactProgram.isEmpty()) || needsExactProgram
+        if (!needsExact && !needsDescriptor) continue
+
         val authored = if (exactResources.isNotEmpty()) exactResources else packageResources
+        // Never overwrite authored layered static resources with APK original artwork.
+        if (authored.isNotEmpty() && flatPng(authored, false, read) == null) continue
         val day = flatPng(authored, false, read) ?: original(target, false) ?: continue
         val night = flatPng(authored, true, read)?.takeIf { NativeDayNightIcon.pngSize(it) == NativeDayNightIcon.pngSize(day) }
           ?: if (authored.isEmpty()) original(target, true) ?: day else day
-        if (needsExact) putAll(NativeDayNightIcon.artworkEntries(exact, day, night))
+        val fromOriginal = authored.isEmpty()
+        if (needsExact) {
+          putAll(NativeDayNightIcon.artworkEntries(exact, day, night, requiresNativeDescriptor = needsExactProgram))
+          if (fromOriginal) shieldedOriginal += exact else shieldedAuthored += exact
+        } else if (needsExactProgram) {
+          val entries = NativeDayNightIcon.entries(exact, day, night)
+          putAll(entries.filterKeys { it !in exactResources })
+          shieldedAuthored += exact
+        }
         if (needsPackageProgram) {
           val entries = NativeDayNightIcon.entries(pkg, day, night)
           putAll(entries.filterKeys { it !in packageResources })
@@ -74,9 +131,11 @@ internal object ForeignTelegramAliases {
             put("nightmode/$root/config.xml", CONFIG)
             put("nightmode/$root/0/quiet/quietImage.png", night)
           }
+          if (fromOriginal) shieldedOriginal += pkg else shieldedAuthored += pkg
         }
       }
     }
+    return ShieldResult(resources, shieldedOriginal, shieldedAuthored)
   }
 
   private fun isProgram(path: String, owner: String): Boolean {

@@ -138,6 +138,42 @@ class NativeAppearanceVariantsTest {
     }
   }
 
+  @Test fun keepsForeignTelegramForkAndOfficialChannelDescriptorsWhenBareDefaultIconExists() {
+    val entries = generated().toMutableMap()
+    val bare = "org.telegram.messenger.DefaultIcon"
+    val nnngram = "xyz.nextalone.nnngram"
+    val nnngramExact = "$nnngram#$bare"
+    val beta = "org.telegram.messenger.beta"
+    val betaExact = "$beta#$bare"
+    // Bare official DefaultIcon has layered competing resources (just like Perfect/MTZ packs),
+    // so its fancy_icons descriptor survives flattening.
+    entries.putAll(NativePaletteIcon.entries(bare, light, dark, mono, shape))
+    entries["res/drawable-xxhdpi/$bare/0.png"] = light
+    entries["res/drawable-xxhdpi/$bare/1.png"] = dark
+    // Nnngram has a Monet-upgraded package descriptor + qualified static alias (no competing layers).
+    entries.putAll(NativePaletteIcon.entries(nnngram, light, dark, mono, shape))
+    entries["res/drawable-xxhdpi/$nnngramExact.png"] = light
+    entries["nightmode/res/drawable-xxhdpi/$nnngramExact.png"] = dark
+    // Official Beta has a Day/Night package descriptor + qualified static alias.
+    entries.putAll(NativeDayNightIcon.entries(beta, light, dark))
+    entries["res/drawable-xxhdpi/$betaExact.png"] = light
+    entries["nightmode/res/drawable-xxhdpi/$betaExact.png"] = dark
+
+    val lightOut = File(folder.root, "foreign-light.icons")
+    val darkOut = File(folder.root, "foreign-dark.icons")
+    val result = NativeAppearanceVariants.write(archive(entries, "foreign-source.zip"), lightOut, darkOut)
+    // Only plain and palette are flattened; bare DefaultIcon, nnngram, and beta descriptors stay intact.
+    assertEquals(2, result.flattened)
+    for (copy in listOf(read(lightOut), read(darkOut))) {
+      assertTrue("Nnngram MAML shield must survive static copy flattening",
+        "fancy_icons/$nnngram/manifest.xml" in copy)
+      assertTrue("Beta MAML shield must survive static copy flattening",
+        "fancy_icons/$beta/manifest.xml" in copy)
+      assertTrue("fancy_icons/$bare/manifest.xml" in copy)
+      assertFalse("Ordinary plain icon still flattens", "fancy_icons/$plain/manifest.xml" in copy)
+    }
+  }
+
   @Test fun selectsTheOriginalOnlyWhileAFlattenedPaletteIsLive() {
     assertEquals(NativeAppearanceVariants.Role.DARK, NativeAppearanceVariants.target(true, false, true))
     assertEquals(NativeAppearanceVariants.Role.LIGHT, NativeAppearanceVariants.target(false, false, true))

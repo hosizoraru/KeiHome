@@ -40,6 +40,7 @@ internal class LauncherIconRefreshRuntime(private val xposed: XposedInterface) {
   private val lifecycle = IconRefreshReloadLifecycle()
   private val frameworkManager = FrameworkManagerReceiver(
     runActive = { work -> lifecycle.withActiveRuntime { work() } },
+    frameworkName = { xposed.frameworkName },
     onFailure = { failure -> logFailure("could not open framework manager", failure) },
   )
   private val lock = lifecycle.lock

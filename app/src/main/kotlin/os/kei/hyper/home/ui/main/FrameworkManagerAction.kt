@@ -37,30 +37,37 @@ internal fun rememberFrameworkManagerAction(target: Int = FrameworkManagerProtoc
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   var opening by remember { mutableStateOf(false) }
-  var help by remember { mutableStateOf(false) }
-  Os4ActionDialog(show = help, title = stringResource(R.string.scope_open_manager),
-    summary = stringResource(R.string.framework_entry_help, FrameworkManagerProtocol.DIAL_CODE),
-    onDismissRequest = { help = false }, icon = actionIcon(PageActionIcon.SETTINGS),
+  var helpDialCode by remember { mutableStateOf<String?>(null) }
+  val activeDialCode = helpDialCode ?: FrameworkManagerProtocol.DIAL_CODE
+  Os4ActionDialog(show = helpDialCode != null, title = stringResource(R.string.scope_open_manager),
+    summary = stringResource(R.string.framework_entry_help, activeDialCode),
+    onDismissRequest = { helpDialCode = null }, icon = actionIcon(PageActionIcon.SETTINGS),
     actions = listOf(
       Os4DialogAction(stringResource(R.string.framework_entry_dial), role = GlassDialogButtonRole.Primary,
         onClick = {
-          val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", FrameworkManagerProtocol.DIAL_CODE, null))
-          runCatching { context.startActivity(intent); help = false }.onFailure {
+          val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", activeDialCode, null))
+          runCatching { context.startActivity(intent); helpDialCode = null }.onFailure {
             Toast.makeText(context, R.string.framework_entry_no_dialer, Toast.LENGTH_LONG).show()
           }
         }),
       Os4DialogAction(stringResource(R.string.framework_entry_copy), onClick = {
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(
-          ClipData.newPlainText("LSPosed", FrameworkManagerProtocol.DIAL_CODE))
-        help = false
+          ClipData.newPlainText("LSPosed", activeDialCode))
+        helpDialCode = null
       }),
-      Os4DialogAction(stringResource(R.string.logs_cancel), onClick = { help = false })))
+      Os4DialogAction(stringResource(R.string.logs_cancel), onClick = { helpDialCode = null })))
   return {
     if (!opening) {
       opening = true
       scope.launch {
-        try { help = !FrameworkManagerLauncher.open(context, target) }
-        finally { opening = false }
+        try {
+          if (!FrameworkManagerLauncher.open(context, target)) {
+            val flavor = FrameworkManagerLauncher.resolveFlavor() ?: FrameworkManagerProtocol.LSPOSED
+            helpDialCode = FrameworkManagerProtocol.dialCode(flavor)
+          }
+        } finally {
+          opening = false
+        }
       }
     }
   }

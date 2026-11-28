@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.os.Binder
 import android.os.Handler
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicLong
@@ -13,6 +14,7 @@ import os.kei.hyper.home.status.FrameworkManagerProtocol
 /** A fixed manager-launch operation, available only to this module's signed App. */
 internal class FrameworkManagerReceiver(
   private val runActive: (() -> Unit) -> Unit,
+  private val frameworkName: () -> String?,
   private val onFailure: (Throwable) -> Unit,
 ) {
   private data class Registration(val context: Context, val handler: Handler, val epoch: Long)
@@ -50,9 +52,19 @@ internal class FrameworkManagerReceiver(
             return
           runActive {
             if (!accepting()) return@runActive
-            val launch = FrameworkManagerProtocol.parasiticIntent(context, target, flavor)
+            val resolvedFlavor = if (flavor == FrameworkManagerProtocol.AUTO) {
+              FrameworkManagerProtocol.flavor(runCatching { frameworkName() }.getOrNull()) ?: return@runActive
+            } else {
+              flavor
+            }
+            val broadcast = FrameworkManagerProtocol.secretCodeIntent(resolvedFlavor)
             if (accepting() && deadline > SystemClock.elapsedRealtime()) {
-              context.startActivity(launch)
+              val identity = Binder.clearCallingIdentity()
+              try {
+                context.sendBroadcast(broadcast)
+              } finally {
+                Binder.restoreCallingIdentity(identity)
+              }
               resultCode = FrameworkManagerProtocol.OPENED
             }
           }

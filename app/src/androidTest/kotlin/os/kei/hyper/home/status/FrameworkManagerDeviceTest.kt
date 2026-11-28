@@ -23,13 +23,22 @@ import org.junit.runner.RunWith
 class FrameworkManagerDeviceTest {
   private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
-  @Test fun logIntentDeliversToAnAlreadyRunningHostActivity() {
-    val intent = FrameworkManagerProtocol.parasiticIntent(context,
-      FrameworkManagerProtocol.LOGS, FrameworkManagerProtocol.LSPOSED)
-    assertEquals("logs", intent.dataString)
-    assertEquals(FrameworkManagerProtocol.HOST, intent.component?.packageName)
-    assertTrue(intent.hasCategory("org.lsposed.manager.LAUNCH_MANAGER"))
-    assertNotEquals(0, intent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP)
+  @Test fun secretCodeIntentMatchesSdkAndTargetFramework() {
+    val modernLsposed = FrameworkManagerProtocol.secretCodeIntent(FrameworkManagerProtocol.LSPOSED, 29)
+    assertEquals("android.telephony.action.SECRET_CODE", modernLsposed.action)
+    assertEquals("android_secret_code://5776733", modernLsposed.dataString)
+    assertEquals("android", modernLsposed.`package`)
+    assertNotEquals(0, modernLsposed.flags and Intent.FLAG_RECEIVER_FOREGROUND)
+
+    val legacyLsposed = FrameworkManagerProtocol.secretCodeIntent(FrameworkManagerProtocol.LSPOSED, 28)
+    assertEquals("android.provider.Telephony.SECRET_CODE", legacyLsposed.action)
+    assertEquals("android_secret_code://5776733", legacyLsposed.dataString)
+    assertEquals("android", legacyLsposed.`package`)
+
+    val vector = FrameworkManagerProtocol.secretCodeIntent(FrameworkManagerProtocol.VECTOR, 35)
+    assertEquals("android.telephony.action.SECRET_CODE", vector.action)
+    assertEquals("android_secret_code://832867", vector.dataString)
+    assertEquals("android", vector.`package`)
   }
 
   @Test fun opensParasiticManagerFromActualAppUid() = runBlocking {

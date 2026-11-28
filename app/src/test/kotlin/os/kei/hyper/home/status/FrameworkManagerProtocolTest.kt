@@ -4,20 +4,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class FrameworkManagerProtocolTest {
-  @Test fun recognizesFrameworkNamesWithoutGuessingUnknownForks() {
-    assertEquals(0, FrameworkManagerProtocol.flavor("LSPosed"))
-    assertEquals(1, FrameworkManagerProtocol.flavor("vector"))
+  @Test fun recognizesKnownFrameworkFamiliesAndForks() {
+    assertEquals(FrameworkManagerProtocol.LSPOSED, FrameworkManagerProtocol.flavor("LSPosed"))
+    assertEquals(FrameworkManagerProtocol.LSPOSED, FrameworkManagerProtocol.flavor("ReLSPosed"))
+    assertEquals(FrameworkManagerProtocol.LSPOSED, FrameworkManagerProtocol.flavor("LSPosed_mod"))
+    assertEquals(FrameworkManagerProtocol.VECTOR, FrameworkManagerProtocol.flavor("vector"))
+    assertEquals(FrameworkManagerProtocol.VECTOR, FrameworkManagerProtocol.flavor("Vector (JingMatrix)"))
     assertNull(FrameworkManagerProtocol.flavor(null))
+    assertNull(FrameworkManagerProtocol.flavor("   "))
     assertNull(FrameworkManagerProtocol.flavor("unknown"))
-    assertNull(FrameworkManagerProtocol.flavor("LSPosed-extra"))
+    assertNull(FrameworkManagerProtocol.flavor("EdXposed"))
   }
 
   @Test fun acceptsOnlyKnownDestinationsAndFrameworkProtocols() {
-    for (target in 0..1) for (flavor in 0..1)
-      assertTrue(FrameworkManagerProtocol.valid(target, flavor, 2_500, 1_000))
+    for (target in FrameworkManagerProtocol.MAIN..FrameworkManagerProtocol.LOGS) {
+      for (flavor in FrameworkManagerProtocol.LSPOSED..FrameworkManagerProtocol.AUTO) {
+        assertTrue(FrameworkManagerProtocol.valid(target, flavor, 2_500, 1_000))
+      }
+    }
     for (bad in listOf(-1, 2, Int.MIN_VALUE, Int.MAX_VALUE)) {
-      assertFalse(FrameworkManagerProtocol.valid(bad, 0, 2_500, 1_000))
-      assertFalse(FrameworkManagerProtocol.valid(0, bad, 2_500, 1_000))
+      assertFalse(FrameworkManagerProtocol.valid(bad, FrameworkManagerProtocol.LSPOSED, 2_500, 1_000))
+    }
+    for (bad in listOf(-1, 3, Int.MIN_VALUE, Int.MAX_VALUE)) {
+      assertFalse(FrameworkManagerProtocol.valid(FrameworkManagerProtocol.MAIN, bad, 2_500, 1_000))
     }
   }
 
@@ -27,9 +36,20 @@ class FrameworkManagerProtocolTest {
     assertTrue(FrameworkManagerProtocol.valid(0, 0, 1_001, 1_000))
   }
 
-  @Test fun managerCategoriesRemainFrameworkSpecific() {
-    assertEquals("org.lsposed.manager", FrameworkManagerProtocol.managerPackage(0))
-    assertEquals("org.matrix.vector.manager", FrameworkManagerProtocol.managerPackage(1))
-    assertThrows(IllegalStateException::class.java) { FrameworkManagerProtocol.managerPackage(2) }
+  @Test fun managerPackagesRemainFrameworkSpecific() {
+    assertEquals("org.lsposed.manager", FrameworkManagerProtocol.managerPackage(FrameworkManagerProtocol.LSPOSED))
+    assertEquals("org.matrix.vector.manager", FrameworkManagerProtocol.managerPackage(FrameworkManagerProtocol.VECTOR))
+    assertThrows(IllegalStateException::class.java) { FrameworkManagerProtocol.managerPackage(FrameworkManagerProtocol.AUTO) }
+  }
+
+  @Test fun secretCodeBroadcastMatchesAndroidSdkVersionAndFramework() {
+    assertEquals("android.telephony.action.SECRET_CODE", FrameworkManagerProtocol.secretCodeAction(29))
+    assertEquals("android.telephony.action.SECRET_CODE", FrameworkManagerProtocol.secretCodeAction(37))
+    assertEquals("android.provider.Telephony.SECRET_CODE", FrameworkManagerProtocol.secretCodeAction(28))
+    assertEquals("android_secret_code://5776733", FrameworkManagerProtocol.secretCodeUri(FrameworkManagerProtocol.LSPOSED))
+    assertEquals("android_secret_code://832867", FrameworkManagerProtocol.secretCodeUri(FrameworkManagerProtocol.VECTOR))
+    assertEquals("*#*#5776733#*#*", FrameworkManagerProtocol.dialCode(FrameworkManagerProtocol.LSPOSED))
+    assertEquals("*#*#832867#*#*", FrameworkManagerProtocol.dialCode(FrameworkManagerProtocol.VECTOR))
+    assertThrows(IllegalStateException::class.java) { FrameworkManagerProtocol.secretCode(FrameworkManagerProtocol.AUTO) }
   }
 }

@@ -1,17 +1,7 @@
 package os.kei.hyper.home.xposed
 
-import android.content.BroadcastReceiver
-import android.app.UiModeManager
-import android.content.ComponentCallbacks
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.content.res.Configuration
-import android.content.res.Resources
 import android.graphics.Bitmap
-import android.database.ContentObserver
-import android.net.Uri
-import android.os.FileObserver
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
@@ -24,11 +14,12 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipFile
+import os.kei.hyper.home.iconpack.IconPackComponent
+import os.kei.hyper.home.iconpack.NativeAdaptiveIconMask
 import os.kei.hyper.home.iconpack.NativePaletteIcon
+import os.kei.hyper.home.iconpack.nativeLauncherActivityName
 import os.kei.hyper.home.iconpack.validDottedName
 import os.kei.hyper.home.xposed.SurfaceIconKeyIndex.Key
-import os.kei.hyper.home.iconpack.IconPackComponent
-import os.kei.hyper.home.iconpack.nativeLauncherActivityName
 
 /** Host-local, bounded snapshots. Hooks only read memory and enqueue; never decode or use Binder. */
 internal class CrossSurfaceIconCache(
@@ -57,6 +48,7 @@ internal class CrossSurfaceIconCache(
     require(maxEntries in 1..64)
     require(maxIdentities in maxEntries..2 * maxEntries)
   }
+
   private val keys = SurfaceIconKeyIndex()
   private data class Appearance(val dark: Boolean, val locale: Locale, val palette: Long)
   private val lock = java.lang.Object()
@@ -70,19 +62,10 @@ internal class CrossSurfaceIconCache(
   @Volatile private var cleanupComplete = false
   @Volatile private var cleanupStage = "not requested"
   private var cleanupScheduled = false
-  // Registration and cleanup run on the worker, including a registration already in flight at stop.
-  private var componentRegistered = false
-  private var receiverRegistered = false
-  private var paletteReceiverRegistered = false
-  private var settingsObserver: ContentObserver? = null
-  private var themeObserver: FileObserver? = null
+
   private val refreshAppearance = Runnable {
     invalidate()
-    if (active) beforeAppearanceReload?.let { step ->
-      try { step() } catch (failure: Exception) {
-        Log.w(TAG, "Host icon caches kept their previous artwork", failure)
-      }
-    }
+    if (active) runBeforeAppearanceReload()
   }
   private var appearanceRefreshQueued = false
   private var observedPalette: Long? = null
@@ -91,8 +74,9 @@ internal class CrossSurfaceIconCache(
   private val misses = hashSetOf<Key>()
   private val dynamicMinutes = hashMapOf<Key, Long>()
   private val weatherTemperature = WeatherIconTemperature()
-  private val cache = object : LruCache<Key, Bitmap>(maxEntries * SurfaceIconSnapshotRenderer.SIZE *
-    SurfaceIconSnapshotRenderer.SIZE * 4) {
+  private val cache = object : LruCache<Key, Bitmap>(
+    maxEntries * SurfaceIconSnapshotRenderer.SIZE * SurfaceIconSnapshotRenderer.SIZE * 4,
+  ) {
     override fun sizeOf(key: Key, value: Bitmap) = value.allocationByteCount
   }
   private var stamp: ThemeFileStamp? = null
@@ -105,47 +89,33 @@ internal class CrossSurfaceIconCache(
   private val drainWork = Runnable { drain() }
   private var warned = false
   private var notifyReady: Runnable? = null
-  private var configurationKey = configurationKey(context.resources.configuration)
-  private var appearanceConfiguration = Configuration(context.resources.configuration)
-  private val receiver = object : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-      if (intent.action == Intent.ACTION_TIME_TICK) {
-        synchronized(lock) {
-          if (active && dynamicMinutes.keys.any { it in wanted }) scheduleReadyLocked()
-        }
-        return
-      }
-      if (active) {
-        if (intent.action == CrossSurfaceIconEvents.PALETTE_CHANGED) paletteChanged() else appearanceChanged()
-      }
-    }
-  }
-  private val paletteReceiver = object : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-      if (active && intent.action == CrossSurfaceIconEvents.PALETTE_CHANGED &&
-        sentFromUid == Process.SYSTEM_UID) paletteChanged()
-    }
-  }
-  private val configuration = object : ComponentCallbacks {
-    override fun onConfigurationChanged(config: Configuration) {
+
+  private val observers = SurfaceAppearanceObserver(
+    context = context,
+    themeFile = themeFile,
+    watchThemeArchive = watchThemeArchive,
+    refreshOnMinute = refreshOnMinute,
+    systemPaletteEvents = systemPaletteEvents,
+    sharedStore = sharedStore,
+    isActive = { active },
+    onAppearanceChanged = ::appearanceChanged,
+    onPaletteChanged = ::paletteChanged,
+    onTimeTick = {
       synchronized(lock) {
-        appearanceConfiguration = Configuration(config)
-        val next = configurationKey(config)
-        if (next == configurationKey) return
-        configurationKey = next
-        appearanceChanged()
+        if (active && dynamicMinutes.keys.any { it in wanted }) scheduleReadyLocked()
       }
-    }
-    override fun onLowMemory() {
+    },
+    onLowMemory = {
       val notify = synchronized(lock) {
-        if (!active) return
+        if (!active) return@SurfaceAppearanceObserver
         store.bumpEpoch(notifyListeners = false)
         clearSnapshotsLocked()
         true
       }
       if (notify) sharedStore?.notifyLowMemory()
-    }
-  }
+    },
+  )
+
   fun start() {
     synchronized(lock) {
       // Instances are single-use. A late start must not resurrect a retired cache.
@@ -154,68 +124,17 @@ internal class CrossSurfaceIconCache(
       thread.start()
       handler = Handler(thread.looper)
       active = true
-      handler.post {
-        registerResources()
-      }
+      handler.post { observers.register(handler) }
       wanted.keys.forEach { enqueueLocked(it) }
     }
   }
 
-  private fun registerResources() {
-    fun register(action: () -> Unit) {
-      if (!active) return
-      try { action() } catch (failure: Exception) {
-        Log.w(TAG, "Some appearance events unavailable; native icon fallback retained", failure)
-      }
-    }
-    register {
-      context.registerComponentCallbacks(configuration)
-      componentRegistered = true
-    }
-    if (watchThemeArchive) register {
-      // Watch the directory so replacing the archive by rename keeps the watch alive.
-      themeObserver = object : FileObserver(requireNotNull(themeFile.parentFile),
-        CLOSE_WRITE or MOVED_TO or MOVED_FROM or DELETE) {
-        override fun onEvent(event: Int, path: String?) {
-          if (path == themeFile.name) appearanceChanged()
-        }
-      }.also { it.startWatching() }
-    }
-    register {
-      val paletteUri = Settings.System.getUriFor(NativePaletteIcon.STATE_KEY)
-      val nightUri = Settings.Secure.getUriFor("ui_night_mode")
-      val observer = object : ContentObserver(handler) {
-        override fun onChange(selfChange: Boolean, uri: Uri?) {
-          if (!active) return
-          if (uri == nightUri) appearanceChanged() else paletteChanged()
-        }
-        override fun onChange(selfChange: Boolean) {
-          if (active) paletteChanged()
-        }
-      }
-      context.contentResolver.registerContentObserver(paletteUri, false, observer)
-      settingsObserver = observer
-      context.contentResolver.registerContentObserver(nightUri, false, observer)
-    }
-    if (componentRegistered && settingsObserver != null) {
-      sharedStore?.attachObserverDriver()
-    }
-    register {
-      context.registerReceiver(receiver, IntentFilter().apply {
-        addAction(Intent.ACTION_CONFIGURATION_CHANGED)
-        addAction(Intent.ACTION_DATE_CHANGED)
-        if (refreshOnMinute) addAction(Intent.ACTION_TIME_TICK)
-        addAction(Intent.ACTION_TIME_CHANGED)
-        addAction(Intent.ACTION_TIMEZONE_CHANGED)
-        addAction("com.miui.home.ACTION_HD_ICON_UPDATE")
-        addAction(CrossSurfaceIconEvents.PALETTE_CHANGED)
-        addAction("android.intent.action.THEME_CHANGED")
-      }, null, handler, Context.RECEIVER_NOT_EXPORTED)
-      receiverRegistered = true
-      if (systemPaletteEvents) {
-        context.registerReceiver(paletteReceiver, IntentFilter(CrossSurfaceIconEvents.PALETTE_CHANGED),
-          "android.permission.INTERACT_ACROSS_USERS_FULL", handler, Context.RECEIVER_EXPORTED)
-        paletteReceiverRegistered = true
+  private fun runBeforeAppearanceReload() {
+    beforeAppearanceReload?.let { step ->
+      try {
+        step()
+      } catch (failure: Exception) {
+        Log.w(TAG, "Host icon caches kept their previous artwork", failure)
       }
     }
   }
@@ -228,11 +147,7 @@ internal class CrossSurfaceIconCache(
       if (observedPalette == palette) return
       observedPalette = palette
       invalidate()
-      beforeAppearanceReload?.let { step ->
-        try { step() } catch (failure: Exception) {
-          Log.w(TAG, "Host icon caches kept their previous artwork", failure)
-        }
-      }
+      runBeforeAppearanceReload()
     } catch (failure: Exception) {
       if (!warned) {
         warned = true
@@ -357,7 +272,9 @@ internal class CrossSurfaceIconCache(
           notifyReady = null
           active && generation == revision.get()
         }
-        if (publish) try { onReady.invoke() } catch (failure: Exception) {
+        if (publish) try {
+          onReady.invoke()
+        } catch (failure: Exception) {
           Log.w(TAG, "Native icon refresh unavailable", failure)
         }
       }
@@ -400,11 +317,7 @@ internal class CrossSurfaceIconCache(
       if (stampGeneration == generation && currentStamp != stamp) {
         closeArchive()
         invalidate()
-        beforeAppearanceReload?.let { step ->
-          try { step() } catch (failure: Exception) {
-            Log.w(TAG, "Host icon caches kept their previous artwork", failure)
-          }
-        }
+        runBeforeAppearanceReload()
         return false
       }
       stamp = currentStamp
@@ -413,15 +326,16 @@ internal class CrossSurfaceIconCache(
         currentStamp.size in 1..(1024L * 1024 * 1024)
       val canUseOriginal = key.name in originalOnMiss
       val component = IconPackComponent(key.name, key.activity)
-      if (acceptsComponent?.invoke(component) == false)
+      if (acceptsComponent?.invoke(component) == false) {
         return publish(key, generation, null, false, now)
+      }
       fun checkCurrent() { check(active && generation == revision.get()) }
       if (archiveGeneration != generation) {
         check(closeArchive())
         archiveGeneration = generation
       }
       val current = appearance ?: run {
-        val config = synchronized(lock) { Configuration(appearanceConfiguration) }
+        val config = observers.snapshotConfiguration()
         val mode = store.readNightMode(context, generation)
         val dark = ThemeAppearanceResolver.resolveDarkMode(
           context = context,
@@ -436,11 +350,7 @@ internal class CrossSurfaceIconCache(
           observedPalette = palette
           closeArchive()
           invalidate()
-          beforeAppearanceReload?.let { step ->
-            try { step() } catch (failure: Exception) {
-              Log.w(TAG, "Host icon caches kept their previous artwork", failure)
-            }
-          }
+          runBeforeAppearanceReload()
           return false
         }
         observedPalette = palette
@@ -449,68 +359,49 @@ internal class CrossSurfaceIconCache(
           deliveredConfig = config,
           preferHostResources = watchThemeArchive,
         )
-        Appearance(dark, locale, palette)
-          .also { appearance = it }
+        Appearance(dark, locale, palette).also { appearance = it }
       }
       val monetActive = current.palette ushr 48 == 1L
       if (!hasArchive && !canUseOriginal && !monetActive) return publish(key, generation, null, false, now)
-      fun acquireZip(): ZipFile? {
-        archiveLease?.let { return it.zip }
-        return when (val result = store.archive.acquire()) {
-          is ProcessThemeArchive.AcquireResult.Acquired -> {
-            if (result.lease.stamp != currentStamp) {
-              result.lease.close()
-              closeArchive()
-              invalidate()
-              beforeAppearanceReload?.let { step ->
-                try { step() } catch (failure: Exception) {
-                  Log.w(TAG, "Host icon caches kept their previous artwork", failure)
-                }
-              }
-              return null
-            }
-            archiveLease = result.lease
-            result.lease.zip
-          }
-          is ProcessThemeArchive.AcquireResult.Unavailable -> {
-            result.failure?.let { throw it }
-            null
-          }
-          is ProcessThemeArchive.AcquireResult.Missing -> null
+      val zip = if (hasArchive) acquireZip(currentStamp) else null
+      if (hasArchive && zip == null && archiveGeneration != generation) return false
+      var maskResolved = false
+      var cachedMask: NativeAdaptiveIconMask? = null
+      fun resolvedMask(): NativeAdaptiveIconMask? {
+        if (!maskResolved) {
+          cachedMask = zip?.let { SurfaceIconSnapshotRenderer.resolveMask(it, ::checkCurrent) }
+          maskResolved = true
         }
+        return cachedMask
       }
-      fun original(): Bitmap? = os.kei.hyper.home.iconpack.OriginalAppIcons.render(
-        context, component, SurfaceIconSnapshotRenderer.SIZE, current.dark, ::checkCurrent)
-      fun originalOrMonet(): Bitmap? = if (monetActive) {
-        val resolvedMask = archiveLease?.zip?.let { SurfaceIconSnapshotRenderer.resolveMask(it, ::checkCurrent) }
-          ?: os.kei.hyper.home.iconpack.OriginalIconShape.mask
-        os.kei.hyper.home.iconpack.OriginalAppIcons.renderTintedMonochrome(
-          context, component, SurfaceIconSnapshotRenderer.SIZE, current.dark, current.palette,
-          mask = resolvedMask, check = ::checkCurrent,
-        ) ?: original()
-      } else original()
-      if (hasArchive) {
-        val zip = acquireZip()
-        if (zip != null) {
-          val name = nativeLauncherActivityName(component) ?: key.name
-          bitmap = SurfaceIconSnapshotRenderer.render(zip, name, current.dark, current.locale,
-            now, current.palette, ::checkCurrent, packageName = key.name, originalIcon = ::originalOrMonet,
-            weatherTemperature = { global -> weatherTemperature.read(context, global, now) }) {
-            dynamic = true
-          }
+      if (zip != null) {
+        val name = nativeLauncherActivityName(component) ?: key.name
+        bitmap = SurfaceIconSnapshotRenderer.render(
+          zip = zip,
+          name = name,
+          dark = current.dark,
+          locale = current.locale,
+          now = now,
+          palette = current.palette,
+          check = ::checkCurrent,
+          packageName = key.name,
+          resolvedMask = resolvedMask(),
+          originalIcon = {
+            SurfaceIconSnapshotRenderer.renderMonetOrOriginal(
+              context, component, current.dark, current.palette, resolvedMask(),
+              allowOriginalFallback = true, check = ::checkCurrent,
+            )
+          },
+          weatherTemperature = { global -> weatherTemperature.read(context, global, now) },
+        ) {
+          dynamic = true
         }
       }
       if (bitmap == null && (canUseOriginal || monetActive)) {
-        bitmap = if (monetActive) {
-          val resolvedMask = archiveLease?.zip?.let { SurfaceIconSnapshotRenderer.resolveMask(it, ::checkCurrent) }
-            ?: os.kei.hyper.home.iconpack.OriginalIconShape.mask
-          os.kei.hyper.home.iconpack.OriginalAppIcons.renderTintedMonochrome(
-            context, component, SurfaceIconSnapshotRenderer.SIZE, current.dark, current.palette,
-            mask = resolvedMask, check = ::checkCurrent,
-          ) ?: if (canUseOriginal) original() else null
-        } else {
-          original()
-        }
+        bitmap = SurfaceIconSnapshotRenderer.renderMonetOrOriginal(
+          context, component, current.dark, current.palette, resolvedMask(),
+          allowOriginalFallback = canUseOriginal, check = ::checkCurrent,
+        )
       }
     } catch (failure: Exception) {
       if (active && generation == revision.get() && !warned) {
@@ -519,6 +410,28 @@ internal class CrossSurfaceIconCache(
       }
     }
     return publish(key, generation, bitmap, dynamic, now)
+  }
+
+  private fun acquireZip(currentStamp: ThemeFileStamp?): ZipFile? {
+    archiveLease?.let { return it.zip }
+    return when (val result = store.archive.acquire()) {
+      is ProcessThemeArchive.AcquireResult.Acquired -> {
+        if (result.lease.stamp != currentStamp) {
+          result.lease.close()
+          closeArchive()
+          invalidate()
+          runBeforeAppearanceReload()
+          return null
+        }
+        archiveLease = result.lease
+        result.lease.zip
+      }
+      is ProcessThemeArchive.AcquireResult.Unavailable -> {
+        result.failure?.let { throw it }
+        null
+      }
+      is ProcessThemeArchive.AcquireResult.Missing -> null
+    }
   }
 
   private fun publish(key: Key, generation: Long, bitmap: Bitmap?, dynamic: Boolean, now: Long): Boolean =
@@ -598,7 +511,9 @@ internal class CrossSurfaceIconCache(
       while (cleanupScheduled) {
         val remaining = deadline - System.nanoTime()
         if (remaining <= 0) return false
-        try { TimeUnit.NANOSECONDS.timedWait(lock, remaining) } catch (_: InterruptedException) {
+        try {
+          TimeUnit.NANOSECONDS.timedWait(lock, remaining)
+        } catch (_: InterruptedException) {
           Thread.currentThread().interrupt()
           return false
         }
@@ -609,7 +524,9 @@ internal class CrossSurfaceIconCache(
       if (Thread.currentThread() === thread || Looper.myLooper() == Looper.getMainLooper()) return false
       val remaining = deadline - System.nanoTime()
       if (remaining <= 0) return false
-      try { TimeUnit.NANOSECONDS.timedJoin(thread, remaining) } catch (_: InterruptedException) {
+      try {
+        TimeUnit.NANOSECONDS.timedJoin(thread, remaining)
+      } catch (_: InterruptedException) {
         Thread.currentThread().interrupt()
         return false
       }
@@ -623,42 +540,11 @@ internal class CrossSurfaceIconCache(
   private fun cleanup() {
     cleanupStage = "close archive"
     var complete = closeArchive()
-    sharedStore?.detachObserverDriver()
     if (sharedStore == null) {
       complete = store.close() && complete
     }
-    fun unregister(action: () -> Unit) {
-      try { action() } catch (failure: Exception) {
-        complete = false
-        Log.w(TAG, "Could not unregister icon-cache events; retirement remains blocked", failure)
-      }
-    }
     try {
-      themeObserver?.let { observer -> unregister {
-        cleanupStage = "stop theme archive observer"
-        observer.stopWatching()
-        themeObserver = null
-      } }
-      if (componentRegistered) unregister {
-        cleanupStage = "unregister component callbacks"
-        context.unregisterComponentCallbacks(configuration)
-        componentRegistered = false
-      }
-      if (receiverRegistered) unregister {
-        cleanupStage = "unregister receiver"
-        context.unregisterReceiver(receiver)
-        receiverRegistered = false
-      }
-      if (paletteReceiverRegistered) unregister {
-        cleanupStage = "unregister system palette receiver"
-        context.unregisterReceiver(paletteReceiver)
-        paletteReceiverRegistered = false
-      }
-      settingsObserver?.let { observer -> unregister {
-        cleanupStage = "unregister appearance settings observer"
-        context.contentResolver.unregisterContentObserver(observer)
-        settingsObserver = null
-      } }
+      complete = observers.unregisterAll { stage -> cleanupStage = stage } && complete
       synchronized(lock) {
         clearSnapshotsLocked()
         wanted.clear()
@@ -678,7 +564,5 @@ internal class CrossSurfaceIconCache(
   private companion object {
     const val TAG = "KeiHomeSurfaceIcons"
     const val STOP_TIMEOUT_MS = 5_000L
-    fun configurationKey(config: Configuration): String =
-      "${config.uiMode and Configuration.UI_MODE_NIGHT_MASK}:${config.locales.toLanguageTags()}"
   }
 }

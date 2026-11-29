@@ -4,18 +4,13 @@ import android.app.Application
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ResolveInfo
-import android.content.res.Resources
-import android.graphics.Bitmap
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
-import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.util.AtomicFile
 import android.util.Log
 import android.widget.ImageView
 import android.view.View
-import android.view.ViewGroup
 import io.github.libxposed.api.XposedInterface
 import java.io.File
 import java.lang.reflect.Field
@@ -43,35 +38,6 @@ internal fun shareAppIdentity(
   if (activity.icon != 0 && activity.icon != app.icon) return null
   return app.packageName?.takeIf { it.isNotBlank() }?.let {
     it to (activity.name ?: return null)
-  }
-}
-
-/** Reuse the wrapper and avoid invalidating ImageView when its image is unchanged. */
-internal class ShareIconPresentation(initialOriginal: Drawable?) {
-  var original: Drawable? = initialOriginal
-    private set
-  private var bitmap: Bitmap? = null
-  private var replacement: BitmapDrawable? = null
-
-  fun isReplacement(drawable: Drawable?): Boolean = drawable != null && drawable === replacement
-
-  fun updateOriginal(drawable: Drawable?) {
-    if (drawable !== replacement) original = drawable
-  }
-
-  fun desired(resources: Resources, next: Bitmap?, pending: Boolean = false): Drawable? {
-    if (next == null && pending && replacement != null) return replacement
-    if (next !== bitmap) {
-      bitmap = next
-      replacement = next?.let { BitmapDrawable(resources, it) }
-    }
-    return replacement ?: original
-  }
-
-  fun apply(view: ImageView, next: Bitmap?, pending: Boolean = false) {
-    val target = desired(view.resources, next, pending)
-    if (target == null && !isReplacement(view.drawable)) return
-    if (view.drawable !== target) view.setImageDrawable(target)
   }
 }
 
@@ -249,19 +215,15 @@ internal class HyperOsShareIcons(
     val target: java.lang.ref.WeakReference<Any>? = null,
   )
   private val lifecycle = ThemeCompatibilityLifecycle()
-  private val main = Handler(Looper.getMainLooper())
+  private val hooks = HostHookRegistry(xposed, "keihome.hyperos.share")
   private val views = WeakHashMap<ImageView, Bound>() // main-thread only
-  private val writing = ThreadLocal<Boolean>()
-  private val handles = mutableListOf<XposedInterface.HookHandle>()
   private val initialized = AtomicBoolean()
-  private val replayQueued = AtomicBoolean()
   @Volatile private var stopped = false
   @Volatile private var activeProfile: HyperOsShareProfile? = null
   @Volatile private var cache: CrossSurfaceIconCache? = null
   @Volatile private var worker: Thread? = null
-  private val replay = Runnable {
-    replayQueued.set(false)
-    if (!lifecycle.enter()) return@Runnable
+  private val replayGate = MainThreadReplayGate(onReplay = {
+    if (!lifecycle.enter()) return@MainThreadReplayGate
     try {
       views.entries.toList().forEach { (view, bound) ->
         if (!isStillBound(bound)) {
@@ -271,10 +233,10 @@ internal class HyperOsShareIcons(
         }
       }
     } finally { lifecycle.leave() }
-  }
+  })
 
   fun install(oldHooks: List<XposedInterface.HookHandle> = emptyList()) {
-    synchronized(handles) { handles.addAll(oldHooks) }
+    hooks.adopt(oldHooks)
     replace(Application::class.java.getDeclaredMethod("attach", Context::class.java), "attach") { chain ->
       val result = chain.proceed()
       if (lifecycle.enter()) try {
@@ -383,7 +345,7 @@ internal class HyperOsShareIcons(
         // Intercept async ResolverListAdapter.loadIcon completions that call setImageDrawable
         // on tracked app-target ImageViews after bind/expand, preserving our Monet snapshot.
         replace(ImageView::class.java.getDeclaredMethod("setImageDrawable", Drawable::class.java), "setImageDrawable") { chain ->
-          if (writing.get() == true || Looper.myLooper() != Looper.getMainLooper() || !lifecycle.enter()) {
+          if (replayGate.isWriting || Looper.myLooper() != Looper.getMainLooper() || !lifecycle.enter()) {
             return@replace chain.proceed()
           }
           try {
@@ -413,7 +375,7 @@ internal class HyperOsShareIcons(
             chain.proceed()
           } finally { lifecycle.leave() }
         }
-        main.post { adoptVisibleRows(profile, application) }
+        replayGate.post { adoptVisibleRows(profile, application) }
         xposed.log(Log.INFO, TAG, "HyperOS app-target icons enabled; bounded async cache, native actions retained")
       } catch (failure: Exception) {
         Log.w(TAG, "OEM share contract unavailable; retaining native behavior", failure)
@@ -423,20 +385,9 @@ internal class HyperOsShareIcons(
     task.start()
   }
 
-  private fun queueReplay() {
-    if (!stopped && replayQueued.compareAndSet(false, true) && !main.post(replay))
-      replayQueued.set(false)
-  }
+  private fun queueReplay() = replayGate.queue(stopped)
 
-  private inline fun <T> withNativeWrite(block: () -> T): T {
-    val previous = writing.get()
-    writing.set(true)
-    return try {
-      block()
-    } finally {
-      if (previous == null) writing.remove() else writing.set(previous)
-    }
-  }
+  private inline fun <T> withNativeWrite(block: () -> T): T = replayGate.withNativeWrite(block)
 
   private fun isStillBound(bound: Bound): Boolean {
     val holderRef = bound.holder ?: return true
@@ -520,29 +471,8 @@ internal class HyperOsShareIcons(
         Class.forName("androidx.recyclerview.widget.RecyclerView\$ViewHolder", false, classLoader)
           .getMethod("getAdapterPosition")
       }.getOrNull()
-      val roots = LinkedHashSet<View>()
-      try {
-        val wmType = Class.forName("android.view.WindowManagerGlobal")
-        val global = wmType.getDeclaredMethod("getInstance").invoke(null)
-        val field = wmType.getDeclaredField("mViews").apply { isAccessible = true }
-        (field.get(global) as? List<*>)?.filterIsInstance<View>()?.forEach { roots.add(it) }
-      } catch (_: Throwable) {}
-      try {
-        val threadType = Class.forName("android.app.ActivityThread")
-        val thread = threadType.getDeclaredMethod("currentActivityThread").invoke(null)
-        val activities = threadType.getDeclaredField("mActivities").apply { isAccessible = true }
-          .get(thread) as? Map<*, *>
-        activities?.values?.take(8)?.forEach { record ->
-          val activity = record?.javaClass?.getDeclaredField("activity")?.apply { isAccessible = true }
-            ?.get(record) as? Activity
-          if (activity != null && activity.packageName == application.packageName && !activity.isFinishing) {
-            activity.window?.decorView?.let { roots.add(it) }
-          }
-        }
-      } catch (_: Throwable) {}
-      var budget = 2_048
-      fun walk(view: View) {
-        if (--budget < 0) return
+      val roots = ProcessWindowWalker.collectRoots(includeActivitiesForPackage = application.packageName)
+      ProcessWindowWalker.walk(roots, maxNodes = 2_048) { view ->
         val parent = view.parent
         if (recycler.isInstance(parent)) {
           val row = holderMethod.invoke(parent, view)
@@ -554,12 +484,7 @@ internal class HyperOsShareIcons(
             if (adapter != null && pos >= 0) captureAppRow(profile, adapter, row, pos, preload = true)
           }
         }
-        if (view is ViewGroup) for (i in 0 until view.childCount) {
-          if (budget <= 0) break
-          walk(view.getChildAt(i))
-        }
       }
-      roots.forEach { root -> if (budget > 0) walk(root) }
       xposed.log(Log.INFO, TAG, "Adopted ${views.size} visible OEM app-target rows")
     } catch (failure: Exception) {
       Log.w(TAG, "Visible OEM rows will refresh on their next native bind", failure)
@@ -576,26 +501,19 @@ internal class HyperOsShareIcons(
     }
   }
 
-  private fun replace(method: Method, name: String, hooker: XposedInterface.Hooker) {
-    val id = "keihome.hyperos.share.$name.v1"
-    val old = synchronized(handles) { handles.singleOrNull { it.id == id && it.executable == method } }
-    val installed = old?.replaceHook(hooker) ?: xposed.hook(method).setId(id).intercept(hooker)
-    synchronized(handles) { handles.remove(old); handles += installed }
-  }
+  private fun replace(method: Method, name: String, hooker: XposedInterface.Hooker) =
+    hooks.replace(method, name, hooker)
 
   override fun retire(saveState: () -> Unit): Boolean = lifecycle.retire(workersStopped = {
     stopped = true
-    main.removeCallbacksAndMessages(null)
+    replayGate.clearAll()
     val task = worker
     if (task?.isAlive == true) task.join(1_000)
     val complete = task?.isAlive != true && (cache?.stop() ?: true)
-    main.removeCallbacksAndMessages(null)
+    replayGate.clearAll()
     complete
   }) {
-    for (handle in synchronized(handles) { handles.toList() }) {
-      handle.unhook()
-      synchronized(handles) { handles.remove(handle) }
-    }
+    hooks.unhookAll()
     views.clear()
     activeProfile = null
     saveState()

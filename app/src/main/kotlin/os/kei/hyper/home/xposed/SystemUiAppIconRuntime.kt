@@ -7,7 +7,6 @@ import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.graphics.drawable.Drawable
-import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.util.Log
@@ -65,18 +64,14 @@ internal class SystemUiAppIconRuntime(
   private data class Profile(val bitmap: Method, val consumer: Method)
   private val request = ThreadLocal<Request>()
   private val nativeRequest = ThreadLocal<android.service.notification.StatusBarNotification>()
-  private val writing = ThreadLocal<Boolean>()
   private val bindings = SystemUiAppIconBindings()
-  private val main = Handler(Looper.getMainLooper())
-  private val replayQueued = AtomicBoolean()
   private val boundLogged = AtomicBoolean()
   private val existingHeaderLogged = AtomicBoolean()
   private val appliedLogged = AtomicBoolean()
   private val customLogged = AtomicBoolean()
   private val statusBarLogged = AtomicBoolean()
-  private val replay = Runnable {
-    replayQueued.set(false)
-    if (stopped || !lifecycle.enter()) return@Runnable
+  private val replayGate = MainThreadReplayGate(onReplay = {
+    if (stopped || !lifecycle.enter()) return@MainThreadReplayGate
     try {
       bindings.snapshot().forEach { bound -> guard.run(Unit) { apply(bound) } }
       statusBar?.replay()
@@ -86,7 +81,7 @@ internal class SystemUiAppIconRuntime(
         if (refreshed > 0) report(Log.INFO, TAG, "Native notification handoff rows refreshed=$refreshed")
       }
     } finally { lifecycle.leave() }
-  }
+  })
 
   private val pendingNativeRefreshEpoch = java.util.concurrent.atomic.AtomicLong(-1L)
   private val lastNativeRefreshEpoch = java.util.concurrent.atomic.AtomicLong(-1L)
@@ -136,7 +131,7 @@ internal class SystemUiAppIconRuntime(
       systemPaletteEvents = true, refreshOnMinute = true, notifyOnMiss = true, watchThemeArchive = true,
       beforeAppearanceReload = {
         sharedStore?.let { pendingNativeRefreshEpoch.set(it.revision.get()) }
-        main.post(refreshNative)
+        replayGate.post(refreshNative)
       },
       sharedStore = sharedStore,
       onReady = { queueReplay(refreshRows = false) })
@@ -145,7 +140,7 @@ internal class SystemUiAppIconRuntime(
     foldGuard.run(Unit) {
       val native = SystemUiFoldedIconProfile.resolve(context, profile.bitmap.declaringClass)
       report(Log.INFO, TAG, "Native folded icon graph verified; existing-owner lookup=${native.discoversExisting}")
-      folded = SystemUiFoldedIconReplay(main) {
+      folded = SystemUiFoldedIconReplay(replayGate.handler) {
         if (!stopped && lifecycle.enter()) try {
           foldGuard.run(Unit) {
             val dependencies = synchronized(foldedSources) { foldedSources.toMap() }
@@ -337,7 +332,7 @@ internal class SystemUiAppIconRuntime(
     )) {
       val method = ImageView::class.java.getDeclaredMethod(name, type)
       replace(method, "$HOOK_ID.$name") { chain ->
-        if (!stopped && writing.get() != true) {
+        if (!stopped && !replayGate.isWriting) {
           (chain.thisObject as? ImageView)?.let { view -> guard.run(Unit) { bindings.clear(view) } }
         }
         chain.proceed()
@@ -565,16 +560,10 @@ internal class SystemUiAppIconRuntime(
     }
   }
 
-  private fun <T> write(action: () -> T): T {
-    val previous = writing.get()
-    writing.set(true)
-    return try { action() } finally {
-      if (previous == null) writing.remove() else writing.set(previous)
-    }
-  }
+  private inline fun <T> write(action: () -> T): T = replayGate.withNativeWrite(action)
 
   private fun bindNative(chain: XposedInterface.Chain, profile: SystemUiNotificationAppIconProfile): Any? {
-    if (stopped || writing.get() == true || !lifecycle.enter()) return chain.proceed()
+    if (stopped || replayGate.isWriting || !lifecycle.enter()) return chain.proceed()
     val previous = nativeRequest.get()
     val notification = chain.getArg(1) as? android.service.notification.StatusBarNotification
     if (notification == null) nativeRequest.remove() else nativeRequest.set(notification)
@@ -648,7 +637,7 @@ internal class SystemUiAppIconRuntime(
   }
 
   private fun bind(chain: XposedInterface.Chain, async: Boolean): Any? {
-    if (stopped || writing.get() == true || !lifecycle.enter()) return chain.proceed()
+    if (stopped || replayGate.isWriting || !lifecycle.enter()) return chain.proceed()
     try {
       val view = chain.thisObject as? ImageView ?: return chain.proceed()
       if (statusBar?.ownsView(view) == true) {
@@ -680,7 +669,7 @@ internal class SystemUiAppIconRuntime(
   private fun boundReady(bound: SystemUiAppIconBindings.Binding) {
     if (stopped || bindings.current(bound) == null) return
     logOnce(boundLogged, "Authenticated notification app-icon view bound")
-    if (Looper.myLooper() == main.looper) guard.run(Unit) { apply(bound) } else queueReplay()
+    if (Looper.myLooper() == Looper.getMainLooper()) guard.run(Unit) { apply(bound) } else queueReplay()
   }
 
   private fun apply(bound: SystemUiAppIconBindings.Binding) {
@@ -710,8 +699,7 @@ internal class SystemUiAppIconRuntime(
 
   private fun queueReplay(refreshRows: Boolean = false) {
     if (refreshRows) notificationRows?.markPending()
-    if (!stopped && replayQueued.compareAndSet(false, true) && !main.post(replay))
-      replayQueued.set(false)
+    replayGate.queue(stopped)
   }
 
   fun invalidate() {
@@ -722,7 +710,8 @@ internal class SystemUiAppIconRuntime(
   fun retirementStatus(): String =
     "cache=${cache?.retirementStatus() ?: "released"}, statusbar=${statusBar?.retirementStatus() ?: "released"}"
 
-  fun stop(deadline: Long = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)): Boolean {
+  /** Fire non-blocking stop signals early so worker teardown overlaps main-thread cleanup. */
+  fun requestStop() {
     folded?.stop()
     folded = null
     synchronized(foldedSources) { foldedSources.clear() }
@@ -732,17 +721,20 @@ internal class SystemUiAppIconRuntime(
       islandCacheField = null
     }
     notificationRows?.clear()
+    replayGate.cancelReplay()
+    replayGate.removeCallbacks(refreshNative)
+    nativeCaches = null
+    bindings.clear()
+    cache?.requestStop()
+  }
+
+  fun stop(deadline: Long = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)): Boolean {
+    requestStop()
     val stoppedStatus = try { statusBar?.stop(deadline) != false } catch (failure: Throwable) {
       recoverableSystemUiFailure(failure)
       reportFailure("status-bar app icon stop", failure)
       false
     }
-    // Keep the stopped probe gate until hook retirement drains already-admitted native calls.
-    main.removeCallbacks(replay)
-    main.removeCallbacks(refreshNative)
-    nativeCaches = null
-    replayQueued.set(false)
-    bindings.clear()
     val iconCache = cache ?: return stoppedStatus
     val stoppedCache = try {
       iconCache.requestStop()

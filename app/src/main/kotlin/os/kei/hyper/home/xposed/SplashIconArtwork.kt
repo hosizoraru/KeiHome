@@ -248,6 +248,7 @@ internal class SplashIconArtwork(
             }
 
             val resolvedMask = SurfaceIconSnapshotRenderer.resolveMask(zip)
+            val effectiveMask = resolvedMask ?: OriginalIconShape.mask
             val original by lazy(LazyThreadSafetyMode.NONE) {
               OriginalAppIcons.renderLaunchIcon(
                 context, activity, SurfaceIconSnapshotRenderer.SIZE, dark,
@@ -272,18 +273,7 @@ internal class SplashIconArtwork(
             when {
               preserved -> original
               themed != null -> Snapshot(themed, "applied-theme")
-              palette ushr 48 == 1L -> OriginalAppIcons.renderLaunchTintedMonochrome(
-                context, activity, SurfaceIconSnapshotRenderer.SIZE, dark, palette,
-                mask = resolvedMask ?: OriginalIconShape.mask,
-              )?.let { Snapshot(it, "original-monet") }
-                ?: OriginalAppIcons.renderLaunchIcon(
-                  context, activity, SurfaceIconSnapshotRenderer.SIZE, dark,
-                  mask = resolvedMask ?: OriginalIconShape.mask,
-                )?.let { Snapshot(it, "original-apk") }
-              else -> OriginalAppIcons.renderLaunchIcon(
-                context, activity, SurfaceIconSnapshotRenderer.SIZE, dark,
-                mask = resolvedMask ?: OriginalIconShape.mask,
-              )?.let { Snapshot(it, "original-apk") }
+              else -> renderLaunchFallback(context, activity, dark, palette, effectiveMask)
             }
           }
 
@@ -317,6 +307,23 @@ internal class SplashIconArtwork(
         }
       } ?: Result(null, "unavailable")
     }
+
+  private fun renderLaunchFallback(
+    context: Context,
+    activity: ActivityInfo,
+    dark: Boolean,
+    palette: Long,
+    mask: os.kei.hyper.home.iconpack.NativeAdaptiveIconMask,
+  ): Snapshot? {
+    if (palette ushr 48 == 1L) {
+      OriginalAppIcons.renderLaunchTintedMonochrome(
+        context, activity, SurfaceIconSnapshotRenderer.SIZE, dark, palette, mask = mask,
+      )?.let { return Snapshot(it, "original-monet") }
+    }
+    return OriginalAppIcons.renderLaunchIcon(
+      context, activity, SurfaceIconSnapshotRenderer.SIZE, dark, mask = mask,
+    )?.let { Snapshot(it, "original-apk") }
+  }
 
   private fun stockSnapshot(context: Context, activity: ActivityInfo, dark: Boolean): Snapshot? {
     val size = SurfaceIconSnapshotRenderer.SIZE

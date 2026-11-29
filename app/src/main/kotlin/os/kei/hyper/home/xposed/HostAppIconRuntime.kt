@@ -9,12 +9,10 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import android.net.Uri
-import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.util.Log
 import android.view.View
-import android.view.ViewGroup
 import android.widget.ImageView
 import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Method
@@ -81,30 +79,26 @@ internal class HostAppIconRuntime(
   override val exportedHostLoader: ClassLoader
     get() = classLoader
   private val lifecycle = ThemeCompatibilityLifecycle()
-  private val main = Handler(Looper.getMainLooper())
-  private val handles = mutableListOf<XposedInterface.HookHandle>()
-  private val writing = ThreadLocal<Boolean>()
+  private val hooks = HostHookRegistry(xposed, "keihome.host.appicons")
   private val requesting = ThreadLocal<ImageView>()
   private val started = AtomicBoolean()
-  private val replayQueued = AtomicBoolean()
   private val views = WeakHashMap<ImageView, SidebarIconPresentation>()
   private val currentUser = Process.myUid() / 100000
   private val identities = AppIconIdentityRegistry()
   @Volatile private var cache: CrossSurfaceIconCache? = null
   @Volatile private var stopped = false
   @Volatile private var worker: Thread? = null
-  private val replay = Runnable {
-    replayQueued.set(false)
-    if (!lifecycle.enter()) return@Runnable
+  private val replayGate = MainThreadReplayGate(onReplay = {
+    if (!lifecycle.enter()) return@MainThreadReplayGate
     try {
       if (!stopped) views.entries.toList().forEach { (view, bound) ->
         if (view.isShown && view.windowVisibility == View.VISIBLE) apply(view, bound)
       }
     } finally { lifecycle.leave() }
-  }
+  })
 
   fun install(oldHooks: List<XposedInterface.HookHandle> = emptyList()) {
-    synchronized(handles) { handles.addAll(oldHooks) }
+    hooks.adopt(oldHooks)
     replace(Application::class.java.getDeclaredMethod("onCreate"), "application") { chain ->
       if (!lifecycle.enter()) return@replace chain.proceed()
       try {
@@ -194,7 +188,7 @@ internal class HostAppIconRuntime(
         replace(ImageView::class.java.getDeclaredMethod("setImageDrawable", Drawable::class.java),
           "drawable") { chain ->
           val view = chain.thisObject as ImageView
-          if (writing.get() == true || Looper.myLooper() != Looper.getMainLooper() ||
+          if (replayGate.isWriting || Looper.myLooper() != Looper.getMainLooper() ||
             !lifecycle.enter()) return@replace chain.proceed()
           try {
             val original = chain.getArg(0) as? Drawable
@@ -227,7 +221,7 @@ internal class HostAppIconRuntime(
         replace(ImageView::class.java.getDeclaredMethod("setImageBitmap", Bitmap::class.java),
           "bitmap") { chain ->
           val view = chain.thisObject as ImageView
-          if (writing.get() == true || Looper.myLooper() != Looper.getMainLooper() ||
+          if (replayGate.isWriting || Looper.myLooper() != Looper.getMainLooper() ||
             !lifecycle.enter()) return@replace chain.proceed()
           try {
             val original = chain.getArg(0) as? Bitmap
@@ -290,7 +284,7 @@ internal class HostAppIconRuntime(
             } finally { lifecycle.leave() }
           }
         }
-        main.post {
+        replayGate.post {
           if (!lifecycle.enter()) return@post
           try { if (!stopped) adoptWindows() } finally { lifecycle.leave() }
         }
@@ -382,13 +376,7 @@ internal class HostAppIconRuntime(
     save(view, bound)
   }
 
-  private inline fun <T> withWriting(block: () -> T): T {
-    val previous = writing.get()
-    writing.set(true)
-    return try { block() } finally {
-      if (previous == null) writing.remove() else writing.set(previous)
-    }
-  }
+  private inline fun <T> withWriting(block: () -> T): T = replayGate.withNativeWrite(block)
 
   private fun save(view: ImageView, bound: SidebarIconPresentation) {
     // Bootstrap containers and the native fallback only; no module callback or runtime.
@@ -411,20 +399,12 @@ internal class HostAppIconRuntime(
     }
   }
 
-  private fun queueReplay() {
-    if (!stopped && replayQueued.compareAndSet(false, true) && !main.post(replay))
-      replayQueued.set(false)
-  }
+  private fun queueReplay() = replayGate.queue(stopped)
 
   private fun adoptWindows() {
     try {
-      val type = Class.forName("android.view.WindowManagerGlobal")
-      val owner = type.getDeclaredMethod("getInstance").invoke(null)
-      val roots = type.getDeclaredField("mViews").apply { isAccessible = true }.get(owner) as? List<*>
-        ?: return
-      var budget = 768
-      fun walk(view: View) {
-        if (--budget < 0) return
+      val roots = ProcessWindowWalker.collectRoots(maxGlobalRoots = 16)
+      ProcessWindowWalker.walk(roots, maxNodes = 768) { view ->
         if (view is ImageView && views.size < 96) {
           val state = view.getTag(TAG_KEY) as? Array<*>
           if (state?.size == 4 && state[0] == TAG_MAGIC) {
@@ -436,37 +416,25 @@ internal class HostAppIconRuntime(
             }
           }
         }
-        if (view is ViewGroup) for (index in 0 until view.childCount) {
-          if (budget <= 0) break
-          walk(view.getChildAt(index))
-        }
       }
-      roots.take(16).filterIsInstance<View>().forEach(::walk)
     } catch (failure: Exception) {
       xposed.log(Log.INFO, TAG, "Visible rows will refresh on native rebind", failure)
     }
   }
 
-  private fun replace(method: Method, name: String, hooker: XposedInterface.Hooker) {
-    val id = "keihome.host.appicons.$name.v1"
-    val old = synchronized(handles) { handles.singleOrNull { it.id == id && it.executable == method } }
-    val installed = old?.replaceHook(hooker) ?: xposed.hook(method).setId(id).intercept(hooker)
-    synchronized(handles) { handles.remove(old); handles += installed }
-  }
+  private fun replace(method: Method, name: String, hooker: XposedInterface.Hooker) =
+    hooks.replace(method, name, hooker)
 
   override fun retire(saveState: () -> Unit): Boolean = lifecycle.retire(workersStopped = {
     stopped = true
-    main.removeCallbacksAndMessages(null)
+    replayGate.clearAll()
     val task = worker
     if (task?.isAlive == true) task.join(1_000)
     val complete = task?.isAlive != true && (cache?.stop() ?: true)
-    main.removeCallbacksAndMessages(null)
+    replayGate.clearAll()
     complete
   }) {
-    for (handle in synchronized(handles) { handles.toList() }) {
-      handle.unhook()
-      synchronized(handles) { handles.remove(handle) }
-    }
+    hooks.unhookAll()
     views.clear()
     identities.clear()
     saveState()
@@ -488,21 +456,18 @@ internal class HostAppIconRuntime(
 }
 
 internal class SidebarIconPresentation(
-  val name: String, var original: Drawable?, val sticky: Boolean = false,
+  val name: String, initialOriginal: Drawable?, val sticky: Boolean = false,
 ) {
-  private var bitmap: Bitmap? = null
-  private var replacement: BitmapDrawable? = null
+  private val presentation = ImageViewIconPresentation(initialOriginal)
 
-  fun isReplacement(drawable: Drawable?): Boolean = drawable != null && drawable === replacement
+  var original: Drawable?
+    get() = presentation.original
+    set(value) { presentation.replaceOriginal(value) }
 
-  fun drawable(view: ImageView, next: Bitmap): BitmapDrawable {
-    if (bitmap !== next) {
-      bitmap = next
-      replacement = BitmapDrawable(view.resources, next)
-    }
-    return checkNotNull(replacement)
-  }
+  fun isReplacement(drawable: Drawable?): Boolean = presentation.isReplacement(drawable)
+
+  fun drawable(view: ImageView, next: Bitmap): BitmapDrawable = presentation.drawable(view.resources, next)
 
   fun image(view: ImageView, next: Bitmap?, pending: Boolean): Drawable? =
-    next?.let { drawable(view, it) } ?: if (pending) replacement ?: original else original
+    presentation.desired(view.resources, next, pending)
 }

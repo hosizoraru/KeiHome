@@ -1,5 +1,6 @@
 package os.kei.hyper.home.xposed
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -17,6 +18,7 @@ import java.util.Locale
 import java.util.WeakHashMap
 import java.util.zip.ZipFile
 import os.kei.hyper.home.iconpack.BoundedPackXml
+import os.kei.hyper.home.iconpack.IconPackComponent
 import os.kei.hyper.home.iconpack.IconMaskPolicy
 import os.kei.hyper.home.iconpack.IconPackLimits
 import os.kei.hyper.home.iconpack.NativeAppleDynamicIcon
@@ -28,6 +30,8 @@ import os.kei.hyper.home.iconpack.NativeIconShapeConfig
 import os.kei.hyper.home.iconpack.NativeLayerConfig
 import os.kei.hyper.home.iconpack.NativeLayerViewport
 import os.kei.hyper.home.iconpack.NativeWeatherLayerProgram
+import os.kei.hyper.home.iconpack.OriginalAppIcons
+import os.kei.hyper.home.iconpack.OriginalIconShape
 import os.kei.hyper.home.iconpack.IconPackException
 import os.kei.hyper.home.iconpack.validNativeIconName
 import os.kei.hyper.home.iconpack.validDottedName
@@ -74,6 +78,29 @@ internal object SurfaceIconSnapshotRenderer {
     return try {
       IconMaskPolicy.clipIfExceeds(bitmap, resolvedMask, check)
     } catch (failure: Throwable) { bitmap.recycle(); throw failure }
+  }
+
+  /** Unified Monet-monochrome -> original-APK fallback contract shared by cross-surface consumers. */
+  fun renderMonetOrOriginal(
+    context: Context,
+    component: IconPackComponent,
+    dark: Boolean,
+    palette: Long,
+    resolvedMask: NativeAdaptiveIconMask?,
+    allowOriginalFallback: Boolean,
+    check: () -> Unit = {},
+  ): Bitmap? {
+    val monetActive = palette ushr 48 == 1L
+    if (monetActive) {
+      OriginalAppIcons.renderTintedMonochrome(
+        context, component, SIZE, dark, palette,
+        mask = resolvedMask ?: OriginalIconShape.mask,
+        check = check,
+      )?.let { return it }
+    }
+    return if (allowOriginalFallback) {
+      OriginalAppIcons.render(context, component, SIZE, dark, check)
+    } else null
   }
 
   /** Resolve the published contract once per worker archive/generation, including no mask. */

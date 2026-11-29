@@ -3,13 +3,16 @@
 ## Task workflow
 
 - Use the requested outcome and its acceptance criteria to guide the work.
-  Continue through implementation and relevant verification within the
-  authorized scope. Make reversible implementation choices when the evidence
-  supports them and disclose assumptions that affect the result. Ask when
-  missing input blocks progress or an action needs authorization.
-- Check the current checkout and relevant runtime evidence before relying on
-  an earlier diagnosis. Use new feedback to update the affected acceptance
-  criteria and carry forward the rest of the agreed scope.
+  Continue through exploration, implementation, and targeted verification within
+  the authorized scope. Make reversible choices when the evidence supports them
+  and disclose assumptions that affect the result. Stop to ask only when
+  blocked, missing critical input, facing a material scope change, or before
+  destructive/irreversible actions.
+- Check the current checkout, callers, and relevant runtime evidence before
+  relying on an earlier diagnosis. Keep edits focused on the requested scope
+  and preserve unrelated code, comments, and behavior. Use new feedback to update
+  the affected acceptance criteria and carry forward the rest of the agreed
+  scope.
 - Use the current branch and checkout for routine work. Create a new branch
   or worktree when the user asks for one.
 
@@ -47,7 +50,8 @@
   motion as well as at the resting state. Recheck the affected state when a new
   screenshot or recording reveals a problem.
 - Close with a self-contained account of the outcome, checks actually run,
-  and any blocker, skip, or unverified surface.
+  and any blocker, skip, or unverified surface—readers should not need collapsed
+  intermediate updates to understand the result.
   Build, installation, Java hot reload, native initialization, and visible
   behavior each need their own evidence. Keep task-specific receipts with the
   run artifacts and durable conclusions in `docs/`.
@@ -73,7 +77,8 @@
 
 - Coordinate Gradle builds and device actions through one owner at a time.
   If delegation is enabled and in scope, independent source, log, and test
-  reviews can run in parallel. Give each reviewer a distinct question and
-  evidence target.
+  reviews can run in parallel using built-in read-only/research subagents;
+  avoid custom/plugin subagents unless explicitly requested, and give each
+  reviewer a distinct question and evidence target.
 - Close task-owned temporary jobs and remove disposable files when finished.
   Preserve requested running AVDs, original fixtures, mappings, and evidence.

@@ -1,19 +1,22 @@
 package os.kei.hyper.home.xposed
 
 import java.io.File
+import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.CRC32
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import os.kei.hyper.home.iconpack.BoundedPackXml
-import os.kei.hyper.home.iconpack.IconBuildInventory
-import os.kei.hyper.home.iconpack.IconGenerationManifest
 import os.kei.hyper.home.iconpack.IconPackArchive
-import os.kei.hyper.home.iconpack.IconPackFormat
 import os.kei.hyper.home.iconpack.IconPackException
 import os.kei.hyper.home.iconpack.IconPackLimits
 import os.kei.hyper.home.iconpack.IconRasterHeader
 import os.kei.hyper.home.iconpack.NativeMamlPair
 import os.kei.hyper.home.iconpack.NativeMamlCalendarPair
-import os.kei.hyper.home.iconpack.SystemIconFallbackManifest
+import os.kei.hyper.home.iconpack.NativePaletteIcon
 
 /** Admission for local, image-only icon modules. Unknown MAML programs remain ineligible. */
 internal object LocalNativeIconValidator {
@@ -38,103 +41,256 @@ internal object LocalNativeIconValidator {
     "and", "or", "not", "min", "max", "abs", "int", "round", "floor", "ceil")
 
   fun validate(file: File) {
-    // Reuse ZIP bounds, CRC, traversal/duplicate checks, and bounded XML parsing.
-    val unused = File.createTempFile("keihome-local-icons-", ".tmp", file.parentFile)
-    val index = try { IconPackArchive(limits).inspect(file, unused) } finally { unused.delete() }
-    require(index.format == IconPackFormat.MIUI_ICONS && index.entries.isNotEmpty()) {
-      "Expected a standalone local icons module"
+    // Single-pass central-directory ZIP bounds/collision checks + single content/CRC read pass.
+    if (!file.isFile || file.length() !in 1..limits.maxInputBytes) {
+      throw IconPackException("Archive size limit exceeded")
     }
     ZipFile(file).use { zip ->
-      val paths = zip.entries().asSequence().filterNot { it.isDirectory }.map { it.name }.toSet()
+      if (zip.size() !in 1..limits.maxEntries) throw IconPackException("Archive entry limit exceeded")
+      val allNames = HashSet<String>(zip.size())
+      val paths = LinkedHashSet<String>(zip.size())
+      val directories = HashSet<String>()
+      var expandedBytes = 0L
+      val entries = zip.entries()
+      while (entries.hasMoreElements()) {
+        if (Thread.currentThread().isInterrupted) throw InterruptedException("Local icon inspection interrupted")
+        val entry = entries.nextElement()
+        IconPackArchive.validatePath(entry.name)
+        val normalized = entry.name.removeSuffix("/")
+        if (!allNames.add(normalized)) throw IconPackException("Duplicate archive path: $normalized")
+        if (entry.method != ZipEntry.STORED && entry.method != ZipEntry.DEFLATED) {
+          throw IconPackException("Unsupported ZIP compression")
+        }
+        if (entry.size < 0 || entry.size > limits.maxEntryBytes || entry.compressedSize < 0 ||
+          entry.size > maxOf(1L, entry.compressedSize) * limits.maxCompressionRatio ||
+          entry.size > limits.maxExpandedBytes - expandedBytes
+        ) throw IconPackException("Archive expansion limit exceeded")
+        expandedBytes += entry.size
+        if (entry.isDirectory) {
+          if (entry.size != 0L) throw IconPackException("Corrupt ZIP directory")
+          zip.getInputStream(entry).use { input ->
+            if (input.read() != -1) throw IconPackException("Corrupt ZIP directory")
+          }
+          directories += normalized
+        } else {
+          paths += entry.name
+        }
+      }
+      for (name in allNames) {
+        var slash = name.indexOf('/')
+        while (slash >= 0) {
+          if (name.substring(0, slash) in paths) throw IconPackException("Archive file/directory collision")
+          slash = name.indexOf('/', slash + 1)
+        }
+      }
+      if (paths.any { it in directories }) throw IconPackException("Archive file/directory collision")
+      require("icons" !in paths && !("AndroidManifest.xml" in paths && "resources.arsc" in paths)) {
+        "Expected a standalone local icons module"
+      }
       val fancyPaths = paths.asSequence().filter { it.startsWith("fancy_icons/") }
         .groupBy { it.substringAfter('/').substringBefore('/') }
-      fun read(path: String, limit: Long): ByteArray {
-        val entry = requireNotNull(zip.getEntry(path))
-        require(entry.size in 1..limit) { "Local icon entry size limit: $path" }
-        val bytes = zip.getInputStream(entry).use { it.readNBytes((limit + 1).toInt()) }
+      val verifiedEntries = ConcurrentHashMap.newKeySet<String>(paths.size)
+      val totalVerifiedBytes = AtomicLong(0L)
+      fun readFrom(sourceZip: ZipFile, path: String, limit: Long): ByteArray {
+        val entry = requireNotNull(sourceZip.getEntry(path))
+        val effectiveLimit = minOf(limit, limits.maxEntryBytes)
+        require(entry.size in 1..effectiveLimit) { "Local icon entry size limit: $path" }
+        val bytes = sourceZip.getInputStream(entry).use { it.readNBytes((effectiveLimit + 1).toInt()) }
         require(bytes.size.toLong() == entry.size && CRC32().apply { update(bytes) }.value == entry.crc) {
           "Local icon integrity mismatch: $path"
         }
+        if (verifiedEntries.add(path)) {
+          val total = totalVerifiedBytes.addAndGet(bytes.size.toLong())
+          if (total > limits.maxExpandedBytes) throw IconPackException("Archive expansion limit exceeded")
+        }
         return bytes
       }
+      fun read(path: String, limit: Long): ByteArray = readFrom(zip, path, limit)
       val layered = LocalLayerIconValidator.validate(paths, ::read, ::validateStaticImage)
       val templates = PairTemplates()
-      val validatedImages = mutableSetOf<String>()
-      fun bitmap(path: String) {
-        if (path !in validatedImages) {
-          validateStaticImage(read(path, IMAGE_LIMIT))
-          validatedImages += path
-        }
-      }
+      val xmlCache = ValidatedXmlCache()
+      val maskCache = NativePaletteIcon.ValidatedMaskCache()
+
+      // Phase 1: Validate metadata, transform_config.xml, and reject unsupported paths up front.
+      val fancyGroupsToValidate = ArrayList<Pair<String, List<String>>>()
+      val standaloneBitmaps = ArrayList<String>()
+      val claimedFancy = HashSet<String>()
       for (path in paths) {
         if (Thread.currentThread().isInterrupted) throw InterruptedException("Local icon inspection interrupted")
+        if (path in layered) continue
         val metadata = os.kei.hyper.home.iconpack.KeiHomeArchiveMetadata.descriptor(path)
         when {
-          path in layered -> Unit
-          path in validatedImages -> Unit
           metadata != null -> metadata.validate(read(path, metadata.maxBytes.toLong()))
           path == "transform_config.xml" -> xml(read(path, limits.maxXmlBytes.toLong()), transform = true)
-          path.startsWith("fancy_icons/") && path.endsWith("/manifest.xml") -> {
-            val parts = path.split('/')
-            require(parts.size == 3) { "Unexpected local manifest location" }
-            val bytes = read(path, limits.maxXmlBytes.toLong())
-            val pair = templates.parse(bytes)
-            val calendar = if (pair == null) templates.calendar(bytes) else null
-            val images = pair?.let { setOf(it.light, it.dark) } ?: calendar?.images
-            if (images != null) {
-              val base = path.removeSuffix("manifest.xml")
-              for (name in images) {
-                val artwork = base + name
-                require(artwork in paths) { "Missing closed native image: $artwork" }
-                bitmap(artwork)
-              }
-              continue
-            }
-            val groupPaths = fancyPaths.getValue(parts[1]).toSet()
-            val base = path.removeSuffix("manifest.xml")
-            if ("${base}mask.png" in groupPaths) {
-              try {
-                GeneratedNativeIconValidator.validate(parts[1], paths, groupPaths, ::read)
-                // GeneratedNativeIconValidator -> NativePaletteIcon.recognizes already ran
-                // GeneratedIconPng.squareSize & requireAlphaMask (strictly stronger than
-                // validateStaticImage) on every PNG in this canonical palette directory.
-                for (entryPath in groupPaths) {
-                  if (entryPath.endsWith(".png")) validatedImages += entryPath
-                }
-                continue
-              } catch (verification: Exception) {
-                if (verification is InterruptedException) throw verification
-                try {
-                  xml(bytes, transform = false)
-                  continue
-                } catch (failure: Exception) {
-                  if (failure !is IconPackException && failure !is IllegalArgumentException) throw failure
-                  failure.addSuppressed(verification)
-                  throw IllegalArgumentException("Ineligible local icon manifest: $path", failure)
-                }
-              }
-            }
-            try {
-              xml(bytes, transform = false)
-            } catch (failure: Exception) {
-              if (failure !is IconPackException && failure !is IllegalArgumentException) throw failure
-              // Our own appended palette selectors may use Settings binders, but
-              // only their exact generated template and complete resources qualify.
-              try {
-                GeneratedNativeIconValidator.validate(parts[1], paths, groupPaths, ::read)
-              } catch (verification: Exception) {
-                if (verification is InterruptedException) throw verification
-                failure.addSuppressed(verification)
-                throw IllegalArgumentException("Ineligible local icon manifest: $path", failure)
-              }
+          path.startsWith("fancy_icons/") -> {
+            val group = path.substringAfter('/').substringBefore('/')
+            if (claimedFancy.add(group)) {
+              fancyGroupsToValidate += group to fancyPaths.getValue(group)
             }
           }
-          (path.startsWith("res/") || path.startsWith("nightmode/res/") || path.startsWith("fancy_icons/")) &&
-            (path.endsWith(".png") || path.endsWith(".webp")) -> bitmap(path)
+          (path.startsWith("res/") || path.startsWith("nightmode/res/")) &&
+            (path.endsWith(".png") || path.endsWith(".webp")) -> standaloneBitmaps += path
           else -> error("Unsupported local icon resource: $path")
         }
       }
+
+      fun validateFancyGroup(sourceZip: ZipFile, groupName: String, groupList: List<String>) {
+        if (Thread.currentThread().isInterrupted) throw InterruptedException("Local icon inspection interrupted")
+        fun localRead(p: String, limit: Long) = readFrom(sourceZip, p, limit)
+        val groupSet = groupList.toSet()
+        val validatedInGroup = HashSet<String>(groupList.size)
+        fun bitmap(p: String) {
+          if (validatedInGroup.add(p)) validateStaticImage(localRead(p, IMAGE_LIMIT))
+        }
+        val manifestPath = "fancy_icons/$groupName/manifest.xml"
+        if (manifestPath in groupSet) {
+          val bytes = localRead(manifestPath, limits.maxXmlBytes.toLong())
+          val pair = templates.parse(bytes)
+          val calendar = if (pair == null) templates.calendar(bytes) else null
+          val images = pair?.let { setOf(it.light, it.dark) } ?: calendar?.images
+          if (images != null) {
+            val base = "fancy_icons/$groupName/"
+            for (name in images) {
+              val artwork = base + name
+              require(artwork in paths) { "Missing closed native image: $artwork" }
+              bitmap(artwork)
+            }
+          } else {
+            val base = "fancy_icons/$groupName/"
+            var handledByGenerated = false
+            if ("${base}mask.png" in groupSet) {
+              try {
+                GeneratedNativeIconValidator.validate(groupName, paths, groupSet, maskCache, ::localRead)
+                for (entryPath in groupSet) {
+                  if (entryPath.endsWith(".png")) validatedInGroup += entryPath
+                }
+                handledByGenerated = true
+              } catch (verification: Exception) {
+                if (verification is InterruptedException) throw verification
+                try {
+                  xmlCache.validate(bytes) { xml(it, transform = false) }
+                  handledByGenerated = true
+                } catch (failure: Exception) {
+                  if (failure !is IconPackException && failure !is IllegalArgumentException) throw failure
+                  failure.addSuppressed(verification)
+                  throw IllegalArgumentException("Ineligible local icon manifest: $manifestPath", failure)
+                }
+              }
+            }
+            if (!handledByGenerated) {
+              try {
+                xmlCache.validate(bytes) { xml(it, transform = false) }
+              } catch (failure: Exception) {
+                if (failure !is IconPackException && failure !is IllegalArgumentException) throw failure
+                try {
+                  GeneratedNativeIconValidator.validate(groupName, paths, groupSet, maskCache, ::localRead)
+                } catch (verification: Exception) {
+                  if (verification is InterruptedException) throw verification
+                  failure.addSuppressed(verification)
+                  throw IllegalArgumentException("Ineligible local icon manifest: $manifestPath", failure)
+                }
+              }
+            }
+          }
+          validatedInGroup += manifestPath
+        }
+        for (p in groupList) {
+          if (Thread.currentThread().isInterrupted) throw InterruptedException("Local icon inspection interrupted")
+          if (p in layered || p in validatedInGroup) continue
+          when {
+            p.endsWith("/manifest.xml") -> {
+              val parts = p.split('/')
+              require(parts.size == 3) { "Unexpected local manifest location" }
+              error("Unexpected nested local icon manifest: $p")
+            }
+            p.endsWith(".png") || p.endsWith(".webp") -> bitmap(p)
+            else -> error("Unsupported local icon resource: $p")
+          }
+        }
+      }
+
+      // Phase 2: Validate fancy_icons groups and standalone rasters (parallel on large packs).
+      val totalUnits = fancyGroupsToValidate.size + standaloneBitmaps.size
+      val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
+      if (totalUnits < 64) {
+        for ((groupName, groupList) in fancyGroupsToValidate) {
+          validateFancyGroup(zip, groupName, groupList)
+        }
+        for (p in standaloneBitmaps) {
+          if (Thread.currentThread().isInterrupted) throw InterruptedException("Local icon inspection interrupted")
+          validateStaticImage(read(p, IMAGE_LIMIT))
+        }
+      } else {
+        val pool = Executors.newFixedThreadPool(workers) { r ->
+          Thread(r, "KeiHomeValidateWorker").apply { isDaemon = true }
+        }
+        try {
+          val futures = (0 until workers).map { workerIdx ->
+            pool.submit(Callable {
+              ZipFile(file).use { workerZip ->
+                var gIdx = workerIdx
+                while (gIdx < fancyGroupsToValidate.size) {
+                  val (groupName, groupList) = fancyGroupsToValidate[gIdx]
+                  validateFancyGroup(workerZip, groupName, groupList)
+                  gIdx += workers
+                }
+                var bIdx = workerIdx
+                while (bIdx < standaloneBitmaps.size) {
+                  if (Thread.currentThread().isInterrupted) throw InterruptedException("Local icon inspection interrupted")
+                  validateStaticImage(readFrom(workerZip, standaloneBitmaps[bIdx], IMAGE_LIMIT))
+                  bIdx += workers
+                }
+              }
+            })
+          }
+          try {
+            for (future in futures) {
+              if (Thread.currentThread().isInterrupted) throw InterruptedException("Local icon inspection interrupted")
+              try {
+                future.get()
+              } catch (e: ExecutionException) {
+                throw e.cause ?: e
+              }
+            }
+          } catch (failure: Throwable) {
+            futures.forEach { it.cancel(true) }
+            throw failure
+          }
+        } finally {
+          pool.shutdownNow()
+        }
+      }
+      require(verifiedEntries.size == paths.size) { "Unverified local icon archive entry" }
       require(paths.any { it.endsWith(".png") || it.endsWith(".webp") }) { "No local icon artwork" }
+    }
+  }
+
+  /** Thread-safe bounded exact-byte cache for validated authored XML manifests. */
+  private class ValidatedXmlCache {
+    private class Key(val bytes: ByteArray) {
+      private val hash = bytes.contentHashCode()
+      override fun equals(other: Any?) = other is Key && bytes.contentEquals(other.bytes)
+      override fun hashCode() = hash
+    }
+
+    private val entries = LinkedHashMap<Key, Unit>(64, 0.75f, true)
+
+    fun validate(bytes: ByteArray, checkXml: (ByteArray) -> Unit) {
+      if (bytes.size > PAIR_XML_LIMIT) {
+        checkXml(bytes)
+        return
+      }
+      val key = Key(bytes)
+      synchronized(entries) {
+        if (entries.containsKey(key)) return
+      }
+      checkXml(bytes)
+      synchronized(entries) {
+        if (entries.size >= 64 && !entries.containsKey(key)) {
+          entries.keys.firstOrNull()?.let(entries::remove)
+        }
+        entries[Key(bytes.copyOf())] = Unit
+      }
     }
   }
 
@@ -159,14 +315,18 @@ internal object LocalNativeIconValidator {
     private fun proof(bytes: ByteArray): Proof? {
       if (bytes.size > PAIR_XML_LIMIT) return null
       val key = Key(bytes)
-      entries[key]?.let { return it }
+      synchronized(entries) {
+        entries[key]?.let { return it }
+      }
       val pair = parser(bytes)
       val calendar = if (pair == null) NativeMamlCalendarPair.parse(bytes) {
         if (Thread.currentThread().isInterrupted) throw InterruptedException("Local icon inspection interrupted")
       } else null
       val proof = Proof(pair, calendar)
-      if (entries.size == 32) entries.remove(entries.keys.first())
-      entries[Key(bytes.copyOf())] = proof
+      synchronized(entries) {
+        if (entries.size == 32 && !entries.containsKey(key)) entries.remove(entries.keys.first())
+        entries[Key(bytes.copyOf())] = proof
+      }
       return proof
     }
   }

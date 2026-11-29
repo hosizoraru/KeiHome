@@ -18,13 +18,23 @@ internal object GeneratedNativeIconValidator {
     "night_clock_day_bg.png", "night_clock_day_hour_rectangle.png", "night_clock_day_minute_rectangle.png",
   )
 
-  fun validate(name: String, paths: Set<String>, read: (String, Long) -> ByteArray) {
+  fun validate(
+    name: String,
+    paths: Set<String>,
+    maskCache: NativePaletteIcon.ValidatedMaskCache? = null,
+    read: (String, Long) -> ByteArray,
+  ) {
     val root = "fancy_icons/$name/"
-    validate(name, paths, paths.filterTo(HashSet()) { it.startsWith(root) }, read)
+    validate(name, paths, paths.filterTo(HashSet()) { it.startsWith(root) }, maskCache, read)
   }
 
-  fun validate(name: String, paths: Set<String>, actualPaths: Set<String>,
-    read: (String, Long) -> ByteArray) {
+  fun validate(
+    name: String,
+    paths: Set<String>,
+    actualPaths: Set<String>,
+    maskCache: NativePaletteIcon.ValidatedMaskCache? = null,
+    read: (String, Long) -> ByteArray,
+  ) {
     val root = "fancy_icons/$name/"
     val cache = HashMap<String, ByteArray>()
     var pngLimit = PNG_LIMIT
@@ -83,7 +93,7 @@ internal object GeneratedNativeIconValidator {
         bytes("${root}day.png").contentEquals(light) &&
         (compact || bytes("${root}night.png").contentEquals(dark)) &&
         NativePaletteIcon.recognizes(name, manifest, light, dark, bytes("${root}mask.png"),
-          bytes("${root}bg.png"), legacyExpanded = legacyExpanded)) {
+          bytes("${root}bg.png"), legacyExpanded = legacyExpanded, maskCache = maskCache)) {
         "Incomplete or noncanonical generated palette icon: $name"
       }
       return

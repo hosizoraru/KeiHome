@@ -126,8 +126,9 @@ internal object NativeIconPackManager {
     try {
       return asSystemWorker {
         verifyInstalledContract(context)
-        stage = copyToStage(File(validatedMtzPath))
-        val archive = inspectArchive(checkNotNull(stage))
+        val staged = copyToStage(File(validatedMtzPath))
+        stage = staged.file
+        val archive = inspectArchive(staged.file, precomputedOuter = staged.outer)
         withNativeImporter(context) { pc ->
           val before = localIcons(pc)
           val existing = matches(before, archive)
@@ -205,7 +206,7 @@ internal object NativeIconPackManager {
             // retained import stage remains untouched until its association has been confirmed.
             var proof: File? = null
             try {
-              proof = copyToStage(original)
+              proof = copyToStage(original).file
               approveConverted(pc, proof, archive, convertedOrigin, result)
             } catch (failure: Exception) {
               grantUnavailable(result, failure)
@@ -279,34 +280,40 @@ internal object NativeIconPackManager {
     val dark = File(folder, "dark.icons")
     try {
       restoreThemeLabel(folder)
+      val primarySha1 = MessageDigest.getInstance("SHA-1")
+      val primarySha256 = MessageDigest.getInstance("SHA-256")
       ZipFile(original).use { zip ->
         val entry = zip.getEntry("icons") ?: throw InvalidArchive("Missing icons module")
         if (entry.size !in 1..MAX_ARCHIVE_BYTES) throw InvalidArchive("Icons module size limit")
         zip.getInputStream(entry).use { input ->
           withOwnedFd(Os.open(primary.path, OsConstants.O_WRONLY or OsConstants.O_CREAT or
             OsConstants.O_EXCL or OsConstants.O_NOFOLLOW or OsConstants.O_CLOEXEC, 0x180)) { fd ->
-            FileOutputStream(fd).use { output ->
+            java.io.BufferedOutputStream(FileOutputStream(fd), 65536).use { output ->
               val buffer = ByteArray(64 * 1024)
               var copied = 0L
               while (true) {
                 checkInterrupted()
                 val count = input.read(buffer)
                 if (count < 0) break
+                if (count == 0) continue
                 copied += count
                 if (copied > entry.size) throw InvalidArchive("Icons module grew while extracting")
                 output.write(buffer, 0, count)
+                primarySha1.update(buffer, 0, count)
+                primarySha256.update(buffer, 0, count)
               }
               if (copied != entry.size) throw InvalidArchive("Incomplete icons module")
             }
           }
         }
       }
-      if (ConvertedIconArchive.digest(primary) != proof.icons) {
+      val primaryDigests = ConvertedIconArchive.Digests(hex(primarySha1.digest()), hex(primarySha256.digest()))
+      if (primaryDigests != proof.icons) {
         throw InvalidArchive("Imported icons no longer match the converted proof")
       }
-      val result = NativeAppearanceVariants.write(primary, light, dark, check = ::checkInterrupted)
-      ConvertedIconArchive.validateIconsFile(light, proof.origin)
-      ConvertedIconArchive.validateIconsFile(dark, proof.origin)
+      val result = NativeAppearanceVariants.write(
+        primary, light, dark, check = ::checkInterrupted, verifyDerived = true,
+      )
       val lightDigest = ConvertedIconArchive.digest(light)
       val darkDigest = ConvertedIconArchive.digest(dark)
       if (setOf(proof.icons.sha256, lightDigest.sha256, darkDigest.sha256).size != 3) {
@@ -476,10 +483,11 @@ internal object NativeIconPackManager {
     result: ImportResult): ImportResult {
     if (origin == null) return result
     return try {
-      val proof = ConvertedIconArchive.inspect(stage, origin)
-      require(proof.archive.sha1 == archive.hash && proof.icons.sha1 == archive.iconHash) {
-        "Converted proof no longer matches the imported archive"
-      }
+      require(ConvertedIconArchive.supportsOrigin(origin)) { "Unapproved conversion origin" }
+      // Avoid duplicate 400 MB extraction/inspection in system_server: Themes' guarded
+      // ConvertedIconGrants.register performs the authoritative fail-closed ConvertedIconArchive.inspect
+      // on stage and rejects any mismatch before granting approval.
+      val proof = ConvertedIconArchive.Proof(origin, archive.archive, archive.icons)
       val data = Parcel.obtain()
       val reply = Parcel.obtain()
       try {
@@ -641,7 +649,11 @@ internal object NativeIconPackManager {
   }
 
   private data class NativeIcon(val localId: String, val name: String?, val hash: String?, val parentHash: String?)
-  private data class Archive(val hash: String, val iconHash: String)
+  private data class Archive(val archive: ConvertedIconArchive.Digests, val icons: ConvertedIconArchive.Digests) {
+    val hash: String get() = archive.sha1
+    val iconHash: String get() = icons.sha1
+  }
+  private data class StagedCopy(val file: File, val outer: ConvertedIconArchive.Digests)
 
   private fun localIcons(binder: IBinder): List<NativeIcon> {
     val reply = pcRequest(binder, 5, "Icon") // Case-sensitive component stamp, not "icons" or "Compound".
@@ -661,7 +673,7 @@ internal object NativeIconPackManager {
     it.hash.equals(archive.iconHash, ignoreCase = true) && it.parentHash.equals(archive.hash, ignoreCase = true)
   }
 
-  private fun copyToStage(source: File): File {
+  private fun copyToStage(source: File): StagedCopy {
     if (!source.isAbsolute || source.canonicalFile != source.absoluteFile) throw InvalidArchive("Noncanonical handoff path")
     withOwnedFd(Os.open(source.path, OsConstants.O_RDONLY or OsConstants.O_NOFOLLOW or OsConstants.O_CLOEXEC, 0)) { fd ->
       FileInputStream(fd).use { input ->
@@ -672,6 +684,8 @@ internal object NativeIconPackManager {
         val folder = File(stageRoot, UUID.randomUUID().toString())
         Os.mkdir(folder.path, 0x1c0) // 0700 until both the copy and its label are ready.
         val target = File(folder, "icons.mtz")
+        val outerSha1 = MessageDigest.getInstance("SHA-1")
+        val outerSha256 = MessageDigest.getInstance("SHA-256")
         try {
           restoreThemeLabel(folder)
           withOwnedFd(Os.open(target.path, OsConstants.O_WRONLY or OsConstants.O_CREAT or
@@ -683,9 +697,12 @@ internal object NativeIconPackManager {
                 checkInterrupted()
                 val count = input.read(buffer)
                 if (count < 0) break
+                if (count == 0) continue
                 copied += count
                 if (copied > stat.st_size) throw InvalidArchive("Handoff file changed while staging")
                 output.write(buffer, 0, count)
+                outerSha1.update(buffer, 0, count)
+                outerSha256.update(buffer, 0, count)
               }
               if (copied != stat.st_size) throw InvalidArchive("Incomplete handoff file")
               output.fd.sync()
@@ -694,7 +711,7 @@ internal object NativeIconPackManager {
           restoreThemeLabel(target)
           Os.chmod(target.path, 0x1a4) // 0644: Themes is a different UID; no world/group write.
           Os.chmod(folder.path, 0x1ed) // 0755
-          return target
+          return StagedCopy(target, ConvertedIconArchive.Digests(hex(outerSha1.digest()), hex(outerSha256.digest())))
         } catch (e: Exception) {
           removeOwnStage(target)
           throw e
@@ -729,10 +746,10 @@ internal object NativeIconPackManager {
   }
 
   /** Recheck the outer envelope only. Never unpack/re-encode the validated native icons/MAML module. */
-  private fun inspectArchive(file: File): Archive {
+  private fun inspectArchive(file: File, precomputedOuter: ConvertedIconArchive.Digests? = null): Archive {
     if (file.length() !in 1..MAX_ARCHIVE_BYTES) throw InvalidArchive("MTZ size limit")
-    val hash = file.inputStream().use { digest(it, MAX_ARCHIVE_BYTES) }
-    var iconHash: String? = null
+    val outer = precomputedOuter ?: file.inputStream().use { digest(it, MAX_ARCHIVE_BYTES) }
+    var iconsDigests: ConvertedIconArchive.Digests? = null
     try {
       ZipFile(file).use { zip ->
         if (zip.size() !in 2..1024) throw InvalidArchive("MTZ entry limit")
@@ -752,33 +769,47 @@ internal object NativeIconPackManager {
             if (metadataBytes > MAX_METADATA_BYTES) throw InvalidArchive("MTZ metadata size limit")
           }
           val crc = CRC32()
-          val entryHash = zip.getInputStream(entry).use { digest(it, entry.size, crc) }
+          val entryDigests = zip.getInputStream(entry).use { digest(it, entry.size, crc) }
           if (crc.value != entry.crc) throw InvalidArchive("MTZ entry CRC mismatch")
-          if (name == "icons") iconHash = entryHash
+          if (name == "icons") iconsDigests = entryDigests
         }
-        if ("description.xml" !in seen || iconHash == null) throw InvalidArchive("Missing icons-only MTZ envelope")
+        if ("description.xml" !in seen || iconsDigests == null) throw InvalidArchive("Missing icons-only MTZ envelope")
       }
     } catch (e: IOException) {
       throw InvalidArchive(e.message ?: "Unreadable MTZ")
     }
-    return Archive(hash, checkNotNull(iconHash))
+    return Archive(outer, checkNotNull(iconsDigests))
   }
 
-  private fun digest(input: java.io.InputStream, limit: Long, crc: CRC32? = null): String {
-    val sha1 = MessageDigest.getInstance("SHA-1") // Exact native content identity, not a trust/signature check.
+  private fun digest(input: java.io.InputStream, limit: Long, crc: CRC32? = null): ConvertedIconArchive.Digests {
+    val sha1 = MessageDigest.getInstance("SHA-1") // Exact native content identity.
+    val sha256 = MessageDigest.getInstance("SHA-256") // Binds converted proof across processes.
     val buffer = ByteArray(64 * 1024)
     var count = 0L
     while (true) {
       checkInterrupted()
       val size = input.read(buffer)
       if (size < 0) break
+      if (size == 0) continue
       count += size
       if (count > limit) throw InvalidArchive("MTZ expanded size limit")
       sha1.update(buffer, 0, size)
+      sha256.update(buffer, 0, size)
       crc?.update(buffer, 0, size)
     }
     if (crc != null && count != limit) throw InvalidArchive("MTZ entry length mismatch")
-    return sha1.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    return ConvertedIconArchive.Digests(hex(sha1.digest()), hex(sha256.digest()))
+  }
+
+  private fun hex(bytes: ByteArray): String {
+    val chars = CharArray(bytes.size * 2)
+    val digits = "0123456789abcdef"
+    for (i in bytes.indices) {
+      val v = bytes[i].toInt() and 0xff
+      chars[i * 2] = digits[v ushr 4]
+      chars[i * 2 + 1] = digits[v and 0x0f]
+    }
+    return String(chars)
   }
 
   private fun removeOwnStage(file: File) {

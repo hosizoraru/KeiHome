@@ -49,24 +49,76 @@ internal object NativeAppearanceVariants {
     dark: File,
     check: () -> Unit = {},
     limits: IconPackLimits = IconPackLimits(),
+    verifyDerived: Boolean = false,
   ): Result {
     require(setOf(source.canonicalFile, light.canonicalFile, dark.canonicalFile).size == 3)
     val plan = ZipFile(source).use { zip -> plan(zip, check, limits) }
     if (plan.flattened.isEmpty()) throw NothingToFlatten()
     val excluded = plan.flattened.flatMapTo(HashSet()) { it.files }
     val includes = { path: String -> path !in excluded }
+    val darkAliases = plan.flattened.associate { "$DAY${it.name}.png" to "$NIGHT${it.name}.png" }
     RawIconArchive.write(source, light, includes = includes, check = check,
       maxOutputBytes = limits.maxInputBytes, limits = limits)
-    RawIconArchive.write(source, dark, includes = includes,
-      replacements = plan.flattened.associate { "$DAY${it.name}.png" to it.night },
+    RawIconArchive.write(source, dark, includes = includes, rawAliases = darkAliases,
       check = check, maxOutputBytes = limits.maxInputBytes, limits = limits)
+    if (verifyDerived) {
+      verifyDerivedCopies(source, light, dark, excluded, darkAliases, limits, check)
+    }
     return Result(plan.flattened.size, plan.flattened.count { it.palette }, plan.retained)
+  }
+
+  /**
+   * Proves via Central Directory `(crc, size, compressedSize, method)` parity against the already-
+   * admitted [source] that [light] and [dark] contain only exact unchanged source entries (with
+   * flattened selectors removed, and [darkAliases] pointing to each icon's night PNG).
+   */
+  private fun verifyDerivedCopies(
+    source: File,
+    light: File,
+    dark: File,
+    excluded: Set<String>,
+    darkAliases: Map<String, String>,
+    limits: IconPackLimits,
+    check: () -> Unit,
+  ) {
+    require(light.isFile && light.length() in 1..limits.maxInputBytes) { "Derived light copy size limit" }
+    require(dark.isFile && dark.length() in 1..limits.maxInputBytes) { "Derived dark copy size limit" }
+    data class Sig(val crc: Long, val size: Long, val compressedSize: Long, val method: Int)
+    val sourceSigs = HashMap<String, Sig>()
+    ZipFile(source).use { zip ->
+      zip.entries().asSequence().filterNot { it.isDirectory }.forEach { e ->
+        check()
+        sourceSigs[e.name] = Sig(e.crc, e.size, e.compressedSize, e.method)
+      }
+    }
+    val expectedLight = sourceSigs.filterKeys { it !in excluded }
+    val expectedDark = HashMap(expectedLight)
+    for ((dest, src) in darkAliases) {
+      expectedDark[dest] = requireNotNull(sourceSigs[src]) { "Missing dark alias source: $src" }
+    }
+    fun verifyArchive(file: File, expected: Map<String, Sig>, label: String) {
+      ZipFile(file).use { zip ->
+        var count = 0
+        val seen = HashSet<String>(expected.size)
+        zip.entries().asSequence().forEach { e ->
+          check()
+          require(!e.isDirectory && seen.add(e.name)) { "Unexpected/duplicate entry in derived $label: ${e.name}" }
+          val want = requireNotNull(expected[e.name]) { "Unexpected entry in derived $label: ${e.name}" }
+          require(Sig(e.crc, e.size, e.compressedSize, e.method) == want) {
+            "Entry mismatch in derived $label: ${e.name}"
+          }
+          count++
+        }
+        require(count == expected.size) { "Entry count mismatch in derived $label ($count != ${expected.size})" }
+      }
+    }
+    verifyArchive(light, expectedLight, "light")
+    verifyArchive(dark, expectedDark, "dark")
   }
 
   private class Selector(
     val name: String,
     val files: Set<String>,
-    val night: ByteArray,
     val palette: Boolean,
   )
   private class Plan(val flattened: List<Selector>, val retained: Int)
@@ -109,12 +161,13 @@ internal object NativeAppearanceVariants {
     }
     val foreignProtected = protectedForeignNames(nonDirectoryPaths, generation)
     val flattened = ArrayList<Selector>()
+    val maskCache = NativePaletteIcon.ValidatedMaskCache()
     var retained = 0
     for ((name, files) in groups) {
       check()
       val selector = if (name in systemNames || requiresDescriptor(name) || name in competing ||
         name in foreignProtected || "$FANCY$name/manifest.xml" !in files) null
-        else recognize(name, files, ::read)
+        else recognize(name, files, ::read, maskCache)
       if (selector == null) retained++ else flattened += selector
     }
     return Plan(flattened, retained)
@@ -188,36 +241,51 @@ internal object NativeAppearanceVariants {
     return names
   }
 
-  private fun recognize(name: String, files: Set<String>, read: (String, Int) -> ByteArray?): Selector? {
+  private fun recognize(
+    name: String,
+    files: Set<String>,
+    read: (String, Int) -> ByteArray?,
+    maskCache: NativePaletteIcon.ValidatedMaskCache,
+  ): Selector? {
     if (!validNativeIconName(name)) return null
     val day = read("$DAY$name.png", MAX_IMAGE_BYTES) ?: return null
     val night = read("$NIGHT$name.png", MAX_IMAGE_BYTES) ?: return null
-    val group = files.associateWith { path ->
-      read(path, if (path.endsWith("/manifest.xml")) MAX_MANIFEST_BYTES else MAX_IMAGE_BYTES) ?: return null
-    }
-    fun same(expected: Map<String, ByteArray>): Boolean {
-      val fancy = expected.filterKeys { it.startsWith(FANCY) }
-      return fancy.keys == group.keys && fancy.all { (path, bytes) -> bytes.contentEquals(group.getValue(path)) }
-    }
-    fun attempt(build: () -> Map<String, ByteArray>): Boolean = try { same(build()) }
-      catch (_: IllegalArgumentException) { false } catch (_: IllegalStateException) { false }
     val root = "$FANCY$name"
-    val mask = group["$root/mask.png"]
-    val background = group["$root/bg.png"]
-    if (mask == null && background == null) {
-      for (legacyExpanded in listOf(false, true)) {
-        if (attempt { NativeDayNightIcon.entries(name, day, night, legacyExpanded) }) {
-          return Selector(name, files, night, palette = false)
-        }
-      }
-      return null
+    val manifest = read("$root/manifest.xml", MAX_MANIFEST_BYTES) ?: return null
+    val maskPath = "$root/mask.png"
+    val bgPath = "$root/bg.png"
+    val hasMask = maskPath in files
+    val hasBg = bgPath in files
+    if (hasMask != hasBg) return null
+    val identical = day.contentEquals(night)
+    val hasNight = "$root/night.png" in files
+    val legacyExpanded = identical && hasNight
+    val compact = identical && !legacyExpanded
+    val expectedFiles = if (hasMask) {
+      if (compact) setOf("$root/manifest.xml", "$root/day.png", maskPath, bgPath)
+      else setOf("$root/manifest.xml", "$root/day.png", "$root/night.png", maskPath, bgPath)
+    } else {
+      if (compact) setOf("$root/manifest.xml", "$root/day.png")
+      else setOf("$root/manifest.xml", "$root/day.png", "$root/night.png")
     }
-    if (mask == null || background == null) return null
-    for (legacyExpanded in listOf(false, true)) for (legacyScalarBinders in listOf(false, true)) {
-      if (attempt { NativePaletteIcon.entries(name, day, night, mask, background, legacyExpanded, legacyScalarBinders) }) {
-        return Selector(name, files, night, palette = true)
-      }
+    if (files != expectedFiles) return null
+    val fancyDay = read("$root/day.png", MAX_IMAGE_BYTES) ?: return null
+    if (!fancyDay.contentEquals(day)) return null
+    if (!compact) {
+      val fancyNight = read("$root/night.png", MAX_IMAGE_BYTES) ?: return null
+      if (!fancyNight.contentEquals(night)) return null
     }
-    return null
+    if (!hasMask) {
+      val size = try { NativeDayNightIcon.pngSize(day) } catch (_: IllegalArgumentException) { return null }
+      val nightSize = try { NativeDayNightIcon.pngSize(night) } catch (_: IllegalArgumentException) { return null }
+      if (nightSize != size) return null
+      if (!NativeDayNightIcon.manifest(size, compact).contentEquals(manifest)) return null
+      return Selector(name, files, palette = false)
+    }
+    val mask = read(maskPath, MAX_IMAGE_BYTES) ?: return null
+    val background = read(bgPath, MAX_IMAGE_BYTES) ?: return null
+    if (!NativePaletteIcon.recognizes(name, manifest, day, night, mask, background,
+        legacyExpanded = legacyExpanded, maskCache = maskCache)) return null
+    return Selector(name, files, palette = true)
   }
 }

@@ -60,21 +60,35 @@ internal class ThemeConvertedContent(
   private val limit = IconPackBudgets.ARCHIVE_BYTES
 
   fun inspect(subject: ThemeConvertedSubject, grant: ConvertedIconGrant): Boolean {
-    cache.mkdirs()
-    val staged = Files.createTempFile(cache.toPath(), "keihome-rights-", ".mtz").toFile()
-    try {
-      open(subject.parentContent).use { input ->
-        staged.outputStream().use { output -> copyBounded(input, output::write) }
+    // Stream parent once to verify cryptographic SHA-1+SHA-256 binding against the already-admitted
+    // grant proof without staging a 400 MB temp copy or re-running ConvertedIconArchive.inspect.
+    val sha1 = MessageDigest.getInstance("SHA-1")
+    val sha256 = MessageDigest.getInstance("SHA-256")
+    var total = 0L
+    val magic = ByteArray(4)
+    var magicCount = 0
+    open(subject.parentContent).use { input ->
+      copyBounded(input) { bytes, offset, count ->
+        if (magicCount < 4) {
+          val take = minOf(4 - magicCount, count)
+          System.arraycopy(bytes, offset, magic, magicCount, take)
+          magicCount += take
+        }
+        sha1.update(bytes, offset, count)
+        sha256.update(bytes, offset, count)
+        total += count
       }
-      // Themes may consume the parent archive into an empty placeholder after import.
-      // Association checks and the fresh child digest still bind the registered payload.
-      if (staged.length() == 0L) return matchesIcons(subject.iconContent, grant)
-      val proof = ConvertedIconArchive.inspect(staged, grant.proof.origin)
-      if (proof != grant.proof) return false
-      return matchesIcons(subject.iconContent, grant)
-    } finally {
-      staged.delete()
     }
+    // Themes may consume the parent archive into an empty placeholder after import.
+    // Association checks and the fresh child digest still bind the registered payload.
+    if (total == 0L) return matchesIcons(subject.iconContent, grant)
+    require(magicCount == 4 && magic[0] == 0x50.toByte() && magic[1] == 0x4b.toByte() &&
+      magic[2] == 0x03.toByte() && magic[3] == 0x04.toByte()) {
+      "Invalid converted parent archive header"
+    }
+    val actual = ConvertedIconArchive.Digests(hex(sha1.digest()), hex(sha256.digest()))
+    if (actual != grant.proof.archive) return false
+    return matchesIcons(subject.iconContent, grant)
   }
 
   fun matchesIcons(path: String, grant: ConvertedIconGrant,
@@ -87,9 +101,19 @@ internal class ThemeConvertedContent(
         sha256.update(bytes, offset, count)
       }
     }
-    fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
-    val actual = ConvertedIconArchive.Digests(sha1.digest().hex(), sha256.digest().hex())
+    val actual = ConvertedIconArchive.Digests(hex(sha1.digest()), hex(sha256.digest()))
     return actual == grant.proof.icons || actual in alternatives
+  }
+
+  private fun hex(bytes: ByteArray): String {
+    val chars = CharArray(bytes.size * 2)
+    val digits = "0123456789abcdef"
+    for (i in bytes.indices) {
+      val v = bytes[i].toInt() and 0xff
+      chars[i * 2] = digits[v ushr 4]
+      chars[i * 2 + 1] = digits[v and 0x0f]
+    }
+    return String(chars)
   }
 
   fun open(path: String): InputStream {

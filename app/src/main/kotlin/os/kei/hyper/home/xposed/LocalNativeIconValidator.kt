@@ -5,6 +5,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
@@ -208,8 +209,13 @@ internal object LocalNativeIconValidator {
           validateStaticImage(read(p, IMAGE_LIMIT))
         }
       } else {
+        val ownedThreads = ConcurrentHashMap.newKeySet<Thread>()
         val pool = Executors.newFixedThreadPool(workers) { r ->
-          Thread(r, "KeiHomeValidateWorker").apply { isDaemon = true }
+          Thread(r, "KeiHomeValidateWorker").apply {
+            isDaemon = true
+            contextClassLoader = ClassLoader.getSystemClassLoader()
+            ownedThreads.add(this)
+          }
         }
         try {
           val futures = (0 until workers).map { workerIdx ->
@@ -244,7 +250,23 @@ internal object LocalNativeIconValidator {
             throw failure
           }
         } finally {
-          pool.shutdownNow()
+          val interrupted = Thread.interrupted()
+          try {
+            pool.shutdownNow()
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            val remainingPool = (deadline - System.nanoTime()).coerceAtLeast(0L)
+            if (remainingPool > 0L) {
+              try { pool.awaitTermination(remainingPool, TimeUnit.NANOSECONDS) } catch (_: InterruptedException) {}
+            }
+            for (thread in ownedThreads) {
+              val remaining = (deadline - System.nanoTime()).coerceAtLeast(0L)
+              if (thread.isAlive && thread !== Thread.currentThread() && remaining > 0L) {
+                try { TimeUnit.NANOSECONDS.timedJoin(thread, remaining) } catch (_: InterruptedException) {}
+              }
+            }
+          } finally {
+            if (interrupted) Thread.currentThread().interrupt()
+          }
         }
       }
       require(verifiedEntries.size == paths.size) { "Unverified local icon archive entry" }

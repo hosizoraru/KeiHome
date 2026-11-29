@@ -12,7 +12,9 @@ import android.os.Parcel
 import android.os.Process
 import android.util.Log
 import android.util.Pair
+import android.view.View
 import io.github.libxposed.api.XposedInterface
+import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.concurrent.atomic.AtomicBoolean
@@ -33,10 +35,15 @@ internal class ThemeIconImportRuntime(
       "Converted $stage hash generation=$generation tid=${Process.myTid()} elapsedMs=${nanos / 1_000_000}")
   }
   private val initializationScheduled = AtomicBoolean()
+  private val initLock = Any()
+  private var initializationCancelled = false
   @Volatile private var initializationThread: Thread? = null
   @Volatile private var grantsReady = false
   @Volatile private var convertedGuard: ThemeConvertedGuard? = null
   @Volatile private var appearanceVariants: ThemeAppearanceVariants? = null
+  @Volatile private var automaticApply: NativeIconAutoApply? = null
+  private class PendingAutoApplyPost(val decor: WeakReference<View>, val task: Runnable)
+  private val pendingAutoApplyPosts = mutableListOf<PendingAutoApplyPost>()
 
   private fun appearance(context: Context): ThemeAppearanceVariants =
     appearanceVariants ?: synchronized(this) {
@@ -74,112 +81,138 @@ internal class ThemeIconImportRuntime(
     }
     require(apply.returnType == Void.TYPE && Modifier.isStatic(apply.modifiers))
     val detailReady = profile["detailReady"]
-    val automatic = NativeIconAutoApply(apply)
+    val automatic = NativeIconAutoApply(apply).also { automaticApply = it }
     val validate = profile["validate"]
     require(validate.returnType == Pair::class.java && !Modifier.isStatic(validate.modifiers))
     // Resolve the complete installed-DEX contract before changing hooks. Registration stays unavailable
     // until every approval callback is installed in this generation.
-    installHook(attach, ATTACH_HOOK_ID, XposedInterface.Hooker { chain ->
-      if (!gate.enter()) null else try {
-        val result = chain.proceed()
+    val hooks = HookGroup(xposed, oldHooks)
+    try {
+      hooks.installOrReplace(ATTACH_HOOK_ID, attach, XposedInterface.Hooker { chain ->
+        if (!gate.enter()) return@Hooker chain.proceed()
         try {
-          // ApplicationInfo belongs to the actual attached instance, not a guessed Themes
-          // application class or a heap-enumerated object. Run after native onCreate returns.
-          initialize(requireNotNull(chain.thisObject) as Application, afterAttach = true)
-        } catch (failure: Exception) {
-          warnApproval(failure)
-        }
-        result
-      } finally { gate.leave() }
-    }, oldHooks)
-    val hooker = XposedInterface.Hooker { chain ->
-      // Old callbacks can arrive during replacement. Once retired, they touch neither Xposed
-      // chain APIs nor the native service. The verified original onBind also returns null.
-      if (!gate.enter()) null else try {
-        if ((chain.getArg(0) as? Intent)?.action != PRIVATE_ACTION) {
-          chain.proceed()
-        } else {
+          val result = chain.proceed()
           try {
-            val host = requireNotNull(chain.thisObject)
-            val context = (host as Context).applicationContext
-            (context as? Application)?.let { initialize(it) }
-            guardedBinder(resolveNativeBinder(host), context)
+            // ApplicationInfo belongs to the actual attached instance, not a guessed Themes
+            // application class or a heap-enumerated object. Run after native onCreate returns.
+            initialize(requireNotNull(chain.thisObject) as Application, afterAttach = true)
           } catch (failure: Exception) {
-            xposed.log(Log.WARN, TAG, "Could not resolve the native PC import Binder", failure)
-            null
+            warnApproval(failure)
           }
-        }
-      } finally { gate.leave() }
+          result
+        } finally { gate.leave() }
+      })
+      val hooker = XposedInterface.Hooker { chain ->
+        val isPrivate = (chain.getArg(0) as? Intent)?.action == PRIVATE_ACTION
+        // Old callbacks can arrive during replacement. Once retired, non-private binds still
+        // proceed natively while our private bridge action returns null so callers rebind.
+        if (!gate.enter()) return@Hooker if (isPrivate) null else chain.proceed()
+        try {
+          if (!isPrivate) {
+            chain.proceed()
+          } else {
+            try {
+              val host = requireNotNull(chain.thisObject)
+              val context = (host as Context).applicationContext
+              (context as? Application)?.let { initialize(it) }
+              guardedBinder(resolveNativeBinder(host), context)
+            } catch (failure: Exception) {
+              xposed.log(Log.WARN, TAG, "Could not resolve the native PC import Binder", failure)
+              null
+            }
+          }
+        } finally { gate.leave() }
+      }
+      hooks.installOrReplace(HOOK_ID, method, hooker)
+      hooks.installOrReplace(RIGHTS_HOOK_ID, rights, XposedInterface.Hooker { chain ->
+        if (!gate.enter()) return@Hooker chain.proceed()
+        try {
+          if (approved {
+              val hostContext = requireNotNull(chain.getArg(0))
+              val supplied = requireNotNull(chain.getArg(3))
+              convertedGuard?.approve(supplied, hostContext) ?: grants.eligible(hostContext, supplied)
+            }) success
+          else chain.proceed()
+        } finally { gate.leave() }
+      })
+      hooks.installOrReplace(DOWNLOAD_RIGHTS_HOOK_ID, downloadRights, XposedInterface.Hooker { chain ->
+        if (!gate.enter()) return@Hooker chain.proceed()
+        try {
+          ThemeConvertedApproval.dispatch(
+            approval = {
+              if (approved { convertedGuard?.approve(requireNotNull(chain.getArg(0)), null) == true }) {
+                xposed.log(Log.INFO, TAG,
+                  "Converted preapproved standard rights generation=$generation pid=${Process.myPid()}")
+                downloadResponse.newInstance(ThemeConvertedGuard.RIGHTS_SUCCESS)
+              } else null
+            },
+            original = { chain.proceed() },
+            failed = ::warnApproval,
+          )
+        } finally { gate.leave() }
+      })
+      hooks.installOrReplace(APPLY_HOOK_ID, apply, XposedInterface.Hooker { chain ->
+        if (!gate.enter()) return@Hooker chain.proceed()
+        try {
+          if (chain.getArg(1) == "icons" && approvedScope {
+              val supplied = requireNotNull(chain.getArg(2))
+              convertedGuard?.iconsOnly(supplied) == true || grants.iconsOnly(supplied)
+            }) {
+            val args = chain.args.toTypedArray()
+            args[8] = false // withRelateResource; native icons otherwise also relates wallpaper.
+            chain.proceed(args)
+          } else chain.proceed()
+        } finally { gate.leave() }
+      })
+      hooks.installOrReplace(VALIDATE_HOOK_ID, validate, XposedInterface.Hooker { chain ->
+        if (!gate.enter()) return@Hooker chain.proceed()
+        try {
+          if (approved {
+              convertedGuard?.validates(requireNotNull(chain.thisObject), chain.getArg(1) as String)
+                ?: grants.validates(requireNotNull(chain.thisObject), chain.getArg(1) as String,
+                  chain.getArg(0) as Context)
+            }) Pair(true, success)
+          else chain.proceed()
+        } finally { gate.leave() }
+      })
+      hooks.installOrReplace(AUTO_APPLY_HOOK_ID, detailReady, XposedInterface.Hooker { chain ->
+        if (!gate.enter()) return@Hooker chain.proceed()
+        try {
+          val result = chain.proceed()
+          if (chain.getArg(2) == true) {
+            val activity = chain.thisObject as Activity
+            val readyResource = requireNotNull(chain.getArg(0))
+            val code = chain.getArg(1) as String
+            // The local resource arrives during onCreate. Let the native activity reach
+            // STARTED before applying, so lifecycle observers receive every status.
+            val decor = activity.window.decorView
+            lateinit var tracked: PendingAutoApplyPost
+            val postTask = Runnable {
+              synchronized(pendingAutoApplyPosts) { pendingAutoApplyPosts.remove(tracked) }
+              if (gate.enter()) try {
+                try { automatic.resourceReady(activity, readyResource, code) }
+                catch (failure: Exception) {
+                  xposed.log(Log.WARN, TAG, "Automatic icons apply unavailable; native detail remains available", failure)
+                }
+              } finally { gate.leave() }
+            }
+            tracked = PendingAutoApplyPost(WeakReference(decor), postTask)
+            synchronized(pendingAutoApplyPosts) {
+              pendingAutoApplyPosts.removeAll { it.decor.get() == null }
+              pendingAutoApplyPosts += tracked
+            }
+            if (!decor.post(postTask)) {
+              synchronized(pendingAutoApplyPosts) { pendingAutoApplyPosts.remove(tracked) }
+            }
+          }
+          result
+        } finally { gate.leave() }
+      })
+      hooks.removeUnreplacedOldHooks { xposed.log(Log.WARN, TAG, "Could not remove old Themes hook", it) }
+    } catch (failure: Throwable) {
+      hooks.rollback { xposed.log(Log.WARN, TAG, "Could not roll back Themes hook", it) }
+      throw failure
     }
-    installHook(method, HOOK_ID, hooker, oldHooks)
-    installHook(rights, RIGHTS_HOOK_ID, XposedInterface.Hooker { chain ->
-      if (!gate.enter()) unknown else try {
-        if (approved {
-            val hostContext = requireNotNull(chain.getArg(0))
-            val supplied = requireNotNull(chain.getArg(3))
-            convertedGuard?.approve(supplied, hostContext) ?: grants.eligible(hostContext, supplied)
-          }) success
-        else chain.proceed()
-      } finally { gate.leave() }
-    }, oldHooks)
-    installHook(downloadRights, DOWNLOAD_RIGHTS_HOOK_ID, XposedInterface.Hooker { chain ->
-      if (!gate.enter()) downloadResponse.newInstance(100001) else try {
-        ThemeConvertedApproval.dispatch(
-          approval = {
-            if (approved { convertedGuard?.approve(requireNotNull(chain.getArg(0)), null) == true }) {
-              xposed.log(Log.INFO, TAG,
-                "Converted preapproved standard rights generation=$generation pid=${Process.myPid()}")
-              downloadResponse.newInstance(ThemeConvertedGuard.RIGHTS_SUCCESS)
-            } else null
-          },
-          original = { chain.proceed() },
-          failed = ::warnApproval,
-        )
-      } finally { gate.leave() }
-    }, oldHooks)
-    installHook(apply, APPLY_HOOK_ID, XposedInterface.Hooker { chain ->
-      if (!gate.enter()) null else try {
-        if (chain.getArg(1) == "icons" && approvedScope {
-            val supplied = requireNotNull(chain.getArg(2))
-            convertedGuard?.iconsOnly(supplied) == true || grants.iconsOnly(supplied)
-          }) {
-          val args = chain.args.toTypedArray()
-          args[8] = false // withRelateResource; native icons otherwise also relates wallpaper.
-          chain.proceed(args)
-        } else chain.proceed()
-      } finally { gate.leave() }
-    }, oldHooks)
-    installHook(validate, VALIDATE_HOOK_ID, XposedInterface.Hooker { chain ->
-      if (!gate.enter()) Pair(false, unknown) else try {
-        if (approved {
-            convertedGuard?.validates(requireNotNull(chain.thisObject), chain.getArg(1) as String)
-              ?: grants.validates(requireNotNull(chain.thisObject), chain.getArg(1) as String,
-                chain.getArg(0) as Context)
-          }) Pair(true, success)
-        else chain.proceed()
-      } finally { gate.leave() }
-    }, oldHooks)
-    installHook(detailReady, AUTO_APPLY_HOOK_ID, XposedInterface.Hooker { chain ->
-      if (!gate.enter()) null else try {
-        val result = chain.proceed()
-        if (chain.getArg(2) == true) {
-          val activity = chain.thisObject as Activity
-          val readyResource = requireNotNull(chain.getArg(0))
-          val code = chain.getArg(1) as String
-          // The local resource arrives during onCreate. Let the native activity reach
-          // STARTED before applying, so lifecycle observers receive every status.
-          activity.window.decorView.post {
-            if (gate.enter()) try {
-              try { automatic.resourceReady(activity, readyResource, code) }
-              catch (failure: Exception) {
-                xposed.log(Log.WARN, TAG, "Automatic icons apply unavailable; native detail remains available", failure)
-              }
-            } finally { gate.leave() }
-          }
-        }
-        result
-      } finally { gate.leave() }
-    }, oldHooks)
     grantsReady = true
     // API 102 does not replay attach on reload. This is the framework's live application,
     // and only its host Context crosses into our new generation.
@@ -207,21 +240,27 @@ internal class ThemeIconImportRuntime(
     if (!gate.enter()) { initializationScheduled.set(false); return }
     val start = Runnable {
       try {
-        val worker = Thread({
-          try { grants.initialize(application) }
-          catch (_: InterruptedException) {
+        val worker = synchronized(initLock) {
+          if (initializationCancelled) {
             initializationScheduled.set(false)
-            Thread.currentThread().interrupt()
+            gate.leave()
+            return@Runnable
           }
-          catch (failure: Exception) {
-            initializationScheduled.set(false)
-            warnApproval(failure)
-          } finally { gate.leave() }
-        }, "KeiHomeConvertedGrants").apply {
-          isDaemon = true
-          contextClassLoader = ClassLoader.getSystemClassLoader()
+          Thread({
+            try { grants.initialize(application) }
+            catch (_: InterruptedException) {
+              initializationScheduled.set(false)
+              Thread.currentThread().interrupt()
+            }
+            catch (failure: Exception) {
+              initializationScheduled.set(false)
+              warnApproval(failure)
+            } finally { gate.leave() }
+          }, "KeiHomeConvertedGrants").apply {
+            isDaemon = true
+            contextClassLoader = ClassLoader.getSystemClassLoader()
+          }.also { initializationThread = it }
         }
-        initializationThread = worker
         worker.start()
       }
       catch (failure: Throwable) {
@@ -240,16 +279,6 @@ internal class ThemeIconImportRuntime(
         gate.leave()
       }
     } else start.run()
-  }
-
-  private fun installHook(method: Method, id: String, hooker: XposedInterface.Hooker,
-    oldHooks: List<XposedInterface.HookHandle>) {
-    val previous = oldHooks.filter { it.id == id && it.executable == method }
-    require(previous.size <= 1) { "Multiple Themes hooks for $id" }
-    val old = previous.singleOrNull()
-    val installed = if (old == null) xposed.hook(method).setId(id).intercept(hooker) else old.replaceHook(hooker)
-    require(installed.id == id && installed.executable == method)
-    oldHooks.filter { it !== old && it.id == id }.forEach { it.unhook() }
   }
 
   private fun approved(check: () -> Boolean): Boolean = try {
@@ -271,14 +300,37 @@ internal class ThemeIconImportRuntime(
     catch (failure: Exception) { warnApproval(failure); false }
 
   /** Never wait on an import from a lifecycle callback. Refuse reload until active calls finish. */
-  override fun retire(saveState: () -> Unit): Boolean = gate.retire(
-    workersStopped = ::awaitInitializationStopped,
-    onAdmissionClosed = { initializationThread?.interrupt() },
-  ) {
-    saveState()
-    grants.retire()
-    grantsReady = false
-    convertedGuard = null
+  override fun retire(saveState: () -> Unit): Boolean {
+    val retired = gate.retire(
+      workersStopped = { awaitInitializationStopped() && (automaticApply?.detachAll() != false) },
+      onAdmissionClosed = {
+        synchronized(initLock) {
+          initializationCancelled = true
+          initializationThread?.interrupt()
+        }
+        cancelPendingAutoApplyPosts()
+      },
+    ) {
+      saveState()
+      grants.retire()
+      grantsReady = false
+      convertedGuard = null
+      appearanceVariants = null
+      automaticApply = null
+    }
+    if (!retired) {
+      synchronized(initLock) { initializationCancelled = false }
+    }
+    return retired
+  }
+
+  private fun cancelPendingAutoApplyPosts() {
+    val pending = synchronized(pendingAutoApplyPosts) {
+      pendingAutoApplyPosts.toList().also { pendingAutoApplyPosts.clear() }
+    }
+    for (entry in pending) {
+      entry.decor.get()?.removeCallbacks(entry.task)
+    }
   }
 
   private fun awaitInitializationStopped(timeoutMillis: Long = 300L): Boolean {
@@ -352,8 +404,12 @@ internal class ThemeIconImportRuntime(
 }
 
 /** Counts hook callbacks and delegated Binder calls; commit closes admission atomically. */
-internal class ThemeIconImportGate {
-  private val lifecycle = ThemeCompatibilityLifecycle()
+internal class ThemeIconImportGate(
+  isMainThread: () -> Boolean = {
+    Looper.getMainLooper()?.let { it == Looper.myLooper() } == true
+  },
+) {
+  private val lifecycle = ThemeCompatibilityLifecycle(isMainThread = isMainThread)
 
   fun enter(): Boolean = lifecycle.enter()
 

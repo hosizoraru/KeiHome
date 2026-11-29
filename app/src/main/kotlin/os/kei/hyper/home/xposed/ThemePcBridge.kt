@@ -90,7 +90,13 @@ internal object ThemePcBridge {
   }
 
   fun verifyPcBinder(binder: IBinder): IBinder {
-    if (!binder.isBinderAlive || binder.interfaceDescriptor != PC_DESCRIPTOR) {
+    val descriptor = try {
+      if (!binder.isBinderAlive) null else binder.interfaceDescriptor
+    } catch (failure: SecurityException) {
+      if (isRetiredBridgeError(failure)) throw UnsupportedContract("Themes import bridge retired")
+      throw failure
+    }
+    if (descriptor != PC_DESCRIPTOR) {
       throw UnsupportedContract("Native PC importer ABI mismatch")
     }
     return binder
@@ -138,6 +144,9 @@ internal object ThemePcBridge {
       if (!binder.transact(code, data, reply, 0)) return null
       reply.readException()
       return read(reply)
+    } catch (failure: SecurityException) {
+      if (isRetiredBridgeError(failure)) throw UnsupportedContract("Themes import bridge retired")
+      throw failure
     } finally {
       reply.recycle()
       data.recycle()
@@ -160,11 +169,17 @@ internal object ThemePcBridge {
       if (!binder.transact(code, data, reply, 0)) throw UnsupportedContract(unsupportedMessage)
       reply.readException()
       return read(reply)
+    } catch (failure: SecurityException) {
+      if (isRetiredBridgeError(failure)) throw UnsupportedContract("Themes import bridge retired")
+      throw failure
     } finally {
       reply.recycle()
       data.recycle()
     }
   }
+
+  private fun isRetiredBridgeError(failure: SecurityException): Boolean =
+    failure.message?.contains("Themes import bridge retired") == true
 
   private fun checkInterrupted() {
     if (Thread.currentThread().isInterrupted) throw InterruptedException("Native icon request interrupted")

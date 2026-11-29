@@ -87,7 +87,7 @@ class ThemeIconImportGateTest {
   }
 
   @Test fun admissionClosedInterruptsActiveInitializationWorkerBeforeJoin() {
-    val gate = ThemeIconImportGate()
+    val gate = ThemeIconImportGate(isMainThread = { false })
     val started = CountDownLatch(1)
     assertTrue(gate.enter())
     val worker = Thread {

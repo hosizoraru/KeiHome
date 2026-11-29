@@ -59,7 +59,17 @@ internal object PublishedExtraIcons {
       .filterValues { it.isNotEmpty() }
     if (selected.isEmpty()) return emptyMap()
     val renderer = ColorOsFallbackRenderer(context)
-    val byOwner = paths.groupBy(CustomIconResources::owner)
+    val wantedOwners = hashSetOf<String>()
+    for ((_, applications) in selected) {
+      for (target in applications) {
+        wantedOwners.addAll(nativeLauncherIconNames(target))
+      }
+    }
+    val byOwner = hashMapOf<String, MutableList<String>>()
+    for (path in paths) {
+      val owner = CustomIconResources.owner(path) ?: continue
+      if (owner in wantedOwners) byOwner.getOrPut(owner) { mutableListOf() }.add(path)
+    }
     val shape = if (useExplicitShape) shapeOverride else (
       IconMaskPolicy.fromConfig(read(NativeIconShapeConfig.PATH, NativeIconShapeConfig.MAX_BYTES))
         ?: IconMaskPolicy.hyperOs4Preview().resolve(null)

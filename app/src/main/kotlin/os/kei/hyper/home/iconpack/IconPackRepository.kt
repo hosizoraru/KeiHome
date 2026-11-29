@@ -208,6 +208,10 @@ internal class IconPackRepository(
     if (failures.isNotEmpty()) Log.w("KeiHomePerfectIcons", "Some previous generated ZIPs could not be removed")
   }
 
+  internal val archiveLimits: IconPackLimits get() = limits
+
+  internal fun createExporter(): IconPackExporter = IconPackExporter(application, limits)
+
   /** Classic/APK export is a static snapshot of one mode. Native imports preserve the entire
    * original icons module, including night/animation resources. Neither path applies the pack. */
   suspend fun exportNativeIcons(
@@ -225,6 +229,8 @@ internal class IconPackRepository(
     packageMappingExclusions: Set<String> = emptySet(),
     colorOsSources: ColorOsFallbackRenderer.Sources? = null,
     allowEmpty: Boolean = false,
+    includeMonochrome: Boolean = true,
+    verifyOutput: Boolean = true,
     onProgress: ((Int, Int, String) -> Unit)? = null,
     onNativeProgress: ((ColorOsGenerationProgress) -> Unit)? = null,
   ): IconPackExportResult = withContext(worker) {
@@ -234,7 +240,9 @@ internal class IconPackRepository(
       systemAppNameMatching, fallback, installedOnly, maskPolicy, preservedPackages,
       recommendedMappings ?: RecommendedIconMappings.snapshot(application),
       packageMappingExclusions = packageMappingExclusions,
-      colorOsSources = colorOsSources, allowEmpty = allowEmpty, onProgress = onProgress,
+      colorOsSources = colorOsSources, allowEmpty = allowEmpty,
+      includeMonochrome = includeMonochrome, verifyOutput = verifyOutput,
+      onProgress = onProgress,
       onNativeProgress = onNativeProgress) { caller.ensureActive() }
   }
 

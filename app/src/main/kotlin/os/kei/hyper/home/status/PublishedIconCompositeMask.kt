@@ -9,8 +9,12 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
 import java.nio.file.Files
+import java.util.concurrent.Callable
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
+import os.kei.hyper.home.iconpack.GeneratedIconPng
 import os.kei.hyper.home.iconpack.IconMaskPolicy
 import os.kei.hyper.home.iconpack.IconPackException
 import os.kei.hyper.home.iconpack.IconPackLimits
@@ -127,10 +131,15 @@ internal object PublishedIconCompositeMask {
     check: () -> Unit = {},
   ): ByteArray? {
     if (image.size > MAX_IMAGE_BYTES) return null
-    val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(image, 0, image.size, options)
-    if (options.outMimeType !in staticImageTypes || options.outWidth !in 1..MAX_DIMENSION ||
-      options.outHeight != options.outWidth) return null
+    val pngDims = GeneratedIconPng.peekPngDimensions(image)
+    if (pngDims != null) {
+      if (pngDims.first !in 1..MAX_DIMENSION || pngDims.second != pngDims.first) return null
+    } else {
+      val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      BitmapFactory.decodeByteArray(image, 0, image.size, options)
+      if (options.outMimeType !in staticImageTypes || options.outWidth !in 1..MAX_DIMENSION ||
+        options.outHeight != options.outWidth) return null
+    }
     check()
     val bitmap = BitmapFactory.decodeByteArray(image, 0, image.size) ?: return null
     var clipped: Bitmap? = null
@@ -156,6 +165,88 @@ internal object PublishedIconCompositeMask {
     } finally {
       if (clipped !== bitmap) clipped?.recycle()
       bitmap.recycle()
+    }
+  }
+
+  /**
+   * Batch-parallel composite masking across bounded CPU workers while reading and committing
+   * deterministically on the caller thread so overlay/spool state remains single-owner.
+   */
+  internal fun maskBatchParallel(
+    candidates: List<String>,
+    mask: NativeAdaptiveIconMask,
+    read: (String, Int) -> ByteArray?,
+    onMasked: (String, ByteArray) -> Unit,
+    onProgress: (Int, Int) -> Unit = { _, _ -> },
+    check: () -> Unit = {},
+  ) {
+    if (candidates.isEmpty()) return
+    val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
+    val sharedCoverages = ConcurrentHashMap<Int, EdgeStencil>()
+    if (candidates.size < workers * 2) {
+      val scanner = MaskScanner(mask, sharedCoverages)
+      var done = 0
+      onProgress(0, candidates.size)
+      for (candidate in candidates) {
+        check()
+        val bytes = read(candidate, MAX_IMAGE_BYTES)
+        if (bytes != null) {
+          val masked = maskIfNeeded(bytes, scanner, mask, check)
+          if (masked != null) onMasked(candidate, masked)
+        }
+        onProgress(++done, candidates.size)
+      }
+      return
+    }
+    val batchSize = workers * 4
+    val scanners = ThreadLocal.withInitial { MaskScanner(mask, sharedCoverages) }
+    val pool = Executors.newFixedThreadPool(workers) { r ->
+      Thread(r, "KeiHomeMaskWorker").apply { isDaemon = true }
+    }
+    try {
+      var done = 0
+      onProgress(0, candidates.size)
+      var index = 0
+      while (index < candidates.size) {
+        check()
+        val end = minOf(index + batchSize, candidates.size)
+        val inputs = ArrayList<Pair<String, ByteArray>>(end - index)
+        for (i in index until end) {
+          check()
+          val path = candidates[i]
+          val bytes = read(path, MAX_IMAGE_BYTES)
+          if (bytes != null) inputs += path to bytes
+        }
+        if (inputs.isNotEmpty()) {
+          val tasks = inputs.map { (path, bytes) ->
+            Callable {
+              check()
+              val masked = maskIfNeeded(bytes, scanners.get()!!, mask, check)
+              if (masked != null) path to masked else null
+            }
+          }
+          val futures = tasks.map(pool::submit)
+          try {
+            for (future in futures) {
+              check()
+              val result = try {
+                future.get()
+              } catch (e: java.util.concurrent.ExecutionException) {
+                throw e.cause ?: e
+              }
+              if (result != null) onMasked(result.first, result.second)
+            }
+          } catch (failure: Throwable) {
+            futures.forEach { it.cancel(true) }
+            throw failure
+          }
+        }
+        done = end
+        onProgress(done, candidates.size)
+        index = end
+      }
+    } finally {
+      pool.shutdownNow()
     }
   }
 
@@ -248,32 +339,58 @@ internal object PublishedIconCompositeMask {
     }
   }
 
-  internal class MaskScanner(private val mask: NativeAdaptiveIconMask) {
+  internal class EdgeStencil(val indices: IntArray, val alphas: IntArray)
+
+  internal class MaskScanner(
+    private val mask: NativeAdaptiveIconMask,
+    private val sharedCoverages: ConcurrentHashMap<Int, EdgeStencil>? = null,
+  ) {
     private var size = 0
-    private var coverage = IntArray(0)
+    private var stencil = EdgeStencil(IntArray(0), IntArray(0))
     private var pixels = IntArray(0)
 
     fun needsMask(bitmap: Bitmap, check: () -> Unit): Boolean {
       if (size != bitmap.width) {
         size = bitmap.width
-        coverage = IntArray(size * size)
         pixels = IntArray(size * size)
-        val stencil = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        try {
-          Canvas(stencil).drawPath(mask.pathForBounds(Rect(0, 0, size, size)),
-            Paint(Paint.ANTI_ALIAS_FLAG))
-          stencil.getPixels(coverage, 0, size, 0, 0, size, size)
-        } finally { stencil.recycle() }
+        stencil = sharedCoverages?.computeIfAbsent(size) { rasterizeCoverage(it) }
+          ?: rasterizeCoverage(size)
       }
       bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
-      for (y in 0 until size) {
-        check()
-        for (x in 0 until size) {
-          val index = y * size + x
-          if ((pixels[index] ushr 24) > (coverage[index] ushr 24)) return true
-        }
+      val indices = stencil.indices
+      val alphas = stencil.alphas
+      // Only pixels where mask coverage alpha < 255 can ever be exceeded by a pixel's alpha.
+      for (i in indices.indices) {
+        if ((i and 2047) == 0) check()
+        if ((pixels[indices[i]] ushr 24) > alphas[i]) return true
       }
       return false
+    }
+
+    private fun rasterizeCoverage(dimension: Int): EdgeStencil {
+      val array = IntArray(dimension * dimension)
+      val bitmap = Bitmap.createBitmap(dimension, dimension, Bitmap.Config.ARGB_8888)
+      try {
+        Canvas(bitmap).drawPath(mask.pathForBounds(Rect(0, 0, dimension, dimension)),
+          Paint(Paint.ANTI_ALIAS_FLAG))
+        bitmap.getPixels(array, 0, dimension, 0, 0, dimension, dimension)
+      } finally { bitmap.recycle() }
+      var edgeCount = 0
+      for (px in array) {
+        if ((px ushr 24) < 255) edgeCount++
+      }
+      val indices = IntArray(edgeCount)
+      val alphas = IntArray(edgeCount)
+      var out = 0
+      for (i in array.indices) {
+        val alpha = array[i] ushr 24
+        if (alpha < 255) {
+          indices[out] = i
+          alphas[out] = alpha
+          out++
+        }
+      }
+      return EdgeStencil(indices, alphas)
     }
   }
 }

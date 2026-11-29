@@ -416,8 +416,12 @@ internal class IconPackExporter(private val context: Context, private val limits
                     ?: if (missingMode && systemRenderer?.requiresLiveSource(target) == true) null
                     else if (missingMode && (systemFallback?.isPerfect == true || systemRenderer?.isSystem(target) == true)) {
                       systemRenderer?.render(target, sizePx, darkMode, check)?.also { usedSystemFallback = true }
-                        ?: fallback?.render(target, darkMode, sizePx, mask = colorOsFallbackMask, check = check)
-                    } else if (missingMode) fallback?.render(target, darkMode, sizePx, mask = colorOsFallbackMask, check = check) else null
+                        ?: fallback?.also { nativeAdaptationTargets += target }
+                          ?.render(target, darkMode, sizePx, mask = colorOsFallbackMask, check = check)
+                    } else if (missingMode) {
+                      fallback?.also { nativeAdaptationTargets += target }
+                        ?.render(target, darkMode, sizePx, mask = colorOsFallbackMask, check = check)
+                    } else null
                   bitmap?.let { encodePng(renderer.maskOutput(it)) }
                 } catch (cancelled: CancellationException) { throw cancelled
                 } catch (failure: Exception) {

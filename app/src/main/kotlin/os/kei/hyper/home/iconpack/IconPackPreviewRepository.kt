@@ -493,7 +493,7 @@ internal class IconPackRenderer(
     fun prefersAppIcon(target: IconPackComponent, entry: IconPackEntry?, check: () -> Unit): Boolean {
       if (!allowColorOsGeneric) return false
       val source = pack.colorOsProfile?.source(target)
-      if (originals == null || entry?.artwork(dark) != null && source?.runtimeArtwork(dark) != true) return false
+      if (originals == null || entry?.artwork(dark) == null || source?.runtimeArtwork(dark) != true) return false
       if (trackUsage) nativeConsulted += target
       nativePairs[target]?.let { return it }
       val computed = originals.hasNativeDayNight(target, check)
@@ -788,9 +788,7 @@ internal class IconPackRenderer(
   private fun draw(drawable: Drawable, size: Int, nativeMask: NativeAdaptiveIconMask?, check: () -> Unit): Bitmap {
     val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     try {
-      drawable.bounds = fit(drawable.intrinsicWidth.takeIf { it > 0 } ?: size,
-        drawable.intrinsicHeight.takeIf { it > 0 } ?: size, size)
-      drawable.draw(Canvas(output))
+      DrawableViewport.draw(Canvas(output), drawable, Rect(0, 0, size, size), fitAspectRatio = true)
       check()
       return IconMaskPolicy.clip(output, nativeMask).also { if (it !== output) output.recycle() }
     } catch (failure: Exception) { output.recycle(); throw failure }

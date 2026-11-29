@@ -60,6 +60,8 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
     } == true) return true
   if ((pack.colorOsProfile != null || source.generation?.colorOsPackages?.isNotEmpty() == true) &&
     source.generation?.schemaVersion?.let { it < 14 } == true) return true
+  if (pack.colorOsProfile != null &&
+    source.generation?.schemaVersion?.let { it < IconGenerationManifest.LAYER_VIEWPORT_SCHEMA } == true) return true
   val effectivePreserved = preservedPackages - customizedPackages
   if (source.generation?.schemaVersion?.let { it < IconGenerationManifest.LAYERED_EXTRA_ARTWORK_SCHEMA } == true &&
     ExtraIcon.entries.any { icon ->

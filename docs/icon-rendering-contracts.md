@@ -103,6 +103,11 @@ an unavailable or unrelated legacy source.
 
 Generation schema 14 marks the corrected monochrome source selection. Existing
 ColorOS-derived output requests regeneration through the normal update notice.
+Generation schema 26 marks shared intrinsic-viewport composition via
+`DrawableViewport` (fixing fixed-size `<layer-list>` / `InsetDrawable` icons
+such as MiShare across `ColorOsFallbackRenderer`, `OriginalAppIcons`,
+`IconPackRenderer`, and `IconResourceProbeService`) and stops `prefersAppIcon`
+from preempting `SystemIconFallbackRenderer` on uncovered targets.
 Historical generation schemas remain readable.
 
 ## Monet coverage and application

@@ -433,6 +433,7 @@ internal class NativeMonetWorker {
       { runnable ->
         Thread(runnable, "KeiHomeMonetSocket").apply {
           isDaemon = true
+          contextClassLoader = ClassLoader.getSystemClassLoader()
           ownedThreads.add(this)
         }
       },

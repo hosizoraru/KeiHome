@@ -36,47 +36,63 @@ internal class WallpaperSurfaceDimming(loader: ClassLoader) {
   private val keyguardCommand = serviceClass.getDeclaredMethod("dispatchKeyguardCommand", String::class.java)
   private val overlays = WallpaperDimOverlayHost.createOrNull(loader)
   private val stateMachine = WallpaperDimStateMachine<IBinder>(overlayMode = overlays != null)
-  private val internalApply = ThreadLocal.withInitial { false }
+  @Volatile private var applyingThread: Thread? = null
 
   fun install(
     replace: (String, Executable, XposedInterface.Hooker) -> Unit,
     request: () -> Unit,
     guard: SystemUiHookGuard,
+    lifecycle: IconRefreshReloadLifecycle? = null,
   ) {
+    fun <T> tracked(block: () -> T): T = if (lifecycle != null) lifecycle.trackHook(block) else block()
+    fun active(): Boolean = lifecycle == null || (!lifecycle.retiring && !lifecycle.retired)
+
     replace("keihome.wallpaper-surface-dim", applyDimming, XposedInterface.Hooker { chain ->
-      val baseline = chain.getArg(0) as Float
-      if (overlays != null) {
-        // Keep the wallpaper BLAST layer opaque (alpha = 1) for platform/editor captures;
-        // let the platform baseline pass through unchanged and sync our black ColorLayer instead.
-        return@Hooker chain.proceed().also {
-          if (internalApply.get() != true && stateMachine.strengths != WallpaperDimStrengths.Off) request()
+      tracked {
+        val baseline = chain.getArg(0) as Float
+        if (overlays != null) {
+          // Keep the wallpaper BLAST layer opaque (alpha = 1) for platform/editor captures;
+          // let the platform baseline pass through unchanged and sync our black ColorLayer instead.
+          return@tracked chain.proceed().also {
+            if (active() && applyingThread !== Thread.currentThread() &&
+              stateMachine.strengths != WallpaperDimStrengths.Off
+            ) request()
+          }
         }
+        if (!active()) return@tracked chain.proceed()
+        val surface = chain.thisObject
+        val adjusted = guard.run(baseline) {
+          adjustedAmount(checkNotNull(surface), baseline)
+        }
+        if (adjusted == baseline) chain.proceed() else chain.proceed(arrayOf(adjusted))
       }
-      val surface = chain.thisObject
-      val adjusted = guard.run(baseline) {
-        adjustedAmount(checkNotNull(surface), baseline)
-      }
-      if (adjusted == baseline) chain.proceed() else chain.proceed(arrayOf(adjusted))
     })
     replace("keihome.wallpaper-engine-dim", attach, XposedInterface.Hooker { chain ->
-      chain.proceed().also { if (stateMachine.strengths != WallpaperDimStrengths.Off) request() }
+      tracked {
+        chain.proceed().also { if (active() && stateMachine.strengths != WallpaperDimStrengths.Off) request() }
+      }
     })
     overlays?.let { host ->
       replace("keihome.wallpaper-bbq-surface", host.setWallpaperBBQSurface, XposedInterface.Hooker { chain ->
-        chain.proceed().also { if (stateMachine.strengths != WallpaperDimStrengths.Off) request() }
+        tracked {
+          chain.proceed().also { if (active() && stateMachine.strengths != WallpaperDimStrengths.Off) request() }
+        }
       })
     }
     replace("keihome.wallpaper-shared-engine-dim", keyguardCommand, XposedInterface.Hooker { chain ->
-      val locked = when (chain.getArg(0)) {
-        "android.wallpaper.keyguardappearing" -> true
-        "android.wallpaper.keyguardgoingaway" -> false
-        else -> return@Hooker chain.proceed()
+      tracked {
+        if (!active()) return@tracked chain.proceed()
+        val locked = when (chain.getArg(0)) {
+          "android.wallpaper.keyguardappearing" -> true
+          "android.wallpaper.keyguardgoingaway" -> false
+          else -> return@tracked chain.proceed()
+        }
+        val dispatched = guard.run(false) {
+          updateKeyguard(checkNotNull(chain.thisObject), locked)
+          true
+        }
+        chain.proceed().also { if (!dispatched && active()) request() }
       }
-      val dispatched = guard.run(false) {
-        updateKeyguard(checkNotNull(chain.thisObject), locked)
-        true
-      }
-      chain.proceed().also { if (!dispatched) request() }
     })
   }
 
@@ -133,8 +149,9 @@ internal class WallpaperSurfaceDimming(loader: ClassLoader) {
         initialKeyguard = initialKeyguard,
       ) { previous, firstApply, reapply, recordOverlay ->
         if (host != null) {
+          val previousApplying = applyingThread
           try {
-            internalApply.set(true)
+            applyingThread = Thread.currentThread()
             forEachConnector(service) { surface, baseline ->
               if (firstApply) {
                 // Restore engine alpha to platform baseline (clears any dim left by older KeiHome builds).
@@ -148,7 +165,7 @@ internal class WallpaperSurfaceDimming(loader: ClassLoader) {
               }
             }
           } finally {
-            internalApply.set(false)
+            applyingThread = previousApplying
           }
         } else {
           forEachConnector(service) { surface, baseline ->

@@ -29,7 +29,9 @@ internal class WallpaperPresetMonitor(
   fun awaitStopped(deadline: Long) = lifecycle.awaitStopped(deadline)
 
   private inner class Watch(private val context: Context) : MonitorWorker {
-    override val thread = HandlerThread("KeiHomeWallpaperPresets", Process.THREAD_PRIORITY_BACKGROUND)
+    override val thread = HandlerThread("KeiHomeWallpaperPresets", Process.THREAD_PRIORITY_BACKGROUND).apply {
+      contextClassLoader = ClassLoader.getSystemClassLoader()
+    }
     private val handler by lazy { Handler(thread.looper) }
     private val registrations = MonitorRegistrations()
     private val presets = HyperOsWallpaperPresets(context)
@@ -205,7 +207,7 @@ internal class WallpaperPresetMonitor(
       closed = true
       handler.removeCallbacksAndMessages(null)
       cleanupQueued = true
-      if (!handler.post {
+      val posted = handler.post {
         try {
           registrations.release(onFailure)
         } finally {
@@ -214,10 +216,12 @@ internal class WallpaperPresetMonitor(
             if (registrations.complete) thread.quitSafely()
           }
         }
-      }) {
+      }
+      if (!posted) {
         cleanupQueued = false
         onFailure(IllegalStateException("Wallpaper preset cleanup queue unavailable"))
       }
+      thread.interrupt()
     }
   }
 }

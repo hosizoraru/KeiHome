@@ -42,9 +42,9 @@ internal fun registerWallpaperPreview(
       setResult(1, null, result)
     }
   }
-  registrations.own { context.unregisterReceiver(receiver) }
   context.registerReceiver(receiver, IntentFilter(Protocol.ACTION), Protocol.PERMISSION,
     handler, Context.RECEIVER_EXPORTED)
+  registrations.own { context.unregisterReceiver(receiver) }
 }
 
 @SuppressLint("MissingPermission")

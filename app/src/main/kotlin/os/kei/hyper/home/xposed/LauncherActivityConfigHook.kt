@@ -258,10 +258,10 @@ internal class LauncherActivityConfigHook(
         XposedInterface.Hooker { chain ->
           lifecycle.trackHook {
             val result = chain.proceed()
-            if (!lifecycle.retired) {
+            if (!lifecycle.retiring && !lifecycle.retired) {
               val service = chain.thisObject
               signal.post {
-                if (lifecycle.retired) return@post
+                if (lifecycle.retiring || lifecycle.retired) return@post
                 guard.run(Unit) {
                   val context = wallpaperContext.get(service) as Context
                   context.sendBroadcast(
@@ -280,6 +280,7 @@ internal class LauncherActivityConfigHook(
         { id, executable, hooker -> hooks.installOrReplace(id, executable, hooker) },
         { callbacks.onUiModeChanged() },
         guard,
+        lifecycle,
       )
       surfaces
     } catch (failure: Throwable) {

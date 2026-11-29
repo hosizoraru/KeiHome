@@ -84,8 +84,8 @@ internal class WallpaperDimmingControl(
       addAction(Intent.ACTION_USER_UNLOCKED)
       addAction("android.intent.action.USER_SWITCHED")
     }
-    registrations.own { context.unregisterReceiver(events) }
     context.registerReceiver(events, filter, null, handler, Context.RECEIVER_NOT_EXPORTED)
+    registrations.own { context.unregisterReceiver(events) }
 
     val packageChanges = object : BroadcastReceiver() {
       override fun onReceive(context: Context, intent: Intent) {
@@ -96,11 +96,11 @@ internal class WallpaperDimmingControl(
         request()
       }
     }
-    registrations.own { context.unregisterReceiver(packageChanges) }
     context.registerReceiver(packageChanges, IntentFilter(Intent.ACTION_PACKAGE_FULLY_REMOVED).apply {
       addAction(Intent.ACTION_PACKAGE_ADDED)
       addDataScheme("package")
     }, null, handler, Context.RECEIVER_NOT_EXPORTED)
+    registrations.own { context.unregisterReceiver(packageChanges) }
     request()
   }
 
@@ -112,8 +112,8 @@ internal class WallpaperDimmingControl(
   }
 
   private fun connectPreferences(): SharedPreferences = preferences ?: openPreferences().also {
-    registrations.own { it.unregisterOnSharedPreferenceChangeListener(listener) }
     it.registerOnSharedPreferenceChangeListener(listener)
+    registrations.own { it.unregisterOnSharedPreferenceChangeListener(listener) }
     preferences = it
     onPreferencesReady(it)
   }

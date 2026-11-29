@@ -148,7 +148,10 @@ internal class RestartableMonitor<T : Any>(
             onFailure(failure)
           }
           if (interrupted) Thread.currentThread().interrupt()
-        }, "KeiHomeMonetRetirement").apply { isDaemon = true }
+        }, "KeiHomeMonetRetirement").apply {
+          isDaemon = true
+          contextClassLoader = ClassLoader.getSystemClassLoader()
+        }
         waiter = nextWaiter
         ownedWaiters += nextWaiter
         return {

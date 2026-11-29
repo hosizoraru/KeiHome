@@ -415,7 +415,11 @@ internal object NativeMonetSocketBroker {
 internal class NativeMonetBrokerWorker {
   private val threads = ConcurrentHashMap.newKeySet<Thread>()
   private val executor = ScheduledThreadPoolExecutor(1) {
-    Thread(it, "KeiHomeMonetBroker").apply { isDaemon = true; threads.add(this) }
+    Thread(it, "KeiHomeMonetBroker").apply {
+      isDaemon = true
+      contextClassLoader = ClassLoader.getSystemClassLoader()
+      threads.add(this)
+    }
   }.apply {
     removeOnCancelPolicy = true
     setExecuteExistingDelayedTasksAfterShutdownPolicy(false)

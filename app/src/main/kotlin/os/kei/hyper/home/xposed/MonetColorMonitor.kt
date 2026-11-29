@@ -47,8 +47,12 @@ internal class MonetColorMonitor(
     createWorker = ::Watch,
     onFailure = onFailure,
   )
+  @Volatile private var monitorStopped = false
 
-  fun start(context: Context) = lifecycle.start(context)
+  fun start(context: Context) {
+    monitorStopped = false
+    lifecycle.start(context)
+  }
 
   fun request(immediate: Boolean = false) = lifecycle.withWorker { (it as Watch).request(immediate) }
 
@@ -57,6 +61,7 @@ internal class MonetColorMonitor(
   }
 
   fun stop() {
+    monitorStopped = true
     lifecycle.stop()
     synchronizer.stop()
   }
@@ -67,7 +72,9 @@ internal class MonetColorMonitor(
   private inner class Watch(private val context: Context) : MonitorWorker {
     // In system_server, service calls can hold AMS/Settings locks on this thread.
     // Background nice would also deprioritize the owner while UI callers wait.
-    override val thread = HandlerThread("KeiHomeMonet", android.os.Process.THREAD_PRIORITY_DEFAULT)
+    override val thread = HandlerThread("KeiHomeMonet", android.os.Process.THREAD_PRIORITY_DEFAULT).apply {
+      contextClassLoader = ClassLoader.getSystemClassLoader()
+    }
     private val handler by lazy { Handler(thread.looper) }
     @Volatile override var closed = false
       private set
@@ -184,7 +191,7 @@ internal class MonetColorMonitor(
 
     private val synchronizeMaterials = Runnable {
       val canRun = synchronized(this@Watch) {
-        if (closed) return@Runnable
+        if (closed || monitorStopped) return@Runnable
         synchronizer.start()
       }
       if (!canRun) {
@@ -238,7 +245,7 @@ internal class MonetColorMonitor(
         statusDiagnostic("check id=${request.id.take(8)} age=${SystemClock.elapsedRealtime() - request.startedAtElapsed}")
         if (request.id == lastStatusRequest || !request.isPending(SystemClock.elapsedRealtime())) return@Runnable
         synchronized(this@Watch) {
-          if (closed) return@Runnable
+          if (closed || monitorStopped) return@Runnable
           synchronizer.start()
         }
         // Report unavailable/draining native workers instead of withholding the status receipt.
@@ -266,7 +273,7 @@ internal class MonetColorMonitor(
         onFailure(failure)
       }
       val canRun = synchronized(this@Watch) {
-        if (closed) return@Runnable
+        if (closed || monitorStopped) return@Runnable
         synchronizer.start()
       }
       if (!closed) {
@@ -410,8 +417,12 @@ internal class MonetColorMonitor(
 
     @Synchronized
     override fun stop() {
-      if (cleanupQueued || closed && registrations.complete) return
+      if (cleanupQueued || closed && registrations.complete) {
+        synchronizer.stop()
+        return
+      }
       closed = true
+      synchronizer.stop()
       displayExecutor.close()
       handler.removeCallbacksAndMessages(null)
       cleanupQueued = true

@@ -54,7 +54,9 @@ internal class CrossSurfaceIconCache(
   private val lock = java.lang.Object()
   private val store: ProcessThemeIconStore = sharedStore ?: ProcessThemeIconStore(themeFile)
   private val revision: AtomicLong = store.revision
-  private val thread = HandlerThread("KeiHomeSurfaceIcons", Process.THREAD_PRIORITY_BACKGROUND)
+  private val thread = HandlerThread("KeiHomeSurfaceIcons", Process.THREAD_PRIORITY_BACKGROUND).apply {
+    contextClassLoader = ClassLoader.getSystemClassLoader()
+  }
   private lateinit var handler: Handler
   @Volatile private var active = false
   private var started = false
@@ -477,14 +479,17 @@ internal class CrossSurfaceIconCache(
 
   /** Close admission immediately; let independent owners drain in parallel. */
   fun requestStop() {
+    var shouldInterrupt = false
     synchronized(lock) {
       if (!stopping) {
         stopping = true
         active = false
         cleanupStage = "queued"
         revision.incrementAndGet()
-        if (started && ::handler.isInitialized) handler.removeCallbacksAndMessages(null)
-        else if (!started) {
+        if (started && ::handler.isInitialized) {
+          handler.removeCallbacksAndMessages(null)
+          shouldInterrupt = true
+        } else if (!started) {
           wanted.clear()
           keys.clear()
           cleanupComplete = true
@@ -498,6 +503,9 @@ internal class CrossSurfaceIconCache(
           Log.w(TAG, "Could not enqueue icon-cache cleanup; retirement remains blocked")
         }
       }
+    }
+    if (shouldInterrupt && Thread.currentThread() !== thread) {
+      thread.interrupt()
     }
   }
 

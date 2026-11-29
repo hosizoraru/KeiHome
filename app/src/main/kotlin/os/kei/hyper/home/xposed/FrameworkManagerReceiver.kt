@@ -184,7 +184,10 @@ internal class FrameworkManagerRegistrationWorker<T : Any>(
   @Volatile private var registered = false
   val accepting: Boolean get() = registered && !closed
 
-  override val thread = Thread(::run, "KeiHomeFrameworkManager").apply { isDaemon = true }
+  override val thread = Thread(::run, "KeiHomeFrameworkManager").apply {
+    isDaemon = true
+    contextClassLoader = ClassLoader.getSystemClassLoader()
+  }
 
   override fun start() {
     thread.start()

@@ -112,6 +112,7 @@ internal class HyperOsWallpaperPresets(private val context: Context) {
       val digest = MessageDigest.getInstance("SHA-256")
       val buffer = ByteArray(64 * 1024)
       while (true) {
+        if (Thread.currentThread().isInterrupted) throw InterruptedException("Wallpaper preset digest interrupted")
         val read = stream.read(buffer)
         if (read < 0) break
         digest.update(buffer, 0, read)
@@ -170,12 +171,19 @@ internal class HyperOsWallpaperPresets(private val context: Context) {
       app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0 &&
       pm.checkSignatures("android", AOD) == PackageManager.SIGNATURE_MATCH) { "Unrecognized wallpaper preset provider" }
     val path = (listOf(app.sourceDir) + app.splitSourceDirs.orEmpty()).joinToString(java.io.File.pathSeparator)
-    return dto?.takeIf { it.path == path } ?: Dto(path).also { dto = it }
+    return dto?.takeIf { it.path == path } ?: Dto(path, resolveAodClassLoader(path)).also { dto = it }
   }
 
-  private class Dto(val path: String) {
-    val model = Class.forName("com.miui.keyguard.editor.data.bean.TemplateHistoryConfig", false,
-      PathClassLoader(path, android.os.Parcelable::class.java.classLoader))
+  private fun resolveAodClassLoader(path: String): ClassLoader = runCatching {
+    // Reuse ActivityThread's cached LoadedApk class loader so repeated system_server hot reloads
+    // do not pin a fresh PathClassLoader in Parcel.mCreators / sPairedCreators every generation.
+    context.createPackageContext(AOD, Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY).classLoader
+  }.getOrElse {
+    PathClassLoader(path, android.os.Parcelable::class.java.classLoader)
+  }
+
+  private class Dto(val path: String, loader: ClassLoader) {
+    val model = Class.forName("com.miui.keyguard.editor.data.bean.TemplateHistoryConfig", false, loader)
     val config = model.getMethod("getConfigUri")
     val id = model.getMethod("getId")
     val hideFlag = model.getMethod("getHideFlag")

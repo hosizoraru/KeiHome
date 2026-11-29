@@ -70,7 +70,9 @@ internal class IconResourceProbeClient(private val context: Context) {
     private val isCurrent: () -> Boolean,
   ) : IconProbeTransport {
     private val lock = Any()
-    private val replyThread = HandlerThread("KeiHomeIconProbeReply")
+    private val replyThread = HandlerThread("KeiHomeIconProbeReply").apply {
+      contextClassLoader = ClassLoader.getSystemClassLoader()
+    }
     private var remote: Messenger? = null
     private var closed = false
     private var disconnected = false
@@ -152,12 +154,14 @@ internal class IconResourceProbeClient(private val context: Context) {
         }
       }
       replyThread.quitSafely()
+      val interrupted = Thread.interrupted()
       try {
         replyThread.join(REPLY_THREAD_TIMEOUT_MS)
         if (replyThread.isAlive) Log.w(TAG, "Probe reply thread did not stop in time")
       } catch (_: InterruptedException) {
         Thread.currentThread().interrupt()
       } finally {
+        if (interrupted) Thread.currentThread().interrupt()
         replyThreads.reapTerminated()
       }
     }

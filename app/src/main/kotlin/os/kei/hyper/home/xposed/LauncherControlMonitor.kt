@@ -29,7 +29,9 @@ internal class LauncherControlMonitor(
   fun awaitStopped(deadline: Long) = lifecycle.awaitStopped(deadline)
 
   private inner class Watch(private val context: Context) : MonitorWorker {
-    override val thread = HandlerThread("KeiHomeLauncherControl", Process.THREAD_PRIORITY_DEFAULT)
+    override val thread = HandlerThread("KeiHomeLauncherControl", Process.THREAD_PRIORITY_DEFAULT).apply {
+      contextClassLoader = ClassLoader.getSystemClassLoader()
+    }
     private val handler by lazy { Handler(thread.looper) }
     @Volatile override var closed = false
       private set

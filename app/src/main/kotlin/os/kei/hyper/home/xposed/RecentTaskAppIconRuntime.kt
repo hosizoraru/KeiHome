@@ -50,7 +50,7 @@ internal class RecentTaskAppIconRuntime(
   private var contextUserId = -1
   private val hooks = arrayListOf<XposedInterface.HookHandle>()
   private val replayHandlers = arrayListOf<WeakReference<Handler>>()
-  private val replaying = ThreadLocal<Boolean>()
+  private val replayingTids = java.util.concurrent.ConcurrentHashMap.newKeySet<Int>()
   private val closingCaches = arrayListOf<CrossSurfaceIconCache>()
   private var worker: HandlerThread? = null
   private var workerHandler: Handler? = null
@@ -62,7 +62,9 @@ internal class RecentTaskAppIconRuntime(
   fun start() {
     synchronized(lock) {
       check(worker == null && !stopped)
-      val thread = HandlerThread("KeiHomeRecentIcons", Process.THREAD_PRIORITY_BACKGROUND)
+      val thread = HandlerThread("KeiHomeRecentIcons", Process.THREAD_PRIORITY_BACKGROUND).apply {
+        contextClassLoader = ClassLoader.getSystemClassLoader()
+      }
       thread.start()
       worker = thread
       workerHandler = Handler(thread.looper).also { handler ->
@@ -175,6 +177,7 @@ internal class RecentTaskAppIconRuntime(
         drained = false
       }
     }
+    thread?.interrupt()
     thread?.quitSafely()
     if (thread?.isAlive == true && thread !== Thread.currentThread()) {
       val remaining = deadline - System.nanoTime()
@@ -208,7 +211,7 @@ internal class RecentTaskAppIconRuntime(
       val handle = xposed.hook(method).setId(id).intercept { chain ->
         synchronized(lock) { activeHooks += 1 }
         try {
-          if (stopped || replaying.get() == true) chain.proceed() else body(chain)
+          if (stopped || Process.myTid() in replayingTids) chain.proceed() else body(chain)
         } finally { synchronized(lock) { activeHooks -= 1; lock.notifyAll() } }
       }
       synchronized(lock) {
@@ -366,8 +369,9 @@ internal class RecentTaskAppIconRuntime(
       synchronized(lock) {
         if (stopped || entries[entry.key] !== entry || entry.alreadyDelivered(snapshot)) return
       }
-      replaying.set(true)
-      try { profile.notify.invoke(controller, profile.notification(copy)) } finally { replaying.remove() }
+      val tid = Process.myTid()
+      replayingTids.add(tid)
+      try { profile.notify.invoke(controller, profile.notification(copy)) } finally { replayingTids.remove(tid) }
       synchronized(lock) {
         entry.delivered = snapshot?.let(::WeakReference)
         entry.exposedThemed = snapshot != null

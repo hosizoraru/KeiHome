@@ -94,7 +94,9 @@ internal class IconPackImportMonitor(
    * `IThemePCService` imports running on [ImportWatch].
    */
   private inner class AppearanceWatch(private val base: Context) : MonitorWorker {
-    override val thread = HandlerThread("KeiHomeAppearanceSync", android.os.Process.THREAD_PRIORITY_DEFAULT)
+    override val thread = HandlerThread("KeiHomeAppearanceSync", android.os.Process.THREAD_PRIORITY_DEFAULT).apply {
+      contextClassLoader = ClassLoader.getSystemClassLoader()
+    }
     private val handler by lazy { Handler(thread.looper) }
     @Volatile override var closed = false
       private set
@@ -256,7 +258,9 @@ internal class IconPackImportMonitor(
 
   /** Dedicated slow worker for blocking `IThemePCService` imports, reconciliation, and variant flattening. */
   private inner class ImportWatch(private val base: Context) : MonitorWorker {
-    override val thread = HandlerThread("KeiHomeIconImport", android.os.Process.THREAD_PRIORITY_DEFAULT)
+    override val thread = HandlerThread("KeiHomeIconImport", android.os.Process.THREAD_PRIORITY_DEFAULT).apply {
+      contextClassLoader = ClassLoader.getSystemClassLoader()
+    }
     private val handler by lazy { Handler(thread.looper) }
     @Volatile override var closed = false
       private set

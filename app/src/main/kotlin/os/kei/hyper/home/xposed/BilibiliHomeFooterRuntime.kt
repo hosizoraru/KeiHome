@@ -324,7 +324,12 @@ internal class BilibiliHomeFooterRuntime(
 
     init {
       activity.registerActivityLifecycleCallbacks(this)
-      updateSelection()
+      try {
+        updateSelection()
+      } catch (failure: Throwable) {
+        close()
+        throw failure
+      }
     }
 
     fun updateSelection() {
@@ -384,10 +389,32 @@ internal class BilibiliHomeFooterRuntime(
     }
 
     fun releaseCompose() {
+      val hadBinding = binding != null
       binding?.release()
       binding = null
       composeArtwork = null
+      if (hadBinding) {
+        // Evict module-loaded Proxy InvocationHandlers from Bilibili's Compose LayoutNode and
+        // SlotTable immediately (including when backgrounded or disabled), so retired ClassLoaders
+        // are not pinned until MainActivityV2 returns to foreground or is destroyed.
+        disposeAndRecreateFooterComposition()
+      }
       decor.invalidate()
+    }
+
+    private fun disposeAndRecreateFooterComposition() {
+      if (!decor.isAttachedToWindow) return
+      runCatching {
+        val owner = activity.classLoader.loadClass("androidx.compose.ui.platform.AbstractComposeView")
+        val tabs = findFooterComposeView(decor, activity, owner) ?: return
+        if (!tabs.isAttachedToWindow) return
+        if (owner.getMethod("getHasComposition").invoke(tabs) == true) {
+          owner.getMethod("disposeComposition").invoke(tabs)
+          if (!activity.isDestroyed && !activity.isFinishing) {
+            owner.getMethod("createComposition").invoke(tabs)
+          }
+        }
+      }.onFailure { Log.d(TAG, "Footer composition could not be detached during cleanup", it) }
     }
 
     private fun failDrawing() {

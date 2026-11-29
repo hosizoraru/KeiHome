@@ -144,15 +144,21 @@ internal class BilibiliComposeFooter private constructor(
     private val redrawArtwork = callback { scope ->
       if (scope != null) {
         val replaced = runCatching {
-          val artwork = drawing.getValue.invoke(frame) as? Artwork ?: return@runCatching false
-          if (artwork.drawable.bitmap.isRecycled) return@runCatching false
+          val raw = drawing.getValue.invoke(frame) as? Array<*> ?: return@runCatching false
+          if (raw.size != 5) return@runCatching false
+          val drawable = raw[0] as? BitmapDrawable ?: return@runCatching false
+          val scale = raw[1] as? Float ?: return@runCatching false
+          val top = raw[2] as? Float ?: return@runCatching false
+          val width = raw[3] as? Int ?: return@runCatching false
+          val height = raw[4] as? Int ?: return@runCatching false
+          if (drawable.bitmap.isRecycled) return@runCatching false
           val canvas = drawing.canvas(scope)
           val saved = canvas.save()
           try {
-            canvas.clipRect(0f, minOf(0f, artwork.top), artwork.width.toFloat(), artwork.height.toFloat())
-            canvas.translate(0f, artwork.top)
-            canvas.scale(artwork.scale, artwork.scale)
-            artwork.drawable.draw(canvas)
+            canvas.clipRect(0f, minOf(0f, top), width.toFloat(), height.toFloat())
+            canvas.translate(0f, top)
+            canvas.scale(scale, scale)
+            drawable.draw(canvas)
           } finally {
             canvas.restoreToCount(saved)
           }
@@ -209,7 +215,9 @@ internal class BilibiliComposeFooter private constructor(
         current.width == width && current.height == height
       ) return
       val next = Artwork(drawable, scale, top, width, height)
-      drawing.setValue.invoke(frame, next)
+      // Store only bootstrap primitives/framework Drawable in Compose MutableState so its
+      // StateRecord chain never retains a retired module class.
+      drawing.setValue.invoke(frame, arrayOf<Any>(drawable, scale, top, width, height))
       currentArtwork = next
     }
 

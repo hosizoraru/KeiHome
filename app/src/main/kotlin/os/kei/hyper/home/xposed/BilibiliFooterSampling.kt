@@ -210,7 +210,8 @@ internal class BilibiliFooterSampling(
   }
 
   fun clear() {
-    if (pending || sampled) invalidateRequests()
+    invalidateRequests()
+    main.removeCallbacksAndMessages(null)
     removeColor()
     releaseHandle()
     footer = null

@@ -1,0 +1,123 @@
+package os.kei.hyper.home.xposed
+
+import android.os.Process
+import android.util.Log
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Bounded 2-thread daemon pool + coalesced diagnostic flusher for SystemUI host work.
+ * Replaces unbounded per-task raw Thread creation while keeping retirement quiescence exact.
+ */
+internal class SystemUiWorkerPool(
+  private val lifecycle: ThemeCompatibilityLifecycle,
+  private val deliverDiagnostic: (message: String, failure: Throwable) -> Unit,
+  private val setBackgroundPriority: () -> Unit = {
+    Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+  },
+  private val logLocalWarning: (String, Throwable?) -> Unit = { message, failure ->
+    if (failure != null) Log.w(TAG, message, failure) else Log.w(TAG, message)
+  },
+) {
+  private data class Diagnostic(val message: String, val failure: Throwable)
+
+  private val threadIds = AtomicInteger(1)
+  private val activeWorkers = AtomicInteger(0)
+  private val diagnosticQueue = ArrayBlockingQueue<Diagnostic>(8)
+  private val diagnosticsScheduled = AtomicBoolean()
+
+  private val executor = ThreadPoolExecutor(
+    2,
+    2,
+    10L,
+    TimeUnit.SECONDS,
+    LinkedBlockingQueue(),
+  ) { runnable ->
+    Thread(runnable, "KeiHomeSystemUi-${threadIds.getAndIncrement()}").apply { isDaemon = true }
+  }.apply {
+    allowCoreThreadTimeOut(true)
+  }
+
+  fun isIdle(): Boolean = activeWorkers.get() == 0
+
+  fun shutdown() {
+    executor.shutdown()
+  }
+
+  fun launch(diagnostic: Boolean = false, action: () -> Unit): Boolean {
+    if (!lifecycle.enter()) return false
+    activeWorkers.incrementAndGet()
+    return try {
+      executor.execute {
+        try {
+          runWithInitializationPriority(
+            setPriority = setBackgroundPriority,
+            reportFailure = { logLocalWarning("Background priority unavailable; continuing initialization", it) },
+            action = action,
+          )
+        } catch (failure: Throwable) {
+          recoverableSystemUiFailure(failure)
+          if (diagnostic) {
+            diagnosticsScheduled.set(false)
+            logLocalWarning("Framework diagnostic worker unavailable", failure)
+          } else {
+            queueDiagnostic("SystemUI background initialization failed; keeping native behavior", failure)
+          }
+        } finally {
+          activeWorkers.decrementAndGet()
+          lifecycle.leave()
+        }
+      }
+      true
+    } catch (_: RejectedExecutionException) {
+      activeWorkers.decrementAndGet()
+      lifecycle.leave()
+      false
+    } catch (failure: Throwable) {
+      activeWorkers.decrementAndGet()
+      lifecycle.leave()
+      throw failure
+    }
+  }
+
+  fun queueDiagnostic(message: String, failure: Throwable) {
+    // This can run under a framework listener lock. Only local logging/enqueueing here.
+    logLocalWarning(message, failure)
+    if (diagnosticQueue.offer(Diagnostic(message, failure))) flushDiagnostics()
+  }
+
+  private fun flushDiagnostics() {
+    if (!diagnosticsScheduled.compareAndSet(false, true)) return
+    try {
+      val accepted = launch(diagnostic = true) {
+        try {
+          while (true) {
+            val (message, failure) = diagnosticQueue.poll() ?: break
+            try {
+              deliverDiagnostic(message, failure)
+            } catch (reportFailure: Throwable) {
+              recoverableSystemUiFailure(reportFailure)
+              logLocalWarning("Framework diagnostic delivery unavailable", reportFailure)
+            }
+          }
+        } finally {
+          diagnosticsScheduled.set(false)
+          if (diagnosticQueue.isNotEmpty()) flushDiagnostics()
+        }
+      }
+      if (!accepted) diagnosticsScheduled.set(false)
+    } catch (reportFailure: Throwable) {
+      diagnosticsScheduled.set(false)
+      recoverableSystemUiFailure(reportFailure)
+    }
+  }
+
+  private companion object {
+    const val TAG = "KeiHomeSystemUiTheme"
+  }
+}

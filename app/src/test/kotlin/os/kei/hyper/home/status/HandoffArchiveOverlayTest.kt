@@ -55,4 +55,52 @@ class HandoffArchiveOverlayTest {
       }
     }
   }
+
+  @Test fun spooledReadsStayLinearAndImmediateExclusionFreesEntryBudget() {
+    val zipFile = File(temp.root, "base.zip")
+    ZipOutputStream(zipFile.outputStream()).use { out ->
+      out.putNextEntry(ZipEntry("res/drawable-xxhdpi/com.example.base.png"))
+      out.write(byteArrayOf(1, 2, 3))
+      out.closeEntry()
+    }
+    val limits = os.kei.hyper.home.iconpack.IconPackLimits(maxEntries = 10, maxExpandedBytes = 64)
+    ZipFile(zipFile).use { base ->
+      SpoolIconEntries.open(temp.root, limits).use { spool ->
+        val overlay = HandoffArchiveOverlay(base, spool)
+        // Seed 6 masked source entries (2 per icon x 3 icons).
+        for (i in 0 until 3) {
+          overlay.putSpooled(mapOf(
+            "fancy_icons/pkg.$i/iconBg_0.png" to byteArrayOf(1, 2, 3, 4),
+            "fancy_icons/pkg.$i/iconBg_1.png" to byteArrayOf(5, 6, 7, 8),
+          )) {}
+        }
+        assertEquals(6, spool.count)
+        assertEquals(4L, spool.sizeOf("fancy_icons/pkg.0/iconBg_0.png"))
+        assertNull(spool.sizeOf("fancy_icons/pkg.0/missing.png"))
+
+        // Replace each icon with 3 new entries (total 9 new + 6 old = 15 > maxEntries=10)
+        // while evicting replaced paths immediately before writing each icon.
+        for (i in 0 until 3) {
+          val day = overlay.read("fancy_icons/pkg.$i/iconBg_0.png", 1024)!!
+          val night = overlay.read("fancy_icons/pkg.$i/iconBg_1.png", 1024)!!
+          val written = mapOf(
+            "fancy_icons/pkg.$i/day.png" to day,
+            "fancy_icons/pkg.$i/night.png" to night,
+            "fancy_icons/pkg.$i/mask.png" to byteArrayOf(9, 9),
+          )
+          overlay.excludeReplaced(
+            listOf("fancy_icons/pkg.$i/iconBg_0.png", "fancy_icons/pkg.$i/iconBg_1.png"),
+            written.keys,
+          )
+          overlay.putSpooled(written) {}
+        }
+        assertEquals(9, spool.count)
+        val paths = overlay.paths()
+        for (i in 0 until 3) {
+          assertFalse("fancy_icons/pkg.$i/iconBg_0.png" in paths)
+          assertTrue("fancy_icons/pkg.$i/mask.png" in paths)
+        }
+      }
+    }
+  }
 }

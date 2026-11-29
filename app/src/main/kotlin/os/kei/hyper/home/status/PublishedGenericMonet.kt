@@ -20,6 +20,12 @@ internal object PublishedGenericMonet {
   private val flat = Regex("res/drawable(?:-[A-Za-z0-9]+)*/([^/]+)\\.png")
   private data class NativePair(val image: ByteArray, val foreground: IntArray?)
 
+  private class Template(val bytes: ByteArray) {
+    private val hash = bytes.contentHashCode()
+    override fun hashCode() = hash
+    override fun equals(other: Any?) = other is Template && bytes.contentEquals(other.bytes)
+  }
+
   internal data class MonetProvenance(
     val uncovered: Set<String> = emptySet(),
     val synthesized: Set<String> = emptySet(),
@@ -130,6 +136,7 @@ internal object PublishedGenericMonet {
     shieldedOriginalNames: Set<String> = emptySet(),
     context: Context? = null,
     onProgress: (Int, Int) -> Unit = { _, _ -> },
+    onReplaced: (Collection<String>, Set<String>) -> Unit = { _, _ -> },
     check: () -> Unit = {},
   ): Boolean {
     check()
@@ -266,6 +273,27 @@ internal object PublishedGenericMonet {
       if (validNativeIconName(name) && !excluded.containsName(name)) candidates.putIfAbsent(name, emptyList())
     }
     val writtenPackageRoots = hashSetOf<String>()
+    val pairTemplates = linkedMapOf<Template, NativeMamlPair?>()
+    var cachedMaskPlate: Triple<Int, IntArray, ByteArray>? = null
+    fun encodeMaskPng(colors: IntArray, size: Int): ByteArray {
+      check()
+      val mask = Bitmap.createBitmap(colors, size, size, Bitmap.Config.ARGB_8888)
+      return try {
+        ByteArrayOutputStream().also {
+          check(mask.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }.toByteArray()
+      } finally { mask.recycle() }
+    }
+    fun maskPlateFor(size: Int, maskAlpha: IntArray): Pair<IntArray, ByteArray> {
+      cachedMaskPlate?.takeIf { it.first == size }?.let { return it.second to it.third }
+      val platePixels = IntArray(maskAlpha.size) { i ->
+        if (i % size == 0) check()
+        (maskAlpha[i] shl 24) or 0x00ffffff
+      }
+      val encoded = encodeMaskPng(platePixels, size)
+      cachedMaskPlate = Triple(size, platePixels, encoded)
+      return platePixels to encoded
+    }
     var modified = false
     var processed = 0
     for ((name, variants) in candidates) {
@@ -290,7 +318,17 @@ internal object PublishedGenericMonet {
       }
       if (!enabled) continue
       val pair = if (manifest != null) {
-        try { NativeMamlPair.parse(manifest, check) } catch (_: IconPackException) { null } ?: continue
+        val key = Template(manifest)
+        val parsed = if (pairTemplates.containsKey(key)) pairTemplates[key]
+        else try {
+          NativeMamlPair.parse(manifest, check)
+        } catch (_: IconPackException) {
+          null
+        }.also { result ->
+          if (pairTemplates.size == 32) pairTemplates.remove(pairTemplates.keys.first())
+          pairTemplates[key] = result
+        }
+        parsed ?: continue
       } else null
       // Unknown assets may be referenced by an authored program; never replace that tree.
       if (pair != null && fancyGroups[name].orEmpty().any {
@@ -334,13 +372,28 @@ internal object PublishedGenericMonet {
         val size = bitmap.width
         val pixels = IntArray(size * size)
         bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
+        val maskAlpha = paddingCoverage(size)
+        var reuseMaskPlatePng: ByteArray? = null
         val plate by lazy {
-          val maskAlpha = paddingCoverage(size)
           if (maskAlpha != null) {
-            IntArray(pixels.size) { i ->
+            var matchesMask = true
+            for (i in pixels.indices) {
               if (i % size == 0) check()
-              val alpha = minOf(pixels[i] ushr 24, maskAlpha[i])
-              (alpha shl 24) or 0x00ffffff
+              if ((pixels[i] ushr 24) < maskAlpha[i]) {
+                matchesMask = false
+                break
+              }
+            }
+            if (matchesMask) {
+              val (cachedPixels, cachedPng) = maskPlateFor(size, maskAlpha)
+              reuseMaskPlatePng = cachedPng
+              cachedPixels
+            } else {
+              IntArray(pixels.size) { i ->
+                if (i % size == 0) check()
+                val alpha = minOf(pixels[i] ushr 24, maskAlpha[i])
+                (alpha shl 24) or 0x00ffffff
+              }
             }
           } else {
             GenericMonetMask.background(pixels, size, check)
@@ -364,20 +417,12 @@ internal object PublishedGenericMonet {
             GenericMonetMask.layeredForeground(it, pixels, plate, size, check)
           } ?: GenericMonetMask.foreground(pixels, size, plate, check) ?: continue
           foreground = if (insetFullBleed)
-            GenericMonetMask.insetFullBleed(extracted, size, paddingCoverage(size), check) else extracted
+            GenericMonetMask.insetFullBleed(extracted, size, maskAlpha, check) else extracted
           actuallyInset = insetFullBleed && foreground !== extracted
         }
-        fun png(colors: IntArray): ByteArray {
-          check()
-          val mask = Bitmap.createBitmap(colors, size, size, Bitmap.Config.ARGB_8888)
-          return try {
-            ByteArrayOutputStream().also {
-              check(mask.compress(Bitmap.CompressFormat.PNG, 100, it))
-            }.toByteArray()
-          } finally { mask.recycle() }
-        }
-        val maskPng = png(foreground)
-        val platePng = png(plate)
+        val maskPng = encodeMaskPng(foreground, size)
+        val platePixels = plate
+        val platePng = reuseMaskPlatePng ?: encodeMaskPng(platePixels, size)
         val baseEntries = try {
           NativePaletteIcon.entries(name, day, night, maskPng, platePng)
         } catch (_: IllegalArgumentException) {
@@ -395,6 +440,7 @@ internal object PublishedGenericMonet {
         // Mirror single-activity foreign-class icons onto their package-name MAML root so
         // HyperOS Launcher, SystemUI, Settings, Sidebar, and Share all resolve the Monet layers.
         val pkgRoot = foreignPackageRoots[name]
+        var mirroredPkgRoot: String? = null
         if (pkgRoot != null && pkgRoot != name && pkgRoot !in writtenPackageRoots &&
           pkgRoot !in protectedNames && !excluded.containsName(pkgRoot) &&
           pkgRoot !in fancyGroups && (pkgRoot !in candidates || pkgRoot in staticAnimatingNames)) {
@@ -403,7 +449,7 @@ internal object PublishedGenericMonet {
           } catch (_: IllegalArgumentException) { null }
           if (mirrored != null) {
             layers.putAll(mirrored)
-            animatingGroups[pkgRoot]?.let(replacedFancyPaths::addAll)
+            mirroredPkgRoot = pkgRoot
             writtenPackageRoots += pkgRoot
             if (isShieldedOriginal || pkgRoot in shieldedOriginalNames) {
               provenance?.uncovered?.add(pkgRoot)
@@ -413,6 +459,13 @@ internal object PublishedGenericMonet {
             if (actuallyInset) provenance?.inset?.add(pkgRoot)
           }
         }
+        val replacedNow = buildList {
+          fancyGroups[name]?.let(::addAll)
+          animatingGroups[name]?.let(::addAll)
+          mirroredPkgRoot?.let { animatingGroups[it]?.let(::addAll) }
+        }
+        replacedFancyPaths.addAll(replacedNow)
+        onReplaced(replacedNow, layers.keys)
         writeEntries(layers)
         writtenPackageRoots += name
         if (isShieldedOriginal) {
@@ -421,8 +474,6 @@ internal object PublishedGenericMonet {
           provenance?.synthesized?.add(name)
         }
         if (actuallyInset) provenance?.inset?.add(name)
-        replacedFancyPaths.addAll(fancyGroups[name].orEmpty())
-        animatingGroups[name]?.let(replacedFancyPaths::addAll)
         modified = true
       } finally { bitmap.recycle() }
     }

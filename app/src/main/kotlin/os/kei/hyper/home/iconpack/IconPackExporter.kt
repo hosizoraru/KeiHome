@@ -735,7 +735,7 @@ internal class IconPackExporter(private val context: Context, private val limits
             SystemIconFallbackManifest.decode(source.getInputStream(entry).use { it.readBytes() })
           }
           require(previous == null || previous.style == style) { "Use the original pack to change a generated fallback" }
-          for (path in additions.sizes.keys) {
+          for (path in additions.names) {
             check()
             require(source.getEntry(path) == null) { "Fallback would overwrite supplied artwork: $path" }
           }

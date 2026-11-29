@@ -632,6 +632,7 @@ internal object IconPackHandoffs {
                   shieldedOriginalNames = mappingProvenance.shieldedOriginal,
                   context = context,
                   onProgress = { done, total -> monetProgress(done, total, "") },
+                  onReplaced = { replaced, written -> overlay.excludeReplaced(replaced, written) },
                   check = { caller.ensureActive() },
                 )
                 val uncoveredApplied = if (monetUnadaptedIcons) {

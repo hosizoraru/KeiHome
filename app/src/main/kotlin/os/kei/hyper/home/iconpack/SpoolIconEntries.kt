@@ -16,9 +16,13 @@ internal class SpoolIconEntries private constructor(
 
   private val entries = linkedMapOf<String, Slice>()
   private var end = 0L
+  val count: Int get() = entries.size
+  val names: Set<String> get() = entries.keys
   val sizes: Map<String, Long> get() = entries.mapValues { it.value.length.toLong() }
   val isEmpty: Boolean get() = entries.isEmpty()
   private var expanded = 0L
+
+  fun sizeOf(name: String): Long? = entries[name]?.length?.toLong()
 
   fun append(layers: Map<String, ByteArray>, check: () -> Unit) {
     writeEntries(layers, allowOverwrite = false, check = check)

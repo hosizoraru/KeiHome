@@ -19,19 +19,19 @@ internal class HandoffArchiveOverlay(
     .map { it.name }
     .toCollection(linkedSetOf())
 
-  fun paths(): Set<String> = buildSet(basePaths.size + inMemory.size + spooled.sizes.size) {
+  fun paths(): Set<String> = buildSet(basePaths.size + inMemory.size + spooled.count) {
     basePaths.forEach { if (it !in excluded) add(it) }
     addAll(inMemory.keys)
-    addAll(spooled.sizes.keys)
+    addAll(spooled.names)
   }
 
   fun read(path: String, maxBytes: Int, check: () -> Unit = {}): ByteArray? {
     check()
     if (path in excluded) return null
     inMemory[path]?.let { return it.takeIf { bytes -> bytes.size <= maxBytes } }
-    if (path in spooled) {
-      val size = spooled.sizes[path] ?: return null
-      if (size > maxBytes) return null
+    val spooledSize = spooled.sizeOf(path)
+    if (spooledSize != null) {
+      if (spooledSize > maxBytes) return null
       return spooled.read(path)
     }
     val entry = base.getEntry(path) ?: return null

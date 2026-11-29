@@ -101,7 +101,9 @@ internal object ConvertedIconArchive {
   }
 
   fun digest(file: File): Digests {
-    require(file.isFile && file.length() in 1..MAX_BYTES) { "Expected bounded content file" }
+    require(file.isFile && file.length() in 1..MAX_BYTES) {
+      "Expected bounded content file (exists=${file.exists()}, isFile=${file.isFile}, size=${file.length()})"
+    }
     return file.inputStream().use { digest(it, MAX_BYTES) }
   }
 

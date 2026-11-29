@@ -434,6 +434,20 @@ class LocalNativeIconValidatorTest {
     assertEquals(34, calls)
   }
 
+  @Test fun paletteFastPathPreservesVisualFallbackAndCorruptMaskRejection() {
+    val visualWithMask = module() + ("${root}mask.png" to png)
+    ConvertedIconArchive.inspect(archive(visualWithMask), ConvertedIconArchive.LOCAL_NATIVE)
+    val badMask = png.clone().also { it[29] = (it[29].toInt() xor 1).toByte() }
+    assertThrows(Exception::class.java) {
+      ConvertedIconArchive.inspect(archive(module() + ("${root}mask.png" to badMask)), ConvertedIconArchive.LOCAL_NATIVE)
+    }
+    val unsafeWithMask = module("<Icon><IntentCommand action='android.intent.action.VIEW'/></Icon>") +
+      ("${root}mask.png" to png)
+    assertThrows(IllegalArgumentException::class.java) {
+      ConvertedIconArchive.inspect(archive(unsafeWithMask), ConvertedIconArchive.LOCAL_NATIVE)
+    }
+  }
+
   private fun calendarPair() = requireNotNull(javaClass.getResourceAsStream("/native-maml/calendar-pair.xml"))
     .use { it.readBytes().toString(Charsets.UTF_8) }
 

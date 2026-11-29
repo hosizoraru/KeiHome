@@ -90,6 +90,30 @@ internal object LocalNativeIconValidator {
               }
               continue
             }
+            val groupPaths = fancyPaths.getValue(parts[1]).toSet()
+            val base = path.removeSuffix("manifest.xml")
+            if ("${base}mask.png" in groupPaths) {
+              try {
+                GeneratedNativeIconValidator.validate(parts[1], paths, groupPaths, ::read)
+                // GeneratedNativeIconValidator -> NativePaletteIcon.recognizes already ran
+                // GeneratedIconPng.squareSize & requireAlphaMask (strictly stronger than
+                // validateStaticImage) on every PNG in this canonical palette directory.
+                for (entryPath in groupPaths) {
+                  if (entryPath.endsWith(".png")) validatedImages += entryPath
+                }
+                continue
+              } catch (verification: Exception) {
+                if (verification is InterruptedException) throw verification
+                try {
+                  xml(bytes, transform = false)
+                  continue
+                } catch (failure: Exception) {
+                  if (failure !is IconPackException && failure !is IllegalArgumentException) throw failure
+                  failure.addSuppressed(verification)
+                  throw IllegalArgumentException("Ineligible local icon manifest: $path", failure)
+                }
+              }
+            }
             try {
               xml(bytes, transform = false)
             } catch (failure: Exception) {
@@ -97,8 +121,7 @@ internal object LocalNativeIconValidator {
               // Our own appended palette selectors may use Settings binders, but
               // only their exact generated template and complete resources qualify.
               try {
-                GeneratedNativeIconValidator.validate(parts[1], paths,
-                  fancyPaths.getValue(parts[1]).toSet(), ::read)
+                GeneratedNativeIconValidator.validate(parts[1], paths, groupPaths, ::read)
               } catch (verification: Exception) {
                 if (verification is InterruptedException) throw verification
                 failure.addSuppressed(verification)

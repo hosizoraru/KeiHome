@@ -8,15 +8,22 @@ import android.os.Process
 import android.util.AtomicFile
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONException
@@ -54,6 +61,7 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
   private val mutex = Mutex()
   private val matchingMutex = Mutex()
   private val publicationLock = Any()
+  private val fileLocks = ConcurrentHashMap<String, Any>()
   private val archives = IconPackArchive()
   private val dynamicArtwork = AppleDynamicArtwork(context)
   private var descriptorCache: Pair<String, IconPackDescriptor>? = null
@@ -67,10 +75,12 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
 
   fun retryAtMillis(): Long = client.retryAtMillis()
 
+  fun searchRetryAtMillis(): Long = client.searchRetryAtMillis()
+
+  fun catalogRetryAtMillis(): Long = client.catalogRetryAtMillis()
+
   fun options(): AppleIconOptions = runCatching {
-    val value = JSONObject(settings.getString("options", null).orEmpty())
-    AppleIconOptions(ApplePlatform.valueOf(value.getString("platform")), value.getInt("resolution"),
-      AppleCorners.valueOf(value.getString("corners")), value.getString("country"))
+    parseOptions(JSONObject(settings.getString("options", null).orEmpty()))
   }.getOrElse {
     val locales = android.content.res.Resources.getSystem().configuration.locales
     AppleIconOptions(country = AppleStorefrontPolicy.defaultCountry(List(locales.size()) { locales[it] }))
@@ -164,9 +174,53 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
         .take(AppleAutoMatchPolicy.BATCH_SIZE)
       var result = AppleBatchResult(skipped = eligible.size - queue.size)
       progress(AppleBatchProgress(0, queue.size, ""), result)
-      for (target in queue) {
+      val remaining = queue.toMutableList()
+      // Tier 1 (HQ-ICON fast path): bulk lookup up to 100 exact bundleIds in one low-rate-limit request.
+      if (remaining.size >= 2 && client.searchRetryAtMillis() <= System.currentTimeMillis()) {
+        val bundleMatches = try {
+          client.lookupByBundleIds(remaining.map { it.packageName }, options)
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (failure: AppleRequestException) {
+          if (failure.status == 429 || failure.status == 503) {
+            val first = remaining.first()
+            val time = System.currentTimeMillis()
+            val cooldown = maxOf(client.searchRetryAtMillis(), failure.retryAtMillis)
+            saveAttempt(first, options, AppleMatchAttempt(AppleMatchAttemptStatus.FAILED, time,
+              (if (cooldown > time) cooldown else time + 15 * 60_000L)
+                .coerceAtMost(time + AppleAutoMatchPolicy.HISTORY_TTL_MS), options.country))
+            result = result.copy(attempted = result.attempted + 1, failed = result.failed + 1)
+            progress(AppleBatchProgress(result.attempted, queue.size, first.label), result)
+            return@withContext result
+          }
+          emptyMap()
+        } catch (_: Exception) {
+          // Fall through cleanly to Tier 2 per-app search when bulk lookup isn't available.
+          emptyMap()
+        }
+        if (bundleMatches.isNotEmpty()) {
+          val resolvedTargets = mutableListOf<AppleAppTarget>()
+          for (target in remaining) {
+            currentCoroutineContext().ensureActive()
+            val entry = bundleMatches[target.packageName] ?: continue
+            entry.fallbackArtwork?.let { saveMetadata(entry.app, options.forApp(entry.app), it) }
+            val chosen = AppleAutoMatchPolicy.choose(target, listOf(entry.app)) ?: continue
+            val time = System.currentTimeMillis()
+            if (!custom(target, options) && match(target, options) == null) {
+              settings.putString(automaticKey(target.packageName, options), chosen.json().toString())
+              saveAttempt(target, options, AppleMatchAttempt(AppleMatchAttemptStatus.MATCHED, time,
+                time + AppleAutoMatchPolicy.HISTORY_TTL_MS, options.country, listOf(chosen)))
+              result = result.copy(attempted = result.attempted + 1, matched = result.matched + 1)
+              progress(AppleBatchProgress(result.attempted, queue.size, target.label), result)
+              resolvedTargets += target
+            }
+          }
+          remaining.removeAll(resolvedTargets.toSet())
+        }
+      }
+      // Tier 2: adaptive-paced itunes.apple.com search (isolated from apps.apple.com cooldowns).
+      for (target in remaining) {
         currentCoroutineContext().ensureActive()
-        if (client.retryAtMillis() > System.currentTimeMillis()) break
+        if (client.searchRetryAtMillis() > System.currentTimeMillis()) break
         progress(AppleBatchProgress(result.attempted, queue.size, target.label), result)
         val time = System.currentTimeMillis()
         try {
@@ -197,7 +251,7 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
           // Closing a cancelled HTTP connection can surface as an IOException.
           currentCoroutineContext().ensureActive()
           if (failure !is IOException && failure !is JSONException) throw failure
-          val cooldown = maxOf(client.retryAtMillis(), (failure as? AppleRequestException)?.retryAtMillis ?: 0L)
+          val cooldown = maxOf(client.searchRetryAtMillis(), (failure as? AppleRequestException)?.retryAtMillis ?: 0L)
           saveAttempt(target, options, AppleMatchAttempt(AppleMatchAttemptStatus.FAILED, time,
             (if (cooldown > time) cooldown else time + 15 * 60_000L)
               .coerceAtMost(time + AppleAutoMatchPolicy.HISTORY_TTL_MS), options.country))
@@ -250,7 +304,12 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
           try { return@withContext cached.getJSONArray("apps").matches().map { it.copy(country = options.country) } }
           catch (_: JSONException) { file.delete() }
         }
-      val result = client.search(term, options, allowIdLookup = includePresets)
+      val entries = client.searchWithArtwork(term, options, allowIdLookup = includePresets)
+      val result = entries.map { it.app }
+      // Warm fallback artwork templates returned by iTunes search (never overwrites non-limited catalog art).
+      for (entry in entries) {
+        entry.fallbackArtwork?.let { saveMetadata(entry.app, options.forApp(entry.app), it) }
+      }
       writeJson(file, JSONObject().put("time", System.currentTimeMillis())
         .put("apps", JSONArray(result.map { it.json() })))
       result
@@ -302,16 +361,15 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
       record.optInt("schema") != 2 ||
         assignments.values.any { settings.getBoolean("updated.$it", false) } ||
         record.optJSONObject("options")?.toString() != options.json().toString() ||
+        (options.style != AppleIconStyle.STANDARD &&
+          record.optString("monoRenderer") != AppleMonoGlassRenderer.RENDERER_VERSION) ||
         record.optString("bundled") != bundledRevision ||
         record.optString("dynamic") != dynamicRevision(targets, options) ||
         record.optJSONObject("mappings")?.toString() != JSONObject(assignments).toString()
     }
 
   suspend fun publishedOptions(): AppleIconOptions? = withContext(Dispatchers.IO) {
-    readPublication()?.optJSONObject("options")?.let {
-      runCatching { AppleIconOptions(ApplePlatform.valueOf(it.getString("platform")), it.getInt("resolution"),
-        AppleCorners.valueOf(it.getString("corners")), it.getString("country")) }.getOrNull()
-    }
+    readPublication()?.optJSONObject("options")?.let { runCatching { parseOptions(it) }.getOrNull() }
   }
 
   suspend fun descriptor(): IconPackDescriptor? = withContext(Dispatchers.IO) { try {
@@ -361,25 +419,62 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
       var reused = 0
       var firstError: Exception? = null
       var sourceBytes = 0L
-      for ((index, item) in selected.withIndex()) {
+      // Resolve unique artworks in parallel (bounded to 6 concurrent CDN downloads / Mono renders).
+      val uniqueWork = linkedMapOf<String, Pair<AppleAppTarget, AppleAppMatch>>()
+      for (item in selected) {
+        val effective = options.forApp(item.second)
+        val artworkId = item.second.artworkId(effective)
+        if (artworkId !in uniqueWork) uniqueWork[artworkId] = item
+      }
+      val resolvedResults = ConcurrentHashMap<String, Result<PairFiles>>()
+      val completedCount = AtomicInteger(0)
+      val artworkTotal = uniqueWork.size
+      progress(AppleGenerationProgress(AppleGenerationStage.ARTWORK, 0, artworkTotal))
+      val downloadPermits = Semaphore(MAX_CONCURRENT_ARTWORK)
+      coroutineScope {
+        uniqueWork.entries.map { (artworkId, item) ->
+          async(Dispatchers.IO) {
+            downloadPermits.withPermit {
+              currentCoroutineContext().ensureActive()
+              val (target, app) = item
+              val effective = options.forApp(app)
+              val outcome = try {
+                fetched.errors[artworkId]?.let { throw it }
+                val cached = if (!refresh && artworkId !in fetched.updated && !app.id.startsWith("system_") &&
+                  !(retryIncomplete && isLimitedMetadata(app, effective)) && !limitedMetadataNeedsRetry(app, effective)) {
+                  previousPair(app, effective, previous)
+                } else null
+                val raw = cached ?: checkNotNull(pair(app, effective, refresh, metadataReady = true))
+                val pair = if (artworkId in fetched.limited) raw.copy(stale = true) else raw
+                Result.success(pair)
+              } catch (cancelled: CancellationException) {
+                throw cancelled
+              } catch (failure: Exception) {
+                Result.failure(failure)
+              }
+              resolvedResults[artworkId] = outcome
+              val done = completedCount.incrementAndGet()
+              progress(AppleGenerationProgress(AppleGenerationStage.ARTWORK, done, artworkTotal, target.label))
+            }
+          }
+        }.awaitAll()
+      }
+      for ((target, app) in selected) {
         currentCoroutineContext().ensureActive()
-        val (target, app) = item
         val effective = options.forApp(app)
         val artworkId = app.artworkId(effective)
-        progress(AppleGenerationProgress(AppleGenerationStage.ARTWORK, index, selected.size, target.label))
+        val outcome = resolvedResults[artworkId]
+        val existing = resolved[artworkId]
+        if (existing != null) {
+          assignments[target.packageName] = existing.id
+          continue
+        }
         try {
-          fetched.errors[artworkId]?.let { throw it }
-          val pair = resolved[artworkId] ?: (
-            if (!refresh && artworkId !in fetched.updated && !app.id.startsWith("system_") &&
-              !(retryIncomplete && isLimitedMetadata(app, effective)) && !limitedMetadataNeedsRetry(app, effective))
-              previousPair(app, effective, previous) else null
-          ).let { cached -> cached ?: checkNotNull(pair(app, effective, refresh, metadataReady = true)) }
-            .let { if (artworkId in fetched.limited) it.copy(stale = true) else it }.also {
-            sourceBytes += it.light.length() + (it.dark?.length() ?: 0L)
-            if (sourceBytes > 300L * 1024 * 1024) throw ApplePackSizeException()
-            resolved[artworkId] = it
-            if (it.reused) reused++
-          }
+          val pair = outcome?.getOrThrow() ?: throw IOException("No Apple artwork")
+          sourceBytes += pair.light.length() + (pair.dark?.length() ?: 0L)
+          if (sourceBytes > 300L * 1024 * 1024) throw ApplePackSizeException()
+          resolved[artworkId] = pair
+          if (pair.reused) reused++
           assignments[target.packageName] = pair.id
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (failure: Exception) {
@@ -408,6 +503,11 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
       progress(AppleGenerationProgress(AppleGenerationStage.PACKAGING))
       val identity = JSONObject().put("schema", 2).put("options", options.json()).put("bundled", bundledRevision)
         .put("dynamic", dynamicRevision(targets, options))
+        .apply {
+          if (options.style != AppleIconStyle.STANDARD) {
+            put("monoRenderer", AppleMonoGlassRenderer.RENDERER_VERSION)
+          }
+        }
         .put("mappings", JSONObject(assignments.toSortedMap()))
         .put("artwork", JSONObject(resolved.toSortedMap().mapValues { (_, pair) ->
           "${pair.light.name}:${pair.dark?.name.orEmpty()}"
@@ -421,10 +521,12 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
         try {
           val maxBytes = resolved.values.sumOf { it.light.length() + (it.dark?.length() ?: 0L) }
           require(maxBytes <= 300L * 1024 * 1024) { "Apple pack too large" }
-          val dynamic = selected.mapNotNull { (target, app) ->
-            AppleDynamicArtwork.kind(app, options)?.takeIf { target.packageName in assignments }
-              ?.let { target.packageName to (it to assignments.getValue(target.packageName)) }
-          }.toMap()
+          val dynamic = if (options.style == AppleIconStyle.STANDARD) {
+            selected.mapNotNull { (target, app) ->
+              AppleDynamicArtwork.kind(app, options)?.takeIf { target.packageName in assignments }
+                ?.let { target.packageName to (it to assignments.getValue(target.packageName)) }
+            }.toMap()
+          } else emptyMap()
           val total = 3 + resolved.size + if (dynamic.isNotEmpty()) 1 else 0
           var done = 0
           fun packaged() = progress(AppleGenerationProgress(AppleGenerationStage.PACKAGING, ++done, total))
@@ -486,24 +588,16 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
     val stale: Boolean = false)
 
   private fun dynamicRevision(targets: List<AppleAppTarget>, options: AppleIconOptions): String =
-    if (targets.any { target -> match(target, options)?.let { AppleDynamicArtwork.kind(it, options) } != null })
+    if (options.style == AppleIconStyle.STANDARD &&
+      targets.any { target -> match(target, options)?.let { AppleDynamicArtwork.kind(it, options) } != null })
       dynamicArtwork.revision else ""
 
   private fun dynamicPair(app: AppleAppMatch, options: AppleIconOptions): PairFiles? {
     val kind = AppleDynamicArtwork.kind(app, options) ?: return null
-    val snapshot = dynamicArtwork.snapshot(kind, options)
-    images.mkdirs()
-    fun save(bytes: ByteArray): File {
-      val file = File(images, "${AppleIconPolicy.digest(bytes)}.png")
-      if (!file.isFile) {
-        val atomic = AtomicFile(file)
-        val output = atomic.startWrite()
-        try { output.write(bytes); atomic.finishWrite(output)
-        } catch (failure: Throwable) { atomic.failWrite(output); throw failure }
-      }
-      return file
-    }
-    return PairFiles(app.artworkId(options), save(snapshot.first), save(snapshot.second), true)
+    val baseOptions = options.copy(style = AppleIconStyle.STANDARD)
+    val snapshot = dynamicArtwork.snapshot(kind, baseOptions)
+    val base = PairFiles(app.artworkId(options), saveImageBytes(snapshot.first), saveImageBytes(snapshot.second), true)
+    return applyStyle(base, options)
   }
 
   private fun metadataFile(app: AppleAppMatch, options: AppleIconOptions) =
@@ -514,10 +608,13 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
       readJson(metadataFile(app, options))?.optBoolean("limited") == true
 
   private fun saveMetadata(app: AppleAppMatch, options: AppleIconOptions, art: AppleArtwork) {
-    val old = readJson(metadataFile(app, options))
-    if (art.limited && old != null && !old.optBoolean("limited")) return
-    writeJson(metadataFile(app, options), JSONObject().put("template", art.template).put("time", art.checkedAt)
-      .put("fallback", art.fallback).put("limited", art.limited).put("catalogVersion", 2))
+    val file = metadataFile(app, options)
+    synchronized(fileLock(file)) {
+      val old = readJson(file)
+      if (art.limited && old != null && !old.optBoolean("limited")) return
+      writeJsonLocked(file, JSONObject().put("template", art.template).put("time", art.checkedAt)
+        .put("fallback", art.fallback).put("limited", art.limited).put("catalogVersion", 2))
+    }
   }
 
   private data class MetadataFetch(
@@ -547,7 +644,7 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
     var checked = 0
     for ((country, group) in pending.groupBy { options.forApp(it).country }) {
       val effective = options.copy(country = country)
-      for (batch in group.chunked(25)) {
+      for (batch in group.chunked(AppleIconClient.CATALOG_BATCH_SIZE)) {
         currentCoroutineContext().ensureActive()
         progress(checked, pending.size)
         try {
@@ -576,11 +673,18 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
     allowPending: Boolean = false): PairFiles? {
     if (!allowPending && settings.getBoolean("updated.${app.artworkId(options)}", false)) return null
     val publishedOptions = record?.optJSONObject("options") ?: return null
-    if (AppleDynamicArtwork.kind(app, options) != null &&
+    if (options.style == AppleIconStyle.STANDARD &&
+      AppleDynamicArtwork.kind(app, options) != null &&
       record.optString("dynamic") != dynamicArtwork.revision) return null
+    val publishedStyle = runCatching {
+      publishedOptions.optString("style").takeIf { it.isNotEmpty() }?.let(AppleIconStyle::valueOf)
+    }.getOrNull() ?: AppleIconStyle.STANDARD
     if (publishedOptions.optString("platform") != options.platform.name ||
       publishedOptions.optInt("resolution") != options.resolution ||
-      publishedOptions.optString("corners") != options.corners.name) return null
+      publishedOptions.optString("corners") != options.corners.name ||
+      publishedStyle != options.style) return null
+    if (options.style != AppleIconStyle.STANDARD &&
+      record.optString("monoRenderer") != AppleMonoGlassRenderer.RENDERER_VERSION) return null
     if (bundledRole(app, options) != null &&
       record.optString("bundled") != bundledRevision) return null
     val resourceId = app.artworkId(options)
@@ -608,13 +712,9 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
         currentCoroutineContext().ensureActive()
         val bytes = IconPackArchive.readEntry(archive, path, AppleIconPolicy.MAX_RESPONSE)
         require(AppleIconPolicy.digest(bytes) == name.removeSuffix(".png"))
-        images.mkdirs()
-        val atomic = AtomicFile(file)
-        val stream = atomic.startWrite()
-        try { stream.write(bytes); atomic.finishWrite(stream)
-        } catch (failure: Throwable) { atomic.failWrite(stream); throw failure }
-        require(validPng(file, options.resolution))
-        return file
+        val saved = saveImageBytes(bytes)
+        require(validPng(saved, options.resolution))
+        return saved
       }
       PairFiles(resourceId, restore(paths[0], false), paths[1].takeIf { it.isNotEmpty() }?.let { restore(it, true) }, true)
     } catch (cancelled: CancellationException) { throw cancelled
@@ -654,13 +754,81 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
     }
     if (bundled && art.limited) return systemIcon(app, options)?.copy(stale = true)
     val lightUrl = AppleIconPolicy.rendition(art.template, options, false)
-    val darkUrl = AppleIconPolicy.rendition(art.template, options, true)
-    val light = image(lightUrl, options, cacheOnly, forceImages) ?: return null
-    val dark = image(darkUrl, options, cacheOnly, forceImages) ?: return null
-    val distinct = distinctPixels(light.first, dark.first)
-    if (!distinct && bundled) systemIcon(app, options)?.takeIf { it.dark != null }?.let { return it }
-    return PairFiles(app.artworkId(options), light.first, dark.first.takeIf { distinct },
-      light.second && dark.second, stale || art.limited)
+    // Flat iTunes fallback rasters never serve authentic dark variants (and some return broken grayscale);
+    // skip the dark CDN request completely when art.fallback == true.
+    val base = if (art.fallback) {
+      val light = image(lightUrl, options, cacheOnly, forceImages) ?: return null
+      PairFiles(app.artworkId(options), light.first, null, light.second, stale || art.limited)
+    } else {
+      val darkUrl = AppleIconPolicy.rendition(art.template, options, true)
+      val (light, dark) = coroutineScope {
+        val lightJob = async(Dispatchers.IO) { image(lightUrl, options, cacheOnly, forceImages) }
+        val darkJob = async(Dispatchers.IO) { image(darkUrl, options, cacheOnly, forceImages) }
+        lightJob.await() to darkJob.await()
+      }
+      if (light == null || dark == null) return null
+      val distinct = distinctPixels(light.first, dark.first)
+      if (!distinct && bundled) {
+        systemIcon(app, options)?.takeIf { it.dark != null }?.let { return it }
+      }
+      PairFiles(app.artworkId(options), light.first, dark.first.takeIf { distinct },
+        light.second && dark.second, stale || art.limited)
+    }
+    return applyStyle(base, options)
+  }
+
+  private fun applyStyle(base: PairFiles, options: AppleIconOptions): PairFiles {
+    if (options.style == AppleIconStyle.STANDARD) return base
+    val rounded = options.corners == AppleCorners.ROUNDED
+    fun renderVariant(darkAppearance: Boolean): Pair<File, Boolean> {
+      val mode = if (darkAppearance) "dark" else "light"
+      val key = AppleIconPolicy.key(
+        "mono:${AppleMonoGlassRenderer.RENDERER_VERSION}:${options.style.name}:$rounded:$mode:" +
+          "${base.light.name}:${base.dark?.name.orEmpty()}")
+      val index = File(metadata, "mono-$key.json")
+      val cachedDigest = readJson(index)?.optString("digest")
+      if (cachedDigest?.matches(Regex("[0-9a-f]{64}")) == true) {
+        val existing = File(images, "$cachedDigest.png")
+        if (existing.isFile && validPng(existing, options.resolution) &&
+          AppleIconPolicy.digest(existing.readBytes()) == cachedDigest) {
+          existing.setLastModified(System.currentTimeMillis())
+          return existing to true
+        }
+      }
+      val bytes = AppleMonoGlassRenderer.renderFromFiles(
+        lightFile = base.light,
+        darkFile = base.dark,
+        style = options.style,
+        darkAppearance = darkAppearance,
+        roundedCorners = rounded,
+      )
+      val file = saveImageBytes(bytes)
+      writeJson(index, JSONObject().put("digest", file.name.removeSuffix(".png")))
+      return file to false
+    }
+    val light = renderVariant(darkAppearance = false)
+    val dark = renderVariant(darkAppearance = true)
+    return base.copy(
+      light = light.first,
+      dark = dark.first,
+      reused = base.reused && light.second && dark.second,
+    )
+  }
+
+  private fun saveImageBytes(bytes: ByteArray): File {
+    images.mkdirs()
+    val digest = AppleIconPolicy.digest(bytes)
+    val file = File(images, "$digest.png")
+    synchronized(fileLock(file)) {
+      if (!file.isFile) {
+        val temp = File.createTempFile("image-", ".tmp", images)
+        try {
+          temp.writeBytes(bytes)
+          check(temp.renameTo(file) || file.isFile) { "Cannot cache Apple image" }
+        } finally { temp.delete() }
+      }
+    }
+    return file
   }
 
   private fun limitedMetadataNeedsRetry(app: AppleAppMatch, options: AppleIconOptions): Boolean {
@@ -706,7 +874,9 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
     try {
       temp.writeBytes(bytes)
       if (!validPng(temp, size)) throw IOException("Invalid Apple PNG")
-      check(temp.renameTo(file)) { "Cannot cache Apple image" }
+      synchronized(fileLock(file)) {
+        if (!file.isFile) check(temp.renameTo(file) || file.isFile) { "Cannot cache Apple image" }
+      }
       writeJson(index, JSONObject().put("digest", digest))
     } finally { temp.delete() }
     return file to false
@@ -730,23 +900,24 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
   }
 
   private fun systemIcon(app: AppleAppMatch, options: AppleIconOptions): PairFiles? {
+    val baseOptions = options.copy(style = AppleIconStyle.STANDARD)
     // Apple has no App Store listing for App Store itself. Provenanced native renders ship locally.
     fun render(dark: Boolean): Pair<File, Boolean>? {
       val mode = if (dark) "dark" else "light"
-      val platform = if (options.platform == ApplePlatform.MACOS) "macos" else "ios"
-      val role = bundledRole(app, options) ?: return null
-      val original = if (role == "music" && platform == "ios" && options.corners == AppleCorners.ORIGINAL) "-original" else ""
+      val platform = if (baseOptions.platform == ApplePlatform.MACOS) "macos" else "ios"
+      val role = bundledRole(app, baseOptions) ?: return null
+      val original = if (role == "music" && platform == "ios" && baseOptions.corners == AppleCorners.ORIGINAL) "-original" else ""
       val bytes = context.assets.open("apple-system-icons/$role-$platform$original-$mode.webp").use {
         val bytes = it.readNBytes(AppleIconPolicy.MAX_RESPONSE + 1)
         require(bytes.size <= AppleIconPolicy.MAX_RESPONSE)
         bytes
       }
-      val key = AppleIconPolicy.key("system:${AppleIconPolicy.digest(bytes)}:${options.key}:$mode")
+      val key = AppleIconPolicy.key("system:${AppleIconPolicy.digest(bytes)}:${baseOptions.key}:$mode")
       val index = File(metadata, "local-$key.json")
       val digest = readJson(index)?.optString("digest")
       if (digest?.matches(Regex("[0-9a-f]{64}")) == true) {
         val file = File(images, "$digest.png")
-        if (file.isFile && validPng(file, options.resolution) &&
+        if (file.isFile && validPng(file, baseOptions.resolution) &&
           AppleIconPolicy.digest(file.readBytes()) == digest) {
           file.setLastModified(System.currentTimeMillis())
           return file to true
@@ -757,16 +928,13 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
       val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw IOException("Missing system image")
       val file: File
       try {
-        val bitmap = android.graphics.Bitmap.createScaledBitmap(source, options.resolution, options.resolution, true)
+        val bitmap = android.graphics.Bitmap.createScaledBitmap(source, baseOptions.resolution, baseOptions.resolution, true)
         try {
           val output = java.io.ByteArrayOutputStream()
           check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, output))
           val data = output.toByteArray()
           val hash = AppleIconPolicy.digest(data)
-          file = File(images, "$hash.png")
-          val atomic = AtomicFile(file); val stream = atomic.startWrite()
-          try { stream.write(data); atomic.finishWrite(stream)
-          } catch (failure: Throwable) { atomic.failWrite(stream); throw failure }
+          file = saveImageBytes(data)
           writeJson(index, JSONObject().put("digest", hash))
         } finally { if (bitmap !== source) bitmap.recycle() }
       } finally { source.recycle() }
@@ -774,8 +942,15 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
     }
     val light = render(false) ?: return null
     val dark = render(true) ?: return null
-    return PairFiles(app.artworkId(options), light.first, dark.first.takeIf { distinctPixels(light.first, it) },
+    val base = PairFiles(app.artworkId(options), light.first, dark.first.takeIf { distinctPixels(light.first, it) },
       light.second && dark.second)
+    return applyStyle(base, options)
+  }
+
+  private fun fileLock(file: File): Any = fileLocks.computeIfAbsent(file.name) { Any() }
+
+  private fun writeJson(file: File, value: JSONObject) {
+    synchronized(fileLock(file)) { writeJsonLocked(file, value) }
   }
 
   private fun pruneImages(pinned: Set<File>) {
@@ -799,13 +974,28 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
   private fun readPublication(): JSONObject? = synchronized(publicationLock) { readJson(publication) }
 
   companion object {
+    private const val MAX_CONCURRENT_ARTWORK = 6
+
     private fun mappingKey(pkg: String, options: AppleIconOptions) = "mapping.${options.platform.name}.$pkg"
     private fun automaticKey(pkg: String, options: AppleIconOptions) = "automatic.${options.platform.name}.$pkg"
     private fun attemptKey(target: AppleAppTarget, options: AppleIconOptions) =
       "attempt.${options.platform.name}.${options.country}." +
         AppleIconPolicy.key("${target.packageName}:${target.label}")
+    private fun parseOptions(value: JSONObject): AppleIconOptions {
+      val style = runCatching {
+        value.optString("style").takeIf { it.isNotEmpty() }?.let(AppleIconStyle::valueOf)
+      }.getOrNull() ?: AppleIconStyle.STANDARD
+      return AppleIconOptions(
+        platform = ApplePlatform.valueOf(value.getString("platform")),
+        resolution = value.getInt("resolution"),
+        corners = AppleCorners.valueOf(value.getString("corners")),
+        country = value.getString("country"),
+        style = style,
+      )
+    }
     private fun AppleIconOptions.json() = JSONObject().put("platform", platform.name).put("resolution", resolution)
       .put("corners", corners.name).put("country", country)
+      .apply { if (style != AppleIconStyle.STANDARD) put("style", style.name) }
     private fun AppleAppMatch.json() = JSONObject().put("id", id).put("name", name)
       .put("publisher", publisher).put("bundleId", bundleId).put("country", country)
     private fun JSONObject.match() = AppleAppMatch(getString("id"), getString("name"),
@@ -823,7 +1013,7 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
       if (!atomic.baseFile.exists() || atomic.baseFile.length() > 2 * 1024 * 1024) return null
       JSONObject(String(atomic.readFully(), Charsets.UTF_8))
     }.getOrNull()
-    private fun writeJson(file: File, value: JSONObject) {
+    private fun writeJsonLocked(file: File, value: JSONObject) {
       file.parentFile?.mkdirs()
       val atomic = AtomicFile(file)
       val output = atomic.startWrite()

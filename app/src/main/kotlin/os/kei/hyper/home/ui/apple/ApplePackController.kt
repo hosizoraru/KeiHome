@@ -44,6 +44,7 @@ internal data class ApplePackUiState(
   val publishedOptions: AppleIconOptions? = null,
   val cacheBytes: Long = 0,
   val retryAtMillis: Long = 0,
+  val searchRetryAtMillis: Long = 0,
   val progress: AppleGenerationProgress? = null,
   val generatingForApply: Boolean = false,
   val result: AppleGenerationResult? = null,
@@ -106,6 +107,7 @@ internal class ApplePackController(
           pack = pack, publishedOptions = published, cacheBytes = bytes,
           pendingChanges = if (value.options == options) pending else value.pendingChanges,
           retryAtMillis = repository.retryAtMillis(),
+          searchRetryAtMillis = repository.searchRetryAtMillis(),
           previewRevision = value.previewRevision + 1) }
         succeeded = true
       } catch (failure: CancellationException) { cancelled = true; throw failure
@@ -246,7 +248,7 @@ internal class ApplePackController(
 
   fun autoMatch(packageNames: Set<String>? = null) {
     val snapshot = mutable.value
-    if (snapshot.busy || snapshot.loading || snapshot.retryAtMillis > System.currentTimeMillis()) return
+    if (snapshot.busy || snapshot.loading || snapshot.searchRetryAtMillis > System.currentTimeMillis()) return
     search?.cancel()
     currentPreviewJob?.cancel()
     capabilitiesJob?.cancel()
@@ -263,7 +265,8 @@ internal class ApplePackController(
       } finally {
         mutable.update { it.copy(busy = false, batchRunning = false, batchProgress = null,
           pendingChanges = it.pendingChanges || (it.batchResult?.matched ?: 0) > 0,
-          retryAtMillis = repository.retryAtMillis()) }
+          retryAtMillis = repository.retryAtMillis(),
+          searchRetryAtMillis = repository.searchRetryAtMillis()) }
         if (loads.queued) load() else refreshCapabilities(rebuildRows = true)
       }
     }
@@ -321,14 +324,17 @@ internal class ApplePackController(
         android.util.Log.w("KeiHomeAppleIcons", "Apple icon generation failed", failure)
       } finally {
         mutable.update { it.copy(busy = false, progress = null, generatingForApply = false,
-          retryAtMillis = repository.retryAtMillis()) }
+          retryAtMillis = repository.retryAtMillis(),
+          searchRetryAtMillis = repository.searchRetryAtMillis()) }
         if (loads.queued) load() else refreshCapabilities()
       }
     }
   }
 
   fun cancel() { work?.cancel(); search?.cancel(); mutable.update { it.copy(searching = false, previewing = false) } }
-  fun refreshCooldown() { mutable.update { it.copy(retryAtMillis = repository.retryAtMillis()) } }
+  fun refreshCooldown() {
+    mutable.update { it.copy(retryAtMillis = repository.retryAtMillis(), searchRetryAtMillis = repository.searchRetryAtMillis()) }
+  }
   fun closeSearch() {
     search?.cancel(); currentPreviewJob?.cancel()
     mutable.update { it.copy(searching = false, previewing = false, preview = null, currentPreview = null) }

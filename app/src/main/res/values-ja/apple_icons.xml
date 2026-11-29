@@ -60,4 +60,10 @@
     <string name="apple_original_note">Original の元画像には専用ダーク画像がない場合があります。一部のアプリでは Rounded でネイティブのダーク画像を取得できます。</string>
     <string name="apple_shared_dark_badge">明暗で共通</string>
     <string name="apple_dark_pending">ダーク画像は取得待ち</string>
+    <string name="apple_style">アイコンスタイル</string>
+    <string name="apple_style_standard">標準（ライト・ダーク）</string>
+    <string name="apple_style_liquid_glass">Liquid Glass Mono</string>
+    <string name="apple_style_monochrome">モノクロ Mono</string>
+    <string name="apple_style_summary">標準は Apple 純正のライト・ダーク画像を保持します。Liquid Glass Mono は iOS 26 風のすりガラス立体表現を生成し、モノクロ Mono はミニマル表示や Monet 着色に適しています。</string>
+    <string name="apple_mono_note">Mono スタイルは Apple のライト・ダーク画像から端末内で前景を抽出して合成します。カレンダーと時計は同じスタイルの静止アイコンになります。</string>
 </resources>

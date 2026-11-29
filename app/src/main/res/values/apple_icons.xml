@@ -60,4 +60,10 @@
     <string name="apple_original_note">Original artwork may not include a separate dark variant. Rounded can provide a native dark rendition for some apps.</string>
     <string name="apple_shared_dark_badge">Shared light/dark</string>
     <string name="apple_dark_pending">Dark artwork pending</string>
+    <string name="apple_style">Icon style</string>
+    <string name="apple_style_standard">Standard (Light &amp; Dark)</string>
+    <string name="apple_style_liquid_glass">Liquid Glass Mono</string>
+    <string name="apple_style_monochrome">Monochrome Mono</string>
+    <string name="apple_style_summary">Standard keeps native Apple light and dark artwork; Liquid Glass Mono renders frosted iOS 26 glass relief; Monochrome Mono provides a clean silhouette suited for minimal or Monet-tinted desktops.</string>
+    <string name="apple_mono_note">Mono styles extract foreground layers locally from Apple light and dark artwork; Calendar and Clock render as matching static icons.</string>
 </resources>

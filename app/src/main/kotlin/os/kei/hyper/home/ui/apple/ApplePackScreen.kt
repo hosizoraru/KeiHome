@@ -71,6 +71,7 @@ import os.kei.hyper.home.data.PackGuidancePage
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.iconpack.apple.AppleAutoMatchPolicy
 import os.kei.hyper.home.iconpack.apple.AppleCorners
+import os.kei.hyper.home.iconpack.apple.AppleIconStyle
 import os.kei.hyper.home.iconpack.IconMaskPolicy
 import os.kei.hyper.home.iconpack.apple.AppleMatchAttemptStatus
 import os.kei.hyper.home.iconpack.apple.ApplePlatform
@@ -150,6 +151,8 @@ internal fun ApplePackScreen(model: HomeViewModel, section: String, onBack: () -
       add(stringResource(R.string.apple_resolution_summary))
       add(stringResource(R.string.apple_corners_summary))
       if (state.options.corners == AppleCorners.ORIGINAL) add(stringResource(R.string.apple_original_note))
+      add(stringResource(R.string.apple_style_summary))
+      if (state.options.style != AppleIconStyle.STANDARD) add(stringResource(R.string.apple_mono_note))
       add(stringResource(R.string.icon_pack_appearance_preview_note))
       add(stringResource(R.string.icon_pack_appearance_scope_note))
       if (prefs.iconPackAppearance == IconPackAppearance.SYSTEM) {
@@ -359,7 +362,7 @@ internal fun ApplePackScreen(model: HomeViewModel, section: String, onBack: () -
       Os4AnimatedVisibility(selectionMode) {
         Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
           AppleSelectionToolbar(selection, allowMatch = batchBrowser, enabled = enabled && !browserLoading,
-            matchingEnabled = state.retryAtMillis <= now,
+            matchingEnabled = state.searchRetryAtMillis <= now,
             onSelectAll = { selectedPackages = visibleEligible.toList() },
             onClear = { selectedPackages = emptyList() },
             onMatch = { val targets = selectedBatch; exitSelection(); controller.autoMatch(targets) },
@@ -477,7 +480,7 @@ internal fun ApplePackScreen(model: HomeViewModel, section: String, onBack: () -
         },
         modifier = Modifier.testTag("apple.action"),
         enabled = enabled && (!search || query.isNotBlank() && !state.searching && !state.previewing) &&
-          (!batchBrowser || !browserLoading && state.retryAtMillis <= now &&
+          (!batchBrowser || !browserLoading && state.searchRetryAtMillis <= now &&
             visibleMatchEligible.isNotEmpty()),
         busy = actionBusy,
         onHeightChanged = { actionHeight = it })
@@ -501,9 +504,9 @@ internal fun ApplePackScreen(model: HomeViewModel, section: String, onBack: () -
           PackInfoCard(stringResource(R.string.apple_options_pending),
             Modifier.testTag("apple.pending-options"))
         }
-        if (search && state.retryAtMillis > 0) item("request-cooldown") {
+        if (search && state.searchRetryAtMillis > 0) item("request-cooldown") {
           PackInfoCard(stringResource(R.string.apple_cooldown_summary,
-            android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(state.retryAtMillis))))
+            android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(state.searchRetryAtMillis))))
         }
         if (localLoading || (browserLoading && browserResult?.value == null &&
             browserResult?.status?.error == null)) item("local-loading") {
@@ -543,6 +546,15 @@ internal fun ApplePackScreen(model: HomeViewModel, section: String, onBack: () -
                   items = listOf("Rounded", "Original").map { DropdownItem(text = it) },
                   selectedIndex = state.options.corners.ordinal,
                   onSelectedIndexChange = { controller.options(state.options.copy(corners = AppleCorners.entries[it])) })
+                os.kei.hyper.home.ui.components.Os4InsetDivider(start = 16.dp)
+                OverlaySpinnerPreference(title = stringResource(R.string.apple_style), enabled = enabled,
+                  items = listOf(
+                    stringResource(R.string.apple_style_standard),
+                    stringResource(R.string.apple_style_liquid_glass),
+                    stringResource(R.string.apple_style_monochrome),
+                  ).map { DropdownItem(text = it) },
+                  selectedIndex = state.options.style.ordinal,
+                  onSelectedIndexChange = { controller.options(state.options.copy(style = AppleIconStyle.entries[it])) })
                 os.kei.hyper.home.ui.components.Os4InsetDivider(start = 16.dp)
                 AppleStorefrontPreference(state.options.country, enabled) {
                   controller.options(state.options.copy(country = it))

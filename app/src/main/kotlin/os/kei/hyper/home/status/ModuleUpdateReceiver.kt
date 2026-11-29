@@ -50,19 +50,24 @@ class ModuleUpdateRecoveryJob : JobService() {
 
   override fun onStartJob(params: JobParameters): Boolean {
     check = CoroutineScope(Dispatchers.Main.immediate).launch {
+      var needsReschedule = false
       try {
-        val completed = withTimeoutOrNull(60_000) {
+        val outcome = withTimeoutOrNull(60_000) {
           val service = FrameworkConnection.service.filterNotNull().first()
           withContext(Dispatchers.IO) { service.reloadStaleJavaTargets() }
-          true
         }
-        if (completed == null) Log.w(TAG, "Post-update process check timed out")
+        if (outcome == null) {
+          Log.w(TAG, "Post-update process check timed out")
+          needsReschedule = true
+        } else {
+          needsReschedule = outcome
+        }
       } catch (cancel: CancellationException) {
         throw cancel
       } catch (failure: Exception) {
         Log.w(TAG, "Post-update process check unavailable", failure)
       }
-      jobFinished(params, false)
+      jobFinished(params, needsReschedule)
     }
     return true
   }
@@ -94,14 +99,17 @@ internal fun shouldRecoverJavaTarget(
   return true
 }
 
-private data class PendingReload(
+private class PendingReload(
   val label: String,
   val optionalThirdParty: Boolean,
   val done: CompletableDeferred<Unit>,
-)
+) {
+  @Volatile var status: HotReloadResult.Status? = null
+}
 
-internal suspend fun XposedService.reloadStaleJavaTargets() = dispatchLock.withLock {
-  if (apiVersion < 102) return@withLock
+/** Returns `true` when any critical (non-optional) target deferred, failed, or timed out and should retry. */
+internal suspend fun XposedService.reloadStaleJavaTargets(): Boolean = dispatchLock.withLock {
+  if (apiVersion < 102) return@withLock false
   val user = android.os.Process.myUid() / 100_000
   val bilibiliArtworkEnabled = runCatching { NavigationBackdropPreferences.read(this).bilibiliArtwork }
     .getOrDefault(true)
@@ -113,14 +121,16 @@ internal suspend fun XposedService.reloadStaleJavaTargets() = dispatchLock.withL
   val pending = recoverable.mapNotNull { target ->
     val label = "${target.processName}/${target.pid}"
     val done = CompletableDeferred<Unit>()
+    val entry = PendingReload(label, optionalThirdParty = target.processName == BILIBILI_PACKAGE, done = done)
     try {
       hotReloadModule(target, null) { _, result ->
         val message = "$label ${result.status}${result.message?.let { " ($it)" }.orEmpty()}"
         if (result.status == HotReloadResult.Status.SUCCEEDED) Log.i(TAG, message)
         else Log.w(TAG, message)
+        entry.status = result.status
         done.complete(Unit)
       }
-      PendingReload(label, optionalThirdParty = target.processName == BILIBILI_PACKAGE, done = done)
+      entry
     } catch (failure: Exception) {
       Log.w(TAG, "Could not request reload of $label", failure)
       null
@@ -138,4 +148,5 @@ internal suspend fun XposedService.reloadStaleJavaTargets() = dispatchLock.withL
   if (missing.isNotEmpty()) {
     Log.w(TAG, "Missing reload callback for ${missing.joinToString()} (process may be frozen in background)")
   }
+  critical.any { !it.done.isCompleted || it.status != HotReloadResult.Status.SUCCEEDED }
 }

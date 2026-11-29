@@ -18,17 +18,18 @@ import android.util.Log
 import os.kei.hyper.home.BuildConfig
 
 class KeiHomeModule : XposedModule() {
-  private var launcherRefresh: LauncherIconRefreshRuntime? = null
-  private var themeIconImport: ThemeIconImportRuntime? = null
-  private var systemUiTheme: SystemUiThemeCompatibilityRuntime? = null
-  private var shareIcons: HyperOsShareIcons? = null
-  private var hostAppIcons: HostAppIconRuntime? = null
+  @Volatile private var launcherRefresh: LauncherIconRefreshRuntime? = null
+  @Volatile private var themeIconImport: ThemeIconImportRuntime? = null
+  @Volatile private var systemUiTheme: SystemUiThemeCompatibilityRuntime? = null
+  @Volatile private var shareIcons: HyperOsShareIcons? = null
+  @Volatile private var hostAppIcons: HostAppIconRuntime? = null
   @Volatile private var bilibiliFooter: BilibiliHomeFooterRuntime? = null
   @Volatile private var bilibiliRetired = false
   @Volatile private var bilibiliScanning = false
+  @Volatile private var bilibiliScanThread: Thread? = null
   private val bilibiliLock = Any()
-  private var processName: String = ""
-  private var inactiveWorker = false
+  @Volatile private var processName: String = ""
+  @Volatile private var inactiveWorker = false
   private val reloadState by lazy {
     ModuleReloadState(requireNotNull(KeiHomeModule::class.java.classLoader), BuildConfig.VERSION_NAME,
       ModulePlatformRoots::release, { message -> log(Log.INFO, "KeiHomeRetirement", message) },
@@ -96,8 +97,23 @@ class KeiHomeModule : XposedModule() {
       val handoff = footerHandoff
       param.setSavedInstanceState(handoff?.encode(state) ?: state)
     }) { publish ->
+      val scanThread = synchronized(bilibiliLock) {
+        if (processName == BilibiliHomeFooterRuntime.PACKAGE && bilibiliScanning) return@retire false
+        bilibiliScanThread
+      }
+      if (scanThread != null && scanThread.isAlive) {
+        if (scanThread === Thread.currentThread()) return@retire false
+        try {
+          scanThread.join(300L)
+        } catch (_: InterruptedException) {
+          Thread.currentThread().interrupt()
+          return@retire false
+        }
+        if (scanThread.isAlive) return@retire false
+      }
       val footer = synchronized(bilibiliLock) {
         if (processName == BilibiliHomeFooterRuntime.PACKAGE && bilibiliScanning) return@retire false
+        if (bilibiliScanThread?.isAlive != true) bilibiliScanThread = null
         val current = bilibiliFooter
         if (current == null && processName == BilibiliHomeFooterRuntime.PACKAGE) {
           bilibiliRetired = true
@@ -156,7 +172,10 @@ class KeiHomeModule : XposedModule() {
         val application = currentApplication()
         val loader = application?.classLoader ?: savedState as? ClassLoader
         if (loader != null) installHostAppIcons(loader, param.oldHookHandles)
-        else log(Log.WARN, "KeiHomeSidebarIcons", "Sidebar loader unavailable after reload")
+        else {
+          unhookAllSafely(param.oldHookHandles)
+          log(Log.WARN, "KeiHomeSidebarIcons", "Sidebar loader unavailable after reload")
+        }
         reloadState.startMaintenance()
         return
       }
@@ -166,7 +185,10 @@ class KeiHomeModule : XposedModule() {
           param.oldHookHandles.mapNotNull { it.executable.declaringClass.classLoader })
           .firstOrNull { runCatching { Class.forName(HyperOsShareProfile.HOLDER, false, it) }.isSuccess }
         if (loader != null) installShareIcons(loader, param.oldHookHandles)
-        else log(Log.WARN, "KeiHomeShareIcons", "OEM resolver loader unavailable after reload")
+        else {
+          unhookAllSafely(param.oldHookHandles)
+          log(Log.WARN, "KeiHomeShareIcons", "OEM resolver loader unavailable after reload")
+        }
         reloadState.startMaintenance()
         return
       }
@@ -176,7 +198,10 @@ class KeiHomeModule : XposedModule() {
             listOfNotNull(savedState as? ClassLoader),
         )
         if (loader != null) installSystemUiThemeHooks(loader, param.oldHookHandles)
-        else log(Log.WARN, "KeiHomeSystemUiTheme", "SystemUI class loader unavailable after reload")
+        else {
+          unhookAllSafely(param.oldHookHandles)
+          log(Log.WARN, "KeiHomeSystemUiTheme", "SystemUI class loader unavailable after reload")
+        }
         reloadState.startMaintenance()
         return
       }
@@ -194,7 +219,10 @@ class KeiHomeModule : XposedModule() {
           runCatching { Class.forName(ThemeIconImportRuntime.SERVICE_CLASS, false, it) }.isSuccess
         }
         if (loader != null) installThemeImportHooks(loader, param.oldHookHandles)
-        else log(Log.WARN, "KeiHomeThemeImport", "Themes class loader unavailable after reload")
+        else {
+          unhookAllSafely(param.oldHookHandles)
+          log(Log.WARN, "KeiHomeThemeImport", "Themes class loader unavailable after reload")
+        }
       }
       reloadState.startMaintenance()
       return
@@ -207,7 +235,7 @@ class KeiHomeModule : XposedModule() {
         } catch (_: Throwable) {
           null
         }
-      } + listOfNotNull(savedState?.javaClass?.classLoader),
+      } + listOfNotNull(savedState as? ClassLoader),
     )
     checkNotNull(loader) { "System-server class loader unavailable during hook handoff" }
     installSystemServerHooks(loader, savedState, param.oldHookHandles, true)
@@ -259,7 +287,7 @@ class KeiHomeModule : XposedModule() {
         if (bilibiliRetired) return
         bilibiliScanning = true
       }
-      Thread({
+      val worker = Thread({
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
         var postedMainInstall = false
         try {
@@ -318,8 +346,9 @@ class KeiHomeModule : XposedModule() {
         isDaemon = true
         contextClassLoader = ClassLoader.getSystemClassLoader()
         priority = Thread.NORM_PRIORITY - 1
-        start()
       }
+      synchronized(bilibiliLock) { bilibiliScanThread = worker }
+      worker.start()
     } catch (failure: Exception) {
       log(Log.WARN, "KeiHomeBiliFooter", "Home footer unavailable", failure)
       reportUnsupportedBilibiliArtwork(apk)
@@ -358,14 +387,30 @@ class KeiHomeModule : XposedModule() {
     }
   }
 
+  private fun unhookAllSafely(handles: List<XposedInterface.HookHandle>) {
+    handles.forEach {
+      try { it.unhook() } catch (_: Throwable) {}
+    }
+  }
+
   private fun installThemeImportHooks(loader: ClassLoader, oldHooks: List<XposedInterface.HookHandle> = emptyList(),
     info: android.content.pm.ApplicationInfo? = null) {
-    val hostInfo = info ?: (Class.forName("android.app.ActivityThread").getDeclaredMethod("currentApplication")
-      .invoke(null) as android.app.Application).applicationInfo
-    val profile = ThemeImportProfile.resolve(loader, hostInfo)
-    val runtime = ThemeIconImportRuntime(this, loader, profile)
-    runtime.install(oldHooks)
+    val runtime = try {
+      val hostInfo = info ?: (Class.forName("android.app.ActivityThread").getDeclaredMethod("currentApplication")
+        .invoke(null) as android.app.Application).applicationInfo
+      val profile = ThemeImportProfile.resolve(loader, hostInfo)
+      ThemeIconImportRuntime(this, loader, profile)
+    } catch (failure: Throwable) {
+      unhookAllSafely(oldHooks)
+      throw failure
+    }
     themeIconImport = runtime
+    try {
+      runtime.install(oldHooks)
+    } catch (failure: Throwable) {
+      if (themeIconImport === runtime) themeIconImport = null
+      throw failure
+    }
   }
 
   private fun installSystemUiThemeHooks(

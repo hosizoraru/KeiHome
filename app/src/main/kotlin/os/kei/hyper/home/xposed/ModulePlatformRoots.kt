@@ -32,6 +32,19 @@ internal object ModulePlatformRoots {
         system?.javaClass?.field("mPackageInfo")?.get(system)?.let {
           if (apks.none { previous -> previous === it }) apks.add(it)
         }
+        try {
+          val packages = threadType.field("mPackages").get(thread) as? Map<*, *>
+          if (packages != null) {
+            synchronized(packages) {
+              for (ref in packages.values) {
+                if (apks.size >= MAX_APKS) break
+                val loaded = (ref as? java.lang.ref.WeakReference<*>)?.get() ?: continue
+                if (apks.none { previous -> previous === loaded }) apks.add(loaded)
+              }
+            }
+          }
+        } catch (_: Exception) {
+        }
       }
       val apkType = Class.forName("android.app.LoadedApk")
       val backtrace = Throwable::class.java.field("backtrace")
@@ -61,12 +74,13 @@ internal object ModulePlatformRoots {
   private fun snapshotRegistrationTraces(
     map: Map<*, *>, location: Field, output: MutableList<Throwable>,
   ) {
+    if (output.size >= MAX_LOCATIONS) return
     synchronized(map) {
-      require(map.size <= MAX_LOCATIONS) { "Registration registry exceeds bound" }
       for (value in map.values) {
-        val registrations = value as? Map<*, *> ?: error("Unknown registration registry")
-        require(registrations.size <= MAX_LOCATIONS - output.size) { "Registration bound exceeded" }
+        if (output.size >= MAX_LOCATIONS) return
+        val registrations = value as? Map<*, *> ?: continue
         for (dispatcher in registrations.values) {
+          if (output.size >= MAX_LOCATIONS) return
           (location.get(dispatcher) as? Throwable)?.let(output::add)
         }
       }
@@ -76,6 +90,7 @@ internal object ModulePlatformRoots {
   private fun Class<*>.field(name: String): Field =
     getDeclaredField(name).apply { isAccessible = true }
 
+  private const val MAX_APKS = 16
   private const val MAX_LOCATIONS = 1024
 }
 

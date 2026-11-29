@@ -42,14 +42,18 @@ internal class ModuleReloadState(
     maintenanceStarted = true
     val references = ledger.pendingReferences()
     if (references.isEmpty()) return
-    maintenance.start {
+    maintenance.startWithSettle { awaitSettle ->
       for (reference in references) {
         cleanRetiredLoader(reference)
       }
       if (collectRetired != null && ledger.needsCollection()) {
-        val before = ledger.pendingCount
-        collectRetired.invoke()
-        report("collection before=$before ${ledger.describe()}")
+        // Give the framework reload Binder frame and async hook neutralization a brief window to
+        // unwind so the just-retired ClassLoader is unreachable before hinting ART GC.
+        if (awaitSettle(COLLECTION_SETTLE_MILLIS) && ledger.needsCollection()) {
+          val before = ledger.pendingCount
+          collectRetired.invoke()
+          report("collection before=$before ${ledger.describe()}")
+        }
       }
     }
   }
@@ -122,5 +126,6 @@ internal class ModuleReloadState(
 
   companion object {
     private const val MAGIC = "keihome.module-retirement.v1"
+    private const val COLLECTION_SETTLE_MILLIS = 250L
   }
 }

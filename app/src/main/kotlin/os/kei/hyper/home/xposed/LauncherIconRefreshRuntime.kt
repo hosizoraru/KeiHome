@@ -10,6 +10,9 @@ import java.util.concurrent.TimeUnit
  * [LauncherActivityConfigHook], and monitor lifecycles to [SystemServerReceiverHost].
  */
 internal class LauncherIconRefreshRuntime(private val xposed: XposedInterface) : ReloadableRuntime {
+  @Volatile private var hostLoader: ClassLoader? = null
+  override val exportedHostLoader: ClassLoader?
+    get() = hostLoader
   private val lifecycle = IconRefreshReloadLifecycle()
   private val iconTheme = ActiveIconTheme()
 
@@ -68,6 +71,7 @@ internal class LauncherIconRefreshRuntime(private val xposed: XposedInterface) :
     oldHooks: List<XposedInterface.HookHandle> = emptyList(),
     reconcileAfterReload: Boolean = false,
   ): Boolean {
+    hostLoader = loader
     val hooks = HookGroup(xposed, oldHooks)
     try {
       val resolved = SystemServerProfile.resolve(loader)
@@ -165,6 +169,7 @@ internal class LauncherIconRefreshRuntime(private val xposed: XposedInterface) :
         dispatcher.awaitWorkerStopped(deadline) && receiverHost.awaitAllStopped(deadline)
       },
       commit = {
+        configHook.cancelPendingSignals()
         dispatcher.pruneStopped()
         saveState()
         dispatcher.retireGenerations()

@@ -53,4 +53,20 @@ class ModuleRetirementMaintenanceTest {
     }
     assertTrue(work.awaitStopped(5_000))
   }
+
+  @Test fun settleWaitCancelsImmediatelyWhenAwaitStoppedRuns() {
+    val work = ModuleRetirementMaintenance()
+    val entered = CountDownLatch(1)
+    val settleCompleted = AtomicBoolean(true)
+    work.startWithSettle { awaitSettle ->
+      entered.countDown()
+      settleCompleted.set(awaitSettle(5_000L))
+    }
+    assertTrue(entered.await(2, TimeUnit.SECONDS))
+    val started = System.nanoTime()
+    assertTrue(work.awaitStopped(1_000))
+    val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
+    assertFalse(settleCompleted.get())
+    assertTrue("Expected fast cancel (<500ms), got ${elapsedMs}ms", elapsedMs < 500L)
+  }
 }

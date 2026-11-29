@@ -170,6 +170,7 @@ internal class RetiringHandlerThread(
 ) {
   private var worker: HandlerThread? = null
   private var handler: Handler? = null
+  private var stopGeneration = 0L
   private val closing = RetiringIconRefreshThreads()
 
   fun currentHandlerLocked(): Handler? = handler
@@ -177,29 +178,37 @@ internal class RetiringHandlerThread(
   fun post(action: Runnable): Boolean = synchronized(lock) { handler?.post(action) == true }
 
   fun prepare() {
-    if (synchronized(lock) { handler != null }) return
-    val thread = HandlerThread(name, priority)
+    val generation = synchronized(lock) {
+      if (handler != null) return
+      stopGeneration
+    }
+    val thread = HandlerThread(name, priority).apply {
+      contextClassLoader = ClassLoader.getSystemClassLoader()
+    }
     val interrupted = Thread.interrupted()
     var extra: HandlerThread? = null
     try {
       thread.start()
       val ready = Handler(thread.looper)
       synchronized(lock) {
-        if (handler == null) {
+        if (handler == null && stopGeneration == generation) {
           worker = thread
           handler = ready
         } else {
+          closing.track(thread)
           extra = thread
         }
       }
     } finally {
       if (interrupted) Thread.currentThread().interrupt()
     }
+    extra?.interrupt()
     extra?.quitSafely()
   }
 
   fun stop(beforeClearLocked: () -> Unit = {}) {
     val retiring = synchronized(lock) {
+      stopGeneration++
       beforeClearLocked()
       handler?.removeCallbacksAndMessages(null)
       handler = null
@@ -301,9 +310,16 @@ internal class IconRefreshReloadLifecycle(
       var validationRetired = false
       fun recover() {
         // Reopen the validator before admitting registrations or restarting the import worker.
-        try { if (validationRetired) resumeValidation() } catch (_: Throwable) { return }
+        val validationReopened = try {
+          if (validationRetired) resumeValidation()
+          true
+        } catch (_: Throwable) {
+          false
+        }
         synchronized(lock) { retiring = false }
-        try { rollback() } catch (_: Throwable) { }
+        if (validationReopened) {
+          try { rollback() } catch (_: Throwable) { }
+        }
       }
       try {
         // Shutdown and Looper recovery must never hold the lock used by platform hooks.

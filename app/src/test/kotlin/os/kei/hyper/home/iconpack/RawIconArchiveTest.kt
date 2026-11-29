@@ -144,31 +144,41 @@ class RawIconArchiveTest {
     assertArrayEquals(raw(source, "deflated.png"), raw(output, "deflated.png"))
   }
 
-  @Test fun transformedDeflatedEntriesRetainTheirMethodAndAreDeterministic() {
+  @Test fun transformedEntriesStoreMediaAndDeflateTextDeterministically() {
     val source = fixture()
     val bytes = randomBytes(2048)
+    val textBytes = "transformed text payload".repeat(32).encodeToByteArray()
     val outputs = List(2) { temporary.newFile() }
     for (output in outputs) {
       val result = RawIconArchive.write(source, output, maxOutputBytes = MAX_OUTPUT,
-        transform = { _, entry -> bytes.takeIf { entry.name == "deflated.png" } })
-      assertEquals(1, result.transformedEntries)
+        transform = { _, entry ->
+          when (entry.name) {
+            "deflated.png" -> bytes
+            "metadata.txt" -> textBytes
+            else -> null
+          }
+        })
+      assertEquals(2, result.transformedEntries)
       ZipFile(output).use { zip ->
-        val entry = zip.getEntry("deflated.png")
-        assertEquals(ZipEntry.DEFLATED, entry.method)
-        assertEquals(CRC32().also { it.update(bytes) }.value, entry.crc)
-        assertArrayEquals(bytes, zip.getInputStream(entry).use { it.readBytes() })
+        val pngEntry = zip.getEntry("deflated.png")
+        assertEquals(ZipEntry.STORED, pngEntry.method)
+        assertEquals(CRC32().also { it.update(bytes) }.value, pngEntry.crc)
+        assertArrayEquals(bytes, zip.getInputStream(pngEntry).use { it.readBytes() })
+        val txtEntry = zip.getEntry("metadata.txt")
+        assertEquals(ZipEntry.DEFLATED, txtEntry.method)
+        assertArrayEquals(textBytes, zip.getInputStream(txtEntry).use { it.readBytes() })
       }
     }
     assertArrayEquals(outputs[0].readBytes(), outputs[1].readBytes())
   }
 
-  @Test fun newEncodedAssetsAreStoredWithoutChangingAuthoredEntryMethods() {
+  @Test fun newAndReplacedEncodedAssetsAreStoredWhileUntouchedRawEntriesStayBitIdentical() {
     val source = fixture()
     val output = temporary.newFile()
     val png = randomBytes(2048)
     val path = "fancy_icons/com.example/day.png"
     val manifest = "fancy_icons/com.example/manifest.xml"
-    SpoolIconEntries.open(output.parentFile).use { additions ->
+    SpoolIconEntries.open(output.parentFile!!).use { additions ->
       additions.append(mapOf(path to png)) {}
       RawIconArchive.write(source, output, maxOutputBytes = MAX_OUTPUT, spooled = additions,
         replacements = mapOf("deflated.png" to png, manifest to "<Icon />".encodeToByteArray()))
@@ -178,9 +188,27 @@ class RawIconArchiveTest {
       assertEquals(ZipEntry.STORED, image.method)
       assertArrayEquals(png, zip.getInputStream(image).use { it.readBytes() })
       assertEquals(ZipEntry.DEFLATED, zip.getEntry(manifest).method)
-      assertEquals(ZipEntry.DEFLATED, zip.getEntry("deflated.png").method)
+      assertEquals(ZipEntry.STORED, zip.getEntry("deflated.png").method)
     }
     assertArrayEquals(raw(source, "stored.png"), raw(output, "stored.png"))
+  }
+
+  @Test fun rawAliasesCopyCompressedPayloadsZeroCopyIncludingDualSelect() {
+    val source = fixture()
+    val output = temporary.newFile()
+    val result = RawIconArchive.write(source, output, maxOutputBytes = MAX_OUTPUT,
+      rawAliases = mapOf(
+        "alias-a.png" to "deflated.png",
+        "alias-b.png" to "deflated.png",
+        "stored-alias.png" to "stored.png",
+      ))
+    assertEquals(7, result.entries)
+    assertEquals(7, result.rawEntries)
+    assertEquals(0, result.replacementEntries)
+    assertArrayEquals(raw(source, "deflated.png"), raw(output, "deflated.png"))
+    assertArrayEquals(raw(source, "deflated.png"), raw(output, "alias-a.png"))
+    assertArrayEquals(raw(source, "deflated.png"), raw(output, "alias-b.png"))
+    assertArrayEquals(raw(source, "stored.png"), raw(output, "stored-alias.png"))
   }
 
   @Test fun transformedOutputBudgetsUseNewSizesAndIncludeExplicitAdditions() {
@@ -206,10 +234,11 @@ class RawIconArchiveTest {
 
   @Test fun transformedEntryExpandedRatioAndPhysicalOutputLimitsFailClosed() {
     val source = archive(listOf(Entry("image.png", randomBytes(50))))
+    val textSource = archive(listOf(Entry("manifest.xml", ByteArray(50) { 'a'.code.toByte() })))
     for (case in 0..3) {
       val output = temporary.newFile()
       assertThrows(IconPackException::class.java) {
-        RawIconArchive.write(source, output,
+        RawIconArchive.write(if (case == 2) textSource else source, output,
           maxOutputBytes = if (case == 3) 200 else MAX_OUTPUT,
           limits = when (case) {
             0 -> IconPackLimits(maxEntryBytes = 100)

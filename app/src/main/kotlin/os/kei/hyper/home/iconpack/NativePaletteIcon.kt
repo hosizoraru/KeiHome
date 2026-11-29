@@ -1,22 +1,61 @@
 package os.kei.hyper.home.iconpack
 
+import java.util.concurrent.ConcurrentHashMap
+
 /** Event-driven palette template; exact legacy variants remain available for import validation. */
 internal object NativePaletteIcon {
+  private val manifestCache = ConcurrentHashMap<Long, ByteArray>()
+
+  /**
+   * Bounded exact-byte cache for repeated validated alpha masks (e.g. a shared `bg.png` plate
+   * reused across thousands of Monet icons during validation or appearance-variant recognition).
+   */
+  internal class ValidatedMaskCache(private val maxEntries: Int = 32) {
+    private class Key(val size: Int, val bytes: ByteArray) {
+      private val hash = 31 * size + bytes.contentHashCode()
+      override fun hashCode(): Int = hash
+      override fun equals(other: Any?): Boolean =
+        other is Key && size == other.size && bytes.contentEquals(other.bytes)
+    }
+
+    private val verified = LinkedHashMap<Key, Unit>(maxEntries, 0.75f, true)
+
+    fun requireAlphaMask(bytes: ByteArray, size: Int) {
+      val key = Key(size, bytes)
+      synchronized(verified) {
+        if (verified.containsKey(key)) return
+      }
+      GeneratedIconPng.requireAlphaMask(bytes, size)
+      synchronized(verified) {
+        if (verified.size >= maxEntries && !verified.containsKey(key)) {
+          verified.keys.firstOrNull()?.let(verified::remove)
+        }
+        verified[key] = Unit
+      }
+    }
+  }
+
   fun recognizes(
     nativeName: String, manifest: ByteArray, day: ByteArray, night: ByteArray,
     mask: ByteArray, background: ByteArray, legacyExpanded: Boolean? = null,
+    maskCache: ValidatedMaskCache? = null,
   ): Boolean = try {
     NativeDayNightIcon.validateName(nativeName)
     val size = NativeDayNightIcon.pngSize(day)
-    val identical = day.contentEquals(night)
+    val identical = day === night || day.contentEquals(night)
     val compact = identical && legacyExpanded != true
     val matched = matchesManifest(size, compact, manifest) ||
       (legacyExpanded == null && compact && matchesManifest(size, false, manifest))
     if (matched) {
-      validateImages(day, night, mask, background)
+      validateImages(day, night, mask, background, maskCache)
       true
     } else false
   } catch (_: IllegalArgumentException) { false }
+
+  /** Checks only the canonical manifest template (no PNG inflation); caller verifies images. */
+  fun matchesManifestBytes(size: Int, compact: Boolean, bytes: ByteArray, allowExpandedWhenCompact: Boolean = true): Boolean =
+    matchesManifest(size, compact, bytes) ||
+      (allowExpandedWhenCompact && compact && matchesManifest(size, false, bytes))
 
   private fun matchesManifest(size: Int, compact: Boolean, bytes: ByteArray): Boolean =
     manifest(size, compact, false).contentEquals(bytes) || manifest(size, compact, true).contentEquals(bytes)
@@ -35,7 +74,7 @@ internal object NativePaletteIcon {
     monochromePng: ByteArray, backgroundMaskPng: ByteArray,
     legacyExpanded: Boolean = false, legacyScalarBinders: Boolean = false,
   ): Map<String, ByteArray> {
-    val size = validateImages(lightPng, darkPng, monochromePng, backgroundMaskPng)
+    val size = validateImages(lightPng, darkPng, monochromePng, backgroundMaskPng, null)
     val pair = NativeDayNightIcon.entries(nativeName, lightPng, darkPng, legacyExpanded = legacyExpanded)
     val root = "fancy_icons/$nativeName"
     return pair + linkedMapOf(
@@ -45,30 +84,67 @@ internal object NativePaletteIcon {
     )
   }
 
+  /**
+   * Fast-path builder for trusted in-process producers that already validated square [size] and
+   * non-empty alpha-mask silhouettes on the source pixel arrays before PNG encoding.
+   * Avoids redundant pure-Kotlin PNG inflation/Paeth-unfiltering and byte-array copies.
+   */
+  fun entriesPrevalidated(
+    nativeName: String,
+    size: Int,
+    lightPng: ByteArray,
+    darkPng: ByteArray,
+    monochromePng: ByteArray,
+    backgroundMaskPng: ByteArray,
+    includeFlatFallbacks: Boolean = true,
+  ): LinkedHashMap<String, ByteArray> {
+    NativeDayNightIcon.validateName(nativeName)
+    val identical = lightPng === darkPng || lightPng.contentEquals(darkPng)
+    val root = "fancy_icons/$nativeName"
+    val out = LinkedHashMap<String, ByteArray>(if (includeFlatFallbacks) 7 else 5)
+    if (includeFlatFallbacks) {
+      out["res/drawable-xxhdpi/$nativeName.png"] = lightPng
+      out["nightmode/res/drawable-xxhdpi/$nativeName.png"] = darkPng
+    }
+    out["$root/manifest.xml"] = manifest(size, compact = identical, legacyScalarBinders = false)
+    out["$root/day.png"] = lightPng
+    if (!identical) out["$root/night.png"] = darkPng
+    out["$root/mask.png"] = monochromePng
+    out["$root/bg.png"] = backgroundMaskPng
+    return out
+  }
+
   private fun validateImages(
     lightPng: ByteArray, darkPng: ByteArray, monochromePng: ByteArray, backgroundMaskPng: ByteArray,
+    maskCache: ValidatedMaskCache?,
   ): Int {
     val size = GeneratedIconPng.squareSize(lightPng)
     require(lightPng === darkPng || GeneratedIconPng.squareSize(darkPng) == size) { "Day/night PNG dimensions must match" }
-    GeneratedIconPng.requireAlphaMask(monochromePng, size)
-    GeneratedIconPng.requireAlphaMask(backgroundMaskPng, size)
+    if (maskCache != null) {
+      maskCache.requireAlphaMask(monochromePng, size)
+      maskCache.requireAlphaMask(backgroundMaskPng, size)
+    } else {
+      GeneratedIconPng.requireAlphaMask(monochromePng, size)
+      GeneratedIconPng.requireAlphaMask(backgroundMaskPng, size)
+    }
     return size
   }
 
   private fun manifest(size: Int, compact: Boolean, legacyScalarBinders: Boolean): ByteArray {
+    val key = (size.toLong() shl 2) or (if (compact) 2L else 0L) or (if (legacyScalarBinders) 1L else 0L)
+    return manifestCache.computeIfAbsent(key) { buildManifest(size, compact, legacyScalarBinders) }
+  }
+
+  private fun buildManifest(size: Int, compact: Boolean, legacyScalarBinders: Boolean): ByteArray {
     val enabled = if (legacyScalarBinders) "#palette_enabled" else "int(#palette_state/281474976710656)"
     val dayVisibility = if (compact) "(1-$enabled)" else "(1-$enabled)*(1-#__darkmode)"
     val nightImage = if (compact) "" else
       "\n        <Image x=\"0\" y=\"0\" w=\"$size\" h=\"$size\" src=\"night.png\" visibility=\"(1-$enabled)*#__darkmode\" />"
-    // Retained Rust MAML: tint -> ColorParser::new -> argb build_multiple_inner;
-    // AnimatedScreenElement::do_tick calls get_color again. '#' itself is literal hex.
-    // Reduce modulo before int() so even a 32-bit integer conversion cannot overflow.
     val fgTint = if (legacyScalarBinders) "@palette_fg" else
       "argb(255,int((#palette_state%281474976710656)/1099511627776)," +
         "int((#palette_state%1099511627776)/4294967296),int((#palette_state%4294967296)/16777216))"
     val bgTint = if (legacyScalarBinders) "@palette_bg" else
       "argb(255,int((#palette_state%16777216)/65536),int((#palette_state%65536)/256),#palette_state%256)"
-    // Keep this exact scalar template available for already-applied archive validation.
     val binders = if (legacyScalarBinders) """
       <ContentProviderBinder name="palette_fg" uri="content://settings/system/$FOREGROUND_KEY" columns="value" updateInterval="-1" queryAtStart="true">
         <Variable name="palette_fg" type="string" column="value" row="0" />

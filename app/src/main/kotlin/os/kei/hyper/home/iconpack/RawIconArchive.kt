@@ -16,14 +16,15 @@ import java.util.zip.ZipOutputStream
  * Rewrites an immutable, already content/CRC-admitted native ZIP without inflating unchanged entries.
  * Rechecks all source metadata, including excluded entries. Does not replace reader admission.
  * Output is caller-owned empty/new staging; caller remains responsible for atomic publication.
- * Replacements retain an existing entry's method. New encoded assets use STORED,
- * like [ImageArchiveZip]; new text still uses DEFLATED.
+ * Unchanged and raw-aliased entries preserve original compressed payloads verbatim.
+ * New/replaced/transformed encoded assets always use STORED (never re-deflating PNG/WebP/JPEG),
+ * while text/XML uses fast DEFLATED (BEST_SPEED).
  * Optional transforms run synchronously on this writer's thread, only for included source files
- * not overridden by replacements. Return null to preserve the original compressed payload.
- * Returned bytes are written before invoking the next transform; neither they nor their encoded
- * Source are collected. The callback must not close/mutate the source or retain its entries.
+ * not overridden by replacements or raw aliases. Return null to preserve the original compressed payload.
  */
 internal object RawIconArchive {
+  private const val STAT_CHECK_INTERVAL = 256
+
   data class Result(
     val entries: Int,
     val rawEntries: Int,
@@ -44,6 +45,7 @@ internal object RawIconArchive {
     onProgress: ((Int, Int) -> Unit)? = null,
     spooled: SpoolIconEntries? = null,
     transform: ((ZipFile, ZipEntry) -> ByteArray?)? = null,
+    rawAliases: Map<String, String> = emptyMap(),
   ): Result {
     require(maxOutputBytes > 0)
     val input = source.canonicalFile
@@ -79,9 +81,22 @@ internal object RawIconArchive {
       }
       sourcePaths.finish(check)
       val payloads = replacements.toMap()
-      val additions = spooled?.sizes.orEmpty().toMutableMap()
+      val spooledNames = spooled?.names.orEmpty()
+      val additions = linkedMapOf<String, Long>()
+      for (name in spooledNames) {
+        additions[name] = requireNotNull(spooled?.sizeOf(name))
+      }
       for ((name, bytes) in payloads) {
         if (additions.putIfAbsent(name, bytes.size.toLong()) != null) fail("Duplicate replacement: $name")
+      }
+      val resolvedAliases = linkedMapOf<String, String>()
+      for ((dest, src) in rawAliases) {
+        check()
+        if (dest in additions) fail("Duplicate raw alias replacement: $dest")
+        val srcMeta = sourceEntries[src] ?: fail("Missing raw alias source: $src")
+        if (srcMeta.directory) fail("Raw alias source must be a file: $src")
+        if (dest.endsWith('/')) fail("Raw alias destination must be a file: $dest")
+        resolvedAliases[dest] = src
       }
       val selected = linkedMapOf<String, Metadata>()
       val outputPaths = Paths()
@@ -89,7 +104,7 @@ internal object RawIconArchive {
       var compressedLowerBound = 22L
       for ((name, entry) in sourceEntries) {
         check()
-        if (!entry.directory && name !in additions && includes(name)) {
+        if (!entry.directory && name !in additions && name !in resolvedAliases && includes(name)) {
           selected[name] = entry
           outputPaths.add(name)
           if (transform == null) {
@@ -98,6 +113,14 @@ internal object RawIconArchive {
           }
           compressedLowerBound = addWithin(compressedLowerBound, headerBytes(name), maxOutputBytes)
         }
+      }
+      for ((dest, src) in resolvedAliases) {
+        check()
+        val entry = sourceEntries.getValue(src)
+        outputPaths.add(dest)
+        expanded = addWithin(expanded, entry.size, limits.maxExpandedBytes)
+        compressedLowerBound = addWithin(compressedLowerBound, entry.compressed, maxOutputBytes)
+        compressedLowerBound = addWithin(compressedLowerBound, headerBytes(dest), maxOutputBytes)
       }
       for ((name, size) in additions) {
         check()
@@ -108,9 +131,10 @@ internal object RawIconArchive {
         compressedLowerBound = addWithin(compressedLowerBound, headerBytes(name), maxOutputBytes)
       }
       outputPaths.finish(check)
-      if (selected.size.toLong() + additions.size > limits.maxEntries) fail("Raw archive output entry limit exceeded")
       val selectedCount = selected.size
-      val total = selectedCount + additions.size
+      val aliasCount = resolvedAliases.size
+      val total = selectedCount + aliasCount + additions.size
+      if (total.toLong() > limits.maxEntries) fail("Raw archive output entry limit exceeded")
       val map = ZipMap.from(input.toPath())
       if (map.entries.keys != sourceEntries.keys) fail("Raw ZIP directory mismatch")
       for ((name, expected) in sourceEntries) {
@@ -124,18 +148,22 @@ internal object RawIconArchive {
           payload.first > originalSize || expected.compressed > originalSize - payload.first
         ) fail("Raw ZIP entry metadata mismatch: $name")
       }
-      fun checkpoint() {
+      var statChecks = 0
+      fun checkpoint(forceStat: Boolean = false) {
         check()
-        if (target.length() > maxOutputBytes) fail("Raw archive output size limit exceeded")
+        if (compressedLowerBound > maxOutputBytes) fail("Raw archive output size limit exceeded")
+        if (forceStat || (++statChecks and (STAT_CHECK_INTERVAL - 1)) == 0) {
+          if (target.length() > maxOutputBytes) fail("Raw archive output size limit exceeded")
+        }
       }
       fun encoded(name: String, bytes: ByteArray, method: Int): Source {
         checkpoint()
         if (bytes.size.toLong() > entryLimit(name, limits)) fail("Raw archive replacement size limit exceeded")
-        val level = if (method == ZipEntry.STORED) Deflater.NO_COMPRESSION else Deflater.DEFAULT_COMPRESSION
+        val level = if (method == ZipEntry.STORED) Deflater.NO_COMPRESSION else Deflater.BEST_SPEED
         val added = BytesSource(bytes, name, level)
-        checkpoint()
         ratio(bytes.size.toLong(), added.compressedSize, limits)
         compressedLowerBound = addWithin(compressedLowerBound, added.compressedSize, maxOutputBytes)
+        checkpoint()
         return added
       }
       var transformed = 0
@@ -143,7 +171,7 @@ internal object RawIconArchive {
       if (maxOutputBytes < 22) fail("Raw archive output size limit exceeded")
       ZipOutputStream(target.outputStream()).use { }
       (if (transform != null) ZipFile(input) else null).use { zip ->
-        val raw = CheckedSource(map, ::checkpoint, onProgress?.let { publish ->
+        val raw = CheckedSource(map, { checkpoint() }, onProgress?.let { publish ->
           { index -> publish(index, total) }
         }) { original ->
           if (transform == null) original
@@ -159,7 +187,8 @@ internal object RawIconArchive {
               original
             } else {
               expanded = addWithin(expanded, bytes.size.toLong(), limits.maxExpandedBytes)
-              val added = encoded(name, bytes, metadata.method)
+              val method = if (ImageArchiveZip.alreadyCompressed(name)) ZipEntry.STORED else metadata.method
+              val added = encoded(name, bytes, method)
               transformed++
               added
             }
@@ -169,20 +198,51 @@ internal object RawIconArchive {
           check()
           raw.select(name, name, ZipSource.COMPRESSION_NO_CHANGE, 0)
         }
+        // Group raw aliases into minimal ZipSource batches so a source entry can be both
+        // kept under its original name and aliased to one or more destination names cleanly.
+        val aliasBatches = mutableListOf<MutableList<Pair<String, String>>>()
+        if (resolvedAliases.isNotEmpty()) {
+          val sortedAliases = resolvedAliases.entries.sortedBy { it.key }
+          for ((dest, src) in sortedAliases) {
+            var placed = false
+            for (batch in aliasBatches) {
+              if (batch.none { it.second == src }) {
+                batch += dest to src
+                placed = true
+                break
+              }
+            }
+            if (!placed) aliasBatches += mutableListOf(dest to src)
+          }
+        }
         ZipArchive(target).use { archive ->
-          checkpoint()
+          checkpoint(forceStat = true)
           onProgress?.invoke(0, total)
-          archive.add(raw)
-          checkpoint()
+          if (selectedCount > 0) archive.add(raw)
+          checkpoint(forceStat = true)
           var processed = selectedCount
           onProgress?.invoke(processed, total)
-          for (name in additions.keys) {
+          for (batch in aliasBatches) {
+            val baseProcessed = processed
+            val aliasSource = CheckedSource(map, { checkpoint() }, onProgress?.let { publish ->
+              { index -> publish(baseProcessed + index, total) }
+            }) { it }
+            for ((dest, src) in batch) {
+              check()
+              aliasSource.select(src, dest, ZipSource.COMPRESSION_NO_CHANGE, 0)
+            }
+            archive.add(aliasSource)
+            processed += batch.size
+            checkpoint()
+            onProgress?.invoke(processed, total)
+          }
+          val sortedAdditionNames = additions.keys.sorted()
+          for (name in sortedAdditionNames) {
             checkpoint()
             val bytes = payloads[name] ?: requireNotNull(spooled).read(name)
-            val method = sourceEntries[name]?.method ?:
-              if (ImageArchiveZip.alreadyCompressed(name)) ZipEntry.STORED else ZipEntry.DEFLATED
+            val method = if (ImageArchiveZip.alreadyCompressed(name)) ZipEntry.STORED
+              else sourceEntries[name]?.method ?: ZipEntry.DEFLATED
             archive.add(encoded(name, bytes, method))
-            checkpoint()
             onProgress?.invoke(++processed, total)
           }
           // Payloads have been written. Release validation indexes before Zipflinger
@@ -191,11 +251,11 @@ internal object RawIconArchive {
           sourceEntries.clear()
         }
       }
-      checkpoint()
+      checkpoint(forceStat = true)
       if (input.length() != originalSize || input.lastModified() != originalModified) {
         fail("Raw archive source changed during transfer")
       }
-      return Result(selectedCount + additions.size, selectedCount - transformed, additions.size,
+      return Result(total, selectedCount + aliasCount - transformed, additions.size,
         expanded, target.length(), transformed)
     } catch (failure: Throwable) {
       if (owned && target.exists() && !target.delete()) {

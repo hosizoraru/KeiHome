@@ -17,6 +17,34 @@ internal object GeneratedIconPng {
     inspect(bytes, maxDimension)
   }
 
+  /** Fast 24-byte IHDR dimension peek without full chunk scan or Skia decode. Returns null if not PNG. */
+  fun peekPngDimensions(bytes: ByteArray): Pair<Int, Int>? {
+    if (bytes.size < 24) return null
+    if (bytes[0] != 0x89.toByte() || bytes[1] != 0x50.toByte() || bytes[2] != 0x4E.toByte() ||
+      bytes[3] != 0x47.toByte() || bytes[4] != 0x0D.toByte() || bytes[5] != 0x0A.toByte() ||
+      bytes[6] != 0x1A.toByte() || bytes[7] != 0x0A.toByte()) return null
+    if (bytes[12] != 'I'.code.toByte() || bytes[13] != 'H'.code.toByte() ||
+      bytes[14] != 'D'.code.toByte() || bytes[15] != 'R'.code.toByte()) return null
+    val w = ((bytes[16].toInt() and 0xff) shl 24) or ((bytes[17].toInt() and 0xff) shl 16) or
+      ((bytes[18].toInt() and 0xff) shl 8) or (bytes[19].toInt() and 0xff)
+    val h = ((bytes[20].toInt() and 0xff) shl 24) or ((bytes[21].toInt() and 0xff) shl 16) or
+      ((bytes[22].toInt() and 0xff) shl 8) or (bytes[23].toInt() and 0xff)
+    return if (w > 0 && h > 0) w to h else null
+  }
+
+  /** Direct in-memory equivalent of [requireAlphaMask] for ARGB pixel buffers before PNG encoding. */
+  fun hasAlphaMaskPixels(pixels: IntArray): Boolean {
+    var transparent = false
+    var visible = false
+    for (pixel in pixels) {
+      val alpha = pixel ushr 24
+      if (alpha == 0) transparent = true
+      else visible = true
+      if (transparent && visible) return true
+    }
+    return false
+  }
+
   fun squareSize(bytes: ByteArray): Int {
     require(bytes.size in 33..(4 * 1024 * 1024)) { "Invalid rendered PNG size" }
     val png = inspect(bytes, 512)
@@ -69,49 +97,118 @@ internal object GeneratedIconPng {
     }
     val bytesPerPixel = maxOf(1, channels * png.bitDepth / 8)
     var previous = ByteArray(stride)
+    var row = ByteArray(stride)
     var transparent = false
     var visible = false
-    fun ByteArray.sample(index: Int) = this[index].toInt() and 255
-    fun transparentSample(index: Int) = (transparency!!.sample(index) shl 8) or transparency.sample(index + 1)
+    fun transparentSample(index: Int) = ((transparency!![index].toInt() and 255) shl 8) or
+      (transparency[index + 1].toInt() and 255)
+    val t0 = if (png.colorType == 0) transparentSample(0) else 0
+    val tr0 = if (png.colorType == 2) transparentSample(0) else 0
+    val tr1 = if (png.colorType == 2) transparentSample(2) else 0
+    val tr2 = if (png.colorType == 2) transparentSample(4) else 0
+    val needAllRowsForPalette = png.colorType == 3
     repeat(size) { y ->
       val start = y * (stride + 1)
       val filter = raw[start].toInt() and 255
       require(filter in 0..4) { "Invalid alpha mask row filter" }
-      val row = raw.copyOfRange(start + 1, start + 1 + stride)
-      for (i in row.indices) {
-        val left = if (i >= bytesPerPixel) row.sample(i - bytesPerPixel) else 0
-        val up = previous.sample(i)
-        val upperLeft = if (i >= bytesPerPixel) previous.sample(i - bytesPerPixel) else 0
-        val prediction = when (filter) {
-          1 -> left
-          2 -> up
-          3 -> (left + up) / 2
-          4 -> {
+      // Once both transparent and visible pixels are proven for non-indexed PNGs, remaining rows
+      // cannot change the alpha silhouette; only filter-byte validity must still be checked.
+      if (!needAllRowsForPalette && transparent && visible) return@repeat
+      System.arraycopy(raw, start + 1, row, 0, stride)
+      when (filter) {
+        0 -> {}
+        1 -> {
+          for (i in bytesPerPixel until stride) {
+            row[i] = ((row[i].toInt() and 255) + (row[i - bytesPerPixel].toInt() and 255)).toByte()
+          }
+        }
+        2 -> {
+          for (i in 0 until stride) {
+            row[i] = ((row[i].toInt() and 255) + (previous[i].toInt() and 255)).toByte()
+          }
+        }
+        3 -> {
+          for (i in 0 until bytesPerPixel) {
+            row[i] = ((row[i].toInt() and 255) + ((previous[i].toInt() and 255) ushr 1)).toByte()
+          }
+          for (i in bytesPerPixel until stride) {
+            val left = row[i - bytesPerPixel].toInt() and 255
+            val up = previous[i].toInt() and 255
+            row[i] = ((row[i].toInt() and 255) + ((left + up) ushr 1)).toByte()
+          }
+        }
+        4 -> {
+          for (i in 0 until bytesPerPixel) {
+            row[i] = ((row[i].toInt() and 255) + (previous[i].toInt() and 255)).toByte()
+          }
+          for (i in bytesPerPixel until stride) {
+            val left = row[i - bytesPerPixel].toInt() and 255
+            val up = previous[i].toInt() and 255
+            val upperLeft = previous[i - bytesPerPixel].toInt() and 255
             val p = left + up - upperLeft
             val a = abs(p - left); val b = abs(p - up); val c = abs(p - upperLeft)
-            if (a <= b && a <= c) left else if (b <= c) up else upperLeft
+            val pred = if (a <= b && a <= c) left else if (b <= c) up else upperLeft
+            row[i] = ((row[i].toInt() and 255) + pred).toByte()
           }
-          else -> 0
         }
-        row[i] = (row.sample(i) + prediction).toByte()
       }
-      repeat(size) { x ->
-        val alpha = when (png.colorType) {
-          6 -> row.sample(x * 4 + 3)
-          4 -> row.sample(x * 2 + 1)
-          3 -> {
-            val bit = x * png.bitDepth
-            val index = (row.sample(bit / 8) shr (8 - png.bitDepth - bit % 8)) and ((1 shl png.bitDepth) - 1)
+      when (png.colorType) {
+        6 -> {
+          if (!transparent || !visible) {
+            var idx = 3
+            while (idx < stride) {
+              val alpha = row[idx].toInt() and 255
+              if (alpha == 0) transparent = true else visible = true
+              if (transparent && visible) break
+              idx += 4
+            }
+          }
+        }
+        4 -> {
+          if (!transparent || !visible) {
+            var idx = 1
+            while (idx < stride) {
+              val alpha = row[idx].toInt() and 255
+              if (alpha == 0) transparent = true else visible = true
+              if (transparent && visible) break
+              idx += 2
+            }
+          }
+        }
+        3 -> {
+          val bitDepth = png.bitDepth
+          val mask = (1 shl bitDepth) - 1
+          val tr = transparency!!
+          repeat(size) { x ->
+            val bit = x * bitDepth
+            val index = ((row[bit ushr 3].toInt() and 255) ushr (8 - bitDepth - (bit and 7))) and mask
             require(index < paletteSize) { "Invalid alpha mask palette index" }
-            if (index < transparency!!.size) transparency.sample(index) else 255
+            val alpha = if (index < tr.size) tr[index].toInt() and 255 else 255
+            if (alpha == 0) transparent = true else visible = true
           }
-          0 -> if (row.sample(x) == transparentSample(0)) 0 else 255
-          else -> if ((0..2).all { row.sample(x * 3 + it) == transparentSample(it * 2) }) 0 else 255
         }
-        transparent = transparent || alpha == 0
-        visible = visible || alpha > 0
+        0 -> {
+          if (!transparent || !visible) {
+            repeat(size) { x ->
+              val alpha = if ((row[x].toInt() and 255) == t0) 0 else 255
+              if (alpha == 0) transparent = true else visible = true
+            }
+          }
+        }
+        else -> {
+          if (!transparent || !visible) {
+            var x3 = 0
+            while (x3 + 2 < stride) {
+              val isTrans = (row[x3].toInt() and 255) == tr0 &&
+                (row[x3 + 1].toInt() and 255) == tr1 && (row[x3 + 2].toInt() and 255) == tr2
+              if (isTrans) transparent = true else visible = true
+              if (transparent && visible) break
+              x3 += 3
+            }
+          }
+        }
       }
-      previous = row
+      val swap = previous; previous = row; row = swap
     }
     require(transparent && visible) { "Expected a nonempty alpha silhouette with transparent pixels" }
   }

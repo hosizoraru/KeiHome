@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "dock_glass_refresh.h"
+#include "arm64_aot_analyzer.h"
 #include "launcher_label_profile.h"
 
 #include <string.h>
 
 namespace {
-struct WordMask { uint32_t word, mask; };
+using WordMask = kh::arm64::WordMask;
 
 // Complete 0x64-byte generic Rx.value. Its observer lookup is the source of
 // observer_slot; its subscription subject must equal refresh's subject field.
@@ -107,39 +108,20 @@ bool Reject(const char** why, const char* text) {
     return false;
 }
 bool Contains(const IconHighlightImage& im, size_t at, size_t n) {
-    if (at > im.size || n > im.size - at || (at & 3u)) return false;
-    for (size_t i = 0; i < im.range_count; ++i) {
-        const auto& r = im.ranges[i];
-        if (r.executable && at >= r.begin && at <= r.end && n <= r.end - at)
-            return true;
-    }
-    return false;
+    return (at & 3u) == 0 && kh::arm64::Contains(im, at, n, true);
 }
 uint32_t Word(const IconHighlightImage& im, size_t at) {
-    uint32_t w = 0;
-    if (Contains(im, at, 4)) memcpy(&w, im.base + at, 4);
-    return w;
+    return (at & 3u) == 0 ? kh::arm64::ReadWord(im, at) : 0u;
 }
 size_t Call(const IconHighlightImage& im, size_t at) {
-    const uint32_t w = Word(im, at);
-    if ((w & 0xfc000000u) != 0x94000000u) return 0;
-    const int64_t n = w & 0x3ffffffu;
-    const int64_t target = int64_t(at) + (n - (n & 0x2000000 ? 0x4000000 : 0)) * 4;
-    return target > 0 && Contains(im, size_t(target), 4) ? size_t(target) : 0;
+    return (at & 3u) == 0 ? kh::arm64::DecodeBranch26(im, at, true) : 0;
 }
 template<size_t N>
 bool Matches(const IconHighlightImage& im, size_t at, const WordMask (&pattern)[N]) {
-    if (!at || !Contains(im, at, N * 4)) return false;
-    for (size_t i = 0; i < N; ++i) {
-        if ((Word(im, at + i * 4) & pattern[i].mask) != pattern[i].word) return false;
-    }
-    return true;
+    return at != 0 && (at & 3u) == 0 && kh::arm64::MatchWords(im, at, pattern, N);
 }
-uint32_t Slot(uint32_t w) { return ((w >> 10) & 4095u) * 8; }
-int32_t Field(uint32_t w) {
-    const uint32_t n = (w >> 12) & 511u;
-    return int32_t(n) - (n & 256u ? 512 : 0);
-}
+uint32_t Slot(uint32_t w) { return kh::arm64::DecodeScaledUimm12x8(w); }
+int32_t Field(uint32_t w) { return kh::arm64::DecodeSignedImm9(w); }
 bool ObjectField(int32_t field) { return field > 0 && (field & 3) == 3; }
 bool DiscardPrefix(const IconHighlightImage& im, size_t call) {
     return (Word(im, call + 4) & 0xffe0001fu) == 0x92800011u &&

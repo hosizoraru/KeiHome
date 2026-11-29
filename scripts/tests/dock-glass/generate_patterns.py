@@ -207,13 +207,21 @@ def main():
    words=struct.unpack('<'+'I'*(size//4),im.read(at,size));pattern=tuple((w&m,m) for w,m in zip(words,body_masks(words,role)))
    bucket=groups.setdefault(role,[])
    if pattern not in bucket:bucket.append(pattern)
+ mask_lut = [0xffffffff, 0xffc003ff, 0xfc000000, 0xffe0001f, 0xffe01fff, 0xff00001f]
+ mask_index = {value: idx for idx, value in enumerate(mask_lut)}
  lines=['// SPDX-License-Identifier: Apache-2.0','// Reviewed mapped-code contracts. Symbols and addresses are generator oracles only.']
  for role,variants in groups.items():
   print(role,[len(v) for v in variants])
   for i,v in enumerate(variants):
-   lines.append(f'static constexpr DockWord kDock{role}{i}[] = {{')
-   lines.extend(f'    {{0x{w:08x}u, 0x{m:08x}u}},' for w,m in v);lines.append('};')
+   lines.append(f'static constexpr uint32_t kDock{role}{i}W[] = {{')
+   for off in range(0, len(v), 8):
+    lines.append('    ' + ', '.join(f'0x{w:08x}u' for w, _ in v[off:off+8]) + ',')
+   lines.append('};')
+   lines.append(f'static constexpr uint8_t kDock{role}{i}M[] = {{')
+   for off in range(0, len(v), 16):
+    lines.append('    ' + ', '.join(str(mask_index[m]) for _, m in v[off:off+16]) + ',')
+   lines.append('};')
   lines.append(f'static constexpr DockPattern kDock{role}[] = {{')
-  lines.extend(f'    {{kDock{role}{i}, sizeof(kDock{role}{i}) / sizeof(DockWord)}},' for i in range(len(variants)));lines.append('};')
+  lines.extend(f'    {{kDock{role}{i}W, kDock{role}{i}M, sizeof(kDock{role}{i}W) / sizeof(uint32_t)}},' for i in range(len(variants)));lines.append('};')
  a.output.write_text('\n'.join(lines)+'\n')
 if __name__=='__main__':main()

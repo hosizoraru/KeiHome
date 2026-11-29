@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "maml_zip_release_profile.h"
+#include "arm64_aot_analyzer.h"
 #include <string.h>
 
 namespace {
@@ -17,13 +18,7 @@ constexpr uint32_t words[] = {
 };
 bool Contains(const IconHighlightImage& im, size_t offset, size_t length,
               bool executable = false) {
-    if (offset > im.size || length > im.size - offset) return false;
-    for (size_t i = 0; i < im.range_count; ++i) {
-        const auto& r = im.ranges[i];
-        if ((!executable || r.executable) && offset >= r.begin && offset <= r.end &&
-                length <= r.end - offset) return true;
-    }
-    return false;
+    return kh::arm64::Contains(im, offset, length, executable);
 }
 bool Executable(const IconHighlightImage& im, size_t offset, size_t length) {
     return Contains(im, offset, length, true);

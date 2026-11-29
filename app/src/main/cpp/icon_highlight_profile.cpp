@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "icon_highlight_profile.h"
+#include "arm64_aot_analyzer.h"
 
 #include <string.h>
 
 namespace {
-struct PatternWord { uint32_t word, mask; };
+using PatternWord = kh::arm64::WordMask;
 #include "icon_highlight_patterns.inc"
 constexpr size_t kMaxSpan = 128u * 1024u * 1024u;
 
@@ -14,13 +15,7 @@ bool Reject(const char** reason, const char* text) {
 }
 bool Contains(const IconHighlightImage& image, size_t at, size_t size,
               bool executable = true) {
-    if (at > image.size || size > image.size - at) return false;
-    for (size_t i = 0; i < image.range_count; ++i) {
-        const auto& r = image.ranges[i];
-        if ((!executable || r.executable) && at >= r.begin && at <= r.end &&
-                size <= r.end - at) return true;
-    }
-    return false;
+    return kh::arm64::Contains(image, at, size, executable);
 }
 uint16_t U16(const uint8_t* p) {
     return uint16_t(p[0]) | uint16_t(p[1]) << 8;
@@ -77,17 +72,10 @@ bool ValidateImage(const IconHighlightImage& image) {
 }
 bool Matches(const IconHighlightImage& image, size_t pc,
              const PatternWord* words, size_t count) {
-    if (!Contains(image, pc, count * 4)) return false;
-    for (size_t i = 0; i < count; ++i) {
-        if ((Word(image, pc + i * 4) & words[i].mask) != words[i].word) return false;
-    }
-    return true;
+    return kh::arm64::MatchWords(image, pc, words, count);
 }
-int32_t Field(uint32_t word) {
-    const uint32_t imm = (word >> 12) & 511u;
-    return int32_t(imm) - (imm & 256u ? 512 : 0);
-}
-uint32_t Slot(uint32_t word) { return ((word >> 10) & 4095u) * 8; }
+int32_t Field(uint32_t word) { return kh::arm64::DecodeSignedImm9(word); }
+uint32_t Slot(uint32_t word) { return kh::arm64::DecodeScaledUimm12x8(word); }
 template<size_t N>
 size_t Find(const IconHighlightImage& image, const PatternWord (&pattern)[N],
             uint32_t writer_field = 0) {
@@ -107,26 +95,11 @@ size_t Find(const IconHighlightImage& image, const PatternWord (&pattern)[N],
     }
     return found;
 }
-int64_t Delta(uint32_t imm, unsigned bits) {
-    return (int64_t(imm) - ((imm & (1u << (bits - 1))) ? (int64_t{1} << bits) : 0)) * 4;
-}
 bool Branch(uint32_t word, size_t pc, int64_t* target) {
-    if ((word & 0x7c000000u) == 0x14000000u)
-        *target = int64_t(pc) + Delta(word & 0x3ffffffu, 26);
-    else if ((word & 0xff000010u) == 0x54000000u ||
-             (word & 0x7e000000u) == 0x34000000u)
-        *target = int64_t(pc) + Delta((word >> 5) & 0x7ffffu, 19);
-    else if ((word & 0x7e000000u) == 0x36000000u)
-        *target = int64_t(pc) + Delta((word >> 5) & 0x3fffu, 14);
-    else return false;
-    return true;
+    return kh::arm64::DecodeAnyBranchTarget(word, pc, target);
 }
 size_t Call(const IconHighlightImage& image, size_t pc) {
-    if (!Contains(image, pc, 4)) return 0;
-    const uint32_t w = Word(image, pc);
-    if ((w & 0xfc000000u) != 0x94000000u) return 0;
-    const int64_t target = int64_t(pc) + Delta(w & 0x3ffffffu, 26);
-    return target > 0 && Contains(image, size_t(target), 4) ? size_t(target) : 0;
+    return kh::arm64::DecodeBranch26(image, pc, true);
 }
 bool AllExternalCallsMapped(const IconHighlightImage& image, size_t pc, size_t bytes) {
     for (size_t i = 0; i < bytes; i += 4) {

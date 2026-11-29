@@ -83,6 +83,13 @@ struct RequestHeader {
     uint32_t count;
 };
 
+struct CommandSpec {
+    uint32_t opcode;
+    uint32_t capability;
+    bool (*validate)(const RequestHeader& header);
+    bool (*commit)(PolicyState* state, const RequestHeader& header, uint64_t now);
+};
+
 uint32_t InstalledCapabilities() {
     const uint32_t monet = __atomic_load_n(&kh_monet_installed, __ATOMIC_ACQUIRE) == 1u
             ? kNativeMonetCapability : 0u;
@@ -143,38 +150,49 @@ bool IsSafePackageName(const char* name, uint32_t length) {
     return !segment_start;
 }
 
+bool ValidateMonetDisable(const RequestHeader& h) { return h.count == 0u; }
+bool ValidateMonetPublish(const RequestHeader& h) {
+    return h.count <= kNativeMonetMaxPackages &&
+            (h.foreground >> 24u) == 0xffu && (h.background >> 24u) == 0xffu;
+}
+bool ValidateThemeMaterials(const RequestHeader& h) {
+    return h.foreground <= 1u && h.background == 0u && h.count == 0u;
+}
+bool ValidateLauncherLabels(const RequestHeader& h) {
+    return h.foreground <= 2u && h.background == 0u && h.count == 0u;
+}
+bool ValidateDockGlass(const RequestHeader& h) {
+    return h.foreground <= 1u && h.background <= kNativeDockGlassMaxCornerQ8 &&
+            ValidDockGlassOptions(h.count);
+}
+bool ValidateLauncherGlass(const RequestHeader& h) {
+    return h.foreground <= kLauncherGlassDark && h.background == 0u && h.count == 0u;
+}
+bool ValidateLauncherGlassPair(const RequestHeader& h) {
+    return ValidLauncherGlassPolicy(h.foreground) && h.background == 0u && h.count == 0u;
+}
+
+const CommandSpec* FindCommandSpec(uint32_t opcode);
+
 // The same streaming decoder serves the authenticated socket and in-memory
 // host tests. No network/authentication bypass is compiled for tests.
 template <typename Reader>
 bool ReadRequestHeader(Reader read_exactly, RequestHeader* output) {
     uint8_t header[24];
     if (output == nullptr || !read_exactly(header, sizeof(header))) return false;
-    const uint32_t flags = ReadLe32(header + 8u);
-    const uint32_t foreground = ReadLe32(header + 12u);
-    const uint32_t background = ReadLe32(header + 16u);
-    const uint32_t count = ReadLe32(header + 20u);
     if (ReadLe32(header) != kNativeMonetMagic ||
-            ReadLe32(header + 4u) != kNativeMonetProtocolVersion ||
-            (flags > kNativeLauncherLabelsCommand && flags != kNativeDockGlassCommand &&
-             flags != kNativeLauncherGlassCommand && flags != kNativeLauncherGlassPairCommand) ||
-            (count > kNativeMonetMaxPackages && flags != kNativeDockGlassCommand) ||
-            (flags == 0u && count != 0u) ||
-            (flags == 1u && ((foreground >> 24u) != 0xffu ||
-                            (background >> 24u) != 0xffu)) ||
-            (flags == kNativeThemeMaterialsCommand &&
-             (foreground > 1u || background != 0u || count != 0u)) ||
-            (flags == kNativeLauncherLabelsCommand &&
-             (foreground > 2u || background != 0u || count != 0u)) ||
-            (flags == kNativeDockGlassCommand &&
-             (foreground > 1u || background > kNativeDockGlassMaxCornerQ8 ||
-              !ValidDockGlassOptions(count))) ||
-            (flags == kNativeLauncherGlassCommand &&
-             (foreground > kLauncherGlassDark || background != 0u || count != 0u)) ||
-            (flags == kNativeLauncherGlassPairCommand &&
-             (!ValidLauncherGlassPolicy(foreground) || background != 0u || count != 0u))) {
+            ReadLe32(header + 4u) != kNativeMonetProtocolVersion) {
         return false;
     }
-    *output = {flags, foreground, background, count};
+    const RequestHeader candidate{
+        ReadLe32(header + 8u),
+        ReadLe32(header + 12u),
+        ReadLe32(header + 16u),
+        ReadLe32(header + 20u),
+    };
+    const CommandSpec* spec = FindCommandSpec(candidate.flags);
+    if (spec == nullptr || !spec->validate(candidate)) return false;
+    *output = candidate;
     return true;
 }
 
@@ -355,51 +373,75 @@ bool CommitThemeMaterials(PolicyState* state, bool enabled, uint64_t now) {
     return true;
 }
 
+bool CommitThemeMaterialsCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
+    return CommitThemeMaterials(state, header.foreground == 1u, now);
+}
+
+bool CommitLauncherLabelsCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
+    MaintainPolicy(state, now);
+    state->labels_expires_at = header.foreground
+            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetLauncherLabelMode(header.foreground);
+    return true;
+}
+
+bool CommitDockGlassCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
+    MaintainPolicy(state, now);
+    state->dock_glass_expires_at = header.foreground
+            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetDockGlassEnabled(header.foreground, header.background, header.count);
+    return true;
+}
+
+bool CommitLauncherGlassCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
+    MaintainPolicy(state, now);
+    const bool accepted = header.flags == kNativeLauncherGlassPairCommand
+            ? RequestLauncherGlassPolicy(header.foreground)
+            : RequestLauncherGlassStyle(header.foreground);
+    if (!accepted) return false;
+    state->launcher_glass_expires_at = header.foreground
+            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    return true;
+}
+
+constexpr CommandSpec kCommandSpecs[] = {
+    {0u, kNativeMonetCapability, ValidateMonetDisable, nullptr},
+    {1u, kNativeMonetCapability, ValidateMonetPublish, nullptr},
+    {kNativeThemeMaterialsCommand, kNativeThemeMaterialsCapability, ValidateThemeMaterials,
+     CommitThemeMaterialsCommand},
+    {kNativeLauncherLabelsCommand, kNativeLauncherLabelsCapability, ValidateLauncherLabels,
+     CommitLauncherLabelsCommand},
+    {kNativeDockGlassCommand, kNativeDockGlassCapability, ValidateDockGlass,
+     CommitDockGlassCommand},
+    {kNativeLauncherGlassCommand, kNativeLauncherGlassCapability, ValidateLauncherGlass,
+     CommitLauncherGlassCommand},
+    {kNativeLauncherGlassPairCommand, kNativeLauncherGlassPairCapability, ValidateLauncherGlassPair,
+     CommitLauncherGlassCommand},
+};
+
+const CommandSpec* FindCommandSpec(uint32_t opcode) {
+    for (const auto& spec : kCommandSpecs) {
+        if (spec.opcode == opcode) return &spec;
+    }
+    return nullptr;
+}
+
 // Decode/dispatch is shared with host tests. Material commands allocate no policy
 // and cannot reach CommitPolicy/PublishPolicy, including on missing capability.
 template <typename Reader, typename Clock>
 bool ReadAndCommitRequest(PolicyState* state, Reader read_exactly, Clock now_before_deadline) {
     RequestHeader header{};
     if (!ReadRequestHeader(read_exactly, &header)) return false;
-    if (header.flags == kNativeLauncherGlassCommand ||
-            header.flags == kNativeLauncherGlassPairCommand) {
+    const CommandSpec* spec = FindCommandSpec(header.flags);
+    if (spec == nullptr) return false;
+    if (spec->commit != nullptr) {
         const uint64_t now = now_before_deadline();
-        const uint32_t capability = header.flags == kNativeLauncherGlassPairCommand
-                ? kNativeLauncherGlassPairCapability : kNativeLauncherGlassCapability;
-        if (!now || (InstalledCapabilities() & capability) == 0u)
-            return false;
+        if (now == 0u) return false;
         MaintainPolicy(state, now);
-        const bool accepted = header.flags == kNativeLauncherGlassPairCommand
-                ? RequestLauncherGlassPolicy(header.foreground)
-                : RequestLauncherGlassStyle(header.foreground);
-        if (!accepted) return false;
-        state->launcher_glass_expires_at = header.foreground
-                ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
-        return true;
+        if ((InstalledCapabilities() & spec->capability) == 0u) return false;
+        return spec->commit(state, header, now);
     }
-    if (header.flags == kNativeDockGlassCommand) {
-        const uint64_t now = now_before_deadline();
-        if (!now || (InstalledCapabilities() & kNativeDockGlassCapability) == 0u) return false;
-        MaintainPolicy(state, now);
-        state->dock_glass_expires_at = header.foreground
-                ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
-        SetDockGlassEnabled(header.foreground, header.background, header.count);
-        return true;
-    }
-    if (header.flags == kNativeLauncherLabelsCommand) {
-        const uint64_t now = now_before_deadline();
-        if (!now || (InstalledCapabilities() & kNativeLauncherLabelsCapability) == 0u) return false;
-        MaintainPolicy(state, now);
-        state->labels_expires_at = header.foreground
-                ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0;
-        SetLauncherLabelMode(header.foreground);
-        return true;
-    }
-    if (header.flags == kNativeThemeMaterialsCommand) {
-        const uint64_t now = now_before_deadline();
-        return now != 0u && CommitThemeMaterials(state, header.foreground == 1u, now);
-    }
-    if ((InstalledCapabilities() & kNativeMonetCapability) == 0u) return false;
+    if ((InstalledCapabilities() & spec->capability) == 0u) return false;
     PolicyAllocation* next = AllocatePolicy();
     if (next == nullptr) return false;
     const bool decoded = ReadPolicyBody(read_exactly, header, &next->policy);

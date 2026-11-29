@@ -754,14 +754,10 @@ internal fun applyPreservedMonetSelection(
 
 /** Confirmed changes and recovery from uncertain writes reconcile icons; normal renewals do not. */
 internal class ThemeMaterialLease {
-  private data class Acknowledged(
-    val enabled: Boolean,
-    val userId: Int,
-    val process: NativeMonetProcessIdentity,
-    val atElapsed: Long,
+  private val lease = LauncherPolicyLease<Boolean>(
+    isActiveValue = { it },
+    notifyOnFirstAck = false,
   )
-  private var previous: Acknowledged? = null
-  private var dirty = false
 
   /** exchange reports attempted writes on this caller's thread before returning or throwing. */
   fun synchronize(
@@ -770,31 +766,5 @@ internal class ThemeMaterialLease {
     nowElapsed: () -> Long,
     isCurrent: () -> Boolean,
     exchange: (onWriteAttempted: () -> Unit) -> NativeMonetProcessIdentity?,
-  ): Boolean {
-    if (!isCurrent()) return false
-    // Conservative lease age starts before I/O, not after a potentially delayed ACK.
-    val started = nowElapsed()
-    var writeAttempted = false
-    var acknowledged = false
-    try {
-      val process = exchange { writeAttempted = true } ?: return false
-      if (!isCurrent()) return false
-      val old = previous
-      val refresh = dirty || if (old == null || old.userId != userId || old.process != process) enabled else {
-        old.enabled != enabled ||
-          (enabled && (started < old.atElapsed || started - old.atElapsed >= EXPIRY_MS))
-      }
-      previous = Acknowledged(enabled, userId, process, started)
-      dirty = false
-      acknowledged = true
-      return refresh
-    } finally {
-      // Native may commit before an ACK is lost or becomes stale, even if we return to the old value.
-      if (writeAttempted && !acknowledged) dirty = true
-    }
-  }
-
-  private companion object {
-    const val EXPIRY_MS = 45_000L
-  }
+  ): Boolean = lease.synchronize(enabled, userId, nowElapsed, isCurrent, exchange)
 }

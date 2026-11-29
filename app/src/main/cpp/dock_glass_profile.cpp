@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "dock_glass_profile.h"
+#include "arm64_aot_analyzer.h"
 #include "arm64_dart_entry_index.h"
 #include <string.h>
 #include <vector>
@@ -7,16 +8,22 @@
 #include <stdio.h>
 #endif
 namespace {
-struct DockWord { uint32_t word, mask; };
-struct DockPattern { const DockWord* words; size_t count; };
+static constexpr uint32_t kDockMasks[] = {
+    0xffffffffu, 0xffc003ffu, 0xfc000000u,
+    0xffe0001fu, 0xffe01fffu, 0xff00001fu,
+};
+struct DockPattern {
+    const uint32_t* words;
+    const uint8_t* masks;
+    size_t count;
+    uint32_t mask(size_t i) const { return kDockMasks[masks[i]]; }
+};
 #include "dock_glass_patterns.inc"
 bool Contains(const IconHighlightImage& im, size_t p, size_t n) {
-    for (size_t i=0;i<im.range_count;++i) { const auto& r=im.ranges[i];
-        if (r.executable && p>=r.begin && p<=r.end && n<=r.end-p) return true; }
-    return false;
+    return kh::arm64::Contains(im, p, n, true);
 }
 uint32_t Word(const IconHighlightImage& im, size_t p) {
-    uint32_t w=0; if (Contains(im,p,4)) memcpy(&w,im.base+p,4); return w;
+    return kh::arm64::ReadWord(im, p);
 }
 size_t Branch(const IconHighlightImage& im, size_t pc, bool link = true);
 bool ScrollSlowPaths(const IconHighlightImage& im, size_t entry) {
@@ -33,11 +40,12 @@ bool ScrollSlowPaths(const IconHighlightImage& im, size_t entry) {
 bool Match(const IconHighlightImage& im,size_t p,const DockPattern& pat) {
     if (!Contains(im,p,pat.count*4)) return false;
     for(size_t j=0;j<pat.count;++j) {
-        const auto& expected=pat.words[j];
+        const uint32_t expected_word=pat.words[j];
+        const uint32_t expected_mask=pat.mask(j);
         const uint32_t word=Word(im,p+4*j);
-        if((word&expected.mask)!=expected.word)return false;
-        if(expected.mask==0xffc003ffu &&
-           (expected.word&0xffc00000u)==0x91000000u) {
+        if((word&expected_mask)!=expected_word)return false;
+        if(expected_mask==0xffc003ffu &&
+           (expected_word&0xffc00000u)==0x91000000u) {
             // A movable low address must remain part of the authenticated
             // PP page + ADD + closure entry/context pair + BLR sequence.
             const uint32_t reg=word&31u;
@@ -52,18 +60,16 @@ bool Match(const IconHighlightImage& im,size_t p,const DockPattern& pat) {
 }
 template<size_t N> size_t Find(const IndexedArm64Image& im,const DockPattern(&v)[N]) {
     size_t found=0;bool indexed=true,ambiguous=false;
-    for(const auto& p:v)indexed&=im.Covers(p.words,p.count);
+    for(const auto& p:v)indexed&=im.Covers(p.words,p.masks,kDockMasks,p.count);
     im.VisitCandidates(indexed,[&](size_t at,uint32_t first) {
-        bool ok=false;for(const auto& p:v) if((first&p.words[0].mask)==p.words[0].word&&Match(im,at,p)){ok=true;break;}
+        bool ok=false;for(const auto& p:v) if((first&p.mask(0))==p.words[0]&&Match(im,at,p)){ok=true;break;}
         if(ok){if(found&&found!=at){ambiguous=true;return false;}found=at;}
         return true;
     });
     return ambiguous?0:found;
 }
 size_t Branch(const IconHighlightImage& im,size_t pc,bool link) {
-    uint32_t w=Word(im,pc);if((w&0xfc000000u)!=(link?0x94000000u:0x14000000u))return 0;
-    int64_t n=w&0x3ffffffu;if(n&0x2000000)n-=0x4000000;
-    int64_t to=int64_t(pc)+n*4;return to>0&&Contains(im,size_t(to),4)?size_t(to):0;
+    return kh::arm64::DecodeBranch26(im, pc, link);
 }
 uint32_t Tag(const IconHighlightImage& im,size_t at) {
     uint32_t a=Word(im,at),b=Word(im,at+4);
@@ -75,11 +81,9 @@ uint32_t Tag(const IconHighlightImage& im,size_t at) {
     return (a>>5&65535u)|(b>>5&65535u)<<16;
 }
 uint32_t Pool(const IconHighlightImage& im,size_t at) {
-    const uint32_t a=Word(im,at),b=Word(im,at+4);
-    if((a&0xffc003e0u)!=0x91400360u||(b&0xffc00000u)!=0xf9400000u || ((b>>5)&31)!=(a&31))return 0;
-    return ((a>>10&4095u)<<12)+(b>>10&4095u)*8;
+    return kh::arm64::DecodePoolPair(im, at);
 }
-uint32_t Slot(uint32_t w){return (w>>10&4095u)*8;}
+uint32_t Slot(uint32_t w){return kh::arm64::DecodeScaledUimm12x8(w);}
 bool Fail(const char** why,const char* s){if(why)*why=s;return false;}
 template<size_t N> const DockPattern* Role(const IconHighlightImage& im,size_t at,
                                         const DockPattern(&patterns)[N]) {
@@ -88,34 +92,16 @@ template<size_t N> const DockPattern* Role(const IconHighlightImage& im,size_t a
     return nullptr;
 }
 bool Readable(const IconHighlightImage& im,size_t at,size_t bytes) {
-    if(at>im.size||bytes>im.size-at)return false;
-    for(size_t i=0;i<im.range_count;++i) {
-        const auto& r=im.ranges[i];
-        if(at>=r.begin&&at<=r.end&&bytes<=r.end-at)return true;
-    }
-    return false;
+    return kh::arm64::Contains(im, at, bytes, false);
 }
 uint64_t Data(const IconHighlightImage& im,size_t at,size_t bytes) {
-    uint64_t value=0;if(bytes<=8&&Readable(im,at,bytes))memcpy(&value,im.base+at,bytes);return value;
+    return kh::arm64::ReadBytes(im, at, bytes);
 }
 bool SnapshotInteger(const IconHighlightImage& im,size_t& at,size_t end,int marker,int64_t& value) {
-    uint64_t low=0;unsigned shift=0;
-    while(at<end&&shift<=56) {
-        const uint8_t b=im.base[at++];
-        if(b>=128){value=int64_t(low)+(int64_t(b)-marker)*(int64_t{1}<<shift);return true;}
-        low|=uint64_t(b)<<shift;shift+=7;
-    }
-    return false;
+    return kh::arm64::ReadDartSnapshotInt(im, at, end, marker, value);
 }
 bool Leb(const IconHighlightImage& im,size_t& at,size_t end,size_t& value) {
-    value=0;unsigned shift=0;
-    while(at<end&&shift<sizeof(size_t)*8) {
-        const uint8_t b=im.base[at++];
-        if(shift==63&&(b&127u)>1)return false;
-        value|=size_t(b&127u)<<shift;
-        if(!(b&128u))return true;shift+=7;
-    }
-    return false;
+    return kh::arm64::ReadUleb128(im, at, end, value);
 }
 bool StackPayload(const IconHighlightImage& im,size_t at,unsigned flags,size_t& begin,size_t& end) {
     if(!Readable(im,at,4))return false;
@@ -332,7 +318,7 @@ template<size_t N> size_t FindCalling(const IconHighlightImage& im,const DockPat
     size_t found=0;if(!target)return 0;
     for(size_t i=0;i<im.range_count;++i) {const auto& range=im.ranges[i];if(!range.executable)continue;
         for(size_t at=range.begin;at+4<=range.end;at+=4) {
-            if((Word(im,at)&patterns[0].words[0].mask)!=patterns[0].words[0].word||
+            if((Word(im,at)&patterns[0].mask(0))!=patterns[0].words[0]||
                Branch(im,at+call_offset)!=target||!Role(im,at,patterns))continue;
             if(found)return 0;found=at;
         }

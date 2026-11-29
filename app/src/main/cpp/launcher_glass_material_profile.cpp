@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "launcher_glass_material_profile.h"
+#include "arm64_aot_analyzer.h"
 
 #include <string.h>
 
 namespace {
-struct WordMask { uint32_t word, mask; };
+using WordMask = kh::arm64::WordMask;
 // Reviewed source shapes; PC/data operands are validated by linked roles below.
 constexpr WordMask kBuild[] = {
     {0xa9bf79fdu, 0xffffffffu},
@@ -1468,42 +1469,24 @@ constexpr WordMask kNativeStyleChild[] = {
 struct Reader {
     const IconHighlightImage& im;
     bool Has(size_t at, size_t size, bool code = false) const {
-        if (at > im.size || size > im.size - at) return false;
-        for (size_t i = 0; i < im.range_count; ++i) {
-            const auto& r = im.ranges[i];
-            if ((!code || r.executable) && at >= r.begin && at < r.end &&
-                    size <= r.end - at) return true;
-        }
-        return false;
+        return kh::arm64::Contains(im, at, size, code);
     }
     uint64_t Read(size_t at, unsigned bytes = 4) const {
-        uint64_t result = 0;
-        if (bytes <= 8 && Has(at, bytes)) memcpy(&result, im.base + at, bytes);
-        return result;
+        return kh::arm64::ReadBytes(im, at, bytes);
     }
     uint32_t W(size_t at) const { return uint32_t(Read(at)); }
     size_t Relative(size_t at, unsigned bits, unsigned shift) const {
-        const uint32_t x = (W(at) >> shift) & ((1u << bits) - 1);
-        const int64_t off = (int64_t(x) ^ (int64_t(1) << (bits - 1))) -
-                (int64_t(1) << (bits - 1));
-        const int64_t dest = int64_t(at) + off * 4;
-        return dest > 0 && Has(size_t(dest), 4, true) ? size_t(dest) : 0;
+        return kh::arm64::DecodeRelative(im, at, bits, shift);
     }
     size_t Call(size_t at) const {
-        return (W(at) & 0xfc000000u) == 0x94000000u ? Relative(at, 26, 0) : 0;
+        return kh::arm64::DecodeBranch26(im, at, true);
     }
     template<size_t N> bool Match(size_t at, const WordMask (&words)[N]) const {
-        if (!Has(at, N * 4, true)) return false;
-        for (size_t i = 0; i < N; ++i)
-            if ((W(at + i * 4) & words[i].mask) != words[i].word) return false;
-        return true;
+        return kh::arm64::MatchWords(im, at, words, N);
     }
 };
-int Field(uint32_t w) {
-    const unsigned v = (w >> 12) & 511;
-    return int(v) - (v & 256 ? 512 : 0);
-}
-unsigned Slot(uint32_t w) { return ((w >> 10) & 4095) * 8; }
+int Field(uint32_t w) { return kh::arm64::DecodeSignedImm9(w); }
+unsigned Slot(uint32_t w) { return kh::arm64::DecodeScaledUimm12x8(w); }
 unsigned PoolSlot(const Reader& r, size_t add, size_t load) {
     return ((r.W(add) >> 10) & 4095) * 4096 + Slot(r.W(load));
 }
@@ -1683,14 +1666,7 @@ bool StreamState(const Reader& r, LauncherGlassMaterialProfile* p) {
 }
 
 bool Leb(const Reader& r, size_t* at, size_t end, size_t* value) {
-    *value = 0;
-    for (unsigned shift = 0; *at < end && shift < 64; shift += 7) {
-        const uint8_t b = r.im.base[(*at)++];
-        if (shift == 63 && (b & 127) > 1) return false;
-        *value |= size_t(b & 127) << shift;
-        if (!(b & 128)) return true;
-    }
-    return false;
+    return kh::arm64::ReadUleb128(r.im, *at, end, *value);
 }
 bool SnapshotInteger(const Reader& r, size_t* at, size_t end, size_t* value) {
     *value = 0;

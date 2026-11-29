@@ -115,59 +115,46 @@ internal sealed class LauncherBridgeCommand(
 
 internal class NativeMonetClient {
   private val worker = NativeMonetWorker()
-  @Volatile private var failure: String? = null
-  @Volatile var acknowledgedProcess: NativeMonetProcessIdentity? = null
-    private set
-  @Volatile var acknowledgedMaterialProcess: NativeMonetProcessIdentity? = null
-    private set
-  @Volatile var acknowledgedLabelProcess: NativeMonetProcessIdentity? = null
-    private set
-  @Volatile var acknowledgedDockGlassProcess: NativeMonetProcessIdentity? = null
-    private set
-  @Volatile var acknowledgedLauncherGlassProcess: NativeMonetProcessIdentity? = null
-    private set
+  private val acknowledgedByChannel =
+    java.util.concurrent.atomic.AtomicReferenceArray<NativeMonetProcessIdentity?>(BridgeChannel.entries.size)
+  private val failureByChannel =
+    java.util.concurrent.atomic.AtomicReferenceArray<String?>(BridgeChannel.entries.size)
+
+  val acknowledgedProcess: NativeMonetProcessIdentity?
+    get() = acknowledgedByChannel.get(BridgeChannel.MONET.ordinal)
+  val acknowledgedMaterialProcess: NativeMonetProcessIdentity?
+    get() = acknowledgedByChannel.get(BridgeChannel.THEME_MATERIALS.ordinal)
+  val acknowledgedLabelProcess: NativeMonetProcessIdentity?
+    get() = acknowledgedByChannel.get(BridgeChannel.LAUNCHER_LABELS.ordinal)
+  val acknowledgedDockGlassProcess: NativeMonetProcessIdentity?
+    get() = acknowledgedByChannel.get(BridgeChannel.DOCK_GLASS.ordinal)
+  val acknowledgedLauncherGlassProcess: NativeMonetProcessIdentity?
+    get() = acknowledgedByChannel.get(BridgeChannel.LAUNCHER_GLASS.ordinal)
   /** Most recent attempt's authenticated greeting; capabilities never acknowledge a setting. */
   @Volatile var lastGreeting: NativeMonetGreeting? = null
     private set
-  @Volatile var lastDockGlassFailure: String? = null
-    private set
-  @Volatile var lastLauncherGlassFailure: String? = null
-    private set
-  @Volatile var lastMaterialFailure: String? = null
-    private set
+  val lastDockGlassFailure: String?
+    get() = failureByChannel.get(BridgeChannel.DOCK_GLASS.ordinal)
+  val lastLauncherGlassFailure: String?
+    get() = failureByChannel.get(BridgeChannel.LAUNCHER_GLASS.ordinal)
+  val lastMaterialFailure: String?
+    get() = failureByChannel.get(BridgeChannel.THEME_MATERIALS.ordinal)
 
   /** Policy/readiness diagnostics; an optional material exchange cannot overwrite these. */
-  val lastFailure: String? get() = failure
+  val lastFailure: String? get() = failureByChannel.get(BridgeChannel.MONET.ordinal)
 
   internal fun recordFailure(channel: BridgeChannel, reason: String?) {
-    when (channel) {
-      BridgeChannel.LAUNCHER_GLASS -> lastLauncherGlassFailure = reason
-      BridgeChannel.DOCK_GLASS -> lastDockGlassFailure = reason
-      BridgeChannel.THEME_MATERIALS, BridgeChannel.LAUNCHER_LABELS -> lastMaterialFailure = reason
-      BridgeChannel.MONET -> {
-        failure = reason
-        lastTransportFailure = reason
-      }
-    }
+    val slot = if (channel == BridgeChannel.LAUNCHER_LABELS) BridgeChannel.THEME_MATERIALS else channel
+    failureByChannel.set(slot.ordinal, reason)
+    if (channel == BridgeChannel.MONET) lastTransportFailure = reason
   }
 
   internal fun recordAcknowledgement(channel: BridgeChannel, process: NativeMonetProcessIdentity?) {
-    when (channel) {
-      BridgeChannel.LAUNCHER_GLASS -> acknowledgedLauncherGlassProcess = process
-      BridgeChannel.DOCK_GLASS -> acknowledgedDockGlassProcess = process
-      BridgeChannel.LAUNCHER_LABELS -> acknowledgedLabelProcess = process
-      BridgeChannel.THEME_MATERIALS -> acknowledgedMaterialProcess = process
-      BridgeChannel.MONET -> acknowledgedProcess = process
-    }
+    acknowledgedByChannel.set(channel.ordinal, process)
   }
 
-  fun acknowledgedProcessFor(channel: BridgeChannel): NativeMonetProcessIdentity? = when (channel) {
-    BridgeChannel.LAUNCHER_GLASS -> acknowledgedLauncherGlassProcess
-    BridgeChannel.DOCK_GLASS -> acknowledgedDockGlassProcess
-    BridgeChannel.LAUNCHER_LABELS -> acknowledgedLabelProcess
-    BridgeChannel.THEME_MATERIALS -> acknowledgedMaterialProcess
-    BridgeChannel.MONET -> acknowledgedProcess
-  }
+  fun acknowledgedProcessFor(channel: BridgeChannel): NativeMonetProcessIdentity? =
+    acknowledgedByChannel.get(channel.ordinal)
 
   /** Initial construction is ready; reopening after stop requires actual worker retirement. */
   fun start(): Boolean = worker.start()

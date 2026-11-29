@@ -1,37 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "launcher_label_profile.h"
+#include "arm64_aot_analyzer.h"
 #include "arm64_dart_entry_index.h"
 #include <string.h>
 
 namespace {
-struct LabelWord { uint32_t word, mask; };
+using LabelWord = kh::arm64::WordMask;
 #include "launcher_label_patterns.inc"
 #include "launcher_label_variants.inc"
 #include "launcher_label_wrapper_patterns.inc"
 bool Reject(const char** why, const char* text) { if (why) *why = text; return false; }
 bool Contains(const IconHighlightImage& im, size_t pc, size_t n) {
-    for (size_t i = 0; i < im.range_count; ++i) {
-        const auto& r = im.ranges[i];
-        if (r.executable && pc >= r.begin && pc <= r.end && n <= r.end - pc) return true;
-    }
-    return false;
+    return kh::arm64::Contains(im, pc, n, true);
 }
 uint32_t Word(const IconHighlightImage& im, size_t pc) {
-    uint32_t w = 0; if (Contains(im, pc, 4)) memcpy(&w, im.base + pc, 4); return w;
+    return kh::arm64::ReadWord(im, pc);
 }
-int32_t Field(uint32_t w) { const uint32_t n = w >> 12 & 511; return int32_t(n) - (n & 256 ? 512 : 0); }
-uint32_t Slot(uint32_t w) { return (w >> 10 & 4095) * 8; }
+int32_t Field(uint32_t w) { return kh::arm64::DecodeSignedImm9(w); }
+uint32_t Slot(uint32_t w) { return kh::arm64::DecodeScaledUimm12x8(w); }
 size_t Call(const IconHighlightImage& im, size_t pc) {
-    const uint32_t w = Word(im, pc); if ((w & 0xfc000000u) != 0x94000000u) return 0;
-    const int64_t n = w & 0x3ffffff;
-    const int64_t to = int64_t(pc) + (n - (n & 0x2000000 ? 0x4000000 : 0)) * 4;
-    return to > 0 && Contains(im, size_t(to), 4) ? size_t(to) : 0;
+    return kh::arm64::DecodeBranch26(im, pc, true);
 }
 template<size_t N>
 bool Matches(const IconHighlightImage& im, size_t pc, const LabelWord (&p)[N]) {
-    if (!Contains(im, pc, N * 4)) return false;
-    for (size_t i = 0; i < N; ++i) if ((Word(im, pc + 4*i) & p[i].mask) != p[i].word) return false;
-    return true;
+    return kh::arm64::MatchWords(im, pc, p, N);
 }
 template<size_t N, typename Predicate>
 size_t FindWhere(const IndexedArm64Image& im, const LabelWord (&p)[N], Predicate accepts) {

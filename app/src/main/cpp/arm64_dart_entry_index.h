@@ -49,6 +49,13 @@ public:
             pattern[1].mask == UINT32_MAX && pattern[1].word == kFramePointer;
     }
 
+    bool Covers(const uint32_t* words, const uint8_t* mask_indices,
+                const uint32_t* mask_lut, size_t count) const {
+        return entries_ && words && mask_indices && mask_lut && count >= 2 &&
+            mask_lut[mask_indices[0]] == UINT32_MAX && words[0] == kFrame &&
+            mask_lut[mask_indices[1]] == UINT32_MAX && words[1] == kFramePointer;
+    }
+
     // Each visit supplies a first word read inside a proved executable extent.
     // Consumers still check the full body, but need not repeat range lookup for
     // every rejected word in a fallback scan.

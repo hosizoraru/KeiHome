@@ -192,17 +192,17 @@ class ReleaseNotesPolicyTest {
     assertFalse(ReleaseNotesCatalog.releases.first { it.version == "1.12.0" }.recommendSystemRestart)
   }
 
-  @Test fun release119ShowsCurrentNotesWithoutRequiringANativeRestart() {
+  @Test fun release119ShowsCurrentNotesAndKeepsNativeRestartPendingAfterReading() {
     val releases = ReleaseNotesCatalog.releases
     val upgraded = ReleaseNotesPolicy.observe(ReleaseNotesState("1.18.0", "1.18.0"),
       "1.19.0+g1234567.b0940", true, releases.map { it.version },
       releases.filter { it.recommendSystemRestart }.map { it.version })
     assertEquals(listOf("1.19.0"), upgraded.pendingVersions)
     assertEquals(listOf("1.19.0"), ReleaseNotesCatalog.initiallyExpandedVersions("1.19.0", upgrade = true))
-    assertFalse(releases.first { it.version == "1.19.0" }.recommendSystemRestart)
+    assertTrue(releases.first { it.version == "1.19.0" }.recommendSystemRestart)
     val read = ReleaseNotesPolicy.markRead(ReleaseNotesPolicy.acknowledge(upgraded), setOf("1.19.0"))
     assertTrue(read.unreadVersions.isEmpty())
-    assertEquals("", read.restartReminderVersion)
+    assertEquals("1.19.0", read.restartReminderVersion)
   }
 
   @Test fun release118ShowsCurrentNotesAndKeepsNativeRestartPendingAfterReading() {

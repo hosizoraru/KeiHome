@@ -2,6 +2,7 @@ package os.kei.hyper.home.iconpack.perfect
 
 import android.content.Context
 import com.tencent.mmkv.MMKV
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -17,6 +18,7 @@ import java.security.MessageDigest
 import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -25,10 +27,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -80,6 +87,7 @@ class PerfectIconRepository internal constructor(
     ((List<ByteArray>, () -> Unit) -> PerfectStaticPair)? = null,
   private val nativeSnapshotRenderer:
     ((ByteArray, List<ByteArray>, () -> Unit) -> PerfectStaticPair)? = null,
+  private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) {
   constructor(context: Context) : this(
     File(context.applicationContext.filesDir, "perfect-icons"),
@@ -314,29 +322,51 @@ class PerfectIconRepository internal constructor(
     }
   }
 
-  private suspend fun fallbackCachedBlob(blob: PerfectIconBlob): ByteArray? {
+  private fun readVerifiedCachedBlob(blob: PerfectIconBlob, check: () -> Unit): ByteArray? {
     require(blob.size in 0..PerfectIconFormat.MAX_BLOB.toLong()) { "Selected source resource exceeds size limit" }
     val file = blobFile(blob.sha)
     if (!file.isFile || file.length() != blob.size) return null
-    val coroutine = currentCoroutineContext()
     val bytes = try {
       file.inputStream().use { input ->
-        val bytes = ByteArray(blob.size.toInt())
+        val data = ByteArray(blob.size.toInt())
         var offset = 0
-        while (offset < bytes.size) {
-          coroutine.ensureActive()
-          val count = input.read(bytes, offset, minOf(32 * 1024, bytes.size - offset))
+        while (offset < data.size) {
+          check()
+          val count = input.read(data, offset, minOf(32 * 1024, data.size - offset))
           if (count < 0) return null
           offset += count
         }
         if (input.read() != -1) return null
-        bytes
+        data
       }
     } catch (_: IOException) {
       return null
     }
-    coroutine.ensureActive()
+    check()
     return bytes.takeIf { PerfectIconFormat.sha(it) == blob.sha }
+  }
+
+  private suspend fun fallbackCachedBlob(blob: PerfectIconBlob): ByteArray? {
+    val coroutine = currentCoroutineContext()
+    return readVerifiedCachedBlob(blob) { coroutine.ensureActive() }
+  }
+
+  private class VerifiedBlobCache(private val maxBytes: Long) {
+    private val map = ConcurrentHashMap<String, ByteArray>()
+    private val usedBytes = AtomicLong(0L)
+
+    fun get(sha: String): ByteArray? = map[sha]
+
+    fun putIfFits(sha: String, bytes: ByteArray) {
+      if (map.containsKey(sha)) return
+      val size = bytes.size.toLong()
+      val updated = usedBytes.addAndGet(size)
+      if (updated <= maxBytes) {
+        if (map.putIfAbsent(sha, bytes) != null) usedBytes.addAndGet(-size)
+      } else {
+        usedBytes.addAndGet(-size)
+      }
+    }
   }
 
   /** Compatibility for one-off callers; batch callers should retain one lookup session. */
@@ -574,6 +604,7 @@ class PerfectIconRepository internal constructor(
       val style = options.style.ifEmpty { "default" }
       val snapshot = localSnapshot()?.takeIf { style in it.downloadedStyles }
       val coroutine = currentCoroutineContext()
+      val verifiedBlobs = VerifiedBlobCache(MAX_IN_MEMORY_BLOB_BYTES)
       val custom = buildList {
         var size = 0L
         for (id in customStaticIds()) {
@@ -586,7 +617,11 @@ class PerfectIconRepository internal constructor(
             val path = "$id/$index.png"
             val blob = PerfectIconBlob(path, PerfectIconFormat.sha(bytes), bytes.size.toLong(),
               PerfectCustomStatic.SOURCE_PREFIX + path)
-            if (!cachedBlob(blob)) atomic(blobFile(blob.sha), bytes) { coroutine.ensureActive() }
+            verifiedBlobs.putIfFits(blob.sha, bytes)
+            val disk = blobFile(blob.sha)
+            if (!disk.isFile || disk.length() != blob.size) {
+              atomic(disk, bytes, sync = false) { coroutine.ensureActive() }
+            }
             add(blob)
           }
         }
@@ -608,30 +643,49 @@ class PerfectIconRepository internal constructor(
       source.use { zip ->
         unique.forEachIndexed { index, blob ->
           coroutine.ensureActive()
-          if (cachedBlob(blob)) {
+          if (verifiedBlobs.get(blob.sha) != null) {
             reused++
           } else {
-            val bytes = sourceBytes(requireNotNull(zip), blob, requireNotNull(indexed[blob.source]))
-            atomic(blobFile(blob.sha), bytes) { coroutine.ensureActive() }
-            extracted++
+            val cached = readVerifiedCachedBlob(blob) { coroutine.ensureActive() }
+            if (cached != null) {
+              verifiedBlobs.putIfFits(blob.sha, cached)
+              reused++
+            } else {
+              val bytes = sourceBytes(requireNotNull(zip), blob, requireNotNull(indexed[blob.source]))
+              atomic(blobFile(blob.sha), bytes, sync = false) { coroutine.ensureActive() }
+              verifiedBlobs.putIfFits(blob.sha, bytes)
+              extracted++
+            }
           }
           progress(PerfectIconProgress(index + 1, unique.size, blob.source))
         }
       }
       coroutine.ensureActive()
-      val validated = PerfectIconFormat.validate(plan) { blob -> coroutine.ensureActive(); blobFile(blob.sha).readBytes() }
+      fun readVerified(blob: PerfectIconBlob): ByteArray {
+        return verifiedBlobs.get(blob.sha) ?: (readVerifiedCachedBlob(blob) { }
+          ?: throw IllegalArgumentException("Cached source icon integrity mismatch"))
+      }
+      val validated = PerfectIconFormat.validate(plan) { blob ->
+        coroutine.ensureActive()
+        readVerified(blob)
+      }
       require(!validated.isEmpty) { "No complete Perfect Icons match the supplied installed IDs" }
       val mask = nativeMask()
       val transform = HyperOs4IconModule.transform(validated.hasLayerDirectory ||
         (options.staticNight && staticNightInputs(validated).isNotEmpty()), mask)
-      val file = publish(snapshot?.sourceHash ?: "custom-static", options, validated, transform,
-        revision = snapshot?.revision) { done, total ->
-        progress(PerfectIconProgress(done, total, "source.static-night"))
-      }
+      val published = publish(snapshot?.sourceHash ?: "custom-static", options, validated, transform,
+        revision = snapshot?.revision,
+        renderProgress = { done, total ->
+          progress(PerfectIconProgress(done, total, "source.static-night"))
+        },
+        read = ::readVerified)
+      val file = published.file
       trimBlobs(unique.map { it.sha }.toSet())
-      val derivedDynamicCount = if (options.staticNight && options.dynamic) ZipFile(file).use { zip ->
-        zip.entries().asSequence().count {
-          it.name.startsWith("nightmode/layer_animating_icons/") && it.name.endsWith("/config.xml")
+      val derivedDynamicCount = published.derivedDynamicCount ?: if (options.staticNight && options.dynamic) {
+        ZipFile(file).use { zip ->
+          zip.entries().asSequence().count {
+            it.name.startsWith("nightmode/layer_animating_icons/") && it.name.endsWith("/config.xml")
+          }
         }
       } else 0
       PerfectIconResult(file, (validated.staticIds + validated.dynamicIds).size, validated.staticIds.size,
@@ -690,44 +744,35 @@ class PerfectIconRepository internal constructor(
         "Perfect Icons preview exceeds the 32 MiB / 2048-resource limit"
       }
       previewDir.mkdirs()
-      val work = File(previewDir, ".${UUID.randomUUID()}.part")
-      check(work.mkdir())
-      try {
-        val files = HashMap<String, File>()
-        val indexed = snapshot.entries.associateBy { it.path }
-        openSource(snapshot).use { zip ->
-          previewBlobs.distinctBy { it.sha }.forEach { blob ->
-            coroutine.ensureActive()
-            if (cachedBlob(blob)) {
-              files[blob.sha] = blobFile(blob.sha)
-            } else {
-              val bytes = sourceBytes(zip, blob, requireNotNull(indexed[blob.source]))
-              val file = File(work, blob.sha)
-              file.writeBytes(bytes)
-              files[blob.sha] = file
-            }
-          }
-        }
-        fun read(blob: PerfectIconBlob): ByteArray {
+      // Preview is strictly bounded to 32 MiB; keep verified blobs in memory without temp-dir churn.
+      val previewBlobsMem = VerifiedBlobCache(MAX_PREVIEW_BYTES + 1024 * 1024)
+      val indexed = snapshot.entries.associateBy { it.path }
+      openSource(snapshot).use { zip ->
+        previewBlobs.distinctBy { it.sha }.forEach { blob ->
           coroutine.ensureActive()
-          return requireNotNull(files[blob.sha]).readBytes()
+          val bytes = readVerifiedCachedBlob(blob) { coroutine.ensureActive() }
+            ?: sourceBytes(zip, blob, requireNotNull(indexed[blob.source]))
+          previewBlobsMem.putIfFits(blob.sha, bytes)
         }
-        val validated = PerfectIconFormat.validate(plan, ::read)
-        require(!validated.isEmpty) { "No complete Perfect Icons are available for this preview" }
-        val hash = writeArchive(destination, validated, HyperOs4IconModule.transform(validated.hasLayerDirectory ||
-          (options.staticNight && staticNightInputs(validated).isNotEmpty()), mask),
-          maxFile = MAX_PREVIEW_FILE, options = options, read = ::read)
-        atomic(proof, hash.toByteArray(Charsets.US_ASCII)) { coroutine.ensureActive() }
-        // Preview retention never touches generated publications or shared blob-cache entries.
-        previewDir.listFiles().orEmpty().filter { it != destination && it.extension == "zip" }
-          .sortedByDescending { it.lastModified() }.drop(3).forEach {
-            it.delete()
-            File(previewDir, "${it.name}.sha256").delete()
-          }
-        destination
-      } finally {
-        work.deleteRecursively()
       }
+      fun read(blob: PerfectIconBlob): ByteArray =
+        requireNotNull(previewBlobsMem.get(blob.sha)) { "Missing verified preview blob" }
+      val validated = PerfectIconFormat.validate(plan) { blob ->
+        coroutine.ensureActive()
+        read(blob)
+      }
+      require(!validated.isEmpty) { "No complete Perfect Icons are available for this preview" }
+      val written = writeArchive(destination, validated, HyperOs4IconModule.transform(validated.hasLayerDirectory ||
+        (options.staticNight && staticNightInputs(validated).isNotEmpty()), mask),
+        maxFile = MAX_PREVIEW_FILE, options = options, read = ::read)
+      atomic(proof, written.digest.toByteArray(Charsets.US_ASCII)) { coroutine.ensureActive() }
+      // Preview retention never touches generated publications or shared blob-cache entries.
+      previewDir.listFiles().orEmpty().filter { it != destination && it.extension == "zip" }
+        .sortedByDescending { it.lastModified() }.drop(3).forEach {
+          it.delete()
+          File(previewDir, "${it.name}.sha256").delete()
+        }
+      destination
     }
   }
 
@@ -1115,11 +1160,23 @@ class PerfectIconRepository internal constructor(
       if (name in plan.dynamicGroups) null else entry.nightInputs()?.let { name to it }
     }.toMap()
 
+  private data class ArchiveWriteResult(val digest: String, val derivedDynamicCount: Int)
+  private data class PublishResult(val file: File, val derivedDynamicCount: Int?)
+  private data class ExpectedZipEntry(val size: Long, val crc: Long, val method: Int)
+  private sealed interface DynamicGroupOutput {
+    data object Original : DynamicGroupOutput
+    data class Derived(
+      val live: Map<String, ByteArray>,
+      val night: Map<String, ByteArray>,
+    ) : DynamicGroupOutput
+  }
+
   private fun staticPair(
     inputs: List<PerfectIconBlob>, check: () -> Unit,
     read: (PerfectIconBlob) -> ByteArray,
     nativeViewport: Boolean = false,
     nativeNightComposition: Boolean = false,
+    renderLocks: ConcurrentHashMap<String, Any>? = null,
   ): PerfectStaticPair {
     val identity = "${PerfectStaticNightRenderer.REVISION}\n" +
       "${PerfectNightPixels.REVISION}\n" +
@@ -1128,76 +1185,79 @@ class PerfectIconRepository internal constructor(
       (if (nativeViewport) "\nnative-adaptive-viewport-1" else "") +
       (if (nativeNightComposition) "\nnative-night-composition-1:${PerfectDynamicNight.REVISION}" else "")
     val key = PerfectIconFormat.sha(identity.toByteArray())
-    val file = File(renderedDir, "$key.zip")
-    if (file.isFile && file.length() in 1..(9L * 1024 * 1024)) {
-      try {
-        ZipFile(file).use { zip ->
-          require(zip.size() == 3)
-          fun bytes(path: String, max: Int): ByteArray {
-            val entry = requireNotNull(zip.getEntry(path))
-            require(entry.size in 1..max.toLong())
-            return zip.getInputStream(entry).use { it.readNBytes(max + 1) }.also {
-              require(it.size.toLong() == entry.size)
+    val lock = renderLocks?.computeIfAbsent("static:$key") { Any() } ?: Any()
+    return synchronized(lock) {
+      val file = File(renderedDir, "$key.zip")
+      if (file.isFile && file.length() in 1..(9L * 1024 * 1024)) {
+        try {
+          ZipFile(file).use { zip ->
+            require(zip.size() == 3)
+            fun bytes(path: String, max: Int): ByteArray {
+              val entry = requireNotNull(zip.getEntry(path))
+              require(entry.size in 1..max.toLong())
+              return zip.getInputStream(entry).use { it.readNBytes(max + 1) }.also {
+                require(it.size.toLong() == entry.size)
+              }
             }
+            val proof = JSONObject(bytes("proof.json", 1024).toString(Charsets.UTF_8))
+            val pair = PerfectStaticPair(bytes("day.png", 4 * 1024 * 1024), bytes("night.png", 4 * 1024 * 1024))
+            require(proof.getString("key") == key &&
+              proof.getString("day") == PerfectIconFormat.sha(pair.day) &&
+              proof.getString("night") == PerfectIconFormat.sha(pair.night))
+            GeneratedIconPng.validate(pair.day, 512)
+            GeneratedIconPng.validate(pair.night, 512)
+            check()
+            file.setLastModified(now())
+            return@synchronized pair
           }
-          val proof = JSONObject(bytes("proof.json", 1024).toString(Charsets.UTF_8))
-          val pair = PerfectStaticPair(bytes("day.png", 4 * 1024 * 1024), bytes("night.png", 4 * 1024 * 1024))
-          require(proof.getString("key") == key &&
-            proof.getString("day") == PerfectIconFormat.sha(pair.day) &&
-            proof.getString("night") == PerfectIconFormat.sha(pair.night))
-          GeneratedIconPng.validate(pair.day, 512)
-          GeneratedIconPng.validate(pair.night, 512)
-          check()
-          file.setLastModified(now())
-          return pair
-        }
-      } catch (failure: Exception) {
-        if (failure is CancellationException || failure is InterruptedException) throw failure
-      }
-    }
-    check()
-    val source = inputs.map { blob ->
-      check()
-      read(blob).also { require(PerfectIconFormat.sha(it) == blob.sha) { "Cached source icon integrity mismatch" } }
-    }
-    // Shape belongs to the final compositor. Baking it here prevents reversible mask comparisons.
-    val pair = if (nativeViewport) {
-      requireNotNull(nativeCompositeRenderer) { "Native composite renderer unavailable" }(source, check)
-    } else if (source.size == 3 && nativeNightComposition && nativeSnapshotRenderer != null) {
-      nativeSnapshotRenderer.invoke(source[0], source.drop(1), check)
-    } else if (source.size == 3 && staticEquivalentRenderer != null) {
-      staticEquivalentRenderer.invoke(source[0], source.drop(1), null, check)
-    } else {
-      val primary = if (source.size == 3) source.take(1) else source
-      requireNotNull(staticRenderer) { "Static night renderer unavailable" }(primary, null, check)
-    }
-    GeneratedIconPng.validate(pair.day, 512)
-    GeneratedIconPng.validate(pair.night, 512)
-    renderedDir.mkdirs()
-    val temporary = File(renderedDir, ".$key.${UUID.randomUUID()}.part")
-    try {
-      ZipOutputStream(temporary.outputStream()).use { zip ->
-        val proof = JSONObject().put("key", key).put("day", PerfectIconFormat.sha(pair.day))
-          .put("night", PerfectIconFormat.sha(pair.night)).toString().toByteArray()
-        for ((path, bytes) in mapOf("day.png" to pair.day, "night.png" to pair.night, "proof.json" to proof)) {
-          check()
-          zip.putNextEntry(ZipEntry(path).apply {
-            time = 0
-            method = ZipEntry.STORED
-            size = bytes.size.toLong()
-            compressedSize = size
-            crc = CRC32().apply { update(bytes) }.value
-          })
-          zip.write(bytes)
-          zip.closeEntry()
+        } catch (failure: Exception) {
+          if (failure is CancellationException || failure is InterruptedException) throw failure
         }
       }
       check()
-      move(temporary, file)
-    } finally {
-      temporary.delete()
+      val source = inputs.map { blob ->
+        check()
+        read(blob)
+      }
+      // Shape belongs to the final compositor. Baking it here prevents reversible mask comparisons.
+      val pair = if (nativeViewport) {
+        requireNotNull(nativeCompositeRenderer) { "Native composite renderer unavailable" }(source, check)
+      } else if (source.size == 3 && nativeNightComposition && nativeSnapshotRenderer != null) {
+        nativeSnapshotRenderer.invoke(source[0], source.drop(1), check)
+      } else if (source.size == 3 && staticEquivalentRenderer != null) {
+        staticEquivalentRenderer.invoke(source[0], source.drop(1), null, check)
+      } else {
+        val primary = if (source.size == 3) source.take(1) else source
+        requireNotNull(staticRenderer) { "Static night renderer unavailable" }(primary, null, check)
+      }
+      GeneratedIconPng.validate(pair.day, 512)
+      GeneratedIconPng.validate(pair.night, 512)
+      renderedDir.mkdirs()
+      val temporary = File(renderedDir, ".$key.${UUID.randomUUID()}.part")
+      try {
+        ZipOutputStream(BufferedOutputStream(temporary.outputStream(), 32 * 1024)).use { zip ->
+          val proof = JSONObject().put("key", key).put("day", PerfectIconFormat.sha(pair.day))
+            .put("night", PerfectIconFormat.sha(pair.night)).toString().toByteArray()
+          for ((path, bytes) in mapOf("day.png" to pair.day, "night.png" to pair.night, "proof.json" to proof)) {
+            check()
+            zip.putNextEntry(ZipEntry(path).apply {
+              time = 0
+              method = ZipEntry.STORED
+              size = bytes.size.toLong()
+              compressedSize = size
+              crc = CRC32().apply { update(bytes) }.value
+            })
+            zip.write(bytes)
+            zip.closeEntry()
+          }
+        }
+        check()
+        move(temporary, file)
+      } finally {
+        temporary.delete()
+      }
+      pair
     }
-    return pair
   }
 
   private fun trimRendered() {
@@ -1210,8 +1270,17 @@ class PerfectIconRepository internal constructor(
     }
   }
 
-  private suspend fun publish(sourceHash: String, options: PerfectIconOptions, plan: PerfectIconPlan,
-    transform: ByteArray, revision: String? = null, renderProgress: (Int, Int) -> Unit): File {
+  private suspend fun publish(
+    sourceHash: String,
+    options: PerfectIconOptions,
+    plan: PerfectIconPlan,
+    transform: ByteArray,
+    revision: String? = null,
+    renderProgress: (Int, Int) -> Unit,
+    read: (PerfectIconBlob) -> ByteArray = { blob ->
+      readVerifiedCachedBlob(blob) { } ?: throw IllegalArgumentException("Cached source icon integrity mismatch")
+    },
+  ): PublishResult {
     outputDir.mkdirs()
     val packVersion = os.kei.hyper.home.iconpack.KeiHomePackVersion.format(now(), revision = revision)
     val identity = buildString {
@@ -1239,19 +1308,19 @@ class PerfectIconRepository internal constructor(
       previewHash(destination, os.kei.hyper.home.iconpack.IconPackBudgets.ARCHIVE_BYTES) ==
       proof.readText(Charsets.US_ASCII)) {
       coroutine.ensureActive()
-      return destination
+      return PublishResult(destination, derivedDynamicCount = null)
     }
     val metadata = os.kei.hyper.home.iconpack.IconThemeMetadata(
       title = null,
       version = packVersion,
       author = "Perfect Icons",
     )
-    val digest = writeArchive(destination, plan, transform, options = options,
-      metadata = metadata, renderProgress = renderProgress) { blob -> blobFile(blob.sha).readBytes() }
-    atomic(proof, digest.toByteArray(Charsets.US_ASCII)) { coroutine.ensureActive() }
+    val written = writeArchive(destination, plan, transform, options = options,
+      metadata = metadata, renderProgress = renderProgress, read = read)
+    atomic(proof, written.digest.toByteArray(Charsets.US_ASCII)) { coroutine.ensureActive() }
     proofs.listFiles().orEmpty().filter { it.extension == "sha256" }
       .sortedByDescending { it.lastModified() }.drop(64).forEach { it.delete() }
-    return destination
+    return PublishResult(destination, written.derivedDynamicCount)
   }
 
   private suspend fun writeArchive(
@@ -1263,35 +1332,44 @@ class PerfectIconRepository internal constructor(
     metadata: os.kei.hyper.home.iconpack.IconThemeMetadata? = null,
     renderProgress: (Int, Int) -> Unit = { _, _ -> },
     read: (PerfectIconBlob) -> ByteArray,
-  ): String {
+  ): ArchiveWriteResult {
     val temporary = File(destination.parentFile, ".${UUID.randomUUID()}.part")
     val coroutine = currentCoroutineContext()
     val generated = buildMap {
       put("transform_config.xml", transform)
       metadata?.let { put(os.kei.hyper.home.iconpack.IconThemeMetadata.PATH, it.encode()) }
     }
+    generated.forEach { (path, bytes) ->
+      if (path.endsWith(".xml", true)) PerfectIconFormat.xml(bytes)
+    }
     val nightInputs = if (options.staticNight) staticNightInputs(plan) else emptyMap()
     val dynamicNight = options.staticNight && dynamicNightRenderer != null
-    val expected = linkedMapOf<String, Pair<Long, String>>()
+    val expected = linkedMapOf<String, ExpectedZipEntry>()
     val archiveDigest = MessageDigest.getInstance("SHA-256")
+    val workers = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+    val renderPermits = Semaphore(workers)
+    val renderLocks = ConcurrentHashMap<String, Any>()
+    var derivedDynamicCount = 0
     try {
       FileOutputStream(temporary).use { output ->
-        DigestOutputStream(output, archiveDigest).use { hashing ->
+        val buffered = BufferedOutputStream(output, 64 * 1024)
+        DigestOutputStream(buffered, archiveDigest).use { hashing ->
           ZipOutputStream(PerfectIconOutputLimit(hashing, maxFile) { coroutine.ensureActive() },
             Charsets.UTF_8).use { zip ->
-            fun entry(path: String, bytes: ByteArray, sourceHash: String? = null) {
+            fun entry(path: String, bytes: ByteArray) {
               coroutine.ensureActive()
               check(path !in expected) { "Duplicate generated icon entry" }
-              val digest = PerfectIconFormat.sha(bytes)
-              require(sourceHash == null || sourceHash == digest) { "Cached source icon integrity mismatch" }
-              expected[path] = bytes.size.toLong() to digest
+              val crcValue = CRC32().apply { update(bytes) }.value
+              val isPng = path.endsWith(".png", true)
+              val method = if (isPng) ZipEntry.STORED else ZipEntry.DEFLATED
+              expected[path] = ExpectedZipEntry(bytes.size.toLong(), crcValue, method)
               zip.putNextEntry(ZipEntry(path).apply {
                 time = 0
-                if (path.endsWith(".png", true)) {
-                  method = ZipEntry.STORED
+                if (isPng) {
+                  this.method = ZipEntry.STORED
                   size = bytes.size.toLong()
                   compressedSize = size
-                  crc = CRC32().apply { update(bytes) }.value
+                  crc = crcValue
                 }
               })
               zip.write(bytes)
@@ -1302,12 +1380,12 @@ class PerfectIconRepository internal constructor(
               val replacedByNight = name in nightInputs
               val root = "res/drawable-xxhdpi/$name"
               if (!replacedByNight) {
-                icon.flat?.let { entry("$root.png", read(it), it.sha) }
+                icon.flat?.let { entry("$root.png", read(it)) }
               }
               if (!replacedByNight || !options.useFixedDark) {
                 icon.layers?.let {
-                  entry("$root/0.png", read(it.background), it.background.sha)
-                  entry("$root/1.png", read(it.foreground), it.foreground.sha)
+                  entry("$root/0.png", read(it.background))
+                  entry("$root/1.png", read(it.foreground))
                 }
               }
             }
@@ -1315,103 +1393,148 @@ class PerfectIconRepository internal constructor(
               plan.dynamicGroups.forEach { (name, group) ->
                 val prefix = "layer_animating_icons/$name/"
                 group.resources.forEach { (relative, blob) ->
-                  entry("$prefix$relative", read(blob), blob.sha)
+                  entry("$prefix$relative", read(blob))
                 }
               }
             }
-            nightInputs.entries.forEachIndexed { index, (name, inputs) ->
+            // Bounded chunked parallel static-night rendering -> deterministic sorted ZIP writes.
+            var renderedStatic = 0
+            for (batch in nightInputs.entries.toList().chunked(workers * 4)) {
               coroutine.ensureActive()
-              val pair = staticPair(inputs, { coroutine.ensureActive() }, read)
-              if (options.useFixedDark) {
-                entry("res/drawable-xxhdpi/$name.png", pair.night)
-              } else {
-                NativeDayNightIcon.artworkEntries(name, pair.day, pair.night).forEach { (path, bytes) ->
-                  entry(path, bytes)
-                }
-              }
-              renderProgress(index + 1, nightInputs.size)
-            }
-            if (dynamicNight) {
-              for ((name, dynamicGroup) in plan.dynamicGroups) {
-                coroutine.ensureActive()
-                val files = dynamicGroup.resources
-                val prefix = "layer_animating_icons/$name/"
-                fun original() = files.forEach { (path, blob) ->
-                  entry("$prefix$path", read(blob), blob.sha)
-                }
-                val group = PerfectDynamicNight.group(files, read) { coroutine.ensureActive() }
-                if (group == null) { original(); continue }
-                if (group.compositeQuiet != null && staticRenderer == null) { original(); continue }
-                val converted = linkedMapOf<String, ByteArray>()
-                var renderedBytes = 0L
-                for (path in group.bgAssets + group.foreground) {
-                  coroutine.ensureActive()
-                  val bytes = dynamicNightTexture(group.files.getValue(path), path in group.bgAssets,
-                    { coroutine.ensureActive() }, read) ?: break
-                  renderedBytes += bytes.size
-                  if (renderedBytes > 32L * 1024 * 1024) break
-                  converted[path] = bytes
-                }
-                if (converted.size != group.bgAssets.size + group.foreground.size) { original(); continue }
-                group.compositeQuiet?.let { path ->
-                  val inputs = group.compositeQuietLayers.ifEmpty {
-                    listOf(path) + group.compositeQuietProofLayers
+              val pairs = coroutineScope {
+                batch.map { (name, inputs) ->
+                  async(computeDispatcher) {
+                    renderPermits.withPermit {
+                      val workerCtx = currentCoroutineContext()
+                      workerCtx.ensureActive()
+                      name to staticPair(inputs, { workerCtx.ensureActive() }, read, renderLocks = renderLocks)
+                    }
                   }
-                    .map(group.files::getValue)
-                  val bytes = staticPair(inputs,
-                    { coroutine.ensureActive() }, read,
-                    nativeViewport = group.compositeQuietLayers.isNotEmpty(),
-                    nativeNightComposition = group.compositeQuietProofLayers.isNotEmpty()).night
-                  renderedBytes += bytes.size
-                  converted[path] = bytes
+                }.awaitAll()
+              }
+              for ((name, pair) in pairs) {
+                if (options.useFixedDark) {
+                  entry("res/drawable-xxhdpi/$name.png", pair.night)
+                } else {
+                  NativeDayNightIcon.artworkEntries(name, pair.day, pair.night).forEach { (path, bytes) ->
+                    entry(path, bytes)
+                  }
                 }
-                // Publish the whole closure or none, never a mixture of night and missing day assets.
-                if (converted.keys != group.nightPaths || renderedBytes > 32L * 1024 * 1024) {
-                  original(); continue
+                renderedStatic++
+                renderProgress(renderedStatic, nightInputs.size)
+              }
+            }
+            // Bounded chunked parallel dynamic-night rendering -> deterministic sorted ZIP writes.
+            if (dynamicNight) {
+              for (batch in plan.dynamicGroups.entries.toList().chunked(workers * 2)) {
+                coroutine.ensureActive()
+                val outputs = coroutineScope {
+                  batch.map { (name, dynamicGroup) ->
+                    async(computeDispatcher) {
+                      renderPermits.withPermit {
+                        val workerCtx = currentCoroutineContext()
+                        val check = { workerCtx.ensureActive() }
+                        check()
+                        name to renderDynamicGroup(dynamicGroup.resources, check, read, renderLocks)
+                      }
+                    }
+                  }.awaitAll()
                 }
-                val originals = group.files.mapValues { (_, blob) ->
-                  read(blob).also { require(PerfectIconFormat.sha(it) == blob.sha) }
+                for ((name, outputGroup) in outputs) {
+                  val prefix = "layer_animating_icons/$name/"
+                  when (outputGroup) {
+                    DynamicGroupOutput.Original -> {
+                      plan.dynamicGroups.getValue(name).resources.forEach { (path, blob) ->
+                        entry("$prefix$path", read(blob))
+                      }
+                    }
+                    is DynamicGroupOutput.Derived -> {
+                      outputGroup.live.forEach { (path, bytes) -> entry("$prefix$path", bytes) }
+                      outputGroup.night.forEach { (path, bytes) -> entry("nightmode/$prefix$path", bytes) }
+                      derivedDynamicCount++
+                    }
+                  }
                 }
-                val night = originals + converted
-                // Rust's layer loader does not reliably select the nightmode tree.
-                // Keep native animation owners and select their textures inside the layers.
-                val live = PerfectDynamicNightSwitch.systemFiles(group, originals, converted)
-                if (live == null) { original(); continue }
-                live.toSortedMap().forEach { (path, bytes) -> entry("$prefix$path", bytes) }
-                night.toSortedMap().forEach { (path, bytes) -> entry("nightmode/$prefix$path", bytes) }
               }
             }
             zip.finish()
             zip.flush()
             hashing.flush()
+            buffered.flush()
             output.fd.sync()
           }
         }
       }
       require(temporary.length() <= maxFile) { "Perfect Icons generated ZIP exceeds its size limit" }
-      // Validate the archive that will be published, not just its inputs.
+      // Verify the finished archive's Central Directory (size, CRC32, method) without full re-decompression.
       ZipFile(temporary, Charsets.UTF_8).use { zip ->
         require(zip.size() == expected.size)
-        expected.forEach { (path, proof) ->
+        expected.forEach { (path, meta) ->
           coroutine.ensureActive()
           val entry = requireNotNull(zip.getEntry(path))
-          require(entry.size == proof.first)
-          require(PerfectIconFormat.sha(zip.getInputStream(entry).use { it.readBytes() }) == proof.second)
-          if (path.endsWith(".png", true)) require(entry.method == ZipEntry.STORED)
+          require(entry.size == meta.size && entry.crc == meta.crc && entry.method == meta.method)
         }
         generated.forEach { (path, bytes) ->
-          require(zip.getInputStream(zip.getEntry(path)).use { it.readBytes() }.contentEquals(bytes))
-          require(zip.getEntry(path).method == ZipEntry.DEFLATED)
-          if (path.endsWith(".xml", true)) PerfectIconFormat.xml(bytes)
+          val entry = requireNotNull(zip.getEntry(path))
+          require(entry.method == ZipEntry.DEFLATED)
+          require(zip.getInputStream(entry).use { it.readBytes() }.contentEquals(bytes))
         }
       }
       coroutine.ensureActive()
       move(temporary, destination)
-      return archiveDigest.digest().joinToString("") { "%02x".format(it) }
+      return ArchiveWriteResult(
+        digest = archiveDigest.digest().joinToString("") { "%02x".format(it) },
+        derivedDynamicCount = derivedDynamicCount,
+      )
     } finally {
       temporary.delete()
       trimRendered()
     }
+  }
+
+  private fun renderDynamicGroup(
+    files: Map<String, PerfectIconBlob>,
+    check: () -> Unit,
+    read: (PerfectIconBlob) -> ByteArray,
+    renderLocks: ConcurrentHashMap<String, Any>,
+  ): DynamicGroupOutput {
+    val group = PerfectDynamicNight.group(files, read, check) ?: return DynamicGroupOutput.Original
+    if (group.compositeQuiet != null && staticRenderer == null) return DynamicGroupOutput.Original
+    val converted = linkedMapOf<String, ByteArray>()
+    var renderedBytes = 0L
+    // Render background assets first so rejected plates short-circuit before foreground work.
+    for (path in group.bgAssets + group.foreground) {
+      check()
+      val bytes = dynamicNightTexture(group.files.getValue(path), path in group.bgAssets,
+        check, read, renderLocks) ?: break
+      renderedBytes += bytes.size
+      if (renderedBytes > 32L * 1024 * 1024) break
+      converted[path] = bytes
+    }
+    if (converted.size != group.bgAssets.size + group.foreground.size) return DynamicGroupOutput.Original
+    group.compositeQuiet?.let { path ->
+      val inputs = group.compositeQuietLayers.ifEmpty {
+        listOf(path) + group.compositeQuietProofLayers
+      }.map(group.files::getValue)
+      val bytes = staticPair(
+        inputs = inputs,
+        check = check,
+        read = read,
+        nativeViewport = group.compositeQuietLayers.isNotEmpty(),
+        nativeNightComposition = group.compositeQuietProofLayers.isNotEmpty(),
+        renderLocks = renderLocks,
+      ).night
+      renderedBytes += bytes.size
+      converted[path] = bytes
+    }
+    // Publish the whole closure or none, never a mixture of night and missing day assets.
+    if (converted.keys != group.nightPaths || renderedBytes > 32L * 1024 * 1024) {
+      return DynamicGroupOutput.Original
+    }
+    val originals = group.files.mapValues { (_, blob) -> read(blob) }
+    val night = (originals + converted).toSortedMap()
+    val live = PerfectDynamicNightSwitch.systemFiles(group, originals, converted) ?: return DynamicGroupOutput.Original
+    return DynamicGroupOutput.Derived(live.toSortedMap(), night)
   }
 
   private fun dynamicNightTexture(
@@ -1419,64 +1542,68 @@ class PerfectIconRepository internal constructor(
     background: Boolean,
     check: () -> Unit,
     read: (PerfectIconBlob) -> ByteArray,
+    renderLocks: ConcurrentHashMap<String, Any>? = null,
   ): ByteArray? {
     val render = dynamicNightRenderer ?: return null
     val key = PerfectIconFormat.sha("${PerfectDynamicNight.REVISION}:${PerfectNightPixels.REVISION}:${blob.sha}:$background".toByteArray())
-    val output = File(renderedDir, "$key.zip")
-    if (output.isFile && output.length() in 1..(PerfectIconFormat.MAX_BLOB.toLong() + 4096)) {
-      try {
-        ZipFile(output).use { zip ->
-          val proofEntry = requireNotNull(zip.getEntry("proof.json"))
-          require(proofEntry.size in 1..4096)
-          val proofBytes = zip.getInputStream(proofEntry).use { it.readNBytes(4097) }
-          require(proofBytes.size <= 4096)
-          val proof = JSONObject(proofBytes.toString(Charsets.UTF_8))
-          require(proof.getString("key") == key)
-          if (proof.optBoolean("retained")) {
-            require(zip.size() == 1)
-            return null
-          }
-          val entry = requireNotNull(zip.getEntry("night.png"))
-          require(zip.size() == 2 && entry.size in 1..PerfectIconFormat.MAX_BLOB.toLong())
-          check()
-          val bytes = zip.getInputStream(entry).use { it.readNBytes(PerfectIconFormat.MAX_BLOB + 1) }
-          require(bytes.size <= PerfectIconFormat.MAX_BLOB)
-          require(PerfectIconFormat.sha(bytes) == proof.getString("sha"))
-          PerfectIconFormat.raster(bytes)
-          return bytes
-        }
-      } catch (failure: Exception) {
-        if (failure is CancellationException || failure is InterruptedException) throw failure
-        output.delete()
-      }
-    }
-    check()
-    val bytes = render(read(blob), background, check)
-    if (bytes != null) PerfectIconFormat.raster(bytes)
-    val proof = JSONObject().put("key", key).apply {
-      if (bytes == null) put("retained", true) else put("sha", PerfectIconFormat.sha(bytes))
-    }.toString().toByteArray()
-    val encoded = ByteArrayOutputStream().also { buffer ->
-      ZipOutputStream(buffer).use { zip ->
-        fun entry(name: String, content: ByteArray) {
-          zip.putNextEntry(ZipEntry(name).apply {
-            time = 0
-            if (name.endsWith(".png")) {
-              method = ZipEntry.STORED
-              size = content.size.toLong()
-              compressedSize = size
-              crc = CRC32().apply { update(content) }.value
+    val lock = renderLocks?.computeIfAbsent("dyn:$key") { Any() } ?: Any()
+    return synchronized(lock) {
+      val output = File(renderedDir, "$key.zip")
+      if (output.isFile && output.length() in 1..(PerfectIconFormat.MAX_BLOB.toLong() + 4096)) {
+        try {
+          ZipFile(output).use { zip ->
+            val proofEntry = requireNotNull(zip.getEntry("proof.json"))
+            require(proofEntry.size in 1..4096)
+            val proofBytes = zip.getInputStream(proofEntry).use { it.readNBytes(4097) }
+            require(proofBytes.size <= 4096)
+            val proof = JSONObject(proofBytes.toString(Charsets.UTF_8))
+            require(proof.getString("key") == key)
+            if (proof.optBoolean("retained")) {
+              require(zip.size() == 1)
+              return@synchronized null
             }
-          })
-          zip.write(content)
-          zip.closeEntry()
+            val entry = requireNotNull(zip.getEntry("night.png"))
+            require(zip.size() == 2 && entry.size in 1..PerfectIconFormat.MAX_BLOB.toLong())
+            check()
+            val bytes = zip.getInputStream(entry).use { it.readNBytes(PerfectIconFormat.MAX_BLOB + 1) }
+            require(bytes.size <= PerfectIconFormat.MAX_BLOB)
+            require(PerfectIconFormat.sha(bytes) == proof.getString("sha"))
+            PerfectIconFormat.raster(bytes)
+            return@synchronized bytes
+          }
+        } catch (failure: Exception) {
+          if (failure is CancellationException || failure is InterruptedException) throw failure
+          output.delete()
         }
-        entry("proof.json", proof)
-        if (bytes != null) entry("night.png", bytes)
       }
-    }.toByteArray()
-    atomic(output, encoded, check)
-    return bytes
+      check()
+      val bytes = render(read(blob), background, check)
+      if (bytes != null) PerfectIconFormat.raster(bytes)
+      val proof = JSONObject().put("key", key).apply {
+        if (bytes == null) put("retained", true) else put("sha", PerfectIconFormat.sha(bytes))
+      }.toString().toByteArray()
+      val encoded = ByteArrayOutputStream().also { buffer ->
+        ZipOutputStream(buffer).use { zip ->
+          fun entry(name: String, content: ByteArray) {
+            zip.putNextEntry(ZipEntry(name).apply {
+              time = 0
+              if (name.endsWith(".png")) {
+                method = ZipEntry.STORED
+                size = content.size.toLong()
+                compressedSize = size
+                crc = CRC32().apply { update(content) }.value
+              }
+            })
+            zip.write(content)
+            zip.closeEntry()
+          }
+          entry("proof.json", proof)
+          if (bytes != null) entry("night.png", bytes)
+        }
+      }.toByteArray()
+      atomic(output, encoded, sync = false, checkpoint = check)
+      bytes
+    }
   }
 
 
@@ -1506,11 +1633,19 @@ class PerfectIconRepository internal constructor(
     return digest.digest().joinToString("") { "%02x".format(it) }
   }
 
-  private fun atomic(file: File, bytes: ByteArray, checkpoint: () -> Unit = {}) {
+  private fun atomic(
+    file: File,
+    bytes: ByteArray,
+    sync: Boolean = true,
+    checkpoint: () -> Unit = {},
+  ) {
     file.parentFile?.mkdirs()
     val temporary = File(file.parentFile, ".${UUID.randomUUID()}.part")
     try {
-      FileOutputStream(temporary).use { it.write(bytes); it.fd.sync() }
+      FileOutputStream(temporary).use {
+        it.write(bytes)
+        if (sync) it.fd.sync()
+      }
       checkpoint()
       move(temporary, file)
     } finally {
@@ -1539,6 +1674,7 @@ class PerfectIconRepository internal constructor(
     private const val COOLDOWN_SOURCE = PerfectGitNetworkOptions.UPSTREAM
     private const val MAX_PREVIEW_BYTES = 32L * 1024 * 1024
     private const val MAX_PREVIEW_FILE = MAX_PREVIEW_BYTES + 1024 * 1024
+    private const val MAX_IN_MEMORY_BLOB_BYTES = 48L * 1024 * 1024
     private const val MAX_META = 32 * 1024 * 1024
     private val locks = ConcurrentHashMap<String, Mutex>()
   }

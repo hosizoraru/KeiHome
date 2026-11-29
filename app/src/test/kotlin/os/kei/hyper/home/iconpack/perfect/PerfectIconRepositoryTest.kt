@@ -974,8 +974,8 @@ class PerfectIconRepositoryTest {
 
   @Test fun staticNightPreviewTogglesBackToOriginalWithoutChangingPublicationOrRefetchingSource() = runBlocking {
     val f = Fixture(temporary.newFolder())
-    var renders = 0
-    val repo = f.repository(staticRenderer = { _, _, check -> check(); renders++; PerfectStaticPair(testPng(30), testPng(40)) })
+    val renders = java.util.concurrent.atomic.AtomicInteger(0)
+    val repo = f.repository(staticRenderer = { _, _, check -> check(); renders.incrementAndGet(); PerfectStaticPair(testPng(30), testPng(40)) })
     f.sync(repo)
     val original = PerfectIconOptions("default", dynamic = false)
     repo.setOptions(original)
@@ -994,11 +994,11 @@ class PerfectIconRepositoryTest {
       assertArrayEquals(testPng(40), zip.getInputStream(
         zip.getEntry("fancy_icons/third.party/night.png")).readBytes())
     }
-    val rendered = renders
+    val rendered = renders.get()
     assertTrue(rendered > 0)
     assertEquals(off, repo.previewArchive(original))
     assertEquals(on, repo.previewArchive(original.copy(staticNight = true)))
-    assertEquals(rendered, renders)
+    assertEquals(rendered, renders.get())
     assertEquals(settings, f.settings.values)
     assertArrayEquals(publishedBytes, published.readBytes())
     assertEquals(1, f.backend.fetches)

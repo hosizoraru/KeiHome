@@ -1694,6 +1694,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     overlayObserver.close()
     launcherApps?.unregisterCallback(packageCallback)
     previews.clear()
+    packPreviews.clear()
+    currentPreviews.clear()
     perfectPacks.clearCustomStaticPreviews()
   }
 }

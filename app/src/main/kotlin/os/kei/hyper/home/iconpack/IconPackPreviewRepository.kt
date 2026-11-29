@@ -20,6 +20,7 @@ import android.util.TypedValue
 import java.io.Closeable
 import java.io.File
 import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -28,6 +29,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
 import os.kei.hyper.home.data.AppDisplayStorage
@@ -47,10 +50,16 @@ internal class IconPackPreviewRepository(
   dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
   private val application = context.applicationContext
-  private val renderer = IconPackRenderer(application)
-  private val worker = dispatcher.limitedParallelism(2)
+  private val archivePool = ChannelZipArchivePool(maxOpen = 4)
+  private val renderer = IconPackRenderer(application, archivePool = archivePool)
+  private val worker = dispatcher.limitedParallelism(
+    (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4),
+  )
   private val lock = Any()
   private var generation = 0L
+  private val requests = Array(32) { Mutex() }
+  private val sessionLock = Any()
+  private val sessions = LinkedHashMap<SessionKey, PooledSession>(8, 0.75f, true)
   private val cacheRevision = MutableStateFlow(0)
   val revision = cacheRevision.asStateFlow()
   private val policyLock = Any()
@@ -60,6 +69,112 @@ internal class IconPackPreviewRepository(
   private val cache = object : LruCache<Key, IconPackPreviews>(4 * 1024 * 1024) {
     override fun sizeOf(key: Key, value: IconPackPreviews) =
       (value.light?.allocationByteCount ?: 0) + (value.dark?.allocationByteCount ?: 0)
+  }
+
+  private class PooledSession(val session: IconPackRenderer.Session) {
+    var activeUsers = 0
+    var retired = false
+  }
+
+  private inner class SessionLease(private val pooled: PooledSession) : Closeable {
+    val session: IconPackRenderer.Session get() = pooled.session
+    private var released = false
+
+    override fun close() {
+      val toClose = synchronized(sessionLock) {
+        if (released) return
+        released = true
+        pooled.activeUsers--
+        if (pooled.retired && pooled.activeUsers == 0) pooled.session else null
+      }
+      toClose?.close()
+    }
+  }
+
+  private fun acquireSession(
+    pack: IconPackDescriptor,
+    dark: Boolean,
+    policy: IconMaskPolicy,
+    clipOutput: Boolean,
+    preserved: Set<String>,
+    mappings: RecommendedIconMappings,
+    cfg: Configuration,
+    densityDpi: Int,
+    requestedGeneration: Long,
+  ): SessionLease {
+    val key = SessionKey(
+      packId = pack.id,
+      source = pack.source,
+      format = pack.format,
+      fileStamps = sourceStamps(pack.source),
+      entriesIdentity = System.identityHashCode(pack.entries),
+      dark = dark,
+      layoutDirection = cfg.layoutDirection,
+      localeTags = cfg.locales.toLanguageTags(),
+      density = densityDpi,
+      mask = policy.identity,
+      clipped = clipOutput,
+      preserved = preserved,
+      mappings = mappings,
+      generation = requestedGeneration,
+    )
+    synchronized(sessionLock) {
+      sessions[key]?.let { existing ->
+        if (!existing.retired) {
+          existing.activeUsers++
+          return SessionLease(existing)
+        }
+      }
+    }
+    val opened = renderer.open(
+      pack = pack,
+      dark = dark,
+      maskPolicy = policy,
+      clipOutput = clipOutput,
+      preservedPackages = preserved,
+      recommendedMappings = mappings,
+      trackUsage = false,
+    )
+    val toClose = mutableListOf<IconPackRenderer.Session>()
+    val lease = synchronized(sessionLock) {
+      val currentGen = synchronized(lock) { generation }
+      if (requestedGeneration != currentGen) {
+        val transient = PooledSession(opened).apply { activeUsers = 1; retired = true }
+        return@synchronized SessionLease(transient)
+      }
+      sessions[key]?.let { existing ->
+        if (!existing.retired) {
+          existing.activeUsers++
+          toClose += opened
+          return@synchronized SessionLease(existing)
+        }
+      }
+      val pooled = PooledSession(opened).apply { activeUsers = 1 }
+      sessions[key] = pooled
+      while (sessions.size > MAX_POOLED_SESSIONS) {
+        val iterator = sessions.entries.iterator()
+        val eldest = iterator.next()
+        if (eldest.value === pooled) break
+        iterator.remove()
+        eldest.value.retired = true
+        if (eldest.value.activeUsers == 0) toClose += eldest.value.session
+      }
+      SessionLease(pooled)
+    }
+    toClose.forEach { it.close() }
+    return lease
+  }
+
+  private fun sourceStamps(source: IconPackSource): List<Long> = when (source) {
+    is IconPackSource.Installed -> listOf(source.versionCode, source.updatedAt)
+    is IconPackSource.Generated -> listOf(source.file.length(), source.file.lastModified())
+    is IconPackSource.Imported -> listOf(
+      source.record.originalFile.length(),
+      source.record.originalFile.lastModified(),
+      source.record.iconsFile?.length() ?: -1L,
+      source.record.iconsFile?.lastModified() ?: -1L,
+    )
+    is IconPackSource.Builtin -> listOf(source.record.id.hashCode().toLong())
   }
 
   suspend fun load(pack: IconPackDescriptor, entry: IconPackEntry, sizePx: Int = 128,
@@ -74,28 +189,34 @@ internal class IconPackPreviewRepository(
       val preserved = preservedPackages ?: os.kei.hyper.home.data.PreservedIcons.snapshot(application)
       val mappings = recommendedMappings ?: RecommendedIconMappings.snapshot(application)
       val cfg = application.resources.configuration
+      val densityDpi = application.resources.displayMetrics.densityDpi
       val isPreserved = entry.component?.packageName in preserved
       val key = Key(pack.id, pack.source, entry.key, sizePx, cfg.layoutDirection,
-        cfg.locales.toLanguageTags(), application.resources.displayMetrics.densityDpi,
+        cfg.locales.toLanguageTags(), densityDpi,
         policy.identity, clipOutput, isPreserved, mappings)
       synchronized(lock) { cache.get(key)?.let { return@withContext it } }
-      fun render(dark: Boolean): Pair<Bitmap?, String?> = try {
-        caller.ensureActive()
-        val bitmap = renderer.open(pack, dark, maskPolicy = policy, clipOutput = clipOutput,
-          preservedPackages = preserved, recommendedMappings = mappings).use {
-          it.render(entry, sizePx) { caller.ensureActive() }
+      requests[(key.hashCode() and Int.MAX_VALUE) % requests.size].withLock {
+        synchronized(lock) {
+          if (generation == requestedGeneration) cache.get(key)?.let { return@withContext it }
         }
-        bitmap to if (bitmap == null) "No static artwork for this mode" else null
-      } catch (cancelled: CancellationException) { throw cancelled
-      } catch (failure: Exception) { null to (failure.message ?: "Artwork cannot be previewed") }
-      val (light, lightFailure) = render(false)
-      val (dark, darkFailure) = render(true)
-      val result = IconPackPreviews(light, dark, lightFailure, darkFailure)
-      synchronized(lock) {
-        caller.ensureActive()
-        if (generation == requestedGeneration && (light != null || dark != null)) cache.put(key, result)
+        fun render(dark: Boolean): Pair<Bitmap?, String?> = try {
+          caller.ensureActive()
+          val bitmap = acquireSession(pack, dark, policy, clipOutput, preserved, mappings,
+            cfg, densityDpi, requestedGeneration).use { lease ->
+            lease.session.render(entry, sizePx) { caller.ensureActive() }
+          }
+          bitmap to if (bitmap == null) "No static artwork for this mode" else null
+        } catch (cancelled: CancellationException) { throw cancelled
+        } catch (failure: Exception) { null to (failure.message ?: "Artwork cannot be previewed") }
+        val (light, lightFailure) = render(false)
+        val (dark, darkFailure) = render(true)
+        val result = IconPackPreviews(light, dark, lightFailure, darkFailure)
+        synchronized(lock) {
+          caller.ensureActive()
+          if (generation == requestedGeneration && (light != null || dark != null)) cache.put(key, result)
+        }
+        result
       }
-      result
     }
   }
 
@@ -117,22 +238,56 @@ internal class IconPackPreviewRepository(
   internal fun maskSnapshot(): IconMaskPolicy = defaultMaskPolicy()
 
   fun sizeBytes(): Int = synchronized(lock) { cache.size() }
-  fun clear() = synchronized(lock) {
-    generation++
-    cache.evictAll()
-    cacheRevision.value++
+  fun clear() {
+    val toClose = synchronized(lock) {
+      generation++
+      cache.evictAll()
+      cacheRevision.value++
+      synchronized(sessionLock) {
+        val closable = mutableListOf<IconPackRenderer.Session>()
+        for (pooled in sessions.values) {
+          pooled.retired = true
+          if (pooled.activeUsers == 0) closable += pooled.session
+        }
+        sessions.clear()
+        closable
+      }
+    }
+    toClose.forEach { it.close() }
+    archivePool.clear()
   }
 
   private data class PolicyStamp(val enabled: Boolean, val size: Long, val modified: Long, val generation: Long)
   private data class Key(val packId: String, val source: IconPackSource, val entry: String,
     val size: Int, val layoutDirection: Int, val localeTags: String, val density: Int,
     val mask: String, val clipped: Boolean, val preserved: Boolean, val mappings: RecommendedIconMappings)
+  private data class SessionKey(
+    val packId: String,
+    val source: IconPackSource,
+    val format: IconPackFormat,
+    val fileStamps: List<Long>,
+    val entriesIdentity: Int,
+    val dark: Boolean,
+    val layoutDirection: Int,
+    val localeTags: String,
+    val density: Int,
+    val mask: String,
+    val clipped: Boolean,
+    val preserved: Set<String>,
+    val mappings: RecommendedIconMappings,
+    val generation: Long,
+  )
+
+  companion object {
+    private const val MAX_POOLED_SESSIONS = 6
+  }
 }
 
 /** Used by preview and explicit static export, with one resource session for a batch. */
 internal class IconPackRenderer(
   private val context: Context,
   private val colorOsSources: ColorOsFallbackRenderer.Sources? = null,
+  private val archivePool: ChannelZipArchivePool? = null,
 ) {
   private val android = AndroidIconPackResources(context)
   private val maskLock = Any()
@@ -203,7 +358,8 @@ internal class IconPackRenderer(
     recommendedMappings: RecommendedIconMappings = RecommendedIconMappings.snapshot(context),
     packageMappingExclusions: Set<String> = emptySet(),
     allowColorOsGeneric: Boolean = true,
-    fallbackForeignOriginal: Boolean = true): Session {
+    fallbackForeignOriginal: Boolean = true,
+    trackUsage: Boolean = true): Session {
     val pack = BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores)
     val resources = when (val source = pack.source) {
       is IconPackSource.Installed -> {
@@ -219,7 +375,7 @@ internal class IconPackRenderer(
     }
     return Session(pack, dark, resources, colorOsFallback, maskPolicy, clipOutput,
       preservedPackages, recommendedMappings, packageMappingExclusions,
-      allowColorOsGeneric, fallbackForeignOriginal)
+      allowColorOsGeneric, fallbackForeignOriginal, trackUsage)
   }
 
   inner class Session(
@@ -234,42 +390,47 @@ internal class IconPackRenderer(
     private val packageMappingExclusions: Set<String>,
     private val allowColorOsGeneric: Boolean = true,
     private val fallbackForeignOriginal: Boolean = true,
+    private val trackUsage: Boolean = true,
   ) : Closeable {
-    private val nativeMask by lazy(LazyThreadSafetyMode.NONE) { NativeAdaptiveIconMask.load() }
-    private val previewMask by lazy(LazyThreadSafetyMode.NONE) {
+    private val nativeMask by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { NativeAdaptiveIconMask.load() }
+    private val previewMask by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
       previewMask(pack, maskPolicy ?: IconMaskPolicy.snapshot(context))
     }
     private val originals = pack.colorOsProfile?.let { ColorOsFallbackRenderer(context, style = it.style,
       sources = colorOsSources ?: ColorOsFallbackRenderer.Sources(context)) }
+    private val materialMaskLock = Any()
     private var materialMaskLoaded = false
     private var materialMask: Bitmap? = null
     private fun colorOsFallbackMask(check: () -> Unit): Bitmap? {
       val profile = pack.colorOsProfile?.takeIf { it.style == "material" } ?: return null
-      if (!materialMaskLoaded) {
-        materialMaskLoaded = true
-        val bytes = profile.read(profile.maskPath, check)
-        GeneratedIconPng.squareSize(bytes)
-        materialMask = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-          ?: throw IconPackException("Invalid ColorOS shape mask")
+      synchronized(materialMaskLock) {
+        if (!materialMaskLoaded) {
+          val bytes = profile.read(profile.maskPath, check)
+          GeneratedIconPng.squareSize(bytes)
+          materialMask = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: throw IconPackException("Invalid ColorOS shape mask")
+          materialMaskLoaded = true
+        }
+        return materialMask
       }
-      return materialMask
     }
-    private val nativePairs = mutableMapOf<IconPackComponent, Boolean>()
-    private val supplementState = lazy(LazyThreadSafetyMode.NONE) {
+    private val nativePairs = ConcurrentHashMap<IconPackComponent, Boolean>()
+    private val supplementState = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
       // Supplemental ColorOS artwork runs BEFORE Perfect/System fallback, so it must only supply
       // explicit ColorOS artwork and never pre-empt Perfect/System fallback with generic APK rasterization.
       supplementary?.let { open(it, dark, maskPolicy = maskPolicy, clipOutput = false,
         preservedPackages = preservedPackages, recommendedMappings = recommendedMappings,
         packageMappingExclusions = packageMappingExclusions + packageMappings.authoredTargets,
-        allowColorOsGeneric = false, fallbackForeignOriginal = fallbackForeignOriginal) }
+        allowColorOsGeneric = false, fallbackForeignOriginal = fallbackForeignOriginal,
+        trackUsage = trackUsage) }
     }
     private val supplement by supplementState
-    private val mappingResolver by lazy(LazyThreadSafetyMode.NONE) {
+    private val mappingResolver by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
       IconMappingResolver(pack, recommendedMappings, packageMappingExclusions)
     }
     private val packageMappings get() = mappingResolver.packageMappings
-    private val nightProofs = mutableMapOf<String, Boolean>()
-    private val nightResourceState = lazy(LazyThreadSafetyMode.NONE) {
+    private val nightProofs = ConcurrentHashMap<String, Boolean>()
+    private val nightResourceState = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
       if (dark) android else when (val source = pack.source) {
         is IconPackSource.Installed -> {
           val info = context.packageManager.getApplicationInfo(source.packageName, PackageManager.ApplicationInfoFlags.of(0))
@@ -280,9 +441,9 @@ internal class IconPackRenderer(
         else -> null
       }
     }
-    private val nativeConsulted = linkedSetOf<IconPackComponent>()
-    private val runtimeArtwork = linkedSetOf<IconPackComponent>()
-    private val runtimeMonochrome = linkedSetOf<IconPackComponent>()
+    private val nativeConsulted = ConcurrentHashMap.newKeySet<IconPackComponent>()
+    private val runtimeArtwork = ConcurrentHashMap.newKeySet<IconPackComponent>()
+    private val runtimeMonochrome = ConcurrentHashMap.newKeySet<IconPackComponent>()
     val nativeAdaptationTargets: Set<IconPackComponent> get() = nativeConsulted +
       if (supplementState.isInitialized()) supplement?.nativeAdaptationTargets.orEmpty() else emptySet()
     fun usedRuntimeArtwork(target: IconPackComponent): Boolean = target in runtimeArtwork ||
@@ -292,8 +453,17 @@ internal class IconPackRenderer(
 
     private fun matching(target: IconPackComponent): IconPackEntry? = mappingResolver.exactMatch(target)
 
-    private fun hasNight(entry: IconPackEntry): Boolean = nightProofs.getOrPut(entry.key) {
-      TelegramChannelIcons.declaredNight(entry) || run {
+    private fun readArchiveBytes(file: File, path: String, maxBytes: Int, check: () -> Unit): ByteArray {
+      val pool = archivePool
+      if (pool != null) {
+        return pool.acquire(file).use { lease -> lease.archive.readEntry(path, maxBytes, check) }
+      }
+      return IconPackArchive.readEntry(file, path, maxBytes, check)
+    }
+
+    private fun hasNight(entry: IconPackEntry): Boolean {
+      nightProofs[entry.key]?.let { return it }
+      val computed = TelegramChannelIcons.declaredNight(entry) || run {
         val resource = (entry.dark ?: entry.light) as? IconPackArtwork.Resource ?: return@run false
         val session = nightResourceState.value ?: return@run false
         val resources = session.resources
@@ -305,14 +475,19 @@ internal class IconPackRenderer(
           it.split('-').contains("night")
         } == true
       }
+      nightProofs.putIfAbsent(entry.key, computed)
+      return computed
     }
 
     fun prefersAppIcon(target: IconPackComponent, entry: IconPackEntry?, check: () -> Unit): Boolean {
       if (!allowColorOsGeneric) return false
       val source = pack.colorOsProfile?.source(target)
       if (originals == null || entry?.artwork(dark) != null && source?.runtimeArtwork(dark) != true) return false
-      nativeConsulted += target
-      return nativePairs.getOrPut(target) { originals.hasNativeDayNight(target, check) }
+      if (trackUsage) nativeConsulted += target
+      nativePairs[target]?.let { return it }
+      val computed = originals.hasNativeDayNight(target, check)
+      nativePairs.putIfAbsent(target, computed)
+      return computed
     }
 
     /** Explicit artwork precedes official app adaptations; downloaded OEM art is fallback. */
@@ -429,7 +604,7 @@ internal class IconPackRenderer(
         val source = pack.source as? IconPackSource.Imported ?: return null
         val file = if (native.part == IconArchivePart.ICONS) source.record.iconsFile else source.record.originalFile
         return NativeMamlMonet.read(entry, check) { path ->
-          IconPackArchive.readEntry(file ?: throw IconPackException("Missing icons module"),
+          readArchiveBytes(file ?: throw IconPackException("Missing icons module"),
             path, 4 * 1024 * 1024, check)
         }?.use { artwork ->
           val foreground = Bitmap.createScaledBitmap(artwork.foreground, sizePx, sizePx, true)
@@ -495,10 +670,10 @@ internal class IconPackRenderer(
             val bytes = when (val source = pack.source) {
               is IconPackSource.Builtin -> source.record.read(selected.path, 16 * 1024 * 1024, check)
               is IconPackSource.Generated ->
-                IconPackArchive.readEntry(source.file, selected.path, 16 * 1024 * 1024, check)
+                readArchiveBytes(source.file, selected.path, 16 * 1024 * 1024, check)
               is IconPackSource.Imported -> {
                 val file = if (artwork.part == IconArchivePart.ICONS) source.record.iconsFile else source.record.originalFile
-                IconPackArchive.readEntry(file ?: throw IconPackException("Missing icons module"), selected.path, 16 * 1024 * 1024, check)
+                readArchiveBytes(file ?: throw IconPackException("Missing icons module"), selected.path, 16 * 1024 * 1024, check)
               }
               else -> throw IconPackException("Missing archive source")
             }

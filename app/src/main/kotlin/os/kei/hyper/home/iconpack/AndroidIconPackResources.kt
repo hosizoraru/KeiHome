@@ -24,11 +24,24 @@ internal class AndroidIconPackResources(
   private val context: Context,
   private val limits: IconPackLimits = IconPackLimits(),
 ) {
-  fun archiveInfo(file: File): PackageInfo = context.packageManager.getPackageArchiveInfo(
-    file.absolutePath, PackageManager.PackageInfoFlags.of(0),
-  )?.also { info ->
-    info.applicationInfo?.apply { sourceDir = file.absolutePath; publicSourceDir = file.absolutePath }
-  } ?: throw IconPackException("Android could not read this APK; split APK bundles are not supported")
+  private data class ArchiveInfoKey(val path: String, val length: Long, val lastModified: Long)
+  private val archiveInfoLock = Any()
+  private val archiveInfoCache = LinkedHashMap<ArchiveInfoKey, PackageInfo>(6, 0.75f, true)
+
+  fun archiveInfo(file: File): PackageInfo {
+    val key = ArchiveInfoKey(file.absolutePath, file.length(), file.lastModified())
+    synchronized(archiveInfoLock) { archiveInfoCache[key]?.let { return it } }
+    val info = context.packageManager.getPackageArchiveInfo(
+      file.absolutePath, PackageManager.PackageInfoFlags.of(0),
+    )?.also { parsed ->
+      parsed.applicationInfo?.apply { sourceDir = file.absolutePath; publicSourceDir = file.absolutePath }
+    } ?: throw IconPackException("Android could not read this APK; split APK bundles are not supported")
+    synchronized(archiveInfoLock) {
+      archiveInfoCache[key] = info
+      while (archiveInfoCache.size > 4) archiveInfoCache.remove(archiveInfoCache.keys.first())
+    }
+    return info
+  }
 
   fun installed(info: ApplicationInfo, dark: Boolean): Session = Session(
     context.packageManager.getResourcesForApplication(info, configuration(dark)), info.packageName,

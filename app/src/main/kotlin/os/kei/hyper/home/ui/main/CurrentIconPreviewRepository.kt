@@ -6,7 +6,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import java.io.File
-import java.util.zip.ZipFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +20,8 @@ import os.kei.hyper.home.data.AppIconPreviews
 import os.kei.hyper.home.data.IconPreviewRepository
 import os.kei.hyper.home.data.InstalledIconCapability
 import os.kei.hyper.home.data.PackageRefreshTarget
+import os.kei.hyper.home.iconpack.ChannelZipArchive
+import os.kei.hyper.home.iconpack.ChannelZipArchivePool
 import os.kei.hyper.home.iconpack.IconPackDescriptor
 import os.kei.hyper.home.iconpack.IconPackEntry
 import os.kei.hyper.home.iconpack.IconPackPreviews
@@ -36,6 +37,7 @@ internal class CurrentIconPreviewRepository(
   dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
   private val application = context.applicationContext
+  private val archivePool = ChannelZipArchivePool(maxOpen = 4)
   private val worker = dispatcher.limitedParallelism(2)
   private val lock = Any()
   private var generation = 0L
@@ -59,7 +61,7 @@ internal class CurrentIconPreviewRepository(
       val maskKey = MaskKey(source.revision, file.absolutePath, file.length(), file.lastModified(), epoch)
       val cached = synchronized(maskLock) { masks.get(maskKey) }
       val mask = if (cached != null) cached.mask else try {
-        ZipFile(file).use { publishedMask(it, file, source.revision, epoch) }
+        archivePool.acquire(file).use { lease -> publishedMask(lease.archive, file, source.revision, epoch) }
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (_: Exception) {
@@ -96,14 +98,14 @@ internal class CurrentIconPreviewRepository(
           var background: Bitmap? = null
           val name = entry.nativeName
           var compactFancyPair = false
-          val mask = ZipFile(file).use { zip ->
-            val applied = publishedMask(zip, file, source.revision, epoch)
+          val mask = archivePool.acquire(file).use { lease ->
+            val archive = lease.archive
+            val applied = publishedMask(archive, file, source.revision, epoch)
             fun png(path: String, colored: Boolean = false): Bitmap? {
               caller.ensureActive()
-              val item = zip.getEntry(path) ?: return null
-              if (item.size !in 1..MAX_BYTES) return null
-              val bytes = zip.getInputStream(item).use { it.readNBytes(MAX_BYTES + 1) }
-              if (bytes.size > MAX_BYTES) return null
+              val itemSize = archive.entrySize(path)
+              if (itemSize !in 1..MAX_BYTES.toLong()) return null
+              val bytes = archive.readEntryOrNull(path, MAX_BYTES) { caller.ensureActive() } ?: return null
               val dimensions = BitmapFactory.Options().apply { inJustDecodeBounds = true }
               BitmapFactory.decodeByteArray(bytes, 0, bytes.size, dimensions)
               if (dimensions.outWidth !in 1..1024 || dimensions.outHeight !in 1..1024) return null
@@ -122,12 +124,10 @@ internal class CurrentIconPreviewRepository(
             if (name !in source.dynamicNames) {
               day = png("fancy_icons/$name/day.png", colored = true) ?: day
               night = png("fancy_icons/$name/night.png", colored = true) ?: night
-              val hasNightDir = name != null && zip.entries().asSequence().any {
-                !it.isDirectory && it.name.startsWith("fancy_icons/$name/nightmode/")
-              }
+              val hasNightDir = name != null && archive.hasFancyNightDir(name)
               if (day != null && night == null && !hasNightDir &&
-                zip.getEntry("fancy_icons/$name/night.png") == null &&
-                zip.getEntry("fancy_icons/$name/manifest.xml") != null) {
+                !archive.contains("fancy_icons/$name/night.png") &&
+                archive.contains("fancy_icons/$name/manifest.xml")) {
                 compactFancyPair = true
                 night = day
               }
@@ -155,16 +155,13 @@ internal class CurrentIconPreviewRepository(
     }
   }
 
-  private fun publishedMask(zip: ZipFile, file: File, revision: String, epoch: Long): NativeAdaptiveIconMask? {
+  private fun publishedMask(archive: ChannelZipArchive, file: File, revision: String, epoch: Long): NativeAdaptiveIconMask? {
     val key = MaskKey(revision, file.absolutePath, file.length(), file.lastModified(), epoch)
     return synchronized(maskLock) {
       masks.get(key)?.let { return@synchronized it.mask }
       val mask = try {
-        zip.getEntry(NativeIconShapeConfig.PATH)?.let { item ->
-          require(item.size in 1..NativeIconShapeConfig.MAX_BYTES.toLong())
-          val bytes = zip.getInputStream(item).use { it.readNBytes(NativeIconShapeConfig.MAX_BYTES + 1) }
-          IconMaskPolicy.fromConfig(bytes)
-        }
+        val bytes = archive.readEntryOrNull(NativeIconShapeConfig.PATH, NativeIconShapeConfig.MAX_BYTES)
+        bytes?.let { IconMaskPolicy.fromConfig(it) }
       } catch (cancelled: CancellationException) { throw cancelled
       } catch (_: Exception) { null }
       mask.also { masks.put(key, PublishedMask(it)) }
@@ -175,6 +172,7 @@ internal class CurrentIconPreviewRepository(
   fun clear() {
     synchronized(lock) { generation++; cache.evictAll() }
     synchronized(maskLock) { masks.evictAll() }
+    archivePool.clear()
   }
 
   internal fun invalidatePackages(targets: Set<PackageRefreshTarget>) = synchronized(lock) {

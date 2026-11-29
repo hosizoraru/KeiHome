@@ -33,16 +33,21 @@ internal class ColorOsProgressReporter(
   }
 }
 
-/** One generation, sequential access, bounded metadata/resources; no Bitmap retention. */
+/** Bounded metadata/resources cache; thread-safe around map mutations, no Bitmap retention. */
 internal class ColorOsGenerationCache<K, V>(private val capacity: Int) {
   init { require(capacity > 0) }
   private val entries = LinkedHashMap<K, V>(capacity, 0.75f, true)
 
   fun get(key: K, load: () -> V): V {
-    if (entries.containsKey(key)) return entries.getValue(key)
+    synchronized(entries) {
+      if (entries.containsKey(key)) return entries.getValue(key)
+    }
     val value = load()
-    entries[key] = value
-    if (entries.size > capacity) entries.remove(entries.keys.first())
+    synchronized(entries) {
+      if (entries.containsKey(key)) return entries.getValue(key)
+      entries[key] = value
+      if (entries.size > capacity) entries.remove(entries.keys.first())
+    }
     return value
   }
 }

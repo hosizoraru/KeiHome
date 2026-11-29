@@ -1,0 +1,226 @@
+package os.kei.hyper.home.xposed
+
+import android.content.Context
+import android.os.Binder
+import android.os.IBinder
+import android.os.Parcel
+import android.util.Log
+import java.io.File
+
+/**
+ * Guarded Binder dispatcher exposed by [ThemeIconImportRuntime] over Themes' private `onBind`
+ * action. Authenticates system UID (`1000`), enforces [ThemeIconImportGate] admission, decodes the
+ * six `GRANT_DESCRIPTOR` extension opcodes, and forwards only opcodes `2` and `5` to the native
+ * `IThemePCService` Binder.
+ */
+internal class ThemeBridgeDispatcher(
+  private val gate: ThemeIconImportGate,
+  private val isGrantsReady: () -> Boolean,
+  private val registerConverted: (Context, path: String, localId: String, ConvertedIconArchive.Proof) -> Unit,
+  private val registeredContent: (Context, localId: String, ConvertedIconArchive.Digests) -> File,
+  private val authorizeAutoApply: (Context, token: String, localId: String) -> Boolean,
+  private val appearance: (Context) -> ThemeAppearanceVariants,
+  private val log: (priority: Int, message: String, failure: Throwable?) -> Unit,
+  private val callingUid: () -> Int = { Binder.getCallingUid() },
+) {
+  fun createBinder(native: IBinder, context: Context): IBinder = object : Binder() {
+    init { attachInterface(null, ThemeIconImportRuntime.PC_DESCRIPTOR) }
+
+    override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
+      dispatch(native, context, code, data, reply, flags)
+  }
+
+  internal fun dispatch(
+    native: IBinder,
+    context: Context,
+    code: Int,
+    data: Parcel,
+    reply: Parcel?,
+    flags: Int,
+  ): Boolean {
+    if (!gate.enter()) throw SecurityException("Themes import bridge retired")
+    try {
+      // onBind runs on the service main thread and cannot authenticate its client. Enforce
+      // ownership at every transaction, including descriptor queries, before exposing data.
+      if (callingUid() != SYSTEM_UID) throw SecurityException("Themes import bridge requires system UID")
+      return when (code) {
+        IBinder.INTERFACE_TRANSACTION -> {
+          requireNotNull(reply).writeString(ThemeIconImportRuntime.PC_DESCRIPTOR)
+          true
+        }
+        ThemeIconImportRuntime.REGISTER_CONVERTED -> handleRegisterConverted(context, data, reply, flags)
+        ThemeIconImportRuntime.AUTHORIZE_AUTO_APPLY -> handleAuthorizeAutoApply(context, data, reply, flags)
+        ThemeIconImportRuntime.REGISTER_APPEARANCE_VARIANTS ->
+          handleRegisterAppearanceVariants(context, data, reply, flags)
+        ThemeIconImportRuntime.UNREGISTER_APPEARANCE_VARIANTS ->
+          handleUnregisterAppearanceVariants(context, data, reply, flags)
+        ThemeIconImportRuntime.SYNC_APPEARANCE_VARIANT ->
+          handleSyncAppearanceVariant(context, data, reply, flags)
+        ThemeIconImportRuntime.OPEN_APPEARANCE_PRIMARY ->
+          handleOpenAppearancePrimary(context, data, reply, flags)
+        2, 5 -> native.transact(code, data, reply, flags)
+        else -> throw SecurityException("Unsupported Themes import bridge transaction")
+      }
+    } finally {
+      gate.leave()
+    }
+  }
+
+  private fun handleRegisterConverted(context: Context, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+    val out = requireSyncGrant(flags, data, reply, "Converted registration requires a synchronous reply")
+    val origin = readBoundedString(data)
+    val path = readBoundedString(data)
+    val localId = readBoundedString(data)
+    val proof = ConvertedIconArchive.Proof(
+      origin,
+      ConvertedIconArchive.Digests(readBoundedString(data), readBoundedString(data)),
+      ConvertedIconArchive.Digests(readBoundedString(data), readBoundedString(data)),
+    )
+    require(data.dataAvail() == 0)
+    try {
+      check(isGrantsReady()) { "Converted approval hooks unavailable" }
+      registerConverted(context, path, localId, proof)
+      out.writeNoException()
+      out.writeInt(1)
+    } catch (failure: Exception) {
+      if (failure is InterruptedException) Thread.currentThread().interrupt()
+      out.writeNoException()
+      out.writeInt(0)
+      out.writeString("${failure.javaClass.simpleName}: ${failure.message}".take(512))
+    }
+    return true
+  }
+
+  private fun handleAuthorizeAutoApply(context: Context, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+    val out = requireSyncGrant(flags, data, reply)
+    val token = requireNotNull(data.readString())
+    val local = requireNotNull(data.readString())
+    require(data.dataAvail() == 0)
+    val accepted = authorizeAutoApply(context, token, local)
+    out.writeNoException()
+    out.writeInt(if (accepted) 1 else 0)
+    return true
+  }
+
+  private fun handleRegisterAppearanceVariants(context: Context, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+    val out = requireSyncGrant(flags, data, reply)
+    val localId = readBoundedString(data)
+    val primary = ConvertedIconArchive.Digests(readBoundedString(data), readBoundedString(data))
+    val lightPath = readBoundedString(data)
+    val light = ConvertedIconArchive.Digests(readBoundedString(data), readBoundedString(data))
+    val darkPath = readBoundedString(data)
+    val dark = ConvertedIconArchive.Digests(readBoundedString(data), readBoundedString(data))
+    val paletteFlattened = data.readInt() == 1
+    require(data.dataAvail() == 0)
+    try {
+      check(isGrantsReady()) { "Converted approval hooks unavailable" }
+      val content = registeredContent(context, localId, primary)
+      appearance(context).register(
+        localId, primary, content, File(lightPath), light, File(darkPath), dark, paletteFlattened,
+      )
+      log(Log.INFO, "Registered fixed-appearance icons for $localId", null)
+      out.writeNoException()
+      out.writeInt(1)
+    } catch (failure: Exception) {
+      if (failure is InterruptedException) Thread.currentThread().interrupt()
+      out.writeNoException()
+      out.writeInt(0)
+      out.writeString("${failure.javaClass.simpleName}: ${failure.message}".take(512))
+    }
+    return true
+  }
+
+  private fun handleUnregisterAppearanceVariants(context: Context, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+    val out = requireSyncGrant(flags, data, reply)
+    val primary = ConvertedIconArchive.Digests(readBoundedString(data), readBoundedString(data))
+    require(data.dataAvail() == 0)
+    val status = try {
+      check(isGrantsReady()) { "Converted approval hooks unavailable" }
+      appearance(context).unregister(primary).status
+    } catch (failure: Exception) {
+      if (failure is InterruptedException) Thread.currentThread().interrupt()
+      log(Log.WARN, "Fixed-appearance icon removal failed", failure)
+      "failed ${failure.javaClass.simpleName}"
+    }
+    out.writeNoException()
+    out.writeString(status)
+    return true
+  }
+
+  private fun handleSyncAppearanceVariant(context: Context, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+    val out = requireSyncGrant(flags, data, reply)
+    val night = data.readInt() == 1
+    val palette = data.readInt() == 1
+    require(data.dataAvail() == 0)
+    val result = try {
+      appearance(context).sync(night, palette)
+    } catch (failure: Exception) {
+      if (failure is InterruptedException) Thread.currentThread().interrupt()
+      log(Log.WARN, "Fixed-appearance icon swap failed", failure)
+      ThemeAppearanceVariants.SyncResult("failed ${failure.javaClass.simpleName}", null)
+    }
+    out.writeNoException()
+    out.writeString(result.status)
+    val prepared = result.prepared
+    out.writeInt(if (prepared == null) 0 else 1)
+    if (prepared != null) {
+      out.writeInt(if (prepared.activeNight) 1 else 0)
+      out.writeLongArray(prepared.activeKey.toLongArray())
+      out.writeString(prepared.stagedPath)
+      out.writeInt(if (prepared.stagedNight) 1 else 0)
+      out.writeLongArray(prepared.stagedKey.toLongArray())
+    }
+    return true
+  }
+
+  private fun handleOpenAppearancePrimary(context: Context, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+    val out = requireSyncGrant(flags, data, reply)
+    val exportPreview = data.readInt() == 1
+    val expectedSha256 = if (exportPreview) requireNotNull(data.readString()) else null
+    val selectionNames = if (exportPreview) {
+      val count = data.readInt()
+      require(count in 1..16_384)
+      HashSet<String>(count).apply {
+        repeat(count) { add(requireNotNull(data.readString())) }
+      }
+    } else null
+    require(data.dataAvail() == 0)
+    val result = try {
+      if (!exportPreview) appearance(context).activePrimarySha256()
+      else appearance(context).exportActivePrimaryPreview(
+        requireNotNull(expectedSha256),
+        requireNotNull(selectionNames),
+      )
+    } catch (failure: Exception) {
+      if (failure is InterruptedException) Thread.currentThread().interrupt()
+      log(Log.WARN, "Primary appearance preview unavailable", failure)
+      null
+    }
+    out.writeNoException()
+    if (result == null) {
+      out.writeInt(0)
+    } else {
+      out.writeInt(1)
+      out.writeString(result)
+    }
+    return true
+  }
+
+  private fun requireSyncGrant(
+    flags: Int,
+    data: Parcel,
+    reply: Parcel?,
+    message: String = "Synchronous reply required",
+  ): Parcel {
+    require(flags and IBinder.FLAG_ONEWAY == 0 && reply != null) { message }
+    data.enforceInterface(ThemeIconImportRuntime.GRANT_DESCRIPTOR)
+    return reply
+  }
+
+  private fun readBoundedString(data: Parcel): String =
+    requireNotNull(data.readString()).also { require(it.length in 1..4096) }
+
+  private companion object {
+    const val SYSTEM_UID = 1000
+  }
+}

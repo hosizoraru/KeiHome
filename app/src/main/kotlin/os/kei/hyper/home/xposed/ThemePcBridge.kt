@@ -1,0 +1,172 @@
+package os.kei.hyper.home.xposed
+
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.ApplicationInfo
+import android.net.Uri
+import android.os.IBinder
+import android.os.Parcel
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
+import java.util.concurrent.TimeUnit
+import org.json.JSONObject
+
+/**
+ * Verified client transport for Themes' private `ThemePCService` bridge (`IThemePCService` +
+ * `GRANT_DESCRIPTOR` extensions). Runs exclusively on a system_server worker thread.
+ */
+internal object ThemePcBridge {
+  const val THEMES_PACKAGE = "com.android.thememanager"
+  const val PC_DESCRIPTOR = "com.android.thememanager.service.IThemePCService"
+
+  class UnsupportedContract(message: String) : IOException(message)
+
+  fun verifyInstalledContract(context: Context) {
+    val info = context.packageManager.getPackageInfo(THEMES_PACKAGE, 0)
+    val app = info.applicationInfo ?: throw UnsupportedContract("Themes application info unavailable")
+    if (app.uid < 0 ||
+      app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) {
+      throw UnsupportedContract("Themes system application identity unavailable")
+    }
+    val service = context.packageManager.getServiceInfo(
+      ComponentName(THEMES_PACKAGE, "$THEMES_PACKAGE.service.ThemePCService"),
+      0,
+    )
+    if (!service.exported || service.applicationInfo.uid != app.uid) {
+      throw UnsupportedContract("Native PC service identity mismatch")
+    }
+  }
+
+  fun <T> withNativeImporter(context: Context, action: (IBinder) -> T): T {
+    val lock = Any()
+    val ready = CountDownLatch(1)
+    var closed = false
+    var remote: IBinder? = null
+    var failure = "Themes import bridge unavailable; check the Themes module scope"
+    val connection = object : ServiceConnection {
+      override fun onServiceConnected(name: ComponentName, service: IBinder) = synchronized(lock) {
+        if (!closed) { remote = service; ready.countDown() }
+      }
+      override fun onServiceDisconnected(name: ComponentName) = synchronized(lock) {
+        if (!closed) {
+          remote = null
+          failure = "Themes import bridge disconnected"
+          ready.countDown()
+        }
+      }
+      override fun onBindingDied(name: ComponentName) = onServiceDisconnected(name)
+      override fun onNullBinding(name: ComponentName) = synchronized(lock) {
+        if (!closed) { remote = null; ready.countDown() }
+      }
+    }
+    // Intent data participates in Android's binding cache key. A new request must not reuse a
+    // guarded Binder from a retired Themes module generation.
+    val intent = Intent(ThemeIconImportRuntime.PRIVATE_ACTION)
+      .setComponent(ComponentName(THEMES_PACKAGE, "$THEMES_PACKAGE.service.ThemePCService"))
+      .setData(Uri.parse("keihome-icon-import://bridge/${UUID.randomUUID()}"))
+    var attempted = false
+    try {
+      checkInterrupted()
+      attempted = true
+      // Direct callbacks do only locked state publication. No reply thread or main-looper work
+      // is created; closing below makes late framework callbacks inert before worker retirement.
+      if (!context.bindService(intent, Context.BIND_AUTO_CREATE, Executor { it.run() }, connection)) {
+        throw UnsupportedContract("Could not bind the Themes import bridge")
+      }
+      if (!ready.await(10, TimeUnit.SECONDS)) throw UnsupportedContract("Themes import bridge bind timed out")
+      checkInterrupted()
+      val binder = synchronized(lock) { remote ?: throw UnsupportedContract(failure) }
+      return action(verifyPcBinder(binder))
+    } finally {
+      synchronized(lock) { closed = true; remote = null }
+      if (attempted) {
+        try { context.unbindService(connection) } catch (_: IllegalArgumentException) { /* No binding was established. */ }
+      }
+    }
+  }
+
+  fun verifyPcBinder(binder: IBinder): IBinder {
+    if (!binder.isBinderAlive || binder.interfaceDescriptor != PC_DESCRIPTOR) {
+      throw UnsupportedContract("Native PC importer ABI mismatch")
+    }
+    return binder
+  }
+
+  fun pcRequest(binder: IBinder, code: Int, value: String): JSONObject {
+    checkInterrupted()
+    val json = transact(
+      binder = binder,
+      descriptor = PC_DESCRIPTOR,
+      code = code,
+      unsupportedMessage = "Unsupported Binder transaction $code",
+      write = { it.writeString(value) },
+      read = { it.readString() },
+    ) ?: throw IOException("Empty native PC reply")
+    return JSONObject(json)
+  }
+
+  fun <T> grantTransact(
+    binder: IBinder,
+    code: Int,
+    unsupportedMessage: String = "Unsupported Binder transaction $code",
+    write: (Parcel) -> Unit,
+    read: (Parcel) -> T,
+  ): T = transact(
+    binder = binder,
+    descriptor = ThemeIconImportRuntime.GRANT_DESCRIPTOR,
+    code = code,
+    unsupportedMessage = unsupportedMessage,
+    write = write,
+    read = read,
+  )
+
+  fun <T> grantTransactOrNull(
+    binder: IBinder,
+    code: Int,
+    write: (Parcel) -> Unit,
+    read: (Parcel) -> T?,
+  ): T? {
+    val data = Parcel.obtain()
+    val reply = Parcel.obtain()
+    try {
+      data.writeInterfaceToken(ThemeIconImportRuntime.GRANT_DESCRIPTOR)
+      write(data)
+      if (!binder.transact(code, data, reply, 0)) return null
+      reply.readException()
+      return read(reply)
+    } finally {
+      reply.recycle()
+      data.recycle()
+    }
+  }
+
+  private fun <T> transact(
+    binder: IBinder,
+    descriptor: String,
+    code: Int,
+    unsupportedMessage: String,
+    write: (Parcel) -> Unit,
+    read: (Parcel) -> T,
+  ): T {
+    val data = Parcel.obtain()
+    val reply = Parcel.obtain()
+    try {
+      data.writeInterfaceToken(descriptor)
+      write(data)
+      if (!binder.transact(code, data, reply, 0)) throw UnsupportedContract(unsupportedMessage)
+      reply.readException()
+      return read(reply)
+    } finally {
+      reply.recycle()
+      data.recycle()
+    }
+  }
+
+  private fun checkInterrupted() {
+    if (Thread.currentThread().isInterrupted) throw InterruptedException("Native icon request interrupted")
+  }
+}

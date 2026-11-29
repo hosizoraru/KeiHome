@@ -39,70 +39,38 @@ internal object ConvertedIconArchive {
     require(file.length() in 1..MAX_BYTES) { "Converted archive size limit" }
     val archive = digest(file)
     var icons: Digests? = null
-    ZipFile(file).use { zip ->
-      require(zip.size() == 3) { "Expected converted description, icons and preview only" }
-      val seen = HashSet<String>()
-      zip.entries().asSequence().forEach { entry ->
-        checkInterrupted()
-        require(!entry.isDirectory && seen.add(entry.name)) { "Duplicate/directory converted entry" }
-        val limit = when (entry.name) {
-          "icons" -> MAX_BYTES
-          "description.xml" -> 64L * 1024
-          "preview/preview_icons_0.png" -> 8L * 1024 * 1024
-          else -> error("Unexpected converted archive entry: ${entry.name}")
-        }
-        require(entry.size in 1..limit) { "Converted entry size limit" }
-        when (entry.name) {
-          "icons" -> {
-            // Single streaming extract into a private temp file computing CRC32 + SHA-1 + SHA-256 inline,
-            // then validate the same central-directory view used by native ZIP readers.
-            val nested = File.createTempFile("keihome-converted-", ".icons", workDirectory)
-            try {
-              val crc = CRC32()
-              val sha1 = MessageDigest.getInstance("SHA-1")
-              val sha256 = MessageDigest.getInstance("SHA-256")
-              zip.getInputStream(entry).use { input ->
-                java.io.BufferedOutputStream(nested.outputStream(), 65536).use { output ->
-                  val buffer = ByteArray(64 * 1024)
-                  var copied = 0L
-                  while (true) {
-                    checkInterrupted()
-                    val count = input.read(buffer)
-                    if (count < 0) break
-                    if (count == 0) continue
-                    copied += count
-                    require(copied <= entry.size) { "Converted expanded size limit" }
-                    output.write(buffer, 0, count)
-                    crc.update(buffer, 0, count)
-                    sha1.update(buffer, 0, count)
-                    sha256.update(buffer, 0, count)
-                  }
-                  require(copied == entry.size) { "Converted entry length mismatch" }
-                }
-              }
-              require(crc.value == entry.crc) { "Converted entry CRC mismatch" }
-              val hashes = Digests(hex(sha1.digest()), hex(sha256.digest()))
-              if (origin == LOCAL_NATIVE) LocalNativeIconValidator.validate(nested) else validateIcons(nested)
-              icons = hashes
-            } finally { removeValidationCopy(nested) }
-          }
-          "description.xml" -> {
-            val bytes = zip.getInputStream(entry).use { readLimited(it, limit) }
-            require(bytes.size.toLong() == entry.size && CRC32().apply { update(bytes) }.value == entry.crc) {
-              "Converted entry CRC mismatch"
+    inspectOuterEnvelope(file) { zip, entry ->
+      // Single streaming extract into a private temp file computing CRC32 + SHA-1 + SHA-256 inline,
+      // then validate the same central-directory view used by native ZIP readers.
+      val nested = File.createTempFile("keihome-converted-", ".icons", workDirectory)
+      try {
+        val crc = CRC32()
+        val sha1 = MessageDigest.getInstance("SHA-1")
+        val sha256 = MessageDigest.getInstance("SHA-256")
+        zip.getInputStream(entry).use { input ->
+          java.io.BufferedOutputStream(nested.outputStream(), 65536).use { output ->
+            val buffer = ByteArray(64 * 1024)
+            var copied = 0L
+            while (true) {
+              checkInterrupted()
+              val count = input.read(buffer)
+              if (count < 0) break
+              if (count == 0) continue
+              copied += count
+              require(copied <= entry.size) { "Converted expanded size limit" }
+              output.write(buffer, 0, count)
+              crc.update(buffer, 0, count)
+              sha1.update(buffer, 0, count)
+              sha256.update(buffer, 0, count)
             }
-            validateDescription(bytes)
-          }
-          else -> {
-            val bytes = zip.getInputStream(entry).use { readLimited(it, limit) }
-            require(bytes.size.toLong() == entry.size && CRC32().apply { update(bytes) }.value == entry.crc) {
-              "Converted entry CRC mismatch"
-            }
-            validatePng(bytes, 1024)
+            require(copied == entry.size) { "Converted entry length mismatch" }
           }
         }
-      }
-      require(seen == setOf("description.xml", "icons", "preview/preview_icons_0.png"))
+        require(crc.value == entry.crc) { "Converted entry CRC mismatch" }
+        val hashes = Digests(hex(sha1.digest()), hex(sha256.digest()))
+        if (origin == LOCAL_NATIVE) LocalNativeIconValidator.validate(nested) else validateIcons(nested)
+        icons = hashes
+      } finally { removeValidationCopy(nested) }
     }
     require(digest(file) == archive) { "Converted archive changed during inspection" }
     return Proof(origin, archive, requireNotNull(icons))
@@ -119,6 +87,17 @@ internal object ConvertedIconArchive {
     require(file.length() in 1..MAX_BYTES) { "Converted archive size limit" }
     require(extractedIcons.isFile && extractedIcons.length() in 1..MAX_BYTES) { "Converted icons size limit" }
     val archive = digest(file)
+    inspectOuterEnvelope(file) { zip, entry ->
+      require(entry.size == extractedIcons.length()) { "Converted entry length mismatch" }
+      val crc = CRC32()
+      val actual = zip.getInputStream(entry).use { digest(it, entry.size, crc) }
+      require(crc.value == entry.crc && actual == expectedIcons) { "Converted entry integrity mismatch" }
+      if (origin == LOCAL_NATIVE) LocalNativeIconValidator.validate(extractedIcons) else validateIcons(extractedIcons)
+    }
+    return Proof(origin, archive, expectedIcons)
+  }
+
+  private fun inspectOuterEnvelope(file: File, inspectIcons: (ZipFile, ZipEntry) -> Unit) {
     ZipFile(file).use { zip ->
       require(zip.size() == 3) { "Expected converted description, icons and preview only" }
       val seen = HashSet<String>()
@@ -133,13 +112,7 @@ internal object ConvertedIconArchive {
         }
         require(entry.size in 1..limit) { "Converted entry size limit" }
         when (entry.name) {
-          "icons" -> {
-            require(entry.size == extractedIcons.length()) { "Converted entry length mismatch" }
-            val crc = CRC32()
-            val actual = zip.getInputStream(entry).use { digest(it, entry.size, crc) }
-            require(crc.value == entry.crc && actual == expectedIcons) { "Converted entry integrity mismatch" }
-            if (origin == LOCAL_NATIVE) LocalNativeIconValidator.validate(extractedIcons) else validateIcons(extractedIcons)
-          }
+          "icons" -> inspectIcons(zip, entry)
           "description.xml" -> {
             val bytes = zip.getInputStream(entry).use { readLimited(it, limit) }
             require(bytes.size.toLong() == entry.size && CRC32().apply { update(bytes) }.value == entry.crc) {
@@ -158,7 +131,6 @@ internal object ConvertedIconArchive {
       }
       require(seen == setOf("description.xml", "icons", "preview/preview_icons_0.png"))
     }
-    return Proof(origin, archive, expectedIcons)
   }
 
   /** Applies the origin's icons-module admission to a bare icons archive, such as a fixed-appearance copy. */
@@ -180,7 +152,13 @@ internal object ConvertedIconArchive {
     return file.inputStream().use { digest(it, MAX_BYTES) }
   }
 
-  private fun digest(input: InputStream, limit: Long, crc: CRC32? = null): Digests {
+  internal fun digest(
+    input: InputStream,
+    limit: Long,
+    crc: CRC32? = null,
+    onLimitExceeded: () -> Throwable = { IllegalArgumentException("Converted expanded size limit") },
+    onLengthMismatch: () -> Throwable = { IllegalArgumentException("Converted entry length mismatch") },
+  ): Digests {
     val sha1 = MessageDigest.getInstance("SHA-1") // Native identity; SHA-256 binds the approval.
     val sha256 = MessageDigest.getInstance("SHA-256")
     val buffer = ByteArray(64 * 1024)
@@ -189,15 +167,16 @@ internal object ConvertedIconArchive {
       checkInterrupted()
       val size = input.read(buffer)
       if (size < 0) break
+      if (size == 0) continue
       count += size
-      require(count <= limit) { "Converted expanded size limit" }
+      if (count > limit) throw onLimitExceeded()
       sha1.update(buffer, 0, size); sha256.update(buffer, 0, size); crc?.update(buffer, 0, size)
     }
-    if (crc != null) require(count == limit) { "Converted entry length mismatch" }
+    if (crc != null && count != limit) throw onLengthMismatch()
     return Digests(hex(sha1.digest()), hex(sha256.digest()))
   }
 
-  private fun hex(bytes: ByteArray): String {
+  internal fun hex(bytes: ByteArray): String {
     val chars = CharArray(bytes.size * 2)
     val digits = "0123456789abcdef"
     for (i in bytes.indices) {

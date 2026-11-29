@@ -285,163 +285,21 @@ internal class ThemeIconImportRuntime(
     return candidates.singleOrNull() ?: error("Expected one live native PC Binder field, found ${candidates.size}")
   }
 
-  private fun guardedBinder(native: IBinder, context: Context): IBinder = object : Binder() {
-    init { attachInterface(null, PC_DESCRIPTOR) }
+  private val bridgeDispatcher = ThemeBridgeDispatcher(
+    gate = gate,
+    isGrantsReady = { grantsReady },
+    registerConverted = { ctx, path, localId, proof -> grants.register(ctx, path, localId, proof) },
+    registeredContent = { ctx, localId, primary -> grants.registeredContent(ctx, localId, primary) },
+    authorizeAutoApply = { ctx, token, local -> NativeIconAutoApply.authorize(ctx, token, local) },
+    appearance = ::appearance,
+    log = { priority, message, failure ->
+      if (failure == null) xposed.log(priority, TAG, message)
+      else xposed.log(priority, TAG, message, failure)
+    },
+  )
 
-    override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-      if (!gate.enter()) throw SecurityException("Themes import bridge retired")
-      try {
-        // onBind runs on the service main thread and cannot authenticate its client. Enforce
-        // ownership at every transaction, including descriptor queries, before exposing data.
-        if (getCallingUid() != 1000) throw SecurityException("Themes import bridge requires system UID")
-        if (code == IBinder.INTERFACE_TRANSACTION) {
-          requireNotNull(reply).writeString(PC_DESCRIPTOR)
-          return true
-        }
-        if (code == REGISTER_CONVERTED) {
-          require(flags and IBinder.FLAG_ONEWAY == 0 && reply != null) {
-            "Converted registration requires a synchronous reply"
-          }
-          data.enforceInterface(GRANT_DESCRIPTOR)
-          fun read() = requireNotNull(data.readString()).also { require(it.length in 1..4096) }
-          val origin = read()
-          val path = read()
-          val localId = read()
-          val proof = ConvertedIconArchive.Proof(origin,
-            ConvertedIconArchive.Digests(read(), read()), ConvertedIconArchive.Digests(read(), read()))
-          require(data.dataAvail() == 0)
-          try {
-            check(grantsReady) { "Converted approval hooks unavailable" }
-            grants.register(context, path, localId, proof)
-            reply.writeNoException()
-            reply.writeInt(1)
-          } catch (failure: Exception) {
-            if (failure is InterruptedException) Thread.currentThread().interrupt()
-            reply.writeNoException()
-            reply.writeInt(0)
-            reply.writeString("${failure.javaClass.simpleName}: ${failure.message}".take(512))
-          }
-          return true
-        }
-        if (code == AUTHORIZE_AUTO_APPLY) {
-          require(flags and IBinder.FLAG_ONEWAY == 0 && reply != null)
-          data.enforceInterface(GRANT_DESCRIPTOR)
-          val token = requireNotNull(data.readString())
-          val local = requireNotNull(data.readString())
-          require(data.dataAvail() == 0)
-          val accepted = NativeIconAutoApply.authorize(context, token, local)
-          reply.writeNoException()
-          reply.writeInt(if (accepted) 1 else 0)
-          return true
-        }
-        if (code == REGISTER_APPEARANCE_VARIANTS) {
-          require(flags and IBinder.FLAG_ONEWAY == 0 && reply != null)
-          data.enforceInterface(GRANT_DESCRIPTOR)
-          fun read() = requireNotNull(data.readString()).also { require(it.length in 1..4096) }
-          val localId = read()
-          val primary = ConvertedIconArchive.Digests(read(), read())
-          val lightPath = read()
-          val light = ConvertedIconArchive.Digests(read(), read())
-          val darkPath = read()
-          val dark = ConvertedIconArchive.Digests(read(), read())
-          val paletteFlattened = data.readInt() == 1
-          require(data.dataAvail() == 0)
-          try {
-            check(grantsReady) { "Converted approval hooks unavailable" }
-            val content = grants.registeredContent(context, localId, primary)
-            appearance(context).register(localId, primary, content, java.io.File(lightPath), light,
-              java.io.File(darkPath), dark, paletteFlattened)
-            xposed.log(Log.INFO, TAG, "Registered fixed-appearance icons for $localId")
-            reply.writeNoException()
-            reply.writeInt(1)
-          } catch (failure: Exception) {
-            if (failure is InterruptedException) Thread.currentThread().interrupt()
-            reply.writeNoException()
-            reply.writeInt(0)
-            reply.writeString("${failure.javaClass.simpleName}: ${failure.message}".take(512))
-          }
-          return true
-        }
-        if (code == UNREGISTER_APPEARANCE_VARIANTS) {
-          require(flags and IBinder.FLAG_ONEWAY == 0 && reply != null)
-          data.enforceInterface(GRANT_DESCRIPTOR)
-          fun read() = requireNotNull(data.readString()).also { require(it.length in 1..4096) }
-          val primary = ConvertedIconArchive.Digests(read(), read())
-          require(data.dataAvail() == 0)
-          val status = try {
-            check(grantsReady) { "Converted approval hooks unavailable" }
-            appearance(context).unregister(primary).status
-          } catch (failure: Exception) {
-            if (failure is InterruptedException) Thread.currentThread().interrupt()
-            xposed.log(Log.WARN, TAG, "Fixed-appearance icon removal failed", failure)
-            "failed ${failure.javaClass.simpleName}"
-          }
-          reply.writeNoException()
-          reply.writeString(status)
-          return true
-        }
-        if (code == SYNC_APPEARANCE_VARIANT) {
-          require(flags and IBinder.FLAG_ONEWAY == 0 && reply != null)
-          data.enforceInterface(GRANT_DESCRIPTOR)
-          val night = data.readInt() == 1
-          val palette = data.readInt() == 1
-          require(data.dataAvail() == 0)
-          val result = try {
-            appearance(context).sync(night, palette)
-          } catch (failure: Exception) {
-            if (failure is InterruptedException) Thread.currentThread().interrupt()
-            xposed.log(Log.WARN, TAG, "Fixed-appearance icon swap failed", failure)
-            ThemeAppearanceVariants.SyncResult("failed ${failure.javaClass.simpleName}", null)
-          }
-          reply.writeNoException()
-          reply.writeString(result.status)
-          val prepared = result.prepared
-          reply.writeInt(if (prepared == null) 0 else 1)
-          if (prepared != null) {
-            reply.writeInt(if (prepared.activeNight) 1 else 0)
-            reply.writeLongArray(prepared.activeKey.toLongArray())
-            reply.writeString(prepared.stagedPath)
-            reply.writeInt(if (prepared.stagedNight) 1 else 0)
-            reply.writeLongArray(prepared.stagedKey.toLongArray())
-          }
-          return true
-        }
-        if (code == OPEN_APPEARANCE_PRIMARY) {
-          require(flags and IBinder.FLAG_ONEWAY == 0 && reply != null)
-          data.enforceInterface(GRANT_DESCRIPTOR)
-          val exportPreview = data.readInt() == 1
-          val expectedSha256 = if (exportPreview) requireNotNull(data.readString()) else null
-          val selectionNames = if (exportPreview) {
-            val count = data.readInt()
-            require(count in 1..16_384)
-            HashSet<String>(count).apply {
-              repeat(count) { add(requireNotNull(data.readString())) }
-            }
-          } else null
-          require(data.dataAvail() == 0)
-          val result = try {
-            if (!exportPreview) appearance(context).activePrimarySha256()
-            else appearance(context).exportActivePrimaryPreview(
-              requireNotNull(expectedSha256), requireNotNull(selectionNames))
-          } catch (failure: Exception) {
-            if (failure is InterruptedException) Thread.currentThread().interrupt()
-            xposed.log(Log.WARN, TAG, "Primary appearance preview unavailable", failure)
-            null
-          }
-          reply.writeNoException()
-          if (result == null) {
-            reply.writeInt(0)
-          } else {
-            reply.writeInt(1)
-            reply.writeString(result)
-          }
-          return true
-        }
-        if (code != 2 && code != 5) throw SecurityException("Unsupported Themes import bridge transaction")
-        return native.transact(code, data, reply, flags)
-      } finally { gate.leave() }
-    }
-  }
+  private fun guardedBinder(native: IBinder, context: Context): IBinder =
+    bridgeDispatcher.createBinder(native, context)
 
   companion object {
     const val PACKAGE_NAME = "com.android.thememanager"

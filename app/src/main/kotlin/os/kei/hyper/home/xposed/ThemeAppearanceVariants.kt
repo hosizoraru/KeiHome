@@ -111,53 +111,7 @@ internal class ThemeAppearanceVariants(private val context: Context) {
       val primaryFile = File(record.primaryContent)
       val primaryKey = statKey(primaryFile) ?: return null
       if (currentDigest(primaryFile, primaryKey) != record.primary) return null
-      val limits = IconPackLimits()
-      require(primaryFile.length() in 1..limits.maxInputBytes)
-      val selection = CurrentIconSnapshotSelection(selectionNames)
-      val staged = File(active.parentFile, "${STAGED_PREFIX}preview-${UUID.randomUUID()}.tmp")
-      val written = hashSetOf<String>()
-      val budget = CurrentIconSnapshotBudget(limits) {
-        if (Thread.currentThread().isInterrupted) throw InterruptedException()
-      }
-      var keep = false
-      try {
-        staged.outputStream().use { stream ->
-          ZipOutputStream(budget.boundedOutput(stream)).use { output ->
-            fun writeEntry(name: String, size: Long, open: () -> java.io.InputStream) {
-              IconPackArchive.validatePath(name)
-              if (!written.add(name)) return
-              output.putNextEntry(ZipEntry(name))
-              open().use { budget.copy(it, output, size) }
-              output.closeEntry()
-            }
-            ZipFile(primaryFile).use { zip ->
-              require(zip.size() <= limits.maxEntries)
-              val originalNames = nativeFallbackProtectedNames(zip.entries().asSequence().map {
-                if (Thread.currentThread().isInterrupted) throw InterruptedException()
-                IconPackArchive.validatePath(it.name)
-                it.name
-              })
-              zip.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
-                if (Thread.currentThread().isInterrupted) throw InterruptedException()
-                if (entry.name == IconBuildInventory.NAMES_PATH) return@forEach
-                if (!selection.includes(entry.name)) return@forEach
-                require(entry.size in 0..limits.maxEntryBytes && entry.compressedSize >= 0 &&
-                  entry.size <= maxOf(1L, entry.compressedSize) * limits.maxCompressionRatio)
-                val crc = CRC32()
-                writeEntry(entry.name, entry.size) { CheckedInputStream(zip.getInputStream(entry), crc) }
-                require(crc.value == entry.crc) { "Primary preview source CRC mismatch" }
-              }
-              val encoded = IconBuildInventory.encodeNames(originalNames)
-              writeEntry(IconBuildInventory.NAMES_PATH, encoded.size.toLong()) { encoded.inputStream() }
-            }
-          }
-        }
-        matchActiveMetadata(active, staged)
-        keep = true
-        staged.path
-      } finally {
-        if (!keep) Files.deleteIfExists(staged.toPath())
-      }
+      AppearancePreviewExporter.export(active, primaryFile, selectionNames, ::matchActiveMetadata)
     }
 
   fun register(
@@ -474,6 +428,7 @@ internal class ThemeAppearanceVariants(private val context: Context) {
     val stream = file.startWrite()
     try {
       stream.write(bytes)
+      stream.fd.sync()
       file.finishWrite(stream)
     } catch (failure: Throwable) {
       file.failWrite(stream)

@@ -125,11 +125,11 @@ internal object NativeIconPackManager {
     var completed = false
     try {
       return asSystemWorker {
-        verifyInstalledContract(context)
+        ThemePcBridge.verifyInstalledContract(context)
         val staged = copyToStage(File(validatedMtzPath))
         stage = staged.file
         val archive = inspectArchive(staged.file, precomputedOuter = staged.outer)
-        withNativeImporter(context) { pc ->
+        ThemePcBridge.withNativeImporter(context) { pc ->
           val before = localIcons(pc)
           val existing = matches(before, archive)
           if (existing.size > 1) throw IOException("Multiple native Icon records match this archive")
@@ -141,7 +141,7 @@ internal object NativeIconPackManager {
           NativeIconImportStorage.checkAvailable(checkNotNull(stage).length(), stageRoot.usableSpace)
           // Set before transact: transport failure can occur after the native worker accepted it.
           submitted = true
-          val reply = pcRequest(pc, 2, checkNotNull(stage).path)
+          val reply = ThemePcBridge.pcRequest(pc, 2, checkNotNull(stage).path)
           if (reply.opt("code") != "1") throw IOException("Native import rejected or timed out: $reply")
           completed = true
           val found = matches(localIcons(pc), archive)
@@ -162,7 +162,7 @@ internal object NativeIconPackManager {
       return ImportResult(
         status = when {
           submitted -> ImportStatus.UNCERTAIN
-          e is UnsupportedContract -> ImportStatus.UNSUPPORTED
+          e is ThemePcBridge.UnsupportedContract -> ImportStatus.UNSUPPORTED
           e is InvalidArchive -> ImportStatus.INVALID_ARCHIVE
           else -> ImportStatus.FAILED
         },
@@ -191,11 +191,11 @@ internal object NativeIconPackManager {
     if (!importing.compareAndSet(false, true)) return uncertain("Native icon operation still running")
     try {
       return asSystemWorker {
-        verifyInstalledContract(context)
+        ThemePcBridge.verifyInstalledContract(context)
         val original = File(systemOwnedOriginalPath)
         requireOwnedFile(original)
         val archive = inspectArchive(original)
-        val confirmed = withNativeImporter(context) { pc ->
+        val confirmed = ThemePcBridge.withNativeImporter(context) { pc ->
           val found = matches(localIcons(pc), archive)
           val icon = found.singleOrNull() ?: return@withNativeImporter uncertain(
             if (found.isEmpty()) "Imported Icon is not yet observable in the native library"
@@ -244,17 +244,14 @@ internal object NativeIconPackManager {
   }
 
   fun authorizeAutoApply(context: Context, token: String, localId: String): Boolean = asSystemWorker {
-    verifyInstalledContract(context)
-    withNativeImporter(context) { pc ->
-      val data = Parcel.obtain()
-      val reply = Parcel.obtain()
-      try {
-        data.writeInterfaceToken(ThemeIconImportRuntime.GRANT_DESCRIPTOR)
-        data.writeString(token); data.writeString(localId)
-        check(pc.transact(ThemeIconImportRuntime.AUTHORIZE_AUTO_APPLY, data, reply, 0))
-        reply.readException()
-        reply.readInt() == 1
-      } finally { data.recycle(); reply.recycle() }
+    ThemePcBridge.verifyInstalledContract(context)
+    ThemePcBridge.withNativeImporter(context) { pc ->
+      ThemePcBridge.grantTransact(
+        binder = pc,
+        code = ThemeIconImportRuntime.AUTHORIZE_AUTO_APPLY,
+        write = { data -> data.writeString(token); data.writeString(localId) },
+        read = { reply -> reply.readInt() == 1 },
+      )
     }
   }
 
@@ -269,7 +266,7 @@ internal object NativeIconPackManager {
   fun registerAppearanceVariants(context: Context, systemOwnedOriginalPath: String, localId: String,
     proof: ConvertedIconArchive.Proof, beforeThemes: (ConvertedAppearanceVariants) -> Unit,
   ): AppearanceVariants = asSystemWorker {
-    verifyInstalledContract(context)
+    ThemePcBridge.verifyInstalledContract(context)
     val original = File(systemOwnedOriginalPath)
     requireOwnedFile(original)
     ensureStageRoot()
@@ -307,7 +304,10 @@ internal object NativeIconPackManager {
           }
         }
       }
-      val primaryDigests = ConvertedIconArchive.Digests(hex(primarySha1.digest()), hex(primarySha256.digest()))
+      val primaryDigests = ConvertedIconArchive.Digests(
+        ConvertedIconArchive.hex(primarySha1.digest()),
+        ConvertedIconArchive.hex(primarySha256.digest()),
+      )
       if (primaryDigests != proof.icons) {
         throw InvalidArchive("Imported icons no longer match the converted proof")
       }
@@ -327,20 +327,23 @@ internal object NativeIconPackManager {
         Os.chmod(file.path, 0x1a4) // 0644: Themes copies these into its own storage.
       }
       Os.chmod(folder.path, 0x1ed)
-      withNativeImporter(context) { pc ->
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        try {
-          data.writeInterfaceToken(ThemeIconImportRuntime.GRANT_DESCRIPTOR)
-          listOf(localId, proof.icons.sha1, proof.icons.sha256, light.path, lightDigest.sha1, lightDigest.sha256,
-            dark.path, darkDigest.sha1, darkDigest.sha256).forEach(data::writeString)
-          data.writeInt(if (result.paletteFlattened > 0) 1 else 0)
-          if (!pc.transact(ThemeIconImportRuntime.REGISTER_APPEARANCE_VARIANTS, data, reply, 0)) {
-            throw UnsupportedContract("Fixed-appearance bridge unavailable")
-          }
-          reply.readException()
-          if (reply.readInt() != 1) throw IOException(reply.readString() ?: "Themes rejected appearance copies")
-        } finally { data.recycle(); reply.recycle() }
+      ThemePcBridge.withNativeImporter(context) { pc ->
+        ThemePcBridge.grantTransact(
+          binder = pc,
+          code = ThemeIconImportRuntime.REGISTER_APPEARANCE_VARIANTS,
+          unsupportedMessage = "Fixed-appearance bridge unavailable",
+          write = { data ->
+            listOf(
+              localId, proof.icons.sha1, proof.icons.sha256,
+              light.path, lightDigest.sha1, lightDigest.sha256,
+              dark.path, darkDigest.sha1, darkDigest.sha256,
+            ).forEach(data::writeString)
+            data.writeInt(if (result.paletteFlattened > 0) 1 else 0)
+          },
+          read = { reply ->
+            if (reply.readInt() != 1) throw IOException(reply.readString() ?: "Themes rejected appearance copies")
+          },
+        )
       }
       AppearanceVariants(digests, result.flattened, result.paletteFlattened)
     } finally {
@@ -355,20 +358,15 @@ internal object NativeIconPackManager {
    */
   fun unregisterAppearanceVariants(context: Context, primary: ConvertedIconArchive.Digests): AppearanceSync =
     asSystemWorker {
-      verifyInstalledContract(context)
-      withNativeImporter(context) { pc ->
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        try {
-          data.writeInterfaceToken(ThemeIconImportRuntime.GRANT_DESCRIPTOR)
-          data.writeString(primary.sha1)
-          data.writeString(primary.sha256)
-          if (!pc.transact(ThemeIconImportRuntime.UNREGISTER_APPEARANCE_VARIANTS, data, reply, 0)) {
-            throw UnsupportedContract("Fixed-appearance bridge unavailable")
-          }
-          reply.readException()
-          AppearanceSync(reply.readString() ?: "unknown", null)
-        } finally { data.recycle(); reply.recycle() }
+      ThemePcBridge.verifyInstalledContract(context)
+      ThemePcBridge.withNativeImporter(context) { pc ->
+        ThemePcBridge.grantTransact(
+          binder = pc,
+          code = ThemeIconImportRuntime.UNREGISTER_APPEARANCE_VARIANTS,
+          unsupportedMessage = "Fixed-appearance bridge unavailable",
+          write = { data -> data.writeString(primary.sha1); data.writeString(primary.sha256) },
+          read = { reply -> AppearanceSync(reply.readString() ?: "unknown", null) },
+        )
       }
     }
 
@@ -385,30 +383,30 @@ internal object NativeIconPackManager {
    * the registered copies, and to stage the opposite copy for the next pre-dispatch swap.
    */
   fun syncAppearanceVariant(context: Context, night: Boolean, paletteEnabled: Boolean): AppearanceSync = asSystemWorker {
-    verifyInstalledContract(context)
-    withNativeImporter(context) { pc ->
-      val data = Parcel.obtain()
-      val reply = Parcel.obtain()
-      try {
-        data.writeInterfaceToken(ThemeIconImportRuntime.GRANT_DESCRIPTOR)
-        data.writeInt(if (night) 1 else 0)
-        data.writeInt(if (paletteEnabled) 1 else 0)
-        if (!pc.transact(ThemeIconImportRuntime.SYNC_APPEARANCE_VARIANT, data, reply, 0)) {
-          throw UnsupportedContract("Fixed-appearance bridge unavailable")
-        }
-        reply.readException()
-        val status = reply.readString() ?: "unknown"
-        val prepared = if (reply.readInt() != 1) null else {
-          val activeNight = reply.readInt() == 1
-          val activeKey = AppearanceFileKey.of(reply.createLongArray())
-          val stagedPath = reply.readString()
-          val stagedNight = reply.readInt() == 1
-          val stagedKey = AppearanceFileKey.of(reply.createLongArray())
-          if (activeKey == null || stagedKey == null || stagedPath == null) null
-          else AppearanceFastSwap.State(activeKey, activeNight, stagedPath, stagedKey, stagedNight)
-        }
-        AppearanceSync(status, prepared)
-      } finally { data.recycle(); reply.recycle() }
+    ThemePcBridge.verifyInstalledContract(context)
+    ThemePcBridge.withNativeImporter(context) { pc ->
+      ThemePcBridge.grantTransact(
+        binder = pc,
+        code = ThemeIconImportRuntime.SYNC_APPEARANCE_VARIANT,
+        unsupportedMessage = "Fixed-appearance bridge unavailable",
+        write = { data ->
+          data.writeInt(if (night) 1 else 0)
+          data.writeInt(if (paletteEnabled) 1 else 0)
+        },
+        read = { reply ->
+          val status = reply.readString() ?: "unknown"
+          val prepared = if (reply.readInt() != 1) null else {
+            val activeNight = reply.readInt() == 1
+            val activeKey = AppearanceFileKey.of(reply.createLongArray())
+            val stagedPath = reply.readString()
+            val stagedNight = reply.readInt() == 1
+            val stagedKey = AppearanceFileKey.of(reply.createLongArray())
+            if (activeKey == null || stagedKey == null || stagedPath == null) null
+            else AppearanceFastSwap.State(activeKey, activeNight, stagedPath, stagedKey, stagedNight)
+          }
+          AppearanceSync(status, prepared)
+        },
+      )
     }
   }
 
@@ -418,20 +416,16 @@ internal object NativeIconPackManager {
    */
   fun activeAppearancePrimarySha256(context: Context): String? = try {
     asSystemWorker {
-      verifyInstalledContract(context)
-      withNativeImporter(context) { pc ->
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        try {
-          data.writeInterfaceToken(ThemeIconImportRuntime.GRANT_DESCRIPTOR)
-          data.writeInt(0)
-          if (!pc.transact(ThemeIconImportRuntime.OPEN_APPEARANCE_PRIMARY, data, reply, 0)) {
-            return@withNativeImporter null
-          }
-          reply.readException()
-          if (reply.readInt() != 1) return@withNativeImporter null
-          reply.readString()?.takeIf { it.length == 64 }
-        } finally { data.recycle(); reply.recycle() }
+      ThemePcBridge.verifyInstalledContract(context)
+      ThemePcBridge.withNativeImporter(context) { pc ->
+        ThemePcBridge.grantTransactOrNull(
+          binder = pc,
+          code = ThemeIconImportRuntime.OPEN_APPEARANCE_PRIMARY,
+          write = { it.writeInt(0) },
+          read = { reply ->
+            if (reply.readInt() != 1) null else reply.readString()?.takeIf { it.length == 64 }
+          },
+        )
       }
     }
   } catch (failure: Exception) {
@@ -450,28 +444,27 @@ internal object NativeIconPackManager {
   ): File? = try {
     if (selectionNames.isEmpty() || selectionNames.size > 16_384) null
     else asSystemWorker {
-      verifyInstalledContract(context)
-      withNativeImporter(context) { pc ->
-        val data = Parcel.obtain()
-        val reply = Parcel.obtain()
-        try {
-          data.writeInterfaceToken(ThemeIconImportRuntime.GRANT_DESCRIPTOR)
-          data.writeInt(1)
-          data.writeString(expectedPrimarySha256)
-          data.writeInt(selectionNames.size)
-          for (name in selectionNames) data.writeString(name)
-          if (!pc.transact(ThemeIconImportRuntime.OPEN_APPEARANCE_PRIMARY, data, reply, 0)) {
-            return@withNativeImporter null
-          }
-          reply.readException()
-          if (reply.readInt() != 1) return@withNativeImporter null
-          val stagedPath = reply.readString() ?: return@withNativeImporter null
-          val file = File(stagedPath)
-          if (file.parentFile?.path == "/data/system/theme" &&
-            file.name.startsWith("${ThemeAppearanceVariants.STAGED_PREFIX}preview-") &&
-            file.name.endsWith(".tmp") && file.isFile) file
-          else null
-        } finally { data.recycle(); reply.recycle() }
+      ThemePcBridge.verifyInstalledContract(context)
+      ThemePcBridge.withNativeImporter(context) { pc ->
+        ThemePcBridge.grantTransactOrNull(
+          binder = pc,
+          code = ThemeIconImportRuntime.OPEN_APPEARANCE_PRIMARY,
+          write = { data ->
+            data.writeInt(1)
+            data.writeString(expectedPrimarySha256)
+            data.writeInt(selectionNames.size)
+            for (name in selectionNames) data.writeString(name)
+          },
+          read = { reply ->
+            if (reply.readInt() != 1) return@grantTransactOrNull null
+            val stagedPath = reply.readString() ?: return@grantTransactOrNull null
+            val file = File(stagedPath)
+            if (file.parentFile?.path == "/data/system/theme" &&
+              file.name.startsWith("${ThemeAppearanceVariants.STAGED_PREFIX}preview-") &&
+              file.name.endsWith(".tmp") && file.isFile) file
+            else null
+          },
+        )
       }
     }
   } catch (failure: Exception) {
@@ -488,19 +481,21 @@ internal object NativeIconPackManager {
       // ConvertedIconGrants.register performs the authoritative fail-closed ConvertedIconArchive.inspect
       // on stage and rejects any mismatch before granting approval.
       val proof = ConvertedIconArchive.Proof(origin, archive.archive, archive.icons)
-      val data = Parcel.obtain()
-      val reply = Parcel.obtain()
-      try {
-        data.writeInterfaceToken(ThemeIconImportRuntime.GRANT_DESCRIPTOR)
-        listOf(origin, stage.path, requireNotNull(result.localId), proof.archive.sha1,
-          proof.archive.sha256, proof.icons.sha1, proof.icons.sha256).forEach(data::writeString)
-        if (!pc.transact(ThemeIconImportRuntime.REGISTER_CONVERTED, data, reply, 0)) {
-          throw UnsupportedContract("Converted icon eligibility bridge unavailable")
-        }
-        reply.readException()
-        if (reply.readInt() != 1) throw IOException(reply.readString() ?: "Converted approval rejected")
-        result.copy(convertedReady = true, convertedProof = proof)
-      } finally { data.recycle(); reply.recycle() }
+      ThemePcBridge.grantTransact(
+        binder = pc,
+        code = ThemeIconImportRuntime.REGISTER_CONVERTED,
+        unsupportedMessage = "Converted icon eligibility bridge unavailable",
+        write = { data ->
+          listOf(
+            origin, stage.path, requireNotNull(result.localId),
+            proof.archive.sha1, proof.archive.sha256, proof.icons.sha1, proof.icons.sha256,
+          ).forEach(data::writeString)
+        },
+        read = { reply ->
+          if (reply.readInt() != 1) throw IOException(reply.readString() ?: "Converted approval rejected")
+          result.copy(convertedReady = true, convertedProof = proof)
+        },
+      )
     } catch (failure: Exception) { grantUnavailable(result, failure) }
   }
 
@@ -558,96 +553,6 @@ internal object NativeIconPackManager {
     } ?: throw IOException("Native icon identity provider unavailable")
   }
 
-  private fun verifyInstalledContract(context: Context) {
-    val info = context.packageManager.getPackageInfo(THEMES, 0)
-    val app = info.applicationInfo ?: throw UnsupportedContract("Themes application info unavailable")
-    if (app.uid < 0 ||
-      app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) {
-      throw UnsupportedContract("Themes system application identity unavailable")
-    }
-    val service = context.packageManager.getServiceInfo(ComponentName(THEMES, "$THEMES.service.ThemePCService"), 0)
-    if (!service.exported || service.applicationInfo.uid != app.uid) {
-      throw UnsupportedContract("Native PC service identity mismatch")
-    }
-  }
-
-  private fun <T> withNativeImporter(context: Context, action: (IBinder) -> T): T {
-    val lock = Any()
-    val ready = CountDownLatch(1)
-    var closed = false
-    var remote: IBinder? = null
-    var failure = "Themes import bridge unavailable; check the Themes module scope"
-    val connection = object : ServiceConnection {
-      override fun onServiceConnected(name: ComponentName, service: IBinder) = synchronized(lock) {
-        if (!closed) { remote = service; ready.countDown() }
-      }
-      override fun onServiceDisconnected(name: ComponentName) = synchronized(lock) {
-        if (!closed) {
-          remote = null
-          failure = "Themes import bridge disconnected"
-          ready.countDown()
-        }
-      }
-      override fun onBindingDied(name: ComponentName) = onServiceDisconnected(name)
-      override fun onNullBinding(name: ComponentName) = synchronized(lock) {
-        if (!closed) { remote = null; ready.countDown() }
-      }
-    }
-    // Intent data participates in Android's binding cache key. A new request must not reuse a
-    // guarded Binder from a retired Themes module generation.
-    val intent = Intent(ThemeIconImportRuntime.PRIVATE_ACTION)
-      .setComponent(ComponentName(THEMES, "$THEMES.service.ThemePCService"))
-      .setData(Uri.parse("keihome-icon-import://bridge/${UUID.randomUUID()}"))
-    var attempted = false
-    try {
-      checkInterrupted()
-      attempted = true
-      // Direct callbacks do only locked state publication. No reply thread or main-looper work
-      // is created; closing below makes late framework callbacks inert before worker retirement.
-      if (!context.bindService(intent, Context.BIND_AUTO_CREATE, Executor { it.run() }, connection)) {
-        throw UnsupportedContract("Could not bind the Themes import bridge")
-      }
-      if (!ready.await(10, TimeUnit.SECONDS)) throw UnsupportedContract("Themes import bridge bind timed out")
-      checkInterrupted()
-      val binder = synchronized(lock) { remote ?: throw UnsupportedContract(failure) }
-      return action(verifyPcBinder(binder))
-    } finally {
-      synchronized(lock) { closed = true; remote = null }
-      if (attempted) {
-        try { context.unbindService(connection) } catch (_: IllegalArgumentException) { /* No binding was established. */ }
-      }
-    }
-  }
-
-  private fun verifyPcBinder(binder: IBinder): IBinder {
-    if (!binder.isBinderAlive || binder.interfaceDescriptor != PC_DESCRIPTOR) {
-      throw UnsupportedContract("Native PC importer ABI mismatch")
-    }
-    return binder
-  }
-
-  private fun pcRequest(binder: IBinder, code: Int, value: String): JSONObject {
-    checkInterrupted()
-    val json = transact(binder, PC_DESCRIPTOR, code, value) { it.readString() }
-      ?: throw IOException("Empty native PC reply")
-    return JSONObject(json)
-  }
-
-  private fun <T> transact(binder: IBinder, descriptor: String, code: Int, value: String, read: (Parcel) -> T): T {
-    val data = Parcel.obtain()
-    val reply = Parcel.obtain()
-    try {
-      data.writeInterfaceToken(descriptor)
-      data.writeString(value)
-      if (!binder.transact(code, data, reply, 0)) throw UnsupportedContract("Unsupported Binder transaction $code")
-      reply.readException()
-      return read(reply)
-    } finally {
-      reply.recycle()
-      data.recycle()
-    }
-  }
-
   private data class NativeIcon(val localId: String, val name: String?, val hash: String?, val parentHash: String?)
   private data class Archive(val archive: ConvertedIconArchive.Digests, val icons: ConvertedIconArchive.Digests) {
     val hash: String get() = archive.sha1
@@ -656,10 +561,10 @@ internal object NativeIconPackManager {
   private data class StagedCopy(val file: File, val outer: ConvertedIconArchive.Digests)
 
   private fun localIcons(binder: IBinder): List<NativeIcon> {
-    val reply = pcRequest(binder, 5, "Icon") // Case-sensitive component stamp, not "icons" or "Compound".
+    val reply = ThemePcBridge.pcRequest(binder, 5, "Icon") // Case-sensitive component stamp, not "icons" or "Compound".
     if (reply.opt("code") != "1") throw IOException("Native Icon inventory failed")
     val rows = reply.getJSONObject("value").getJSONArray("localResources")
-    if (rows.length() > 700) throw UnsupportedContract("Unexpected native Icon inventory contract")
+    if (rows.length() > 700) throw ThemePcBridge.UnsupportedContract("Unexpected native Icon inventory contract")
     return List(rows.length()) { index ->
       val row = rows.getJSONObject(index)
       NativeIcon(row.string("localId") ?: throw IOException("Native Icon has no localId"),
@@ -711,7 +616,13 @@ internal object NativeIconPackManager {
           restoreThemeLabel(target)
           Os.chmod(target.path, 0x1a4) // 0644: Themes is a different UID; no world/group write.
           Os.chmod(folder.path, 0x1ed) // 0755
-          return StagedCopy(target, ConvertedIconArchive.Digests(hex(outerSha1.digest()), hex(outerSha256.digest())))
+          return StagedCopy(
+            target,
+            ConvertedIconArchive.Digests(
+              ConvertedIconArchive.hex(outerSha1.digest()),
+              ConvertedIconArchive.hex(outerSha256.digest()),
+            ),
+          )
         } catch (e: Exception) {
           removeOwnStage(target)
           throw e
@@ -781,36 +692,14 @@ internal object NativeIconPackManager {
     return Archive(outer, checkNotNull(iconsDigests))
   }
 
-  private fun digest(input: java.io.InputStream, limit: Long, crc: CRC32? = null): ConvertedIconArchive.Digests {
-    val sha1 = MessageDigest.getInstance("SHA-1") // Exact native content identity.
-    val sha256 = MessageDigest.getInstance("SHA-256") // Binds converted proof across processes.
-    val buffer = ByteArray(64 * 1024)
-    var count = 0L
-    while (true) {
-      checkInterrupted()
-      val size = input.read(buffer)
-      if (size < 0) break
-      if (size == 0) continue
-      count += size
-      if (count > limit) throw InvalidArchive("MTZ expanded size limit")
-      sha1.update(buffer, 0, size)
-      sha256.update(buffer, 0, size)
-      crc?.update(buffer, 0, size)
-    }
-    if (crc != null && count != limit) throw InvalidArchive("MTZ entry length mismatch")
-    return ConvertedIconArchive.Digests(hex(sha1.digest()), hex(sha256.digest()))
-  }
-
-  private fun hex(bytes: ByteArray): String {
-    val chars = CharArray(bytes.size * 2)
-    val digits = "0123456789abcdef"
-    for (i in bytes.indices) {
-      val v = bytes[i].toInt() and 0xff
-      chars[i * 2] = digits[v ushr 4]
-      chars[i * 2 + 1] = digits[v and 0x0f]
-    }
-    return String(chars)
-  }
+  private fun digest(input: java.io.InputStream, limit: Long, crc: CRC32? = null): ConvertedIconArchive.Digests =
+    ConvertedIconArchive.digest(
+      input = input,
+      limit = limit,
+      crc = crc,
+      onLimitExceeded = { InvalidArchive("MTZ expanded size limit") },
+      onLengthMismatch = { InvalidArchive("MTZ entry length mismatch") },
+    )
 
   private fun removeOwnStage(file: File) {
     // Only paths created by this invocation reach here; never recursively delete user/native data.
@@ -823,7 +712,7 @@ internal object NativeIconPackManager {
   }
 
   private inline fun <T> asSystemWorker(action: () -> T): T {
-    if (Process.myUid() != 1000) throw UnsupportedContract("Requires the existing system module")
+    if (Process.myUid() != 1000) throw ThemePcBridge.UnsupportedContract("Requires the existing system module")
     if (Looper.myLooper() == Looper.getMainLooper()) throw IllegalStateException("Requires a worker thread")
     checkInterrupted()
     val token = Binder.clearCallingIdentity()
@@ -832,6 +721,5 @@ internal object NativeIconPackManager {
 
   private fun String?.nonBlank(): String? = this?.takeIf { it.isNotBlank() }
   private fun JSONObject.string(key: String): String? = (opt(key) as? String).nonBlank()
-  private class UnsupportedContract(message: String) : IOException(message)
   private class InvalidArchive(message: String) : IOException(message)
 }

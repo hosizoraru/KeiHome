@@ -46,30 +46,67 @@ internal class IconPackImportMonitor(
   /** Ends Home's process for a user so a new engine reads every icon; returns a status. */
   private val onLauncherRebuild: (userId: Int) -> String = { "unavailable" },
 ) {
-  private val lifecycle = RestartableMonitor<Context>(::Watch, onFailure)
-  fun start(context: Context) = lifecycle.start(context)
-  fun request() = lifecycle.withWorker { (it as Watch).request() }
-  /** Coalesced; runs on the import worker, so it never overlaps a native import. */
-  fun requestAppearanceSync() {
-    if (hasAppearanceVariants()) lifecycle.withWorker { (it as Watch).requestAppearanceSync() }
-  }
-  /** The active icons archive changed; rebuild Home at the next screen-off ([LauncherRebuildSchedule]). */
-  fun requestLauncherRebuild() = lifecycle.withWorker { (it as Watch).requestLauncherRebuild(urgent = false) }
-  fun stop() = lifecycle.stop()
-  fun awaitStopped(deadline: Long) = lifecycle.awaitStopped(deadline)
+  private val importLifecycle = RestartableMonitor<Context>(::ImportWatch, onFailure)
+  private val appearanceLifecycle = RestartableMonitor<Context>(::AppearanceWatch, onFailure)
 
-  private inner class Watch(private val base: Context) : MonitorWorker {
-    override val thread = HandlerThread("KeiHomeIconImport", android.os.Process.THREAD_PRIORITY_DEFAULT)
+  fun start(context: Context) {
+    importLifecycle.start(context)
+    try {
+      appearanceLifecycle.start(context)
+    } catch (failure: Throwable) {
+      importLifecycle.stop()
+      throw failure
+    }
+  }
+
+  fun request() = importLifecycle.withWorker { (it as ImportWatch).request() }
+
+  /** Coalesced on the dedicated appearance worker so slow native imports never starve night swaps. */
+  fun requestAppearanceSync() {
+    if (hasAppearanceVariants()) {
+      appearanceLifecycle.withWorker { (it as AppearanceWatch).requestAppearanceSync() }
+    }
+  }
+
+  /** The active icons archive changed; rebuild Home at the next screen-off ([LauncherRebuildSchedule]). */
+  fun requestLauncherRebuild() = requestLauncherRebuild(urgent = false)
+
+  private fun requestLauncherRebuild(urgent: Boolean) =
+    appearanceLifecycle.withWorker { (it as AppearanceWatch).requestLauncherRebuild(urgent) }
+
+  private fun requestAppearanceSyncUnconditional() =
+    appearanceLifecycle.withWorker { (it as AppearanceWatch).requestAppearanceSync() }
+
+  fun stop() {
+    importLifecycle.stop()
+    appearanceLifecycle.stop()
+  }
+
+  fun awaitStopped(deadline: Long): Boolean {
+    val importStopped = importLifecycle.awaitStopped(deadline)
+    val appearanceStopped = appearanceLifecycle.awaitStopped(deadline)
+    return importStopped && appearanceStopped
+  }
+
+  /**
+   * Dedicated fast scheduler for fixed-appearance swaps, `/data/system/theme/icons` watching,
+   * `ACTION_SCREEN_OFF`/`ON` handling, and deferred launcher rebuilds. Never blocked by slow
+   * `IThemePCService` imports running on [ImportWatch].
+   */
+  private inner class AppearanceWatch(private val base: Context) : MonitorWorker {
+    override val thread = HandlerThread("KeiHomeAppearanceSync", android.os.Process.THREAD_PRIORITY_DEFAULT)
     private val handler by lazy { Handler(thread.looper) }
     @Volatile override var closed = false
       private set
     private val registrations = MonitorRegistrations()
     override val cleanupComplete get() = registrations.complete
-    private var prefs: SharedPreferences? = null
-    private var handled: IconPackImportRequest? = null
-    private var authorization: IconAutoApplyAuthorization? = null
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> request() }
     private val rebuild = LauncherRebuildSchedule()
+
+    /** Active and staged identities from the latest sync; the watcher ignores them. */
+    private var ownKeys: Set<AppearanceFileKey> = emptySet()
+
+    /** Consecutive syncs that found Themes still writing the archive; reset by every new request. */
+    private var appearanceRetries = 0
 
     private fun interactive(): Boolean = base.getSystemService(PowerManager::class.java)?.isInteractive != false
 
@@ -104,8 +141,10 @@ internal class IconPackImportMonitor(
      * Themes writes the applied archive before it sends its theme change. Swapping the copy in
      * as soon as the write lands lets Home's own reload open the copy instead of the original.
      */
-    private val themeDirectory = object : FileObserver(File(ThemeAppearanceVariants.ACTIVE).parentFile!!,
-      CLOSE_WRITE or MOVED_TO) {
+    private val themeDirectory = object : FileObserver(
+      File(ThemeAppearanceVariants.ACTIVE).parentFile!!,
+      CLOSE_WRITE or MOVED_TO,
+    ) {
       override fun onEvent(event: Int, path: String?) {
         if (closed || path != File(ThemeAppearanceVariants.ACTIVE).name) return
         handler.post {
@@ -121,9 +160,6 @@ internal class IconPackImportMonitor(
       }
     }
 
-    /** Active and staged identities from the latest sync; the watcher ignores them. */
-    private var ownKeys: Set<AppearanceFileKey> = emptySet()
-
     private val screenReceiver = object : BroadcastReceiver() {
       override fun onReceive(context: Context, intent: Intent) {
         if (closed) return
@@ -138,27 +174,21 @@ internal class IconPackImportMonitor(
       }
     }
 
-    fun request() {
-      if (closed) return
-      handler.removeCallbacks(import)
-      handler.postDelayed(import, 100)
-    }
-
     fun requestAppearanceSync(delayMs: Long = APPEARANCE_SYNC_DELAY_MS, retry: Boolean = false) {
       if (closed) return
-      if (!retry) appearanceRetries = 0
-      handler.removeCallbacks(appearanceSync)
-      handler.postDelayed(appearanceSync, delayMs)
+      handler.post {
+        if (closed) return@post
+        if (!retry) appearanceRetries = 0
+        handler.removeCallbacks(appearanceSync)
+        handler.postDelayed(appearanceSync, delayMs)
+      }
     }
-
-    /** Consecutive syncs that found Themes still writing the archive; reset by every new request. */
-    private var appearanceRetries = 0
 
     private val appearanceSync = Runnable {
       if (closed || !hasAppearanceVariants()) return@Runnable
       try {
         val user = ActivityManager::class.java.getMethod("getCurrentUser").invoke(null) as Int
-        val context = userContext(user)
+        val context = userContext(base, user)
         if (context.getSystemService(UserManager::class.java)?.isUserUnlocked != true) return@Runnable
         val night = currentNightMode() ?: return@Runnable
         val palette = paletteEnabled(context)
@@ -185,9 +215,56 @@ internal class IconPackImportMonitor(
       }
     }
 
-    private fun userContext(user: Int): Context =
-      Context::class.java.getMethod("createContextAsUser", UserHandle::class.java, Int::class.javaPrimitiveType)
-        .invoke(base, UserHandle.getUserHandleForUid(user * 100_000), 0) as Context
+    override fun start() {
+      thread.start()
+      handler.post {
+        if (closed) return@post
+        // Startup, hot reload and reboot: reconcile the active archive with registered copies.
+        requestAppearanceSync()
+        try {
+          base.registerReceiver(screenReceiver, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+          }, null, handler, Context.RECEIVER_NOT_EXPORTED)
+          registrations.own { base.unregisterReceiver(screenReceiver) }
+        } catch (failure: Exception) { if (!closed) onFailure(failure) }
+        try {
+          themeDirectory.startWatching()
+          registrations.own { themeDirectory.stopWatching() }
+        } catch (failure: Exception) { if (!closed) onFailure(failure) }
+      }
+    }
+
+    override fun stop() {
+      closed = true
+      handler.removeCallbacksAndMessages(null)
+      handler.post {
+        if (registrations.release(onFailure)) {
+          thread.quitSafely()
+        }
+      }
+      thread.interrupt()
+    }
+  }
+
+  /** Dedicated slow worker for blocking `IThemePCService` imports, reconciliation, and variant flattening. */
+  private inner class ImportWatch(private val base: Context) : MonitorWorker {
+    override val thread = HandlerThread("KeiHomeIconImport", android.os.Process.THREAD_PRIORITY_DEFAULT)
+    private val handler by lazy { Handler(thread.looper) }
+    @Volatile override var closed = false
+      private set
+    private val registrations = MonitorRegistrations()
+    override val cleanupComplete get() = registrations.complete
+    private var prefs: SharedPreferences? = null
+    private var handled: IconPackImportRequest? = null
+    private var authorization: IconAutoApplyAuthorization? = null
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> request() }
+
+    fun request() {
+      if (closed) return
+      handler.removeCallbacks(import)
+      handler.postDelayed(import, 100)
+    }
 
     /**
      * Registration failure keeps the imported, system-following archive. An import made without
@@ -210,7 +287,7 @@ internal class IconPackImportMonitor(
         }
         onAppearanceStatus("Fixed-appearance icons registered for $localId: " +
           "${variants.flattened} selectors flattened, ${variants.paletteFlattened} with palette")
-        requestAppearanceSync()
+        requestAppearanceSyncUnconditional()
       } catch (unsupported: NativeAppearanceVariants.NothingToFlatten) {
         onAppearanceStatus("Fixed-appearance icons skipped for $localId: no generated selectors")
       } catch (failure: Exception) {
@@ -231,7 +308,7 @@ internal class IconPackImportMonitor(
           requestLauncherRebuild(urgent = result.afterApply)
         }
         // Publish the staging state of whatever archive is applied now.
-        requestAppearanceSync()
+        requestAppearanceSyncUnconditional()
       } catch (failure: Exception) {
         if (failure is InterruptedException) Thread.currentThread().interrupt()
         else if (!closed) onAppearanceStatus("Fixed-appearance icons not removed for $localId: $failure".take(512))
@@ -288,7 +365,7 @@ internal class IconPackImportMonitor(
       try {
         val user = ActivityManager::class.java.getMethod("getCurrentUser").invoke(null) as Int
         if (user != request.userId) return@Runnable
-        val context = userContext(user)
+        val context = userContext(base, user)
         if (context.getSystemService(UserManager::class.java)?.isUserUnlocked != true) return@Runnable
         sendReport = { notification ->
           context.contentResolver.call(RuntimeStatusInbox.AUTHORITY, IconPackImportProtocol.REPORT_METHOD,
@@ -413,19 +490,6 @@ internal class IconPackImportMonitor(
             current.registerOnSharedPreferenceChangeListener(listener)
           }
           request()
-          // Startup, hot reload and reboot: reconcile the active archive with registered copies.
-          requestAppearanceSync()
-        } catch (failure: Exception) { if (!closed) onFailure(failure) }
-        try {
-          base.registerReceiver(screenReceiver, IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_SCREEN_ON)
-          }, null, handler, Context.RECEIVER_NOT_EXPORTED)
-          registrations.own { base.unregisterReceiver(screenReceiver) }
-        } catch (failure: Exception) { if (!closed) onFailure(failure) }
-        try {
-          themeDirectory.startWatching()
-          registrations.own { themeDirectory.stopWatching() }
         } catch (failure: Exception) { if (!closed) onFailure(failure) }
       }
     }
@@ -443,6 +507,10 @@ internal class IconPackImportMonitor(
       thread.interrupt()
     }
   }
+
+  private fun userContext(base: Context, user: Int): Context =
+    Context::class.java.getMethod("createContextAsUser", UserHandle::class.java, Int::class.javaPrimitiveType)
+      .invoke(base, UserHandle.getUserHandleForUid(user * 100_000), 0) as Context
 
   private fun save(file: AtomicFile, report: NativeIconImportReport, submitted: Boolean, stage: String?,
     convertedProof: ConvertedIconArchive.Proof?) {

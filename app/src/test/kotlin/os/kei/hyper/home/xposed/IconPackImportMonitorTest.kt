@@ -226,6 +226,15 @@ class IconPackImportMonitorTest {
       ::unexpectedFailure).status)
   }
 
+  @Test
+  fun transientThemesBridgeFailureRetriesUntilMaxLimit() {
+    val transient = ThemePcBridge.UnsupportedContract("Themes import bridge unavailable; check the Themes module scope")
+    assertTrue(shouldRetryAppearanceSyncFailure(transient, retries = 0, maxRetries = 3))
+    assertTrue(shouldRetryAppearanceSyncFailure(transient, retries = 2, maxRetries = 3))
+    assertFalse(shouldRetryAppearanceSyncFailure(transient, retries = 3, maxRetries = 3))
+    assertFalse(shouldRetryAppearanceSyncFailure(IOException("disk error"), retries = 0, maxRetries = 3))
+  }
+
   private fun unexpectedFailure(failure: Throwable): Unit = throw AssertionError(failure)
 
   private fun withInput(action: (File) -> Unit) {

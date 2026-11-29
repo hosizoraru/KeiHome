@@ -85,4 +85,39 @@ class ThemeIconImportGateTest {
       executor.shutdownNow()
     }
   }
+
+  @Test fun admissionClosedInterruptsActiveInitializationWorkerBeforeJoin() {
+    val gate = ThemeIconImportGate()
+    val started = CountDownLatch(1)
+    assertTrue(gate.enter())
+    val worker = Thread {
+      started.countDown()
+      try {
+        Thread.sleep(5_000L)
+      } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+      } finally {
+        gate.leave()
+      }
+    }
+    worker.start()
+    assertTrue(started.await(2, TimeUnit.SECONDS))
+
+    var admissionClosedSawRejectedEnter = false
+    assertTrue(
+      gate.retire(
+        workersStopped = {
+          worker.join(1_000L)
+          !worker.isAlive
+        },
+        onAdmissionClosed = {
+          admissionClosedSawRejectedEnter = !gate.enter()
+          worker.interrupt()
+        },
+      ) {},
+    )
+    assertTrue(admissionClosedSawRejectedEnter)
+    assertFalse(worker.isAlive)
+    assertFalse(gate.enter())
+  }
 }

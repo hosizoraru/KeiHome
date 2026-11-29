@@ -209,11 +209,18 @@ internal class ThemeIconImportRuntime(
       try {
         val worker = Thread({
           try { grants.initialize(application) }
+          catch (_: InterruptedException) {
+            initializationScheduled.set(false)
+            Thread.currentThread().interrupt()
+          }
           catch (failure: Exception) {
             initializationScheduled.set(false)
             warnApproval(failure)
           } finally { gate.leave() }
-        }, "KeiHomeConvertedGrants").apply { isDaemon = true }
+        }, "KeiHomeConvertedGrants").apply {
+          isDaemon = true
+          contextClassLoader = ClassLoader.getSystemClassLoader()
+        }
         initializationThread = worker
         worker.start()
       }
@@ -265,12 +272,32 @@ internal class ThemeIconImportRuntime(
 
   /** Never wait on an import from a lifecycle callback. Refuse reload until active calls finish. */
   override fun retire(saveState: () -> Unit): Boolean = gate.retire(
-    workersStopped = { initializationThread?.isAlive != true },
+    workersStopped = ::awaitInitializationStopped,
+    onAdmissionClosed = { initializationThread?.interrupt() },
   ) {
     saveState()
     grants.retire()
     grantsReady = false
     convertedGuard = null
+  }
+
+  private fun awaitInitializationStopped(timeoutMillis: Long = 300L): Boolean {
+    val worker = initializationThread ?: return true
+    if (worker === Thread.currentThread()) return false
+    if (!worker.isAlive) {
+      initializationThread = null
+      return true
+    }
+    return try {
+      worker.join(timeoutMillis)
+      if (!worker.isAlive) {
+        initializationThread = null
+        true
+      } else false
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+      false
+    }
   }
 
   override fun retirementStatus(): String = gate.retirementStatus()
@@ -332,8 +359,11 @@ internal class ThemeIconImportGate {
 
   fun leave() = lifecycle.leave()
 
-  fun retire(workersStopped: () -> Boolean = { true }, saveState: () -> Unit): Boolean =
-    lifecycle.retire(workersStopped, saveState)
+  fun retire(
+    workersStopped: () -> Boolean = { true },
+    onAdmissionClosed: () -> Unit = {},
+    saveState: () -> Unit,
+  ): Boolean = lifecycle.retire(workersStopped, onAdmissionClosed, saveState)
 
   fun retirementStatus(): String = lifecycle.retirementFailure ?: "cleanup pending"
 }

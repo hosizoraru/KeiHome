@@ -31,7 +31,11 @@ internal class ThemeCompatibilityLifecycle(
     if (active == 0) lock.notifyAll()
   }
 
-  fun retire(workersStopped: () -> Boolean = { true }, saveState: () -> Unit): Boolean {
+  fun retire(
+    workersStopped: () -> Boolean = { true },
+    onAdmissionClosed: () -> Unit = {},
+    saveState: () -> Unit,
+  ): Boolean {
     synchronized(lock) {
       if (retired) return true
       if (retiring) return false
@@ -40,6 +44,7 @@ internal class ThemeCompatibilityLifecycle(
     }
     var complete = false
     try {
+      onAdmissionClosed()
       synchronized(lock) {
         if (active != 0) {
           if (isMainThread()) {

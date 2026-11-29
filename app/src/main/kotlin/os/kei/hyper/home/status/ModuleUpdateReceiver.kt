@@ -25,6 +25,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import os.kei.hyper.home.data.BILIBILI_PACKAGE
+import os.kei.hyper.home.data.NavigationBackdropPreferences
 import os.kei.hyper.home.xposed.ownsReloadableJava
 
 private const val TAG = "KeiHomeReload"
@@ -74,16 +76,41 @@ class ModuleUpdateRecoveryJob : JobService() {
 internal fun shouldRecoverTarget(state: HookedTarget.State): Boolean =
   state == HookedTarget.State.FAILED || state == HookedTarget.State.STALE
 
+internal fun shouldRecoverJavaTarget(
+  processName: String,
+  uid: Int,
+  state: HookedTarget.State,
+  userId: Int,
+  bilibiliArtworkEnabled: Boolean = true,
+): Boolean {
+  if (uid / 100_000 != userId) return false
+  if (!ownsReloadableJava(processName, uid)) return false
+  if (!shouldRecoverTarget(state)) return false
+  // Bilibili is an optional background-frozen user app; when its artwork hook is off there is
+  // nothing active to recover, so avoid queueing extra async Binder IPC into a frozen process.
+  if (processName == BILIBILI_PACKAGE && !bilibiliArtworkEnabled && state == HookedTarget.State.STALE) {
+    return false
+  }
+  return true
+}
+
+private data class PendingReload(
+  val label: String,
+  val optionalThirdParty: Boolean,
+  val done: CompletableDeferred<Unit>,
+)
+
 internal suspend fun XposedService.reloadStaleJavaTargets() = dispatchLock.withLock {
   if (apiVersion < 102) return@withLock
   val user = android.os.Process.myUid() / 100_000
+  val bilibiliArtworkEnabled = runCatching { NavigationBackdropPreferences.read(this).bilibiliArtwork }
+    .getOrDefault(true)
   val targets = runningTargets
   val recoverable = targets.filter {
-    it.uid / 100_000 == user && ownsReloadableJava(it.processName, it.uid) &&
-      shouldRecoverTarget(it.state)
+    shouldRecoverJavaTarget(it.processName, it.uid, it.state, user, bilibiliArtworkEnabled)
   }
   Log.i(TAG, "Checked ${targets.size} running targets, ${recoverable.size} need Java recovery")
-  val outcomes = recoverable.mapNotNull { target ->
+  val pending = recoverable.mapNotNull { target ->
     val label = "${target.processName}/${target.pid}"
     val done = CompletableDeferred<Unit>()
     try {
@@ -93,11 +120,22 @@ internal suspend fun XposedService.reloadStaleJavaTargets() = dispatchLock.withL
         else Log.w(TAG, message)
         done.complete(Unit)
       }
-      done
+      PendingReload(label, optionalThirdParty = target.processName == BILIBILI_PACKAGE, done = done)
     } catch (failure: Exception) {
       Log.w(TAG, "Could not request reload of $label", failure)
       null
     }
   }
-  if (withTimeoutOrNull(40_000) { outcomes.awaitAll() } == null) Log.w(TAG, "Missing reload callback")
+  val critical = pending.filterNot { it.optionalThirdParty }
+  val optional = pending.filter { it.optionalThirdParty }
+  if (critical.isNotEmpty()) {
+    withTimeoutOrNull(40_000) { critical.map { it.done }.awaitAll() }
+  }
+  if (optional.isNotEmpty()) {
+    withTimeoutOrNull(8_000) { optional.map { it.done }.awaitAll() }
+  }
+  val missing = pending.filterNot { it.done.isCompleted }.map { it.label }
+  if (missing.isNotEmpty()) {
+    Log.w(TAG, "Missing reload callback for ${missing.joinToString()} (process may be frozen in background)")
+  }
 }

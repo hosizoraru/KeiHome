@@ -211,7 +211,14 @@ internal class IconPackImportMonitor(
       } catch (failure: Exception) {
         onAppearancePrepared(null)
         if (failure is InterruptedException) Thread.currentThread().interrupt()
-        else if (!closed) onAppearanceStatus("Fixed-appearance icon sync failed: $failure".take(512))
+        else if (!closed) {
+          if (shouldRetryAppearanceSyncFailure(failure, appearanceRetries, APPEARANCE_MAX_RETRIES)) {
+            appearanceRetries++
+            requestAppearanceSync(APPEARANCE_RETRY_DELAY_MS, retry = true)
+          } else {
+            onAppearanceStatus("Fixed-appearance icon sync failed: $failure".take(512))
+          }
+        }
       }
     }
 
@@ -699,6 +706,10 @@ private const val APPEARANCE_SYNC_DELAY_MS = 300L
 private const val APPLIED_ARCHIVE_SYNC_DELAY_MS = 50L
 private const val APPEARANCE_RETRY_DELAY_MS = 1_500L
 private const val APPEARANCE_MAX_RETRIES = 3
+
+/** Retries transient Themes bridge unavailability while Themes restarts or reloads alongside system_server. */
+internal fun shouldRetryAppearanceSyncFailure(failure: Throwable, retries: Int, maxRetries: Int): Boolean =
+  failure is ThemePcBridge.UnsupportedContract && retries < maxRetries
 
 /** The global configuration as committed by system_server, not this worker's possibly stale resources. */
 private fun currentNightMode(): Boolean? {

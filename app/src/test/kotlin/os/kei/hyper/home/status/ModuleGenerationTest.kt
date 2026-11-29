@@ -44,4 +44,14 @@ class ModuleGenerationTest {
     assertFalse(shouldRecoverTarget(State.UP_TO_DATE))
     assertFalse(shouldRecoverTarget(State.RELOADING))
   }
+
+  @Test fun recoverySkipsStaleOptionalBilibiliWhenArtworkIsDisabled() {
+    assertTrue(shouldRecoverJavaTarget("system", 1000, State.STALE, userId = 0, bilibiliArtworkEnabled = false))
+    assertTrue(shouldRecoverJavaTarget("com.android.thememanager", 10123, State.STALE, userId = 0, bilibiliArtworkEnabled = false))
+    assertFalse(shouldRecoverJavaTarget("tv.danmaku.bili", 10346, State.STALE, userId = 0, bilibiliArtworkEnabled = false))
+    assertTrue(shouldRecoverJavaTarget("tv.danmaku.bili", 10346, State.FAILED, userId = 0, bilibiliArtworkEnabled = false))
+    assertTrue(shouldRecoverJavaTarget("tv.danmaku.bili", 10346, State.STALE, userId = 0, bilibiliArtworkEnabled = true))
+    assertFalse(shouldRecoverJavaTarget("tv.danmaku.bili:download", 10346, State.STALE, userId = 0, bilibiliArtworkEnabled = true))
+    assertFalse(shouldRecoverJavaTarget("tv.danmaku.bili", 1010346, State.STALE, userId = 0, bilibiliArtworkEnabled = true))
+  }
 }

@@ -1,108 +1,427 @@
 package os.kei.hyper.home.xposed
 
 import android.content.Context
+import android.database.ContentObserver
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.WindowManager
+import java.lang.reflect.Field
+import java.lang.reflect.Method
 import java.util.IdentityHashMap
+import java.util.function.Consumer
 import kotlin.math.roundToInt
 
-/** The blur drawable belongs to the navigation window's compositor. Its bounds are the actual animated pill. */
-internal class GestureHandleGlass(context: Context, handle: Class<*>) : View.OnAttachStateChangeListener {
-  private class Material {
-    var native: HyperOsHandleMaterial? = null
-    var triedNative = false
-    var backdrop: Drawable? = null
-    var triedBlur = false
-    val finish = GestureGlassFinish()
-  }
+/**
+ * Owns the soft-light glass rendering lifecycle for SystemUI's primary-display `NavigationHandle`.
+ *
+ * On supported HyperOS 4 hardware with soft-light material enabled, geometry and 42-float Bionics
+ * shader parameters synchronize in `ViewTreeObserver.OnPreDrawListener` (never calling `layout()`
+ * inside `onDraw()`). When native Bionics glass is unavailable (e.g., emulator or classic material),
+ * falls back cleanly to a rounded `BackgroundBlurDrawable` + soft translucent finish. When cross-
+ * window blur is off or high-contrast text is enabled, yields cleanly to SystemUI's stock handle.
+ */
+internal class GestureHandleGlass(
+  private val context: Context,
+  handleClass: Class<*>,
+  private val onStateChanged: () -> Unit,
+) {
+  private val main = Handler(Looper.getMainLooper())
+  private val windowManager = context.getSystemService(WindowManager::class.java)
+  private val isEmulator = Build.HARDWARE == "ranchu"
 
-  private val pill = handle.getMethod("getPillRect")
-  private val radius = handle.getMethod("getPillRadius")
-  private fun floatField(handle: Class<*>, name: String) = runCatching {
-    handle.getDeclaredField(name).takeIf { it.type == Float::class.javaPrimitiveType }?.apply { isAccessible = true }
+  private val computePillGeometry: Method? = runCatching {
+    handleClass.getDeclaredMethod("computePillGeometry", Boolean::class.javaPrimitiveType)
+      .apply { isAccessible = true }
   }.getOrNull()
-  private val darkIntensity = floatField(handle, "mDarkIntensity")
-  private val restingWidth = floatField(handle, "mHandleWidth")
-  private val materials = IdentityHashMap<View, Material>()
-  // The ranchu renderer advertises the MIUI API but draws a flat mask in both day and night mode.
-  private val vendor = if (android.os.Build.HARDWARE == "ranchu") null
-    else handle.classLoader?.let { HyperOsHandleMaterial.Api.resolve(context, it) }
-  var allowVendor = false
-  private val blur = runCatching { BlurApi() }.getOrNull()
+  private val getPillRect: Method = handleClass.getMethod("getPillRect")
+  private val getPillRadius: Method = handleClass.getMethod("getPillRadius")
+  private val getDarkIntensity: Method? = runCatching {
+    handleClass.getMethod("getDarkIntensity")
+  }.getOrNull()
+  private val darkIntensityField: Field? = runCatching {
+    handleClass.getDeclaredField("mDarkIntensity")
+      .takeIf { it.type == Float::class.javaPrimitiveType }
+      ?.apply { isAccessible = true }
+  }.getOrNull()
 
-  private class BlurApi {
-    private val root = View::class.java.getDeclaredMethod("getViewRootImpl")
-    private val create = root.returnType.getDeclaredMethod("createBackgroundBlurDrawable")
-    private val blurRadius = create.returnType.getMethod("setBlurRadius", Int::class.javaPrimitiveType)
-    private val corners = create.returnType.getMethod("setCornerRadius", Float::class.javaPrimitiveType)
+  private val vendorApi: HyperOsGlassSurface.Api? =
+    if (isEmulator) null else handleClass.classLoader?.let { HyperOsGlassSurface.Api.resolve(context, it) }
+  private val fallbackBlurApi: FallbackBlurApi? = runCatching { FallbackBlurApi() }.getOrNull()
 
-    fun create(view: View): Drawable = (create.invoke(root.invoke(view)) as Drawable).also {
-      blurRadius.invoke(it, (4 * view.resources.displayMetrics.density).roundToInt())
+  private val bindings = IdentityHashMap<View, HostBinding>()
+  private val fallbackFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+  private val fallbackRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+  @Volatile private var enabled = false
+  @Volatile private var closed = false
+  @Volatile private var crossWindowBlurEnabled = windowManager?.isCrossWindowBlurEnabled == true
+  @Volatile private var softMaterialStyleEnabled = false
+  @Volatile private var highTextContrastEnabled = false
+  private var watching = false
+
+  private val blurListener = Consumer<Boolean> { available ->
+    if (closed) return@Consumer
+    if (crossWindowBlurEnabled != available) {
+      crossWindowBlurEnabled = available
+      onStateChanged()
     }
-    fun round(drawable: Drawable, radius: Float) { corners.invoke(drawable, radius) }
   }
 
+  private val settingsObserver = object : ContentObserver(main) {
+    override fun onChange(selfChange: Boolean) {
+      if (!closed) {
+        refreshSystemSettings()
+        onStateChanged()
+      }
+    }
+  }
+
+  val isEnabled: Boolean get() = enabled && !closed
+
+  fun setEnabled(active: Boolean) {
+    if (closed) return
+    val next = active
+    if (enabled == next) return
+    enabled = next
+    if (next) {
+      startWatching()
+      refreshSystemSettings()
+    } else {
+      stopWatching()
+      releaseAll()
+    }
+    onStateChanged()
+  }
+
+  /**
+   * Ensure [view] has an active pre-draw binding so its native HyperOS glass surface can attach
+   * and sync before its next `onDraw` pass.
+   */
+  fun bind(view: View) {
+    if (!isEnabled || !view.isAttachedToWindow) return
+    val mode = currentMode(hardwareAccelerated = view.isHardwareAccelerated)
+    if (mode == GestureGlassRenderMode.STOCK) {
+      release(view)
+      return
+    }
+    val binding = bindings.getOrPut(view) { HostBinding(view).also { it.register() } }
+    if (mode == GestureGlassRenderMode.HYPEROS_GLASS) {
+      binding.syncNative()
+    }
+  }
+
+  /**
+   * Called from `NavigationHandle.onDraw`. Never triggers `View.layout()` or outline invalidation;
+   * native HyperOS glass layout/parameters are synchronized exclusively in `OnPreDrawListener`.
+   */
   fun draw(view: View, canvas: Canvas, nativeColor: Int): Boolean {
-    val rect = pill.invoke(view) as RectF
-    if (rect.isEmpty || !canvas.isHardwareAccelerated) return false
-    val r = radius.invoke(view) as Float
-    val intensity = darkIntensity?.getFloat(view)?.takeIf { it.isFinite() }?.coerceIn(0f, 1f)
-      ?: (1f - Color.red(nativeColor) / 255f)
-    val base = restingWidth?.getFloat(view) ?: 0f
-    val widthScale = if (base > 0f) rect.width() / base else 1f
-    val material = materials.getOrPut(view) { view.addOnAttachStateChangeListener(this); Material() }
-    val blurEnabled = view.context.getSystemService(WindowManager::class.java)?.isCrossWindowBlurEnabled == true
-    if (blurEnabled && allowVendor && !material.triedNative) {
-      material.triedNative = true
-      material.native = runCatching { vendor?.create(view.context)?.also { child ->
-        child.update(rect, r, intensity, widthScale)
-        child.api.attach(view, child)
-        material.backdrop?.setVisible(false, false)
-        android.util.Log.i("KeiHomeGestureGlass", "Attached HyperOS pill material ${child.view.width}x${child.view.height}")
-      } }.getOrNull()
+    if (!isEnabled) return false
+    val mode = currentMode(hardwareAccelerated = canvas.isHardwareAccelerated)
+    if (mode == GestureGlassRenderMode.STOCK) {
+      release(view)
+      return false
     }
-    material.native?.let { child ->
-      if (blurEnabled && allowVendor) {
-        child.update(rect, r, intensity, widthScale)
+
+    if (mode == GestureGlassRenderMode.HYPEROS_GLASS) {
+      val binding = bindings.getOrPut(view) { HostBinding(view).also { it.register() } }
+      binding.releaseFallback()
+      if (binding.nativeActive) {
         return true
       }
-      child.removeFrom(view)
-      material.native = null
-      material.triedNative = false
-    }
-    if (blurEnabled && !material.triedBlur) {
-      material.triedBlur = true
-      material.backdrop = runCatching { blur?.create(view) }.getOrNull()
-    }
-    material.backdrop?.let { drawable ->
-      drawable.setVisible(blurEnabled, false)
-      if (blurEnabled) {
-        drawable.setBounds(rect.left.roundToInt(), rect.top.roundToInt(), rect.right.roundToInt(), rect.bottom.roundToInt())
-        blur?.round(drawable, r)
-        drawable.draw(canvas)
-        val bounds = drawable.bounds
-        material.finish.update(bounds.left, bounds.top, bounds.right, bounds.bottom, r, intensity, widthScale)
-        material.finish.draw(canvas)
-        return true
+      // First frame before OnPreDraw ran: schedule next animation frame so OnPreDraw attaches
+      // cleanly outside onDraw().
+      if (!binding.attachRequested && view.isAttachedToWindow) {
+        binding.attachRequested = true
+        view.postInvalidateOnAnimation()
       }
+      return false
     }
-    // Let SystemUI choose its contrast paint when the compositor cannot supply a backdrop.
-    return false
+
+    // FALLBACK_BLUR (emulator or non-bionics material style with window blur enabled).
+    val binding = bindings.getOrPut(view) { HostBinding(view).also { it.register() } }
+    binding.releaseNative()
+    val geometry = readGeometry(view, nativeColor) ?: return false
+    val drawable = binding.ensureFallbackBlur() ?: return false
+    drawable.setVisible(true, false)
+    val l = geometry.rect.left.roundToInt()
+    val t = geometry.rect.top.roundToInt()
+    val r = geometry.rect.right.roundToInt()
+    val b = geometry.rect.bottom.roundToInt()
+    if (r <= l || b <= t) return false
+    drawable.setBounds(l, t, r, b)
+    fallbackBlurApi?.setCornerRadius(drawable, geometry.radius)
+    drawable.draw(canvas)
+    drawFallbackSoftLightFinish(canvas, geometry.rect, geometry.radius, geometry.darkIntensity, view.resources.displayMetrics.density)
+    return true
   }
 
-  override fun onViewAttachedToWindow(view: View) = Unit
-  override fun onViewDetachedFromWindow(view: View) { release(view) }
+  fun close() {
+    if (closed) return
+    closed = true
+    enabled = false
+    stopWatching()
+    releaseAll()
+  }
+
+  private fun currentMode(hardwareAccelerated: Boolean): GestureGlassRenderMode =
+    resolveGestureGlassMode(
+      glassEnabled = isEnabled,
+      hardwareAccelerated = hardwareAccelerated,
+      crossWindowBlurEnabled = crossWindowBlurEnabled,
+      highTextContrastEnabled = highTextContrastEnabled,
+      softMaterialStyleEnabled = softMaterialStyleEnabled,
+      nativeGlassSupported = vendorApi?.isSupported() == true,
+      isEmulator = isEmulator,
+    )
+
+  private fun startWatching() {
+    if (watching) return
+    watching = true
+    crossWindowBlurEnabled = windowManager?.isCrossWindowBlurEnabled == true
+    runCatching {
+      windowManager?.addCrossWindowBlurEnabledListener(context.mainExecutor, blurListener)
+    }
+    runCatching {
+      context.contentResolver.registerContentObserver(
+        Settings.Secure.getUriFor(SETTING_MATERIAL_STYLE),
+        false,
+        settingsObserver,
+      )
+    }
+    runCatching {
+      context.contentResolver.registerContentObserver(
+        Settings.Secure.getUriFor(SETTING_HIGH_TEXT_CONTRAST),
+        false,
+        settingsObserver,
+      )
+    }
+  }
+
+  private fun stopWatching() {
+    if (!watching) return
+    watching = false
+    runCatching { windowManager?.removeCrossWindowBlurEnabledListener(blurListener) }
+    runCatching { context.contentResolver.unregisterContentObserver(settingsObserver) }
+  }
+
+  private fun refreshSystemSettings() {
+    val resolver = context.contentResolver
+    softMaterialStyleEnabled = runCatching {
+      Settings.Secure.getInt(resolver, SETTING_MATERIAL_STYLE, -1) == 1
+    }.getOrDefault(false)
+    highTextContrastEnabled = runCatching {
+      Settings.Secure.getInt(resolver, SETTING_HIGH_TEXT_CONTRAST, 0) != 0
+    }.getOrDefault(false)
+    crossWindowBlurEnabled = windowManager?.isCrossWindowBlurEnabled == true
+  }
+
+  private fun readGeometry(view: View, fallbackColor: Int?): PillGeometry? {
+    runCatching { computePillGeometry?.invoke(view, true) }
+    val rect = runCatching { getPillRect.invoke(view) as? RectF }.getOrNull() ?: return null
+    if (rect.isEmpty) return null
+    val radius = runCatching { getPillRadius.invoke(view) as? Float }.getOrNull()
+      ?.takeIf { it.isFinite() && it > 0f }
+      ?: (rect.height() * 0.5f)
+    val dark = readDarkIntensity(view, fallbackColor)
+    return PillGeometry(rect, radius, dark)
+  }
+
+  private fun readDarkIntensity(view: View, fallbackColor: Int?): Float {
+    val fromMethod = runCatching { getDarkIntensity?.invoke(view) as? Float }.getOrNull()
+      ?.takeIf { it.isFinite() }
+    if (fromMethod != null) return fromMethod.coerceIn(0f, 1f)
+    val fromField = runCatching { darkIntensityField?.getFloat(view) }.getOrNull()
+      ?.takeIf { it.isFinite() }
+    if (fromField != null) return fromField.coerceIn(0f, 1f)
+    return if (fallbackColor != null) (1f - Color.red(fallbackColor) / 255f).coerceIn(0f, 1f) else 0f
+  }
+
+  private fun drawFallbackSoftLightFinish(
+    canvas: Canvas,
+    rect: RectF,
+    radius: Float,
+    darkIntensity: Float,
+    density: Float,
+  ) {
+    val lightBg = darkIntensity.coerceIn(0f, 1f)
+    // Light translucent frost + soft luminous white rim (no muddy dark opposing bevels).
+    val fillAlpha = (lerp(0.20f, 0.16f, lightBg) * 255f).roundToInt().coerceIn(0, 255)
+    val fillLuma = lerp(242f, 224f, lightBg).roundToInt().coerceIn(0, 255)
+    fallbackFillPaint.color = Color.argb(fillAlpha, fillLuma, fillLuma, (fillLuma + 4).coerceAtMost(255))
+    canvas.drawRoundRect(rect, radius, radius, fallbackFillPaint)
+
+    val strokePx = (1.0f * density).coerceAtLeast(1f)
+    val halfStroke = strokePx * 0.5f
+    val rimAlpha = (lerp(0.55f, 0.72f, lightBg) * 255f).roundToInt().coerceIn(0, 255)
+    fallbackRimPaint.strokeWidth = strokePx
+    fallbackRimPaint.color = Color.argb(rimAlpha, 255, 255, 255)
+    canvas.drawRoundRect(
+      rect.left + halfStroke,
+      rect.top + halfStroke,
+      rect.right - halfStroke,
+      rect.bottom - halfStroke,
+      (radius - halfStroke).coerceAtLeast(0.5f),
+      (radius - halfStroke).coerceAtLeast(0.5f),
+      fallbackRimPaint,
+    )
+  }
 
   private fun release(view: View) {
-    val material = materials.remove(view)
-    material?.backdrop?.setVisible(false, false)
-    material?.native?.removeFrom(view)
-    view.removeOnAttachStateChangeListener(this)
+    bindings.remove(view)?.dispose()
   }
 
-  fun clear() { materials.keys.toList().forEach(::release) }
+  private fun releaseAll() {
+    bindings.keys.toList().forEach(::release)
+  }
+
+  private data class PillGeometry(
+    val rect: RectF,
+    val radius: Float,
+    val darkIntensity: Float,
+  )
+
+  private inner class HostBinding(private val host: View) :
+    ViewTreeObserver.OnPreDrawListener,
+    View.OnAttachStateChangeListener {
+
+    private var surface: HyperOsGlassSurface? = null
+    private var fallbackBlur: Drawable? = null
+    private var triedFallback = false
+    private var registered = false
+    private var observedTree: ViewTreeObserver? = null
+    var attachRequested = false
+
+    val nativeActive: Boolean get() = surface != null
+
+    fun register() {
+      if (registered) return
+      registered = true
+      host.addOnAttachStateChangeListener(this)
+      attachPreDrawObserver()
+    }
+
+    private fun attachPreDrawObserver() {
+      val vto = host.viewTreeObserver
+      if (vto.isAlive && observedTree !== vto) {
+        observedTree?.takeIf { it.isAlive }?.removeOnPreDrawListener(this)
+        vto.addOnPreDrawListener(this)
+        observedTree = vto
+      }
+    }
+
+    override fun onPreDraw(): Boolean {
+      if (closed || !isEnabled) {
+        release(host)
+        return true
+      }
+      val mode = currentMode(hardwareAccelerated = host.isHardwareAccelerated)
+      when (mode) {
+        GestureGlassRenderMode.HYPEROS_GLASS -> {
+          releaseFallback()
+          syncNative()
+        }
+        GestureGlassRenderMode.FALLBACK_BLUR -> {
+          releaseNative()
+        }
+        GestureGlassRenderMode.STOCK -> {
+          release(host)
+        }
+      }
+      return true
+    }
+
+    fun syncNative() {
+      attachRequested = false
+      if (!host.isAttachedToWindow) return
+      val geometry = readGeometry(host, fallbackColor = null)
+      val current = surface ?: vendorApi?.create(host.context)?.takeIf { it.attach(host) }?.also {
+        surface = it
+      } ?: return
+      if (geometry == null) {
+        current.sync(host, EMPTY_RECT, 0f, 0f)
+      } else {
+        current.sync(host, geometry.rect, geometry.radius, geometry.darkIntensity)
+      }
+    }
+
+    fun ensureFallbackBlur(): Drawable? {
+      if (fallbackBlur == null && !triedFallback) {
+        triedFallback = true
+        fallbackBlur = runCatching { fallbackBlurApi?.create(host) }.getOrNull()
+      }
+      return fallbackBlur
+    }
+
+    fun releaseNative() {
+      surface?.detach(host)
+      surface = null
+      attachRequested = false
+    }
+
+    fun releaseFallback() {
+      fallbackBlur?.setVisible(false, false)
+    }
+
+    override fun onViewAttachedToWindow(v: View) {
+      attachPreDrawObserver()
+      if (isEnabled && currentMode(v.isHardwareAccelerated) == GestureGlassRenderMode.HYPEROS_GLASS) {
+        syncNative()
+      }
+    }
+
+    override fun onViewDetachedFromWindow(v: View) {
+      release(host)
+    }
+
+    fun dispose() {
+      if (registered) {
+        host.removeOnAttachStateChangeListener(this)
+        observedTree?.takeIf { it.isAlive }?.removeOnPreDrawListener(this)
+        val currentVto = host.viewTreeObserver
+        if (currentVto.isAlive && currentVto !== observedTree) {
+          currentVto.removeOnPreDrawListener(this)
+        }
+        observedTree = null
+        registered = false
+      }
+      releaseNative()
+      fallbackBlur?.setVisible(false, false)
+      fallbackBlur = null
+      triedFallback = false
+    }
+  }
+
+  private class FallbackBlurApi {
+    private val getViewRootImpl = View::class.java.getDeclaredMethod("getViewRootImpl")
+    private val createDrawable = getViewRootImpl.returnType.getDeclaredMethod("createBackgroundBlurDrawable")
+    private val setBlurRadius = createDrawable.returnType.getMethod("setBlurRadius", Int::class.javaPrimitiveType)
+    private val setCornerRadius = createDrawable.returnType.getMethod("setCornerRadius", Float::class.javaPrimitiveType)
+
+    fun create(view: View): Drawable =
+      (createDrawable.invoke(getViewRootImpl.invoke(view)) as Drawable).also { drawable ->
+        setBlurRadius.invoke(drawable, (8f * view.resources.displayMetrics.density).roundToInt())
+      }
+
+    fun setCornerRadius(drawable: Drawable, radius: Float) {
+      setCornerRadius.invoke(drawable, radius)
+    }
+  }
+
+  private companion object {
+    const val SETTING_MATERIAL_STYLE = "material_style"
+    const val SETTING_HIGH_TEXT_CONTRAST = "high_text_contrast_enabled"
+    val EMPTY_RECT = RectF()
+
+    fun lerp(start: Float, end: Float, fraction: Float): Float =
+      start + (end - start) * fraction
+  }
 }

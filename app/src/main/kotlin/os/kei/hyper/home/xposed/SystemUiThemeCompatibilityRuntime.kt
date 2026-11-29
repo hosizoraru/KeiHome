@@ -72,7 +72,7 @@ internal class SystemUiThemeCompatibilityRuntime(
   private val splashPreferenceGuard = optionalGuard("splash preference")
   @Volatile private var preferences: SharedPreferences? = null
   @Volatile private var splashPreferences: SharedPreferences? = null
-  private var gestureTint: SystemUiGestureTint? = null
+  @Volatile private var gestureHandle: SystemUiGestureHandleController? = null
   @Volatile private var depthDimming: KeyguardDepthDimming? = null
   @Volatile private var hostContext: Context? = null
   private var appIconRuntime: SystemUiAppIconRuntime? = null
@@ -210,14 +210,14 @@ internal class SystemUiThemeCompatibilityRuntime(
       val app = Class.forName("android.app.ActivityThread").getDeclaredMethod("currentApplication")
         .invoke(null) as? Application ?: return@run false
       val prefs = xposed.getRemotePreferences(NavigationBackdropPreferences.GROUP)
-      val runtime = SystemUiGestureTint(app, prefs)
+      val runtime = SystemUiGestureHandleController(app, prefs)
       try {
         runtime.install(classLoader, ::replace)
       } catch (failure: Throwable) {
         runtime.close()
         throw failure
       }
-      gestureTint = runtime
+      gestureHandle = runtime
       true
     }
   }
@@ -583,8 +583,8 @@ internal class SystemUiThemeCompatibilityRuntime(
       try {
         preferences?.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         splashPreferences?.unregisterOnSharedPreferenceChangeListener(splashPreferenceListener)
-        check(gestureTint?.closeBefore(deadline) != false) { "Gesture material cleanup pending" }
-        gestureTint = null
+        check(gestureHandle?.closeBefore(deadline) != false) { "Gesture material cleanup pending" }
+        gestureHandle = null
         check(depthDimming?.closeBefore(deadline) != false) { "Keyguard depth dimming cleanup pending" }
         depthDimming = null
         check(appIconRuntime?.stop(deadline) != false) {

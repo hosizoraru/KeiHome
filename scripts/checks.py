@@ -12,11 +12,11 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 UI = "os.kei.hyper.home.ui.main."
 GROUPS = {
-    "navigation-backdrop": ("jvm", "Opt-in native policy delivery, bounds and configuration identity", (
-        "NavigationRuleOverlayTest",)),
+    "navigation-backdrop": ("jvm", "Opt-in native policy delivery, bounds, glass profile and configuration identity", (
+        "NavigationRuleOverlayTest", "HyperOsGlassProfileTest")),
     "navigation-backdrop-device": ("device", "Native rules, footer sampling, gesture glass and conditional OEM UID fixture", (
         "os.kei.hyper.home.xposed.NavigationBackdropDeviceTest",
-        "os.kei.hyper.home.xposed.GestureGlassFinishDeviceTest",
+        "os.kei.hyper.home.xposed.GestureGlassDeviceTest",
         "os.kei.hyper.home.xposed.FooterSamplingDeviceTest",)),
     "apple-matching": ("jvm", "Conservative matching, explicit retry eligibility and browser selection", (
         "AppleAutoMatchPolicyTest", "AppleMappingSelectionTest", "AppleMappingBrowserTest")),

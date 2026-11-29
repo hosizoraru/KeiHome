@@ -37,6 +37,7 @@ internal class SystemUiAppIconRuntime(
   private val replace: (Method, String, XposedInterface.Hooker) -> Unit,
   private val deoptimize: (Method) -> Unit,
   private val reportFailure: (String, Throwable) -> Unit,
+  private val sharedStore: ProcessThemeIconStore? = null,
   private val report: (Int, String, String) -> Unit = { priority, tag, message ->
     Log.println(priority, tag, message)
     Unit
@@ -87,6 +88,9 @@ internal class SystemUiAppIconRuntime(
     } finally { lifecycle.leave() }
   }
 
+  private val pendingNativeRefreshEpoch = java.util.concurrent.atomic.AtomicLong(-1L)
+  private val lastNativeRefreshEpoch = java.util.concurrent.atomic.AtomicLong(-1L)
+
   /**
    * Main thread, like the framework's own theme-change check: ThemeZipFile readers are not
    * synchronized with its reopen, and SystemUI reads native icons on this thread.
@@ -94,6 +98,8 @@ internal class SystemUiAppIconRuntime(
   private val refreshNative = Runnable {
     if (stopped || !lifecycle.enter()) return@Runnable
     try {
+      val epoch = pendingNativeRefreshEpoch.get()
+      if (epoch >= 0L && lastNativeRefreshEpoch.getAndSet(epoch) == epoch) return@Runnable
       guard.run(Unit) {
         val dropped = nativeCaches?.refresh().orEmpty()
         report(Log.INFO, TAG, "Native app-icon caches refreshed; dropped=${dropped.size}")
@@ -128,7 +134,11 @@ internal class SystemUiAppIconRuntime(
     // Match the tracked-view bound so replay cannot churn a smaller wanted set.
     val iconCache = CrossSurfaceIconCache(context, maxEntries = 64,
       systemPaletteEvents = true, refreshOnMinute = true, notifyOnMiss = true, watchThemeArchive = true,
-      beforeAppearanceReload = { main.post(refreshNative) },
+      beforeAppearanceReload = {
+        sharedStore?.let { pendingNativeRefreshEpoch.set(it.revision.get()) }
+        main.post(refreshNative)
+      },
+      sharedStore = sharedStore,
       onReady = { queueReplay(refreshRows = false) })
     cache = iconCache
     replace(profile.bitmap, HOOK_ID) { chain -> intercept(chain) }

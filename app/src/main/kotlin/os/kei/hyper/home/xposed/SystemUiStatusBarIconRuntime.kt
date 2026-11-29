@@ -13,9 +13,57 @@ import android.util.SparseArray
 import android.widget.ImageView
 import android.view.View
 import android.view.ViewGroup
+import java.lang.ref.ReferenceQueue
 import java.lang.ref.WeakReference
 import java.lang.reflect.Modifier
 import os.kei.hyper.home.iconpack.validDottedName
+
+/**
+ * Identity-keyed weak key paired with a reusable zero-allocation probe for `@Synchronized` maps.
+ */
+private class IdentityWeakKey<T : Any>(
+  referent: T,
+  queue: ReferenceQueue<Any>,
+) : WeakReference<T>(referent, queue) {
+  val identityHash: Int = System.identityHashCode(referent)
+
+  override fun hashCode(): Int = identityHash
+
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other is IdentityProbe) return get() === other.target
+    if (other is IdentityWeakKey<*>) {
+      val referent = get() ?: return false
+      return referent === other.get()
+    }
+    return false
+  }
+}
+
+private class IdentityProbe {
+  var target: Any? = null
+  var identityHash: Int = 0
+
+  fun set(value: Any): IdentityProbe {
+    target = value
+    identityHash = System.identityHashCode(value)
+    return this
+  }
+
+  fun clear() {
+    target = null
+    identityHash = 0
+  }
+
+  override fun hashCode(): Int = identityHash
+
+  override fun equals(other: Any?): Boolean {
+    if (this === other) return true
+    if (other is IdentityWeakKey<*>) return other.get() === target
+    if (other is IdentityProbe) return other.target === target
+    return false
+  }
+}
 
 internal object SystemUiStatusBarBitmapIdentity {
   fun <T : Any> match(bitmap: T, entries: List<Pair<String, T>>): String? {
@@ -27,28 +75,64 @@ internal object SystemUiStatusBarBitmapIdentity {
 
 /** At most one native cache probe per live owner; full capacity declines new probes. */
 internal class SystemUiStatusBarProbeBudget(private val limit: Int = 64) {
-  private val owners = ArrayList<WeakReference<Any>>()
+  private val queue = ReferenceQueue<Any>()
+  private val owners = LinkedHashMap<Any, Unit>()
+  private val probe = IdentityProbe()
+
   init { require(limit in 1..64) }
+
+  private fun expunge() {
+    while (true) {
+      val dead = queue.poll() ?: break
+      owners.remove(dead)
+    }
+  }
+
   @Synchronized fun claim(owner: Any): Boolean {
-    owners.removeAll { it.get() == null }
-    if (owners.any { it.get() === owner } || owners.size >= limit) return false
-    owners += WeakReference(owner)
+    expunge()
+    val exists = try {
+      owners.containsKey(probe.set(owner))
+    } finally {
+      probe.clear()
+    }
+    if (exists || owners.size >= limit) return false
+    owners[IdentityWeakKey(owner, queue)] = Unit
     return true
   }
-  @Synchronized fun clear() = owners.clear()
-  @Synchronized fun contains(owner: Any): Boolean = owners.any { it.get() === owner }
+
+  @Synchronized fun clear() {
+    owners.clear()
+    while (queue.poll() != null) {
+      // Drain stale refs
+    }
+  }
+
+  @Synchronized fun contains(owner: Any): Boolean {
+    expunge()
+    return try {
+      owners.containsKey(probe.set(owner))
+    } finally {
+      probe.clear()
+    }
+  }
 }
 
 /** Worker-only inspection of initialized dependency values. Never calls get/provider/lazy APIs. */
 internal object SystemUiStatusBarOwnerLookup {
+  private const val WALL_CLOCK_CAP_NANOS = 1_500_000_000L
+
   fun find(
     profile: SystemUiStatusBarEntryProfile, ownerType: Class<*>, application: Any? = null,
     cancelled: () -> Boolean = { false },
   ): Any? {
+    val deadlineNanos = System.nanoTime() + WALL_CLOCK_CAP_NANOS
+    fun stopNow(): Boolean = cancelled() || System.nanoTime() > deadlineNanos
+    val metaCache = ReflectionClassMetaCache()
+
     val maps = ArrayList<Map<*, *>>()
     val registry = profile.registryRoots.firstOrNull()?.declaringClass ?: ownerType
     for (field in profile.registryRoots) {
-      if (cancelled()) return null
+      if (stopNow()) return null
       val value = field.get(null) ?: continue
       if (value is Map<*, *>) maps += value
       else if (registry.isInstance(value)) profile.registryMaps.forEach { map ->
@@ -58,11 +142,17 @@ internal object SystemUiStatusBarOwnerLookup {
     if (maps.size > 8) return null
     val queue = ArrayDeque<Pair<Any, Int>>()
     for (map in maps) {
-      if (cancelled() || map.size > 512 || queue.size + map.size > 512) return null
+      if (stopNow() || map.size > 512 || queue.size + map.size > 512) return null
       for (value in map.values) if (value != null) queue.addLast(value to 0)
     }
-    val priority = SystemUiStatusBarOwnerPriority.inspect(ownerType, application,
-      queue.map { it.first }, cancelled) { value ->
+    val priority = SystemUiStatusBarOwnerPriority.inspect(
+      ownerType = ownerType,
+      application = application,
+      registryValues = queue.map { it.first },
+      cancelled = cancelled,
+      metaCache = metaCache,
+      deadlineNanos = deadlineNanos,
+    ) { value ->
       value !is Context && value !is View && value !is Bitmap &&
         (value.javaClass.classLoader === ownerType.classLoader ||
           value.javaClass.classLoader === registry.classLoader)
@@ -78,11 +168,8 @@ internal object SystemUiStatusBarOwnerLookup {
       found = value
       return true
     }
-    fun fields(type: Class<*>): List<java.lang.reflect.Field> =
-      generateSequence(type) { it.superclass }.takeWhile { it !== Any::class.java && it.classLoader != null }
-        .flatMap { it.declaredFields.asSequence() }.toList()
     while (queue.isNotEmpty()) {
-      if (cancelled() || seen.size >= 1_024) return null
+      if (stopNow() || seen.size >= 1_024) return null
       val (value, depth) = queue.removeFirst()
       if (seen.put(value, true) != null) continue
       if (ownerType.isInstance(value)) {
@@ -97,13 +184,30 @@ internal object SystemUiStatusBarOwnerLookup {
       var fieldCount = 0
       while (type != null && type !== Any::class.java && fieldCount < 4_096) {
         if (type.classLoader == null) break
-        for (field in type.declaredFields) {
-          if (cancelled() || ++fieldCount > 4_096 || ++fieldsRead > 8_192) return null
-          if (Modifier.isStatic(field.modifiers) || field.type.isPrimitive || field.type === String::class.java) continue
-          try { field.isAccessible = true } catch (failure: Throwable) {
-            recoverableSystemUiFailure(failure)
-            continue
+        val meta = metaCache.meta(type)
+        val totalInType = meta.declaredFields.size
+        if (fieldCount + totalInType > 4_096 || fieldsRead + totalInType > 8_192) {
+          // Preserve exact per-field boundary behavior when a class straddles the cap.
+          for (field in meta.declaredFields) {
+            if (stopNow() || ++fieldCount > 4_096 || ++fieldsRead > 8_192) return null
+            if (Modifier.isStatic(field.modifiers) || field.type.isPrimitive || field.type === String::class.java) continue
+            val child = try {
+              field.isAccessible = true
+              field.get(value)
+            } catch (failure: Throwable) {
+              recoverableSystemUiFailure(failure)
+              continue
+            } ?: continue
+            if (ownerType.isInstance(child)) {
+              if (!adopt(child)) return null
+            }
           }
+          return null
+        }
+        fieldCount += totalInType
+        fieldsRead += totalInType
+        for (field in meta.referenceFields) {
+          if (stopNow()) return null
           val child = field.get(value) ?: continue
           if (ownerType.isInstance(child)) {
             if (!adopt(child)) return null
@@ -112,19 +216,12 @@ internal object SystemUiStatusBarOwnerLookup {
               (child.javaClass.classLoader !== ownerType.classLoader &&
                 child.javaClass.classLoader !== registry.classLoader)) continue
             // A DI provider may only reveal an already initialized volatile Object instance.
-            val cached = fields(child.javaClass).filter {
-              !Modifier.isStatic(it.modifiers) && Modifier.isVolatile(it.modifiers) &&
-                it.type === Any::class.java
-            }
+            val childMeta = metaCache.meta(child.javaClass)
+            val cached = metaCache.allHierarchyVolatileObjectFields(child.javaClass)
             for (instance in cached.take(4)) {
-              instance.isAccessible = true
               if (!adopt(instance.get(child))) return null
             }
-            val factory = child.javaClass.interfaces.any { contract ->
-              contract.methods.any { Modifier.isAbstract(it.modifiers) &&
-                it.parameterCount == 0 && it.returnType === Any::class.java }
-            }
-            if (!factory && cached.isEmpty()) queue.addLast(child to depth + 1)
+            if (!childMeta.isZeroArgObjectFactory && cached.isEmpty()) queue.addLast(child to depth + 1)
           }
         }
         type = type.superclass
@@ -135,48 +232,127 @@ internal object SystemUiStatusBarOwnerLookup {
 }
 
 internal class SystemUiStatusBarIconBindings(private val limit: Int = 64) {
-  private data class Source(val icon: WeakReference<Icon>, val name: String)
   class Binding(
     val view: WeakReference<ImageView>, val icon: WeakReference<Icon>, val name: String,
     val applied: WeakReference<Bitmap>,
     val usedSnapshot: Boolean,
   )
-  private val sources = ArrayList<Source>()
-  private val views = ArrayList<Binding>()
+
+  private val sourceQueue = ReferenceQueue<Any>()
+  private val viewQueue = ReferenceQueue<Any>()
+  private val sources = LinkedHashMap<Any, String>()
+  private val views = LinkedHashMap<Any, Binding>()
+  private val probe = IdentityProbe()
+
   init { require(limit in 1..64) }
 
-  @Synchronized fun remember(icon: Icon, name: String) {
-    sources.removeAll { it.icon.get() == null || it.icon.get() === icon }
-    sources += Source(WeakReference(icon), name)
-    while (sources.size > limit) sources.removeAt(0)
-  }
-  @Synchronized fun name(icon: Icon): String? {
-    sources.removeAll { it.icon.get() == null }
-    return sources.firstOrNull { it.icon.get() === icon }?.name
-  }
-  @Synchronized fun forget(view: ImageView) {
-    views.removeAll { it.view.get() == null || it.view.get() === view }
-  }
-  @Synchronized fun bind(view: ImageView, icon: Icon, applied: Bitmap?, maybeSnapshot: Boolean = false) {
-    val retainedSnapshot = views.firstOrNull {
-      it.view.get() === view && it.name == (name(icon) ?: "")
-    }?.usedSnapshot == true
-    forget(view)
-    val name = name(icon) ?: return
-    views += Binding(WeakReference(view), WeakReference(icon), name, WeakReference(applied),
-      applied != null || maybeSnapshot || retainedSnapshot)
-    while (views.size > limit) views.removeAt(0)
-  }
-  @Synchronized fun snapshot(): List<Binding> {
-    views.removeAll { it.view.get() == null || it.icon.get() == null }
-    return views.toList()
-  }
-  @Synchronized fun current(binding: Binding): ImageView? =
-    binding.view.get()?.takeIf { view ->
-      views.any { it === binding } && binding.icon.get()?.let { name(it) == binding.name } == true &&
-        views.any { it.view.get() === view && it === binding }
+  private fun expungeSources() {
+    while (true) {
+      val dead = sourceQueue.poll() ?: break
+      sources.remove(dead)
     }
-  @Synchronized fun clear() { sources.clear(); views.clear() }
+  }
+
+  private fun expungeViews() {
+    while (true) {
+      val dead = viewQueue.poll() ?: break
+      views.remove(dead)
+    }
+  }
+
+  private fun evictOldest(map: LinkedHashMap<Any, *>) {
+    while (map.size > limit) {
+      val iterator = map.entries.iterator()
+      if (!iterator.hasNext()) break
+      iterator.next()
+      iterator.remove()
+    }
+  }
+
+  @Synchronized fun remember(icon: Icon, name: String) {
+    expungeSources()
+    try {
+      sources.remove(probe.set(icon))
+    } finally {
+      probe.clear()
+    }
+    sources[IdentityWeakKey(icon, sourceQueue)] = name
+    evictOldest(sources)
+  }
+
+  @Synchronized fun name(icon: Icon): String? {
+    expungeSources()
+    return try {
+      sources[probe.set(icon)]
+    } finally {
+      probe.clear()
+    }
+  }
+
+  @Synchronized fun forget(view: ImageView) {
+    expungeViews()
+    try {
+      views.remove(probe.set(view))
+    } finally {
+      probe.clear()
+    }
+  }
+
+  @Synchronized fun bind(view: ImageView, icon: Icon, applied: Bitmap?, maybeSnapshot: Boolean = false) {
+    expungeViews()
+    val name = name(icon)
+    val existing = try {
+      views.remove(probe.set(view))
+    } finally {
+      probe.clear()
+    }
+    if (name == null) return
+    val retainedSnapshot = existing != null && existing.name == name && existing.usedSnapshot
+    views[IdentityWeakKey(view, viewQueue)] = Binding(
+      WeakReference(view), WeakReference(icon), name, WeakReference(applied),
+      applied != null || maybeSnapshot || retainedSnapshot,
+    )
+    evictOldest(views)
+  }
+
+  @Synchronized fun snapshot(): List<Binding> {
+    expungeViews()
+    val result = ArrayList<Binding>(views.size)
+    val iterator = views.entries.iterator()
+    while (iterator.hasNext()) {
+      val binding = iterator.next().value
+      if (binding.view.get() == null || binding.icon.get() == null) {
+        iterator.remove()
+      } else {
+        result += binding
+      }
+    }
+    return result
+  }
+
+  @Synchronized fun current(binding: Binding): ImageView? {
+    expungeViews()
+    val view = binding.view.get() ?: return null
+    val active = try {
+      views[probe.set(view)]
+    } finally {
+      probe.clear()
+    }
+    if (active !== binding) return null
+    val icon = binding.icon.get() ?: return null
+    return if (name(icon) == binding.name) view else null
+  }
+
+  @Synchronized fun clear() {
+    sources.clear()
+    views.clear()
+    while (sourceQueue.poll() != null) {
+      // Drain stale refs
+    }
+    while (viewQueue.poll() != null) {
+      // Drain stale refs
+    }
+  }
 }
 
 /**
@@ -241,6 +417,7 @@ internal class SystemUiStatusBarIconRuntime(
   )
   private val existingEntries = java.util.concurrent.CopyOnWriteArrayList<ExistingEntry>()
   private val witnessedOwners = SystemUiStatusBarProbeBudget()
+  private val ownerLookupAttempted = java.util.concurrent.atomic.AtomicBoolean()
   @Volatile private var witnessedOwner: WeakReference<Any>? = null
   private var bootstrapExisting: List<Existing> = emptyList()
   private var bootstrapRows: List<WeakReference<Any>> = emptyList()
@@ -694,10 +871,13 @@ internal class SystemUiStatusBarIconRuntime(
       if (stopped || !lifecycle.enter()) return@Thread
       try {
         bootstrapGuard.run(Unit) {
-          val owner = witnessedOwner?.get() ?: profile.bootstrap?.let { SystemUiStatusBarOwnerLookup.find(it, profile.consumer.declaringClass,
-            context.applicationContext) {
-            stopped || Thread.currentThread().isInterrupted
-          } }
+          val owner = witnessedOwner?.get() ?: if (ownerLookupAttempted.compareAndSet(false, true)) {
+            profile.bootstrap?.let {
+              SystemUiStatusBarOwnerLookup.find(it, profile.consumer.declaringClass, context.applicationContext) {
+                stopped || Thread.currentThread().isInterrupted
+              }
+            }
+          } else null
           if (owner != null && witnessedOwner?.get() == null) witnessedOwner = WeakReference(owner)
           onBootstrap("Status-bar bootstrap native-owner=${owner != null}")
           if (owner != null) post {

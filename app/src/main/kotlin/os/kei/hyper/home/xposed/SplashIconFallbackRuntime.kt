@@ -25,6 +25,7 @@ internal class SplashIconFallbackRuntime(
   private val reportFailure: (String, Throwable) -> Unit,
   maintenance: () -> Unit,
   private val hostContext: () -> Context? = { null },
+  sharedStore: ProcessThemeIconStore? = null,
 ) {
   private data class Request(
     val context: Context,
@@ -38,7 +39,7 @@ internal class SplashIconFallbackRuntime(
   )
   private val current = ThreadLocal<Request>()
   private val sequence = AtomicInteger()
-  private val artwork = SplashIconArtwork(maintenance)
+  private val artwork = SplashIconArtwork(maintenance, sharedStore = sharedStore)
 
   fun prepareArtwork(context: Context?) = artwork.prepare(context)
   fun clearArtwork() = artwork.clear()

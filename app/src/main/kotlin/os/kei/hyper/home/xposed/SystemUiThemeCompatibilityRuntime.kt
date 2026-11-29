@@ -77,6 +77,7 @@ internal class SystemUiThemeCompatibilityRuntime(
   @Volatile private var gestureHandle: SystemUiGestureHandleController? = null
   @Volatile private var depthDimming: KeyguardDepthDimming? = null
   @Volatile private var hostContext: Context? = null
+  private val themeIconStore = ProcessThemeIconStore()
   private var appIconRuntime: SystemUiAppIconRuntime? = null
   @Volatile private var splashIconRuntime: SplashIconFallbackRuntime? = null
   private val splashPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
@@ -169,7 +170,8 @@ internal class SystemUiThemeCompatibilityRuntime(
       if (splashReady) hostInitialization.run("splash icon hooks") {
         splashIconRuntime?.close()
         SplashIconFallbackRuntime(xposed, classLoader, lifecycle, splashIconsEnabled, ::replace,
-          ::reportOptionalFailure, ::scheduleSplashArtwork, hostContext = { hostContext }).also {
+          ::reportOptionalFailure, ::scheduleSplashArtwork, hostContext = { hostContext },
+          sharedStore = themeIconStore).also {
             splashIconRuntime = it
             it.install()
           }
@@ -296,6 +298,7 @@ internal class SystemUiThemeCompatibilityRuntime(
         }
         SystemUiAppIconRuntime(context, loader, lifecycle, ::replace, { xposed.deoptimize(it) },
           ::reportOptionalFailure,
+          sharedStore = themeIconStore,
           report = { priority, tag, message -> xposed.log(priority, tag, message) },
         ).also { appIconRuntime = it }.start()
         true
@@ -596,6 +599,7 @@ internal class SystemUiThemeCompatibilityRuntime(
         saveState()
         splashIconRuntime?.close()
         splashIconRuntime = null
+        themeIconStore.close()
       } catch (failure: Throwable) {
         preferences?.registerOnSharedPreferenceChangeListener(preferenceListener)
         splashPreferences?.registerOnSharedPreferenceChangeListener(splashPreferenceListener)

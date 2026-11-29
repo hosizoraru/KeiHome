@@ -103,8 +103,9 @@ internal class ImageViewIconPresentation(initialOriginal: Drawable?) {
   }
 
   fun apply(view: ImageView, next: Bitmap?, pending: Boolean = false) {
+    val wasReplacement = isReplacement(view.drawable)
     val target = desired(view.resources, next, pending)
-    if (target == null && !isReplacement(view.drawable)) return
+    if (target == null && !wasReplacement) return
     if (view.drawable !== target) view.setImageDrawable(target)
   }
 }

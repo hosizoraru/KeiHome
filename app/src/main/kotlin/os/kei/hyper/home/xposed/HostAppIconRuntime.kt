@@ -392,8 +392,9 @@ internal class HostAppIconRuntime(
 
   private fun apply(view: ImageView, bound: SidebarIconPresentation) {
     val bitmap = cache?.get(bound.name)
+    val wasReplacement = bound.isReplacement(view.drawable)
     val desired = bound.image(view, bitmap, cache?.isMissing(bound.name) == false)
-    if (desired == null && !bound.isReplacement(view.drawable)) return
+    if (desired == null && !wasReplacement) return
     if (view.drawable !== desired) {
       withWriting { view.setImageDrawable(desired) }
     }

@@ -56,8 +56,13 @@ internal class SystemUiKeyguardDepthFeature(
         })
       }
       val dimming = KeyguardDepthDimming(context, xposed.getRemotePreferences(WallpaperDimmingPreferences.GROUP), guard)
+      try {
+        dimming.start()
+      } catch (failure: Throwable) {
+        try { dimming.close() } catch (_: Throwable) {}
+        throw failure
+      }
       runtime = dimming
-      dimming.start()
       true
     }
   }

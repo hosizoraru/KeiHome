@@ -97,7 +97,7 @@ class SystemUiModularRuntimeTest {
 
       release.countDown()
       assertTrue(lifecycle.retire(workersStopped = pool::isIdle) {
-        pool.shutdown()
+        assertTrue(pool.shutdownAndAwait(System.nanoTime() + TimeUnit.SECONDS.toNanos(5)))
       })
       assertEquals(1, completed.get())
       assertEquals(2, delivered.size)

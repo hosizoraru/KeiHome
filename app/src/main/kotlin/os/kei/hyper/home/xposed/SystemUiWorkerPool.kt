@@ -30,8 +30,11 @@ internal class SystemUiWorkerPool(
   private val activeWorkers = AtomicInteger(0)
   private val diagnosticQueue = ArrayBlockingQueue<Diagnostic>(8)
   private val diagnosticsScheduled = AtomicBoolean()
+  private val poolLock = Any()
 
-  private val executor = ThreadPoolExecutor(
+  @Volatile private var executor = newExecutor()
+
+  private fun newExecutor(): ThreadPoolExecutor = ThreadPoolExecutor(
     2,
     2,
     10L,
@@ -47,6 +50,28 @@ internal class SystemUiWorkerPool(
 
   fun shutdown() {
     executor.shutdown()
+  }
+
+  /** Shut down pool threads and wait up to [deadlineNanos] so retired ClassLoader roots drop. */
+  fun shutdownAndAwait(deadlineNanos: Long): Boolean {
+    val current = synchronized(poolLock) { executor.also { it.shutdown() } }
+    if (current.isTerminated) return true
+    val remaining = (deadlineNanos - System.nanoTime()).coerceAtLeast(0L)
+    return try {
+      current.awaitTermination(remaining, TimeUnit.NANOSECONDS)
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+      current.isTerminated
+    }
+  }
+
+  /** Reopen a fresh executor if a retirement attempt rolled back after shutting down. */
+  fun reopen() {
+    synchronized(poolLock) {
+      if (executor.isShutdown) {
+        executor = newExecutor()
+      }
+    }
   }
 
   fun launch(diagnostic: Boolean = false, action: () -> Unit): Boolean {

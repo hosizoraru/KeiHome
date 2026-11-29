@@ -378,7 +378,6 @@ bool CommitThemeMaterialsCommand(PolicyState* state, const RequestHeader& header
 }
 
 bool CommitLauncherLabelsCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
-    MaintainPolicy(state, now);
     state->labels_expires_at = header.foreground
             ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
     SetLauncherLabelMode(header.foreground);
@@ -386,7 +385,6 @@ bool CommitLauncherLabelsCommand(PolicyState* state, const RequestHeader& header
 }
 
 bool CommitDockGlassCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
-    MaintainPolicy(state, now);
     state->dock_glass_expires_at = header.foreground
             ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
     SetDockGlassEnabled(header.foreground, header.background, header.count);
@@ -394,7 +392,6 @@ bool CommitDockGlassCommand(PolicyState* state, const RequestHeader& header, uin
 }
 
 bool CommitLauncherGlassCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
-    MaintainPolicy(state, now);
     const bool accepted = header.flags == kNativeLauncherGlassPairCommand
             ? RequestLauncherGlassPolicy(header.foreground)
             : RequestLauncherGlassStyle(header.foreground);

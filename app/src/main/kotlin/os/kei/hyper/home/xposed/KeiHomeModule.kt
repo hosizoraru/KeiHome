@@ -23,9 +23,10 @@ class KeiHomeModule : XposedModule() {
   private var systemUiTheme: SystemUiThemeCompatibilityRuntime? = null
   private var shareIcons: HyperOsShareIcons? = null
   private var hostAppIcons: HostAppIconRuntime? = null
-  private var bilibiliFooter: BilibiliHomeFooterRuntime? = null
+  @Volatile private var bilibiliFooter: BilibiliHomeFooterRuntime? = null
   @Volatile private var bilibiliRetired = false
   @Volatile private var bilibiliScanning = false
+  private val bilibiliLock = Any()
   private var processName: String = ""
   private var inactiveWorker = false
   private val reloadState by lazy {
@@ -95,18 +96,23 @@ class KeiHomeModule : XposedModule() {
       val handoff = footerHandoff
       param.setSavedInstanceState(handoff?.encode(state) ?: state)
     }) { publish ->
-      val footer = bilibiliFooter
+      val footer = synchronized(bilibiliLock) {
+        if (processName == BilibiliHomeFooterRuntime.PACKAGE && bilibiliScanning) return@retire false
+        val current = bilibiliFooter
+        if (current == null && processName == BilibiliHomeFooterRuntime.PACKAGE) {
+          bilibiliRetired = true
+        }
+        current
+      }
       val runtime = activeReloadableRuntime()
       when {
-        processName == BilibiliHomeFooterRuntime.PACKAGE && bilibiliScanning -> false
         footer != null -> {
           val retired = footer.retire { loader, handoff -> footerHandoff = handoff; publish(loader) }
-          if (retired) bilibiliRetired = true
+          if (retired) synchronized(bilibiliLock) { bilibiliRetired = true }
           retired
         }
         runtime != null -> runtime.retire { publish(runtime.exportedHostLoader) }
         else -> {
-          if (processName == BilibiliHomeFooterRuntime.PACKAGE) bilibiliRetired = true
           publish(null)
           true
         }
@@ -247,9 +253,13 @@ class KeiHomeModule : XposedModule() {
         }
       }
       val main = Handler(Looper.getMainLooper())
-      bilibiliScanning = true
+      synchronized(bilibiliLock) {
+        if (bilibiliRetired) return
+        bilibiliScanning = true
+      }
       Thread({
         Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+        var postedMainInstall = false
         try {
           if (bilibiliRetired) return@Thread
           val asyncCacheDir = resolvedCacheDir ?: currentApplication()?.codeCacheDir
@@ -278,14 +288,20 @@ class KeiHomeModule : XposedModule() {
               imageParamTypes = compose?.image?.parameterTypes?.map { it.name }.orEmpty(),
             ),
           )
-          main.post {
-            if (bilibiliRetired) return@post
-            val runtime = bilibiliFooter ?: BilibiliHomeFooterRuntime(this, home, loader, apk).also {
-              it.install(null, mutableListOf())
-              bilibiliFooter = it
-              it.restoreVisibleHome(null)
+          postedMainInstall = main.post {
+            try {
+              val runtime = synchronized(bilibiliLock) {
+                if (bilibiliRetired) return@post
+                bilibiliFooter ?: BilibiliHomeFooterRuntime(this, home, loader, apk).also {
+                  it.install(null, mutableListOf())
+                  bilibiliFooter = it
+                  it.restoreVisibleHome(null)
+                }
+              }
+              if (compose != null) runtime.installCompose(compose, rebindIfVisible = true)
+            } finally {
+              synchronized(bilibiliLock) { bilibiliScanning = false }
             }
-            if (compose != null) runtime.installCompose(compose, rebindIfVisible = true)
           }
         } catch (failure: Exception) {
           log(Log.WARN, "KeiHomeBiliFooter", "Background home footer scan unavailable", failure)
@@ -294,7 +310,7 @@ class KeiHomeModule : XposedModule() {
           log(Log.WARN, "KeiHomeBiliFooter", "Background home footer linkage unavailable", failure)
           if (fastHome == null) reportUnsupportedBilibiliArtwork(apk)
         } finally {
-          bilibiliScanning = false
+          if (!postedMainInstall) synchronized(bilibiliLock) { bilibiliScanning = false }
         }
       }, "KeiHomeBiliDexKit").apply {
         isDaemon = true

@@ -241,7 +241,10 @@ internal class WallpaperOverlayTracker<Token, Parent, Layer>(
           toApply += existing.layer to alpha
         }
       } else {
-        if (existing != null) toRelease += existing.layer
+        if (existing != null) {
+          toRelease += existing.layer
+          entries.remove(token)
+        }
         val layer = createLayer(parent) ?: continue
         entries[token] = Entry(key, layer, alpha)
         toApply += layer to alpha

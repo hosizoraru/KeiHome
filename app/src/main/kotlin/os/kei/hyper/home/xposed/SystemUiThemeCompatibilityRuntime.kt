@@ -238,8 +238,6 @@ internal class SystemUiThemeCompatibilityRuntime(
       try {
         materialControlCenter.unregisterPreferences()
         splashFeature.unregisterPreferences()
-        // Signal worker-thread icon teardown immediately so it overlaps main-thread UI cleanup.
-        appIconRuntime?.requestStop()
         retireMainThreadControllers(deadline)
         check(appIconRuntime?.stop(deadline) != false) {
           "Notification icon runtime has not stopped: ${appIconRuntime?.retirementStatus()}"
@@ -247,7 +245,7 @@ internal class SystemUiThemeCompatibilityRuntime(
         appIconRuntime = null
         splashFeature.closeIconRuntime()
         check(themeIconStore.close()) { "Shared theme icon store still owns open resources" }
-        workerPool.shutdown()
+        check(workerPool.shutdownAndAwait(deadline)) { "SystemUI worker pool threads have not exited" }
         saveState()
       } catch (failure: Throwable) {
         materialControlCenter.reregisterPreferences()
@@ -259,6 +257,7 @@ internal class SystemUiThemeCompatibilityRuntime(
       hostContext = null
     }
     if (!retired) {
+      workerPool.reopen()
       initializationWork.reopen()
       // A callback rejected during a failed retirement must not leave live settings stale.
       materialControlCenter.resyncPreferences()
@@ -273,8 +272,14 @@ internal class SystemUiThemeCompatibilityRuntime(
     if (gesture == null && depth == null) return
     val main = Handler(Looper.getMainLooper())
     val cleanupMain: () -> Boolean = {
-      gesture?.close()
-      depth?.close() != false
+      // Close fallible depth registrations first; clear each owner only once closed.
+      val depthClosed = depth == null || depth.close()
+      if (depthClosed) {
+        keyguardDepth.clearReference()
+        gesture?.close()
+        gestureHandle = null
+      }
+      depthClosed
     }
     val completed = if (Looper.myLooper() == main.looper) {
       cleanupMain()
@@ -293,8 +298,6 @@ internal class SystemUiThemeCompatibilityRuntime(
       }
     }
     check(completed) { "Gesture/keyguard depth main-thread cleanup pending" }
-    gestureHandle = null
-    keyguardDepth.clearReference()
   }
 
   override fun retirementStatus(): String = lifecycle.retirementFailure ?: "cleanup pending"

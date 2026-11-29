@@ -114,9 +114,9 @@ internal class PerfectPackController(
       ready = current.ready,
       refresh = refresh,
       onStartLoading = { mutableState.update { it.copy(previewLoading = true) } },
-      onFinished = {
+      onFinished = { isCurrent ->
         updateCache()
-        mutableState.update { it.copy(previewLoading = false) }
+        if (isCurrent()) mutableState.update { it.copy(previewLoading = false) }
       },
     )
   }

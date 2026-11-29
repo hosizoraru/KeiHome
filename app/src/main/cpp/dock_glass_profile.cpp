@@ -16,7 +16,10 @@ struct DockPattern {
     const uint32_t* words;
     const uint8_t* masks;
     size_t count;
-    uint32_t mask(size_t i) const { return kDockMasks[masks[i]]; }
+    uint32_t mask(size_t i) const {
+        const uint8_t idx = masks[i];
+        return idx < (sizeof(kDockMasks) / sizeof(kDockMasks[0])) ? kDockMasks[idx] : 0xffffffffu;
+    }
 };
 #include "dock_glass_patterns.inc"
 bool Contains(const IconHighlightImage& im, size_t p, size_t n) {

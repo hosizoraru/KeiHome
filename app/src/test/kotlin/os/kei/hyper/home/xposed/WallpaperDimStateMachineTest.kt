@@ -112,8 +112,8 @@ class WallpaperDimStateMachineTest {
     )
     assertEquals(2, tracker.size)
     assertEquals(2, applied.size)
-    val layerA = applied[0].first
-    val layerB = applied[1].first
+    val layerA = applied.single { it.second == 0.25f }.first
+    val layerB = applied.single { it.second == 0.50f }.first
 
     // Partial update with missing parent preserves valid existing layer.
     applied.clear()

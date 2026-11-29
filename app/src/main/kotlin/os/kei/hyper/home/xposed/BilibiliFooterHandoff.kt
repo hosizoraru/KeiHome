@@ -4,7 +4,6 @@ import android.app.Activity
 import java.lang.ref.WeakReference
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -84,39 +83,44 @@ internal class BilibiliFooterRetirement<T>(
   private val postFront: (Runnable) -> Boolean,
   private val removeCallback: (Runnable) -> Unit = {},
 ) {
-  private val state = AtomicInteger(STATE_ACTIVE)
+  private class Attempt
+
+  private val state = AtomicReference<Any>(STATE_ACTIVE)
   private val cachedHandoff = AtomicReference<T?>(null)
 
   val isRetired: Boolean
-    get() = state.get() == STATE_RETIRED || state.get() == STATE_CLAIMED
+    get() = state.get() === STATE_RETIRED || state.get() === STATE_CLAIMED
 
   fun retire(cleanupOnMain: () -> T): T? {
-    if (state.get() == STATE_RETIRED) return cachedHandoff.get()
-    if (!state.compareAndSet(STATE_ACTIVE, STATE_RETIRING)) {
-      return if (state.get() == STATE_RETIRED) cachedHandoff.get() else null
+    if (state.get() === STATE_RETIRED) return cachedHandoff.get()
+    val attempt = Attempt()
+    if (!state.compareAndSet(STATE_ACTIVE, attempt)) {
+      return if (state.get() === STATE_RETIRED) cachedHandoff.get() else null
     }
     if (isMainThread()) {
-      return executeClaimed(cleanupOnMain)
+      return executeClaimed(attempt, cleanupOnMain)
     }
     val done = CountDownLatch(1)
     val result = AtomicReference<T?>(null)
     val failure = AtomicReference<Throwable?>(null)
     val task = Runnable {
-      if (!state.compareAndSet(STATE_RETIRING, STATE_CLAIMED)) return@Runnable
       try {
-        val handoff = cleanupOnMain()
-        cachedHandoff.set(handoff)
-        result.set(handoff)
-        state.set(STATE_RETIRED)
-      } catch (t: Throwable) {
-        failure.set(t)
-        state.set(STATE_ACTIVE)
+        if (!state.compareAndSet(attempt, STATE_CLAIMED)) return@Runnable
+        try {
+          val handoff = cleanupOnMain()
+          cachedHandoff.set(handoff)
+          result.set(handoff)
+          state.set(STATE_RETIRED)
+        } catch (t: Throwable) {
+          failure.set(t)
+          state.set(STATE_ACTIVE)
+        }
       } finally {
         done.countDown()
       }
     }
     if (!postFront(task)) {
-      state.compareAndSet(STATE_RETIRING, STATE_ACTIVE)
+      state.compareAndSet(attempt, STATE_ACTIVE)
       return null
     }
     val completed = try {
@@ -126,8 +130,8 @@ internal class BilibiliFooterRetirement<T>(
       false
     }
     if (!completed) {
-      // Only roll back if main has not yet claimed execution.
-      if (state.compareAndSet(STATE_RETIRING, STATE_ACTIVE)) {
+      // Only roll back if main has not yet claimed this specific attempt.
+      if (state.compareAndSet(attempt, STATE_ACTIVE)) {
         removeCallback(task)
         return null
       }
@@ -138,15 +142,15 @@ internal class BilibiliFooterRetirement<T>(
         Thread.currentThread().interrupt()
         false
       }
-      if (!finished || failure.get() != null || state.get() != STATE_RETIRED) return null
-      return result.get()
+      if (!finished || failure.get() != null) return null
+      return if (state.get() === STATE_RETIRED) result.get() ?: cachedHandoff.get() else null
     }
-    if (failure.get() != null || state.get() != STATE_RETIRED) return null
-    return result.get()
+    if (failure.get() != null) return null
+    return if (state.get() === STATE_RETIRED) result.get() ?: cachedHandoff.get() else null
   }
 
-  private fun executeClaimed(cleanupOnMain: () -> T): T? {
-    if (!state.compareAndSet(STATE_RETIRING, STATE_CLAIMED)) return null
+  private fun executeClaimed(attempt: Attempt, cleanupOnMain: () -> T): T? {
+    if (!state.compareAndSet(attempt, STATE_CLAIMED)) return null
     return try {
       val handoff = cleanupOnMain()
       cachedHandoff.set(handoff)
@@ -161,9 +165,8 @@ internal class BilibiliFooterRetirement<T>(
   companion object {
     const val DEFAULT_TIMEOUT_MS = 750L
     private const val CLAIM_FINISH_GRACE_MS = 250L
-    private const val STATE_ACTIVE = 0
-    private const val STATE_RETIRING = 1
-    private const val STATE_CLAIMED = 2
-    private const val STATE_RETIRED = 3
+    private val STATE_ACTIVE = Any()
+    private val STATE_CLAIMED = Any()
+    private val STATE_RETIRED = Any()
   }
 }

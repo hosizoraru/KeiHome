@@ -49,9 +49,11 @@ public:
             pattern[1].mask == UINT32_MAX && pattern[1].word == kFramePointer;
     }
 
+    template <size_t M>
     bool Covers(const uint32_t* words, const uint8_t* mask_indices,
-                const uint32_t* mask_lut, size_t count) const {
-        return entries_ && words && mask_indices && mask_lut && count >= 2 &&
+                const uint32_t (&mask_lut)[M], size_t count) const {
+        return entries_ && words && mask_indices && count >= 2 &&
+            mask_indices[0] < M && mask_indices[1] < M &&
             mask_lut[mask_indices[0]] == UINT32_MAX && words[0] == kFrame &&
             mask_lut[mask_indices[1]] == UINT32_MAX && words[1] == kFramePointer;
     }

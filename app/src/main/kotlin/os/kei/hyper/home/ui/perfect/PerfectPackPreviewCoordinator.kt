@@ -50,7 +50,7 @@ internal class PerfectPackPreviewCoordinator(
     ready: Boolean,
     refresh: Boolean,
     onStartLoading: () -> Unit,
-    onFinished: suspend () -> Unit,
+    onFinished: suspend (isCurrent: () -> Boolean) -> Unit,
   ): Job? {
     if (!ready || sourceHash == null) {
       mutableState.value = PerfectPackPreviewState(options = options, failed = true)
@@ -85,7 +85,7 @@ internal class PerfectPackPreviewCoordinator(
         withContext(NonCancellable) {
           if (epoch.get() == runEpoch) {
             mutableState.update { it.copy(loading = false) }
-            onFinished()
+            onFinished { epoch.get() == runEpoch }
           }
         }
       }

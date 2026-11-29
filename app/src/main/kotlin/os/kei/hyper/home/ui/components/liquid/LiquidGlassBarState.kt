@@ -41,6 +41,8 @@ internal class LiquidGlassBarState(
     private val animationScope: CoroutineScope,
     initialIndex: Int,
     initialVisible: Boolean,
+    initialWidthPx: Int,
+    private val onWidthMeasured: (Int) -> Unit,
     private val onItemClickState: State<(Int) -> Unit>,
 ) {
     var tabWidthPx by mutableFloatStateOf(0f)
@@ -58,6 +60,10 @@ internal class LiquidGlassBarState(
     private val horizontalPaddingPx = with(density) { 4.dp.toPx() }
     private val horizontalInsetsPx = with(density) { 8.dp.toPx() }
 
+    init {
+        if (initialWidthPx > 0) updateWidthPx(initialWidthPx)
+    }
+
     val panelOffset: Float by derivedStateOf {
         if (totalWidthPx == 0f) {
             0f
@@ -67,10 +73,15 @@ internal class LiquidGlassBarState(
         }
     }
 
-    fun onBarWidthChanged(widthPx: Int) {
+    private fun updateWidthPx(widthPx: Int) {
         totalWidthPx = widthPx.toFloat()
         val contentWidthPx = totalWidthPx - horizontalInsetsPx
         tabWidthPx = (contentWidthPx / tabsCount).coerceAtLeast(0f)
+    }
+
+    fun onBarWidthChanged(widthPx: Int) {
+        onWidthMeasured(widthPx)
+        updateWidthPx(widthPx)
     }
 
     fun indexAt(positionX: Float): Int {
@@ -158,6 +169,7 @@ internal fun rememberLiquidGlassBarState(
 ): Pair<LiquidGlassBarState, InteractiveHighlight> {
     val animationScope = rememberCoroutineScope()
     val onItemClickState = rememberUpdatedState(onItemClick)
+    var measuredWidthPx by remember { mutableIntStateOf(0) }
     val barState = remember(animationScope, tabsCount, density, isLtr) {
         LiquidGlassBarState(
             tabsCount = tabsCount,
@@ -166,6 +178,8 @@ internal fun rememberLiquidGlassBarState(
             animationScope = animationScope,
             initialIndex = selectedIndex,
             initialVisible = visible,
+            initialWidthPx = measuredWidthPx,
+            onWidthMeasured = { measuredWidthPx = it },
             onItemClickState = onItemClickState,
         )
     }
@@ -186,10 +200,10 @@ internal fun rememberLiquidGlassBarState(
             },
         )
     }
-    LaunchedEffect(selectedIndex) {
+    LaunchedEffect(barState, selectedIndex) {
         barState.syncSelectedIndex(selectedIndex)
     }
-    LaunchedEffect(visible) {
+    LaunchedEffect(barState, visible) {
         barState.syncVisibility(visible, interactiveHighlight)
     }
     return barState to interactiveHighlight

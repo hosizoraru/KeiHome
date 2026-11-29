@@ -52,7 +52,7 @@ class PerfectPackPreviewCoordinatorTest {
         ready = true,
         refresh = true,
         onStartLoading = { loading = true },
-        onFinished = { finishedCalled = true },
+        onFinished = { isCurrent -> if (isCurrent()) finishedCalled = true },
       )
       val scratch = started.await()
       assertTrue(loading)
@@ -97,9 +97,11 @@ class PerfectPackPreviewCoordinatorTest {
         ready = true,
         refresh = true,
         onStartLoading = { loading = true },
-        onFinished = {
-          finishedCount++
-          loading = false
+        onFinished = { isCurrent ->
+          if (isCurrent()) {
+            finishedCount++
+            loading = false
+          }
         },
       )
       started.await()
@@ -143,7 +145,7 @@ class PerfectPackPreviewCoordinatorTest {
         ready = true,
         refresh = true,
         onStartLoading = {},
-        onFinished = {},
+        onFinished = { _ -> },
       )
       firstStarted.await()
       val job2 = coordinator.load(
@@ -152,7 +154,7 @@ class PerfectPackPreviewCoordinatorTest {
         ready = true,
         refresh = true,
         onStartLoading = {},
-        onFinished = {},
+        onFinished = { _ -> },
       )
       releaseFirst.complete(Unit)
       job1?.join()

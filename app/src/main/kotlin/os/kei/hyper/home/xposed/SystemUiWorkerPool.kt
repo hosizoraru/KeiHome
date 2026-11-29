@@ -3,6 +3,7 @@ package os.kei.hyper.home.xposed
 import android.os.Process
 import android.util.Log
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ThreadPoolExecutor
@@ -31,6 +32,7 @@ internal class SystemUiWorkerPool(
   private val diagnosticQueue = ArrayBlockingQueue<Diagnostic>(8)
   private val diagnosticsScheduled = AtomicBoolean()
   private val poolLock = Any()
+  private val ownedThreads = ConcurrentHashMap.newKeySet<Thread>()
 
   @Volatile private var executor = newExecutor()
 
@@ -41,7 +43,11 @@ internal class SystemUiWorkerPool(
     TimeUnit.SECONDS,
     LinkedBlockingQueue(),
   ) { runnable ->
-    Thread(runnable, "KeiHomeSystemUi-${threadIds.getAndIncrement()}").apply { isDaemon = true }
+    Thread(runnable, "KeiHomeSystemUi-${threadIds.getAndIncrement()}").apply {
+      isDaemon = true
+      contextClassLoader = ClassLoader.getSystemClassLoader()
+      ownedThreads.add(this)
+    }
   }.apply {
     allowCoreThreadTimeOut(true)
   }
@@ -55,14 +61,34 @@ internal class SystemUiWorkerPool(
   /** Shut down pool threads and wait up to [deadlineNanos] so retired ClassLoader roots drop. */
   fun shutdownAndAwait(deadlineNanos: Long): Boolean {
     val current = synchronized(poolLock) { executor.also { it.shutdown() } }
-    if (current.isTerminated) return true
-    val remaining = (deadlineNanos - System.nanoTime()).coerceAtLeast(0L)
-    return try {
-      current.awaitTermination(remaining, TimeUnit.NANOSECONDS)
-    } catch (_: InterruptedException) {
-      Thread.currentThread().interrupt()
-      current.isTerminated
+    val remainingPool = (deadlineNanos - System.nanoTime()).coerceAtLeast(0L)
+    val terminated = if (current.isTerminated) {
+      true
+    } else {
+      try {
+        current.awaitTermination(remainingPool, TimeUnit.NANOSECONDS)
+      } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        current.isTerminated
+      }
     }
+    if (!terminated) return false
+    for (thread in ownedThreads) {
+      if (thread === Thread.currentThread()) return false
+      if (thread.isAlive) {
+        val remaining = (deadlineNanos - System.nanoTime()).coerceAtLeast(0L)
+        if (remaining <= 0L) return false
+        try {
+          TimeUnit.NANOSECONDS.timedJoin(thread, remaining)
+        } catch (_: InterruptedException) {
+          Thread.currentThread().interrupt()
+          return false
+        }
+        if (thread.isAlive) return false
+      }
+    }
+    ownedThreads.removeAll { !it.isAlive }
+    return current.isTerminated && ownedThreads.none { it.isAlive }
   }
 
   /** Reopen a fresh executor if a retirement attempt rolled back after shutting down. */

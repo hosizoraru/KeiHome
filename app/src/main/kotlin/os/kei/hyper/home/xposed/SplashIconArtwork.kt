@@ -76,7 +76,8 @@ internal class SplashIconArtwork(
       maintenance()
     }
   }
-  private val nightModeObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+  private val nightModeHandler = Handler(Looper.getMainLooper())
+  private val nightModeObserver = object : ContentObserver(nightModeHandler) {
     override fun onChange(selfChange: Boolean) {
       store.bumpEpoch(notifyListeners = false)
       maintenance()
@@ -153,11 +154,21 @@ internal class SplashIconArtwork(
   }
 
   private fun unregisterFallbackObserversLocked() {
-    callbackContext?.let {
-      it.contentResolver.unregisterContentObserver(nightModeObserver)
-      it.unregisterComponentCallbacks(callbacks)
-    }
+    val ctx = callbackContext ?: return
     callbackContext = null
+    var firstFailure: Throwable? = null
+    try {
+      ctx.contentResolver.unregisterContentObserver(nightModeObserver)
+    } catch (failure: Throwable) {
+      firstFailure = failure
+    }
+    try {
+      ctx.unregisterComponentCallbacks(callbacks)
+    } catch (failure: Throwable) {
+      if (firstFailure == null) firstFailure = failure
+    }
+    nightModeHandler.removeCallbacksAndMessages(null)
+    if (firstFailure != null) throw firstFailure
   }
 
   fun clear() = synchronized(lock) {

@@ -61,7 +61,8 @@ internal class SystemUiGestureHandleController(
   private var owner: IBinder? = null
   private var ownerUid = -1
   private var death: IBinder.DeathRecipient? = null
-  private var registered = false
+  private var receiverRegistered = false
+  private var prefsRegistered = false
   private var glass: GestureHandleGlass? = null
   private lateinit var handleClass: Class<*>
 
@@ -162,8 +163,9 @@ internal class SystemUiGestureHandleController(
     })
 
     context.registerReceiver(receiver, IntentFilter(BILIBILI_FOOTER_TINT_ACTION), null, main, Context.RECEIVER_EXPORTED)
-    registered = true
+    receiverRegistered = true
     prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
+    prefsRegistered = true
     main.post(refreshRunnable)
   }
 
@@ -261,7 +263,9 @@ internal class SystemUiGestureHandleController(
   }
 
   private fun resetTint() {
-    death?.let { owner?.unlinkToDeath(it, 0) }
+    death?.let { listener ->
+      try { owner?.unlinkToDeath(listener, 0) } catch (_: Throwable) {}
+    }
     owner = null
     ownerUid = -1
     death = null
@@ -274,40 +278,63 @@ internal class SystemUiGestureHandleController(
   /** Drain main-thread view ownership before API 102 admits the successor. */
   fun closeBefore(deadline: Long): Boolean {
     if (Looper.myLooper() == main.looper) {
-      dispose()
-      return true
+      return dispose()
     }
     val release = FutureTask { dispose() }
     if (!main.postAtFrontOfQueue(release)) return false
     return try {
       release.get((deadline - System.nanoTime()).coerceAtLeast(0), TimeUnit.NANOSECONDS)
-      true
     } catch (_: TimeoutException) {
+      release.cancel(false)
+      main.removeCallbacks(release)
+      false
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
       release.cancel(false)
       main.removeCallbacks(release)
       false
     }
   }
 
-  fun close() {
-    if (Looper.myLooper() == main.looper) dispose() else main.post { dispose() }
+  fun close(): Boolean = if (Looper.myLooper() == main.looper) {
+    dispose()
+  } else {
+    main.post { dispose() }
+    false
   }
 
-  private fun dispose() {
+  private fun dispose(): Boolean {
     trackPlainHandle(null)
-    if (closed) return
     closed = true
     glassOn = false
-    main.removeCallbacks(refreshRunnable)
-    if (registered) {
-      try { context.unregisterReceiver(receiver) } catch (_: Throwable) {}
-      try { prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener) } catch (_: Throwable) {}
-      registered = false
+    main.removeCallbacksAndMessages(null)
+    var allClean = true
+    if (receiverRegistered) {
+      try {
+        context.unregisterReceiver(receiver)
+        receiverRegistered = false
+      } catch (failure: IllegalArgumentException) {
+        if (failure.message?.startsWith("Receiver not registered:") == true) receiverRegistered = false
+        else allClean = false
+      } catch (_: Throwable) {
+        allClean = false
+      }
     }
-    glass?.close()
-    glass = null
+    if (prefsRegistered) {
+      try {
+        prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
+        prefsRegistered = false
+      } catch (_: Throwable) {
+        allClean = false
+      }
+    }
+    val currentGlass = glass
+    if (currentGlass != null) {
+      if (currentGlass.close()) glass = null else allClean = false
+    }
     resetTint()
     invalidateHandles()
+    return allClean
   }
 
   private companion object {

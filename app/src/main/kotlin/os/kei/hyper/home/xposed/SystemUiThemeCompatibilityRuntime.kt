@@ -150,7 +150,7 @@ internal class SystemUiThemeCompatibilityRuntime(
       try {
         runtime.install(classLoader, hookRegistry::replace)
       } catch (failure: Throwable) {
-        runtime.close()
+        runtime.closeBefore(System.nanoTime() + TimeUnit.SECONDS.toNanos(2))
         throw failure
       }
       gestureHandle = runtime
@@ -272,14 +272,12 @@ internal class SystemUiThemeCompatibilityRuntime(
     if (gesture == null && depth == null) return
     val main = Handler(Looper.getMainLooper())
     val cleanupMain: () -> Boolean = {
-      // Close fallible depth registrations first; clear each owner only once closed.
+      // Close fallible depth & gesture registrations; clear each owner only once closed.
       val depthClosed = depth == null || depth.close()
-      if (depthClosed) {
-        keyguardDepth.clearReference()
-        gesture?.close()
-        gestureHandle = null
-      }
-      depthClosed
+      if (depthClosed) keyguardDepth.clearReference()
+      val gestureClosed = gesture == null || gesture.close()
+      if (gestureClosed) gestureHandle = null
+      depthClosed && gestureClosed
     }
     val completed = if (Looper.myLooper() == main.looper) {
       cleanupMain()

@@ -962,7 +962,10 @@ internal class SystemUiStatusBarIconRuntime(
       } finally {
         lifecycle.leave()
       }
-    }, "KeiHome-statusbar-bootstrap").apply { isDaemon = true }
+    }, "KeiHome-statusbar-bootstrap").apply {
+      isDaemon = true
+      contextClassLoader = ClassLoader.getSystemClassLoader()
+    }
     synchronized(workerLock) {
       if (!stopped && bootstrapWorker == null) {
         bootstrapWorker = worker

@@ -172,9 +172,15 @@ internal class HostHookRegistry(
   private val idPrefix: String,
 ) {
   private val handles = mutableListOf<XposedInterface.HookHandle>()
+  private val unreplacedOld = java.util.Collections.newSetFromMap(
+    java.util.IdentityHashMap<XposedInterface.HookHandle, Boolean>(),
+  )
 
   fun adopt(oldHooks: List<XposedInterface.HookHandle>) {
-    synchronized(handles) { handles.addAll(oldHooks) }
+    synchronized(handles) {
+      handles.addAll(oldHooks)
+      unreplacedOld.addAll(oldHooks)
+    }
   }
 
   fun replace(method: Method, name: String, hooker: XposedInterface.Hooker) {
@@ -182,15 +188,33 @@ internal class HostHookRegistry(
     val old = synchronized(handles) { handles.singleOrNull { it.id == id && it.executable == method } }
     val installed = old?.replaceHook(hooker) ?: xposed.hook(method).setId(id).intercept(hooker)
     synchronized(handles) {
-      handles.remove(old)
+      if (old != null) {
+        handles.remove(old)
+        unreplacedOld.remove(old)
+      }
       handles += installed
+    }
+  }
+
+  /** Remove any inherited old hook handles that this generation did not replace. */
+  fun unhookUnreplaced() {
+    val stale = synchronized(handles) { unreplacedOld.toList() }
+    for (handle in stale) {
+      try { handle.unhook() } catch (_: Throwable) {}
+      synchronized(handles) {
+        unreplacedOld.remove(handle)
+        handles.remove(handle)
+      }
     }
   }
 
   fun unhookAll() {
     for (handle in synchronized(handles) { handles.toList() }) {
       handle.unhook()
-      synchronized(handles) { handles.remove(handle) }
+      synchronized(handles) {
+        handles.remove(handle)
+        unreplacedOld.remove(handle)
+      }
     }
   }
 }

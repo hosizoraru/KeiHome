@@ -67,6 +67,8 @@ internal class GestureHandleGlass(
   @Volatile private var softMaterialStyleEnabled = false
   @Volatile private var highTextContrastEnabled = false
   private var watching = false
+  private var blurListenerRegistered = false
+  private var observerRegistered = false
 
   private val blurListener = Consumer<Boolean> { available ->
     if (closed) return@Consumer
@@ -164,12 +166,13 @@ internal class GestureHandleGlass(
     return true
   }
 
-  fun close() {
-    if (closed) return
+  fun close(): Boolean {
     closed = true
     enabled = false
-    stopWatching()
+    main.removeCallbacksAndMessages(null)
+    val unwatched = stopWatching()
     releaseAll()
+    return unwatched
   }
 
   private fun currentMode(hardwareAccelerated: Boolean): GestureGlassRenderMode =
@@ -187,30 +190,50 @@ internal class GestureHandleGlass(
     if (watching) return
     watching = true
     crossWindowBlurEnabled = windowManager?.isCrossWindowBlurEnabled == true
-    runCatching {
-      windowManager?.addCrossWindowBlurEnabledListener(context.mainExecutor, blurListener)
+    if (!blurListenerRegistered && windowManager != null) {
+      if (runCatching {
+        windowManager.addCrossWindowBlurEnabledListener(context.mainExecutor, blurListener)
+      }.isSuccess) {
+        blurListenerRegistered = true
+      }
     }
-    runCatching {
-      context.contentResolver.registerContentObserver(
-        Settings.Secure.getUriFor(SETTING_MATERIAL_STYLE),
-        false,
-        settingsObserver,
-      )
-    }
-    runCatching {
-      context.contentResolver.registerContentObserver(
-        Settings.Secure.getUriFor(SETTING_HIGH_TEXT_CONTRAST),
-        false,
-        settingsObserver,
-      )
+    if (!observerRegistered) {
+      val materialOk = runCatching {
+        context.contentResolver.registerContentObserver(
+          Settings.Secure.getUriFor(SETTING_MATERIAL_STYLE),
+          false,
+          settingsObserver,
+        )
+      }.isSuccess
+      val contrastOk = runCatching {
+        context.contentResolver.registerContentObserver(
+          Settings.Secure.getUriFor(SETTING_HIGH_TEXT_CONTRAST),
+          false,
+          settingsObserver,
+        )
+      }.isSuccess
+      if (materialOk || contrastOk) observerRegistered = true
     }
   }
 
-  private fun stopWatching() {
-    if (!watching) return
+  private fun stopWatching(): Boolean {
     watching = false
-    runCatching { windowManager?.removeCrossWindowBlurEnabledListener(blurListener) }
-    runCatching { context.contentResolver.unregisterContentObserver(settingsObserver) }
+    var clean = true
+    if (blurListenerRegistered) {
+      if (runCatching { windowManager?.removeCrossWindowBlurEnabledListener(blurListener) }.isSuccess) {
+        blurListenerRegistered = false
+      } else {
+        clean = false
+      }
+    }
+    if (observerRegistered) {
+      if (runCatching { context.contentResolver.unregisterContentObserver(settingsObserver) }.isSuccess) {
+        observerRegistered = false
+      } else {
+        clean = false
+      }
+    }
+    return clean
   }
 
   private fun refreshSystemSettings() {

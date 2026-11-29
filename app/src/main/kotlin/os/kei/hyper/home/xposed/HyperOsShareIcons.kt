@@ -379,8 +379,14 @@ internal class HyperOsShareIcons(
         xposed.log(Log.INFO, TAG, "HyperOS app-target icons enabled; bounded async cache, native actions retained")
       } catch (failure: Exception) {
         Log.w(TAG, "OEM share contract unavailable; retaining native behavior", failure)
-      } finally { lifecycle.leave() }
-    }, "KeiHomeShareProfile")
+      } finally {
+        if (!stopped) hooks.unhookUnreplaced()
+        lifecycle.leave()
+      }
+    }, "KeiHomeShareProfile").apply {
+      isDaemon = true
+      contextClassLoader = ClassLoader.getSystemClassLoader()
+    }
     worker = task
     task.start()
   }
@@ -504,19 +510,23 @@ internal class HyperOsShareIcons(
   private fun replace(method: Method, name: String, hooker: XposedInterface.Hooker) =
     hooks.replace(method, name, hooker)
 
-  override fun retire(saveState: () -> Unit): Boolean = lifecycle.retire(workersStopped = {
-    stopped = true
-    replayGate.clearAll()
-    val task = worker
-    if (task?.isAlive == true) task.join(1_000)
-    val complete = task?.isAlive != true && (cache?.stop() ?: true)
-    replayGate.clearAll()
-    complete
-  }) {
-    hooks.unhookAll()
-    views.clear()
-    activeProfile = null
-    saveState()
+  override fun retire(saveState: () -> Unit): Boolean {
+    val retired = lifecycle.retire(workersStopped = {
+      stopped = true
+      replayGate.clearAll()
+      val task = worker
+      if (task?.isAlive == true) task.join(1_000)
+      val complete = task?.isAlive != true && (cache?.stop() ?: true)
+      replayGate.clearAll()
+      complete
+    }) {
+      hooks.unhookAll()
+      views.clear()
+      activeProfile = null
+      saveState()
+    }
+    if (!retired) stopped = false
+    return retired
   }
 
   override fun retirementStatus(): String = lifecycle.retirementFailure ?: "cleanup pending"

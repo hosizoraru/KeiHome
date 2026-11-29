@@ -292,8 +292,14 @@ internal class HostAppIconRuntime(
           "Shared app-icon pipeline installed in $packageName; ${profile?.bindMethods?.size ?: 0} sidebar binds")
       } catch (failure: Exception) {
         xposed.log(Log.WARN, TAG, "Sidebar icon profile unavailable; retaining native images", failure)
-      } finally { lifecycle.leave() }
-    }, "KeiHomeHostIconProfiles")
+      } finally {
+        if (!stopped) hooks.unhookUnreplaced()
+        lifecycle.leave()
+      }
+    }, "KeiHomeHostIconProfiles").apply {
+      isDaemon = true
+      contextClassLoader = ClassLoader.getSystemClassLoader()
+    }
     worker = task
     task.start()
   }
@@ -426,19 +432,23 @@ internal class HostAppIconRuntime(
   private fun replace(method: Method, name: String, hooker: XposedInterface.Hooker) =
     hooks.replace(method, name, hooker)
 
-  override fun retire(saveState: () -> Unit): Boolean = lifecycle.retire(workersStopped = {
-    stopped = true
-    replayGate.clearAll()
-    val task = worker
-    if (task?.isAlive == true) task.join(1_000)
-    val complete = task?.isAlive != true && (cache?.stop() ?: true)
-    replayGate.clearAll()
-    complete
-  }) {
-    hooks.unhookAll()
-    views.clear()
-    identities.clear()
-    saveState()
+  override fun retire(saveState: () -> Unit): Boolean {
+    val retired = lifecycle.retire(workersStopped = {
+      stopped = true
+      replayGate.clearAll()
+      val task = worker
+      if (task?.isAlive == true) task.join(1_000)
+      val complete = task?.isAlive != true && (cache?.stop() ?: true)
+      replayGate.clearAll()
+      complete
+    }) {
+      hooks.unhookAll()
+      views.clear()
+      identities.clear()
+      saveState()
+    }
+    if (!retired) stopped = false
+    return retired
   }
 
   override fun retirementStatus(): String = lifecycle.retirementFailure ?: "cleanup pending"

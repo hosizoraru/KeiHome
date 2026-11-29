@@ -22,13 +22,21 @@ internal class SystemUiHookRegistry(
   private val pendingNeutralization = linkedMapOf<Pair<Method, String>, String>()
 
   fun adoptOldHooks(oldHooks: List<XposedInterface.HookHandle>) {
+    val unadmitted = mutableListOf<XposedInterface.HookHandle>()
     synchronized(handles) {
-      handles.addAll(oldHooks)
-      oldHooks.filter { isOwnedHookId(it.id) }.forEach { old ->
-        val method = old.executable as? Method ?: return@forEach
-        val id = requireNotNull(old.id)
-        pendingNeutralization[method to id] = "retired hook $id@${System.identityHashCode(method)}"
+      oldHooks.forEach { old ->
+        val method = old.executable as? Method
+        val id = old.id
+        if (method != null && isOwnedHookId(id) && id != null) {
+          handles.add(old)
+          pendingNeutralization[method to id] = "retired hook $id@${System.identityHashCode(method)}"
+        } else {
+          unadmitted += old
+        }
       }
+    }
+    unadmitted.forEach {
+      try { it.unhook() } catch (_: Throwable) {}
     }
   }
 

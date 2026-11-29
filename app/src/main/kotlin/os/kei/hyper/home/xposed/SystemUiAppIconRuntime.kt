@@ -721,7 +721,7 @@ internal class SystemUiAppIconRuntime(
       islandCacheField = null
     }
     notificationRows?.clear()
-    replayGate.cancelReplay()
+    replayGate.clearAll()
     replayGate.removeCallbacks(refreshNative)
     nativeCaches = null
     bindings.clear()

@@ -248,4 +248,56 @@ class ReloadableRuntimeTest {
     retiring.pruneStopped()
     assertFalse(retiring.hasLiveThreads())
   }
+
+  @Test
+  fun lifecycleRecoverClearsRetiringFlagEvenIfResumeValidationThrows() {
+    val lifecycle = IconRefreshReloadLifecycle(drainTimeoutMillis = 25L, isMainThread = { false })
+    assertFalse(
+      lifecycle.retire(
+        prepare = { true },
+        await = { true },
+        commit = { error("commit failed") },
+        rollback = {},
+        retireValidation = { true },
+        resumeValidation = { error("resume failed") },
+      ),
+    )
+    assertFalse(lifecycle.retiring)
+    assertFalse(lifecycle.retired)
+    // Subsequent retirement attempt is not wedged by stale retiring=true.
+    assertTrue(
+      lifecycle.retire(
+        prepare = { true },
+        await = { true },
+        commit = {},
+        rollback = {},
+      ),
+    )
+    assertTrue(lifecycle.retired)
+  }
+
+  @Test
+  fun hostHookRegistryAndSystemUiHookRegistryUnhookStaleInheritedHandles() {
+    val first = SampleTarget::class.java.getDeclaredMethod("first")
+    val second = SampleTarget::class.java.getDeclaredMethod("second")
+    val kept = FakeHandle("keihome.host.first.v1", first)
+    val stale = FakeHandle("keihome.host.removed.v1", second)
+    val hostRegistry = HostHookRegistry(fakeXposed(mutableListOf()), "keihome.host")
+    hostRegistry.adopt(listOf(kept.handle, stale.handle))
+    hostRegistry.replace(first, "first") { it.proceed() }
+    hostRegistry.unhookUnreplaced()
+    assertEquals(1, kept.replaceCount.get())
+    assertEquals(0, kept.unhookCount.get())
+    assertEquals(1, stale.unhookCount.get())
+
+    val owned = FakeHandle("keihome.systemui.valid", first)
+    val foreign = FakeHandle("unrelated.legacy", second)
+    val sysUiRegistry = SystemUiHookRegistry(
+      installHook = { method, id, _ -> FakeHandle(id, method).handle },
+    )
+    sysUiRegistry.adoptOldHooks(listOf(owned.handle, foreign.handle))
+    assertEquals(1, sysUiRegistry.pendingNeutralizationCount())
+    assertEquals(0, owned.unhookCount.get())
+    assertEquals(1, foreign.unhookCount.get())
+  }
 }

@@ -47,9 +47,15 @@ internal class BilibiliHomeFooterRuntime(
   apk: String,
 ) {
   private val main = Handler(Looper.getMainLooper())
+  private val retirement = BilibiliFooterRetirement<BilibiliFooterHandoff>(
+    isMainThread = { Looper.myLooper() == main.looper },
+    postFront = { main.postAtFrontOfQueue(it) },
+    removeCallback = { main.removeCallbacks(it) },
+  )
   private var preferences: SharedPreferences? = null
   private var session: FooterSession? = null
-  @Volatile private var retired = false
+  private val retired: Boolean
+    get() = retirement.isRetired
   private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
     main.post { if (!retired) session?.updateSelection() }
   }
@@ -134,10 +140,10 @@ internal class BilibiliHomeFooterRuntime(
   }
 
   /** API 102 does not replay onResume. Adopt the visible host decor after a generation change. */
-  fun restoreVisibleHome(previous: Array<*>?) {
+  fun restoreVisibleHome(previous: BilibiliFooterHandoff?) {
     main.post {
       if (retired) return@post
-      val prior = (previous?.getOrNull(2) as? java.lang.ref.WeakReference<*>)?.get() as? Activity
+      val prior = previous?.activity()
       val roots = android.view.inspector.WindowInspector.getGlobalWindowViews()
       val activity = prior?.takeIf { home.isInstance(it) && it.window.peekDecorView() in roots }
         ?: roots.firstNotNullOfOrNull { root ->
@@ -156,8 +162,10 @@ internal class BilibiliHomeFooterRuntime(
         }
       if (activity != null) {
         attachSafely(activity)
-        val scope = (previous?.getOrNull(3) as? java.lang.ref.WeakReference<*>)?.get()
-        if (scope != null && activity === prior) runCatching { composeProfile?.refreshScope(scope) }
+        val scope = previous?.composeScope()
+        if (scope != null && activity === prior) {
+          val _ = runCatching { composeProfile?.refreshScope(scope) }
+        }
         if (composeProfile != null) session?.rebindExistingFooter()
       }
     }
@@ -196,26 +204,17 @@ internal class BilibiliHomeFooterRuntime(
     }
   }
 
-  fun retire(publish: (ClassLoader, Array<Any?>) -> Unit): Boolean {
-    val cleanup = FutureTask {
-      retired = true
-      val handoff = arrayOf<Any?>(HANDOFF, null, java.lang.ref.WeakReference(session?.activity), composeScope)
+  fun retire(publish: (ClassLoader, BilibiliFooterHandoff) -> Unit): Boolean {
+    val handoff = retirement.retire {
+      val captured = BilibiliFooterHandoff.capture(session?.activity, composeScope)
       main.removeCallbacksAndMessages(null)
       preferences?.unregisterOnSharedPreferenceChangeListener(listener)
       preferences = null
       session?.close()
       composeScope = null
-      handoff
-    }
-    if (Looper.myLooper() == main.looper) cleanup.run()
-    else if (!main.postAtFrontOfQueue(cleanup)) return false
-    val handoff = try {
-      cleanup.get(6, TimeUnit.SECONDS)
-    } catch (_: Exception) {
-      cleanup.cancel(false)
-      main.removeCallbacks(cleanup)
-      return false
-    }
+      reporter.close()
+      captured
+    } ?: return false
     publish(loader, handoff)
     return true
   }
@@ -737,7 +736,11 @@ internal fun isFooterAlignedToInset(left: Int, right: Int, bottom: Int, decorWid
 
 internal class BilibiliArtworkReporter(private val apk: String) {
   private val processToken = Binder()
-  private val reports = CoroutineScope(Dispatchers.IO.limitedParallelism(1))
+  private val reports = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+
+  fun close() {
+    reports.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+  }
 
   fun report(context: Context, outcome: BilibiliArtworkOutcome) {
     reports.launch {

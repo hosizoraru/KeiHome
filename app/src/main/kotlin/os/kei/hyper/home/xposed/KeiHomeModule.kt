@@ -90,26 +90,31 @@ class KeiHomeModule : XposedModule() {
 
   override fun onHotReloading(param: HotReloadingParam): Boolean {
     if (inactiveWorker) return true
-    var footerHandoff: Array<Any?>? = null
+    var footerHandoff: BilibiliFooterHandoff? = null
     return reloadState.retire({ state ->
-      val envelope = footerHandoff
-      if (envelope != null) envelope[1] = state
-      param.setSavedInstanceState(envelope ?: state)
+      val handoff = footerHandoff
+      param.setSavedInstanceState(handoff?.encode(state) ?: state)
     }) { publish ->
       val footer = bilibiliFooter
       val runtime = activeReloadableRuntime()
-      if (processName == BilibiliHomeFooterRuntime.PACKAGE) bilibiliRetired = true
       when {
+        processName == BilibiliHomeFooterRuntime.PACKAGE && bilibiliScanning -> false
         footer != null -> {
-          footer.retire { loader, handoff -> footerHandoff = handoff; publish(loader) }
+          val retired = footer.retire { loader, handoff -> footerHandoff = handoff; publish(loader) }
+          if (retired) bilibiliRetired = true
+          retired
         }
         runtime != null -> runtime.retire { publish(runtime.exportedHostLoader) }
-        else -> { publish(null); true }
+        else -> {
+          if (processName == BilibiliHomeFooterRuntime.PACKAGE) bilibiliRetired = true
+          publish(null)
+          true
+        }
       }.also { ready ->
         if (!ready) log(
           Log.WARN, "KeiHomeRetirement",
           "Hot reload deferred in $processName: " +
-            (runtime?.retirementStatus() ?: "cleanup pending"),
+            (runtime?.retirementStatus() ?: if (bilibiliScanning) "bilibili DexKit scan active" else "cleanup pending"),
         )
       }
     }
@@ -123,10 +128,10 @@ class KeiHomeModule : XposedModule() {
       param.oldHookHandles.forEach { it.unhook() }
       return
     }
-    val footerHandoff = (param.savedInstanceState as? Array<*>)?.takeIf {
-      processName == BilibiliHomeFooterRuntime.PACKAGE && it.size == 4 && it[0] == BilibiliHomeFooterRuntime.HANDOFF
-    }
-    val savedState = reloadState.restore(if (footerHandoff == null) param.savedInstanceState else footerHandoff[1])
+    val footerHandoff = if (processName == BilibiliHomeFooterRuntime.PACKAGE) {
+      BilibiliFooterHandoff.decode(param.savedInstanceState)
+    } else null
+    val savedState = reloadState.restore(if (footerHandoff == null) param.savedInstanceState else footerHandoff.moduleState)
     if (!param.isSystemServer) {
       if (processName == BilibiliHomeFooterRuntime.PACKAGE) {
         val app = currentApplication()

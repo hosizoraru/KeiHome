@@ -1,16 +1,19 @@
 package os.kei.hyper.home.data
 
 import android.content.Context
-import android.content.pm.LauncherActivityInfo
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherActivityInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.Build
 import android.os.Process
 import android.os.UserHandle
 import android.os.UserManager
-import android.content.res.Configuration
 import java.util.concurrent.atomic.AtomicLong
+import os.kei.hyper.home.BuildConfig
+import os.kei.hyper.home.xposed.IconResourceAssessment
 import os.kei.hyper.home.xposed.IconResourceInspector
 import os.kei.hyper.home.xposed.IconSupportStatus
 
@@ -42,15 +45,26 @@ internal data class InstalledIconInventory(
   val fullRefresh: Boolean,
 )
 
-class InstalledIconScanner(private val context: Context) {
+class InstalledIconScanner internal constructor(
+  private val context: Context,
+  private val diskStore: IconAssessmentDiskStore,
+  private val maxWorkers: Int = BoundedScanExecutor.DEFAULT_WORKERS,
+) {
+  constructor(context: Context) : this(context, MmkvIconAssessmentDiskStore(context))
+
   private val packageManager = context.packageManager
-  private val launcherApps = context.getSystemService(android.content.pm.LauncherApps::class.java)
+  private val launcherApps = context.getSystemService(LauncherApps::class.java)
   private val userManager = context.getSystemService(UserManager::class.java)
-  private val assessments = PackageAssessmentCache<AssessmentKey, os.kei.hyper.home.xposed.IconResourceAssessment>()
+  private val assessments = PackageAssessmentCache<AssessmentKey, IconResourceAssessment>()
   private val overlayRevision = AtomicLong()
   private var inventory: Inventory? = null
 
-  private data class ScannerConfigKey(val densityDpi: Int, val layoutDirection: Int, val locales: String)
+  private data class ScannerConfigKey(
+    val densityDpi: Int,
+    val layoutDirection: Int,
+    val locales: String,
+    val uiModeType: Int,
+  )
 
   private data class Inventory(
     val scope: PackageInventoryScope<ScannerConfigKey>,
@@ -63,17 +77,20 @@ class InstalledIconScanner(private val context: Context) {
 
   internal fun invalidate(targets: Set<PackageRefreshTarget>) {
     assessments.invalidate { key -> targets.any { it.matches(key.packageName, key.userSerial) } }
+    IconAssessmentDiskCache.invalidateTargets(diskStore, targets)
   }
 
   fun invalidateAll() {
     overlayRevision.incrementAndGet()
     assessments.invalidate()
+    diskStore.clear()
   }
 
   private data class AssessmentKey(
     val packageName: String,
     val userSerial: Long,
     val apk: OverlayApkIdentity,
+    val overlayResourceDirs: List<OverlayFileIdentity>,
     val version: Long,
     val updated: Long,
     val activities: List<Pair<String, Int>>,
@@ -97,11 +114,7 @@ class InstalledIconScanner(private val context: Context) {
     val configuration = Configuration(context.resources.configuration).apply {
       uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
     }
-    val configKey = ScannerConfigKey(
-      configuration.densityDpi,
-      configuration.layoutDirection,
-      configuration.locales.toLanguageTags(),
-    )
+    val configKey = configKeyFor(configuration)
     var scope = PackageInventoryScope(configKey, profiles.keys.toSet(), overlayRevision.get())
     val previous = inventory
     val inspector = IconResourceInspector(packageManager)
@@ -112,73 +125,141 @@ class InstalledIconScanner(private val context: Context) {
       { PackageRefreshTarget(it.packageName, it.userId) }, { it.overlayApp }, ordering,
       readTarget = { target ->
         checkCancelled()
-        readTarget(apps, inspector, configuration, profiles.getValue(target.userSerial!!),
+        readTarget(apps, inspector, configuration, configKey, profiles.getValue(target.userSerial!!),
           target.packageName, revision, scope.resourceRevision, checkCancelled)
       },
       readFull = {
         fullRefresh = true
-        if (previous == null || overlayRevision.get() == previous.scope.resourceRevision) invalidateAll()
+        // Preserve disk cache on cold start (previous == null); clear on runtime full-refresh/overlay change.
+        if (previous != null && overlayRevision.get() == previous.scope.resourceRevision) invalidateAll()
         scope = scope.copy(resourceRevision = overlayRevision.get())
         val fullRevision = assessments.revision
         users.flatMap { user ->
-          scanUser(apps, inspector, configuration, user, fullRevision, scope.resourceRevision, checkCancelled)
+          scanUser(apps, inspector, configuration, configKey, user, fullRevision, scope.resourceRevision, checkCancelled)
         }.sortedWith(ordering)
       },
     )
     checkCancelled()
-    if (overlayRevision.get() == scope.resourceRevision) inventory = Inventory(scope, result)
+    if (overlayRevision.get() == scope.resourceRevision) {
+      inventory = Inventory(scope, result)
+      if (fullRefresh) {
+        val activeSlots = result.mapTo(HashSet(result.size)) {
+          IconAssessmentDiskCache.slot(it.userId, it.packageName)
+        }
+        IconAssessmentDiskCache.prune(diskStore, activeSlots)
+      }
+    }
     return InstalledIconInventory(result, fullRefresh)
+  }
+
+  private fun configKeyFor(configuration: Configuration): ScannerConfigKey {
+    val density = configuration.densityDpi.takeIf { it != Configuration.DENSITY_DPI_UNDEFINED }
+      ?: context.resources.displayMetrics.densityDpi
+    return ScannerConfigKey(
+      densityDpi = density,
+      layoutDirection = configuration.layoutDirection,
+      locales = configuration.locales.toLanguageTags(),
+      uiModeType = configuration.uiMode and Configuration.UI_MODE_TYPE_MASK,
+    )
   }
 
   private fun scanUser(
     apps: LauncherApps,
     inspector: IconResourceInspector,
-    configuration: android.content.res.Configuration,
+    configuration: Configuration,
+    configKey: ScannerConfigKey,
     user: UserHandle,
     revision: Long,
     overlayRevision: Long,
     checkCancelled: () -> Unit,
   ): List<InstalledIconCapability> {
     checkCancelled()
+    val personal = user == Process.myUserHandle()
+    val serial = userManager?.getSerialNumberForUser(user) ?: -1L
     val launched = apps.getActivityList(null, user).groupBy { it.componentName.packageName }
-    val installed = if (user == Process.myUserHandle()) packageManager.getInstalledPackages(
+    val installed = if (personal) packageManager.getInstalledPackages(
       PackageManager.PackageInfoFlags.of(0)) else emptyList()
     val infos = installed.associateBy { it.packageName }
-    return (launched.keys + infos.keys).mapNotNull { packageName ->
-      checkCancelled()
+    val packageNames = (launched.keys + infos.keys).toList()
+
+    return BoundedScanExecutor.mapNotNullOrdered(
+      items = packageNames,
+      maxWorkers = maxWorkers,
+      checkCancelled = checkCancelled,
+    ) { packageName, workerCheck ->
       val entries = launched[packageName].orEmpty()
-      val info = infos[packageName] ?: if (user == Process.myUserHandle()) {
+      val info = infos[packageName] ?: if (personal) {
         try { packageManager.getPackageInfo(packageName, 0) }
-        catch (_: PackageManager.NameNotFoundException) { return@mapNotNull null }
+        catch (_: PackageManager.NameNotFoundException) { return@mapNotNullOrdered null }
       } else null
       val app = entries.firstOrNull()?.activityInfo?.applicationInfo ?: info?.applicationInfo
-        ?: return@mapNotNull null
-      buildRow(inspector, configuration, user, packageName, entries, info, app, revision,
-        overlayRevision, checkCancelled)
+        ?: return@mapNotNullOrdered null
+      buildRow(
+        inspector = inspector,
+        configuration = Configuration(configuration),
+        configKey = configKey,
+        serial = serial,
+        personal = personal,
+        packageName = packageName,
+        entries = entries,
+        info = info,
+        app = app,
+        revision = revision,
+        overlayRevision = overlayRevision,
+        checkCancelled = workerCheck,
+      )
     }
   }
 
   private fun readTarget(
-    apps: LauncherApps, inspector: IconResourceInspector, configuration: Configuration,
-    user: UserHandle, packageName: String, revision: Long, overlayRevision: Long,
+    apps: LauncherApps,
+    inspector: IconResourceInspector,
+    configuration: Configuration,
+    configKey: ScannerConfigKey,
+    user: UserHandle,
+    packageName: String,
+    revision: Long,
+    overlayRevision: Long,
     checkCancelled: () -> Unit,
   ): InstalledIconCapability? {
     val entries = apps.getActivityList(packageName, user)
     val personal = user == Process.myUserHandle()
+    val serial = userManager?.getSerialNumberForUser(user) ?: -1L
     val info = if (personal) try { packageManager.getPackageInfo(packageName, 0) }
       catch (_: PackageManager.NameNotFoundException) { return null }
     else null
     if (!personal && entries.isEmpty()) return null
     val app = entries.firstOrNull()?.activityInfo?.applicationInfo ?: info?.applicationInfo
       ?: error("ApplicationInfo unavailable for $packageName")
-    return buildRow(inspector, configuration, user, packageName, entries, info, app, revision,
-      overlayRevision, checkCancelled)
+    return buildRow(
+      inspector = inspector,
+      configuration = configuration,
+      configKey = configKey,
+      serial = serial,
+      personal = personal,
+      packageName = packageName,
+      entries = entries,
+      info = info,
+      app = app,
+      revision = revision,
+      overlayRevision = overlayRevision,
+      checkCancelled = checkCancelled,
+    )
   }
 
   private fun buildRow(
-    inspector: IconResourceInspector, configuration: Configuration, user: UserHandle,
-    packageName: String, entries: List<LauncherActivityInfo>, info: PackageInfo?, app: ApplicationInfo,
-    revision: Long, overlayRevision: Long, checkCancelled: () -> Unit,
+    inspector: IconResourceInspector,
+    configuration: Configuration,
+    configKey: ScannerConfigKey,
+    serial: Long,
+    personal: Boolean,
+    packageName: String,
+    entries: List<LauncherActivityInfo>,
+    info: PackageInfo?,
+    app: ApplicationInfo,
+    revision: Long,
+    overlayRevision: Long,
+    checkCancelled: () -> Unit,
   ): InstalledIconCapability {
     checkCancelled()
     val sourceActivities = entries.map(LauncherActivityInfo::getActivityInfo).ifEmpty {
@@ -187,32 +268,73 @@ class InstalledIconScanner(private val context: Context) {
       })
     }
     val overlay = isOverlay(app)
-    val serial = userManager?.getSerialNumberForUser(user) ?: -1L
     // Public PackageManager is scoped to the current user. Never substitute its metadata for work apps.
     val version = info?.longVersionCode ?: -1L
     val updated = info?.lastUpdateTime ?: app.sourceDir?.let { java.io.File(it).lastModified() } ?: 0L
     val assessment = if (overlay) null else {
-      val apk = app.sourceDir?.let {
-        overlayApkIdentity(packageName, app.uid, listOf(it) + app.splitSourceDirs.orEmpty())
+      val apk = if (serial >= 0L) {
+        app.sourceDir?.let {
+          overlayApkIdentity(packageName, app.uid, listOf(it) + app.splitSourceDirs.orEmpty())
+        }
+      } else null
+      val overlayResourceDirs = if (apk != null) {
+        IconAssessmentDiskCache.statOverlayResourceDirs(app)
+      } else emptyList()
+      val activityPairs = sourceActivities.map { activity -> activity.name to activity.iconResource }
+      val key = apk?.let {
+        AssessmentKey(
+          packageName = packageName,
+          userSerial = serial,
+          apk = it,
+          overlayResourceDirs = overlayResourceDirs,
+          version = version,
+          updated = updated,
+          activities = activityPairs,
+          configuration = configKey,
+          overlayRevision = overlayRevision,
+        )
       }
-      val configKey = ScannerConfigKey(
-        configuration.densityDpi,
-        configuration.layoutDirection,
-        configuration.locales.toLanguageTags(),
-      )
-      val key = apk?.let { AssessmentKey(packageName, serial, it, version, updated,
-        sourceActivities.map { activity -> activity.name to activity.iconResource },
-        configKey, overlayRevision) }
-      assessments.resolve(key, revision, cacheable = {
-        it.nightMode != IconSupportStatus.UNKNOWN && it.monochrome != IconSupportStatus.UNKNOWN
-      }) {
+      assessments.resolve(key, revision, cacheable = IconAssessmentDiskCache::isCacheable) {
         checkCancelled()
-        inspector.assess(sourceActivities, configuration).also { checkCancelled() }
+        val diskSlot = if (key != null) IconAssessmentDiskCache.slot(serial, packageName) else null
+        val diskHash = if (key != null) {
+          IconAssessmentDiskCache.computeKeyHash(
+            IconAssessmentDiskCache.KeyComponents(
+              appVersionCode = BuildConfig.VERSION_CODE.toLong(),
+              sdkInt = Build.VERSION.SDK_INT,
+              buildFingerprint = Build.FINGERPRINT.orEmpty(),
+              packageName = packageName,
+              userSerial = serial,
+              apk = key.apk,
+              overlayResourceDirs = key.overlayResourceDirs,
+              versionCode = version,
+              lastUpdateTime = updated,
+              activities = activityPairs,
+              densityDpi = configKey.densityDpi,
+              layoutDirection = configKey.layoutDirection,
+              locales = configKey.locales,
+              uiModeType = configKey.uiModeType,
+            ),
+          )
+        } else null
+
+        if (diskSlot != null && diskHash != null) {
+          IconAssessmentDiskCache.decode(diskStore.get(diskSlot), diskHash)?.let { return@resolve it }
+        }
+
+        val inspected = inspector.assess(sourceActivities, configuration)
+        checkCancelled()
+        if (diskSlot != null && diskHash != null &&
+          IconAssessmentDiskCache.isCacheable(inspected) &&
+          assessments.revision == revision) {
+          diskStore.put(diskSlot, IconAssessmentDiskCache.encode(diskHash, inspected))
+        }
+        inspected
       }
     }
     return InstalledIconCapability(
       label = entries.firstOrNull()?.label?.toString() ?: app.loadLabel(packageManager).toString(),
-      packageName = packageName, userId = serial, personalProfile = user == Process.myUserHandle(),
+      packageName = packageName, userId = serial, personalProfile = personal,
       nightMode = assessment?.nightMode?.toCapabilityStatus() ?: IconCapabilityStatus.UNKNOWN,
       monochrome = assessment?.monochrome?.toCapabilityStatus() ?: IconCapabilityStatus.UNKNOWN,
       monochromeFallbackRecommended = assessment?.monochromeFallbackRecommended == true,
@@ -223,7 +345,7 @@ class InstalledIconScanner(private val context: Context) {
     )
   }
 
-  private fun isOverlay(info: android.content.pm.ApplicationInfo): Boolean =
+  private fun isOverlay(info: ApplicationInfo): Boolean =
     isResourceOverlay(packageManager, info)
 }
 

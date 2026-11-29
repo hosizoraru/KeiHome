@@ -26,11 +26,14 @@ internal class ResourceOverlayCache(private val capacity: Int = 512) {
       size > capacity
   }
 
-  @Synchronized
   fun resolve(identity: OverlayApkIdentity?, read: () -> Boolean?): Boolean {
-    if (identity != null) verdicts[identity]?.let { return it }
+    if (identity != null) {
+      synchronized(this) { verdicts[identity] }?.let { return it }
+    }
     val verdict = read()
-    if (identity != null && verdict != null) verdicts[identity] = verdict
+    if (identity != null && verdict != null) {
+      synchronized(this) { verdicts[identity] = verdict }
+    }
     return verdict ?: false
   }
 }

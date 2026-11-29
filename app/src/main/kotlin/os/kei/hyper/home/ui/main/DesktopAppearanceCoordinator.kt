@@ -1,0 +1,273 @@
+package os.kei.hyper.home.ui.main
+
+import android.app.Application
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import os.kei.hyper.home.data.SplashAppearancePreferences
+import os.kei.hyper.home.data.ThemeEffectsPreferences
+import os.kei.hyper.home.data.WallpaperDimmingPreferences
+import os.kei.hyper.home.data.supportsLowBrightnessContrast
+import os.kei.hyper.home.status.DesktopAppearanceAction
+import os.kei.hyper.home.status.FrameworkConnection
+import os.kei.hyper.home.status.RuntimeStatusProtocol
+import os.kei.hyper.home.status.RuntimeStatusUiState
+import os.kei.hyper.home.status.WallpaperPreviewProtocol
+
+/**
+ * Owns Desktop/Appearance/Theme-Effects/Splash/Wallpaper remote settings and queries previously
+ * inline in [HomeViewModel].
+ */
+internal class DesktopAppearanceCoordinator(
+  application: Application,
+  private val scope: CoroutineScope,
+  private val framework: StateFlow<FrameworkUiState>,
+  private val runtimeMutex: Mutex,
+) {
+  private val themeEffectsMutex = Mutex()
+  private val splashAppearanceMutex = Mutex()
+
+  private val _desktopAppearance = MutableStateFlow(DesktopAppearanceUiState())
+  val desktopAppearance: StateFlow<DesktopAppearanceUiState> = _desktopAppearance
+
+  private val _themeEffects = MutableStateFlow(ThemeEffectsUiState())
+  val themeEffects: StateFlow<ThemeEffectsUiState> = _themeEffects
+
+  private val _splashAppearance = MutableStateFlow(ThemeEffectsUiState())
+  val splashAppearance: StateFlow<ThemeEffectsUiState> = _splashAppearance
+
+  val launcherLabels = LauncherLabelSettings(scope) { framework.value.launcherLabelsInScope() }
+  val navigationBackdrop = NavigationBackdropSettings(application, scope) {
+    framework.value.connected && !framework.value.readFailed && framework.value.snapshot?.systemInScope == true
+  }
+  val dockGlass = DockGlassSettings(scope) { framework.value.dockGlassInScope() }
+  val launcherGlass = LauncherGlassSettings(scope) { framework.value.launcherGlassInScope() }
+  val splashIcons = RemoteBooleanSettings(
+    scope, SplashAppearancePreferences::readIcons, SplashAppearancePreferences::saveIcons,
+  ) { framework.value.splashAppearanceInScope() }
+  val wallpaperDimming = RemoteBooleanSettings(
+    scope, WallpaperDimmingPreferences::read, WallpaperDimmingPreferences::save,
+  ) { framework.value.wallpaperDimmingInScope() }
+  val lowBrightnessContrast = RemoteBooleanSettings(
+    scope, WallpaperDimmingPreferences::readContrast, WallpaperDimmingPreferences::saveContrast,
+  ) { supportsLowBrightnessContrast() && framework.value.wallpaperDimmingInScope() }
+  val wallpaperDimmingStrength = WallpaperDimmingStrengthSettings(scope) {
+    framework.value.wallpaperDimmingInScope()
+  }
+  val wallpaperPreviews = WallpaperPreviewCache { screen, cached, force ->
+    WallpaperPreviewProtocol.read(application, screen, cached, force)
+  }
+
+  fun readDesktopAppearance(refresh: Boolean = false) {
+    if (_desktopAppearance.value.checking) return
+    _desktopAppearance.update { it.copy(checking = true, failed = false) }
+    scope.launch {
+      try {
+        val report = runtimeMutex.withLock {
+          FrameworkConnection.service.value?.let {
+            RuntimeStatusProtocol.queryDesktopAppearance(
+              it,
+              if (refresh) DesktopAppearanceAction.REFRESH else DesktopAppearanceAction.INSPECT,
+            )
+          }
+        }
+        _desktopAppearance.update { DesktopAppearanceUiState(report, failed = report == null) }
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        _desktopAppearance.update { it.copy(failed = true) }
+      } finally {
+        _desktopAppearance.update { it.copy(checking = false) }
+      }
+    }
+  }
+
+  fun readDockGlassSettings() {
+    scope.launch { dockGlass.read() }
+  }
+
+  fun readLauncherGlassSettings() {
+    scope.launch { launcherGlass.read() }
+  }
+
+  fun readLauncherLabelSettings() {
+    scope.launch { launcherLabels.read() }
+  }
+
+  suspend fun readDesktopSettings(section: DesktopSection?) {
+    if (section == null || section == DesktopSection.APPEARANCE) {
+      launcherLabels.read()
+    }
+    if (section == null || section == DesktopSection.DARK_MODE) {
+      wallpaperDimming.read()
+      wallpaperDimmingStrength.read()
+      if (supportsLowBrightnessContrast()) lowBrightnessContrast.read()
+    }
+    if (section == null || section == DesktopSection.APPEARANCE || section == DesktopSection.DOCK) {
+      launcherGlass.read()
+    }
+    if (section == null || section == DesktopSection.DOCK) {
+      dockGlass.read()
+    }
+    if (section == DesktopSection.ICONS) {
+      readThemeEffects()
+      splashIcons.read()
+    }
+    if (section == DesktopSection.DARK_MODE) {
+      readSplashAppearance()
+    }
+  }
+
+  fun hasSectionRefreshFailure(
+    desktopSection: DesktopSection,
+    homeScreenRuntime: RuntimeStatusUiState,
+  ): Boolean = when (desktopSection) {
+    DesktopSection.ICONS -> _themeEffects.value.readFailed || splashIcons.state.value.readFailed
+    DesktopSection.DARK_MODE -> wallpaperDimming.state.value.readFailed ||
+      wallpaperDimmingStrength.state.value.failed ||
+      lowBrightnessContrast.state.value.readFailed ||
+      _splashAppearance.value.readFailed
+    else -> homeScreenRuntime.readFailed || homeScreenRuntime.timedOut ||
+      when (desktopSection) {
+        DesktopSection.DOCK -> dockGlass.state.value.failed || launcherGlass.state.value.failed
+        DesktopSection.APPEARANCE -> launcherLabels.state.value.failed || launcherGlass.state.value.failed
+        DesktopSection.DARK_MODE -> false
+        else -> false
+      }
+  }
+
+  suspend fun readThemeEffects() {
+    themeEffectsMutex.withLock {
+      val service = FrameworkConnection.service.value ?: return
+      if (!framework.value.themeEffectsInScope() || _themeEffects.value.saving || _themeEffects.value.saveFailed) return
+      _themeEffects.update { it.copy(loading = it.savedChoice == null) }
+      try {
+        val saved = ThemeEffectsPreferences.read(service)
+        // A read that was already running must not clear a queued save's busy state.
+        if (FrameworkConnection.service.value === service && !_themeEffects.value.saving) {
+          _themeEffects.value = ThemeEffectsUiState(savedChoice = saved)
+        }
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (_: UnsupportedOperationException) {
+        if (FrameworkConnection.service.value === service && !_themeEffects.value.saving) {
+          _themeEffects.value = ThemeEffectsUiState(unavailable = true)
+        }
+      } catch (_: Exception) {
+        if (FrameworkConnection.service.value === service && !_themeEffects.value.saving) {
+          _themeEffects.value = ThemeEffectsUiState(readFailed = true)
+        }
+      } finally {
+        if (FrameworkConnection.service.value === service) _themeEffects.update { it.copy(loading = false) }
+      }
+    }
+  }
+
+  fun setPreserveSystemMaterials(enabled: Boolean) {
+    val service = FrameworkConnection.service.value ?: return
+    val state = _themeEffects.value
+    if (!framework.value.themeEffectsInScope() || !state.canSaveThemeEffects(enabled)) return
+    _themeEffects.update { it.copy(saving = true) }
+    scope.launch {
+      themeEffectsMutex.withLock {
+        try {
+          if (FrameworkConnection.service.value !== service || !framework.value.themeEffectsInScope()) return@withLock
+          ThemeEffectsPreferences.save(service, enabled)
+          if (FrameworkConnection.service.value === service) {
+            _themeEffects.value = ThemeEffectsUiState(savedChoice = enabled)
+          }
+        } catch (cancelled: CancellationException) {
+          throw cancelled
+        } catch (_: UnsupportedOperationException) {
+          if (FrameworkConnection.service.value === service) {
+            _themeEffects.update { it.copy(unavailable = true) }
+          }
+        } catch (_: Exception) {
+          if (FrameworkConnection.service.value === service) {
+            _themeEffects.update { it.copy(saveFailed = true) }
+          }
+        } finally {
+          if (FrameworkConnection.service.value === service) _themeEffects.update { it.copy(saving = false) }
+        }
+      }
+    }
+  }
+
+  suspend fun readSplashAppearance() {
+    splashIcons.read()
+    readSplashBackgroundAppearance()
+  }
+
+  private suspend fun readSplashBackgroundAppearance() = splashAppearanceMutex.withLock {
+    val service = FrameworkConnection.service.value ?: return@withLock
+    if (!framework.value.splashAppearanceInScope() || _splashAppearance.value.saving ||
+      _splashAppearance.value.saveFailed
+    ) return@withLock
+    _splashAppearance.update { it.copy(loading = it.savedChoice == null) }
+    try {
+      val saved = SplashAppearancePreferences.read(service)
+      if (FrameworkConnection.service.value === service && !_splashAppearance.value.saving) {
+        _splashAppearance.value = ThemeEffectsUiState(savedChoice = saved)
+      }
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (_: UnsupportedOperationException) {
+      if (FrameworkConnection.service.value === service && !_splashAppearance.value.saving) {
+        _splashAppearance.value = ThemeEffectsUiState(unavailable = true)
+      }
+    } catch (_: Exception) {
+      if (FrameworkConnection.service.value === service && !_splashAppearance.value.saving) {
+        _splashAppearance.value = ThemeEffectsUiState(readFailed = true)
+      }
+    } finally {
+      if (FrameworkConnection.service.value === service) _splashAppearance.update { it.copy(loading = false) }
+    }
+  }
+
+  fun setSplashAppearance(enabled: Boolean) {
+    val service = FrameworkConnection.service.value ?: return
+    if (!framework.value.splashAppearanceInScope() ||
+      !_splashAppearance.value.canSaveThemeEffects(enabled)
+    ) return
+    _splashAppearance.update { it.copy(saving = true) }
+    scope.launch {
+      splashAppearanceMutex.withLock {
+        try {
+          if (FrameworkConnection.service.value !== service ||
+            !framework.value.splashAppearanceInScope()
+          ) return@withLock
+          SplashAppearancePreferences.save(service, enabled)
+          if (FrameworkConnection.service.value === service) {
+            _splashAppearance.value = ThemeEffectsUiState(savedChoice = enabled)
+          }
+        } catch (cancelled: CancellationException) {
+          throw cancelled
+        } catch (_: UnsupportedOperationException) {
+          if (FrameworkConnection.service.value === service) _splashAppearance.update { it.copy(unavailable = true) }
+        } catch (_: Exception) {
+          if (FrameworkConnection.service.value === service) _splashAppearance.update { it.copy(saveFailed = true) }
+        } finally {
+          if (FrameworkConnection.service.value === service) _splashAppearance.update { it.copy(saving = false) }
+        }
+      }
+    }
+  }
+
+  fun reset() {
+    _themeEffects.value = ThemeEffectsUiState()
+    launcherLabels.reset()
+    navigationBackdrop.reset()
+    dockGlass.reset()
+    launcherGlass.reset()
+    _splashAppearance.value = ThemeEffectsUiState()
+    splashIcons.reset()
+    wallpaperDimming.reset()
+    lowBrightnessContrast.reset()
+    wallpaperDimmingStrength.reset()
+  }
+}

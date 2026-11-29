@@ -206,7 +206,7 @@ class AppleAutoMatchPolicyTest {
   }
 
   @Test fun batchAndHistoryBoundsAreExplicit() {
-    assertEquals(10, AppleAutoMatchPolicy.BATCH_SIZE)
+    assertEquals(50, AppleAutoMatchPolicy.BATCH_SIZE)
     assertEquals(604_800_000L, AppleAutoMatchPolicy.HISTORY_TTL_MS)
   }
 }

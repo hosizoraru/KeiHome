@@ -8,7 +8,7 @@ import java.util.Locale
  * Callers retain review, manual overrides, storefront choice and exclusions.
  */
 internal object AppleAutoMatchPolicy {
-  const val BATCH_SIZE = 10
+  const val BATCH_SIZE = 50
   const val HISTORY_TTL_MS = 7 * 24 * 60 * 60 * 1000L
   const val MANUAL_SEARCH_TTL_MS = 15 * 60 * 1000L
   private const val NAME_SEPARATORS = ".,:;!?\"'\u00b7\u3001\u3002\u30fb"

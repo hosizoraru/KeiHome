@@ -174,15 +174,84 @@ internal object AppleSystemMappings {
     "com.microsoft.office.outlook" to AppleAppMatch("951937596", "Microsoft Outlook", "Microsoft", "com.microsoft.Office.Outlook"),
     "com.microsoft.skydrive" to AppleAppMatch("477537958", "Microsoft OneDrive", "Microsoft", "com.microsoft.skydrive"),
     "com.microsoft.emmx" to AppleAppMatch("1288723196", "Microsoft Edge", "Microsoft", "com.microsoft.msedge"),
+    // Verified CN & cross-platform presets (zero-network offline matching).
+    "com.eg.android.AlipayGphone" to AppleAppMatch("333206289", "Alipay", "Alipay", "com.alipay.iphoneclient"),
+    "com.taobao.taobao" to AppleAppMatch("387682726", "Taobao", "Taobao", "com.taobao.taobao4iphone"),
+    "com.jingdong.app.mall" to AppleAppMatch("414245413", "JD", "JD.com", "com.360buy.jdmobile"),
+    "com.sankuai.meituan" to AppleAppMatch("423084029", "Meituan", "Meituan", "com.meituan.imeituan"),
+    "com.ss.android.ugc.aweme" to AppleAppMatch("1142110895", "Douyin", "Douyin", "com.ss.iphone.ugc.Aweme"),
+    "tv.danmaku.bili" to AppleAppMatch("736536022", "bilibili", "bilibili", "tv.danmaku.bilianime"),
+    "com.xingin.xhs" to AppleAppMatch("741292507", "Xiaohongshu", "Xingin", "com.xingin.discover"),
+    "com.sina.weibo" to AppleAppMatch("350962117", "Weibo", "SINA", "com.sina.weibo"),
+    "com.tencent.mobileqq" to AppleAppMatch("444934666", "QQ", "Tencent", "com.tencent.mqq"),
+    "com.netease.cloudmusic" to AppleAppMatch("590338362", "NetEase Cloud Music", "NetEase", "com.netease.cloudmusic"),
+    "com.autonavi.minimap" to AppleAppMatch("461703208", "Amap", "AutoNavi", "com.autonavi.amap"),
+    "com.baidu.BaiduMap" to AppleAppMatch("452186370", "Baidu Maps", "Baidu", "com.baidu.map"),
+    "com.alibaba.android.rimet" to AppleAppMatch("930368978", "DingTalk", "DingTalk", "com.laiwang.DingTalk"),
+    "com.xunmeng.pinduoduo" to AppleAppMatch("1044283059", "Pinduoduo", "Pinduoduo", "com.xunmeng.pinduoduo"),
+    "me.ele" to AppleAppMatch("507161324", "Ele.me", "Ele.me", "me.ele.ios.eleme"),
+    "com.zhihu.android" to AppleAppMatch("432274380", "Zhihu", "Zhihu", "com.zhihu.ios"),
+    "com.douban.frodo" to AppleAppMatch("907002334", "Douban", "Douban", "com.douban.frodo"),
+    "cn.wps.moffice_eng" to AppleAppMatch("599852710", "WPS Office", "Kingsoft", "com.kingsoft.www.office.wpsoffice"),
+    "ctrip.android.view" to AppleAppMatch("379395415", "Ctrip", "Ctrip", "ctrip.com"),
+    "com.sdu.didi.psnger" to AppleAppMatch("554499054", "DiDi", "DiDi", "com.xiaojukeji.didi"),
+    "com.baidu.searchbox" to AppleAppMatch("382201985", "Baidu", "Baidu", "com.baidu.BaiduMobile"),
+    "com.smile.gifmaker" to AppleAppMatch("440948110", "Kuaishou", "Kuaishou", "com.jiangjia.gif"),
+    "com.tencent.qqlive" to AppleAppMatch("458318329", "Tencent Video", "Tencent", "com.tencent.live4iphone"),
+    "com.MobileTicket" to AppleAppMatch("564818797", "Railway 12306", "China Railway", "cn.12306.rails12306"),
+    // Verified global presets.
+    "com.discord" to AppleAppMatch("985746746", "Discord", "Discord", "com.hammerandchisel.discord"),
+    "com.twitter.android" to AppleAppMatch("333903271", "X", "X Corp.", "com.atebits.Tweetie2"),
+    "com.instagram.android" to AppleAppMatch("389801252", "Instagram", "Instagram", "com.burbn.instagram"),
+    "com.facebook.katana" to AppleAppMatch("284882215", "Facebook", "Meta", "com.facebook.Facebook"),
+    "com.facebook.orca" to AppleAppMatch("454638411", "Messenger", "Meta", "com.facebook.Messenger"),
+    "com.zhiliaoapp.musically" to AppleAppMatch("835599320", "TikTok", "TikTok", "com.zhiliaoapp.musically"),
+    "com.netflix.mediaclient" to AppleAppMatch("363590051", "Netflix", "Netflix", "com.netflix.Netflix"),
+    "com.reddit.frontpage" to AppleAppMatch("1064216828", "Reddit", "Reddit", "com.reddit.Reddit"),
+    "com.github.android" to AppleAppMatch("1477376905", "GitHub", "GitHub", "com.github.stormbreaker.prod"),
+    "notion.id" to AppleAppMatch("1232780281", "Notion", "Notion", "notion.id"),
+    "com.duolingo" to AppleAppMatch("570060128", "Duolingo", "Duolingo", "com.duolingo.DuolingoMobile"),
+    "com.valvesoftware.android.steam.community" to AppleAppMatch("495369748", "Steam Mobile", "Valve", "com.valvesoftware.Steam"),
+    "tv.twitch.android.app" to AppleAppMatch("460177396", "Twitch", "Twitch", "tv.twitch"),
+    "com.Slack" to AppleAppMatch("618783545", "Slack", "Slack", "com.tinyspeck.chatlyio"),
+    "us.zoom.videomeetings" to AppleAppMatch("546505307", "Zoom Workplace", "Zoom", "us.zoom.videomeetings"),
+    "com.google.android.apps.tachyon" to AppleAppMatch("1096918571", "Google Meet", "Google", "com.google.Tachyon"),
+    "com.google.android.calendar" to AppleAppMatch("909319292", "Google Calendar", "Google", "com.google.calendar"),
+    "com.google.android.keep" to AppleAppMatch("1029207872", "Google Keep", "Google", "com.google.Keep"),
+    "com.todoist" to AppleAppMatch("585829637", "Todoist", "Todoist", "com.todoist.mac.Todoist"),
+    "com.x8bit.bitwarden" to AppleAppMatch("1137397744", "Bitwarden", "Bitwarden", "com.8bit.bitwarden"),
+    "org.mozilla.firefox" to AppleAppMatch("989804926", "Firefox", "Mozilla", "org.mozilla.ios.Firefox"),
+    "com.pinterest" to AppleAppMatch("429047995", "Pinterest", "Pinterest", "pinterest"),
+    "com.linkedin.android" to AppleAppMatch("288429040", "LinkedIn", "LinkedIn", "com.linkedin.LinkedIn"),
+    "com.airbnb.android" to AppleAppMatch("401626263", "Airbnb", "Airbnb", "com.airbnb.app"),
+    "com.ubercab" to AppleAppMatch("368677368", "Uber", "Uber", "com.ubercab.UberClient"),
+    "com.amazon.mShop.android.shopping" to AppleAppMatch("297606951", "Amazon Shopping", "Amazon", "com.amazon.Amazon"),
+    "com.snapchat.android" to AppleAppMatch("447188370", "Snapchat", "Snap", "com.toyopagroup.picaboo"),
+    "jp.naver.line.android" to AppleAppMatch("443904275", "LINE", "LINE", "jp.naver.line"),
+    "com.kakao.talk" to AppleAppMatch("362057947", "KakaoTalk", "Kakao", "com.iwilab.KakaoTalk"),
+    "jp.pxv.android" to AppleAppMatch("337248563", "pixiv", "pixiv", "net.pxv.iphone"),
   )
 
-  // Verified CN responses omitted these products. This affects automatic presets
-  // only; saved manual mappings retain their own storefront.
-  private val cnSourceFallbacks = setOf("284815942", "414706506", "1463884356", "324684580", "6448311069")
+  // Verified CN responses omitted these products; automatic presets fall back to US storefront.
+  private val cnSourceFallbacks = setOf(
+    "284815942", "414706506", "1463884356", "324684580", "6448311069",
+    "985746746", "835599320", "363590051", "1064216828", "1477376905",
+    "460177396", "618783545", "1096918571", "1029207872", "429047995",
+    "288429040", "297606951", "447188370", "443904275", "362057947", "337248563",
+  )
+
+  // Verified non-CN storefronts omitted these CN-exclusive products; fall back to CN storefront.
+  private val nonCnSourceFallbacks = setOf(
+    "387682726", "1142110895", "736536022", "590338362", "599852710",
+  )
 
   fun defaultFor(target: AppleAppTarget, options: AppleIconOptions): AppleAppMatch? =
     defaultFor(target, options.platform)?.let {
-      if (options.country == "cn" && it.id in cnSourceFallbacks) it.copy(country = "us") else it
+      when {
+        options.country == "cn" && it.id in cnSourceFallbacks -> it.copy(country = "us")
+        options.country != "cn" && it.id in nonCnSourceFallbacks -> it.copy(country = "cn")
+        else -> it
+      }
     }
 
   fun defaultFor(target: AppleAppTarget, platform: ApplePlatform): AppleAppMatch? {

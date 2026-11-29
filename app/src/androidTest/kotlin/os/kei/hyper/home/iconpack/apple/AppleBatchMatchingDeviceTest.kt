@@ -35,8 +35,8 @@ class AppleBatchMatchingDeviceTest {
     var cancellationAsIo = false
     val suspended = CompletableDeferred<Unit>()
     override suspend fun get(url: String): ByteArray {
-      requests += url
       check("/search?" in url || allowLookup && "/lookup?" in url) { "Unexpected endpoint: $url" }
+      requests += url
       val query = URI(url).rawQuery.split('&').associate {
         it.substringBefore('=') to URLDecoder.decode(it.substringAfter('='), "UTF-8")
       }
@@ -73,16 +73,16 @@ class AppleBatchMatchingDeviceTest {
     finally { directory.deleteRecursively(); AppLocalStorage.open(context, namespace).clearAll() }
   }
 
-  @Test fun tenThenRemainingThenNoRequestsAndMappingsSurviveRecreation() = fixture { repo, server, open ->
-    val targets = List(12, ::target)
+  @Test fun fiftyThenRemainingThenNoRequestsAndMappingsSurviveRecreation() = fixture { repo, server, open ->
+    val targets = List(52, ::target)
     val first = repo.autoMatch(targets, options) { _, _ -> }
-    assertEquals(10, first.attempted); assertEquals(10, first.matched)
-    assertEquals(10, server.requests.size)
+    assertEquals(50, first.attempted); assertEquals(50, first.matched)
+    assertEquals(50, server.requests.size)
     val reopened = open()
     val second = reopened.autoMatch(targets, options) { _, _ -> }
-    assertEquals(2, second.matched); assertEquals(12, server.requests.size)
+    assertEquals(2, second.matched); assertEquals(52, server.requests.size)
     assertEquals(0, reopened.autoMatch(targets, options) { _, _ -> }.attempted)
-    assertEquals(12, server.requests.size)
+    assertEquals(52, server.requests.size)
     assertTrue(targets.all { reopened.match(it, options)?.country == "cn" })
     assertTrue(targets.none { reopened.custom(it, options) })
     assertTrue(server.requests.all { "country=cn" in it })
@@ -90,15 +90,15 @@ class AppleBatchMatchingDeviceTest {
 
   @Test fun recentMissesAreSkippedWhileUntouchedAppsAdvanceAndRegionIsIndependent() = fixture { repo, server, open ->
     server.empty = true
-    val targets = List(11, ::target)
-    assertEquals(10, repo.autoMatch(targets, options) { _, _ -> }.unmatched)
+    val targets = List(51, ::target)
+    assertEquals(50, repo.autoMatch(targets, options) { _, _ -> }.unmatched)
     assertEquals(1, open().autoMatch(targets, options) { _, _ -> }.unmatched)
     assertEquals(0, repo.autoMatch(targets, options) { _, _ -> }.attempted)
-    assertEquals(11, server.requests.size)
+    assertEquals(51, server.requests.size)
     val us = options.copy(country = "us")
     assertNull(repo.matchAttempt(target(0), us))
     assertEquals(1, repo.autoMatch(targets, us, setOf(target(0).packageName)) { _, _ -> }.unmatched)
-    assertEquals(12, server.requests.size)
+    assertEquals(52, server.requests.size)
     assertEquals(AppleMatchAttemptStatus.NO_MATCH, open().matchAttempt(target(0), options)?.status)
   }
 

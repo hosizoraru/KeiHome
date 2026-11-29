@@ -18,7 +18,7 @@ import org.junit.Test
 
 class AppleRequestSchedulingDeviceTest {
   private val options = AppleIconOptions()
-  private val apps = (0 until 26).map {
+  private val apps = (0 until 51).map {
     AppleAppMatch((1_000_000_000L + it).toString(), "App $it", "Apple")
   }
   private val template = "https://is1-ssl.mzstatic.com/image/thumb/test/Placeholder.mill/{w}x{h}{c}.{f}"
@@ -66,11 +66,11 @@ class AppleRequestSchedulingDeviceTest {
     selected.forEach { assertEquals(it.id, result[it.id]?.app?.id) }
   }
 
-  @Test fun groupsNeverExceedTwentyFiveIds() = runBlocking {
+  @Test fun groupsNeverExceedFiftyIds() = runBlocking {
     val urls = mutableListOf<String>()
     val client = AppleIconClient(AppleIconTransport { url -> urls += url; catalog(ids(url)) }, 0)
-    assertEquals(26, client.artworks(apps, options).size)
-    assertEquals(listOf(25, 1), urls.map { ids(it).size })
+    assertEquals(51, client.artworks(apps, options).size)
+    assertEquals(listOf(50, 1), urls.map { ids(it).size })
   }
 
   @Test fun aFailedCatalogHasOnlyOneBulkLookupForTheWholeGroup() = runBlocking {
@@ -263,7 +263,8 @@ class AppleRequestSchedulingDeviceTest {
       0, { clock.now })
     repeat(10) { index ->
       val failure = rateFailure { client.search("Notes", options) }
-      val expectedDelay = (60_000L shl index.coerceAtMost(6)).coerceAtMost(3_600_000)
+      val expectedDelay = (AppleIconClient.BACKOFF_BASE_MS shl index.coerceAtMost(6))
+        .coerceAtMost(AppleIconClient.BACKOFF_MAX_MS)
       assertEquals(clock.now + expectedDelay, failure.retryAtMillis)
       assertEquals(index + 1, calls)
       clock.now = failure.retryAtMillis
@@ -295,7 +296,8 @@ class AppleRequestSchedulingDeviceTest {
     clock.now = rateFailure { first.search("Notes", options) }.retryAtMillis
     val restored = AppleIconClient(AppleIconTransport { throw AppleRequestException(429) }, 0, { clock.now })
     restored.restoreBackoff(first.backoffSnapshot())
-    assertEquals(clock.now + 120_000, rateFailure { restored.search("Notes", options) }.retryAtMillis)
+    assertEquals(clock.now + (AppleIconClient.BACKOFF_BASE_MS shl 1),
+      rateFailure { restored.search("Notes", options) }.retryAtMillis)
   }
 
   @Test fun invalidSnapshotsCannotInstallForeignOrUnboundedCooldowns() {

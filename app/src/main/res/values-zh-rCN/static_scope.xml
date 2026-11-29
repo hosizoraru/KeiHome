@@ -32,5 +32,6 @@
   <string name="scope_system_share">系统分享</string>
   <string name="scope_security_center">手机管家 · 侧边栏</string>
   <string name="scope_settings">设置</string>
+  <string name="scope_bilibili">哔哩哔哩</string>
   <string name="scope_surfaces_note">受支持的应用图标可在系统界面、分享面板、设置和手机管家（侧边栏）沿用已应用的主题，需分别授权对应作用域。桌面控制还需系统桌面，应用图标包需主题壁纸。</string>
 </resources>

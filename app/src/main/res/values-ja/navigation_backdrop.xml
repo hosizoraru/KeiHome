@@ -39,8 +39,14 @@
   <string name="nav_backdrop_limits_summary">アプリ独自の下部バー、エッジツーエッジを強制する画面、一部の動画画面では、システムの色取得による変化が見えない場合があります。ビリビリのホームには専用設定があります。</string>
   <string name="nav_backdrop_bilibili">ビリビリ専用設定</string>
   <string name="nav_backdrop_bilibili_summary">ホームタブの背景を延長します。Bilibili を完全に開き直すと反映されます。</string>
-  <string name="nav_backdrop_bilibili_help">対応するホーム画面のテーマ画像や単色の背景を画面の下端まで延ばします。バーは背景の色味を取り入れ、明るい背景では暗く、暗い背景では明るくなります。変更後はアプリを完全に終了して開き直してください。</string>
-  <string name="nav_backdrop_bilibili_scope">LSPosed でオプションの Bilibili スコープを有効にしてから、この画面に戻ってください。</string>
+  <string name="nav_backdrop_bilibili_help">対応するホーム画面のテーマ画像や単色の背景を画面の下端まで延ばします。バーは背景の色味を取り入れ、明るい背景では暗く、暗い背景では明るくなります。Bilibili スコープは必要時のみ申請され、このスイッチをオフにすると自動で解除されます。オンの状態でモジュールを更新する際、Bilibili がバックグラウンドで凍結されていると、LSPosed のホットリロード通知は起動または前面復帰まで待機します。変更後はアプリを完全に終了して開き直してください。</string>
+  <string name="nav_backdrop_bilibili_scope">有効にする前に、下からオプションの Bilibili スコープを申請してください。</string>
+  <string name="nav_backdrop_bilibili_request_scope">Bilibili スコープを申請</string>
+  <string name="nav_backdrop_bilibili_request_scope_summary">必要時のみ申請し、専用設定をオフにすると自動解除します。</string>
+  <string name="nav_backdrop_bilibili_remove_scope">未使用の Bilibili スコープを解除</string>
+  <string name="nav_backdrop_bilibili_remove_scope_summary">オフのまま残すと、モジュール更新時に Bilibili がバックグラウンドで凍結中だとホットリロード通知が待機し続けることがあります。</string>
+  <string name="nav_backdrop_bilibili_removing_scope">Bilibili スコープを解除中…</string>
+  <string name="nav_backdrop_bilibili_remove_failed">Bilibili スコープを解除できませんでした。再試行するか、管理アプリでチェックを外してください。</string>
   <string name="nav_backdrop_bilibili_limit">対象アプリの選択を一つ解除してから有効にしてください。</string>
   <string name="nav_backdrop_bilibili_bound">ビリビリ専用設定により追加</string>
   <string name="nav_backdrop_refresh_apps">アプリ一覧を更新</string>

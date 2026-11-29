@@ -32,5 +32,6 @@
   <string name="scope_system_share">System share sheet</string>
   <string name="scope_security_center">Security · Sidebar</string>
   <string name="scope_settings">Settings</string>
+  <string name="scope_bilibili">Bilibili</string>
   <string name="scope_surfaces_note">Supported app icons can follow the applied theme in system surfaces, the share sheet, Settings and Security (Sidebar). Each needs its listed scope. Desktop controls also need Launcher; pack application needs Themes.</string>
 </resources>

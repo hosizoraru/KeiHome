@@ -39,8 +39,14 @@
   <string name="nav_backdrop_limits_summary">System color matching may have little effect on app-drawn bars, enforced edge-to-edge layouts and some video screens. Bilibili home tabs have a separate setting.</string>
   <string name="nav_backdrop_bilibili">Bilibili home tabs</string>
   <string name="nav_backdrop_bilibili_summary">Extend the home tab background. Fully reopen Bilibili to apply.</string>
-  <string name="nav_backdrop_bilibili_help">Extend supported tab artwork or a solid tab color to the screen edge. The handle picks up the background hue and turns darker on light backgrounds or lighter on dark backgrounds. Fully reopen Bilibili after changes.</string>
-  <string name="nav_backdrop_bilibili_scope">Enable the optional Bilibili scope in LSPosed, then return here.</string>
+  <string name="nav_backdrop_bilibili_help">Extend supported tab artwork or a solid tab color to the screen edge. The handle picks up the background hue and turns darker on light backgrounds or lighter on dark backgrounds. Bilibili scope is requested on demand and removed automatically when turned off. While enabled, if Bilibili is frozen in the background during a module update, the LSPosed hot-reload notification waits until Bilibili wakes or returns to the foreground. Fully reopen Bilibili after changes.</string>
+  <string name="nav_backdrop_bilibili_scope">Request the optional Bilibili scope below before enabling.</string>
+  <string name="nav_backdrop_bilibili_request_scope">Request Bilibili scope</string>
+  <string name="nav_backdrop_bilibili_request_scope_summary">Requested on demand and removed automatically when turned off.</string>
+  <string name="nav_backdrop_bilibili_remove_scope">Remove unused Bilibili scope</string>
+  <string name="nav_backdrop_bilibili_remove_scope_summary">Keeping this scope while off can keep module hot-reload notifications waiting while Bilibili is frozen in the background.</string>
+  <string name="nav_backdrop_bilibili_removing_scope">Removing Bilibili scope…</string>
+  <string name="nav_backdrop_bilibili_remove_failed">Could not remove Bilibili scope. Try again or uncheck it in your framework manager.</string>
   <string name="nav_backdrop_bilibili_limit">Free an Affected apps slot before enabling this option.</string>
   <string name="nav_backdrop_bilibili_bound">Included by Bilibili home tabs</string>
   <string name="nav_backdrop_refresh_apps">Refresh app list</string>

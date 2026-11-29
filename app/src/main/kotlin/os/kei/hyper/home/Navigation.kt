@@ -75,7 +75,10 @@ internal fun MainNavigation(
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   DisposableEffect(model, lifecycle) {
     val observer = LifecycleEventObserver { _, event ->
-      if (event == Lifecycle.Event.ON_RESUME) model.scopeRequests.onResumed()
+      if (event == Lifecycle.Event.ON_RESUME) {
+        model.scopeRequests.onResumed()
+        model.navigationBackdrop.onResumed()
+      }
     }
     lifecycle.addObserver(observer)
     onDispose { lifecycle.removeObserver(observer) }

@@ -28,6 +28,7 @@ internal class DesktopAppearanceCoordinator(
   private val scope: CoroutineScope,
   private val framework: StateFlow<FrameworkUiState>,
   private val runtimeMutex: Mutex,
+  private val onScopeChanged: suspend () -> Unit = {},
 ) {
   private val themeEffectsMutex = Mutex()
   private val splashAppearanceMutex = Mutex()
@@ -42,9 +43,9 @@ internal class DesktopAppearanceCoordinator(
   val splashAppearance: StateFlow<ThemeEffectsUiState> = _splashAppearance
 
   val launcherLabels = LauncherLabelSettings(scope) { framework.value.launcherLabelsInScope() }
-  val navigationBackdrop = NavigationBackdropSettings(application, scope) {
+  val navigationBackdrop = NavigationBackdropSettings(application, scope, {
     framework.value.connected && !framework.value.readFailed && framework.value.snapshot?.systemInScope == true
-  }
+  }, onScopeChanged)
   val dockGlass = DockGlassSettings(scope) { framework.value.dockGlassInScope() }
   val launcherGlass = LauncherGlassSettings(scope) { framework.value.launcherGlassInScope() }
   val splashIcons = RemoteBooleanSettings(

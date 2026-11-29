@@ -211,6 +211,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     scope = viewModelScope,
     framework = framework,
     runtimeMutex = runtimeMutex,
+    onScopeChanged = { readFramework() },
   )
   val desktopAppearance: StateFlow<DesktopAppearanceUiState> get() = desktopCoordinator.desktopAppearance
   val themeEffects: StateFlow<ThemeEffectsUiState> get() = desktopCoordinator.themeEffects

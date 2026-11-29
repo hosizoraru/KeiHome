@@ -30,6 +30,7 @@ import os.kei.hyper.home.R
 import os.kei.hyper.home.data.BILIBILI_PACKAGE
 import os.kei.hyper.home.data.NavigationBackdropChoice
 import os.kei.hyper.home.status.NavigationBackdropStatus
+import os.kei.hyper.home.status.OptionalScopeUiState
 import os.kei.hyper.home.status.BilibiliArtworkOutcome
 import os.kei.hyper.home.status.BilibiliArtworkReceipt
 import os.kei.hyper.home.status.BilibiliInstallation
@@ -59,11 +60,15 @@ class NavigationBackdropScreenTest {
     onOpenManager: () -> Unit = {},
     bilibili: BilibiliInstallation? = null,
     receipt: BilibiliArtworkReceipt? = null,
+    onRequestBilibiliScope: () -> Unit = {},
+    onRemoveBilibiliScope: () -> Unit = {},
   ) {
     rule.setContent {
       KeiHomeTheme {
         NavigationBackdropContent(page, state, backend, {}, {}, onEnabled, onToggle, onRefresh,
-          onBilibiliArtwork, onOpenManager, bilibili, receipt, onGlassHandle)
+          onBilibiliArtwork, onOpenManager, bilibili, receipt, onGlassHandle,
+          onRequestBilibiliScope = onRequestBilibiliScope,
+          onRemoveBilibiliScope = onRemoveBilibiliScope)
       }
     }
   }
@@ -96,11 +101,64 @@ class NavigationBackdropScreenTest {
     val state = NavigationBackdropUiState(choice, apps + NavigationBackdropApp(BILIBILI_PACKAGE, "Bilibili"),
       loading = false, bilibiliInScope = false)
     var opened = false
-    show(choice = choice, state = state, onOpenManager = { opened = true })
+    var requested = false
+    show(choice = choice, state = state, onOpenManager = { opened = true },
+      onRequestBilibiliScope = { requested = true })
     scrollToArtwork()
     rule.onNodeWithTag("nav-backdrop.bilibili").assertIsNotEnabled()
+    rule.onNodeWithTag("nav-backdrop.bilibili.request").performScrollTo().assertIsEnabled().performClick()
     rule.onNodeWithTag("nav-backdrop.bilibili.scope").performScrollTo().performClick()
-    rule.runOnIdle { assertEquals(true, opened) }
+    rule.onNodeWithTag("nav-backdrop.bilibili.remove").assertDoesNotExist()
+    rule.runOnIdle {
+      assertEquals(true, requested)
+      assertEquals(true, opened)
+    }
+  }
+
+  @Test fun bilibiliRequestingDisablesRequestRowAndShowsFrameworkPrompt() {
+    val choice = NavigationBackdropChoice()
+    val state = NavigationBackdropUiState(
+      choice,
+      apps + NavigationBackdropApp(BILIBILI_PACKAGE, "Bilibili"),
+      loading = false,
+      bilibiliInScope = false,
+      bilibiliScope = OptionalScopeUiState(connected = true, granted = false, requesting = true),
+    )
+    show(choice = choice, state = state)
+    scrollToArtwork()
+    rule.onNodeWithTag("nav-backdrop.bilibili.request").performScrollTo().assertIsNotEnabled()
+    rule.onNodeWithText(context.getString(R.string.scope_requesting)).assertIsDisplayed()
+  }
+
+  @Test fun unusedGrantedBilibiliScopeOffersOneTapRemovalWhileArtworkIsOff() {
+    val choice = NavigationBackdropChoice(bilibiliArtwork = false)
+    val state = NavigationBackdropUiState(
+      choice,
+      apps + NavigationBackdropApp(BILIBILI_PACKAGE, "Bilibili"),
+      loading = false,
+      bilibiliInScope = true,
+      bilibiliScope = OptionalScopeUiState(connected = true, granted = true),
+    )
+    var removed = false
+    show(choice = choice, state = state, onRemoveBilibiliScope = { removed = true })
+    scrollToArtwork()
+    rule.onNodeWithTag("nav-backdrop.bilibili.request").assertDoesNotExist()
+    rule.onNodeWithTag("nav-backdrop.bilibili.remove").performScrollTo().assertIsEnabled().performClick()
+    rule.runOnIdle { assertEquals(true, removed) }
+  }
+
+  @Test fun activeBilibiliArtworkHidesUnusedScopeRemovalAction() {
+    val choice = NavigationBackdropChoice(bilibiliArtwork = true)
+    val state = NavigationBackdropUiState(
+      choice,
+      apps + NavigationBackdropApp(BILIBILI_PACKAGE, "Bilibili"),
+      loading = false,
+      bilibiliInScope = true,
+      bilibiliScope = OptionalScopeUiState(connected = true, granted = true),
+    )
+    show(choice = choice, state = state)
+    scrollToArtwork()
+    rule.onNodeWithTag("nav-backdrop.bilibili.remove").assertDoesNotExist()
   }
 
   @Test fun grantedBilibiliScopeAllowsArtworkWithGeneralCompatibilityOff() {

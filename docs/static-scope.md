@@ -24,8 +24,9 @@ installed-app browser also retains `QUERY_ALL_PACKAGES`. Like other real package
 these hosts are eligible only when confirmed installed for the current user.
 Existing grants remain valid; an upgrade requests only missing installed targets.
 
-The current declaration has seven targets; the UI reads it dynamically rather
-than storing a fixed count.
+The current declaration has seven core targets plus one optional target
+(`tv.danmaku.bili`); the UI reads it dynamically rather than storing a fixed
+count.
 
 | Target | UI name | Purpose and limits |
 | --- | --- | --- |
@@ -36,6 +37,36 @@ than storing a fixed count.
 | `com.android.intentresolver` | System share | Supported OEM share-target app icons; package presence alone does not establish a compatible profile. |
 | `com.miui.securitycenter` | Security · Sidebar | Supported Sidebar app-icon entries in recognized Security processes and profiles. |
 | `com.android.settings` | Settings | Supported app-icon loading; this does not describe arbitrary Settings artwork. |
+| `tv.danmaku.bili` | Bilibili (optional) | Optional on-demand scope for Bilibili home tabs artwork in Immersive gesture bar. Excluded from core onboarding/Status counts and requests. |
+
+### Optional on-demand target (`tv.danmaku.bili`)
+
+Because `staticScope=true` requires every target passed to
+`XposedService.requestScope` to remain declared in `META-INF/xposed/scope.list`,
+`tv.danmaku.bili` stays in the static declaration as an optional target
+(`StaticScopePlan.optional`). Core `StaticScopeRequests` never includes it in
+missing counts or bulk requests.
+
+Instead, `OptionalScopeController` (`status/OptionalScopeController.kt`) backed
+by `LibxposedOptionalScopeClient` manages `tv.danmaku.bili` on demand from the
+Bilibili card in `NavigationBackdropScreen`:
+
+- **On-demand request**: When `tv.danmaku.bili` is installed and not yet in
+  scope, the user can tap **Request Bilibili scope** to invoke
+  `XposedService.requestScope(listOf("tv.danmaku.bili"), weakListener)` with the
+  same weak-reference, preflight re-read, `ON_RESUME` grace-period, and timeout
+  guarantees as `StaticScopeRequests`, keeping **Open manager** as a fallback.
+- **Automatic removal on disable**: Turning **Bilibili home tabs** off saves the
+  preference first and then calls `XposedService.removeScope(listOf("tv.danmaku.bili"))`
+  on IO, confirming removal via `service.scope` and reconciling framework state.
+  A removal failure preserves the saved off state and surfaces a retry action.
+- **Explicit cleanup when off + granted**: KeiHome does not silently revoke an
+  already-granted optional scope on startup (so users who manually enabled it in
+  LSPosed before opening the toggle do not lose it). When Bilibili home tabs is
+  off while `tv.danmaku.bili` is still granted, the card offers a one-tap
+  **Remove unused Bilibili scope** action so background-frozen Bilibili
+  processes do not keep LSPosed API 102 hot-reload notifications waiting on
+  future module updates.
 
 These are scopes rather than seven universally available features. Existing host,
 process, user, signature and profile predicates remain authoritative. Unsupported

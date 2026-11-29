@@ -41,6 +41,7 @@ import os.kei.hyper.home.data.InstalledIconCapability
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.NavigationBackdropPreferences
 import os.kei.hyper.home.status.NavigationBackdropStatus
+import os.kei.hyper.home.status.OptionalScopeFeedback
 import os.kei.hyper.home.status.BilibiliArtworkOutcome
 import os.kei.hyper.home.status.BilibiliArtworkReceipt
 import os.kei.hyper.home.status.BilibiliInstallation
@@ -68,7 +69,9 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -106,6 +109,8 @@ internal fun NavigationBackdropContent(
   artworkReceipt: BilibiliArtworkReceipt? = null,
   onGlassHandle: (Boolean) -> Unit = {},
   appIcon: @Composable (InstalledIconCapability?) -> Unit = {},
+  onRequestBilibiliScope: () -> Unit = {},
+  onRemoveBilibiliScope: () -> Unit = {},
 ) {
   val choice = state.choice
   val selected = choice?.selectedPackages.orEmpty()
@@ -307,7 +312,8 @@ internal fun NavigationBackdropContent(
           if (bilibiliInstalled || artworkOn) {
             item("bilibili", contentType = "setting") {
               val hasRoom = BILIBILI_PACKAGE in selected || selected.size < NavigationBackdropPreferences.MAX_PACKAGES
-              val enabled = editable && (artworkOn ||
+              val scopeState = state.bilibiliScope
+              val enabled = editable && !scopeState.busy && (artworkOn ||
                 (supported && state.bilibiliInScope == true && hasRoom && bilibiliInstalled))
               val summary = when {
                 state.bilibiliInScope == false -> R.string.nav_backdrop_bilibili_scope
@@ -321,8 +327,58 @@ internal fun NavigationBackdropContent(
                   tag = "nav-backdrop.bilibili")
                 Os4AnimatedVisibility(visible = state.bilibiliInScope == false && bilibiliInstalled,
                   label = "nav-backdrop-bilibili-scope") {
-                  NavigationBackdropLink(R.string.scope_open_manager, null, "nav-backdrop.bilibili.scope",
-                    onOpenManager)
+                  Column {
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    val requestFeedback = when (scopeState.feedback) {
+                      OptionalScopeFeedback.FAILED -> R.string.scope_failed
+                      OptionalScopeFeedback.RETURNED -> R.string.scope_returned
+                      OptionalScopeFeedback.TIMEOUT -> R.string.scope_timeout
+                      else -> null
+                    }
+                    val requestSummary = when {
+                      scopeState.requesting -> stringResource(R.string.scope_requesting)
+                      requestFeedback != null -> buildString {
+                        append(stringResource(requestFeedback))
+                        scopeState.error?.let { append('\n'); append(it) }
+                      }
+                      else -> stringResource(R.string.nav_backdrop_bilibili_request_scope_summary)
+                    }
+                    val canTapRequest = !state.unavailable && !state.loading && !state.saving && !scopeState.busy
+                    NavigationBackdropActionRow(
+                      title = R.string.nav_backdrop_bilibili_request_scope,
+                      summary = requestSummary,
+                      tag = "nav-backdrop.bilibili.request",
+                      enabled = canTapRequest,
+                      busy = scopeState.requesting,
+                      onClick = onRequestBilibiliScope,
+                    )
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    NavigationBackdropLink(R.string.scope_open_manager, null, "nav-backdrop.bilibili.scope",
+                      onOpenManager)
+                  }
+                }
+                Os4AnimatedVisibility(visible = !artworkOn && state.bilibiliInScope == true,
+                  label = "nav-backdrop-bilibili-remove") {
+                  Column {
+                    HorizontalDivider(Modifier.padding(horizontal = 16.dp))
+                    val removeSummary = when {
+                      scopeState.removing -> stringResource(R.string.nav_backdrop_bilibili_removing_scope)
+                      scopeState.feedback == OptionalScopeFeedback.REMOVE_FAILED -> buildString {
+                        append(stringResource(R.string.nav_backdrop_bilibili_remove_failed))
+                        scopeState.error?.let { append('\n'); append(it) }
+                      }
+                      else -> stringResource(R.string.nav_backdrop_bilibili_remove_scope_summary)
+                    }
+                    val canTapRemove = editable && !scopeState.busy
+                    NavigationBackdropActionRow(
+                      title = R.string.nav_backdrop_bilibili_remove_scope,
+                      summary = removeSummary,
+                      tag = "nav-backdrop.bilibili.remove",
+                      enabled = canTapRemove,
+                      busy = scopeState.removing,
+                      onClick = onRemoveBilibiliScope,
+                    )
+                  }
                 }
               }
             }
@@ -438,6 +494,32 @@ private fun NavigationBackdropAppMenus(origin: AppOrigin, sort: AppSort, reverse
   OverlayIconCascadingDropdownMenu(entries = listOf(orders, direction), modifier = Modifier.testTag("nav-backdrop.sort")) {
     Icon(rememberSymbolPainter(MiuixIcons.Symbol.Sort1, defaultSize = 28.dp), stringResource(R.string.preserved_icons_sort, stringResource(sort.title)),
       tint = if (sort == AppSort.NAME && !reverse) MiuixTheme.colorScheme.onBackground else MiuixTheme.colorScheme.primary)
+  }
+}
+
+@Composable
+private fun NavigationBackdropActionRow(
+  title: Int,
+  summary: String?,
+  tag: String,
+  enabled: Boolean,
+  busy: Boolean,
+  onClick: () -> Unit,
+) {
+  val press = rememberOs4PressSource()
+  Column {
+    BasicComponent(
+      title = stringResource(title),
+      summary = summary,
+      enabled = enabled,
+      onClick = onClick,
+      interactionSource = press,
+      modifier = Modifier.testTag(tag).glassPress(press).semantics { if (!enabled) disabled() },
+      endActions = { Os4TrailingChevron() },
+    )
+    Os4AnimatedVisibility(visible = busy, label = "$tag-progress") {
+      LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+    }
   }
 }
 

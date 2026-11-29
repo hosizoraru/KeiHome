@@ -61,6 +61,14 @@ rewritten from scratch and calibrated directly against HyperOS 4's official
   drain for API 102 hot reload.
 - [`BilibiliGestureTint.kt`](../app/src/main/kotlin/os/kei/hyper/home/xposed/BilibiliGestureTint.kt):
   Reduced strictly to the Bilibili app-process IPC broadcaster.
+- [`OptionalScopeController.kt`](../app/src/main/kotlin/os/kei/hyper/home/status/OptionalScopeController.kt):
+  On-demand `requestScope` / `removeScope` controller for the optional
+  `tv.danmaku.bili` scope (retained in `META-INF/xposed/scope.list` for
+  `staticScope=true`). Requests access directly from the Bilibili card when
+  needed, removes `tv.danmaku.bili` automatically when turning Bilibili home
+  tabs off, and offers one-tap cleanup when the toggle is off while the scope
+  remains checked—preventing background-frozen Bilibili processes from stalling
+  LSPosed API 102 hot-reload notifications.
 - [`GestureGlassPreview.kt`](../app/src/main/kotlin/os/kei/hyper/home/ui/main/GestureGlassPreview.kt):
   Self-contained clipped MIUIX OS4 `drawBackdrop` (`vibrancy()` + minimal
   `blur(0.75.dp)` + meniscus `lens`) preview over a fluid ocean-blue S-wave

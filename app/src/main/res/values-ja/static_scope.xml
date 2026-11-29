@@ -32,5 +32,6 @@
   <string name="scope_system_share">システム共有</string>
   <string name="scope_security_center">セキュリティ · サイドバー</string>
   <string name="scope_settings">設定</string>
+  <string name="scope_bilibili">Bilibili</string>
   <string name="scope_surfaces_note">対応アプリアイコンは、システム画面、共有画面、設定、セキュリティ（サイドバー）で適用済みテーマを使用できます。各スコープの許可が必要です。デスクトップ設定にはランチャー、パックの適用にはテーマも必要です。</string>
 </resources>

@@ -25,7 +25,10 @@ import os.kei.hyper.home.data.BILIBILI_PACKAGE
 import os.kei.hyper.home.data.NavigationBackdropChoice
 import os.kei.hyper.home.data.NavigationBackdropPreferences
 import os.kei.hyper.home.status.FrameworkConnection
+import os.kei.hyper.home.status.LibxposedOptionalScopeClient
 import os.kei.hyper.home.status.NavigationBackdropInbox
+import os.kei.hyper.home.status.OptionalScopeController
+import os.kei.hyper.home.status.OptionalScopeUiState
 
 internal data class NavigationBackdropApp(
   val packageName: String,
@@ -41,27 +44,84 @@ internal data class NavigationBackdropUiState(
   val unavailable: Boolean = false,
   val failed: Boolean = false,
   val bilibiliInScope: Boolean? = null,
+  val bilibiliScope: OptionalScopeUiState = OptionalScopeUiState(),
 )
 
 internal class NavigationBackdropSettings(
   private val context: Context,
   private val scope: CoroutineScope,
   private val inScope: () -> Boolean,
+  private val onScopeChanged: suspend () -> Unit = {},
 ) {
   private val mutable = MutableStateFlow(NavigationBackdropUiState())
   val state = mutable.asStateFlow()
   private val mutex = Mutex()
+  private val bilibiliScope = OptionalScopeController(
+    packageName = BILIBILI_PACKAGE,
+    owner = scope,
+    onReconciled = { onScopeChanged() },
+  )
   private var loadedApps: List<NavigationBackdropApp>? = null
   private var loadedLocale: String? = null
   private var loadedRevision = -1
-  fun reset() { mutable.value = NavigationBackdropUiState() }
+
+  init {
+    scope.launch {
+      bilibiliScope.state.collect { scopeState ->
+        mutable.update { current ->
+          current.copy(
+            bilibiliInScope = if (scopeState.connected) scopeState.granted else null,
+            bilibiliScope = scopeState,
+          )
+        }
+      }
+    }
+  }
+
+  fun reset() {
+    bilibiliScope.connect(null)
+    mutable.value = NavigationBackdropUiState()
+  }
+
+  fun onResumed() {
+    bilibiliScope.onResumed()
+  }
+
+  fun requestBilibiliScope() {
+    val service = FrameworkConnection.service.value ?: return
+    val current = mutable.value
+    if (!inScope() || current.loading || current.saving || current.bilibiliScope.busy) return
+    bilibiliScope.ensureConnected(service) { LibxposedOptionalScopeClient(context, service) }
+    if (bilibiliScope.state.value.granted == null && current.bilibiliInScope == false) {
+      bilibiliScope.beginRead(service)?.let { bilibiliScope.observeGranted(service, it, false) }
+    }
+    bilibiliScope.request()
+  }
+
+  fun removeBilibiliScope() {
+    val service = FrameworkConnection.service.value ?: return
+    val current = mutable.value
+    if (!inScope() || current.loading || current.saving || current.choice?.bilibiliArtwork == true) return
+    if (current.bilibiliScope.busy || current.bilibiliInScope != true) return
+    scope.launch {
+      mutex.withLock {
+        if (FrameworkConnection.service.value !== service || !inScope()) return@withLock
+        if (mutable.value.choice?.bilibiliArtwork == true) return@withLock
+        bilibiliScope.ensureConnected(service) { LibxposedOptionalScopeClient(context, service) }
+        bilibiliScope.removeAndWait()
+      }
+    }
+  }
 
   suspend fun read(includeApps: Boolean = false, refreshApps: Boolean = false, revision: Int = 0) = mutex.withLock {
     val service = FrameworkConnection.service.value
     if (service == null || !inScope()) {
+      bilibiliScope.connect(null)
       mutable.value = NavigationBackdropUiState(loading = false, unavailable = true)
       return@withLock
     }
+    bilibiliScope.ensureConnected(service) { LibxposedOptionalScopeClient(context, service) }
+    val scopeRead = bilibiliScope.beginRead(service)
     mutable.update { it.copy(loading = true) }
     try {
       val choice = NavigationBackdropPreferences.read(service)
@@ -78,9 +138,19 @@ internal class NavigationBackdropSettings(
           loadedRevision = revision
         } else loadedApps.orEmpty()
       }
-      if (FrameworkConnection.service.value === service)
-        mutable.value = NavigationBackdropUiState(choice = choice, apps = apps, loading = false,
-          bilibiliInScope = bilibiliInScope)
+      if (FrameworkConnection.service.value === service) {
+        if (scopeRead != null && bilibiliInScope != null) {
+          bilibiliScope.observeGranted(service, scopeRead, bilibiliInScope)
+        }
+        val scopeState = bilibiliScope.state.value
+        mutable.value = NavigationBackdropUiState(
+          choice = choice,
+          apps = apps,
+          loading = false,
+          bilibiliInScope = scopeState.granted ?: bilibiliInScope,
+          bilibiliScope = scopeState,
+        )
+      }
     } catch (cancelled: CancellationException) { throw cancelled }
     catch (_: Exception) {
       if (FrameworkConnection.service.value === service)
@@ -107,6 +177,7 @@ internal class NavigationBackdropSettings(
     if (enablingArtwork && current.bilibiliInScope != true) return
     val backend = NavigationBackdropInbox.status.value
     val disablingArtwork = !choice.bilibiliArtwork && current.choice.bilibiliArtwork
+    if ((enablingArtwork || disablingArtwork) && current.bilibiliScope.busy) return
     if (choice.glassHandle == current.choice.glassHandle && !disablingArtwork && (choice.enabled || enablingArtwork) &&
       (backend?.available != true || backend.version != BuildConfig.VERSION_CODE.toLong())) return
     mutable.update { it.copy(saving = true) }
@@ -119,17 +190,28 @@ internal class NavigationBackdropSettings(
         }
         try {
           if (enablingArtwork && !withContext(Dispatchers.IO) { BILIBILI_PACKAGE in service.scope }) {
-            if (FrameworkConnection.service.value === service)
+            if (FrameworkConnection.service.value === service) {
+              bilibiliScope.beginRead(service)?.let { bilibiliScope.observeGranted(service, it, false) }
               mutable.update { it.copy(saving = false, bilibiliInScope = false) }
+            }
             return@withLock
           }
           NavigationBackdropPreferences.save(service, choice)
           val confirmed = NavigationBackdropPreferences.read(service)
           check(confirmed == choice)
           if (FrameworkConnection.service.value === service)
-            mutable.update { it.copy(choice = confirmed, saving = false, failed = false) }
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) {
+            mutable.update { it.copy(choice = confirmed, failed = false) }
+          if (disablingArtwork && FrameworkConnection.service.value === service) {
+            bilibiliScope.ensureConnected(service) { LibxposedOptionalScopeClient(context, service) }
+            bilibiliScope.removeAndWait()
+          }
+          if (FrameworkConnection.service.value === service)
+            mutable.update { it.copy(saving = false) }
+        } catch (cancelled: CancellationException) {
+          if (FrameworkConnection.service.value === service)
+            mutable.update { it.copy(saving = false) }
+          throw cancelled
+        } catch (_: Exception) {
           if (FrameworkConnection.service.value === service)
             mutable.update { it.copy(choice = null, saving = false, failed = true) }
         }

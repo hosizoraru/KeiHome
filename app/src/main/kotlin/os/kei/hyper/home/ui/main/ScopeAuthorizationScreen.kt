@@ -269,9 +269,11 @@ private fun ScopeTargetRow(name: String, state: StaticScopeUiState, version: Sco
     name in plan.unconfirmed -> R.string.scope_unknown
     else -> R.string.scope_not_granted
   }
+  val optional = plan != null && name in plan.optional
   val color = when (status) {
     R.string.scope_granted -> desktopStatusColor(StatusTone.READY)
-    R.string.scope_not_granted, R.string.scope_unknown -> desktopStatusColor(StatusTone.WARNING)
+    R.string.scope_not_granted, R.string.scope_unknown ->
+      if (optional) MiuixTheme.colorScheme.onSurfaceSecondary else desktopStatusColor(StatusTone.WARNING)
     else -> MiuixTheme.colorScheme.onSurfaceSecondary
   }
   BasicComponent(title = scopeTargetLabel(name), summary = stringResource(scopeTargetPurpose(name)),

@@ -112,5 +112,6 @@ internal fun scopeTargetLabel(name: String): String = when (name) {
   "com.android.intentresolver" -> stringResource(R.string.scope_system_share)
   "com.miui.securitycenter" -> stringResource(R.string.scope_security_center)
   "com.android.settings" -> stringResource(R.string.scope_settings)
+  "tv.danmaku.bili" -> stringResource(R.string.scope_bilibili)
   else -> name
 }

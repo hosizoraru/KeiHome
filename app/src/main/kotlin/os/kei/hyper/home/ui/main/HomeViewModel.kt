@@ -860,6 +860,17 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     }
   }
 
+  /** Lightweight post-apply refresh: updates active runtime theme & current previews without wiping the pack catalog. */
+  fun refreshAppliedIconTheme() {
+    viewModelScope.launch {
+      currentPreviews.clear()
+      coroutineScope {
+        launch { readRuntimeStatus(includeIconTheme = true, force = true) }
+        launch { readThemeEffects() }
+      }
+    }
+  }
+
   fun clearPreviewCache() {
     previewCacheRevision++
     previews.clear()
@@ -950,7 +961,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
             iconPacks.update { it.copy(localImportProgress =
               IconPackOperationProgress(IconPackOperation.LOCAL_IMPORT, IconPackStep.FINISHING, 95)) }
             importedPackRevision.value++
-            readIconPacks()
+            readIconPacks(setOf("imported"))
             iconPacks.update { it.copy(importName = result.pack.displayName,
               localImportProgress = IconPackOperationProgress(IconPackOperation.LOCAL_IMPORT, IconPackStep.COMPLETE, 100)) }
             delay(650)
@@ -1102,12 +1113,24 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
           preparedPalette = if (pack.builtinKey != null) includePalette else null,
           staticAppearance = selected.staticAppearanceIcons && appearance == IconPackAppearance.SYSTEM)
           ?: NativeIconImportReport(handoff.token, Process.myUid() / 100_000, pack.id, "UNCERTAIN")
-        readIconPacks()
-        if (generation == nativeImportGeneration && result.imported &&
-          result.convertedReady != false && result.autoApplyToken == null) {
-          iconPacks.update { it.copy(generationProgress = IconPackOperationProgress(
-            IconPackOperation.SYSTEM_IMPORT, IconPackStep.COMPLETE, 100)) }
-          delay(650)
+        readImportState()?.let { stored ->
+          iconPacks.update { it.copy(nativeAssociations = stored.associations, nativeSources = stored.allSources) }
+        }
+        if (generation == nativeImportGeneration && result.imported && result.convertedReady != false) {
+          if (result.autoApplyToken == null) {
+            iconPacks.update { it.copy(generationProgress = IconPackOperationProgress(
+              IconPackOperation.SYSTEM_IMPORT, IconPackStep.COMPLETE, 100)) }
+            delay(650)
+          } else if (selected.autoApplyIconPack) {
+            // Release nativeImporting while bridging progress into AUTO_APPLY so Navigation
+            // launches NativeThemeApplyWindow without a dismiss/reopen flicker.
+            iconPacks.update { it.copy(
+              nativeImporting = null,
+              preparing = false,
+              generationProgress = IconPackOperationProgress(IconPackOperation.AUTO_APPLY, IconPackStep.APPLYING, 97),
+            ) }
+            delay(350)
+          }
         }
       } catch (cancelled: CancellationException) {
         if (generation == nativeImportGeneration) iconPacks.update {
@@ -1223,11 +1246,13 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     }
   }
 
-  private suspend fun readIconPacks() = iconPacksMutex.withLock {
-    iconPacksDirty = false
-    applePacks.refreshTargetsIfLoaded()
-    iconPacks.update { it.copy(loading = true, loadingSections = iconPackCatalogFamilies,
-      failedSources = 0, error = null) }
+  private suspend fun readIconPacks(families: Set<String> = iconPackCatalogFamilies) = iconPacksMutex.withLock {
+    val activeFamilies = families.filterTo(linkedSetOf()) { it in iconPackCatalogFamilies }
+    if (activeFamilies.isEmpty()) return@withLock
+    if (activeFamilies == iconPackCatalogFamilies) iconPacksDirty = false
+    if ("apple" in activeFamilies) applePacks.refreshTargetsIfLoaded()
+    iconPacks.update { it.copy(loading = true, loadingSections = activeFamilies,
+      failedSources = if (activeFamilies == iconPackCatalogFamilies) 0 else it.failedSources, error = null) }
     try {
       // Receipts are cheap and needed by cards as soon as the first family is published.
       readImportState()?.let { stored ->
@@ -1236,13 +1261,14 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
       val catalog = ProgressiveIconPackCatalog(iconPacks.value.packs)
       val failures = mutableMapOf<String, Int>()
       val errors = mutableMapOf<String, String>()
-      val loaders: Map<String, suspend () -> os.kei.hyper.home.iconpack.IconPackScanResult> = linkedMapOf(
+      val allLoaders: Map<String, suspend () -> os.kei.hyper.home.iconpack.IconPackScanResult> = linkedMapOf(
         "builtin" to { packRepository.listBuiltins() },
         "installed" to { packRepository.listInstalled() },
         "imported" to { packRepository.listImported() },
         "apple" to { os.kei.hyper.home.iconpack.IconPackScanResult(
           listOfNotNull(appleRepository.descriptor()), emptyList()) },
       )
+      val loaders = allLoaders.filterKeys { it in activeFamilies }
       coroutineScope {
         val targets = async { launcherIconTargets() }
         publishCatalogFamilies(loaders.mapValues { (family, load) -> suspend {
@@ -1269,7 +1295,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
               iconPackCatalogFamilies.mapNotNull { errors[it] }.joinToString("\n")) }
         }
       }
-      iconPacks.update { it.copy(scanned = true) }
+      if (activeFamilies == iconPackCatalogFamilies) iconPacks.update { it.copy(scanned = true) }
     } catch (cancelled: CancellationException) { iconPacksDirty = true; throw cancelled
     } catch (failure: Exception) { iconPacks.update { it.copy(error = failure.message.orEmpty()) }
     } finally { iconPacks.update { it.copy(loading = false, loadingSections = emptySet()) } }

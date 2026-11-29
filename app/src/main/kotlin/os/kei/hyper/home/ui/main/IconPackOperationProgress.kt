@@ -60,8 +60,8 @@ internal class IconPackGenerationProgressPlan(
   private val weights = listOf(
     2, if (nativeArchive) 5 else 0, if (nativeArchive) 6 else 0, if (nativeArchive) 5 else 0,
     if (nativeArchive) 0 else 30, if (nativeArchive) 0 else 26,
-    if (nativeArchive) 0 else 12, 3, 5, 7,
-    if (monet) 48 else 0, if (monet) 10 else 0, 3, 9,
+    if (nativeArchive) 0 else 12, 3, 5, 3, 7,
+    if (monet) 48 else 0, if (monet) 10 else 0, 9,
   )
   private val offsets = weights.runningFold(0, Int::plus)
 

@@ -267,7 +267,7 @@ private fun NativeIconAutoNavigation(model: HomeViewModel): IconPackStep? {
       phase.value = if (result.resultCode == android.app.Activity.RESULT_OK) IconPackStep.COMPLETE else null
     }
     if (result.resultCode == android.app.Activity.RESULT_OK) {
-      model.refresh(3)
+      model.refreshAppliedIconTheme()
       activity?.window?.decorView?.apply {
         requestLayout()
         postInvalidateOnAnimation()
@@ -280,7 +280,7 @@ private fun NativeIconAutoNavigation(model: HomeViewModel): IconPackStep? {
         .distinctUntilChanged().collect { report ->
           if (report != null && model.preferences.state.value.autoApplyIconPack) {
             val intent = withContext(Dispatchers.IO) { IconPackImportProtocol.takeAutoApply(context, report) }
-            if (intent != null && !model.nativeThemeApplyWindow.launch(context, intent) { model.refresh(3) }) {
+            if (intent != null && !model.nativeThemeApplyWindow.launch(context, intent) { model.refreshAppliedIconTheme() }) {
               applying = true
               runCatching { apply.launch(intent) }.onFailure { applying = false }
             }

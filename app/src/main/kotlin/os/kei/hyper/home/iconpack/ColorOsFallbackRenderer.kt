@@ -374,8 +374,7 @@ internal class ColorOsFallbackRenderer(
         }
         filter(drawable)
       }
-      drawable.bounds = bounds
-      drawable.draw(canvas)
+      DrawableViewport.draw(canvas, drawable, bounds)
     } finally {
       drawable.bounds = previousBounds
       for ((layer, filter) in filters) layer.colorFilter = filter

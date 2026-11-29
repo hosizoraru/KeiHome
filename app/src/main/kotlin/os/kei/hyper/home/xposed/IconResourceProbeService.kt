@@ -8,6 +8,7 @@ import android.content.res.Configuration
 import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.BitmapDrawable
@@ -21,6 +22,7 @@ import android.os.Process
 import android.util.Log
 import android.util.TypedValue
 import org.xmlpull.v1.XmlPullParser
+import os.kei.hyper.home.iconpack.DrawableViewport
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadFactory
 
@@ -288,10 +290,9 @@ internal class IconResourceInspector(private val packageManager: PackageManager)
           val first = Bitmap.createBitmap(ICON_SIZE, ICON_SIZE, Bitmap.Config.ARGB_8888)
           val second = Bitmap.createBitmap(ICON_SIZE, ICON_SIZE, Bitmap.Config.ARGB_8888)
           try {
-            lightIcon.setBounds(0, 0, ICON_SIZE, ICON_SIZE)
-            darkIcon.setBounds(0, 0, ICON_SIZE, ICON_SIZE)
-            lightIcon.draw(Canvas(first))
-            darkIcon.draw(Canvas(second))
+            val probeBounds = Rect(0, 0, ICON_SIZE, ICON_SIZE)
+            DrawableViewport.draw(Canvas(first), lightIcon, probeBounds)
+            DrawableViewport.draw(Canvas(second), darkIcon, probeBounds)
             if (!first.sameAs(second)) {
               IconSupportStatus.DETECTED
             } else {
@@ -329,8 +330,7 @@ internal class IconResourceInspector(private val packageManager: PackageManager)
     }
     val bitmap = Bitmap.createBitmap(ICON_SIZE, ICON_SIZE, Bitmap.Config.ARGB_8888)
     return try {
-      drawable.setBounds(0, 0, ICON_SIZE, ICON_SIZE)
-      drawable.draw(Canvas(bitmap))
+      DrawableViewport.draw(Canvas(bitmap), drawable, Rect(0, 0, ICON_SIZE, ICON_SIZE))
       val pixels = IntArray(ICON_SIZE * ICON_SIZE)
       bitmap.getPixels(pixels, 0, ICON_SIZE, 0, 0, ICON_SIZE, ICON_SIZE)
       if (MonochromeMaskQuality.isUnusable(pixels, ICON_SIZE, ICON_SIZE,

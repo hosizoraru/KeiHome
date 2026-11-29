@@ -10,8 +10,10 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.AnimationDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
+import android.view.Gravity
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CancellationException
@@ -226,6 +228,54 @@ class ColorOsFallbackRendererTest {
     val reporter = ColorOsFallbackRenderer(context) { _, reason -> skipped += reason }
     assertNull(reporter.render(IconPackComponent("invalid.missing.application", "MissingActivity"), false, 60))
     assertEquals(listOf(ColorOsFallbackRenderer.SkipReason.MISSING_ACTIVITY), skipped)
+  }
+
+  @Test
+  fun fixedSizeLayerListComposesInIntrinsicViewportAcrossStylesAndSizes() {
+    // Reproduces MiShare's 108dp/94dp <layer-list> at 520 dpi (351px / 306px) rendered into smaller canvases.
+    val layerIcon = LayerDrawable(arrayOf(ColorDrawable(Color.BLUE), ColorDrawable(Color.WHITE))).apply {
+      setLayerSize(0, 351, 351)
+      setLayerSize(1, 216, 216)
+      setLayerGravity(1, Gravity.CENTER)
+    }
+    val originalBounds = Rect(3, 4, 354, 355)
+    layerIcon.bounds = originalBounds
+    for (size in listOf(64, 192)) {
+      val light = renderer.rasterize(layerIcon, false, size)
+      val dark = renderer.rasterize(layerIcon, true, size)
+      try {
+        assertEquals(originalBounds, layerIcon.bounds)
+        // Outer blue frame (~19% margin on each side) must remain intact on all four edges.
+        assertEquals("Left edge blue at size=$size", Color.BLUE, light.getPixel(2, size / 2))
+        assertEquals("Right edge blue at size=$size", Color.BLUE, light.getPixel(size - 3, size / 2))
+        assertEquals("Top edge blue at size=$size", Color.BLUE, light.getPixel(size / 2, 2))
+        assertEquals("Bottom edge blue at size=$size", Color.BLUE, light.getPixel(size / 2, size - 3))
+        assertEquals("Center white at size=$size", Color.WHITE, light.getPixel(size / 2, size / 2))
+        val whiteRun = (0 until size).filter { light.getPixel(it, size / 2) == Color.WHITE }
+        val expectedWidth = (size * 216f / 351f).toInt()
+        assertTrue("Scaled foreground width=${whiteRun.size} expected~$expectedWidth at size=$size",
+          whiteRun.size in (expectedWidth - 3)..(expectedWidth + 3))
+        assertEquals(0xff0000d6.toInt(), dark.getPixel(2, size / 2))
+        assertEquals(0xffd6d6d6.toInt(), dark.getPixel(size / 2, size / 2))
+      } finally {
+        light.recycle(); dark.recycle()
+      }
+    }
+    val material = ColorOsFallbackRenderer(context, style = "material").rasterize(layerIcon, false, 192)
+    try {
+      assertEquals(Color.BLUE, material.getPixel(20, 96))
+      assertEquals(Color.WHITE, material.getPixel(96, 96))
+    } finally {
+      material.recycle()
+    }
+    val wrapped = InsetDrawable(layerIcon, 0)
+    val wrappedResult = renderer.rasterize(wrapped, false, 192)
+    try {
+      assertEquals(Color.BLUE, wrappedResult.getPixel(2, 96))
+      assertEquals(Color.WHITE, wrappedResult.getPixel(96, 96))
+    } finally {
+      wrappedResult.recycle()
+    }
   }
 
   @Test

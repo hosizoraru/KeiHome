@@ -83,11 +83,7 @@ internal object OriginalAppIcons {
       check()
       val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
       try {
-        val previous = Rect(fg.bounds)
-        try {
-          fg.bounds = NativeLayerViewport.bounds(Rect(0, 0, sizePx, sizePx))
-          fg.draw(Canvas(bitmap))
-        } finally { fg.bounds = previous }
+        DrawableViewport.draw(Canvas(bitmap), fg, NativeLayerViewport.bounds(Rect(0, 0, sizePx, sizePx)))
         IconMaskPolicy.clip(bitmap, mask).also { if (it !== bitmap) bitmap.recycle() }
       } catch (failure: Throwable) {
         bitmap.recycle()
@@ -174,11 +170,7 @@ internal object OriginalAppIcons {
     check()
     val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     try {
-      val previous = Rect(mono.bounds)
-      try {
-        mono.bounds = NativeLayerViewport.bounds(Rect(0, 0, sizePx, sizePx))
-        mono.draw(Canvas(output))
-      } finally { mono.bounds = previous }
+      DrawableViewport.draw(Canvas(output), mono, NativeLayerViewport.bounds(Rect(0, 0, sizePx, sizePx)))
       check()
       val pixels = IntArray(sizePx * sizePx)
       output.getPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
@@ -275,28 +267,13 @@ internal object OriginalAppIcons {
 
   internal fun rasterize(drawable: Drawable, sizePx: Int): Bitmap {
     require(sizePx in 1..512)
-    val previous = Rect(drawable.bounds)
     val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
-    try {
-      val canvas = Canvas(bitmap)
-      val width = drawable.intrinsicWidth
-      val height = drawable.intrinsicHeight
-      if (drawable !is AdaptiveIconDrawable && width > 0 && height > 0) {
-        // Fixed-size layers resolve against the authored viewport before output scaling.
-        val scale = sizePx.toFloat() / maxOf(width, height)
-        canvas.translate((sizePx - width * scale) / 2, (sizePx - height * scale) / 2)
-        canvas.scale(scale, scale)
-        drawable.setBounds(0, 0, width, height)
-      } else {
-        drawable.setBounds(0, 0, sizePx, sizePx)
-      }
-      drawable.draw(canvas)
-      return bitmap
+    return try {
+      DrawableViewport.draw(Canvas(bitmap), drawable, Rect(0, 0, sizePx, sizePx), fitAspectRatio = true)
+      bitmap
     } catch (failure: Throwable) {
       bitmap.recycle()
       throw failure
-    } finally {
-      drawable.bounds = previous
     }
   }
 }

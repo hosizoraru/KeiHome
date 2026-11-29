@@ -18,12 +18,13 @@ import os.kei.hyper.home.R
 import os.kei.hyper.home.status.openNativeThemeDetail
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4Motion
+import os.kei.hyper.home.ui.components.collectState
 
 @Composable
 internal fun PackActionFab(model: HomeViewModel, page: Int, section: String,
   onHeightChanged: (Int) -> Unit = {}) {
   if (page != 3) return
-  val preferences by model.preferences.state.collectAsStateWithLifecycle()
+  val packPrefs by model.preferences.collectState { it.colorOsComponents to it.systemIconFallback }
   val state by model.iconPacks.collectAsStateWithLifecycle()
   val framework by model.framework.collectAsStateWithLifecycle()
   val runtime by model.runtime.collectAsStateWithLifecycle()
@@ -35,12 +36,12 @@ internal fun PackActionFab(model: HomeViewModel, page: Int, section: String,
   val busy = state.nativeImporting != null
   // Read the observed report before deciding visibility so a later source discovery animates the FAB in.
   val activeSource = runtime.report?.iconTheme?.localId
-  val activePack = model.currentFallbackSource(runtime.report?.iconTheme, state, preferences.colorOsComponents)
+  val activePack = model.currentFallbackSource(runtime.report?.iconTheme, state, packPrefs.first)
   val currentFingerprint by model.currentPackBuildFingerprint.collectAsStateWithLifecycle()
   val pending = if (update) pendingNativeApplication(
     state = state,
     activeId = activeSource,
-    fallback = preferences.systemIconFallback,
+    fallback = packPrefs.second,
     expectedBaseSourceId = activePack?.id,
     expectedFingerprint = currentFingerprint,
   ) else null

@@ -40,6 +40,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import os.kei.hyper.home.ui.components.collectState
 import java.io.IOException
 import java.util.Date
 import kotlinx.coroutines.CancellationException
@@ -101,7 +102,7 @@ internal fun CacheOverview(model: HomeViewModel, refreshKey: Int = 0, onOpenPack
   val owner = LocalLifecycleOwner.current
   val refreshing by model.refreshing.collectAsStateWithLifecycle()
   val importedRevision by model.importedPackRevision.collectAsStateWithLifecycle()
-  val preferences by model.preferences.state.collectAsStateWithLifecycle()
+  val cacheReminderBytes by model.preferences.collectState { it.cacheReminderBytes }
   var nonce by remember { mutableIntStateOf(0) }
   var sample by remember { mutableStateOf<CacheSample?>(null) }
   var reading by remember { mutableStateOf(true) }
@@ -135,7 +136,7 @@ internal fun CacheOverview(model: HomeViewModel, refreshKey: Int = 0, onOpenPack
       awaitCancellation()
     }
   }
-  CacheStorageContent(sample, reading, failed, preferences.cacheReminderBytes,
+  CacheStorageContent(sample, reading, failed, cacheReminderBytes,
     onRefresh = { nonce++ }, onOpenPack = onOpenPack, onOpenLogs = onOpenLogs,
     onClearMemory = onClearMemory)
 }

@@ -3,8 +3,11 @@ package os.kei.hyper.home.data
 import android.content.Context
 import android.content.SharedPreferences
 import com.tencent.mmkv.MMKV
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import os.kei.hyper.home.iconpack.ExtraIcon
 import os.kei.hyper.home.iconpack.ExtraIcons
@@ -108,151 +111,127 @@ internal class AppPreferences internal constructor(
   )
   val state: StateFlow<AppPreferencesState>
     field = MutableStateFlow(read())
+
+  fun <T> select(selector: (AppPreferencesState) -> T): Flow<T> =
+    state.map(selector).distinctUntilChanged()
+
   // MMKV cannot enumerate typed values through SharedPreferences.getAll().
   private fun storedKeys(): Collection<String> =
     if (preferences is MMKV) preferences.allKeys().orEmpty().asList() else preferences.all.keys
 
+  private inline fun <reified E : Enum<E>> readEnum(key: String, default: E): E =
+    enumValues<E>().firstOrNull { it.name == preferences.getString(key, null) } ?: default
+
+  private fun updateBoolean(
+    key: String,
+    value: Boolean,
+    transform: AppPreferencesState.(Boolean) -> AppPreferencesState,
+  ) {
+    preferences.edit().putBoolean(key, value).apply()
+    state.update { it.transform(value) }
+  }
+
+  private fun <E : Enum<E>> updateEnum(
+    key: String,
+    value: E,
+    transform: AppPreferencesState.(E) -> AppPreferencesState,
+  ) {
+    preferences.edit().putString(key, value.name).apply()
+    state.update { it.transform(value) }
+  }
+
   private fun read() = AppPreferencesState(
-    appearance = AppAppearance.entries.firstOrNull {
-      it.name == preferences.getString("appearance", null)
-    } ?: AppAppearance.SYSTEM,
-    darkStyle = AppDarkStyle.entries.firstOrNull { it.name == preferences.getString("dark_style", null) }
-      ?: AppDarkStyle.ENHANCED,
-    colorMode = AppColorMode.entries.firstOrNull { it.name == preferences.getString("ui_color_mode", null) }
-      ?: AppColorMode.FOLLOW_ICONS,
-    pageUserScroll = preferences.getBoolean("page_user_scroll", true),
-    autoApplyIconPack = preferences.getBoolean("auto_apply_icons", true),
-    manualThemeFallback = preferences.getBoolean("manual_theme_fallback", false),
-    openCurrentIconPack = preferences.getBoolean("open_current_icon_pack", true),
-    installedIconsOnly = preferences.getBoolean("installed_icons_only", false),
+    appearance = readEnum(Keys.APPEARANCE, AppAppearance.SYSTEM),
+    darkStyle = readEnum(Keys.DARK_STYLE, AppDarkStyle.ENHANCED),
+    colorMode = readEnum(Keys.UI_COLOR_MODE, AppColorMode.FOLLOW_ICONS),
+    pageUserScroll = preferences.getBoolean(Keys.PAGE_USER_SCROLL, true),
+    autoApplyIconPack = preferences.getBoolean(Keys.AUTO_APPLY_ICONS, true),
+    manualThemeFallback = preferences.getBoolean(Keys.MANUAL_THEME_FALLBACK, false),
+    openCurrentIconPack = preferences.getBoolean(Keys.OPEN_CURRENT_ICON_PACK, true),
+    installedIconsOnly = preferences.getBoolean(Keys.INSTALLED_ICONS_ONLY, false),
     preservedIconPackages = PreservedIcons.read(preferences),
     extraIconPackages = ExtraIcons.read(preferences),
-    rememberMenuSelections = preferences.getBoolean("remember_menus", true),
-    pagerGesture = AppPagerGesture.entries.firstOrNull { it.name == preferences.getString("pager_gesture", null) }
-      // MIUIX retired TapToHalt; migrate its persisted IOS_LIKE value to CrossAxis.
-      ?: AppPagerGesture.CROSS_AXIS,
-    topBarBlur = AppTopBarBlur.entries.firstOrNull { it.name == preferences.getString("top_bar_blur", null) }
-      ?: AppTopBarBlur.PROGRESSIVE,
-    squircleShapes = preferences.getBoolean("ui_squircle_shapes", true),
-    appScalePercent = if (preferences.contains("ui_scale_percent"))
-      preferences.getInt("ui_scale_percent", DEFAULT_APP_SCALE_PERCENT).coerceIn(APP_SCALE_RANGE)
+    rememberMenuSelections = preferences.getBoolean(Keys.REMEMBER_MENUS, true),
+    // MIUIX retired TapToHalt; migrate its persisted IOS_LIKE value to CrossAxis.
+    pagerGesture = readEnum(Keys.PAGER_GESTURE, AppPagerGesture.CROSS_AXIS),
+    topBarBlur = readEnum(Keys.TOP_BAR_BLUR, AppTopBarBlur.PROGRESSIVE),
+    squircleShapes = preferences.getBoolean(Keys.UI_SQUIRCLE_SHAPES, true),
+    appScalePercent = if (preferences.contains(Keys.UI_SCALE_PERCENT))
+      preferences.getInt(Keys.UI_SCALE_PERCENT, DEFAULT_APP_SCALE_PERCENT).coerceIn(APP_SCALE_RANGE)
     else DEFAULT_APP_SCALE_PERCENT,
-    scrollEndHaptic = preferences.getBoolean("ui_scroll_end_haptic", true),
-    showIconPreviews = preferences.getBoolean("icon_previews", true),
-    iconPackAppearance = IconPackAppearance.entries.firstOrNull {
-      it.name == preferences.getString("icon_pack_appearance", null)
-    } ?: IconPackAppearance.SYSTEM,
-    staticAppearanceIcons = preferences.getBoolean("icon_pack_static_appearance", false),
-    systemIconFallback = preferences.getString("system_icon_fallback", null)?.let { name ->
+    scrollEndHaptic = preferences.getBoolean(Keys.UI_SCROLL_END_HAPTIC, true),
+    showIconPreviews = preferences.getBoolean(Keys.ICON_PREVIEWS, true),
+    iconPackAppearance = readEnum(Keys.ICON_PACK_APPEARANCE, IconPackAppearance.SYSTEM),
+    staticAppearanceIcons = preferences.getBoolean(Keys.ICON_PACK_STATIC_APPEARANCE, false),
+    systemIconFallback = preferences.getString(Keys.SYSTEM_ICON_FALLBACK, null)?.let { name ->
       runCatching { SystemIconFallback.valueOf(name) }.getOrNull()
         ?.takeIf { it.isPerfect || it in systemIconFallbackChoices }
     } ?: SystemIconFallback.DEFAULT,
-    nativeSystemIconFallback = preferences.getString("native_system_icon_fallback",
-      preferences.getString("system_icon_fallback", null))?.let { name ->
+    nativeSystemIconFallback = preferences.getString(Keys.NATIVE_SYSTEM_ICON_FALLBACK,
+      preferences.getString(Keys.SYSTEM_ICON_FALLBACK, null))?.let { name ->
       runCatching { SystemIconFallback.valueOf(name) }.getOrNull()
         ?.takeIf { it in systemIconFallbackChoices }
     } ?: SystemIconFallback.DEFAULT,
-    perfectIconCompletionStyle = (preferences.getString("perfect_completion_style", null)
-      ?: preferences.getString("system_icon_fallback", null)?.let { name ->
+    perfectIconCompletionStyle = (preferences.getString(Keys.PERFECT_COMPLETION_STYLE, null)
+      ?: preferences.getString(Keys.SYSTEM_ICON_FALLBACK, null)?.let { name ->
         runCatching { SystemIconFallback.valueOf(name).perfectStyle }.getOrNull()
       })?.takeIf { runCatching { SystemIconFallback.perfect(it) }.isSuccess }
       ?: SystemIconFallback.DEFAULT_PERFECT_STYLE,
-    completeSystemIconConfig = preferences.getBoolean("complete_system_icon_config", true),
-    monetUnadaptedIcons = preferences.getBoolean("monet_unadapted_icons", false),
-    monetFullBleedIconPadding = preferences.getBoolean("monet_full_bleed_icon_padding", false),
-    monetPalettesExpanded = preferences.getBoolean("monet_palettes_expanded", true),
-    monetIconColorsExpanded = preferences.getBoolean("monet_icon_colors_expanded", true),
-    perfectFallbackExpanded = preferences.getBoolean("perfect_fallback_expanded", false),
-    systemAppNameMatching = preferences.getBoolean("system_app_name_matching", true),
+    completeSystemIconConfig = preferences.getBoolean(Keys.COMPLETE_SYSTEM_ICON_CONFIG, true),
+    monetUnadaptedIcons = preferences.getBoolean(Keys.MONET_UNADAPTED_ICONS, false),
+    monetFullBleedIconPadding = preferences.getBoolean(Keys.MONET_FULL_BLEED_ICON_PADDING, false),
+    monetPalettesExpanded = preferences.getBoolean(Keys.MONET_PALETTES_EXPANDED, true),
+    monetIconColorsExpanded = preferences.getBoolean(Keys.MONET_ICON_COLORS_EXPANDED, true),
+    perfectFallbackExpanded = preferences.getBoolean(Keys.PERFECT_FALLBACK_EXPANDED, false),
+    systemAppNameMatching = preferences.getBoolean(Keys.SYSTEM_APP_NAME_MATCHING, true),
     telegramChannelMapping = preferences.getBoolean(RecommendedIconMappings.TELEGRAM_KEY, true),
     phoneCompanionMapping = preferences.getBoolean(RecommendedIconMappings.PHONE_COMPANION_KEY, true),
     weiboLiteMapping = preferences.getBoolean(RecommendedIconMappings.WEIBO_LITE_KEY, true),
     colorOsThemeStoreMapping = preferences.getBoolean(RecommendedIconMappings.THEME_STORE_KEY, true),
-    colorOsForOtherPacks = preferences.getBoolean("coloros_other_packs", false),
-    colorOsStyle = ColorOsStyle.entries.firstOrNull {
-      it.name == preferences.getString("color_os_style", null)
-    } ?: ColorOsStyle.CLASSIC,
-    colorOsArtPlus = preferences.getBoolean("color_os_art", true),
-    colorOsComponents = storedKeys().filter { it.startsWith("coloros_component_") }
-      .associate { it.removePrefix("coloros_component_") to preferences.getBoolean(it, false) },
-    monetInspiration = if (preferences.contains("monet_inspiration"))
-      preferences.getBoolean("monet_inspiration", false) else null,
-    keepLatestGeneratedPacks = preferences.getBoolean("keep_latest_generated_packs", true),
-    navigationBarStyle = AppNavigationBarStyle.entries.firstOrNull {
-      it.name == preferences.getString("navigation_bar_style", null)
-    } ?: AppNavigationBarStyle.OS4_GLASS,
-    cacheReminderBytes = preferences.getLong("cache_reminder_bytes", 0L)
+    colorOsForOtherPacks = preferences.getBoolean(Keys.COLOROS_OTHER_PACKS, false),
+    colorOsStyle = readEnum(Keys.COLOR_OS_STYLE, ColorOsStyle.CLASSIC),
+    colorOsArtPlus = preferences.getBoolean(Keys.COLOR_OS_ART, true),
+    colorOsComponents = storedKeys().filter { it.startsWith(Keys.COLOROS_COMPONENT_PREFIX) }
+      .associate { it.removePrefix(Keys.COLOROS_COMPONENT_PREFIX) to preferences.getBoolean(it, false) },
+    monetInspiration = if (preferences.contains(Keys.MONET_INSPIRATION))
+      preferences.getBoolean(Keys.MONET_INSPIRATION, false) else null,
+    keepLatestGeneratedPacks = preferences.getBoolean(Keys.KEEP_LATEST_GENERATED_PACKS, true),
+    navigationBarStyle = readEnum(Keys.NAVIGATION_BAR_STYLE, AppNavigationBarStyle.OS4_GLASS),
+    cacheReminderBytes = preferences.getLong(Keys.CACHE_REMINDER_BYTES, 0L)
       .takeIf(CacheReminderBudget::isValidCustom) ?: 0L,
   )
 
-  fun setAppearance(value: AppAppearance) {
-    preferences.edit().putString("appearance", value.name).apply()
-    state.update { it.copy(appearance = value) }
-  }
-
-  fun setDarkStyle(value: AppDarkStyle) {
-    preferences.edit().putString("dark_style", value.name).apply()
-    state.update { it.copy(darkStyle = value) }
-  }
-
-  fun setTopBarBlur(value: AppTopBarBlur) {
-    preferences.edit().putString("top_bar_blur", value.name).apply()
-    state.update { it.copy(topBarBlur = value) }
-  }
-
-  fun setSquircleShapes(value: Boolean) {
-    preferences.edit().putBoolean("ui_squircle_shapes", value).apply()
-    state.update { it.copy(squircleShapes = value) }
-  }
+  fun setAppearance(value: AppAppearance) = updateEnum(Keys.APPEARANCE, value) { copy(appearance = it) }
+  fun setDarkStyle(value: AppDarkStyle) = updateEnum(Keys.DARK_STYLE, value) { copy(darkStyle = it) }
+  fun setTopBarBlur(value: AppTopBarBlur) = updateEnum(Keys.TOP_BAR_BLUR, value) { copy(topBarBlur = it) }
+  fun setSquircleShapes(value: Boolean) = updateBoolean(Keys.UI_SQUIRCLE_SHAPES, value) { copy(squircleShapes = it) }
 
   fun setAppScalePercent(value: Int) {
     val percent = value.coerceIn(APP_SCALE_RANGE)
-    preferences.edit().putInt("ui_scale_percent", percent).apply()
+    preferences.edit().putInt(Keys.UI_SCALE_PERCENT, percent).apply()
     state.update { it.copy(appScalePercent = percent) }
   }
 
-  fun setScrollEndHaptic(value: Boolean) {
-    preferences.edit().putBoolean("ui_scroll_end_haptic", value).apply()
-    state.update { it.copy(scrollEndHaptic = value) }
-  }
-
-  fun setNavigationBarStyle(value: AppNavigationBarStyle) {
-    preferences.edit().putString("navigation_bar_style", value.name).apply()
-    state.update { it.copy(navigationBarStyle = value) }
-  }
+  fun setScrollEndHaptic(value: Boolean) = updateBoolean(Keys.UI_SCROLL_END_HAPTIC, value) { copy(scrollEndHaptic = it) }
+  fun setNavigationBarStyle(value: AppNavigationBarStyle) =
+    updateEnum(Keys.NAVIGATION_BAR_STYLE, value) { copy(navigationBarStyle = it) }
 
   fun setCacheReminderBytes(value: Long) {
     require(value == 0L || CacheReminderBudget.isValidCustom(value)) {
       "Cache reminder must be automatic (0) or between ${CacheReminderBudget.MIN_BYTES} and ${CacheReminderBudget.MAX_BYTES} bytes"
     }
-    preferences.edit().putLong("cache_reminder_bytes", value).apply()
+    preferences.edit().putLong(Keys.CACHE_REMINDER_BYTES, value).apply()
     state.update { it.copy(cacheReminderBytes = value) }
   }
 
-  fun setPageUserScroll(value: Boolean) {
-    preferences.edit().putBoolean("page_user_scroll", value).apply()
-    state.update { it.copy(pageUserScroll = value) }
-  }
-
-  fun setAutoApplyIconPack(value: Boolean) {
-    preferences.edit().putBoolean("auto_apply_icons", value).apply()
-    state.update { it.copy(autoApplyIconPack = value) }
-  }
-
-  fun setManualThemeFallback(value: Boolean) {
-    preferences.edit().putBoolean("manual_theme_fallback", value).apply()
-    state.update { it.copy(manualThemeFallback = value) }
-  }
-
-  fun setOpenCurrentIconPack(value: Boolean) {
-    preferences.edit().putBoolean("open_current_icon_pack", value).apply()
-    state.update { it.copy(openCurrentIconPack = value) }
-  }
-
-  fun setInstalledIconsOnly(value: Boolean) {
-    preferences.edit().putBoolean("installed_icons_only", value).apply()
-    state.update { it.copy(installedIconsOnly = value) }
-  }
+  fun setPageUserScroll(value: Boolean) = updateBoolean(Keys.PAGE_USER_SCROLL, value) { copy(pageUserScroll = it) }
+  fun setAutoApplyIconPack(value: Boolean) = updateBoolean(Keys.AUTO_APPLY_ICONS, value) { copy(autoApplyIconPack = it) }
+  fun setManualThemeFallback(value: Boolean) =
+    updateBoolean(Keys.MANUAL_THEME_FALLBACK, value) { copy(manualThemeFallback = it) }
+  fun setOpenCurrentIconPack(value: Boolean) =
+    updateBoolean(Keys.OPEN_CURRENT_ICON_PACK, value) { copy(openCurrentIconPack = it) }
+  fun setInstalledIconsOnly(value: Boolean) =
+    updateBoolean(Keys.INSTALLED_ICONS_ONLY, value) { copy(installedIconsOnly = it) }
 
   fun setPreservedIconPackages(value: Set<String>) {
     val packages = PreservedIcons.normalize(value)
@@ -269,9 +248,9 @@ internal class AppPreferences internal constructor(
 
   fun setRememberMenuSelections(value: Boolean) {
     preferences.edit().apply {
-      putBoolean("remember_menus", value)
+      putBoolean(Keys.REMEMBER_MENUS, value)
       if (!value) storedKeys()
-        .filter { it.startsWith("browser_") || it.startsWith("pack_sort_") }.forEach(::remove)
+        .filter { it.startsWith(Keys.BROWSER_PREFIX) || it.startsWith(Keys.PACK_SORT_PREFIX) }.forEach(::remove)
     }.apply()
     state.update { it.copy(rememberMenuSelections = value) }
   }
@@ -279,8 +258,8 @@ internal class AppPreferences internal constructor(
   fun readBrowserOptions(): IconBrowserOptions = if (!state.value.rememberMenuSelections) IconBrowserOptions()
     else IconBrowserOptions.restore(IconBrowserOptions().stored().mapValues { (key, default) ->
       when (default) {
-        is Int -> preferences.getInt("browser_$key", default)
-        is Boolean -> preferences.getBoolean("browser_$key", default)
+        is Int -> preferences.getInt("${Keys.BROWSER_PREFIX}$key", default)
+        is Boolean -> preferences.getBoolean("${Keys.BROWSER_PREFIX}$key", default)
         else -> error("Unsupported menu value")
       }
     })
@@ -290,59 +269,43 @@ internal class AppPreferences internal constructor(
     preferences.edit().apply {
       value.stored().forEach { (key, item) ->
         when (item) {
-          is Int -> putInt("browser_$key", item)
-          is Boolean -> putBoolean("browser_$key", item)
+          is Int -> putInt("${Keys.BROWSER_PREFIX}$key", item)
+          is Boolean -> putBoolean("${Keys.BROWSER_PREFIX}$key", item)
         }
       }
     }.apply()
   }
 
   fun readPackSort(): Pair<Int, Boolean> = if (!state.value.rememberMenuSelections) 0 to false else
-    preferences.getInt("pack_sort_order", 0).coerceIn(0, 3) to preferences.getBoolean("pack_sort_reverse", false)
+    preferences.getInt(Keys.PACK_SORT_ORDER, 0).coerceIn(0, 3) to
+      preferences.getBoolean(Keys.PACK_SORT_REVERSE, false)
 
   fun savePackSort(order: Int, reverse: Boolean) {
     if (!state.value.rememberMenuSelections) return
-    preferences.edit().putInt("pack_sort_order", order.coerceIn(0, 3)).putBoolean("pack_sort_reverse", reverse).apply()
+    preferences.edit()
+      .putInt(Keys.PACK_SORT_ORDER, order.coerceIn(0, 3))
+      .putBoolean(Keys.PACK_SORT_REVERSE, reverse)
+      .apply()
   }
 
-  fun setPagerGesture(value: AppPagerGesture) {
-    preferences.edit().putString("pager_gesture", value.name).apply()
-    state.update { it.copy(pagerGesture = value) }
-  }
-
-  fun setColorMode(value: AppColorMode) {
-    preferences.edit().putString("ui_color_mode", value.name).apply()
-    state.update { it.copy(colorMode = value) }
-  }
-
-  fun setShowIconPreviews(value: Boolean) {
-    preferences.edit().putBoolean("icon_previews", value).apply()
-    state.update { it.copy(showIconPreviews = value) }
-  }
-
-  fun setKeepLatestGeneratedPacks(value: Boolean) {
-    preferences.edit().putBoolean("keep_latest_generated_packs", value).apply()
-    state.update { it.copy(keepLatestGeneratedPacks = value) }
-  }
-
-  fun setIconPackAppearance(value: IconPackAppearance) {
-    preferences.edit().putString("icon_pack_appearance", value.name).apply()
-    state.update { it.copy(iconPackAppearance = value) }
-  }
-
-  fun setStaticAppearanceIcons(value: Boolean) {
-    preferences.edit().putBoolean("icon_pack_static_appearance", value).apply()
-    state.update { it.copy(staticAppearanceIcons = value) }
-  }
+  fun setPagerGesture(value: AppPagerGesture) = updateEnum(Keys.PAGER_GESTURE, value) { copy(pagerGesture = it) }
+  fun setColorMode(value: AppColorMode) = updateEnum(Keys.UI_COLOR_MODE, value) { copy(colorMode = it) }
+  fun setShowIconPreviews(value: Boolean) = updateBoolean(Keys.ICON_PREVIEWS, value) { copy(showIconPreviews = it) }
+  fun setKeepLatestGeneratedPacks(value: Boolean) =
+    updateBoolean(Keys.KEEP_LATEST_GENERATED_PACKS, value) { copy(keepLatestGeneratedPacks = it) }
+  fun setIconPackAppearance(value: IconPackAppearance) =
+    updateEnum(Keys.ICON_PACK_APPEARANCE, value) { copy(iconPackAppearance = it) }
+  fun setStaticAppearanceIcons(value: Boolean) =
+    updateBoolean(Keys.ICON_PACK_STATIC_APPEARANCE, value) { copy(staticAppearanceIcons = it) }
 
   fun setSystemIconFallback(value: SystemIconFallback) {
     require(SystemIconFallback.valueOf(value.name) == value &&
       (value in systemIconFallbackChoices || value.isPerfect))
     val native = value.takeUnless { it.isPerfect } ?: state.value.nativeSystemIconFallback
     val perfectStyle = value.perfectStyle ?: state.value.perfectIconCompletionStyle
-    preferences.edit().putString("system_icon_fallback", value.name)
-      .putString("native_system_icon_fallback", native.name)
-      .putString("perfect_completion_style", perfectStyle).apply()
+    preferences.edit().putString(Keys.SYSTEM_ICON_FALLBACK, value.name)
+      .putString(Keys.NATIVE_SYSTEM_ICON_FALLBACK, native.name)
+      .putString(Keys.PERFECT_COMPLETION_STYLE, perfectStyle).apply()
     state.update { it.copy(systemIconFallback = value, nativeSystemIconFallback = native,
       perfectIconCompletionStyle = perfectStyle) }
   }
@@ -351,93 +314,92 @@ internal class AppPreferences internal constructor(
     setSystemIconFallback(style?.let(SystemIconFallback::perfect) ?: state.value.nativeSystemIconFallback)
   }
 
-  fun setCompleteSystemIconConfig(value: Boolean) {
-    preferences.edit().putBoolean("complete_system_icon_config", value).apply()
-    state.update { it.copy(completeSystemIconConfig = value) }
-  }
-
-  fun setMonetUnadaptedIcons(value: Boolean) {
-    preferences.edit().putBoolean("monet_unadapted_icons", value).apply()
-    state.update { it.copy(monetUnadaptedIcons = value) }
-  }
-
-  fun setMonetFullBleedIconPadding(value: Boolean) {
-    preferences.edit().putBoolean("monet_full_bleed_icon_padding", value).apply()
-    state.update { it.copy(monetFullBleedIconPadding = value) }
-  }
-
-  fun setMonetPalettesExpanded(value: Boolean) {
-    preferences.edit().putBoolean("monet_palettes_expanded", value).apply()
-    state.update { it.copy(monetPalettesExpanded = value) }
-  }
-
-  fun setMonetIconColorsExpanded(value: Boolean) {
-    preferences.edit().putBoolean("monet_icon_colors_expanded", value).apply()
-    state.update { it.copy(monetIconColorsExpanded = value) }
-  }
-
-  fun setPerfectFallbackExpanded(value: Boolean) {
-    preferences.edit().putBoolean("perfect_fallback_expanded", value).apply()
-    state.update { it.copy(perfectFallbackExpanded = value) }
-  }
-
-  fun setSystemAppNameMatching(value: Boolean) {
-    preferences.edit().putBoolean("system_app_name_matching", value).apply()
-    state.update { it.copy(systemAppNameMatching = value) }
-  }
-
-  fun setTelegramChannelMapping(value: Boolean) {
-    preferences.edit().putBoolean(RecommendedIconMappings.TELEGRAM_KEY, value).apply()
-    state.update { it.copy(telegramChannelMapping = value) }
-  }
-
-  fun setPhoneCompanionMapping(value: Boolean) {
-    preferences.edit().putBoolean(RecommendedIconMappings.PHONE_COMPANION_KEY, value).apply()
-    state.update { it.copy(phoneCompanionMapping = value) }
-  }
-
-  fun setWeiboLiteMapping(value: Boolean) {
-    preferences.edit().putBoolean(RecommendedIconMappings.WEIBO_LITE_KEY, value).apply()
-    state.update { it.copy(weiboLiteMapping = value) }
-  }
-
-  fun setColorOsThemeStoreMapping(value: Boolean) {
-    preferences.edit().putBoolean(RecommendedIconMappings.THEME_STORE_KEY, value).apply()
-    state.update { it.copy(colorOsThemeStoreMapping = value) }
-  }
-
-  fun setColorOsForOtherPacks(value: Boolean) {
-    preferences.edit().putBoolean("coloros_other_packs", value).apply()
-    state.update { it.copy(colorOsForOtherPacks = value) }
-  }
-
-  fun setColorOsStyle(value: ColorOsStyle) {
-    preferences.edit().putString("color_os_style", value.name).apply()
-    state.update { it.copy(colorOsStyle = value) }
-  }
-
-  fun setColorOsArtPlus(value: Boolean) {
-    preferences.edit().putBoolean("color_os_art", value).apply()
-    state.update { it.copy(colorOsArtPlus = value) }
-  }
+  fun setCompleteSystemIconConfig(value: Boolean) =
+    updateBoolean(Keys.COMPLETE_SYSTEM_ICON_CONFIG, value) { copy(completeSystemIconConfig = it) }
+  fun setMonetUnadaptedIcons(value: Boolean) =
+    updateBoolean(Keys.MONET_UNADAPTED_ICONS, value) { copy(monetUnadaptedIcons = it) }
+  fun setMonetFullBleedIconPadding(value: Boolean) =
+    updateBoolean(Keys.MONET_FULL_BLEED_ICON_PADDING, value) { copy(monetFullBleedIconPadding = it) }
+  fun setMonetPalettesExpanded(value: Boolean) =
+    updateBoolean(Keys.MONET_PALETTES_EXPANDED, value) { copy(monetPalettesExpanded = it) }
+  fun setMonetIconColorsExpanded(value: Boolean) =
+    updateBoolean(Keys.MONET_ICON_COLORS_EXPANDED, value) { copy(monetIconColorsExpanded = it) }
+  fun setPerfectFallbackExpanded(value: Boolean) =
+    updateBoolean(Keys.PERFECT_FALLBACK_EXPANDED, value) { copy(perfectFallbackExpanded = it) }
+  fun setSystemAppNameMatching(value: Boolean) =
+    updateBoolean(Keys.SYSTEM_APP_NAME_MATCHING, value) { copy(systemAppNameMatching = it) }
+  fun setTelegramChannelMapping(value: Boolean) =
+    updateBoolean(RecommendedIconMappings.TELEGRAM_KEY, value) { copy(telegramChannelMapping = it) }
+  fun setPhoneCompanionMapping(value: Boolean) =
+    updateBoolean(RecommendedIconMappings.PHONE_COMPANION_KEY, value) { copy(phoneCompanionMapping = it) }
+  fun setWeiboLiteMapping(value: Boolean) =
+    updateBoolean(RecommendedIconMappings.WEIBO_LITE_KEY, value) { copy(weiboLiteMapping = it) }
+  fun setColorOsThemeStoreMapping(value: Boolean) =
+    updateBoolean(RecommendedIconMappings.THEME_STORE_KEY, value) { copy(colorOsThemeStoreMapping = it) }
+  fun setColorOsForOtherPacks(value: Boolean) =
+    updateBoolean(Keys.COLOROS_OTHER_PACKS, value) { copy(colorOsForOtherPacks = it) }
+  fun setColorOsStyle(value: ColorOsStyle) = updateEnum(Keys.COLOR_OS_STYLE, value) { copy(colorOsStyle = it) }
+  fun setColorOsArtPlus(value: Boolean) = updateBoolean(Keys.COLOR_OS_ART, value) { copy(colorOsArtPlus = it) }
 
   fun prepareColorOsComponent(sourceId: String, monet: Boolean) {
-    preferences.edit().putBoolean("coloros_prepared_$sourceId", monet).apply()
+    preferences.edit().putBoolean("${Keys.COLOROS_PREPARED_PREFIX}$sourceId", monet).apply()
   }
 
-  fun setMonetInspiration(enabled: Boolean) {
-    preferences.edit().putBoolean("monet_inspiration", enabled).apply()
-    state.update { it.copy(monetInspiration = enabled) }
-  }
+  fun setMonetInspiration(enabled: Boolean) =
+    updateBoolean(Keys.MONET_INSPIRATION, enabled) { copy(monetInspiration = it) }
 
   fun recordColorOsComponent(sourceId: String, localId: String, confirmedPalette: Boolean? = null,
     onlyIfMissing: Boolean = false) {
-    if (onlyIfMissing && preferences.contains("coloros_component_$localId")) return
-    val key = "coloros_prepared_$sourceId"
-    if (confirmedPalette == null && !preferences.contains(key)) return
-    val monet = confirmedPalette ?: preferences.getBoolean(key, false)
-    preferences.edit().putBoolean("coloros_component_$localId", monet).remove(key).apply()
+    val componentKey = "${Keys.COLOROS_COMPONENT_PREFIX}$localId"
+    if (onlyIfMissing && preferences.contains(componentKey)) return
+    val preparedKey = "${Keys.COLOROS_PREPARED_PREFIX}$sourceId"
+    if (confirmedPalette == null && !preferences.contains(preparedKey)) return
+    val monet = confirmedPalette ?: preferences.getBoolean(preparedKey, false)
+    preferences.edit().putBoolean(componentKey, monet).remove(preparedKey).apply()
     state.update { it.copy(colorOsComponents = it.colorOsComponents + (localId to monet)) }
+  }
+
+  private object Keys {
+    const val APPEARANCE = "appearance"
+    const val DARK_STYLE = "dark_style"
+    const val UI_COLOR_MODE = "ui_color_mode"
+    const val PAGE_USER_SCROLL = "page_user_scroll"
+    const val AUTO_APPLY_ICONS = "auto_apply_icons"
+    const val MANUAL_THEME_FALLBACK = "manual_theme_fallback"
+    const val OPEN_CURRENT_ICON_PACK = "open_current_icon_pack"
+    const val INSTALLED_ICONS_ONLY = "installed_icons_only"
+    const val REMEMBER_MENUS = "remember_menus"
+    const val PAGER_GESTURE = "pager_gesture"
+    const val TOP_BAR_BLUR = "top_bar_blur"
+    const val UI_SQUIRCLE_SHAPES = "ui_squircle_shapes"
+    const val UI_SCALE_PERCENT = "ui_scale_percent"
+    const val UI_SCROLL_END_HAPTIC = "ui_scroll_end_haptic"
+    const val ICON_PREVIEWS = "icon_previews"
+    const val ICON_PACK_APPEARANCE = "icon_pack_appearance"
+    const val ICON_PACK_STATIC_APPEARANCE = "icon_pack_static_appearance"
+    const val SYSTEM_ICON_FALLBACK = "system_icon_fallback"
+    const val NATIVE_SYSTEM_ICON_FALLBACK = "native_system_icon_fallback"
+    const val PERFECT_COMPLETION_STYLE = "perfect_completion_style"
+    const val COMPLETE_SYSTEM_ICON_CONFIG = "complete_system_icon_config"
+    const val MONET_UNADAPTED_ICONS = "monet_unadapted_icons"
+    const val MONET_FULL_BLEED_ICON_PADDING = "monet_full_bleed_icon_padding"
+    const val MONET_PALETTES_EXPANDED = "monet_palettes_expanded"
+    const val MONET_ICON_COLORS_EXPANDED = "monet_icon_colors_expanded"
+    const val PERFECT_FALLBACK_EXPANDED = "perfect_fallback_expanded"
+    const val SYSTEM_APP_NAME_MATCHING = "system_app_name_matching"
+    const val COLOROS_OTHER_PACKS = "coloros_other_packs"
+    const val COLOR_OS_STYLE = "color_os_style"
+    const val COLOR_OS_ART = "color_os_art"
+    const val COLOROS_COMPONENT_PREFIX = "coloros_component_"
+    const val COLOROS_PREPARED_PREFIX = "coloros_prepared_"
+    const val MONET_INSPIRATION = "monet_inspiration"
+    const val KEEP_LATEST_GENERATED_PACKS = "keep_latest_generated_packs"
+    const val NAVIGATION_BAR_STYLE = "navigation_bar_style"
+    const val CACHE_REMINDER_BYTES = "cache_reminder_bytes"
+    const val BROWSER_PREFIX = "browser_"
+    const val PACK_SORT_PREFIX = "pack_sort_"
+    const val PACK_SORT_ORDER = "pack_sort_order"
+    const val PACK_SORT_REVERSE = "pack_sort_reverse"
   }
 
   companion object {

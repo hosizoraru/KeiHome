@@ -35,10 +35,7 @@ internal class WallpaperSurfaceDimming(loader: ClassLoader) {
     Class.forName("android.service.wallpaper.IWallpaperEngine", false, loader), Int::class.javaPrimitiveType)
   private val keyguardCommand = serviceClass.getDeclaredMethod("dispatchKeyguardCommand", String::class.java)
   private val overlays = WallpaperDimOverlayHost.createOrNull(loader)
-
-  @Volatile private var strengths = WallpaperDimStrengths.Off
-  @Volatile private var keyguard: Boolean? = null
-  private var applied = false
+  private val stateMachine = WallpaperDimStateMachine<IBinder>(overlayMode = overlays != null)
   private val internalApply = ThreadLocal.withInitial { false }
 
   fun install(
@@ -52,7 +49,7 @@ internal class WallpaperSurfaceDimming(loader: ClassLoader) {
         // Keep the wallpaper BLAST layer opaque (alpha = 1) for platform/editor captures;
         // let the platform baseline pass through unchanged and sync our black ColorLayer instead.
         return@Hooker chain.proceed().also {
-          if (internalApply.get() != true && strengths != WallpaperDimStrengths.Off) request()
+          if (internalApply.get() != true && stateMachine.strengths != WallpaperDimStrengths.Off) request()
         }
       }
       val surface = chain.thisObject
@@ -62,11 +59,11 @@ internal class WallpaperSurfaceDimming(loader: ClassLoader) {
       if (adjusted == baseline) chain.proceed() else chain.proceed(arrayOf(adjusted))
     })
     replace("keihome.wallpaper-engine-dim", attach, XposedInterface.Hooker { chain ->
-      chain.proceed().also { if (strengths != WallpaperDimStrengths.Off) request() }
+      chain.proceed().also { if (stateMachine.strengths != WallpaperDimStrengths.Off) request() }
     })
     overlays?.let { host ->
       replace("keihome.wallpaper-bbq-surface", host.setWallpaperBBQSurface, XposedInterface.Hooker { chain ->
-        chain.proceed().also { if (strengths != WallpaperDimStrengths.Off) request() }
+        chain.proceed().also { if (stateMachine.strengths != WallpaperDimStrengths.Off) request() }
       })
     }
     replace("keihome.wallpaper-shared-engine-dim", keyguardCommand, XposedInterface.Hooker { chain ->
@@ -85,43 +82,33 @@ internal class WallpaperSurfaceDimming(loader: ClassLoader) {
 
   private fun updateKeyguard(service: Any, locked: Boolean) {
     val host = overlays
-    if (host != null) {
-      val updates = ArrayList<Pair<IBinder, Float>>()
-      synchronized(checkNotNull(serviceLock.get(service))) {
-        val previous = keyguard
-        keyguard = locked
-        val current = strengths
-        if (previous == locked || current.home == current.lock || user.getInt(service) != 0) return
-        forEachConnector(service) { surface, baseline ->
-          if (destination(surface) == SHARED) {
-            val engineBaseline = engineBaseline(surface, baseline)
-            val next = current.effectiveAmount(locked, engineBaseline)
-            if (next != current.effectiveAmount(previous == true, engineBaseline)) {
-              (token.get(surface) as? IBinder)?.let { binder ->
-                updates += binder to wallpaperOverlayDimAlpha(next, engineBaseline)
-              }
-            }
-          }
-        }
-      }
-      if (updates.isNotEmpty()) host.updateTokens(updates)
-      return
-    }
+    var overlayUpdates: Map<IBinder, Float>? = null
     synchronized(checkNotNull(serviceLock.get(service))) {
-      val previous = keyguard
-      keyguard = locked
-      val current = strengths
-      if (previous == locked || current.home == current.lock || user.getInt(service) != 0) return
-      // Queue brightness on the shared engine before the wallpaper receives its keyguard command.
+      val surfaces = ArrayList<Any>()
+      val descriptors = ArrayList<WallpaperConnectorDescriptor<IBinder>>()
       forEachConnector(service) { surface, baseline ->
-        if (destination(surface) == SHARED) {
-          val next = current.effectiveAmount(locked, baseline)
-          if (next != current.effectiveAmount(previous == true, baseline)) {
+        surfaces += surface
+        descriptors += WallpaperConnectorDescriptor(
+          token = token.get(surface) as? IBinder,
+          destination = destination(surface),
+          wallpaperDimAmount = baseline,
+          temporaryDimAmount = temporaryDim.getFloat(surface),
+        )
+      }
+      when (val action = stateMachine.onKeyguardTransition(user.getInt(service), locked, descriptors)) {
+        is WallpaperKeyguardAction.OverlayUpdates -> overlayUpdates = action.updates
+        is WallpaperKeyguardAction.LegacyDimApplies -> {
+          // Queue brightness on the shared engine before the wallpaper receives its keyguard command.
+          for ((index, next) in action.targets) {
             // The connector hook defers to its argument during guarded work.
-            applyDimming.invoke(surface, next)
+            applyDimming.invoke(surfaces[index], next)
           }
         }
+        WallpaperKeyguardAction.None -> Unit
       }
+    }
+    if (host != null && !overlayUpdates.isNullOrEmpty()) {
+      host.updateTokens(overlayUpdates)
     }
   }
 
@@ -135,66 +122,44 @@ internal class WallpaperSurfaceDimming(loader: ClassLoader) {
   }
 
   fun update(context: Context, service: Any, strengths: WallpaperDimStrengths, force: Boolean) {
-    val initialKeyguard = if (keyguard == null && strengths.home != strengths.lock)
+    val initialKeyguard = if (stateMachine.keyguard == null && strengths.home != strengths.lock)
       context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked else null
     val host = overlays
-    if (host != null) {
-      val snapshot = IdentityHashMap<IBinder, Float>()
-      var shouldSync = false
-      synchronized(checkNotNull(serviceLock.get(service))) {
-        if (user.getInt(service) != 0) return
-        val previous = this.strengths
-        if (applied && previous == strengths && (!force || strengths == WallpaperDimStrengths.Off)) return
-        if (keyguard == null && initialKeyguard != null) keyguard = initialKeyguard
-        val firstApply = !applied
-        this.strengths = strengths
-        try {
-          internalApply.set(true)
+    val snapshot = synchronized(checkNotNull(serviceLock.get(service))) {
+      stateMachine.runUpdate(
+        currentUserId = user.getInt(service),
+        nextStrengths = strengths,
+        force = force,
+        initialKeyguard = initialKeyguard,
+      ) { previous, firstApply, reapply, recordOverlay ->
+        if (host != null) {
+          try {
+            internalApply.set(true)
+            forEachConnector(service) { surface, baseline ->
+              if (firstApply) {
+                // Restore engine alpha to platform baseline (clears any dim left by older KeiHome builds).
+                applyDimming.invoke(surface, baseline)
+              }
+              val engineBaseline = engineBaseline(surface, baseline)
+              val target = adjustedAmount(surface, engineBaseline, strengths)
+              val overlayAlpha = wallpaperOverlayDimAlpha(target, engineBaseline)
+              (token.get(surface) as? IBinder)?.let { binder ->
+                recordOverlay(binder, overlayAlpha)
+              }
+            }
+          } finally {
+            internalApply.set(false)
+          }
+        } else {
           forEachConnector(service) { surface, baseline ->
-            if (firstApply) {
-              // Restore engine alpha to platform baseline (clears any dim left by older KeiHome builds).
+            if (reapply || adjustedAmount(surface, baseline, strengths) != adjustedAmount(surface, baseline, previous)) {
               applyDimming.invoke(surface, baseline)
             }
-            val engineBaseline = engineBaseline(surface, baseline)
-            val target = adjustedAmount(surface, engineBaseline, strengths)
-            val overlayAlpha = wallpaperOverlayDimAlpha(target, engineBaseline)
-            (token.get(surface) as? IBinder)?.let { binder ->
-              snapshot[binder] = overlayAlpha
-            }
-          }
-          applied = true
-          shouldSync = true
-        } catch (failure: Exception) {
-          this.strengths = previous
-          applied = false
-          throw failure
-        } finally {
-          internalApply.set(false)
-        }
-      }
-      if (shouldSync) host.syncAll(snapshot)
-      return
-    }
-    synchronized(checkNotNull(serviceLock.get(service))) {
-      if (user.getInt(service) != 0) return
-      val previous = this.strengths
-      if (applied && previous == strengths && (!force || strengths == WallpaperDimStrengths.Off)) return
-      if (keyguard == null && initialKeyguard != null) keyguard = initialKeyguard
-      val reapply = force || !applied
-      this.strengths = strengths
-      try {
-        forEachConnector(service) { surface, baseline ->
-          if (reapply || adjustedAmount(surface, baseline, strengths) != adjustedAmount(surface, baseline, previous)) {
-            applyDimming.invoke(surface, baseline)
           }
         }
-        applied = true
-      } catch (failure: Exception) {
-        this.strengths = previous
-        applied = false
-        throw failure
       }
     }
+    if (host != null && snapshot != null) host.syncAll(snapshot)
   }
 
   fun clear() {
@@ -207,17 +172,13 @@ internal class WallpaperSurfaceDimming(loader: ClassLoader) {
   private fun adjustedAmount(
     surface: Any,
     baseline: Float,
-    current: WallpaperDimStrengths = strengths,
-  ): Float {
-    if (current == WallpaperDimStrengths.Off || user.getInt(owner.get(surface)) != 0) return baseline
-    val lock = when (destination(surface)) {
-      WallpaperManager.FLAG_SYSTEM -> false
-      WallpaperManager.FLAG_LOCK -> true
-      SHARED -> keyguard == true
-      else -> return baseline
-    }
-    return current.effectiveAmount(lock, baseline)
-  }
+    current: WallpaperDimStrengths = stateMachine.strengths,
+  ): Float = stateMachine.adjustedAmount(
+    destination = destination(surface),
+    baseline = baseline,
+    ownerUserId = user.getInt(owner.get(surface)),
+    current = current,
+  )
 
   private fun destination(surface: Any): Int = which.getInt(surface) and SHARED
 
@@ -244,107 +205,38 @@ private class WallpaperDimOverlayHost private constructor(
   private val setColorLayer: java.lang.reflect.Method,
   private val setColor: java.lang.reflect.Method,
 ) {
-  private class Entry(val parent: SurfaceControl, val dimLayer: SurfaceControl, var alpha: Float)
-
   private val stateLock = Any()
-  private val entries = IdentityHashMap<IBinder, Entry>()
+  private val tracker = WallpaperOverlayTracker<IBinder, ResolvedParent, SurfaceControl>(
+    parentIdentity = { it.parent },
+    isLayerValid = { it.isValid },
+  )
 
   fun syncAll(targets: Map<IBinder, Float>) {
     synchronized(stateLock) {
-      val activeTokens = IdentityHashMap<IBinder, Float>(targets.size)
-      for ((binder, alpha) in targets) {
-        if (alpha > 0f) activeTokens[binder] = alpha
-      }
-      if (activeTokens.isEmpty()) {
-        clearLocked()
-        return
-      }
-      val resolved = resolveParents(activeTokens.keys)
-      val toApply = ArrayList<Pair<SurfaceControl, Float>>()
-      val toRelease = ArrayList<SurfaceControl>()
-      val iterator = entries.entries.iterator()
-      while (iterator.hasNext()) {
-        val (binder, existing) = iterator.next()
-        val alpha = activeTokens[binder]
-        val resolvedParent = resolved[binder]
-        if (alpha == null || alpha <= 0f || resolvedParent == null ||
-          existing.parent !== resolvedParent.parent || !existing.dimLayer.isValid
-        ) {
-          toRelease += existing.dimLayer
-          iterator.remove()
-        }
-      }
-      for ((binder, alpha) in activeTokens) {
-        val parent = resolved[binder] ?: continue
-        val existing = entries[binder]
-        if (existing != null) {
-          if (existing.alpha != alpha) {
-            existing.alpha = alpha
-            toApply += existing.dimLayer to alpha
-          }
-        } else {
-          val dimLayer = createDimLayer(parent) ?: continue
-          entries[binder] = Entry(parent.parent, dimLayer, alpha)
-          toApply += dimLayer to alpha
-        }
-      }
-      commit(toApply, toRelease)
+      tracker.reconcile(
+        targets = targets,
+        pruneMissing = true,
+        resolveParents = ::resolveParents,
+        createLayer = ::createDimLayer,
+        commit = ::commit,
+      )
     }
   }
 
-  fun updateTokens(updates: List<Pair<IBinder, Float>>) {
+  fun updateTokens(updates: Map<IBinder, Float>) {
     synchronized(stateLock) {
-      if (updates.isEmpty()) return
-      val needed = ArrayList<IBinder>()
-      for ((binder, alpha) in updates) {
-        if (alpha > 0f) needed += binder
-      }
-      val resolved = if (needed.isNotEmpty()) resolveParents(needed) else emptyMap()
-      val toApply = ArrayList<Pair<SurfaceControl, Float>>()
-      val toRelease = ArrayList<SurfaceControl>()
-      for ((binder, alpha) in updates) {
-        val existing = entries[binder]
-        if (alpha <= 0f) {
-          if (existing != null) {
-            toRelease += existing.dimLayer
-            entries.remove(binder)
-          }
-          continue
-        }
-        val parent = resolved[binder]
-        if (parent == null) {
-          if (existing != null && !existing.dimLayer.isValid) {
-            toRelease += existing.dimLayer
-            entries.remove(binder)
-          }
-          continue
-        }
-        if (existing != null && existing.parent === parent.parent && existing.dimLayer.isValid) {
-          if (existing.alpha != alpha) {
-            existing.alpha = alpha
-            toApply += existing.dimLayer to alpha
-          }
-        } else {
-          if (existing != null) toRelease += existing.dimLayer
-          val dimLayer = createDimLayer(parent) ?: continue
-          entries[binder] = Entry(parent.parent, dimLayer, alpha)
-          toApply += dimLayer to alpha
-        }
-      }
-      commit(toApply, toRelease)
+      tracker.reconcile(
+        targets = updates,
+        pruneMissing = false,
+        resolveParents = ::resolveParents,
+        createLayer = ::createDimLayer,
+        commit = ::commit,
+      )
     }
   }
 
   fun clear() = synchronized(stateLock) {
-    clearLocked()
-  }
-
-  private fun clearLocked() {
-    if (entries.isEmpty()) return
-    val toRelease = ArrayList<SurfaceControl>(entries.size)
-    for (entry in entries.values) toRelease += entry.dimLayer
-    entries.clear()
-    commit(emptyList(), toRelease)
+    tracker.clear(::commit)
   }
 
   private class ResolvedParent(val tokenContainer: Any, val parent: SurfaceControl)

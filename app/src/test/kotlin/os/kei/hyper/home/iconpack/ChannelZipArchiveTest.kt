@@ -65,6 +65,41 @@ class ChannelZipArchiveTest {
       assertThrows(IconPackException::class.java) {
         archive.readEntry("../evil.png", 1024)
       }
+      assertNull(archive.readEntryOrNull("../evil.png", 1024))
+    }
+
+    // Even when a crafted ZIP literally contains a traversal path entry, readEntryOrNull must reject it.
+    val craftedZip = temp.newFile("crafted.zip")
+    createSampleZip(craftedZip, mapOf("../evil.png" to (byteArrayOf(7, 8, 9) to true)))
+    ChannelZipArchive.open(craftedZip).use { archive ->
+      assertNull(archive.readEntryOrNull("../evil.png", 1024))
+      assertThrows(IconPackException::class.java) {
+        archive.readEntry("../evil.png", 1024)
+      }
+    }
+  }
+
+  @Test fun poolEvictsClosedArchiveAndReopensFreshChannel() {
+    val zipFile = temp.newFile("poisoned.zip")
+    val payload = byteArrayOf(10, 20, 30, 40, 50)
+    createSampleZip(zipFile, mapOf("icon.png" to (payload to true)))
+
+    val pool = ChannelZipArchivePool(maxOpen = 2)
+    try {
+      // Simulate channel poisoning (e.g. ClosedByInterruptException) while pooled.
+      pool.acquire(zipFile).use { lease ->
+        assertTrue(lease.archive.isOpen)
+        lease.archive.close()
+        assertFalse(lease.archive.isOpen)
+      }
+
+      // Next acquire must detect !isOpen, evict the closed handle, and open a fresh channel.
+      pool.acquire(zipFile).use { lease ->
+        assertTrue(lease.archive.isOpen)
+        assertArrayEquals(payload, lease.archive.readEntry("icon.png", 1024))
+      }
+    } finally {
+      pool.clear()
     }
   }
 

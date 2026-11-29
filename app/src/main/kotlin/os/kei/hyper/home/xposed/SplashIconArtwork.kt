@@ -52,10 +52,11 @@ internal class SplashIconArtwork(
 
   private val store: ProcessThemeIconStore = sharedStore ?: ProcessThemeIconStore(File("/data/system/theme/icons"))
   private val lock = Any()
+  private val weatherLock = Any()
   private val snapshots = SplashSnapshotCache<Key, Snapshot>()
   private val weatherTemperature = WeatherIconTemperature()
   private var lastKnownStamp: ThemeFileStamp? = null
-  private var warned = false
+  @Volatile private var warned = false
   private var closed = false
   private var callbackContext: Context? = null
   private val trimRequested = AtomicBoolean()
@@ -89,16 +90,17 @@ internal class SplashIconArtwork(
 
   /** Called by existing owned initialization work, never by the SystemUI main thread. */
   fun prepare(context: Context?) {
+    val trimmed: Boolean
     val active = synchronized(lock) {
       if (closed) return
-      if (trimRequested.getAndSet(false)) {
+      trimmed = trimRequested.getAndSet(false)
+      if (trimmed) {
         snapshots.clear()
         if (sharedStore == null) store.archive.releaseIdle()
-        return
       }
       if (sharedStore?.hasObserverDriver == true) {
         unregisterFallbackObserversLocked()
-      } else if (callbackContext == null && context != null) {
+      } else if (!trimmed && callbackContext == null && context != null) {
         safely {
           val application = context.applicationContext
           if (application != null) {
@@ -125,7 +127,7 @@ internal class SplashIconArtwork(
       }
       true
     }
-    if (!active) return
+    if (!active || trimmed) return
     // Warm shared archive and cached night-mode outside SplashIconArtwork.lock.
     safely {
       val acquired = traced("KeiHomeSplash/archive") {
@@ -136,12 +138,10 @@ internal class SplashIconArtwork(
       } else if (acquired is ProcessThemeArchive.AcquireResult.Unavailable && acquired.failure != null) {
         throw acquired.failure
       }
-      if (acquired.stampChanged) {
-        synchronized(lock) {
-          if (lastKnownStamp != acquired.stamp) {
-            snapshots.clear()
-            lastKnownStamp = acquired.stamp
-          }
+      synchronized(lock) {
+        if (lastKnownStamp != acquired.stamp) {
+          snapshots.clear()
+          lastKnownStamp = acquired.stamp
         }
       }
       if (context != null) {
@@ -260,7 +260,9 @@ internal class SplashIconArtwork(
               nativeLauncherActivityName(component) ?: activity.packageName,
               dark, locale, wallTime, palette, packageName = activity.packageName,
               resolvedMask = resolvedMask,
-              weatherTemperature = { global -> weatherTemperature.read(context, global, wallTime) },
+              weatherTemperature = { global ->
+                synchronized(weatherLock) { weatherTemperature.read(context, global, wallTime) }
+              },
               onDynamic = { dynamic = true },
               originalIcon = {
                 preserved = true
@@ -291,7 +293,7 @@ internal class SplashIconArtwork(
           synchronized(lock) {
             if (closed || themeChanged || configChanged) {
               snapshot?.bitmap?.recycle()
-              if (themeChanged) {
+              if (themeChanged && lastKnownStamp == acquiredStamp) {
                 snapshots.clear()
                 lastKnownStamp = null
               }

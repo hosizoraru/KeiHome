@@ -133,23 +133,29 @@ internal class RetiringIconRefreshThreads {
 
   fun hasLiveThreads(): Boolean = threads.any { it.isAlive }
 
-  fun awaitStopped(deadlineNanos: Long): Boolean {
-    for (thread in threads) {
-      if (thread === Thread.currentThread()) return false
-      val remaining = TimeUnit.NANOSECONDS.toMillis(
-        (deadlineNanos - System.nanoTime()).coerceAtLeast(0),
-      )
-      if (thread.isAlive && remaining > 0) {
-        try {
-          thread.join(remaining)
-        } catch (_: InterruptedException) {
-          Thread.currentThread().interrupt()
-          return false
+  fun snapshot(): List<Thread> = threads.toList()
+
+  fun awaitStopped(deadlineNanos: Long): Boolean = awaitThreadsStopped(threads.toList(), deadlineNanos)
+
+  companion object {
+    fun awaitThreadsStopped(snapshot: List<Thread>, deadlineNanos: Long): Boolean {
+      for (thread in snapshot) {
+        if (thread === Thread.currentThread()) return false
+        val remaining = TimeUnit.NANOSECONDS.toMillis(
+          (deadlineNanos - System.nanoTime()).coerceAtLeast(0),
+        )
+        if (thread.isAlive && remaining > 0) {
+          try {
+            thread.join(remaining)
+          } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            return false
+          }
         }
+        if (thread.isAlive) return false
       }
-      if (thread.isAlive) return false
+      return true
     }
-    return true
   }
 }
 
@@ -207,17 +213,20 @@ internal class RetiringHandlerThread(
   }
 
   fun pruneStopped() {
-    closing.pruneStopped()
+    synchronized(lock) { closing.pruneStopped() }
   }
 
-  fun hasLiveClosing(): Boolean = closing.hasLiveThreads()
+  fun hasLiveClosing(): Boolean = synchronized(lock) { closing.hasLiveThreads() }
 
-  fun pruneAndHasLiveClosing(): Boolean {
+  fun pruneAndHasLiveClosing(): Boolean = synchronized(lock) {
     closing.pruneStopped()
-    return closing.hasLiveThreads()
+    closing.hasLiveThreads()
   }
 
-  fun awaitStopped(deadlineNanos: Long): Boolean = closing.awaitStopped(deadlineNanos)
+  fun awaitStopped(deadlineNanos: Long): Boolean {
+    val snapshot = synchronized(lock) { closing.snapshot() }
+    return RetiringIconRefreshThreads.awaitThreadsStopped(snapshot, deadlineNanos)
+  }
 }
 
 internal class IconRefreshReloadLifecycle(

@@ -33,15 +33,19 @@ internal class ChannelZipArchive private constructor(
     val isDirectory: Boolean,
   )
 
+  val isOpen: Boolean
+    get() = channel.isOpen
+
   fun contains(path: String): Boolean = path in entries
 
   fun entrySize(path: String): Long = entries[path]?.uncompressedSize ?: -1L
 
   fun hasFancyNightDir(nativeName: String): Boolean = nativeName in fancyNightDirNames
 
-  /** Reads [path] using lock-free positional I/O, returning null if absent. */
+  /** Reads [path] using lock-free positional I/O, returning null if absent or invalid. */
   fun readEntryOrNull(path: String, maxBytes: Int, check: () -> Unit = {}): ByteArray? {
     check()
+    if (runCatching { IconPackArchive.validatePath(path) }.isFailure) return null
     val entry = entries[path] ?: return null
     if (entry.isDirectory) return null
     return readEntry(entry, maxBytes, check)
@@ -211,7 +215,8 @@ internal class ChannelZipArchive private constructor(
           cdOffset = z64Buf.getLong(48)
         }
 
-        if (cdSize < 0 || cdSize > MAX_CENTRAL_DIR_BYTES || cdOffset < 0 || cdOffset + cdSize > fileSize) {
+        if (cdSize < 0 || cdSize > MAX_CENTRAL_DIR_BYTES || cdOffset < 0 ||
+          cdOffset > fileSize || cdSize > fileSize - cdOffset) {
           throw IconPackException("ZIP central directory out of bounds")
         }
 
@@ -264,6 +269,9 @@ internal class ChannelZipArchive private constructor(
             }
           }
 
+          if (localOffset !in 0 until fileSize) {
+            throw IconPackException("ZIP local header offset out of bounds")
+          }
           val name = String(cdBytes, nameStart, nameLen, Charsets.UTF_8)
           val isDir = name.endsWith("/")
           entries[name] = Entry(name, method, crc, compSize, uncompSize, localOffset, isDir)
@@ -330,17 +338,25 @@ internal class ChannelZipArchivePool(private val maxOpen: Int = 4) {
   private val entries = LinkedHashMap<Key, Pooled>(maxOpen + 1, 0.75f, true)
 
   fun acquire(file: File): Lease {
+    val absPath = file.absolutePath
+    val fileLen = file.length()
+    val fileMod = file.lastModified()
+    val toCloseStale = mutableListOf<ChannelZipArchive>()
     val key = synchronized(lock) {
-      Key(file.absolutePath, file.length(), file.lastModified(), generation)
-    }
-    synchronized(lock) {
-      entries[key]?.let { existing ->
-        if (!existing.retired) {
+      val k = Key(absPath, fileLen, fileMod, generation)
+      entries[k]?.let { existing ->
+        if (!existing.retired && existing.archive.isOpen) {
           existing.activeUsers++
           return Lease(existing)
         }
+        // Evict closed/poisoned channel (e.g. after ClosedByInterruptException) before reopening.
+        entries.remove(k)
+        existing.retired = true
+        if (existing.activeUsers == 0) toCloseStale += existing.archive
       }
+      k
     }
+    toCloseStale.forEach { runCatching { it.close() } }
     val opened = ChannelZipArchive.open(file)
     val toClose = mutableListOf<ChannelZipArchive>()
     val lease = synchronized(lock) {
@@ -349,11 +365,14 @@ internal class ChannelZipArchivePool(private val maxOpen: Int = 4) {
         return@synchronized Lease(transient)
       }
       entries[key]?.let { existing ->
-        if (!existing.retired) {
+        if (!existing.retired && existing.archive.isOpen) {
           existing.activeUsers++
           toClose += opened
           return@synchronized Lease(existing)
         }
+        entries.remove(key)
+        existing.retired = true
+        if (existing.activeUsers == 0) toClose += existing.archive
       }
       val pooled = Pooled(opened).apply { activeUsers = 1 }
       entries[key] = pooled
@@ -367,7 +386,7 @@ internal class ChannelZipArchivePool(private val maxOpen: Int = 4) {
       }
       Lease(pooled)
     }
-    toClose.forEach { it.close() }
+    toClose.forEach { runCatching { it.close() } }
     return lease
   }
 

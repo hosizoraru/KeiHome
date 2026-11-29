@@ -308,6 +308,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     },
     customMaskDigest = iconMasks.state.map { it.custom?.digest },
     customIconRevision = CustomIconStore.revision,
+    runtimeThemeKey = runtime.map { it.report?.iconTheme?.let { t -> t.localId to t.title } },
     resolveActivePack = { packImportCoordinator.currentFallbackSource() },
     backend = AndroidCompletionProbeBackend(
       application = application,
@@ -547,6 +548,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
             packPreviews.clear()
             currentPreviews.clear()
             packRepository.invalidateInstalled()
+            appsCoordinator.bumpPackageInventoryRevision()
             packImportCoordinator.readIconPacks()
           } else null
           frameworkJob.join()

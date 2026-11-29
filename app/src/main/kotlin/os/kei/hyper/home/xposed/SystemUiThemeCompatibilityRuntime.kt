@@ -596,10 +596,10 @@ internal class SystemUiThemeCompatibilityRuntime(
           "Notification icon runtime has not stopped: ${appIconRuntime?.retirementStatus()}"
         }
         appIconRuntime = null
-        saveState()
         splashIconRuntime?.close()
         splashIconRuntime = null
-        themeIconStore.close()
+        check(themeIconStore.close()) { "Shared theme icon store still owns open resources" }
+        saveState()
       } catch (failure: Throwable) {
         preferences?.registerOnSharedPreferenceChangeListener(preferenceListener)
         splashPreferences?.registerOnSharedPreferenceChangeListener(splashPreferenceListener)

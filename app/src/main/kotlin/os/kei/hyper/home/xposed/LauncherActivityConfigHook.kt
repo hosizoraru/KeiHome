@@ -229,6 +229,12 @@ internal class LauncherActivityConfigHook(
     }
   }
 
+  @Volatile private var wallpaperDimSignal: Handler? = null
+
+  fun cancelPendingSignals() {
+    wallpaperDimSignal?.removeCallbacksAndMessages(null)
+  }
+
   private fun installWallpaperDimHooks(
     loader: ClassLoader,
     hooks: HookGroup,
@@ -244,24 +250,29 @@ internal class LauncherActivityConfigHook(
         Boolean::class.javaPrimitiveType,
       )
       val wallpaperContext = wallpaper.getDeclaredField("mContext").apply { isAccessible = true }
-      val signal = Handler(Looper.getMainLooper())
+      val signal = Handler(Looper.getMainLooper()).also { wallpaperDimSignal = it }
       val guard = SystemUiHookGuard { logFailure("wallpaper dim change notification unavailable", it) }
       hooks.installOrReplace(
         WALLPAPER_DIM_HOOK_ID,
         setDim,
         XposedInterface.Hooker { chain ->
-          val result = chain.proceed()
-          val service = chain.thisObject
-          signal.post {
-            guard.run(Unit) {
-              val context = wallpaperContext.get(service) as Context
-              context.sendBroadcast(
-                Intent(WALLPAPER_DIM_CHANGED).setPackage("com.android.systemui"),
-                WALLPAPER_DIM_PERMISSION,
-              )
+          lifecycle.trackHook {
+            val result = chain.proceed()
+            if (!lifecycle.retired) {
+              val service = chain.thisObject
+              signal.post {
+                if (lifecycle.retired) return@post
+                guard.run(Unit) {
+                  val context = wallpaperContext.get(service) as Context
+                  context.sendBroadcast(
+                    Intent(WALLPAPER_DIM_CHANGED).setPackage("com.android.systemui"),
+                    WALLPAPER_DIM_PERMISSION,
+                  )
+                }
+              }
             }
+            result
           }
-          result
         },
       )
       val surfaces = WallpaperSurfaceDimming(loader)

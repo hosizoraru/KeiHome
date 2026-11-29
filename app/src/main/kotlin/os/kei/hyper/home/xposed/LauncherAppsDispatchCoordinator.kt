@@ -77,6 +77,7 @@ internal class LauncherAppsDispatchCoordinator(
     lock = lock,
   )
 
+  @Volatile
   private var hooksReady = false
   private lateinit var profile: SystemServerProfile
 

@@ -103,65 +103,79 @@ internal class ProcessThemeArchive(
   fun currentStamp(): ThemeFileStamp? = readStamp(themeFile)
 
   fun acquire(nowUptimeMs: Long = SystemClock.uptimeMillis()): AcquireResult {
-    val stamp = readStamp(themeFile)
-    var toClose: ZipFile? = null
-    val fastResult: AcquireResult? = synchronized(lock) {
-      if (closed) return@synchronized AcquireResult.Unavailable(stamp, false)
-      val changed = stamp != lastObservedStamp
-      if (changed) {
-        lastObservedStamp = stamp
-        retryAtUptimeMs = 0L
-        toClose = detachCurrentLocked()
-      }
-      if (stamp == null || !stamp.regular || stamp.size !in 1..MAX_ARCHIVE_BYTES) {
-        return@synchronized AcquireResult.Missing(changed)
-      }
-      if (nowUptimeMs < retryAtUptimeMs) {
-        return@synchronized AcquireResult.Unavailable(stamp, changed)
-      }
-      val existing = current
-      if (existing != null && existing.stamp == stamp) {
-        existing.refs += 1
-        return@synchronized AcquireResult.Acquired(Lease(existing), changed)
-      }
-      null
-    }
-    closeZipQuietly(toClose)
-    if (fastResult != null) return fastResult
-
-    val validStamp = stamp ?: return AcquireResult.Missing(stampChanged = false)
-    val opened = try {
-      openZip(themeFile)
-    } catch (failure: Exception) {
-      synchronized(lock) {
-        if (lastObservedStamp == validStamp) {
-          retryAtUptimeMs = nowUptimeMs + OPEN_BACKOFF_MS
-        }
-      }
-      return AcquireResult.Unavailable(validStamp, stampChanged = true, failure = failure)
-    }
-
-    var discardZip: ZipFile? = null
-    val result: AcquireResult = synchronized(lock) {
-      if (closed || lastObservedStamp != validStamp) {
-        discardZip = opened
-        AcquireResult.Unavailable(lastObservedStamp, stampChanged = true)
-      } else {
+    repeat(2) {
+      val stamp = readStamp(themeFile)
+      var toClose: ZipFile? = null
+      val fastResult: AcquireResult? = synchronized(lock) {
+        if (closed) return@synchronized AcquireResult.Unavailable(stamp, false)
         val existing = current
-        if (existing != null && existing.stamp == validStamp) {
-          discardZip = opened
+        if (existing != null && existing.stamp == stamp && stamp != null &&
+          stamp.regular && stamp.size in 1..MAX_ARCHIVE_BYTES
+        ) {
+          val changed = stamp != lastObservedStamp
+          if (changed) lastObservedStamp = stamp
           existing.refs += 1
-          AcquireResult.Acquired(Lease(existing), stampChanged = false)
+          return@synchronized AcquireResult.Acquired(Lease(existing), changed)
+        }
+        val changed = stamp != lastObservedStamp
+        if (changed) {
+          lastObservedStamp = stamp
+          retryAtUptimeMs = 0L
+          toClose = detachCurrentLocked()
+        }
+        if (stamp == null || !stamp.regular || stamp.size !in 1..MAX_ARCHIVE_BYTES) {
+          return@synchronized AcquireResult.Missing(changed)
+        }
+        if (nowUptimeMs < retryAtUptimeMs) {
+          return@synchronized AcquireResult.Unavailable(stamp, changed)
+        }
+        null
+      }
+      closeZipQuietly(toClose)
+      if (fastResult != null) return fastResult
+
+      val validStamp = stamp ?: return AcquireResult.Missing(stampChanged = false)
+      val opened = try {
+        openZip(themeFile)
+      } catch (failure: Exception) {
+        synchronized(lock) {
+          if (lastObservedStamp == validStamp) {
+            retryAtUptimeMs = nowUptimeMs + OPEN_BACKOFF_MS
+          }
+        }
+        return AcquireResult.Unavailable(validStamp, stampChanged = true, failure = failure)
+      }
+
+      // Re-stat after opening to prevent tagging a newly atomically replaced archive with an older stamp.
+      val postOpenStamp = readStamp(themeFile)
+      if (postOpenStamp != validStamp) {
+        closeZipQuietly(opened)
+        return@repeat
+      }
+
+      var discardZip: ZipFile? = null
+      val result: AcquireResult = synchronized(lock) {
+        if (closed || lastObservedStamp != validStamp) {
+          discardZip = opened
+          AcquireResult.Unavailable(lastObservedStamp, stampChanged = true)
         } else {
-          discardZip = detachCurrentLocked()
-          val created = Entry(opened, validStamp).also { it.refs = 1 }
-          current = created
-          AcquireResult.Acquired(Lease(created), stampChanged = true)
+          val existing = current
+          if (existing != null && existing.stamp == validStamp) {
+            discardZip = opened
+            existing.refs += 1
+            AcquireResult.Acquired(Lease(existing), stampChanged = false)
+          } else {
+            discardZip = detachCurrentLocked()
+            val created = Entry(opened, validStamp).also { it.refs = 1 }
+            current = created
+            AcquireResult.Acquired(Lease(created), stampChanged = true)
+          }
         }
       }
+      closeZipQuietly(discardZip)
+      return result
     }
-    closeZipQuietly(discardZip)
-    return result
+    return AcquireResult.Unavailable(readStamp(themeFile), stampChanged = true)
   }
 
   /** Closes the cached archive when idle (zero active leases); active leases keep using it safely. */
@@ -299,6 +313,7 @@ internal class ProcessThemeIconStore(
 
   fun attachObserverDriver() {
     observerDriverAttached = true
+    notifyEpochChanged()
   }
 
   fun detachObserverDriver() {
@@ -342,6 +357,7 @@ internal class ProcessThemeIconStore(
   }
 
   fun notifyLowMemory() {
+    archive.releaseIdle()
     for (listener in lowMemoryListeners) {
       try {
         listener()

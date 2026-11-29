@@ -75,15 +75,21 @@ class InstalledIconScanner internal constructor(
     it.nightMode == IconCapabilityStatus.DETECTED
   }.thenBy { it.label.lowercase() }.thenBy { it.packageName }
 
+  private val diskSyncLock = Any()
+
   internal fun invalidate(targets: Set<PackageRefreshTarget>) {
-    assessments.invalidate { key -> targets.any { it.matches(key.packageName, key.userSerial) } }
-    IconAssessmentDiskCache.invalidateTargets(diskStore, targets)
+    synchronized(diskSyncLock) {
+      assessments.invalidate { key -> targets.any { it.matches(key.packageName, key.userSerial) } }
+      IconAssessmentDiskCache.invalidateTargets(diskStore, targets)
+    }
   }
 
   fun invalidateAll() {
-    overlayRevision.incrementAndGet()
-    assessments.invalidate()
-    diskStore.clear()
+    synchronized(diskSyncLock) {
+      overlayRevision.incrementAndGet()
+      assessments.invalidate()
+      diskStore.clear()
+    }
   }
 
   private data class AssessmentKey(
@@ -130,8 +136,11 @@ class InstalledIconScanner internal constructor(
       },
       readFull = {
         fullRefresh = true
-        // Preserve disk cache on cold start (previous == null); clear on runtime full-refresh/overlay change.
-        if (previous != null && overlayRevision.get() == previous.scope.resourceRevision) invalidateAll()
+        // Preserve disk cache on cold start (previous == null) and configuration-only changes
+        // (disk key hashes density/locale/layoutDirection/uiModeType); clear on explicit global refresh.
+        if (previous != null && request.global && overlayRevision.get() == previous.scope.resourceRevision) {
+          invalidateAll()
+        }
         scope = scope.copy(resourceRevision = overlayRevision.get())
         val fullRevision = assessments.revision
         users.flatMap { user ->
@@ -324,10 +333,13 @@ class InstalledIconScanner internal constructor(
 
         val inspected = inspector.assess(sourceActivities, configuration)
         checkCancelled()
-        if (diskSlot != null && diskHash != null &&
-          IconAssessmentDiskCache.isCacheable(inspected) &&
-          assessments.revision == revision) {
-          diskStore.put(diskSlot, IconAssessmentDiskCache.encode(diskHash, inspected))
+        if (diskSlot != null && diskHash != null && IconAssessmentDiskCache.isCacheable(inspected)) {
+          val encoded = IconAssessmentDiskCache.encode(diskHash, inspected)
+          synchronized(diskSyncLock) {
+            if (assessments.revision == revision) {
+              diskStore.put(diskSlot, encoded)
+            }
+          }
         }
         inspected
       }

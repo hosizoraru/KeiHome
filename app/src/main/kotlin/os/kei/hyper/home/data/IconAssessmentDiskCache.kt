@@ -93,12 +93,17 @@ internal object IconAssessmentDiskCache {
   private val resourceDirsField by lazy {
     runCatching { android.content.pm.ApplicationInfo::class.java.getField("resourceDirs") }.getOrNull()
   }
+  private val overlayPathsField by lazy {
+    runCatching { android.content.pm.ApplicationInfo::class.java.getField("overlayPaths") }.getOrNull()
+  }
 
   fun statOverlayResourceDirs(app: android.content.pm.ApplicationInfo): List<OverlayFileIdentity> {
-    val paths = runCatching { resourceDirsField?.get(app) as? Array<*> }.getOrNull()
-      ?.mapNotNull { it as? String }
-      ?.toTypedArray()
-    return statOverlayResourceDirs(paths)
+    val combined = ArrayList<String>()
+    (runCatching { resourceDirsField?.get(app) as? Array<*> }.getOrNull())
+      ?.mapNotNullTo(combined) { it as? String }
+    (runCatching { overlayPathsField?.get(app) as? Array<*> }.getOrNull())
+      ?.mapNotNullTo(combined) { it as? String }
+    return statOverlayResourceDirs(if (combined.isEmpty()) null else combined.toTypedArray())
   }
 
   fun statOverlayResourceDirs(paths: Array<String>?): List<OverlayFileIdentity> {

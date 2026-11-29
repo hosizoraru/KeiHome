@@ -56,7 +56,7 @@ internal class IconPackPreviewRepository(
     (Runtime.getRuntime().availableProcessors() / 2).coerceIn(2, 4),
   )
   private val lock = Any()
-  private var generation = 0L
+  private val generation = java.util.concurrent.atomic.AtomicLong(0L)
   private val requests = Array(32) { Mutex() }
   private val sessionLock = Any()
   private val sessions = LinkedHashMap<SessionKey, PooledSession>(8, 0.75f, true)
@@ -137,8 +137,7 @@ internal class IconPackPreviewRepository(
     )
     val toClose = mutableListOf<IconPackRenderer.Session>()
     val lease = synchronized(sessionLock) {
-      val currentGen = synchronized(lock) { generation }
-      if (requestedGeneration != currentGen) {
+      if (requestedGeneration != generation.get()) {
         val transient = PooledSession(opened).apply { activeUsers = 1; retired = true }
         return@synchronized SessionLease(transient)
       }
@@ -181,7 +180,7 @@ internal class IconPackPreviewRepository(
     maskPolicy: IconMaskPolicy? = null, clipOutput: Boolean = true,
     preservedPackages: Set<String>? = null, recommendedMappings: RecommendedIconMappings? = null): IconPackPreviews {
     require(sizePx in 1..512)
-    val requestedGeneration = synchronized(lock) { generation }
+    val requestedGeneration = generation.get()
     return withContext(worker) {
       val caller = currentCoroutineContext()
       caller.ensureActive()
@@ -197,7 +196,7 @@ internal class IconPackPreviewRepository(
       synchronized(lock) { cache.get(key)?.let { return@withContext it } }
       requests[(key.hashCode() and Int.MAX_VALUE) % requests.size].withLock {
         synchronized(lock) {
-          if (generation == requestedGeneration) cache.get(key)?.let { return@withContext it }
+          if (generation.get() == requestedGeneration) cache.get(key)?.let { return@withContext it }
         }
         fun render(dark: Boolean): Pair<Bitmap?, String?> = try {
           caller.ensureActive()
@@ -213,7 +212,7 @@ internal class IconPackPreviewRepository(
         val result = IconPackPreviews(light, dark, lightFailure, darkFailure)
         synchronized(lock) {
           caller.ensureActive()
-          if (generation == requestedGeneration && (light != null || dark != null)) cache.put(key, result)
+          if (generation.get() == requestedGeneration && (light != null || dark != null)) cache.put(key, result)
         }
         result
       }
@@ -227,7 +226,7 @@ internal class IconPackPreviewRepository(
 
   private fun defaultMaskPolicy(): IconMaskPolicy {
     val stamp = PolicyStamp(preferences.getBoolean("complete_system_icon_config", true),
-      maskFile.length(), maskFile.lastModified(), synchronized(lock) { generation })
+      maskFile.length(), maskFile.lastModified(), generation.get())
     return synchronized(policyLock) {
       defaultPolicy?.takeIf { it.first == stamp }?.second
         ?: IconMaskPolicy.snapshot(application, stamp.enabled).also { defaultPolicy = stamp to it }
@@ -239,21 +238,22 @@ internal class IconPackPreviewRepository(
 
   fun sizeBytes(): Int = synchronized(lock) { cache.size() }
   fun clear() {
-    val toClose = synchronized(lock) {
-      generation++
+    generation.incrementAndGet()
+    synchronized(lock) {
       cache.evictAll()
       cacheRevision.value++
-      synchronized(sessionLock) {
-        val closable = mutableListOf<IconPackRenderer.Session>()
-        for (pooled in sessions.values) {
-          pooled.retired = true
-          if (pooled.activeUsers == 0) closable += pooled.session
-        }
-        sessions.clear()
-        closable
+    }
+    val toClose = synchronized(sessionLock) {
+      val closable = mutableListOf<IconPackRenderer.Session>()
+      for (pooled in sessions.values) {
+        pooled.retired = true
+        if (pooled.activeUsers == 0) closable += pooled.session
       }
+      sessions.clear()
+      closable
     }
     toClose.forEach { it.close() }
+    renderer.clearCaches()
     archivePool.clear()
   }
 
@@ -297,7 +297,14 @@ internal class IconPackRenderer(
   private data class SourceKey(val source: IconPackSource, val format: IconPackFormat, val stamps: List<Long>)
   private data class MaskKey(val source: SourceKey, val policy: String)
   private data class ResolvedMask(val value: NativeAdaptiveIconMask?)
-  private data class PreviewConfig(val bytes: ByteArray?, val legacy: Boolean)
+  private data class PreviewConfig(val bytes: ByteArray?, val legacy: Boolean, val cacheable: Boolean = true)
+
+  fun clearCaches() {
+    synchronized(maskLock) {
+      previewMasks.evictAll()
+      previewConfigs.evictAll()
+    }
+  }
 
   private fun previewMask(pack: IconPackDescriptor, policy: IconMaskPolicy): NativeAdaptiveIconMask? {
     val files = when (val source = pack.source) {
@@ -309,10 +316,13 @@ internal class IconPackRenderer(
     val key = MaskKey(sourceKey, policy.identity)
     return synchronized(maskLock) {
       previewMasks.get(key)?.let { return@synchronized it.value }
-      val config = previewConfigs.get(sourceKey) ?: readPreviewConfig(pack).also {
-        previewConfigs.put(sourceKey, it)
+      val cached = previewConfigs.get(sourceKey)
+      val config = cached ?: readPreviewConfig(pack).also {
+        if (it.cacheable) previewConfigs.put(sourceKey, it)
       }
-      policy.resolve(config.bytes, config.legacy).also { previewMasks.put(key, ResolvedMask(it)) }
+      policy.resolve(config.bytes, config.legacy).also {
+        if (config.cacheable) previewMasks.put(key, ResolvedMask(it))
+      }
     }
   }
 
@@ -347,8 +357,9 @@ internal class IconPackRenderer(
       }
     } catch (cancelled: CancellationException) { throw cancelled
     } catch (_: Exception) {
-      // An unreadable authored program must not become a missing program and select fallback.
-      PreviewConfig(byteArrayOf(), true)
+      // An unreadable authored program must not become a missing program and select fallback,
+      // and transient I/O errors must not permanently poison the mask cache.
+      PreviewConfig(byteArrayOf(), true, cacheable = false)
     }
   }
 

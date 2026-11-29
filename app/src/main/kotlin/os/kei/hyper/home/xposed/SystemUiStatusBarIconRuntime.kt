@@ -88,6 +88,14 @@ internal class SystemUiStatusBarProbeBudget(private val limit: Int = 64) {
     }
   }
 
+  private fun purgeClearedKeys() {
+    val iterator = owners.keys.iterator()
+    while (iterator.hasNext()) {
+      val key = iterator.next() as? IdentityWeakKey<*>
+      if (key == null || key.get() == null) iterator.remove()
+    }
+  }
+
   @Synchronized fun claim(owner: Any): Boolean {
     expunge()
     val exists = try {
@@ -95,7 +103,11 @@ internal class SystemUiStatusBarProbeBudget(private val limit: Int = 64) {
     } finally {
       probe.clear()
     }
-    if (exists || owners.size >= limit) return false
+    if (exists) return false
+    if (owners.size >= limit) {
+      purgeClearedKeys()
+      if (owners.size >= limit) return false
+    }
     owners[IdentityWeakKey(owner, queue)] = Unit
     return true
   }
@@ -242,7 +254,8 @@ internal class SystemUiStatusBarIconBindings(private val limit: Int = 64) {
   private val viewQueue = ReferenceQueue<Any>()
   private val sources = LinkedHashMap<Any, String>()
   private val views = LinkedHashMap<Any, Binding>()
-  private val probe = IdentityProbe()
+  private val sourceProbe = IdentityProbe()
+  private val viewProbe = IdentityProbe()
 
   init { require(limit in 1..64) }
 
@@ -261,6 +274,13 @@ internal class SystemUiStatusBarIconBindings(private val limit: Int = 64) {
   }
 
   private fun evictOldest(map: LinkedHashMap<Any, *>) {
+    if (map.size > limit) {
+      val deadScan = map.keys.iterator()
+      while (deadScan.hasNext()) {
+        val key = deadScan.next() as? IdentityWeakKey<*>
+        if (key == null || key.get() == null) deadScan.remove()
+      }
+    }
     while (map.size > limit) {
       val iterator = map.entries.iterator()
       if (!iterator.hasNext()) break
@@ -272,9 +292,9 @@ internal class SystemUiStatusBarIconBindings(private val limit: Int = 64) {
   @Synchronized fun remember(icon: Icon, name: String) {
     expungeSources()
     try {
-      sources.remove(probe.set(icon))
+      sources.remove(sourceProbe.set(icon))
     } finally {
-      probe.clear()
+      sourceProbe.clear()
     }
     sources[IdentityWeakKey(icon, sourceQueue)] = name
     evictOldest(sources)
@@ -283,18 +303,18 @@ internal class SystemUiStatusBarIconBindings(private val limit: Int = 64) {
   @Synchronized fun name(icon: Icon): String? {
     expungeSources()
     return try {
-      sources[probe.set(icon)]
+      sources[sourceProbe.set(icon)]
     } finally {
-      probe.clear()
+      sourceProbe.clear()
     }
   }
 
   @Synchronized fun forget(view: ImageView) {
     expungeViews()
     try {
-      views.remove(probe.set(view))
+      views.remove(viewProbe.set(view))
     } finally {
-      probe.clear()
+      viewProbe.clear()
     }
   }
 
@@ -302,9 +322,9 @@ internal class SystemUiStatusBarIconBindings(private val limit: Int = 64) {
     expungeViews()
     val name = name(icon)
     val existing = try {
-      views.remove(probe.set(view))
+      views.remove(viewProbe.set(view))
     } finally {
-      probe.clear()
+      viewProbe.clear()
     }
     if (name == null) return
     val retainedSnapshot = existing != null && existing.name == name && existing.usedSnapshot
@@ -334,9 +354,9 @@ internal class SystemUiStatusBarIconBindings(private val limit: Int = 64) {
     expungeViews()
     val view = binding.view.get() ?: return null
     val active = try {
-      views[probe.set(view)]
+      views[viewProbe.set(view)]
     } finally {
-      probe.clear()
+      viewProbe.clear()
     }
     if (active !== binding) return null
     val icon = binding.icon.get() ?: return null

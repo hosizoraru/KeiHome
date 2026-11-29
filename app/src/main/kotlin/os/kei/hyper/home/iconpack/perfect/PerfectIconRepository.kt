@@ -619,7 +619,7 @@ class PerfectIconRepository internal constructor(
               PerfectCustomStatic.SOURCE_PREFIX + path)
             verifiedBlobs.putIfFits(blob.sha, bytes)
             val disk = blobFile(blob.sha)
-            if (!disk.isFile || disk.length() != blob.size) {
+            if (readVerifiedCachedBlob(blob) { coroutine.ensureActive() } == null) {
               atomic(disk, bytes, sync = false) { coroutine.ensureActive() }
             }
             add(blob)
@@ -662,7 +662,7 @@ class PerfectIconRepository internal constructor(
       }
       coroutine.ensureActive()
       fun readVerified(blob: PerfectIconBlob): ByteArray {
-        return verifiedBlobs.get(blob.sha) ?: (readVerifiedCachedBlob(blob) { }
+        return verifiedBlobs.get(blob.sha) ?: (readVerifiedCachedBlob(blob) { coroutine.ensureActive() }
           ?: throw IllegalArgumentException("Cached source icon integrity mismatch"))
       }
       val validated = PerfectIconFormat.validate(plan) { blob ->
@@ -1426,7 +1426,7 @@ class PerfectIconRepository internal constructor(
             }
             // Bounded chunked parallel dynamic-night rendering -> deterministic sorted ZIP writes.
             if (dynamicNight) {
-              for (batch in plan.dynamicGroups.entries.toList().chunked(workers * 2)) {
+              for (batch in plan.dynamicGroups.entries.toList().chunked(workers)) {
                 coroutine.ensureActive()
                 val outputs = coroutineScope {
                   batch.map { (name, dynamicGroup) ->
@@ -1569,6 +1569,7 @@ class PerfectIconRepository internal constructor(
             require(bytes.size <= PerfectIconFormat.MAX_BLOB)
             require(PerfectIconFormat.sha(bytes) == proof.getString("sha"))
             PerfectIconFormat.raster(bytes)
+            output.setLastModified(now())
             return@synchronized bytes
           }
         } catch (failure: Exception) {

@@ -139,11 +139,12 @@ internal class LauncherIconRefreshRuntime(private val xposed: XposedInterface) :
       return true
     } catch (failure: Throwable) {
       dispatcher.setHooksReady(false)
+      configHook.cancelPendingSignals()
       receiverHost.requestStopAll()
       dispatcher.stopWorker()
-      receiverHost.stopRecentTaskIcons(
-        System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(RETIRE_TIMEOUT_MS),
-      )
+      val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(RETIRE_TIMEOUT_MS)
+      dispatcher.awaitWorkerStopped(deadline)
+      receiverHost.awaitAllStopped(deadline)
       hooks.rollback { logFailure("could not remove old hook", it) }
       logFailure("unsupported system-server profile; icon refresh disabled", failure)
       return false
@@ -155,6 +156,7 @@ internal class LauncherIconRefreshRuntime(private val xposed: XposedInterface) :
     return lifecycle.retire(
       prepare = prepare@{
         if (dispatcher.pruneAndHasLiveClosing()) return@prepare false
+        configHook.cancelPendingSignals()
         receiverHost.requestStopAll()
         dispatcher.stopWorker()
         true
@@ -168,6 +170,8 @@ internal class LauncherIconRefreshRuntime(private val xposed: XposedInterface) :
         dispatcher.retireGenerations()
       },
       rollback = {
+        // Ensure a half-stopped recentTaskIcons does not stay stuck non-null on rollback.
+        receiverHost.stopRecentTaskIcons(System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500L))
         dispatcher.prepareWorker()
         if (receiverHost.navigationBackdropReady) receiverHost.navigationBackdrop.start()
         startMonitors()

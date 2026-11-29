@@ -49,6 +49,7 @@ internal data class CompletionProbePrefs(
   val monetUnadaptedIcons: Boolean,
   val monetFullBleedIconPadding: Boolean,
   val extraIconPackages: Set<String>,
+  val colorOsComponents: Map<String, Boolean>,
 ) {
   companion object {
     fun from(state: AppPreferencesState): CompletionProbePrefs = CompletionProbePrefs(
@@ -62,6 +63,7 @@ internal data class CompletionProbePrefs(
       monetUnadaptedIcons = state.monetUnadaptedIcons,
       monetFullBleedIconPadding = state.monetFullBleedIconPadding,
       extraIconPackages = state.extraIconPackages,
+      colorOsComponents = state.colorOsComponents,
     )
   }
 }
@@ -228,6 +230,7 @@ internal class CompletionProbeCoordinator(
   perfectCatalogKey: Flow<String?>,
   customMaskDigest: Flow<String?>,
   customIconRevision: Flow<Long>,
+  runtimeThemeKey: Flow<Pair<String?, String?>?> = MutableStateFlow(null),
   private val resolveActivePack: () -> IconPackDescriptor?,
   private val backend: CompletionProbeBackend,
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -292,8 +295,22 @@ internal class CompletionProbeCoordinator(
     }
 
     // Stage A: Single key projection with distinctUntilChanged + lastCompletedKey deduplication.
+    data class PackGateSnapshot(
+      val loading: Boolean,
+      val importing: Boolean,
+      val packIdentities: List<Pair<String, Any>>,
+      val nativeSources: Map<String, String>,
+      val nativeAssociations: Map<String, String>,
+    )
+
     val packGateFlow = iconPacks.map { state ->
-      Triple(state.loading, state.nativeImporting != null, state.packs to state.nativeSources)
+      PackGateSnapshot(
+        loading = state.loading,
+        importing = state.nativeImporting != null,
+        packIdentities = state.packs.map { it.pack.id to it.pack.source },
+        nativeSources = state.nativeSources,
+        nativeAssociations = state.nativeAssociations,
+      )
     }.distinctUntilChanged()
 
     val coreInputs = combine(
@@ -301,11 +318,12 @@ internal class CompletionProbeCoordinator(
       packGateFlow,
       probePrefsFlow,
       packageInventoryRevision,
-    ) { browserRev, (loading, importing, _), prefs, invRev ->
-      val activePack = if (loading || browserRev == null || importing) null else resolveActivePack()
+      runtimeThemeKey.distinctUntilChanged(),
+    ) { browserRev, gate, prefs, invRev, _ ->
+      val activePack = if (gate.loading || browserRev == null || gate.importing) null else resolveActivePack()
       when {
-        loading -> ProbeInput.Suspended
-        browserRev == null || importing || activePack == null -> ProbeInput.Empty
+        gate.loading -> ProbeInput.Suspended
+        browserRev == null || gate.importing || activePack == null -> ProbeInput.Empty
         else -> ProbeInput.Ready(
           ProbeKey(
             browserRevision = browserRev,
@@ -352,12 +370,15 @@ internal class CompletionProbeCoordinator(
           is ProbeInput.Ready -> {
             val key = input.key
             if (key == lastCompletedKey) return@collectLatest
-            val source = browserSource.value?.takeIf { it.revision == key.browserRevision }
+            val currentSource = browserSource.value
+            val source = currentSource?.takeIf { it.revision == key.browserRevision }
             if (source == null) {
-              lastCompletedKey = null
-              _iconPackUpdateNeeded.value = false
-              _activeInstalledPackUpdated.value = false
-              fingerprintBase.value = null
+              if (currentSource == null) {
+                lastCompletedKey = null
+                _iconPackUpdateNeeded.value = false
+                _activeInstalledPackUpdated.value = false
+                fingerprintBase.value = null
+              }
               return@collectLatest
             }
             val result = try {

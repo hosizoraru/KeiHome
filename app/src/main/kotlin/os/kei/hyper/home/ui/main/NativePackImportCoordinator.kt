@@ -100,10 +100,13 @@ internal class NativePackImportCoordinator(
 
   init {
     scope.launch {
-      val savedToken = preparedFingerprintPrefs.getString("token", null)
-      val savedFp = preparedFingerprintPrefs.getString("fingerprint", null)
-      if (!savedToken.isNullOrEmpty() && !savedFp.isNullOrEmpty()) {
-        _iconPacks.update { it.copy(preparedBuildFingerprint = savedToken to savedFp) }
+      val saved = withContext(Dispatchers.IO) {
+        val token = preparedFingerprintPrefs.getString("token", null)
+        val fp = preparedFingerprintPrefs.getString("fingerprint", null)
+        if (!token.isNullOrEmpty() && !fp.isNullOrEmpty()) token to fp else null
+      }
+      if (saved != null) {
+        _iconPacks.update { it.copy(preparedBuildFingerprint = saved) }
       }
       readImportState()
       IconPackImportProtocol.states(application).filterNotNull().collect { stored ->

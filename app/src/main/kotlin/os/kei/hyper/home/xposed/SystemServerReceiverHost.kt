@@ -34,12 +34,12 @@ internal class SystemServerReceiverHost(
 ) {
   private val lock = lifecycle.lock
   private var lastMonetState: String? = null
-  private var recentTaskLoader: ClassLoader? = null
+  @Volatile private var recentTaskLoader: ClassLoader? = null
   private var recentTaskIcons: RecentTaskAppIconRuntime? = null
 
-  var nativeBrokerReady: Boolean = false
-  var nativeBrokerInstallFailure: String? = null
-  var convertedIconRuntime: ConvertedIconRuntime? = null
+  @Volatile var nativeBrokerReady: Boolean = false
+  @Volatile var nativeBrokerInstallFailure: String? = null
+  @Volatile var convertedIconRuntime: ConvertedIconRuntime? = null
     private set
   @Volatile var navigationBackdropReady: Boolean = false
     private set

@@ -283,4 +283,74 @@ class CompletionProbeCoordinatorTest {
       scope.cancel()
     }
   }
+
+  @Test
+  fun runtimeThemeColorOsComponentsAndNativeAssociationChangesTriggerReprobe() = runTest {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val pack = samplePack()
+    val altPack = pack.copy(id = "apk:os.test.alt", displayName = "Alt")
+    var activePack = pack
+    val browserSource = MutableStateFlow<IconBrowserSource?>(matchingBrowserSource())
+    val iconPacks = MutableStateFlow(IconPacksUiState(scanned = true))
+    val preferences = MutableStateFlow(AppPreferencesState(completeSystemIconConfig = false))
+    val inventoryRevision = MutableStateFlow(0)
+    val perfectCatalogKey = MutableStateFlow<String?>(null)
+    val customMaskDigest = MutableStateFlow<String?>(null)
+    val customIconRevision = MutableStateFlow(0L)
+    val runtimeThemeKey = MutableStateFlow<Pair<String?, String?>?>("theme-a" to "Theme A")
+    val backend = FakeBackend()
+
+    val uncaught = java.util.concurrent.atomic.AtomicReference<Throwable?>(null)
+    val warnings = mutableListOf<Throwable>()
+    val scope = CoroutineScope(
+      SupervisorJob() + dispatcher + CoroutineExceptionHandler { _, t -> uncaught.set(t) },
+    )
+    try {
+      val coordinator = CompletionProbeCoordinator(
+        scope = scope,
+        browserSource = browserSource,
+        iconPacks = iconPacks,
+        preferences = preferences,
+        packageInventoryRevision = inventoryRevision,
+        perfectCatalogKey = perfectCatalogKey,
+        customMaskDigest = customMaskDigest,
+        customIconRevision = customIconRevision,
+        runtimeThemeKey = runtimeThemeKey,
+        resolveActivePack = { activePack },
+        backend = backend,
+        ioDispatcher = dispatcher,
+        debounceMs = 0L,
+        onWarning = { warnings += it },
+      )
+
+      advanceUntilIdle()
+      uncaught.get()?.let { throw AssertionError("Uncaught in coordinator scope", it) }
+      if (warnings.isNotEmpty()) throw AssertionError("Warnings: $warnings", warnings.first())
+      assertEquals(1, backend.customReads.get())
+      val fp0 = coordinator.currentPackBuildFingerprint.value
+
+      // 1. Runtime active theme changes -> re-resolves active pack & re-probes!
+      activePack = altPack
+      runtimeThemeKey.value = "theme-b" to "Theme B"
+      advanceUntilIdle()
+      assertEquals(2, backend.customReads.get())
+      assertNotEquals(fp0, coordinator.currentPackBuildFingerprint.value)
+
+      // 2. colorOsComponents changes -> re-probes!
+      preferences.value = preferences.value.copy(colorOsComponents = mapOf("calendar" to false))
+      advanceUntilIdle()
+      assertEquals(3, backend.customReads.get())
+
+      // 3. nativeAssociations changes -> re-resolves active pack & re-probes!
+      activePack = pack
+      iconPacks.value = iconPacks.value.copy(
+        nativeAssociations = mapOf("theme-b" to pack.id),
+      )
+      advanceUntilIdle()
+      assertEquals(4, backend.customReads.get())
+      assertEquals(fp0, coordinator.currentPackBuildFingerprint.value)
+    } finally {
+      scope.cancel()
+    }
+  }
 }

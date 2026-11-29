@@ -164,6 +164,10 @@ internal class AppsInventoryCoordinator(
     _apps.update { it.copy(previewGeneration = it.previewGeneration + 1) }
   }
 
+  fun bumpPackageInventoryRevision() {
+    _packageInventoryRevision.value++
+  }
+
   fun setLocaleAndScanIfVisible(localeTags: String, scanNow: Boolean) {
     locale = localeTags
     if (scanNow && (appsDirty || scannedLocale != locale)) scanApps()

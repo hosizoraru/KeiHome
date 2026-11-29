@@ -458,6 +458,17 @@ internal class CrossSurfaceIconCache(
         archiveLease?.let { return it.zip }
         return when (val result = store.archive.acquire()) {
           is ProcessThemeArchive.AcquireResult.Acquired -> {
+            if (result.lease.stamp != currentStamp) {
+              result.lease.close()
+              closeArchive()
+              invalidate()
+              beforeAppearanceReload?.let { step ->
+                try { step() } catch (failure: Exception) {
+                  Log.w(TAG, "Host icon caches kept their previous artwork", failure)
+                }
+              }
+              return null
+            }
             archiveLease = result.lease
             result.lease.zip
           }

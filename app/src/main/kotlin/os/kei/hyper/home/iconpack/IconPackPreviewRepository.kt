@@ -241,6 +241,19 @@ internal class IconPackRenderer(
     }
     private val originals = pack.colorOsProfile?.let { ColorOsFallbackRenderer(context, style = it.style,
       sources = colorOsSources ?: ColorOsFallbackRenderer.Sources(context)) }
+    private var materialMaskLoaded = false
+    private var materialMask: Bitmap? = null
+    private fun colorOsFallbackMask(check: () -> Unit): Bitmap? {
+      val profile = pack.colorOsProfile?.takeIf { it.style == "material" } ?: return null
+      if (!materialMaskLoaded) {
+        materialMaskLoaded = true
+        val bytes = profile.read(profile.maskPath, check)
+        GeneratedIconPng.squareSize(bytes)
+        materialMask = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+          ?: throw IconPackException("Invalid ColorOS shape mask")
+      }
+      return materialMask
+    }
     private val nativePairs = mutableMapOf<IconPackComponent, Boolean>()
     private val supplementState = lazy(LazyThreadSafetyMode.NONE) {
       // Supplemental ColorOS artwork runs BEFORE Perfect/System fallback, so it must only supply
@@ -368,7 +381,7 @@ internal class IconPackRenderer(
         return renderArtwork(selected, sizePx, check, adaptiveMask)
       }
       if (target != null && prefersAppIcon(target, entry, check))
-        return originals!!.render(target, dark, sizePx, mask = null, check = check)
+        return originals!!.render(target, dark, sizePx, mask = colorOsFallbackMask(check), check = check)
       if (entry?.artwork(dark) != null) return renderArtwork(entry, sizePx, check, adaptiveMask)?.also {
         if (target != null && pack.colorOsProfile?.source(target)?.runtimeArtwork(dark) == true) runtimeArtwork += target
       }
@@ -497,6 +510,8 @@ internal class IconPackRenderer(
 
     override fun close() {
       if (nightResourceState.isInitialized()) nightResourceState.value?.takeIf { it !== android }?.close()
+      materialMask?.recycle()
+      materialMask = null
       android?.close()
       if (supplementState.isInitialized()) supplement?.close()
     }

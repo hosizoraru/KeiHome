@@ -522,6 +522,31 @@ class ImportColorOSIconsTest(unittest.TestCase):
         self.assertEqual(255, image.getpixel((10, 8))[3])
         self.assertEqual("supplied_alpha", manifest["rendering"]["mask"])
 
+    def test_material_rectangle_fallback_applies_mask_to_inset_bounds(self):
+        mask = self.root / "material-mask.png"
+        image = Image.new("L", (240, 240), 255)
+        # Clear 13x13 corners like config:material-radius-8 (rx=8 in 150-unit viewport -> ~12.8px).
+        for x0, y0 in ((0, 0), (227, 0), (0, 227), (227, 227)):
+            image.paste(0, (x0, y0, x0 + 13, y0 + 13))
+        image.save(mask)
+        self.save("com.third.party", "mat", (40, 60, 80, 255), size=(240, 240))
+        path, manifest = self.export(style="material", extra=["--size", "240", "--mask", str(mask)])
+        direct = self.record(manifest, "com.third.party")
+        fallback = self.record(manifest)
+        self.assertEqual([0, 0, 240, 240], direct["modes"]["light"]["background_bounds"])
+        self.assertEqual([19, 19, 220, 220], fallback["modes"]["light"]["background_bounds"])
+        direct_img = self.image(path, direct)
+        fallback_img = self.image(path, fallback)
+        self.assertEqual(0, direct_img.getpixel((0, 0))[3])
+        self.assertEqual(255, direct_img.getpixel((120, 120))[3])
+        # Fallback artwork sits inside [19, 220); its corners must be masked rather than sharp 90-degree edges.
+        self.assertEqual(0, fallback_img.getpixel((0, 0))[3])
+        self.assertEqual(0, fallback_img.getpixel((19, 19))[3])
+        self.assertEqual(0, fallback_img.getpixel((219, 19))[3])
+        self.assertEqual(0, fallback_img.getpixel((19, 219))[3])
+        self.assertEqual(0, fallback_img.getpixel((219, 219))[3])
+        self.assertEqual(255, fallback_img.getpixel((120, 120))[3])
+
     def test_mask_provenance_is_retained_and_multiple_styles_are_rejected(self):
         mask = self.root / "mask.png"
         Image.new("L", (16, 16), 255).save(mask)

@@ -277,6 +277,7 @@ internal class ColorOsFallbackRenderer(
     try {
       val canvas = Canvas(output)
       val adaptive = drawable as? AdaptiveIconDrawable
+      var maskBounds = Rect(0, 0, sizePx, sizePx)
       if (monochrome) {
         val mono = adaptive?.monochrome ?: throw Unavailable(SkipReason.MISSING_MONOCHROME)
         // APK monochrome layers use Android's viewport, independently of the ColorOS style.
@@ -305,9 +306,13 @@ internal class ColorOsFallbackRenderer(
             android.graphics.RectF(inset, inset, sizePx - inset, sizePx - inset), Paint(Paint.FILTER_BITMAP_FLAG))
         } finally { foreground.recycle() }
       } else if (style == "material") {
-        val extent = (sizePx * 0.8375f).toInt()
+        // MaterialStyle.buildAppIconContent passes backgroundSize = fgSize * appScale (0.8375)
+        // as customIconSize to buildAdaptiveIconDrawableForThirdParty, so AdaptiveIconDrawableExtImpl
+        // scales and offsets the OEM mask to the same inset bounds rather than [0, sizePx].
+        val extent = ceil(sizePx * 0.8375f).toInt()
         val offset = (sizePx - extent) / 2
         val bounds = Rect(offset, offset, offset + extent, offset + extent)
+        maskBounds = bounds
         if (adaptive == null && hasTransparentEdges(drawable, check)) {
           drawLayer(canvas, 0xfffbfbfb.toInt().toDrawable(), bounds, dark, check)
           val fg = (sizePx * 38f * 1.25f / 60f).toInt()
@@ -335,7 +340,7 @@ internal class ColorOsFallbackRenderer(
         drawLayer(canvas, drawable, Rect(0, 0, sizePx, sizePx), dark, check)
       }
       check()
-      if (mask != null) applyMask(canvas, mask, sizePx)
+      if (mask != null) applyMask(canvas, mask, sizePx, maskBounds)
       check()
       return output
     } catch (failure: Throwable) {
@@ -436,15 +441,23 @@ internal class ColorOsFallbackRenderer(
     }
   }
 
-  private fun applyMask(canvas: Canvas, mask: Bitmap, sizePx: Int) {
+  private fun applyMask(
+    canvas: Canvas, mask: Bitmap, sizePx: Int, bounds: Rect = Rect(0, 0, sizePx, sizePx),
+  ) {
     val software = if (mask.config == Bitmap.Config.HARDWARE) {
       mask.copy(Bitmap.Config.ARGB_8888, false) ?: throw Unavailable(SkipReason.INVALID_MASK)
     } else mask
+    val fullCanvas = bounds.left == 0 && bounds.top == 0 &&
+      bounds.right == sizePx && bounds.bottom == sizePx
+    val positioned = if (fullCanvas) software else createBitmap(sizePx, sizePx).also {
+      Canvas(it).drawBitmap(software, null, bounds, Paint(Paint.FILTER_BITMAP_FLAG))
+    }
     try {
-      canvas.drawBitmap(software, null, Rect(0, 0, sizePx, sizePx), Paint(Paint.FILTER_BITMAP_FLAG).apply {
+      canvas.drawBitmap(positioned, null, Rect(0, 0, sizePx, sizePx), Paint(Paint.FILTER_BITMAP_FLAG).apply {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
       })
     } finally {
+      if (positioned !== software) positioned.recycle()
       if (software !== mask) software.recycle()
     }
   }

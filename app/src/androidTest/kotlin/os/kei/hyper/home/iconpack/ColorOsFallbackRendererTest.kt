@@ -118,6 +118,27 @@ class ColorOsFallbackRendererTest {
   }
 
   @Test
+  fun materialStyleAppliesMaskToInsetContentBounds() {
+    val size = 240
+    val mask = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    Canvas(mask).drawRoundRect(0f, 0f, size.toFloat(), size.toFloat(), 13f, 13f,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+    val materialRenderer = ColorOsFallbackRenderer(context, style = "material")
+    val result = materialRenderer.rasterize(ColorDrawable(Color.BLUE), false, size, mask)
+    try {
+      assertEquals(0, Color.alpha(result.getPixel(0, 0)))
+      assertEquals(0, Color.alpha(result.getPixel(19, 19)))
+      assertEquals(0, Color.alpha(result.getPixel(219, 19)))
+      assertEquals(0, Color.alpha(result.getPixel(19, 219)))
+      assertEquals(0, Color.alpha(result.getPixel(219, 219)))
+      assertEquals(255, Color.alpha(result.getPixel(120, 120)))
+      assertEquals(255, Color.blue(result.getPixel(120, 120)))
+    } finally {
+      result.recycle(); mask.recycle()
+    }
+  }
+
+  @Test
   fun monochromeAcceptsTheRealAlphaGlyphAndRejectsMissingOrFlatLayers() {
     val source = Bitmap.createBitmap(108, 108, Bitmap.Config.ARGB_8888)
     Canvas(source).drawRect(36f, 36f, 72f, 72f, Paint().apply { color = Color.RED })

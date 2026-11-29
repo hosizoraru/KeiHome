@@ -500,8 +500,10 @@ def compose(
         draw_layer(canvas, foreground, extent, offset)
         record["foreground_bounds"] = [offset, offset, offset + extent, offset + extent]
     if mask is not None:
-        # The mask scales with icon size, independently of fallback background size.
-        extent, offset = scaled_bounds(size, icon_scale)
+        # buildAdaptiveIconDrawableForThirdParty passes backgroundSize as customIconSize,
+        # so AdaptiveIconDrawableExtImpl.updateMaskBounds scales and offsets the mask to
+        # background_scale (identical to icon_scale for direct style/classic artwork).
+        extent, offset = scaled_bounds(size, background_scale)
         positioned_mask = Image.new("L", (size, size))
         positioned_mask.paste(mask.resize((extent, extent), Image.Resampling.BILINEAR), (offset, offset))
         canvas.putalpha(ImageChops.multiply(canvas.getchannel("A"), positioned_mask))

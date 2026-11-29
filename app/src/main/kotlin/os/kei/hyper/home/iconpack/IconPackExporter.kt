@@ -271,6 +271,9 @@ internal class IconPackExporter(private val context: Context, private val limits
           GeneratedIconPng.squareSize(bytes)
           BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw IconPackException("Invalid ColorOS shape mask")
         }
+        // Material fallback artwork is inset to 0.8375 so the full-canvas maskOutput() shape never
+        // touches its corners; supply coloros-mask.png so ColorOsFallbackRenderer clips the inset rect.
+        val colorOsFallbackMask = mask?.takeIf { colorOs?.style == "material" }
         fun encodePng(bitmap: Bitmap): ByteArray = try {
           ByteArrayOutputStream().also {
             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IconPackException("PNG encoding failed")
@@ -339,8 +342,8 @@ internal class IconPackExporter(private val context: Context, private val limits
                     ?: if (missingMode && systemRenderer?.requiresLiveSource(target) == true) null
                     else if (missingMode && (systemFallback?.isPerfect == true || systemRenderer?.isSystem(target) == true)) {
                       systemRenderer?.render(target, sizePx, darkMode, check)?.also { usedSystemFallback = true }
-                        ?: fallback?.render(target, darkMode, sizePx, mask = null, check = check)
-                    } else if (missingMode) fallback?.render(target, darkMode, sizePx, mask = null, check = check) else null
+                        ?: fallback?.render(target, darkMode, sizePx, mask = colorOsFallbackMask, check = check)
+                    } else if (missingMode) fallback?.render(target, darkMode, sizePx, mask = colorOsFallbackMask, check = check) else null
                   bitmap?.let { encodePng(renderer.maskOutput(it)) }
                 } catch (cancelled: CancellationException) { throw cancelled
                 } catch (failure: Exception) {

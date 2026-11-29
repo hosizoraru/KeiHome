@@ -26,11 +26,11 @@ import android.view.WindowManager
 import android.widget.ImageView
 import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Method
-import java.util.concurrent.FutureTask
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import org.luckypray.dexkit.DexKitBridge
 import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.data.NavigationBackdropPreferences
@@ -65,6 +65,7 @@ internal class BilibiliHomeFooterRuntime(
   private var composeScope: java.lang.ref.WeakReference<Any>? = null
   private var matchedImages = 0
   private val reporter = BilibiliArtworkReporter(apk)
+  @Volatile private var lastRetirementFailure: String? = null
 
   fun install(compose: BilibiliComposeFooter?, remaining: MutableList<XposedInterface.HookHandle>) {
     val resume = findLifecycleResume(home)
@@ -161,12 +162,23 @@ internal class BilibiliHomeFooterRuntime(
             .firstOrNull { home.isInstance(it) && it.window.peekDecorView() === root }
         }
       if (activity != null) {
-        attachSafely(activity)
-        val scope = previous?.composeScope()
-        if (scope != null && activity === prior) {
-          val _ = runCatching { composeProfile?.refreshScope(scope) }
+        val visible = activity.window.peekDecorView()?.let { it.isShown && it.windowVisibility == View.VISIBLE } == true
+        val scope = previous?.composeScope()?.takeIf { activity === prior }
+        attachSafely(activity, assumeStarted = visible)
+        if (visible) {
+          if (scope != null) {
+            val _ = runCatching { composeProfile?.refreshScope(scope) }
+          }
+          if (composeProfile != null) session?.rebindExistingFooter()
+        } else {
+          if (scope != null) composeScope = java.lang.ref.WeakReference(scope)
+          session?.deferComposeRebind {
+            composeScope?.get()?.let { priorScope ->
+              val _ = runCatching { composeProfile?.refreshScope(priorScope) }
+            }
+            if (composeProfile != null) session?.rebindExistingFooter()
+          }
         }
-        if (composeProfile != null) session?.rebindExistingFooter()
       }
     }
   }
@@ -182,7 +194,7 @@ internal class BilibiliHomeFooterRuntime(
     return null
   }
 
-  private fun attachSafely(activity: Activity) {
+  private fun attachSafely(activity: Activity, assumeStarted: Boolean = true) {
     if (retired || activity.packageName != PACKAGE || activity.isDestroyed || activity.isFinishing) return
     if (session?.activity === activity) {
       session?.repeatReceipt()
@@ -195,7 +207,7 @@ internal class BilibiliHomeFooterRuntime(
       }
       session?.close()
       composeScope = null
-      session = FooterSession(activity, source, { outcome ->
+      session = FooterSession(activity, source, assumeStarted, { outcome ->
         if (!retired) reporter.report(activity.applicationContext, outcome)
       }) { session = null }
       Log.i(TAG, "Attached to home window")
@@ -204,17 +216,29 @@ internal class BilibiliHomeFooterRuntime(
     }
   }
 
+  fun retirementStatus(): String = lastRetirementFailure ?: "cleanup pending"
+
   fun retire(publish: (ClassLoader, BilibiliFooterHandoff) -> Unit): Boolean {
+    lastRetirementFailure = null
+    val isMain = Looper.myLooper() == main.looper
+    if (!reporter.stopAndAwait(timeoutMillis = if (isMain) 0L else 400L)) {
+      reporter.reopen()
+      lastRetirementFailure = "artwork reporter worker still active"
+      return false
+    }
     val handoff = retirement.retire {
       val captured = BilibiliFooterHandoff.capture(session?.activity, composeScope)
-      main.removeCallbacksAndMessages(null)
       preferences?.unregisterOnSharedPreferenceChangeListener(listener)
       preferences = null
+      main.removeCallbacksAndMessages(null)
       session?.close()
       composeScope = null
-      reporter.close()
       captured
-    } ?: return false
+    } ?: run {
+      reporter.reopen()
+      lastRetirementFailure = "main-thread footer teardown timed out"
+      return false
+    }
     publish(loader, handoff)
     return true
   }
@@ -222,14 +246,16 @@ internal class BilibiliHomeFooterRuntime(
   private class FooterSession(
     val activity: Activity,
     private val preferences: SharedPreferences,
+    initiallyStarted: Boolean,
     private val report: (BilibiliArtworkOutcome) -> Unit,
     private val onClose: () -> Unit,
   ) : ViewTreeObserver.OnPreDrawListener, Application.ActivityLifecycleCallbacks {
     private val decor = activity.window.decorView
     private val backgroundId = activity.resources.getIdentifier("tab_background", "id", PACKAGE)
+    private val failDrawingTask = Runnable { failDrawing() }
     private val overlay = FooterOverlay({ setOutcome(BilibiliArtworkOutcome.DRAWN) }) {
       // Defer removal until decor has finished iterating its drawables.
-      decor.post { failDrawing() }
+      decor.post(failDrawingTask)
     }
     private val sampling = BilibiliFooterSampling(activity) {
       cancelFallback()
@@ -247,7 +273,7 @@ internal class BilibiliHomeFooterRuntime(
     private val matrixValues = FloatArray(9)
     private var legacyPlacement: LegacyPlacement? = null
     private var observing = false
-    private var started = true
+    private var started = initiallyStarted
     private var image: ImageView? = null
     private var binding: BilibiliComposeFooter.Binding? = null
     private var composeArtwork: BitmapDrawable? = null
@@ -257,6 +283,25 @@ internal class BilibiliHomeFooterRuntime(
     private var lastDecision = ""
     private var outcome: BilibiliArtworkOutcome? = null
     private var fallbackPosted = false
+    private var pendingRebind: (() -> Unit)? = null
+    private val rebindFrame2 = Runnable {
+      if (!observesCompose || !started || binding != null || !decor.isAttachedToWindow) return@Runnable
+      runCatching {
+        val owner = activity.classLoader.loadClass("androidx.compose.ui.platform.AbstractComposeView")
+        val tabs = findFooterComposeView(decor, activity, owner) ?: return@Runnable
+        if (!tabs.isAttachedToWindow || !tabs.isShown) return@Runnable
+        val dispose = owner.getMethod("disposeComposition")
+        val create = owner.getMethod("createComposition")
+        if (owner.getMethod("getHasComposition").invoke(tabs) == true) {
+          dispose.invoke(tabs)
+          create.invoke(tabs)
+        }
+      }.onFailure { Log.d(TAG, "Existing tab composition could not be rebound", it) }
+    }
+    private val rebindFrame1 = Runnable {
+      if (!observesCompose || !started || binding != null || !decor.isAttachedToWindow) return@Runnable
+      decor.postOnAnimation(rebindFrame2)
+    }
     private val fallback = Runnable {
       fallbackPosted = false
       if (active && started) setOutcome(BilibiliArtworkOutcome.FALLBACK)
@@ -290,7 +335,9 @@ internal class BilibiliHomeFooterRuntime(
           sampling.handleSampling = !choice.glassHandle
         }.includesBilibiliArtwork(Process.myUid())
       }.getOrDefault(false)
-      if (wasActive != active) setOutcome(BilibiliArtworkOutcome.WAITING)
+      if (started && (wasActive != active || (active && outcome == null))) {
+        setOutcome(BilibiliArtworkOutcome.WAITING)
+      }
       Log.d(TAG, "Home artwork enabled=$active")
       if (active && started && !observing && !drawingFailed) {
         decor.viewTreeObserver.addOnWindowFocusChangeListener(focus)
@@ -306,26 +353,22 @@ internal class BilibiliHomeFooterRuntime(
 
     val observesCompose: Boolean get() = active && !closed && !drawingFailed
 
+    fun deferComposeRebind(action: () -> Unit) {
+      if (closed) return
+      pendingRebind = action
+    }
+
     fun rebindExistingFooter() {
       if (!observesCompose) return
+      if (!started) {
+        if (pendingRebind == null) pendingRebind = { rebindExistingFooter() }
+        return
+      }
       // A pre-handoff module (or a footer without an image) has no restart scope.
       // Give Compose its normal invalidate pass first, then rebind only Bilibili's tab strip.
-      decor.postOnAnimation {
-        decor.postOnAnimation rebind@{
-          if (!observesCompose || binding != null || !decor.isAttachedToWindow) return@rebind
-          runCatching {
-            val owner = activity.classLoader.loadClass("androidx.compose.ui.platform.AbstractComposeView")
-            val tabs = findFooterComposeView(decor, activity, owner) ?: return@rebind
-            if (!tabs.isAttachedToWindow || !tabs.isShown) return@rebind
-            val dispose = owner.getMethod("disposeComposition")
-            val create = owner.getMethod("createComposition")
-            if (owner.getMethod("getHasComposition").invoke(tabs) == true) {
-              dispose.invoke(tabs)
-              create.invoke(tabs)
-            }
-          }.onFailure { Log.d(TAG, "Existing tab composition could not be rebound", it) }
-        }
-      }
+      decor.removeCallbacks(rebindFrame1)
+      decor.removeCallbacks(rebindFrame2)
+      decor.postOnAnimation(rebindFrame1)
       decor.invalidate()
     }
 
@@ -333,7 +376,7 @@ internal class BilibiliHomeFooterRuntime(
       if (!observesCompose) return null
       val request = args[0] ?: return null
       val observed = binding?.takeIf { it.request == request }
-        ?: profile.Binding(request, decor::invalidate) { decor.post { failDrawing() } }.also {
+        ?: profile.Binding(request, decor::invalidate) { decor.post(failDrawingTask) }.also {
           releaseCompose()
           binding = it
         }
@@ -565,9 +608,13 @@ internal class BilibiliHomeFooterRuntime(
     fun close() {
       if (closed) return
       closed = true
+      pendingRebind = null
+      decor.removeCallbacks(rebindFrame1)
+      decor.removeCallbacks(rebindFrame2)
+      decor.removeCallbacks(failDrawingTask)
       stopDrawing()
       cancelFallback()
-      if (active) setOutcome(BilibiliArtworkOutcome.WAITING)
+      if (active && started) setOutcome(BilibiliArtworkOutcome.WAITING)
       releaseCompose()
       activity.unregisterActivityLifecycleCallbacks(this)
       onClose()
@@ -577,6 +624,11 @@ internal class BilibiliHomeFooterRuntime(
     override fun onActivityStarted(activity: Activity) {
       started = true
       updateSelection()
+      val deferred = pendingRebind
+      if (deferred != null && observesCompose) {
+        pendingRebind = null
+        deferred()
+      }
     }
     override fun onActivityResumed(activity: Activity) = Unit
     override fun onActivityPaused(activity: Activity) = Unit
@@ -734,30 +786,146 @@ internal fun isFooterAlignedToInset(left: Int, right: Int, bottom: Int, decorWid
     kotlin.math.abs(right - decorWidth) <= 1 &&
     kotlin.math.abs(bottom - insetTop) <= 1
 
-internal class BilibiliArtworkReporter(private val apk: String) {
-  private val processToken = Binder()
-  private val reports = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
-
-  fun close() {
-    reports.coroutineContext[kotlinx.coroutines.Job]?.cancel()
-  }
+/**
+ * Owned, timeout-expiring reporter worker for Bilibili artwork status.
+ *
+ * Avoids `kotlinx.coroutines.Dispatchers.IO` inside the hot-reloadable module ClassLoader:
+ * `DefaultScheduler` keeps core worker threads alive indefinitely, pinning retired module
+ * ClassLoaders until the retirement ledger hits `MAX_PENDING` and refuses further hot reloads.
+ */
+internal class BilibiliArtworkReporter(
+  private val apk: String,
+  private val deliver: (Context, String, Binder, BilibiliArtworkOutcome) -> Unit = ::deliverBilibiliArtworkStatus,
+  private val keepAliveSeconds: Long = 5L,
+) {
+  private val processToken by lazy { Binder() }
+  private val lock = Any()
+  private val ownedThreads = ConcurrentHashMap.newKeySet<Thread>()
+  private var executor: ThreadPoolExecutor? = null
+  private var stopped = false
 
   fun report(context: Context, outcome: BilibiliArtworkOutcome) {
-    reports.launch {
+    submit { deliver(context, apk, processToken, outcome) }
+  }
+
+  internal fun submit(action: () -> Unit) {
+    val task = Runnable {
+      if (Thread.currentThread().isInterrupted) return@Runnable
+      action()
+    }
+    synchronized(lock) {
+      if (stopped) return
+      ownedThreads.removeAll { !it.isAlive }
+      val pool = executor?.takeUnless { it.isShutdown } ?: ThreadPoolExecutor(
+        1,
+        1,
+        keepAliveSeconds,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(),
+        { runnable ->
+          Thread(runnable, "KeiHomeBiliReport").apply {
+            isDaemon = true
+            contextClassLoader = ClassLoader.getSystemClassLoader()
+            ownedThreads.add(this)
+          }
+        },
+        ThreadPoolExecutor.DiscardPolicy(),
+      ).apply { allowCoreThreadTimeOut(true) }.also { executor = it }
       try {
-        val info = context.packageManager.getPackageInfo(BILIBILI_PACKAGE,
-          android.content.pm.PackageManager.PackageInfoFlags.of(0))
-        if (info.applicationInfo?.sourceDir != apk) return@launch
-        context.contentResolver.call(BilibiliArtworkInbox.uri, BilibiliArtworkInbox.METHOD, null, Bundle().apply {
-          putInt("module", BuildConfig.VERSION_CODE)
-          putLong("version", info.longVersionCode)
-          putLong("updated", info.lastUpdateTime)
-          putBinder("process", processToken)
-          putString("outcome", outcome.name)
-        })
-      } catch (failure: Exception) {
-        Log.d(BilibiliHomeFooterRuntime.TAG, "Artwork status could not be reported", failure)
+        pool.execute(task)
+      } catch (_: RejectedExecutionException) {
+        // Retired concurrently while dispatching.
       }
     }
+  }
+
+  fun stopAndAwait(timeoutMillis: Long = 400L): Boolean {
+    val retiring: ThreadPoolExecutor?
+    val live: List<Thread>
+    synchronized(lock) {
+      stopped = true
+      retiring = executor
+      retiring?.shutdownNow()
+      live = ownedThreads.filter { it.isAlive }
+      for (thread in live) {
+        if (thread !== Thread.currentThread()) thread.interrupt()
+      }
+    }
+    if (retiring == null && live.isEmpty()) return true
+    if (Thread.currentThread() in live) return false
+    val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis.coerceAtLeast(0L))
+    try {
+      if (retiring != null) {
+        val remaining = (deadline - System.nanoTime()).coerceAtLeast(0L)
+        if (!retiring.isTerminated && remaining > 0L) {
+          retiring.awaitTermination(remaining, TimeUnit.NANOSECONDS)
+        }
+      }
+      for (thread in live) {
+        val remaining = (deadline - System.nanoTime()).coerceAtLeast(0L)
+        if (thread.isAlive && remaining > 0L) {
+          TimeUnit.NANOSECONDS.timedJoin(thread, remaining)
+        }
+      }
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+    }
+    return synchronized(lock) {
+      ownedThreads.removeAll { !it.isAlive }
+      val clean = (retiring?.isTerminated != false) && ownedThreads.none { it.isAlive }
+      if (clean && executor === retiring) executor = null
+      clean
+    }
+  }
+
+  fun reopen() {
+    synchronized(lock) {
+      stopped = false
+    }
+  }
+
+  fun close() {
+    stopAndAwait(timeoutMillis = 0L)
+  }
+
+  companion object {
+    fun reportOnce(
+      context: Context,
+      apk: String,
+      outcome: BilibiliArtworkOutcome,
+      deliver: (Context, String, Binder, BilibiliArtworkOutcome) -> Unit = ::deliverBilibiliArtworkStatus,
+    ) {
+      Thread({
+        deliver(context, apk, Binder(), outcome)
+      }, "KeiHomeBiliReportOnce").apply {
+        isDaemon = true
+        contextClassLoader = ClassLoader.getSystemClassLoader()
+        start()
+      }
+    }
+  }
+}
+
+private fun deliverBilibiliArtworkStatus(
+  context: Context,
+  apk: String,
+  processToken: Binder,
+  outcome: BilibiliArtworkOutcome,
+) {
+  try {
+    val info = context.packageManager.getPackageInfo(
+      BILIBILI_PACKAGE,
+      android.content.pm.PackageManager.PackageInfoFlags.of(0),
+    )
+    if (info.applicationInfo?.sourceDir != apk) return
+    context.contentResolver.call(BilibiliArtworkInbox.uri, BilibiliArtworkInbox.METHOD, null, Bundle().apply {
+      putInt("module", BuildConfig.VERSION_CODE)
+      putLong("version", info.longVersionCode)
+      putLong("updated", info.lastUpdateTime)
+      putBinder("process", processToken)
+      putString("outcome", outcome.name)
+    })
+  } catch (failure: Exception) {
+    Log.d(BilibiliHomeFooterRuntime.TAG, "Artwork status could not be reported", failure)
   }
 }

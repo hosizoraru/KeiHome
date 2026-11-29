@@ -115,4 +115,42 @@ class BilibiliFooterHandoffTest {
       Thread.interrupted()
     }
   }
+
+  @Test
+  fun artworkReporterUsesOwnedDaemonWorkerWithSystemClassLoaderAndStopsCleanly() {
+    val reporter = BilibiliArtworkReporter("/fake/bili.apk", keepAliveSeconds = 1L)
+    val ran = CountDownLatch(1)
+    var workerThread: Thread? = null
+    var workerLoader: ClassLoader? = null
+
+    reporter.submit {
+      workerThread = Thread.currentThread()
+      workerLoader = Thread.currentThread().contextClassLoader
+      ran.countDown()
+    }
+    assertTrue(ran.await(2, java.util.concurrent.TimeUnit.SECONDS))
+    assertEquals("KeiHomeBiliReport", workerThread?.name)
+    assertTrue(workerThread?.isDaemon == true)
+    assertSame(ClassLoader.getSystemClassLoader(), workerLoader)
+
+    // Stopping interrupts and terminates the owned worker without leaking threads.
+    assertTrue(reporter.stopAndAwait(1_000L))
+    assertFalse(workerThread?.isAlive == true)
+
+    // Reopen allows further submissions after a deferred retirement rollback.
+    reporter.reopen()
+    val blocked = CountDownLatch(1)
+    val interrupted = AtomicBoolean(false)
+    reporter.submit {
+      blocked.countDown()
+      try {
+        Thread.sleep(5_000L)
+      } catch (_: InterruptedException) {
+        interrupted.set(true)
+      }
+    }
+    assertTrue(blocked.await(2, java.util.concurrent.TimeUnit.SECONDS))
+    assertTrue(reporter.stopAndAwait(1_000L))
+    assertTrue(interrupted.get())
+  }
 }

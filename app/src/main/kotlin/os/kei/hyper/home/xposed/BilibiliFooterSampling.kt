@@ -50,6 +50,7 @@ internal class BilibiliFooterSampling(
   private var nextRead = 0L
   private var originalDark: Boolean? = null
   private var appliedDark: Boolean? = null
+  private var pendingFrameCommit: Runnable? = null
   private val read = Runnable { copyPixels(epoch) }
 
   private fun ownsWindow(): Boolean {
@@ -95,9 +96,12 @@ internal class BilibiliFooterSampling(
     if (pending) return
     pending = true
     val token = epoch
-    decor.viewTreeObserver.registerFrameCommitCallback {
+    val commitCallback = Runnable {
+      pendingFrameCommit = null
       if (token == epoch) main.postAtTime(read, maxOf(SystemClock.uptimeMillis(), nextRead))
     }
+    pendingFrameCommit = commitCallback
+    decor.viewTreeObserver.registerFrameCommitCallback(commitCallback)
   }
 
   private fun reassertSampledAppearance() {
@@ -195,6 +199,10 @@ internal class BilibiliFooterSampling(
 
   private fun invalidateRequests() {
     epoch++
+    pendingFrameCommit?.let { callback ->
+      pendingFrameCommit = null
+      decor.viewTreeObserver.takeIf { it.isAlive }?.unregisterFrameCommitCallback(callback)
+    }
     main.removeCallbacks(read)
     pending = false
     sampled = false

@@ -120,7 +120,9 @@ class KeiHomeModule : XposedModule() {
         if (!ready) log(
           Log.WARN, "KeiHomeRetirement",
           "Hot reload deferred in $processName: " +
-            (runtime?.retirementStatus() ?: if (bilibiliScanning) "bilibili DexKit scan active" else "cleanup pending"),
+            (runtime?.retirementStatus()
+              ?: footer?.retirementStatus()
+              ?: if (bilibiliScanning) "bilibili DexKit scan active" else "cleanup pending"),
         )
       }
     }
@@ -314,6 +316,7 @@ class KeiHomeModule : XposedModule() {
         }
       }, "KeiHomeBiliDexKit").apply {
         isDaemon = true
+        contextClassLoader = ClassLoader.getSystemClassLoader()
         priority = Thread.NORM_PRIORITY - 1
         start()
       }
@@ -331,7 +334,7 @@ class KeiHomeModule : XposedModule() {
 
   private fun reportUnsupportedBilibiliArtwork(apk: String) {
     Handler(Looper.getMainLooper()).post {
-      currentApplication()?.let { BilibiliArtworkReporter(apk).report(it, BilibiliArtworkOutcome.UNSUPPORTED) }
+      currentApplication()?.let { BilibiliArtworkReporter.reportOnce(it, apk, BilibiliArtworkOutcome.UNSUPPORTED) }
     }
   }
 

@@ -177,7 +177,9 @@ unknown sources are never guessed.
 
 ## Asset preparation
 
-OEM bytes remain under ignored `.artifacts/`; they are not vendored into source:
+On HyperOS devices, Classic (`经典`) and Boundless / Limitless (`无界`) are read directly at runtime from the firmware's own read-only preinstalled theme archives under `/product/etc/precust_theme/theme/.data` (via `HyperOsPrecustFallbackStore`) without double-bundling OEM artwork inside the KeiHome APK. Default resources continue to be read from `/product/media/theme/miui_mod_icons` at runtime.
+
+For non-HyperOS test environments or optional offline fixtures, OEM bytes can still be extracted under ignored `.artifacts/` (never vendored into source):
 
 ```sh
 python3 scripts/prepare-system-icon-fallbacks.py \
@@ -187,7 +189,7 @@ python3 scripts/prepare-system-icon-fallbacks.py \
 
 The script writes deterministic PNG-only ZIPs, the native Classic mask, and input
 and output SHA-256 provenance into `.artifacts/generated/assets/system-icon-fallback`.
-Default resources are read from the destination firmware at runtime.
+Bundled assets act as a secondary fallback only when the device's system precust archives are absent.
 
 ## Validation
 

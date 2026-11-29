@@ -105,9 +105,7 @@ internal class AppPreferences internal constructor(
 ) {
   private constructor(context: Context) : this(
     AppDisplayStorage.open(context),
-    context.assets.list("system-icon-fallback").orEmpty().toSet().let { assets ->
-      SystemIconFallback.entries.filter { it == SystemIconFallback.DEFAULT || "${it.name.lowercase()}.zip" in assets }
-    },
+    availableSystemIconFallbacks(context),
   )
   val state: StateFlow<AppPreferencesState>
     field = MutableStateFlow(read())
@@ -406,6 +404,25 @@ internal class AppPreferences internal constructor(
     @Volatile private var instance: AppPreferences? = null
     fun get(context: Context): AppPreferences = instance ?: synchronized(this) {
       instance ?: AppPreferences(context.applicationContext).also { instance = it }
+    }
+
+    internal fun availableSystemIconFallbacks(
+      context: Context,
+      precustStore: os.kei.hyper.home.iconpack.HyperOsPrecustFallbackStore =
+        os.kei.hyper.home.iconpack.HyperOsPrecustFallbackStore.default,
+    ): List<SystemIconFallback> {
+      val bundled = context.assets.list("system-icon-fallback").orEmpty().toSet()
+      return SystemIconFallback.entries.filter { style ->
+        when (style) {
+          SystemIconFallback.DEFAULT -> true
+          SystemIconFallback.CLASSIC ->
+            precustStore.isAvailable(style) ||
+              ("classic.zip" in bundled && "classic-mask.txt" in bundled)
+          SystemIconFallback.BOUNDLESS ->
+            precustStore.isAvailable(style) || "boundless.zip" in bundled
+          else -> false
+        }
+      }
     }
   }
 }

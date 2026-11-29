@@ -30,13 +30,27 @@ internal class SystemIconFallbackRenderer(
   private val systemPackages = mutableMapOf<String, Boolean>()
   private val preinstalledPackages = mutableMapOf<String, Boolean>()
   private val nativeSources = mutableMapOf<IconPackComponent, Boolean>()
+  private val precustDataHolder = lazy {
+    if (style == SystemIconFallback.DEFAULT || style.isPerfect) null
+    else HyperOsPrecustFallbackStore.default.load(style)
+  }
+  private val precustData get() = precustDataHolder.value
   private val defaultShape by lazy { if (clipOutput) NativeAdaptiveIconMask.load() else null }
   private val shape by lazy {
     if (!clipOutput) null else when (style) {
       SystemIconFallback.DEFAULT -> defaultShape
-      SystemIconFallback.CLASSIC -> context.assets.open("system-icon-fallback/classic-mask.txt").use {
-        NativeAdaptiveIconMask.fromPathData("HyperOS Classic/transform_config.xml",
-          it.readNBytes(4097).toString(Charsets.UTF_8).trim())
+      SystemIconFallback.CLASSIC -> {
+        val precustMask = precustData?.maskPathData
+        if (precustMask != null) {
+          NativeAdaptiveIconMask.fromPathData("HyperOS Classic/transform_config.xml", precustMask)
+        } else {
+          runCatching {
+            context.assets.open("system-icon-fallback/classic-mask.txt").use {
+              NativeAdaptiveIconMask.fromPathData("HyperOS Classic/transform_config.xml",
+                it.readNBytes(4097).toString(Charsets.UTF_8).trim())
+            }
+          }.getOrNull() ?: defaultShape
+        }
       }
       SystemIconFallback.BOUNDLESS -> null
       else -> defaultShape
@@ -44,16 +58,19 @@ internal class SystemIconFallbackRenderer(
   }
   private val preset by lazy {
     if (style == SystemIconFallback.DEFAULT || style.isPerfect) emptyMap() else {
-      buildMap {
-        context.assets.open("system-icon-fallback/${style.name.lowercase()}.zip").use { stream ->
-          ZipInputStream(stream).use { zip ->
-            while (true) {
-              val entry = zip.nextEntry ?: break
-              require(!entry.isDirectory && entry.name.endsWith(".png") && '/' !in entry.name)
-              val bytes = zip.readNBytes(4 * 1024 * 1024 + 1)
-              validateSource(bytes)
-              put(entry.name.removeSuffix(".png"), bytes)
-              require(size <= 1000)
+      precustData?.icons ?: buildMap {
+        val assetPath = "system-icon-fallback/${style.name.lowercase()}.zip"
+        runCatching {
+          context.assets.open(assetPath).use { stream ->
+            ZipInputStream(stream).use { zip ->
+              while (true) {
+                val entry = zip.nextEntry ?: break
+                require(!entry.isDirectory && entry.name.endsWith(".png") && '/' !in entry.name)
+                val bytes = zip.readNBytes(4 * 1024 * 1024 + 1)
+                validateSource(bytes)
+                put(entry.name.removeSuffix(".png"), bytes)
+                require(size <= 1000)
+              }
             }
           }
         }

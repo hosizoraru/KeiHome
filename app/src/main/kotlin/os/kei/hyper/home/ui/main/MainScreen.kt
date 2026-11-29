@@ -242,14 +242,18 @@ private fun StatusPage(model: HomeViewModel, onOpenApps: () -> Unit, onOpenMonet
   val preferences by model.preferences.state.collectAsStateWithLifecycle()
   val packUpdateNeeded by model.iconPackUpdateNeeded.collectAsStateWithLifecycle()
   val packSourceUpdated by model.activeInstalledPackUpdated.collectAsStateWithLifecycle()
+  val currentFingerprint by model.currentPackBuildFingerprint.collectAsStateWithLifecycle()
   val effectiveIconTheme = if (framework.connected && !framework.readFailed &&
     !runtime.readFailed && !runtime.timedOut) runtime.report?.iconTheme else null
+  val activeSource = model.currentFallbackSource(effectiveIconTheme, packs, preferences.colorOsComponents)
   val activePack = rememberActiveIconPackSummary(
     theme = effectiveIconTheme,
     packs = packs,
     fallback = preferences.systemIconFallback,
     updateNeeded = packUpdateNeeded,
     sourceUpdated = packSourceUpdated,
+    expectedBaseSourceId = activeSource?.id,
+    expectedFingerprint = currentFingerprint,
   )
   StatusBody(connected = framework.connected, snapshot = framework.snapshot, readFailed = framework.readFailed,
     frameworkChecking = framework.checking,

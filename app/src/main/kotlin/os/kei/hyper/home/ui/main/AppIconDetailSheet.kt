@@ -79,6 +79,13 @@ internal fun AppIconDetailSheet(
 
   var copied by remember(row.key) { mutableStateOf(false) }
   var preserveToggled by remember(row.key) { mutableStateOf(false) }
+  var observedPreserved by remember(row.key) { mutableStateOf(isPreservedPreference) }
+  LaunchedEffect(row.key, isPreservedPreference) {
+    if (isPreservedPreference != observedPreserved) {
+      observedPreserved = isPreservedPreference
+      preserveToggled = true
+    }
+  }
   LaunchedEffect(copied) {
     if (copied) {
       delay(2_000L)
@@ -100,10 +107,7 @@ internal fun AppIconDetailSheet(
     startAction = if (row.installed) {
       {
         GlassIconButton(
-          onClick = {
-            onTogglePreserveOriginal()
-            preserveToggled = true
-          },
+          onClick = onTogglePreserveOriginal,
           backdrop = backdrop,
           style = GlassDefaults.style(darkTheme),
           modifier = Modifier.testTag("apps.detail.preserve"),

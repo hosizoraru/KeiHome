@@ -207,13 +207,13 @@ class AppIconProvenanceTest {
   }
 
   @Test fun monetProvenanceManifestRoundTripsAndAvoidsFalseInsetOrSynthesisRules() {
-    val expected = os.kei.hyper.home.status.PublishedGenericMonet.MonetProvenance(
+    val expected = os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.MonetProvenance(
       uncovered = setOf("com.example.unadapted"),
       synthesized = setOf("com.example.staticpack"),
       inset = setOf("com.example.fullbleed"),
     )
-    val encoded = os.kei.hyper.home.status.PublishedGenericMonet.encodeProvenance(expected)
-    assertEquals(expected, os.kei.hyper.home.status.PublishedGenericMonet.decodeProvenance(encoded))
+    val encoded = os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.encodeProvenance(expected)
+    assertEquals(expected, os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.decodeProvenance(encoded))
 
     val generation = IconGenerationManifest(
       schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,

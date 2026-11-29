@@ -55,8 +55,8 @@ class ConvertedIconArchiveTest {
   }
 
   @Test fun acceptsMonetAndMappingProvenanceManifestsInConvertedAndLocalNativeArchives() {
-    val monetBytes = os.kei.hyper.home.status.PublishedGenericMonet.encodeProvenance(
-      os.kei.hyper.home.status.PublishedGenericMonet.MonetProvenance(
+    val monetBytes = os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.encodeProvenance(
+      os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.MonetProvenance(
         uncovered = setOf("com.example"),
         synthesized = setOf("com.example.synth"),
         inset = setOf("com.example.inset"),
@@ -70,7 +70,7 @@ class ConvertedIconArchiveTest {
       ),
     )
     val valid = zip(generatedPair() + mapOf(
-      os.kei.hyper.home.status.PublishedGenericMonet.PROVENANCE_MANIFEST_PATH to monetBytes,
+      os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.PROVENANCE_MANIFEST_PATH to monetBytes,
       os.kei.hyper.home.iconpack.MappingProvenance.PATH to mappingBytes,
     ))
     withArchive(valid) { file ->
@@ -80,7 +80,7 @@ class ConvertedIconArchiveTest {
     }
     // Malformed provenance headers are rejected in both converted and local-native validators.
     for (badPath in listOf(
-      os.kei.hyper.home.status.PublishedGenericMonet.PROVENANCE_MANIFEST_PATH,
+      os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.PROVENANCE_MANIFEST_PATH,
       os.kei.hyper.home.iconpack.MappingProvenance.PATH,
     )) {
       val bad = zip(generatedPair() + (badPath to "NotAValidHeader\nfoo\tbar\n".toByteArray()))

@@ -130,20 +130,24 @@ internal object OriginalAppIcons {
     mask: NativeAdaptiveIconMask? = OriginalIconShape.mask,
   ): Bitmap? {
     if (palette ushr 48 != 1L) return null
-    val icon = activity.iconResource
-    if (icon == 0) return null
     val mono = try {
-      val packageContext = if (context.packageName == activity.packageName) context
-        else context.createPackageContext(activity.packageName, 0)
-      val owner = withAppearance(packageContext, dark)
-      if (owner !== context) owner.setTheme(activity.themeResource)
-      val drawable = owner.getDrawable(icon)?.mutate() as? AdaptiveIconDrawable ?: return null
+      val drawable = loadActivityDrawable(context, activity, dark) as? AdaptiveIconDrawable ?: return null
       rasterizeMonochromeMask(drawable.monochrome, sizePx, {}, extractMultiColor = true)
     } catch (_: PackageManager.NameNotFoundException) { null }
     catch (_: android.content.res.Resources.NotFoundException) { null } ?: return null
     return try {
       tintMonochromeMask(mono, sizePx, palette, mask)
     } finally { mono.recycle() }
+  }
+
+  private fun loadActivityDrawable(context: Context, activity: ActivityInfo, dark: Boolean): Drawable? {
+    val icon = activity.iconResource
+    if (icon == 0) return null
+    val packageContext = if (context.packageName == activity.packageName) context
+    else context.createPackageContext(activity.packageName, 0)
+    val owner = withAppearance(packageContext, dark)
+    if (owner !== context) owner.setTheme(activity.themeResource)
+    return owner.getDrawable(icon)?.mutate()
   }
 
   private fun loadDrawable(context: Context, target: IconPackComponent, dark: Boolean): Drawable? {
@@ -208,57 +212,8 @@ internal object OriginalAppIcons {
   }
 
   /** True when opaque pixels carry multiple high-contrast RGB colors rather than a monochrome stencil. */
-  internal fun isMultiColorArtwork(pixels: IntArray): Boolean {
-    var coreThreshold = 192
-    var coreCount = 0
-    for (c in pixels) if (c ushr 24 >= 192) coreCount++
-    if (coreCount < 16) {
-      coreThreshold = 48
-      coreCount = 0
-      for (c in pixels) if (c ushr 24 >= 48) coreCount++
-    }
-    if (coreCount < 16) return false
-    val buckets = IntArray(32 * 32 * 32)
-    var bestBucket = 0
-    var bestCount = 0
-    for (c in pixels) {
-      if (c ushr 24 < coreThreshold) continue
-      val bk = ((c ushr 19 and 31) shl 10) or ((c ushr 11 and 31) shl 5) or (c ushr 3 and 31)
-      val count = buckets[bk] + 1
-      buckets[bk] = count
-      if (count > bestCount) {
-        bestCount = count
-        bestBucket = bk
-      }
-    }
-    val dr0 = (bestBucket ushr 10 and 31) * 8 + 4
-    val dg0 = (bestBucket ushr 5 and 31) * 8 + 4
-    val db0 = (bestBucket and 31) * 8 + 4
-    var sr = 0L; var sg = 0L; var sb = 0L; var sc = 0
-    for (c in pixels) {
-      if (c ushr 24 < coreThreshold) continue
-      val r = c ushr 16 and 255; val g = c ushr 8 and 255; val b = c and 255
-      if (maxOf(kotlin.math.abs(r - dr0), kotlin.math.abs(g - dg0), kotlin.math.abs(b - db0)) <= 32) {
-        sr += r; sg += g; sb += b; sc++
-      }
-    }
-    val dr = if (sc > 0) (sr / sc).toInt() else dr0
-    val dg = if (sc > 0) (sg / sc).toInt() else dg0
-    val db = if (sc > 0) (sb / sc).toInt() else db0
-    val histogram = IntArray(256)
-    var detailCount = 0
-    for (c in pixels) {
-      if (c ushr 24 < coreThreshold) continue
-      val dist = maxOf(kotlin.math.abs((c ushr 16 and 255) - dr),
-        kotlin.math.abs((c ushr 8 and 255) - dg), kotlin.math.abs((c and 255) - db))
-      histogram[dist]++
-      if (dist >= 48) detailCount++
-    }
-    var remaining = coreCount / 50
-    var peak = 255
-    while (peak > 0 && remaining >= histogram[peak]) remaining -= histogram[peak--]
-    return peak >= 56 && detailCount * 100 >= coreCount * 4
-  }
+  internal fun isMultiColorArtwork(pixels: IntArray): Boolean =
+    GenericMonetMask.isMultiColorArtwork(pixels)
 
   private fun tintMonochromeMask(
     mono: Bitmap, sizePx: Int, palette: Long, mask: NativeAdaptiveIconMask?,
@@ -288,14 +243,8 @@ internal object OriginalAppIcons {
     dark: Boolean,
     mask: NativeAdaptiveIconMask? = OriginalIconShape.mask,
   ): Bitmap? {
-    val icon = activity.iconResource
-    if (icon == 0) return null
     return try {
-      val packageContext = if (context.packageName == activity.packageName) context
-        else context.createPackageContext(activity.packageName, 0)
-      val owner = withAppearance(packageContext, dark)
-      if (owner !== context) owner.setTheme(activity.themeResource)
-      val drawable = owner.getDrawable(icon)?.mutate() ?: return null
+      val drawable = loadActivityDrawable(context, activity, dark) ?: return null
       if (drawable is Animatable) null else rasterizeLaunchIcon(drawable, sizePx, mask)
     } catch (_: PackageManager.NameNotFoundException) { null }
     catch (_: android.content.res.Resources.NotFoundException) { null }

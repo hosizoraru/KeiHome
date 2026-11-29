@@ -1,6 +1,6 @@
 package os.kei.hyper.home.iconpack
 
-import os.kei.hyper.home.status.PublishedGenericMonet
+import os.kei.hyper.home.iconpack.monet.PublishedGenericMonet
 
 /**
  * Single source of truth for KeiHome's top-level archive metadata manifests (`keihome-*.txt`).

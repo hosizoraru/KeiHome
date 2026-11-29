@@ -483,4 +483,60 @@ internal object GenericMonetMask {
     }
     return result
   }
+
+  /**
+   * True when opaque pixels carry multiple high-contrast RGB colors rather than a monochrome
+   * stencil (used to detect apps that point `<monochrome>` at full-color foreground artwork).
+   */
+  internal fun isMultiColorArtwork(pixels: IntArray): Boolean {
+    var coreThreshold = 192
+    var coreCount = 0
+    for (c in pixels) if (c ushr 24 >= 192) coreCount++
+    if (coreCount < 16) {
+      coreThreshold = 48
+      coreCount = 0
+      for (c in pixels) if (c ushr 24 >= 48) coreCount++
+    }
+    if (coreCount < 16) return false
+    val buckets = IntArray(32 * 32 * 32)
+    var bestBucket = 0
+    var bestCount = 0
+    for (c in pixels) {
+      if (c ushr 24 < coreThreshold) continue
+      val bk = ((c ushr 19 and 31) shl 10) or ((c ushr 11 and 31) shl 5) or (c ushr 3 and 31)
+      val count = buckets[bk] + 1
+      buckets[bk] = count
+      if (count > bestCount) {
+        bestCount = count
+        bestBucket = bk
+      }
+    }
+    val dr0 = (bestBucket ushr 10 and 31) * 8 + 4
+    val dg0 = (bestBucket ushr 5 and 31) * 8 + 4
+    val db0 = (bestBucket and 31) * 8 + 4
+    var sr = 0L; var sg = 0L; var sb = 0L; var sc = 0
+    for (c in pixels) {
+      if (c ushr 24 < coreThreshold) continue
+      val r = c ushr 16 and 255; val g = c ushr 8 and 255; val b = c and 255
+      if (max(abs(r - dr0), max(abs(g - dg0), abs(b - db0))) <= 32) {
+        sr += r; sg += g; sb += b; sc++
+      }
+    }
+    val dr = if (sc > 0) (sr / sc).toInt() else dr0
+    val dg = if (sc > 0) (sg / sc).toInt() else dg0
+    val db = if (sc > 0) (sb / sc).toInt() else db0
+    val histogram = IntArray(256)
+    var detailCount = 0
+    for (c in pixels) {
+      if (c ushr 24 < coreThreshold) continue
+      val dist = max(abs((c ushr 16 and 255) - dr),
+        max(abs((c ushr 8 and 255) - dg), abs((c and 255) - db)))
+      histogram[dist]++
+      if (dist >= 48) detailCount++
+    }
+    var remaining = coreCount / 50
+    var peak = 255
+    while (peak > 0 && remaining >= histogram[peak]) remaining -= histogram[peak--]
+    return peak >= 56 && detailCount * 100 >= coreCount * 4
+  }
 }

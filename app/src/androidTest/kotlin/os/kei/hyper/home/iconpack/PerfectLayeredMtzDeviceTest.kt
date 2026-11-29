@@ -74,7 +74,7 @@ class PerfectLayeredMtzDeviceTest {
         IconPackStore(File(dir, "store")).import(source().inputStream(), "reporter.mtz").record,
         native, File(dir, "nested"))
       val output = File(dir, "published")
-      assertTrue(os.kei.hyper.home.status.PublishedGenericMonet.write(native, output, true,
+      assertTrue(os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.write(native, output, true,
         PreservedIconResources(emptySet(), emptyList())))
       ZipFile(native).use { original -> ZipFile(output).use { result ->
         original.entries().asSequence().filter {

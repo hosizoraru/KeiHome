@@ -1,0 +1,441 @@
+package os.kei.hyper.home.iconpack.monet
+
+import android.content.Context
+import java.io.File
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
+import java.util.zip.ZipFile
+import os.kei.hyper.home.iconpack.IconMaskPolicy
+import os.kei.hyper.home.iconpack.IconPackComponent
+import os.kei.hyper.home.iconpack.IconPackException
+import os.kei.hyper.home.iconpack.IconPackLimits
+import os.kei.hyper.home.iconpack.NativeIconShapeConfig
+import os.kei.hyper.home.iconpack.NativeLayerConfig
+import os.kei.hyper.home.iconpack.NativeMamlPair
+import os.kei.hyper.home.iconpack.NativePaletteIcon
+import os.kei.hyper.home.iconpack.OriginalIconShape
+import os.kei.hyper.home.iconpack.PreservedIconResources
+import os.kei.hyper.home.iconpack.RawIconArchive
+import os.kei.hyper.home.iconpack.SpoolIconEntries
+
+/**
+ * Orchestrates generic Monet palette synthesis for published icon archives.
+ *
+ * Delegates planning to [MonetCandidatePlanner], bitmap/mask synthesis to [MonetAssetSynthesizer],
+ * and provenance serialization to [MonetProvenanceCodec]. Authored dynamic programs and custom
+ * user choices always win.
+ */
+internal object PublishedGenericMonet {
+  const val UNCOVERED_MANIFEST_PATH = MonetProvenanceCodec.UNCOVERED_MANIFEST_PATH
+  const val PROVENANCE_MANIFEST_PATH = MonetProvenanceCodec.PROVENANCE_MANIFEST_PATH
+  const val MAX_UNCOVERED_MANIFEST_BYTES = MonetProvenanceCodec.MAX_MANIFEST_BYTES
+  private const val MAX_IMAGE = 4 * 1024 * 1024
+
+  typealias MonetProvenance = MonetProvenanceCodec.MonetProvenance
+  typealias ProvenanceRecorder = MonetProvenanceCodec.ProvenanceRecorder
+
+  fun encodeProvenance(provenance: MonetProvenance): ByteArray =
+    MonetProvenanceCodec.encodeProvenance(provenance)
+
+  fun decodeProvenance(bytes: ByteArray): MonetProvenance? =
+    MonetProvenanceCodec.decodeProvenance(bytes)
+
+  fun encodeUncoveredNames(names: Set<String>): ByteArray =
+    MonetProvenanceCodec.encodeUncoveredNames(names)
+
+  fun decodeUncoveredNames(bytes: ByteArray): Set<String> =
+    MonetProvenanceCodec.decodeUncoveredNames(bytes)
+
+  internal fun isLiveDynamicAnimatingIcon(
+    name: String,
+    groupPaths: List<String>,
+    read: (String, Int) -> ByteArray?,
+  ): Boolean = MonetCandidatePlanner.isLiveDynamicAnimatingIcon(name, groupPaths, read)
+
+  private class TemplateKey(val bytes: ByteArray) {
+    private val hash = bytes.contentHashCode()
+    override fun hashCode() = hash
+    override fun equals(other: Any?) = other is TemplateKey && bytes.contentEquals(other.bytes)
+  }
+
+  fun write(
+    source: File,
+    output: File,
+    enabled: Boolean,
+    excluded: PreservedIconResources,
+    insetFullBleed: Boolean = false,
+    generatedPaletteNames: Set<String> = emptySet(),
+    onProgress: (Int, Int) -> Unit = { _, _ -> },
+    onWriteProgress: (Int, Int) -> Unit = { _, _ -> },
+    check: () -> Unit = {},
+  ): Boolean {
+    check()
+    if (!enabled && !insetFullBleed) return false
+    require(source.canonicalFile != output.canonicalFile && !output.exists())
+    val replacedFancyPaths = hashSetOf<String>()
+    SpoolIconEntries.open(output.absoluteFile.parentFile!!).use { replacements ->
+      val modified = ZipFile(source).use { zip ->
+        val paths = zip.entries().asSequence().filterNot { it.isDirectory }.map { it.name }.toSet()
+        fun read(path: String, limit: Int): ByteArray? {
+          check()
+          val entry = zip.getEntry(path) ?: return null
+          if (entry.size !in 1..limit.toLong()) return null
+          return zip.getInputStream(entry).use { it.readNBytes(limit + 1) }.takeIf { it.size <= limit }
+        }
+        apply(
+          paths = paths,
+          read = ::read,
+          writeEntries = { layers -> replacements.append(layers, check) },
+          replacedFancyPaths = replacedFancyPaths,
+          enabled = enabled,
+          excluded = excluded,
+          insetFullBleed = insetFullBleed,
+          generatedPaletteNames = generatedPaletteNames,
+          onProgress = onProgress,
+          check = check,
+        )
+      }
+      if (!modified || replacements.isEmpty) return false
+      RawIconArchive.write(
+        source,
+        output,
+        spooled = replacements,
+        check = check,
+        includes = { it !in replacedFancyPaths },
+        onProgress = onWriteProgress,
+        maxOutputBytes = IconPackLimits().maxInputBytes,
+      )
+      return true
+    }
+  }
+
+  internal fun apply(
+    paths: Set<String>,
+    read: (String, Int) -> ByteArray?,
+    writeEntries: (Map<String, ByteArray>) -> Unit,
+    replacedFancyPaths: MutableSet<String>,
+    enabled: Boolean,
+    excluded: PreservedIconResources,
+    insetFullBleed: Boolean = false,
+    generatedPaletteNames: Set<String> = emptySet(),
+    targets: List<IconPackComponent> = emptyList(),
+    provenance: ProvenanceRecorder? = null,
+    shieldedOriginalNames: Set<String> = emptySet(),
+    context: Context? = null,
+    onProgress: (Int, Int) -> Unit = { _, _ -> },
+    onReplaced: (Collection<String>, Set<String>) -> Unit = { _, _ -> },
+    check: () -> Unit = {},
+  ): Boolean {
+    check()
+    if (!enabled && !insetFullBleed) return false
+    val plan = MonetCandidatePlanner.planArchive(
+      paths = paths,
+      enabled = enabled,
+      excluded = excluded,
+      generatedPaletteNames = generatedPaletteNames,
+      targets = targets,
+      read = read,
+      check = check,
+    )
+    val shape = IconMaskPolicy.fromConfig(read(NativeIconShapeConfig.PATH, NativeIconShapeConfig.MAX_BYTES))
+    val synthesizer = MonetAssetSynthesizer(shape, check)
+
+    fun readLayerBytes(layerPaths: List<String>, nativeViewport: Boolean): MonetAssetSynthesizer.LayerInput? {
+      if (layerPaths.isEmpty()) return null
+      val raw = ArrayList<ByteArray>(layerPaths.size)
+      for (layerPath in layerPaths) {
+        raw += read(layerPath, MAX_IMAGE) ?: return null
+      }
+      return MonetAssetSynthesizer.LayerInput(raw, nativeViewport)
+    }
+
+    fun readNativePairInput(name: String, prefix: String): MonetAssetSynthesizer.LayerInput? =
+      readLayerBytes((0..1).map { "${prefix}res/drawable-xxhdpi/$name/$it.png" }, nativeViewport = true)
+
+    fun readAnimatingQuietInput(name: String, prefix: String): MonetAssetSynthesizer.LayerInput? {
+      val base = "${prefix}layer_animating_icons/$name/"
+      val config = read(base + "config.xml", 64 * 1024) ?: return null
+      val availableLayers = (0 until NativeLayerConfig.MAX_LAYERS)
+        .map(Int::toString).filterTo(linkedSetOf()) { layer ->
+          "$base$layer/quiet/quietImage.png" in paths || "$base$layer/fancy/manifest.xml" in paths
+        }
+      val layerConfig = try {
+        NativeLayerConfig.parse(config, IconPackLimits(maxXmlBytes = 64 * 1024), check, availableLayers)
+      } catch (_: IconPackException) { null } ?: return null
+      for (quiet in layerConfig.quietSnapshots(base) { it in paths }) {
+        readLayerBytes(quiet.paths, nativeViewport = quiet.nativeLayers)?.let { return it }
+      }
+      return null
+    }
+
+    val writtenPackageRoots = hashSetOf<String>()
+    val pairTemplates = linkedMapOf<TemplateKey, NativeMamlPair?>()
+    var modified = false
+    var processed = 0
+    val candidateList = plan.candidates.entries.toList()
+    val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
+    val useParallel = enabled && candidateList.size >= workers * 2
+    val batchSize = if (useParallel) workers * 4 else 1
+    val pool = if (useParallel) {
+      Executors.newFixedThreadPool(workers) { r ->
+        Thread(r, "KeiHomeMonetWorker").apply { isDaemon = true }
+      }
+    } else null
+
+    try {
+      var cursor = 0
+      while (cursor < candidateList.size) {
+        check()
+        val batchEnd = minOf(cursor + batchSize, candidateList.size)
+        val batchItems = ArrayList<MonetAssetSynthesizer.ArchiveWorkItem>(batchEnd - cursor)
+        for (idx in cursor until batchEnd) {
+          check()
+          val (name, variants) = candidateList[idx]
+          val root = "fancy_icons/$name/"
+          if (name in plan.protectedNames || name in writtenPackageRoots) {
+            onProgress(++processed, candidateList.size)
+            continue
+          }
+          val manifest = read(root + "manifest.xml", 64 * 1024)
+          if (manifest == null && name in plan.fancyGroups) {
+            onProgress(++processed, candidateList.size)
+            continue
+          }
+          if (insetFullBleed && name in generatedPaletteNames && manifest != null &&
+            plan.fancyGroups[name].orEmpty().all {
+              it in setOf(root + "manifest.xml", root + "day.png", root + "night.png", root + "mask.png", root + "bg.png")
+            }) {
+            val padded = synthesizer.insetGeneratedPalette(name, manifest, read, MAX_IMAGE)
+            if (padded != null) {
+              writeEntries(mapOf(root + "mask.png" to padded))
+              provenance?.inset?.add(name)
+              modified = true
+              onProgress(++processed, candidateList.size)
+              continue
+            }
+          }
+          if (!enabled) {
+            onProgress(++processed, candidateList.size)
+            continue
+          }
+          val pair = if (manifest != null) {
+            val key = TemplateKey(manifest)
+            val parsed = if (pairTemplates.containsKey(key)) pairTemplates[key]
+            else try {
+              NativeMamlPair.parse(manifest, check)
+            } catch (_: IconPackException) {
+              null
+            }.also { result ->
+              if (pairTemplates.size == 32) pairTemplates.remove(pairTemplates.keys.first())
+              pairTemplates[key] = result
+            }
+            if (parsed == null) {
+              onProgress(++processed, candidateList.size)
+              continue
+            }
+            parsed
+          } else null
+          if (pair != null && plan.fancyGroups[name].orEmpty().any {
+              it !in setOf(root + "manifest.xml", root + pair.light, root + pair.dark)
+            }) {
+            onProgress(++processed, candidateList.size)
+            continue
+          }
+          val path = variants.sorted().firstOrNull { "xxhdpi" in it } ?: variants.sorted().firstOrNull()
+          val useNativePair = pair == null && name in plan.nativeGroups &&
+            plan.nativeGroups[name]!!.toSet() == (0..1).map { "res/drawable-xxhdpi/$name/$it.png" }.toSet()
+          if (pair == null && name in plan.nativeGroups && !useNativePair) {
+            onProgress(++processed, candidateList.size)
+            continue
+          }
+          if (pair == null && plan.nightGroups[name]?.any {
+              it !in (0..1).map { index -> "nightmode/res/drawable-xxhdpi/$name/$index.png" }
+            } == true) {
+            onProgress(++processed, candidateList.size)
+            continue
+          }
+          val dayLayerInput = when {
+            useNativePair -> readNativePairInput(name, "") ?: run {
+              onProgress(++processed, candidateList.size)
+              continue
+            }
+            pair == null && name in plan.staticAnimatingNames -> readAnimatingQuietInput(name, "")
+            else -> null
+          }
+          val sourceDay = if (dayLayerInput != null) null else {
+            read(pair?.let { root + it.light } ?: path ?: run {
+              onProgress(++processed, candidateList.size)
+              continue
+            }, MAX_IMAGE) ?: run {
+              onProgress(++processed, candidateList.size)
+              continue
+            }
+          }
+          val nightPath = pair?.let { root + it.dark } ?: path?.let { "nightmode/$it" }
+          val nightLayerInput = when {
+            pair == null && name in plan.nightGroups -> readNativePairInput(name, "nightmode/")
+            pair == null && name in plan.staticAnimatingNames -> readAnimatingQuietInput(name, "nightmode/")
+            else -> null
+          }
+          val sourceNight = if (nightLayerInput != null) null else nightPath?.let { read(it, MAX_IMAGE) }
+          val isShieldedOriginal = name in shieldedOriginalNames
+          batchItems += MonetAssetSynthesizer.ArchiveWorkItem(
+            name = name,
+            sourceDay = sourceDay,
+            sourceNight = sourceNight,
+            dayLayerInput = dayLayerInput,
+            nightLayerInput = nightLayerInput,
+            isShieldedOriginal = isShieldedOriginal,
+            officialTarget = if (isShieldedOriginal) plan.targetByName[name] else null,
+          )
+        }
+
+        val results: List<MonetAssetSynthesizer.SynthesizedIcon?> = if (pool != null && batchItems.size > 1) {
+          val futures = batchItems.map { item ->
+            pool.submit(Callable { synthesizer.synthesizeArchiveItem(item, insetFullBleed, context) })
+          }
+          try {
+            futures.map { future ->
+              check()
+              try {
+                future.get()
+              } catch (e: ExecutionException) {
+                throw e.cause ?: e
+              }
+            }
+          } catch (failure: Throwable) {
+            futures.forEach { it.cancel(true) }
+            throw failure
+          }
+        } else {
+          batchItems.map { synthesizer.synthesizeArchiveItem(it, insetFullBleed, context) }
+        }
+
+        for (res in results) {
+          onProgress(++processed, candidateList.size)
+          if (res == null) continue
+          val name = res.name
+          if (name in writtenPackageRoots) continue
+          val dayFallback = "res/drawable-xxhdpi/$name.png"
+          val nightFallback = "nightmode/$dayFallback"
+          val includeFlat = dayFallback in paths || nightFallback in paths
+          val layers = try {
+            NativePaletteIcon.entriesPrevalidated(
+              nativeName = name,
+              size = res.size,
+              lightPng = res.day,
+              darkPng = res.night,
+              monochromePng = res.maskPng,
+              backgroundMaskPng = res.platePng,
+              includeFlatFallbacks = includeFlat,
+            )
+          } catch (_: IllegalArgumentException) { continue }
+
+          val pkgRoot = MonetCandidatePlanner.resolveMirrorPackageRoot(name, plan, excluded, writtenPackageRoots)
+          var mirroredPkgRoot: String? = null
+          if (pkgRoot != null) {
+            val mirrored = try {
+              NativePaletteIcon.entriesPrevalidated(
+                nativeName = pkgRoot,
+                size = res.size,
+                lightPng = res.day,
+                darkPng = res.night,
+                monochromePng = res.maskPng,
+                backgroundMaskPng = res.platePng,
+                includeFlatFallbacks = true,
+              )
+            } catch (_: IllegalArgumentException) { null }
+            if (mirrored != null) {
+              layers.putAll(mirrored)
+              mirroredPkgRoot = pkgRoot
+              writtenPackageRoots += pkgRoot
+              if (res.isShieldedOriginal || pkgRoot in shieldedOriginalNames) {
+                provenance?.uncovered?.add(pkgRoot)
+              } else {
+                provenance?.synthesized?.add(pkgRoot)
+              }
+              if (res.actuallyInset) provenance?.inset?.add(pkgRoot)
+            }
+          }
+
+          val replacedNow = buildList {
+            plan.fancyGroups[name]?.let(::addAll)
+            plan.animatingGroups[name]?.let(::addAll)
+            mirroredPkgRoot?.let { plan.animatingGroups[it]?.let(::addAll) }
+          }
+          replacedFancyPaths.addAll(replacedNow)
+          onReplaced(replacedNow, layers.keys)
+          writeEntries(layers)
+          writtenPackageRoots += name
+          if (res.isShieldedOriginal) {
+            provenance?.uncovered?.add(name)
+          } else {
+            provenance?.synthesized?.add(name)
+          }
+          if (res.actuallyInset) provenance?.inset?.add(name)
+          modified = true
+        }
+        cursor = batchEnd
+      }
+    } finally {
+      pool?.shutdownNow()
+    }
+    onProgress(candidateList.size, candidateList.size)
+    return modified
+  }
+
+  /**
+   * Generates native palette fallbacks ONLY for installed launcher apps that are neither covered
+   * by the theme archive NOR already providing a usable native Android `<monochrome>` layer.
+   */
+  internal fun applyUncoveredInstalled(
+    context: Context,
+    paths: Set<String>,
+    read: (String, Int) -> ByteArray?,
+    writeEntries: (Map<String, ByteArray>) -> Unit,
+    targets: List<IconPackComponent>,
+    excluded: PreservedIconResources,
+    insetFullBleed: Boolean = false,
+    writtenNames: MutableSet<String>? = null,
+    provenance: ProvenanceRecorder? = null,
+    check: () -> Unit = {},
+  ): Boolean {
+    check()
+    val planned = MonetCandidatePlanner.planUncoveredTargets(paths, targets, excluded, check)
+    if (planned.isEmpty()) return false
+    val shape = IconMaskPolicy.fromConfig(read(NativeIconShapeConfig.PATH, NativeIconShapeConfig.MAX_BYTES))
+      ?: OriginalIconShape.mask
+    val synthesizer = MonetAssetSynthesizer(shape, check)
+    var modified = false
+    for (item in planned) {
+      check()
+      val synthesized = synthesizer.synthesizeInstalledApp(
+        context = context,
+        target = item.target,
+        size = 192,
+        insetFullBleed = insetFullBleed,
+      ) ?: continue
+      val entries = linkedMapOf<String, ByteArray>()
+      for (name in item.namesToWrite) {
+        val generated = try {
+          NativePaletteIcon.entries(
+            name,
+            synthesized.dayBytes,
+            synthesized.nightBytes,
+            synthesized.maskBytes,
+            synthesized.plateBytes,
+          )
+        } catch (_: IllegalArgumentException) { continue }
+        entries.putAll(generated)
+        writtenNames?.add(name)
+        provenance?.uncovered?.add(name)
+        if (synthesized.actuallyInset) provenance?.inset?.add(name)
+      }
+      if (entries.isEmpty()) continue
+      writeEntries(entries)
+      modified = true
+    }
+    return modified
+  }
+}

@@ -66,7 +66,7 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
     var nativeNames: Set<String>? = null
     var buildSource: String? = null
     var generation: IconGenerationManifest? = null
-    var monetProvenance: os.kei.hyper.home.status.PublishedGenericMonet.MonetProvenance? = null
+    var monetProvenance: os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.MonetProvenance? = null
     var mappingProvenance: MappingProvenance.Snapshot? = null
     var uncoveredMonetNames: Set<String> = emptySet()
     var hasShapeMaskConfig = false
@@ -82,23 +82,23 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
             )
           }.getOrNull()
         }
-      zip.getEntry(os.kei.hyper.home.status.PublishedGenericMonet.PROVENANCE_MANIFEST_PATH)
-        ?.takeIf { it.size in 1..os.kei.hyper.home.status.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES }?.let {
+      zip.getEntry(os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.PROVENANCE_MANIFEST_PATH)
+        ?.takeIf { it.size in 1..os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES }?.let {
           monetProvenance = runCatching {
-            os.kei.hyper.home.status.PublishedGenericMonet.decodeProvenance(
+            os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.decodeProvenance(
               zip.getInputStream(it).use { stream ->
-                stream.readNBytes(os.kei.hyper.home.status.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES + 1)
+                stream.readNBytes(os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES + 1)
               },
             )
           }.getOrNull()
         }
       if (monetProvenance == null) {
-        zip.getEntry(os.kei.hyper.home.status.PublishedGenericMonet.UNCOVERED_MANIFEST_PATH)
-          ?.takeIf { it.size in 1..os.kei.hyper.home.status.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES }?.let {
+        zip.getEntry(os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.UNCOVERED_MANIFEST_PATH)
+          ?.takeIf { it.size in 1..os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES }?.let {
             uncoveredMonetNames = runCatching {
-              os.kei.hyper.home.status.PublishedGenericMonet.decodeUncoveredNames(
+              os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.decodeUncoveredNames(
                 zip.getInputStream(it).use { stream ->
-                  stream.readNBytes(os.kei.hyper.home.status.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES + 1)
+                  stream.readNBytes(os.kei.hyper.home.iconpack.monet.PublishedGenericMonet.MAX_UNCOVERED_MANIFEST_BYTES + 1)
                 },
               )
             }.getOrDefault(emptySet())

@@ -238,7 +238,9 @@ internal data class HyperOsShareProfile(
 internal class HyperOsShareIcons(
   private val xposed: XposedInterface,
   val classLoader: ClassLoader,
-) {
+) : ReloadableRuntime {
+  override val exportedHostLoader: ClassLoader
+    get() = classLoader
   private data class Bound(
     val name: String,
     val activity: String,
@@ -581,7 +583,7 @@ internal class HyperOsShareIcons(
     synchronized(handles) { handles.remove(old); handles += installed }
   }
 
-  fun retire(publish: () -> Unit): Boolean = lifecycle.retire(workersStopped = {
+  override fun retire(saveState: () -> Unit): Boolean = lifecycle.retire(workersStopped = {
     stopped = true
     main.removeCallbacksAndMessages(null)
     val task = worker
@@ -596,10 +598,10 @@ internal class HyperOsShareIcons(
     }
     views.clear()
     activeProfile = null
-    publish()
+    saveState()
   }
 
-  fun retirementStatus(): String = lifecycle.retirementFailure ?: "cleanup pending"
+  override fun retirementStatus(): String = lifecycle.retirementFailure ?: "cleanup pending"
 
   private companion object { const val TAG = "KeiHomeShareIcons" }
 }

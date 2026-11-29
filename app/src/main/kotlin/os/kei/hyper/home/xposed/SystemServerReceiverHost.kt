@@ -1,0 +1,269 @@
+package os.kei.hyper.home.xposed
+
+import android.content.Context
+import android.util.Log
+import io.github.libxposed.api.XposedInterface
+import os.kei.hyper.home.data.MonetAction
+import os.kei.hyper.home.data.ThemeEffectsPreferences
+import os.kei.hyper.home.data.WallpaperDimmingPreferences
+import os.kei.hyper.home.data.WallpaperPresetPreferences
+import os.kei.hyper.home.status.IconPackImportProtocol
+import os.kei.hyper.home.status.IconRefreshReceipt
+import os.kei.hyper.home.status.RuntimeStatusProtocol
+
+/**
+ * Owns the `system_server` preference/broadcast monitors, native navigation backdrop runtime,
+ * converted-icon DRM runtime, recent-task icon runtime, and Monet color synchronizer.
+ */
+internal class SystemServerReceiverHost(
+  private val xposed: XposedInterface,
+  private val lifecycle: IconRefreshReloadLifecycle,
+  iconTheme: ActiveIconTheme,
+  private val isHooksReady: () -> Boolean,
+  private val launcherUid: () -> Int,
+  private val refreshReceipt: () -> IconRefreshReceipt?,
+  private val onPokeLauncher: (String) -> Boolean,
+  private val onArchiveReplaced: () -> Unit,
+  private val onSchedulePaletteRefresh: () -> Unit,
+  private val onNotifyLauncherAppearance: (Context, () -> Boolean) -> Int,
+  private val onPackageResourcesChanged: (String) -> Unit,
+  private val onOverlayResourcesChanged: (String) -> Unit,
+  private val onTimeResourcesChanged: (Boolean) -> Unit,
+  private val onAppearancePrepared: (AppearanceFastSwap.State?) -> Unit,
+  private val logFailure: (String, Throwable) -> Unit,
+) {
+  private val lock = lifecycle.lock
+  private var lastMonetState: String? = null
+  private var recentTaskLoader: ClassLoader? = null
+  private var recentTaskIcons: RecentTaskAppIconRuntime? = null
+
+  var nativeBrokerReady: Boolean = false
+  var nativeBrokerInstallFailure: String? = null
+  var convertedIconRuntime: ConvertedIconRuntime? = null
+    private set
+  @Volatile var navigationBackdropReady: Boolean = false
+    private set
+  @Volatile var wallpaperSurfaces: WallpaperSurfaceDimming? = null
+
+  val frameworkManager = FrameworkManagerReceiver(
+    runActive = { work -> lifecycle.withActiveRuntime { work() } },
+    frameworkName = { xposed.frameworkName },
+    onFailure = { failure -> logFailure("could not open framework manager", failure) },
+  )
+
+  val navigationBackdrop: NativeNavigationBackdropRuntime =
+    NativeNavigationBackdropRuntime(xposed) { launcherControl.requestNavigationStatus() }
+
+  val wallpaperPresets = WallpaperPresetMonitor(
+    openPreferences = { xposed.getRemotePreferences(WallpaperPresetPreferences.GROUP) },
+    onFailure = { logFailure("Wallpaper preset operation failed", it) },
+  )
+
+  val launcherControl = LauncherControlMonitor(
+    navigationStatus = { navigationBackdropReady to navigationBackdrop.fingerprint() },
+    notifyLauncher = onNotifyLauncherAppearance,
+    wallpaperPreferences = { xposed.getRemotePreferences(WallpaperDimmingPreferences.GROUP) },
+    wallpaperSurfaces = { wallpaperSurfaces },
+    onReady = { context, handler ->
+      synchronized(lock) {
+        if (isHooksReady() && !lifecycle.retiring && !lifecycle.retired) {
+          frameworkManager.start(context, handler)
+        }
+      }
+    },
+    onFailure = { logFailure("launcher control operation failed", it) },
+  )
+
+  val monetColorSynchronizer = MonetColorSynchronizer(iconTheme) { recentTaskLoader }
+
+  val iconPackImportMonitor = IconPackImportMonitor(
+    { xposed.getRemotePreferences(IconPackImportProtocol.GROUP) },
+    { failure -> logFailure("native icon import failed", failure) },
+    { report, proof ->
+      lifecycle.withActiveRuntime {
+        check(isHooksReady()) { "Converted icon runtime is unavailable" }
+        checkNotNull(convertedIconRuntime) { "Converted icon validation hook is unavailable" }
+          .register(report, proof)
+      }
+    },
+    onAppearanceVariants = { variants ->
+      lifecycle.withActiveRuntime {
+        check(isHooksReady()) { "Converted icon runtime is unavailable" }
+        checkNotNull(convertedIconRuntime) { "Converted icon validation hook is unavailable" }
+          .registerAppearanceVariants(variants)
+      }
+    },
+    onAppearanceVariantsRemoved = { primary ->
+      lifecycle.withActiveRuntime { convertedIconRuntime?.unregisterAppearanceVariants(primary) }
+    },
+    hasAppearanceVariants = { convertedIconRuntime?.hasAppearanceVariants() == true },
+    onAppearanceStatus = { message -> xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, message) },
+    onAppearancePrepared = onAppearancePrepared,
+    onAppearanceReplaced = onArchiveReplaced,
+    onLauncherRebuild = { user ->
+      LauncherThemePoke.restart(launcherUid(), user, "KeiHome fixed-appearance icons")
+    },
+  )
+
+  val monetColorMonitor = MonetColorMonitor(
+    monetColorSynchronizer,
+    onResult = { result ->
+      val state = result.diagnosticName
+      val reasons = if (result is MonetColorSynchronizer.SynchronizationResult.NativeUnavailable) {
+        listOfNotNull(
+          NativeMonetClient.lastTransportFailure,
+          NativeMonetSocketBroker.lastFailure,
+          nativeBrokerInstallFailure,
+        ).distinct().joinToString("; ")
+      } else ""
+      val diagnostic = "Monet state=$state${if (reasons.isEmpty()) "" else "; $reasons"}"
+      if (diagnostic != lastMonetState) {
+        lastMonetState = diagnostic
+        xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, diagnostic)
+      }
+      when (result) {
+        is MonetColorSynchronizer.SynchronizationResult.Applied -> {
+          xposed.log(
+            Log.INFO, LauncherAppsDispatchCoordinator.TAG,
+            "Monet icon palette acknowledged: ${result.color.toUInt().toString(16)} " +
+              "packageRefresh=${result.refreshPackages}",
+          )
+          if (result.refreshPackages) {
+            onPokeLauncher("monet palette changed")
+            onSchedulePaletteRefresh()
+          }
+          iconPackImportMonitor.requestAppearanceSync()
+        }
+        is MonetColorSynchronizer.SynchronizationResult.WriteFailed ->
+          xposed.log(Log.WARN, LauncherAppsDispatchCoordinator.TAG, "Monet icon background could not be written")
+        is MonetColorSynchronizer.SynchronizationResult.Restored -> {
+          onPokeLauncher("monet palette restored")
+          onSchedulePaletteRefresh()
+          iconPackImportMonitor.requestAppearanceSync()
+        }
+        else -> Unit
+      }
+    },
+    onFailure = { failure ->
+      xposed.log(Log.WARN, LauncherAppsDispatchCoordinator.TAG, "Monet icon background synchronization failed", failure)
+    },
+    requestPreferences = { xposed.getRemotePreferences(MonetAction.GROUP) },
+    statusPreferences = { xposed.getRemotePreferences(RuntimeStatusProtocol.GROUP) },
+    onStatusDiagnostic = { message -> xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Runtime status: $message") },
+    onUserUnlocked = {
+      launcherControl.requestNavigationStatus()
+      iconPackImportMonitor.request()
+      iconPackImportMonitor.requestAppearanceSync()
+    },
+    refreshReceipt = refreshReceipt,
+    themePreferences = { xposed.getRemotePreferences(ThemeEffectsPreferences.GROUP) },
+    onThemeMaterialsChanged = {
+      xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Theme material change acknowledged; reconciling mounted icons")
+      onSchedulePaletteRefresh()
+    },
+    onLauncherLabelsChanged = {
+      xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Launcher label mode acknowledged; notifying mounted titles")
+      launcherControl.requestLauncherUpdate()
+    },
+    onDockGlassChanged = {
+      xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Dock glass choice acknowledged; notifying native home screen")
+      launcherControl.requestLauncherUpdate()
+    },
+    onLauncherGlassChanged = {
+      xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Launcher wallpaper glass material accepted; notifying native home screen")
+      launcherControl.requestLauncherUpdate()
+    },
+    onPackageResourcesChanged = onPackageResourcesChanged,
+    onOverlayResourcesChanged = onOverlayResourcesChanged,
+    onTimeResourcesChanged = onTimeResourcesChanged,
+  )
+
+  fun setRecentTaskLoader(loader: ClassLoader) {
+    recentTaskLoader = loader
+  }
+
+  fun installNavigationBackdrop(
+    loader: ClassLoader,
+    oldHooks: List<XposedInterface.HookHandle>,
+    hooks: HookGroup,
+  ) {
+    try {
+      val installed = navigationBackdrop.install(loader, oldHooks) { work ->
+        lifecycle.trackHook { work() }
+      }
+      hooks.adopt(installed)
+      navigationBackdropReady = true
+      navigationBackdrop.start()
+    } catch (failure: Throwable) {
+      logFailure("native navigation rule compatibility unavailable", failure)
+    }
+  }
+
+  fun installConvertedIconRuntime(
+    loader: ClassLoader,
+    oldHooks: List<XposedInterface.HookHandle>,
+    hooks: HookGroup,
+  ) {
+    try {
+      val drm = ConvertedIconRuntime(xposed)
+      hooks.adopt(drm.install(loader, oldHooks))
+      convertedIconRuntime = drm
+    } catch (failure: Throwable) {
+      logFailure("converted icon DRM validation unavailable", failure)
+    }
+  }
+
+  fun startMonitors(context: Context) {
+    launcherControl.start(context)
+    wallpaperPresets.start(context)
+    synchronized(lock) {
+      if (!lifecycle.retiring && !lifecycle.retired && recentTaskIcons == null) {
+        recentTaskLoader?.let { loader ->
+          recentTaskIcons = RecentTaskAppIconRuntime(xposed, loader, context).also { it.start() }
+        }
+      }
+    }
+    if (nativeBrokerReady) NativeMonetSocketBroker.start(context)
+    iconPackImportMonitor.start(context)
+    monetColorMonitor.start(context)
+    launcherControl.requestNavigationStatus()
+  }
+
+  fun requestStopAll() {
+    synchronized(lock) { recentTaskIcons }?.requestStop()
+    frameworkManager.stop()
+    NativeMonetSocketBroker.stop()
+    monetColorMonitor.stop()
+    navigationBackdrop.stop()
+    launcherControl.stop()
+    wallpaperPresets.stop()
+    iconPackImportMonitor.stop()
+  }
+
+  fun stopRecentTaskIcons(deadlineNanos: Long): Boolean {
+    val runtime = synchronized(lock) { recentTaskIcons } ?: return true
+    if (!runtime.stop(deadlineNanos)) return false
+    synchronized(lock) { if (recentTaskIcons === runtime) recentTaskIcons = null }
+    return true
+  }
+
+  fun awaitAllStopped(deadlineNanos: Long): Boolean {
+    return stopRecentTaskIcons(deadlineNanos) &&
+      frameworkManager.awaitStopped(deadlineNanos) &&
+      monetColorMonitor.awaitStopped(deadlineNanos) &&
+      launcherControl.awaitStopped(deadlineNanos) &&
+      wallpaperPresets.awaitStopped(deadlineNanos) &&
+      iconPackImportMonitor.awaitStopped(deadlineNanos) &&
+      NativeMonetSocketBroker.awaitStopped(deadlineNanos) &&
+      IconResourceProbeClient.awaitOwnedReplyThreadsStopped(deadlineNanos)
+  }
+
+  fun retireValidation(): Boolean = convertedIconRuntime?.retire() ?: true
+
+  fun resumeValidation() {
+    convertedIconRuntime?.resume()
+  }
+
+  fun recentTasksStatus(): String =
+    synchronized(lock) { recentTaskIcons }?.retirementStatus() ?: "released"
+}

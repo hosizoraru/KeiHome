@@ -30,7 +30,9 @@ import os.kei.hyper.home.data.SplashAppearancePreferences
 internal class SystemUiThemeCompatibilityRuntime(
   private val xposed: XposedInterface,
   val classLoader: ClassLoader,
-) {
+) : ReloadableRuntime {
+  override val exportedHostLoader: ClassLoader
+    get() = classLoader
   private val lifecycle = ThemeCompatibilityLifecycle()
   private val workers = mutableListOf<Thread>()
   private data class Diagnostic(val message: String, val failure: Throwable)
@@ -574,7 +576,7 @@ internal class SystemUiThemeCompatibilityRuntime(
     return true
   }
 
-  fun retire(saveState: () -> Unit): Boolean {
+  override fun retire(saveState: () -> Unit): Boolean {
     val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(6)
     val retired = lifecycle.retire(
       workersStopped = { synchronized(workers) { workers.none { it.isAlive } } },
@@ -612,7 +614,7 @@ internal class SystemUiThemeCompatibilityRuntime(
     return retired
   }
 
-  fun retirementStatus(): String = lifecycle.retirementFailure ?: "cleanup pending"
+  override fun retirementStatus(): String = lifecycle.retirementFailure ?: "cleanup pending"
 
   private fun replace(method: Method, id: String, hooker: XposedInterface.Hooker) {
     val key = method to id

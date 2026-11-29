@@ -37,6 +37,82 @@ import os.kei.hyper.home.data.DockGlassOptions
  * settings/palette and scan masks. Reject a user switch rather than retargeting
  * that old user's policy to the new user's launcher. Readiness is uncached.
  */
+internal enum class BridgeChannel {
+  MONET,
+  THEME_MATERIALS,
+  LAUNCHER_LABELS,
+  DOCK_GLASS,
+  LAUNCHER_GLASS,
+}
+
+/**
+ * Typed launcher native-bridge command hierarchy.
+ *
+ * Replaces stacked boolean dispatch flags while keeping exact wire parity with
+ * `NativeMonetProtocol` and `cpp/monet_policy_server.cpp`.
+ */
+internal sealed class LauncherBridgeCommand(
+  val channel: BridgeChannel,
+  val readinessCapability: Int = 1,
+  val allowDockOnlyGlassFallback: Boolean = false,
+) {
+  open val isProbeOnly: Boolean get() = false
+  abstract fun encodeWireRequest(): ByteArray?
+
+  data class PublishMonet(
+    val foreground: Int,
+    val background: Int,
+    val denied: Set<String>,
+  ) : LauncherBridgeCommand(BridgeChannel.MONET) {
+    override fun encodeWireRequest(): ByteArray? =
+      NativeMonetProtocol.publishRequest(foreground, background, denied)
+  }
+
+  data object DisableMonet : LauncherBridgeCommand(BridgeChannel.MONET) {
+    override fun encodeWireRequest(): ByteArray = NativeMonetProtocol.disableRequest()
+  }
+
+  data object ProbeMonet : LauncherBridgeCommand(BridgeChannel.MONET) {
+    override val isProbeOnly: Boolean get() = true
+    override fun encodeWireRequest(): ByteArray? = null
+  }
+
+  data class SetThemeMaterials(val enabled: Boolean) : LauncherBridgeCommand(BridgeChannel.THEME_MATERIALS) {
+    override fun encodeWireRequest(): ByteArray = NativeMonetProtocol.themeMaterialsRequest(enabled)
+  }
+
+  data class SetLauncherLabels(val mode: Int) : LauncherBridgeCommand(BridgeChannel.LAUNCHER_LABELS) {
+    override fun encodeWireRequest(): ByteArray = NativeMonetProtocol.launcherLabelsRequest(mode)
+  }
+
+  data class SetDockGlass(
+    val enabled: Boolean,
+    val cornerQ8: Int,
+    val options: Int,
+  ) : LauncherBridgeCommand(
+    channel = BridgeChannel.DOCK_GLASS,
+    readinessCapability = NativeMonetProtocol.DOCK_GLASS_CAPABILITY,
+  ) {
+    override fun encodeWireRequest(): ByteArray =
+      NativeMonetProtocol.dockGlassRequest(enabled, cornerQ8, options)
+  }
+
+  data object ProbeDockGlass : LauncherBridgeCommand(
+    channel = BridgeChannel.DOCK_GLASS,
+    readinessCapability = NativeMonetProtocol.DOCK_GLASS_CAPABILITY,
+  ) {
+    override val isProbeOnly: Boolean get() = true
+    override fun encodeWireRequest(): ByteArray? = null
+  }
+
+  data class SetLauncherGlass(val policy: Int) : LauncherBridgeCommand(
+    channel = BridgeChannel.LAUNCHER_GLASS,
+    allowDockOnlyGlassFallback = true,
+  ) {
+    override fun encodeWireRequest(): ByteArray = NativeMonetProtocol.launcherGlassPairRequest(policy)
+  }
+}
+
 internal class NativeMonetClient {
   private val worker = NativeMonetWorker()
   @Volatile private var failure: String? = null
@@ -63,22 +139,34 @@ internal class NativeMonetClient {
   /** Policy/readiness diagnostics; an optional material exchange cannot overwrite these. */
   val lastFailure: String? get() = failure
 
-  private fun recordFailure(reason: String?, materialCommand: Boolean = false, dockCommand: Boolean = false,
-    glassCommand: Boolean = false) {
-    if (glassCommand) {
-      lastLauncherGlassFailure = reason
-      return
+  internal fun recordFailure(channel: BridgeChannel, reason: String?) {
+    when (channel) {
+      BridgeChannel.LAUNCHER_GLASS -> lastLauncherGlassFailure = reason
+      BridgeChannel.DOCK_GLASS -> lastDockGlassFailure = reason
+      BridgeChannel.THEME_MATERIALS, BridgeChannel.LAUNCHER_LABELS -> lastMaterialFailure = reason
+      BridgeChannel.MONET -> {
+        failure = reason
+        lastTransportFailure = reason
+      }
     }
-    if (dockCommand) {
-      lastDockGlassFailure = reason
-      return
+  }
+
+  internal fun recordAcknowledgement(channel: BridgeChannel, process: NativeMonetProcessIdentity?) {
+    when (channel) {
+      BridgeChannel.LAUNCHER_GLASS -> acknowledgedLauncherGlassProcess = process
+      BridgeChannel.DOCK_GLASS -> acknowledgedDockGlassProcess = process
+      BridgeChannel.LAUNCHER_LABELS -> acknowledgedLabelProcess = process
+      BridgeChannel.THEME_MATERIALS -> acknowledgedMaterialProcess = process
+      BridgeChannel.MONET -> acknowledgedProcess = process
     }
-    if (materialCommand) {
-      lastMaterialFailure = reason
-      return
-    }
-    failure = reason
-    lastTransportFailure = reason
+  }
+
+  fun acknowledgedProcessFor(channel: BridgeChannel): NativeMonetProcessIdentity? = when (channel) {
+    BridgeChannel.LAUNCHER_GLASS -> acknowledgedLauncherGlassProcess
+    BridgeChannel.DOCK_GLASS -> acknowledgedDockGlassProcess
+    BridgeChannel.LAUNCHER_LABELS -> acknowledgedLabelProcess
+    BridgeChannel.THEME_MATERIALS -> acknowledgedMaterialProcess
+    BridgeChannel.MONET -> acknowledgedProcess
   }
 
   /** Initial construction is ready; reopening after stop requires actual worker retirement. */
@@ -95,53 +183,51 @@ internal class NativeMonetClient {
     foreground: Int,
     background: Int,
     denied: Set<String>,
-  ): Boolean {
-    val request = NativeMonetProtocol.publishRequest(foreground, background, denied) ?: run {
-      recordFailure("policy: invalid colors or package denial list")
-      return false
-    }
-    return communicate(context, request)
-  }
+  ): Boolean = execute(context, LauncherBridgeCommand.PublishMonet(foreground, background, denied))
 
-  fun disable(context: Context): Boolean = communicate(context, NativeMonetProtocol.disableRequest())
+  fun disable(context: Context): Boolean = execute(context, LauncherBridgeCommand.DisableMonet)
 
   /** Reports attempted writes on the caller thread, without changing Monet's identity/diagnostics. */
   fun setThemeMaterials(context: Context, enabled: Boolean, onWriteAttempted: () -> Unit): Boolean =
-    communicate(context, NativeMonetProtocol.themeMaterialsRequest(enabled),
-      materialCommand = true, onWriteAttempted = onWriteAttempted)
+    execute(context, LauncherBridgeCommand.SetThemeMaterials(enabled), onWriteAttempted)
 
   fun setLauncherLabels(context: Context, mode: Int, onWriteAttempted: () -> Unit): Boolean =
-    communicate(context, NativeMonetProtocol.launcherLabelsRequest(mode),
-      materialCommand = true, labelCommand = true, onWriteAttempted = onWriteAttempted)
+    execute(context, LauncherBridgeCommand.SetLauncherLabels(mode), onWriteAttempted)
 
   fun setDockGlass(context: Context, enabled: Boolean, cornerQ8: Int, options: Int, onWriteAttempted: () -> Unit): Boolean =
-    communicate(context, NativeMonetProtocol.dockGlassRequest(enabled, cornerQ8, options), dockCommand = true,
-      onWriteAttempted = onWriteAttempted)
+    execute(context, LauncherBridgeCommand.SetDockGlass(enabled, cornerQ8, options), onWriteAttempted)
 
   fun setLauncherGlass(context: Context, style: Int, onWriteAttempted: () -> Unit): Boolean =
-    communicate(context, NativeMonetProtocol.launcherGlassPairRequest(style), glassCommand = true,
-      onWriteAttempted = onWriteAttempted)
+    execute(context, LauncherBridgeCommand.SetLauncherGlass(style), onWriteAttempted)
 
-  fun isDockGlassAvailable(context: Context): Boolean = communicate(context, null, dockCommand = true)
+  fun isDockGlassAvailable(context: Context): Boolean = execute(context, LauncherBridgeCommand.ProbeDockGlass)
 
   /** Authenticate and read the greeting, then close without sending a request. */
-  fun isAvailable(context: Context): Boolean = communicate(context, request = null)
+  fun isAvailable(context: Context): Boolean = execute(context, LauncherBridgeCommand.ProbeMonet)
 
-  private fun communicate(
+  fun executeForProcess(
     context: Context,
-    request: ByteArray?,
-    materialCommand: Boolean = false,
-    labelCommand: Boolean = false,
-    dockCommand: Boolean = false,
-    glassCommand: Boolean = false,
+    command: LauncherBridgeCommand,
+    onWriteAttempted: () -> Unit = {},
+  ): NativeMonetProcessIdentity? =
+    if (execute(context, command, onWriteAttempted)) acknowledgedProcessFor(command.channel) else null
+
+  fun execute(
+    context: Context,
+    command: LauncherBridgeCommand,
     onWriteAttempted: () -> Unit = {},
   ): Boolean {
-    lastGreeting = null
-    if (Process.myUid() != Process.SYSTEM_UID || Thread.currentThread().isInterrupted) {
-      recordFailure("caller: requires active system_server worker", materialCommand, dockCommand, glassCommand)
+    val request = command.encodeWireRequest()
+    if (!command.isProbeOnly && request == null) {
+      recordFailure(command.channel, "policy: invalid colors or package denial list")
       return false
     }
-    val attempt = Attempt(context, request, dockCommand, glassCommand)
+    lastGreeting = null
+    if (Process.myUid() != Process.SYSTEM_UID || Thread.currentThread().isInterrupted) {
+      recordFailure(command.channel, "caller: requires active system_server worker")
+      return false
+    }
+    val attempt = Attempt(context, command, request)
     val task = FutureTask { attempt.exchange() }
     var succeeded = false
     var outerFailure: String? = null
@@ -157,13 +243,7 @@ internal class NativeMonetClient {
       }
       task.get(attempt.remainingNanos(), TimeUnit.NANOSECONDS).also {
         succeeded = it
-        if (it) {
-          if (glassCommand) acknowledgedLauncherGlassProcess = attempt.process
-          else if (dockCommand) acknowledgedDockGlassProcess = attempt.process
-          else if (labelCommand) acknowledgedLabelProcess = attempt.process
-          else if (materialCommand) acknowledgedMaterialProcess = attempt.process
-          else acknowledgedProcess = attempt.process
-        }
+        if (it) recordAcknowledgement(command.channel, attempt.process)
       }
     } catch (failure: InterruptedException) {
       Thread.currentThread().interrupt()
@@ -186,15 +266,18 @@ internal class NativeMonetClient {
       worker.release(task)
       lastGreeting = attempt.greeting
       recordFailure(
+        command.channel,
         if (succeeded) null else outerFailure ?: attempt.failure ?: "exchange rejected",
-        materialCommand, dockCommand, glassCommand,
       )
       if (attempt.writeAttempted) onWriteAttempted()
     }
   }
 
-  private inner class Attempt(private val context: Context, private val request: ByteArray?,
-    private val dockCommand: Boolean, private val glassCommand: Boolean) {
+  private inner class Attempt(
+    private val context: Context,
+    private val command: LauncherBridgeCommand,
+    private val request: ByteArray?,
+  ) {
     var process: NativeMonetProcessIdentity? = null
       private set
     @Volatile var greeting: NativeMonetGreeting? = null
@@ -247,8 +330,8 @@ internal class NativeMonetClient {
             // This is the authenticated Binder registrant, NOT SO_PEERCRED's creator UID.
             peerUid = acquired.target.uid,
             request = request,
-            readinessCapability = if (dockCommand) NativeMonetProtocol.DOCK_GLASS_CAPABILITY else 1,
-            allowDockOnlyGlass = glassCommand,
+            readinessCapability = command.readinessCapability,
+            allowDockOnlyGlass = command.allowDockOnlyGlassFallback,
             beforeIo = { prepareIo(connection) },
             isCurrentTarget = { acquired.isCurrent(context) },
             onFailure = { failure = it },

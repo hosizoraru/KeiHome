@@ -71,7 +71,7 @@ internal class MonetColorSynchronizer(
     val current = { mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
       os.kei.hyper.home.data.LauncherGlassPreferences.readChoice(preferences).nativePolicy == style }
     return launcherGlass.synchronize(style, user, SystemClock::elapsedRealtime, current) { attempted ->
-      if (native.setLauncherGlass(context, style, attempted)) native.acknowledgedLauncherGlassProcess else null
+      native.executeForProcess(context, LauncherBridgeCommand.SetLauncherGlass(style), attempted)
     }
   }
 
@@ -86,7 +86,7 @@ internal class MonetColorSynchronizer(
     val current = { mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
       os.kei.hyper.home.data.DockGlassPreferences.readChoice(preferences) == choice }
     return dockGlass.synchronize(enabled, user, SystemClock::elapsedRealtime, current, cornerQ8, options) { attempted ->
-      if (native.setDockGlass(context, enabled, cornerQ8, options, attempted)) native.acknowledgedDockGlassProcess else null
+      native.executeForProcess(context, LauncherBridgeCommand.SetDockGlass(enabled, cornerQ8, options), attempted)
     }
   }
 
@@ -98,7 +98,7 @@ internal class MonetColorSynchronizer(
     val current = { mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
       os.kei.hyper.home.data.LauncherLabelPreferences.read(preferences).nativeValue == mode }
     return launcherLabels.synchronize(mode, user, SystemClock::elapsedRealtime, current) { attempted ->
-      if (native.setLauncherLabels(context, mode, attempted)) native.acknowledgedLabelProcess else null
+      native.executeForProcess(context, LauncherBridgeCommand.SetLauncherLabels(mode), attempted)
     }
   }
   private val materialIdentityGeneration = AtomicLong()
@@ -166,7 +166,7 @@ internal class MonetColorSynchronizer(
     return themeMaterials.synchronize(
       enabled, userId, nowElapsed = { SystemClock.elapsedRealtime() }, isCurrent = isCurrent,
     ) { onWriteAttempted ->
-      if (native.setThemeMaterials(context, enabled, onWriteAttempted)) native.acknowledgedMaterialProcess else null
+      native.executeForProcess(context, LauncherBridgeCommand.SetThemeMaterials(enabled), onWriteAttempted)
     }
   }
 

@@ -909,6 +909,50 @@ class NativeMonetClientTest {
     }
   }
 
+  @Test fun launcherBridgeCommandMaintainsWireParityAndChannelRouting() {
+    val publish = LauncherBridgeCommand.PublishMonet(foreground, background, setOf("com.example"))
+    assertEquals(BridgeChannel.MONET, publish.channel)
+    assertFalse(publish.isProbeOnly)
+    assertFalse(publish.allowDockOnlyGlassFallback)
+    assertArrayEquals(
+      NativeMonetProtocol.publishRequest(foreground, background, setOf("com.example")),
+      publish.encodeWireRequest(),
+    )
+
+    val disable = LauncherBridgeCommand.DisableMonet
+    assertEquals(BridgeChannel.MONET, disable.channel)
+    assertArrayEquals(NativeMonetProtocol.disableRequest(), disable.encodeWireRequest())
+
+    val probe = LauncherBridgeCommand.ProbeMonet
+    assertEquals(BridgeChannel.MONET, probe.channel)
+    assertTrue(probe.isProbeOnly)
+    assertNull(probe.encodeWireRequest())
+
+    val materials = LauncherBridgeCommand.SetThemeMaterials(true)
+    assertEquals(BridgeChannel.THEME_MATERIALS, materials.channel)
+    assertArrayEquals(NativeMonetProtocol.themeMaterialsRequest(true), materials.encodeWireRequest())
+
+    val labels = LauncherBridgeCommand.SetLauncherLabels(2)
+    assertEquals(BridgeChannel.LAUNCHER_LABELS, labels.channel)
+    assertArrayEquals(NativeMonetProtocol.launcherLabelsRequest(2), labels.encodeWireRequest())
+
+    val dock = LauncherBridgeCommand.SetDockGlass(true, 16 * 256, 3)
+    assertEquals(BridgeChannel.DOCK_GLASS, dock.channel)
+    assertEquals(NativeMonetProtocol.DOCK_GLASS_CAPABILITY, dock.readinessCapability)
+    assertArrayEquals(NativeMonetProtocol.dockGlassRequest(true, 16 * 256, 3), dock.encodeWireRequest())
+
+    val probeDock = LauncherBridgeCommand.ProbeDockGlass
+    assertEquals(BridgeChannel.DOCK_GLASS, probeDock.channel)
+    assertEquals(NativeMonetProtocol.DOCK_GLASS_CAPABILITY, probeDock.readinessCapability)
+    assertTrue(probeDock.isProbeOnly)
+    assertNull(probeDock.encodeWireRequest())
+
+    val glass = LauncherBridgeCommand.SetLauncherGlass(10)
+    assertEquals(BridgeChannel.LAUNCHER_GLASS, glass.channel)
+    assertTrue(glass.allowDockOnlyGlassFallback)
+    assertArrayEquals(NativeMonetProtocol.launcherGlassPairRequest(10), glass.encodeWireRequest())
+  }
+
   private fun exchange(
     input: InputStream,
     output: ByteArrayOutputStream,

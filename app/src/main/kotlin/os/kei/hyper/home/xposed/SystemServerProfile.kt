@@ -1,0 +1,203 @@
+package os.kei.hyper.home.xposed
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.Configuration
+import android.os.IBinder
+import android.os.IInterface
+import android.os.RemoteCallbackList
+import android.os.UserHandle
+import android.os.UserManager
+import java.lang.reflect.Constructor
+import java.lang.reflect.Field
+import java.lang.reflect.Method
+import java.lang.reflect.Modifier
+
+internal data class LauncherListener(
+  val cookie: Any,
+  val owner: UserHandle,
+  val callback: IInterface,
+)
+
+internal data class SystemServerProfile(
+  val launcherClass: Class<*>,
+  val cookieClass: Class<*>,
+  val callbackClass: Class<*>,
+  val registerListener: Method,
+  val updateConfiguration: Method,
+  val getGlobalConfiguration: Method,
+  val extraConfiguration: Field?,
+  val themeChangedFlags: Field?,
+  val context: Field,
+  val listeners: Field,
+  val registeredCallbacks: RegisteredCallbackReader,
+  val cookiePackage: Field,
+  val cookieUser: Field,
+  val cookieUid: Field,
+  val isEnabledProfile: Method,
+  val isPackageVisible: Method,
+  val onPackageChanged: Method,
+  /** Optional: a missing batch callback keeps the per-package refresh. */
+  val onPackagesUnsuspended: Method?,
+  val onShortcutChanged: Method,
+  val shortcutSliceConstructor: Constructor<*>,
+  val getEnabledProfiles: Method,
+  val userId: Method,
+  val userHandle: Method,
+) {
+  // This runs only in system_server; unavailable internals are treated as unsupported.
+  @SuppressLint("BlockedPrivateApi")
+  fun findExistingService(loader: ClassLoader): Any? = try {
+    val internal = Class.forName(
+      "com.android.server.pm.LauncherAppsService\$LauncherAppsServiceInternal", false, loader,
+    )
+    val localServices = Class.forName("com.android.server.LocalServices", false, loader)
+    val local = localServices.getDeclaredMethod("getService", Class::class.java)
+      .invoke(null, internal)
+    val owner = local?.javaClass?.declaredFields?.singleOrNull {
+      !Modifier.isStatic(it.modifiers) && it.type == launcherClass
+    } ?: return null
+    owner.isAccessible = true
+    owner.get(local)?.takeIf { launcherClass.isInstance(it) }
+  } catch (_: Throwable) {
+    null
+  }
+
+  fun resolveContext(launcherService: Any?): Context? =
+    launcherService?.let { context.get(it) } as? Context
+
+  fun readUiMode(activityTaskManager: Any?): Int? = try {
+    (getGlobalConfiguration.invoke(activityTaskManager) as? Configuration)?.uiMode
+  } catch (_: Throwable) {
+    null
+  }
+
+  fun iconThemeChanged(activityTaskManager: Any?): Boolean = try {
+    val configuration = getGlobalConfiguration.invoke(activityTaskManager)
+    val extra = extraConfiguration?.get(configuration)
+    ((themeChangedFlags?.get(extra) as? Number)?.toLong() ?: 0L) and 8L != 0L
+  } catch (_: Exception) {
+    false
+  }
+
+  fun snapshotListeners(launcherService: Any, launcherPackage: String): List<LauncherListener>? {
+    @Suppress("UNCHECKED_CAST")
+    val callbacks = listeners.get(launcherService) as? RemoteCallbackList<IInterface>
+      ?: return null
+    val entries = registeredCallbacks.snapshot(callbacks) ?: return null
+    val result = mutableListOf<LauncherListener>()
+    for (entry in entries) {
+      val cookie = entry.cookie ?: continue
+      if (!cookieClass.isInstance(cookie)) continue
+      if (cookiePackage.get(cookie) != launcherPackage) continue
+      val owner = cookieUser.get(cookie) as? UserHandle ?: continue
+      val uid = cookieUid.getInt(cookie)
+      val callbackUser = userId.invoke(
+        UserHandle.getUserHandleForUid(uid),
+      ) as Int
+      if (callbackUser != userId.invoke(owner) as Int) continue
+      val callback = entry.callback as? IInterface ?: continue
+      if (!callbackClass.isInstance(callback)) continue
+      result += LauncherListener(cookie, owner, callback)
+    }
+    return result
+  }
+
+  fun enabledProfiles(manager: UserManager, owner: UserHandle): List<UserHandle>? {
+    val ownerId = userId.invoke(owner) as Int
+    val profiles = getEnabledProfiles.invoke(manager, ownerId) as? List<*>
+      ?: return null
+    return profiles.mapNotNull { info ->
+      if (info == null) null else userHandle.invoke(info) as? UserHandle
+    }
+  }
+
+  companion object {
+    fun resolve(loader: ClassLoader): SystemServerProfile {
+      val launcher = Class.forName(
+        "com.android.server.pm.LauncherAppsService\$LauncherAppsImpl", false, loader,
+      )
+      val cookie = Class.forName(
+        "com.android.server.pm.LauncherAppsService\$BroadcastCookie", false, loader,
+      )
+      val callback = Class.forName("android.content.pm.IOnAppsChangedListener", false, loader)
+      val activityTaskManager = Class.forName(
+        "com.android.server.wm.ActivityTaskManagerService", false, loader,
+      )
+      val userInfo = Class.forName("android.content.pm.UserInfo", false, loader)
+      val shortcutSliceClass = Class.forName(
+        "android.content.pm.ParceledListSlice",
+        false,
+        loader,
+      )
+      val shortcutSliceConstructor = shortcutSliceClass
+        .getConstructor(List::class.java)
+        .apply { isAccessible = true }
+      fun Class<*>.method(name: String, vararg args: Class<*>): Method =
+        getDeclaredMethod(name, *args).apply { isAccessible = true }
+      fun Class<*>.field(name: String): Field =
+        getDeclaredField(name).apply { isAccessible = true }
+
+      val updateConfiguration = activityTaskManager.method(
+        "updateGlobalConfigurationLocked",
+        Configuration::class.java,
+        Boolean::class.javaPrimitiveType!!,
+        Boolean::class.javaPrimitiveType!!,
+        Int::class.javaPrimitiveType!!,
+      )
+      require(updateConfiguration.returnType == Int::class.javaPrimitiveType)
+      val listeners = launcher.field("mListeners")
+      require(RemoteCallbackList::class.java.isAssignableFrom(listeners.type))
+      val registeredCallbacks = RegisteredCallbackReader.resolve(
+        RemoteCallbackList::class.java,
+        Class.forName("android.util.ArrayMap", false, RemoteCallbackList::class.java.classLoader),
+        IInterface::class.java,
+        IBinder::class.java,
+      )
+      val extraConfiguration = runCatching { Configuration::class.java.field("extraConfig") }.getOrNull()
+      val themeChangedFlags = runCatching { extraConfiguration?.type?.field("themeChangedFlags") }.getOrNull()
+      return SystemServerProfile(
+        launcherClass = launcher,
+        cookieClass = cookie,
+        callbackClass = callback,
+        registerListener = launcher.method(
+          "addOnAppsChangedListener", String::class.java, callback,
+        ),
+        updateConfiguration = updateConfiguration,
+        getGlobalConfiguration = activityTaskManager.method("getGlobalConfiguration"),
+        extraConfiguration = extraConfiguration,
+        themeChangedFlags = themeChangedFlags,
+        context = launcher.field("mContext"),
+        listeners = listeners,
+        registeredCallbacks = registeredCallbacks,
+        cookiePackage = cookie.field("packageName"),
+        cookieUser = cookie.field("user"),
+        cookieUid = cookie.field("callingUid"),
+        isEnabledProfile = launcher.method(
+          "isEnabledProfileOf", cookie, UserHandle::class.java, String::class.java,
+        ),
+        isPackageVisible = launcher.method(
+          "isPackageVisibleToListener", String::class.java, cookie, UserHandle::class.java,
+        ),
+        onPackageChanged = callback.method(
+          "onPackageChanged", UserHandle::class.java, String::class.java,
+        ),
+        onPackagesUnsuspended = runCatching {
+          callback.method("onPackagesUnsuspended", UserHandle::class.java, Array<String>::class.java)
+        }.getOrNull(),
+        onShortcutChanged = callback.method(
+          "onShortcutChanged",
+          UserHandle::class.java,
+          String::class.java,
+          shortcutSliceClass,
+        ),
+        shortcutSliceConstructor = shortcutSliceConstructor,
+        getEnabledProfiles = UserManager::class.java.method(
+          "getEnabledProfiles", Int::class.javaPrimitiveType!!,
+        ),
+        userId = UserHandle::class.java.method("getIdentifier"),
+        userHandle = userInfo.method("getUserHandle"),
+      )
+    }
+  }
+}

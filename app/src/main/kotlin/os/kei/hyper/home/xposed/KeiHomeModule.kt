@@ -85,6 +85,9 @@ class KeiHomeModule : XposedModule() {
     installSystemServerHooks(param.classLoader, null)
   }
 
+  private fun activeReloadableRuntime(): ReloadableRuntime? =
+    hostAppIcons ?: shareIcons ?: systemUiTheme ?: themeIconImport ?: launcherRefresh
+
   override fun onHotReloading(param: HotReloadingParam): Boolean {
     if (inactiveWorker) return true
     var footerHandoff: Array<Any?>? = null
@@ -93,28 +96,21 @@ class KeiHomeModule : XposedModule() {
       if (envelope != null) envelope[1] = state
       param.setSavedInstanceState(envelope ?: state)
     }) { publish ->
-      val ui = systemUiTheme
-      val themes = themeIconImport
-      val server = launcherRefresh
-      val share = shareIcons
-      val sidebar = hostAppIcons
       val footer = bilibiliFooter
+      val runtime = activeReloadableRuntime()
       if (processName == BilibiliHomeFooterRuntime.PACKAGE) bilibiliRetired = true
       when {
         footer != null -> {
           footer.retire { loader, handoff -> footerHandoff = handoff; publish(loader) }
         }
-        sidebar != null -> sidebar.retire { publish(sidebar.classLoader) }
-        share != null -> share.retire { publish(share.classLoader) }
-        ui != null -> ui.retire { publish(ui.classLoader) }
-        themes != null -> themes.retire { publish(themes.classLoader) }
-        server != null -> server.retire { publish(null) }
+        runtime != null -> runtime.retire { publish(runtime.exportedHostLoader) }
         else -> { publish(null); true }
       }.also { ready ->
-        if (!ready) log(Log.WARN, "KeiHomeRetirement",
+        if (!ready) log(
+          Log.WARN, "KeiHomeRetirement",
           "Hot reload deferred in $processName: " +
-            (sidebar?.retirementStatus() ?: share?.retirementStatus() ?:
-              ui?.retirementStatus() ?: server?.retirementStatus() ?: "cleanup pending"))
+            (runtime?.retirementStatus() ?: "cleanup pending"),
+        )
       }
     }
   }

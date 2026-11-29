@@ -22,7 +22,9 @@ internal class ThemeIconImportRuntime(
   private val xposed: XposedInterface,
   val classLoader: ClassLoader,
   private val profile: ThemeImportProfile,
-) {
+) : ReloadableRuntime {
+  override val exportedHostLoader: ClassLoader
+    get() = classLoader
   private val gate = ThemeIconImportGate()
   private val approvalWarningLogged = AtomicBoolean()
   private val generation = System.identityHashCode(this).toString(16)
@@ -262,7 +264,7 @@ internal class ThemeIconImportRuntime(
     catch (failure: Exception) { warnApproval(failure); false }
 
   /** Never wait on an import from a lifecycle callback. Refuse reload until active calls finish. */
-  fun retire(saveState: () -> Unit): Boolean = gate.retire(
+  override fun retire(saveState: () -> Unit): Boolean = gate.retire(
     workersStopped = { initializationThread?.isAlive != true },
   ) {
     saveState()
@@ -270,6 +272,8 @@ internal class ThemeIconImportRuntime(
     grantsReady = false
     convertedGuard = null
   }
+
+  override fun retirementStatus(): String = gate.retirementStatus()
 
   private fun resolveNativeBinder(service: Any): IBinder {
     val candidates = service.javaClass.declaredFields.filter {
@@ -472,4 +476,6 @@ internal class ThemeIconImportGate {
 
   fun retire(workersStopped: () -> Boolean = { true }, saveState: () -> Unit): Boolean =
     lifecycle.retire(workersStopped, saveState)
+
+  fun retirementStatus(): String = lifecycle.retirementFailure ?: "cleanup pending"
 }

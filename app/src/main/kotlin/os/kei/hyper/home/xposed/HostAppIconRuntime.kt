@@ -77,7 +77,9 @@ internal class HostAppIconRuntime(
   private val xposed: XposedInterface,
   val classLoader: ClassLoader,
   private val packageName: String,
-) {
+) : ReloadableRuntime {
+  override val exportedHostLoader: ClassLoader
+    get() = classLoader
   private val lifecycle = ThemeCompatibilityLifecycle()
   private val main = Handler(Looper.getMainLooper())
   private val handles = mutableListOf<XposedInterface.HookHandle>()
@@ -452,7 +454,7 @@ internal class HostAppIconRuntime(
     synchronized(handles) { handles.remove(old); handles += installed }
   }
 
-  fun retire(publish: () -> Unit): Boolean = lifecycle.retire(workersStopped = {
+  override fun retire(saveState: () -> Unit): Boolean = lifecycle.retire(workersStopped = {
     stopped = true
     main.removeCallbacksAndMessages(null)
     val task = worker
@@ -467,10 +469,10 @@ internal class HostAppIconRuntime(
     }
     views.clear()
     identities.clear()
-    publish()
+    saveState()
   }
 
-  fun retirementStatus(): String = lifecycle.retirementFailure ?: "cleanup pending"
+  override fun retirementStatus(): String = lifecycle.retirementFailure ?: "cleanup pending"
 
   companion object {
     const val SIDEBAR_PACKAGE = "com.miui.securitycenter"

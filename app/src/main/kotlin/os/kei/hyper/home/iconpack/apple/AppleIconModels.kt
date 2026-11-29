@@ -12,17 +12,24 @@ internal enum class ApplePlatform(val wire: String, val entity: String, val attr
 
 internal enum class AppleCorners { ROUNDED, ORIGINAL }
 
+internal enum class AppleIconStyle { STANDARD, LIQUID_GLASS, MONOCHROME }
+
 internal data class AppleIconOptions(
   val platform: ApplePlatform = ApplePlatform.IOS,
   val resolution: Int = 512,
   val corners: AppleCorners = AppleCorners.ROUNDED,
   val country: String = "us",
+  val style: AppleIconStyle = AppleIconStyle.STANDARD,
 ) {
   init {
     require(resolution in listOf(256, 512, 1024))
     require(country.matches(Regex("[a-z]{2}")))
   }
-  val key: String get() = "${platform.name}:$resolution:${corners.name}:$country"
+  val key: String get() = if (style == AppleIconStyle.STANDARD) {
+    "${platform.name}:$resolution:${corners.name}:$country"
+  } else {
+    "${platform.name}:$resolution:${corners.name}:$country:${style.name}"
+  }
 
   fun forApp(app: AppleAppMatch): AppleIconOptions =
     app.country?.let { copy(country = it) } ?: this

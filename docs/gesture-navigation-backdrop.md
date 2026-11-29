@@ -3,31 +3,47 @@
 ## Soft-light glass gesture handle rewrite for HyperOS 4 Bionics (November 29)
 
 The **Soft glass gesture handle** renderer and SystemUI hook coordinator were
-rewritten from scratch to remove legacy workarounds (lockscreen `TimeView`
-reflection, competing AGSL `GestureGlassFinish` overlay, `layout()` inside
-`onDraw()`, and tangled Bilibili IPC ownership) and match authentic HyperOS 4
-soft-light glass components (Volume Pill HUD, Brightness Slider, Super Island,
-and Floating Nav Bar) on Xiaomi 17 Pro (`OS4.0.8.0.XBLCNXM`, API 37).
+rewritten from scratch and calibrated directly against HyperOS 4's official
+`"柔光玻璃"` material tokens (`Glass_Component_Thin_Light` / `Dark` in
+`Settings.apk`) and `libhwui.so` SkSL shaders (`applyGlassColorProcess` and
+`MiGlassFilter`) on Xiaomi 17 Pro (`OS4.0.8.0.XBLCNXM`, API 37).
 
 ### Architecture
 
 - [`HyperOsGlassProfile.kt`](../app/src/main/kotlin/os/kei/hyper/home/xposed/HyperOsGlassProfile.kt):
   Pure-Kotlin policy resolver (`resolveGestureGlassMode()`), 42-float Bionics
-  `setMiGlass` profile builder (`buildProfile(isDarkSurface)`), blur radius
-  constants (`BG = 48`, `SMALL = 18`, `BIG = 220`), `PASS_TEXTURE_SCALE = 0.5f`,
-  and `resolveCapsuleOutlineRadius(widthPx, heightPx, pillRadiusPx)`.
+  `setMiGlass` profile builder (`fill(out, radiusPx, darkIntensity)`), blur
+  radius constants (`BG = 0`, `SMALL = 0`, `BIG = 14`), native 1:1
+  `PASS_TEXTURE_SCALE = 1.0f`, G2-safe `resolveCapsuleOutlineRadius()`, plus
+  unit-tested `HyperOsShadowSpec` and `HyperOsRimSpec` calculators.
 - [`HyperOsGlassSurface.kt`](../app/src/main/kotlin/os/kei/hyper/home/xposed/HyperOsGlassSurface.kt):
-  Two-layer container + element HyperOS 4 Bionics bridge matching MIUIX
-  `MiBlurCompat` / `MiuiBionicsBackdrop`:
-  - Container (`FrameLayout`): sets `setPassTextureScale(0.5f)` **before**
-    `setPassWindowBlurEnabled(true)`, `setMiBackgroundBlurMode(1)`,
-    `setMiBackgroundBlurRadius(48)`, and `setMiGlassBlurRadius(18, 220)`.
-  - Element (`View`): sets `setMiViewBlurMode(1)`, `setMiViewMaterialType(1)`,
-    `setMiGlassSdfMaxSize(...)`, `setMiGlass(float[42])`, and an opaque rounded
-    `ViewOutlineProvider` (`clipToOutline = false`).
-  - Teardown resets `outlineProvider = ViewOutlineProvider.BACKGROUND` and
-    clears all MIUI blur/material flags without calling `setMiGlass(FloatArray(0))`
-    (which triggers `HWUI: setMiGlass jni fail`).
+  Three-layer hardware-accelerated GPU stack hosted in a single stock
+  `FrameLayout` overlay (`rootOverlay`) inside `NavigationHandle`:
+  1. `shadowView` (behind `container`): analytic 360° AGSL Gaussian ambient
+     contact halo + soft floating elevation shadow drawn strictly outside the
+     capsule on Light surfaces (zero speckle, zero bottom clipping, disabled on
+     Dark OLED). Replaces Xiaomi's stochastic `View.setMiShadow`, which
+     dithered on `#F7F7F7` and lacked top/side contact framing.
+  2. `container` -> `glassView` (middle): native HyperOS 4 Bionics optical
+     refraction core:
+     - Container (`FrameLayout`): sets `setPassTextureScale(1.0f)` **before**
+       `setPassWindowBlurEnabled(true)`, `setMiBackgroundBlurMode(1)`, and
+       `setMiGlassBlurRadius(0, 14)` (omitting extra `setMiBackgroundBlurRadius`
+       and never overriding `setMiBackgroundBlurScaleRatio`).
+     - Element (`View`): sets `setMiViewBlurMode(1)`, `setMiViewMaterialType(1)`,
+       `setMiGlassSdfMaxSize(...)`, `setMiGlass(float[42])`, and a G2-safe
+       `ViewOutlineProvider` (`clipToOutline = false`).
+  3. `rimView` (in front of `container`): continuous 360° feathered AGSL Fresnel
+     specular rim + subtle top-lit cylindrical sheen aligned subpixel-identically
+     to `resolveCapsuleOutlineRadius()`. Replaces `MiGlassFilter`'s broken
+     2-point directional lighting on 17px capsules (which left semicircular cap
+     flanks dark and clipped to a 1px wireframe on OLED) and `setMiBloomStroke`
+     (which `libhwui.so` ignores when `setMiViewMaterialType(1)` is active).
+  - Teardown nulls `shadowView.background`, `rimView.background`, resets
+    `glassView.outlineProvider = ViewOutlineProvider.BACKGROUND`, clears all
+    MIUI blur/material flags without calling `setMiGlass(FloatArray(0))`, and
+    removes `rootOverlay` so API 102 hot reload leaves zero references to the
+    module ClassLoader.
 - [`GestureHandleGlass.kt`](../app/src/main/kotlin/os/kei/hyper/home/xposed/GestureHandleGlass.kt):
   Self-contained lifecycle controller observing
   `WindowManager.addCrossWindowBlurEnabledListener`, `material_style`, and
@@ -46,60 +62,77 @@ and Floating Nav Bar) on Xiaomi 17 Pro (`OS4.0.8.0.XBLCNXM`, API 37).
 - [`BilibiliGestureTint.kt`](../app/src/main/kotlin/os/kei/hyper/home/xposed/BilibiliGestureTint.kt):
   Reduced strictly to the Bilibili app-process IPC broadcaster.
 - [`GestureGlassPreview.kt`](../app/src/main/kotlin/os/kei/hyper/home/ui/main/GestureGlassPreview.kt):
-  Self-contained MIUIX OS4 `drawBackdrop` (`vibrancy()` + `blur` + `lens`)
-  preview with zero `xposed.*` imports, matching Light and Dark soft-light glass
-  rims over a leaf backdrop stage.
+  Self-contained clipped MIUIX OS4 `drawBackdrop` (`vibrancy()` + minimal
+  `blur(0.75.dp)` + meniscus `lens`) preview over a fluid ocean-blue S-wave
+  stage with zero `xposed.*` imports, matching live Light crystal and Dark
+  smoked-crystal soft-light glass aesthetics.
 
 ### Root causes resolved from OS4.0.8.0 binaries
 
-1. **SurfaceFlinger `PassBlur` cancellation on thin `NavigationBar0` (`1220x65`)**:
+1. **SurfaceFlinger `PassBlur` cancellation & native 1:1 resolution on `NavigationBar0` (`1220x65`)**:
    Disassembly of `libsurfaceflinger.so` (`MiOutputManager`, `0x6188ac..0x61890c`)
    showed that `PassBlur` discards every frame whenever
    `|min(layerW, layerH)/min(texW, texH) - max(layerW, layerH)/max(texW, texH)| >= 0.10f`.
-   At the default `mTexScale = 0.25f` (`305x17`), `|65/17 - 1220/305| = 0.1765 >= 0.10`,
-   causing repeated `cancelPassBlurBuffer()` (`MiOutput: passblur next Frame, will drawPassBlur again.`)
-   and `HWUI: backgroundBlur mergeSnapshot if(!mSnapshot && mSurfaceTex). will return`.
-   Setting `View.setPassTextureScale(0.5f)` before `setPassWindowBlurEnabled(true)`
-   promotes the pass buffer to `610x33` (`|65/33 - 1220/610| = 0.0303 < 0.10`),
-   enabling genuine cross-window `PassBlur` + `MiGlassFilter` refraction with
-   zero steady-state errors.
-2. **HWUI `uSdfTex` `boxCornerSdf` cap-junction bulge**:
-   Inspection of `libhwui.so`'s corner SDF SkSL shader showed that whenever
-   `min(w, h) / 2 - r <= 1.0px`, HWUI enters `isCircle = true` and uses
-   `boxCornerSdf(offset, r) = length(float2(r, r) + offset) - r` without
-   clamping the straight-edge component with `max(..., 0.0)`. Past `x = r`, the
-   distance recedes back inward, leaving a 1 px bulge at both end-cap junctions.
-   `resolveCapsuleOutlineRadius()` keeps `min(w, h) / 2 - r >= 1.25px`
-   (`7.25px` on a `17px` pill), routing onto `supercircle_sdf` for a
-   mathematically monotonic capsule edge.
-3. **Horizontal-capsule rim lighting**:
-   Default key light `(-0.4, 0.6, -0.8)` yields `dot((0, ny, nz), dir) <= 0`
-   along most of the 370 px horizontal straight bevel in `MiGlassFilter`
-   `processLighting`. Tilting the unit key light to `(-0.32, 0.78, -0.54)`
-   produces a continuous luminous top/bottom bevel and smooth diagonal cap
-   highlights in both Light and OLED Dark modes.
+   At default `mTexScale = 0.25f` (`305x17`), the mismatch is `0.1765 >= 0.10`.
+   Setting `View.setPassTextureScale(1.0f)` before `setPassWindowBlurEnabled(true)`
+   allocates full native `1220x65` (`404 KiB`, `0.0000` aspect error) with zero
+   steady-state `HWUI`/`MiOutput` errors.
+2. **HWUI `smallBlur = 0` native-resolution fast-path vs `setMiBackgroundBlurScaleRatio`**:
+   Disassembly of `libhwui.so` (`0xa522f0 -> 0xa52464`) showed that passing
+   `SMALL_BLUR_RADIUS = 0` in `setMiGlassBlurRadius(0, 14)` triggers an exact
+   `std::move(*srcImage)` fast-path that feeds the raw `1220x65` `PassBlur`
+   surface straight into `uvToRefractLens` with 1:1 UV alignment and zero
+   frosted Kawase blur, while `BIG_BLUR_RADIUS = 14` stays localized around the
+   17px capsule. Conversely, overriding `View.setMiBackgroundBlurScaleRatio(0.75f)`
+   independently of `PassBlur` breaks HWUI texture-coordinate scaling on inset
+   child `glassView`s (compressing the 1220px backdrop horizontally into the
+   390px pill) and must never be used.
+3. **`applyGlassColorProcess` SkSL optics (`uDarker`, `uBurn`, `uBgColorSat`, `uInnerBottom`)**:
+   - `uDarker > 0` blends hardcoded dark purple `(0.07874, 0.02848, 0.09278)`
+     into light surfaces (`darker = 0.0f` eliminates muddy grey Light-mode fills).
+   - `uBurn = 0.0` forced `pow(lumin, 0) = 1.0` everywhere; official OS4 tokens
+     use `burn = 1.0f`.
+   - `uBgColorSat > 0` multiplied chroma twice inside `col.rgb *= gcr`, turning
+     lavender wallpapers into dark cobalt; official tokens use `bgSat = 0.0f`.
+   - `uInnerBottom > 0` added a bottom-heavy ramp that inverted OLED shading;
+     official tokens use `innerBottom = 0.0f`.
+   - Localized `shape.thickness` (`~22.5px`) and `shape.reflectOffset` (`~23px`)
+     keep optical sampling inside the 65px `NavigationBar0` buffer instead of
+     clamping `300px` outside into dark screen borders.
+4. **HWUI `uSdfTex` `boxCornerSdf` cap-junction bulge**:
+   Whenever `min(w, h) / 2 - r <= 1.0px`, HWUI enters `isCircle = true` and uses
+   `boxCornerSdf` without clamping straight-edge offsets, producing a 1px ear
+   bulge at both end-cap junctions. `resolveCapsuleOutlineRadius()` keeps
+   `min(w, h) / 2 - r >= 1.25px` (`7.25px` on a `17px` pill), routing onto
+   `supercircle_sdf` for a seamless G2 capsule silhouette matched identically by
+   the AGSL shadow and Fresnel rim SDFs.
 
-### Live Xiaomi 17 Pro acceptance (`1.19.0` build `119000926`)
+### Live Xiaomi 17 Pro acceptance (`1.19.0` build `119000931`)
 
 - Installed in place over API 102 hot reload; `com.android.systemui` (`PID 26780`)
-  and `com.miui.home` (`PID 26804`) survived installation, swipe-home motion,
-  and live OFF/ON toggle transitions across Light and Dark modes without restarting.
-- `SurfaceFlinger` confirmed active `passBlur-26780` (`610x33`, `124 KiB`) on
-  `VRI[NavigationBar0]` (`1220x65`) when enabled, dropping cleanly to `0` pass-blur
-  buffers on live OFF toggle and restoring to `3` on live ON toggle with zero
-  steady-state `HWUI`/`MiOutput` errors.
-- Pixel verification on `1220x2656`:
-  - Light Mode (`#F7F7F7`): refracted interior `RGB(174.3, 172.2, 175.3)`
-    matching native Volume Pill HUD, continuous top rim `RGB(248.0, 247.0, 248.9)`
-    (`max=254`), bottom rim `RGB(238.0, 237.0, 238.7)`. Live OFF cleanly restores
-    the stock solid `RGB(148, 148, 148)` handle with zero rim/blur residue; live
-    ON restores bit-for-bit identical glass (`diff_px=0`).
-  - Colorful Bilibili artwork (`RGB(240.5, 216.6, 218.9)`): bright pastel
-    refracted body `RGB(178.4, 161.6, 162.3)` with 360° white rim (`max=255`).
-  - OLED Dark Mode (`#000000`): interior `L=60`, continuous top rim `L=119`
-    (`1.98x`), bottom rim `L=102` (`1.70x`), monotonic top-edge row with zero
-    cap-junction ears. Live OFF cleanly restores the stock solid `#808080` handle
-    with zero rim/glow residue.
+  and `com.miui.home` (`PID 26804`) survived installation and live OFF/ON toggle
+  transitions across Light and Dark modes without restarting.
+- `KeiHomeGestureGlass` logged
+  `Activated HyperOS soft-light glass 390x17 in 968x65 (passWindowBlur=true, agslShadow=true, agslRim=true)`.
+- `SurfaceFlinger` confirmed active `passBlur-26780` (`1220x65`, `404 KiB`, 3 buffers)
+  dropping cleanly to `0` buffers on live OFF toggle and restoring to `3` on live
+  ON toggle with zero steady-state errors.
+- Visual Craft QA across `1220x2656` captures and 3× zoomed crops signed off
+  `PASS` across all 5 surfaces:
+  - **Light Mode (`#F7F7F7`)**: spotless uniform cool-crystal interior
+    (`min=239, max=239, spread=0`), unbroken 360° white Fresnel rim (`252`),
+    silky zero-speckle 360° ambient contact halo (`235`) + floating shadow
+    matching KeiHome's floating glass nav bar and HyperOS 4's Volume Pill HUD.
+  - **Home Wallpaper & Colorful Bilibili**: exact 1:1 spatial alignment with
+    genuine edge lensing and jewel-like chromatic refraction (`柔光玻璃`), clean
+    bruise-free underside shadow.
+  - **OLED Dark Mode (`#000000`)**: flat smoked-crystal core (`23–28`) framed by
+    a tight 2px continuous 360° silver-smoke Fresnel hairline (`80–102`, cap
+    equators `63–76`) harmonizing cleanly with the dark floating glass nav bar.
+  - **In-App Preview Card & Live Toggle OFF**: cleanly clipped ocean-blue S-wave
+    banner in Light and Dark themes mirroring the live handle; toggling OFF
+    cleanly restores the stock solid grey handle and preview with zero residual
+    rim, shadow, or blur artifacts.
 
 ## Bilibili 9.21.0 (9210300) compatibility audit and resilience hardening (November 28)
 

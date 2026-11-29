@@ -1,23 +1,27 @@
 package os.kei.hyper.home.xposed
 
+import kotlin.math.ceil
+
 /**
- * Pure policy & 42-float shader profile builder for HyperOS 4 Bionics soft-light glass ("柔光玻璃").
+ * Pure policy, 42-float Bionics glass profile, analytic 360-degree ambient shadow spec, and
+ * continuous 360-degree Fresnel specular rim spec for HyperOS 4 soft-light glass ("柔光玻璃").
  *
- * Parameter layout matches `miuix.theme.token.GlassToken.toShaderParams()` and
- * `miui.systemui.util.BionicsToken` (OS4.0.8.0):
- * - `[0..3]`   `blend.luminanceValues`
- * - `[4..7]`   `blend.luminanceAmount`, `saturation`, `brightness`, `darker`
- * - `[8..9]`   `blend.darkerRange`
- * - `[10]`     `inner.bottom`
- * - `[11..14]` `inner.color` (RGBA)
- * - `[15..18]` `inner.colorWhite`, `colorMix`, `colorPow`, `alpha`
- * - `[19..22]` `shape.edge`, `edgePow`, `thickness`, `reflectOffset`
- * - `[23..24]` `reflect.lighten`, `strength`
- * - `[25..27]` `directionalLight.direction` (x, y, z)
- * - `[28..31]` `directionalLight.intensity`, `oppositeIntensity`, `angleRange`, `edgePow`
- * - `[32]`     `refract.ior`
- * - `[33..36]` `blurBg.saturation`, `brightness`, `burn`, `unShade`
- * - `[37..41]` `mask.pressLightCenterFall`, `Strength`, `Peak`, `pressRingStrength[0..1]`
+ * Parameter layouts match HyperOS 4 (`OS4.0.8.0`) `miuix.theme.token.GlassToken.toShaderParams()`,
+ * `miuix.theme.token.GlassComponentToken` (`Glass_Component_Thin_Light` / `Dark`), and
+ * `libhwui.so`'s `applyGlassColorProcess` + `MiGlassFilter` SkSL:
+ * - Glass `[0..3]`   `blend.luminanceValues`
+ * - Glass `[4..7]`   `blend.luminanceAmount`, `saturation`, `brightness`, `darker`
+ * - Glass `[8..9]`   `blend.darkerRange`
+ * - Glass `[10]`     `inner.bottom`
+ * - Glass `[11..14]` `inner.color` (RGBA)
+ * - Glass `[15..18]` `inner.colorWhite`, `colorMix`, `colorPow`, `alpha`
+ * - Glass `[19..22]` `shape.edge`, `edgePow`, `thickness`, `reflectOffset`
+ * - Glass `[23..24]` `reflect.lighten`, `strength`
+ * - Glass `[25..27]` `directionalLight.direction` (x, y, z)
+ * - Glass `[28..31]` `directionalLight.intensity`, `oppositeIntensity`, `angleRange`, `edgePow`
+ * - Glass `[32]`     `refract.ior`
+ * - Glass `[33..36]` `blurBg.saturation`, `brightness`, `burn`, `unShade`
+ * - Glass `[37..41]` `mask.pressLightCenterFall`, `Strength`, `Peak`, `pressRingStrength[0..1]`
  */
 internal const val HYPEROS_GLASS_PARAM_COUNT = 42
 
@@ -31,6 +35,45 @@ internal data class HyperOsGlassRadii(
   val bgBlurPx: Int,
   val smallBlurPx: Int,
   val bigBlurPx: Int,
+)
+
+/**
+ * Analytic 360-degree ambient contact halo + soft floating elevation shadow specification
+ * rendered strictly outside the capsule via hardware AGSL `RuntimeShader`.
+ *
+ * Replaces stochastic `View.setMiShadow` on the 17px gesture bar so Light UI (`#F7F7F7`/`#FFFFFF`)
+ * gets a silky, zero-speckle 360-degree ambient contact ring matching the floating glass nav bar
+ * above it, without bruising mid-tone wallpapers or clipping at the bottom edge of `NavigationBar0`.
+ */
+internal data class HyperOsShadowSpec(
+  val enabled: Boolean,
+  val contactAlpha: Float,
+  val dropAlpha: Float,
+  val maxAlpha: Float,
+  val contactSigmaPx: Float,
+  val dropSigmaPx: Float,
+  val dropOffsetYPx: Float,
+  val padXPx: Int,
+  val padTopPx: Int,
+  val padBottomPx: Int,
+)
+
+/**
+ * Continuous 360-degree feathered Fresnel glass specular rim & cylindrical volume sheen rendered
+ * over the native `MiGlassFilter` optical refraction core via hardware AGSL `RuntimeShader`.
+ *
+ * Native `MiGlassFilter`'s 2-point directional light drops to 0 on perpendicular cap flanks and
+ * clips to a 1px hairline on 17px capsules in Dark OLED mode. This additive optical rim wraps all
+ * 360 degrees seamlessly with a 2.8-3.0px inner Fresnel feather and top-lit cylindrical sheen.
+ */
+internal data class HyperOsRimSpec(
+  val lightBg: Float,
+  val crestAlpha: Float,
+  val bloomAlpha: Float,
+  val cylSheenAlpha: Float,
+  val angularFloor: Float,
+  val crestSigmaPx: Float,
+  val bloomSigmaPx: Float,
 )
 
 internal fun resolveGestureGlassMode(
@@ -54,24 +97,29 @@ internal fun resolveGestureGlassMode(
 
 internal object HyperOsGlassProfile {
   /**
-   * Container blur radii calibrated for the thin 17px gesture capsule (`0.5x` PassBlur):
-   * preserves soft-light diffusion while retaining local color boundaries for edge refraction.
+   * Localized glass blur radii calibrated to the 17px gesture capsule:
+   * - `BG_BLUR_RADIUS = 0`: official MIUIX glass omits `setMiBackgroundBlurRadius` so the capture
+   *   is never double-blurred before refraction.
+   * - `SMALL_BLUR_RADIUS = 0`: `libhwui.so`'s `smallBlur <= 0` fast-path forwards the raw native
+   *   `1220x65` `PassBlur` texture directly to `uvToRefractLens` with exact 1:1 UV alignment and
+   *   zero frosted Kawase softening, preserving razor-sharp optical bending of fine artwork
+   *   ("柔光玻璃") instead of frosted fog ("轻透磨砂").
+   * - `BIG_BLUR_RADIUS = 14`: localized ambient color transmission around the 17px pill without
+   *   pulling dark window borders from the top/bottom of `NavigationBar0` into the glass core.
    */
-  const val BG_BLUR_RADIUS = 48
-  const val SMALL_BLUR_RADIUS = 18
-  const val BIG_BLUR_RADIUS = 220
+  const val BG_BLUR_RADIUS = 0
+  const val SMALL_BLUR_RADIUS = 0
+  const val BIG_BLUR_RADIUS = 14
 
   /**
-   * PassBlur capture scale for the thin `NavigationBar0` window (e.g. `1220x65`).
+   * Native 1:1 PassBlur capture scale for the thin `NavigationBar0` window (`1220x65`, ~310 KiB).
    *
-   * HyperOS `MiOutputManager` cancels a `PassBlur` frame whenever
+   * HyperOS `MiOutputManager` drops PassBlur frames whenever
    * `|min(layerW, layerH)/min(texW, texH) - max(layerW, layerH)/max(texW, texH)| >= 0.10`.
-   * At the default `0.25` scale, `ceil(65 * 0.25) = 17` yields `|65/17 - 1220/305| = 0.1765 >= 0.10`,
-   * causing SurfaceFlinger to drop every frame so HWUI never receives `mSnapshot`.
-   * Raising `setPassTextureScale` to `0.5f` produces `610x33` (`|65/33 - 1220/610| = 0.0303 < 0.10`)
-   * with ~80 KiB footprint and 2x sharper refraction inside the 17px handle.
+   * Full `1.0f` scale yields `0.0000` aspect-ratio error and native-resolution refraction inside
+   * the 17px tall gesture capsule.
    */
-  const val PASS_TEXTURE_SCALE = 0.5f
+  const val PASS_TEXTURE_SCALE = 1.0f
 
   // Official GlassToken.toShaderParams() slot indices.
   const val IDX_BLEND_LUM0 = 0
@@ -127,7 +175,8 @@ internal object HyperOsGlassProfile {
   fun radii(): HyperOsGlassRadii = HyperOsGlassRadii(BG_BLUR_RADIUS, SMALL_BLUR_RADIUS, BIG_BLUR_RADIUS)
 
   /**
-   * Computes the outline corner radius passed to HyperOS `MiGlassFilter`.
+   * Computes the outline corner radius passed to HyperOS `MiGlassFilter` and matched identically by
+   * the analytic AGSL shadow & Fresnel rim SDFs.
    *
    * HWUI's corner SDF generator switches to `boxCornerSdf` whenever `min(w, h) / 2 - r <= 1.0px`,
    * and `boxCornerSdf` omits `max(..., 0)` past `x = r`, causing the straight shaft to recess 1px
@@ -150,73 +199,77 @@ internal object HyperOsGlassProfile {
    * capsule radius and continuous SystemUI [darkIntensity] (`0f` = dark backdrop / light handle,
    * `1f` = light backdrop / dark handle).
    *
-   * Light-backdrop values follow `VOLUMPANEL_COLLAPSED_CLOSED_GLASS_TOKEN` (smoked translucent
-   * interior preserving vivid chroma so the 360-degree pure-white luminous rim pops cleanly on
-   * `#F7F7F7`/`#FFFFFF`), while dark-backdrop values follow `Glass_Common_Medium_Bold_Dark` /
-   * `Glass_Common_Small_Thin` (luminous crystal body + bright directional specular edge on `#000000`).
+   * Grounded directly in `libhwui.so`'s `applyGlassColorProcess` + `MiGlassFilter` SkSL and
+   * official `Glass_Component_Thin_Light` / `Dark` tokens:
+   * - `IDX_BLUR_BG_SATURATION = 0.0` (official token): prevents double-multiplying chroma in
+   *   `col.rgb *= gcr`, keeping pastel/blue wallpapers airy and jewel-like instead of dark cobalt.
+   * - `IDX_BLEND_DARKER = 0.0` & `IDX_INNER_BOTTOM = 0.0`: eliminates muddy purple-gray darkening
+   *   and inverted top-to-bottom brightness gradients.
+   * - Localized `shape.thickness` (~19px) & `shape.reflectOffset` (~22px): keeps optical lens
+   *   sampling inside the 65px `NavigationBar0` PassBlur capture rather than clamping to distant
+   *   window edges.
+   * - Light backdrop (`lightBg = 1`): delicate cool-crystal body (`RGB ~238..244` on `#F7F7F7`) so
+   *   the pure-white 360-degree Fresnel rim and ambient halo read unmistakably as floating crystal.
+   * - Dark backdrop (`lightBg = 0`): sleek smoked crystal (`RGB ~22..25` on `#000000`) while
+   *   preserving airy luminance over dark/colorful wallpapers.
    */
   fun fill(out: FloatArray, radiusPx: Float, darkIntensity: Float) {
     require(out.size == HYPEROS_GLASS_PARAM_COUNT) {
       "HyperOS glass shader requires $HYPEROS_GLASS_PARAM_COUNT floats, got ${out.size}"
     }
     val lightBg = if (darkIntensity.isFinite()) darkIntensity.coerceIn(0f, 1f) else 0f
-    val r = if (radiusPx.isFinite()) radiusPx.coerceIn(2f, 48f) else 8f
+    val r = if (radiusPx.isFinite()) radiusPx.coerceIn(2f, 48f) else 7.25f
 
-    // Backdrop blend curve calibrated for airy neutral soft-light glass on light/colorful scenes
-    // and restrained dark crystal on OLED dark scenes.
-    out[IDX_BLEND_LUM0] = lerp(0.50f, 0.45f, lightBg)
-    out[IDX_BLEND_LUM1] = lerp(1.00f, 1.35f, lightBg)
-    out[IDX_BLEND_LUM2] = lerp(0.00f, 0.30f, lightBg)
-    out[IDX_BLEND_LUM3] = lerp(1.00f, 0.85f, lightBg)
-    out[IDX_BLEND_LUM_AMOUNT] = lerp(0.22f, 0.24f, lightBg)
-    out[IDX_BLEND_SATURATION] = lerp(2.00f, 1.65f, lightBg)
-    out[IDX_BLEND_BRIGHTNESS] = lerp(0.16f, 0.06f, lightBg)
-    out[IDX_BLEND_DARKER] = lerp(0.06f, 0.20f, lightBg)
-    out[IDX_BLEND_DARKER_RANGE0] = 0.60f
-    out[IDX_BLEND_DARKER_RANGE1] = lerp(0.90f, 1.00f, lightBg)
+    // Clean optical luminance & moderate jewel saturation without darkening mud or frosted haze.
+    out[IDX_BLEND_LUM0] = 1.00f
+    out[IDX_BLEND_LUM1] = 1.00f
+    out[IDX_BLEND_LUM2] = 0.00f
+    out[IDX_BLEND_LUM3] = 1.00f
+    out[IDX_BLEND_LUM_AMOUNT] = lerp(0.055f, 0.050f, lightBg)
+    out[IDX_BLEND_SATURATION] = lerp(1.34f, 1.36f, lightBg)
+    out[IDX_BLEND_BRIGHTNESS] = lerp(0.018f, 0.000f, lightBg)
+    out[IDX_BLEND_DARKER] = 0.00f
+    out[IDX_BLEND_DARKER_RANGE0] = lerp(0.40f, -0.001f, lightBg)
+    out[IDX_BLEND_DARKER_RANGE1] = lerp(0.80f, 0.00f, lightBg)
 
-    // Soft-light inner body:
-    // - Dark backdrop (`lightBg = 0`): clean neutral crystal `[0.96, 0.96, 0.98, 0.20]` so the
-    //   interior stays sleek (~L=52) while letting the specular rim pop at ~2x contrast.
-    // - Light backdrop (`lightBg = 1`): airy neutral veil `[0.18, 0.18, 0.19, 0.14]` (zero violet
-    //   cast; ~L=165 over #F7F7F7 matching native Volume Pill, preserving vivid Bilibili pastels).
-    out[IDX_INNER_BOTTOM] = 0.03f
-    out[IDX_INNER_R] = lerp(0.96f, 0.18f, lightBg)
-    out[IDX_INNER_G] = lerp(0.96f, 0.18f, lightBg)
-    out[IDX_INNER_B] = lerp(0.98f, 0.19f, lightBg)
-    out[IDX_INNER_A] = lerp(0.20f, 0.14f, lightBg)
-    out[IDX_INNER_COLOR_WHITE] = lerp(0.24f, 0.34f, lightBg)
-    out[IDX_INNER_COLOR_MIX] = lerp(0.30f, 0.26f, lightBg)
-    out[IDX_INNER_COLOR_POW] = lerp(1.10f, 1.05f, lightBg)
+    // Crystal core tint: low innerColorMix (0.08-0.09) eliminates milky frosted fog over sharp
+    // vector artwork while preserving cool crystal separation on #F7F7F7/#FFFFFF and sleek flat
+    // smoked glass on OLED #000000.
+    out[IDX_INNER_BOTTOM] = 0.00f
+    out[IDX_INNER_R] = lerp(0.74f, 0.85f, lightBg)
+    out[IDX_INNER_G] = lerp(0.78f, 0.87f, lightBg)
+    out[IDX_INNER_B] = lerp(0.88f, 0.91f, lightBg)
+    out[IDX_INNER_A] = lerp(0.14f, 0.24f, lightBg)
+    out[IDX_INNER_COLOR_WHITE] = lerp(0.35f, 0.16f, lightBg)
+    out[IDX_INNER_COLOR_MIX] = lerp(0.08f, 0.06f, lightBg)
+    out[IDX_INNER_COLOR_POW] = lerp(0.96f, 1.02f, lightBg)
     out[IDX_INNER_ALPHA] = 1.00f
 
-    // Pill-calibrated SDF shoulder and optical lens depth for a ~17px capsule:
-    // tighter `shape.edge` + softer `edgePow` keeps a crisp, luminous 3-4px rim around the full
-    // perimeter instead of smearing across the center.
-    out[IDX_SHAPE_EDGE] = (r * 1.55f).coerceIn(10f, 32f)
-    out[IDX_SHAPE_EDGE_POW] = 2.40f
-    out[IDX_SHAPE_THICKNESS] = (r * 4.2f).coerceIn(28f, 72f)
-    out[IDX_SHAPE_REFLECT_OFFSET] = (r * 48f).coerceIn(220f, 560f)
+    // Perimeter-concentrated meniscus refraction lens (edgePow = 2.65, IOR = 3.45) sized strictly
+    // for the 17px capsule inside the 65px NavigationBar0 capture window: sharp optical bending
+    // around the curved edges with a crisp, undistorted crystal center window.
+    out[IDX_SHAPE_EDGE] = (r * 0.85f).coerceIn(4.8f, 15f)
+    out[IDX_SHAPE_EDGE_POW] = 2.65f
+    out[IDX_SHAPE_THICKNESS] = (r * 3.10f).coerceIn(18f, 46f)
+    out[IDX_SHAPE_REFLECT_OFFSET] = (r * 3.20f).coerceIn(18f, 52f)
 
-    // 360-degree luminous soft-light rim tuned for a wide 23:1 horizontal capsule.
-    // Tilting the unit upper-left key light to (-0.32, 0.78, -0.54) gives positive dot(N, L)
-    // along the entire straight top/bottom shaft as well as the curved end caps, preventing a
-    // matte center shaft paired with over-bright corner spikes.
-    out[IDX_REFLECT_LIGHTEN] = lerp(1.42f, 1.48f, lightBg)
-    out[IDX_REFLECT_STRENGTH] = 1.00f
-    out[IDX_DIR_X] = -0.32f
-    out[IDX_DIR_Y] = 0.78f
-    out[IDX_DIR_Z] = -0.54f
-    out[IDX_DIR_INTENSITY] = lerp(2.65f, 2.25f, lightBg)
-    out[IDX_DIR_OPPOSITE_INTENSITY] = lerp(1.90f, 1.60f, lightBg)
-    out[IDX_DIR_ANGLE_RANGE] = 1.90f
-    out[IDX_DIR_EDGE_POW] = 0.90f
+    // Gentle native edge reflection + wide-angle directional bevel; the AGSL Fresnel rim layer
+    // provides the seamless 360-degree specular crest without broken cap flanks.
+    out[IDX_REFLECT_LIGHTEN] = lerp(0.45f, 0.50f, lightBg)
+    out[IDX_REFLECT_STRENGTH] = 0.38f
+    out[IDX_DIR_X] = -0.35f
+    out[IDX_DIR_Y] = 0.75f
+    out[IDX_DIR_Z] = -0.56f
+    out[IDX_DIR_INTENSITY] = lerp(0.28f, 0.35f, lightBg)
+    out[IDX_DIR_OPPOSITE_INTENSITY] = lerp(0.22f, 0.28f, lightBg)
+    out[IDX_DIR_ANGLE_RANGE] = 1.95f
+    out[IDX_DIR_EDGE_POW] = 1.15f
 
-    // Authentic HyperOS 4 Bionics glass index of refraction & transmitted color vibrancy.
-    out[IDX_REFRACT_IOR] = 3.80f
-    out[IDX_BLUR_BG_SATURATION] = lerp(2.00f, 1.90f, lightBg)
-    out[IDX_BLUR_BG_BRIGHTNESS] = 0.00f
-    out[IDX_BLUR_BG_BURN] = 0.00f
+    // Official achromatic big-blur tint (bgSat = 0.0) + burn = 1.0 so colorful backdrops stay clear.
+    out[IDX_REFRACT_IOR] = 3.45f
+    out[IDX_BLUR_BG_SATURATION] = 0.00f
+    out[IDX_BLUR_BG_BRIGHTNESS] = lerp(0.22f, 0.06f, lightBg)
+    out[IDX_BLUR_BG_BURN] = 1.00f
     out[IDX_BLUR_BG_UNSHADE] = 0.00f
 
     // No static press-ring mask on the resting gesture handle.
@@ -225,6 +278,69 @@ internal object HyperOsGlassProfile {
     out[IDX_MASK_PRESS_PEAK] = 0.00f
     out[IDX_MASK_RING0] = 0.00f
     out[IDX_MASK_RING1] = 0.00f
+  }
+
+  /**
+   * Computes analytic 360-degree ambient contact halo + floating elevation shadow parameters.
+   *
+   * On Light surfaces (`darkIntensity -> 1f`), produces a smooth ~234-235 ambient halo right above
+   * and beside the pure-white 255 Fresnel rim (matching HyperOS 4's floating glass nav bar) plus a
+   * silky downward shadow finishing well inside `NavigationBar0`'s bottom edge. On Dark OLED
+   * surfaces (`darkIntensity -> 0f`), disables the shadow completely.
+   */
+  fun shadow(density: Float, darkIntensity: Float): HyperOsShadowSpec {
+    val d = if (density.isFinite() && density > 0f) density.coerceIn(1f, 6f) else 3f
+    val lightBg = if (darkIntensity.isFinite()) darkIntensity.coerceIn(0f, 1f) else 0f
+    val contactSigma = (d * 0.95f).coerceAtLeast(2.2f)
+    val dropSigma = (d * 1.90f).coerceAtLeast(4.2f)
+    val dropOffsetY = d * 1.15f
+    val padX = ceil(dropSigma * 2.8f).toInt().coerceIn(8, 36)
+    val padTop = ceil(contactSigma * 3.2f).toInt().coerceIn(6, 24)
+    val padBottom = ceil(dropOffsetY + dropSigma * 2.8f).toInt().coerceIn(10, 40)
+    if (lightBg <= 0.02f) {
+      return HyperOsShadowSpec(
+        enabled = false,
+        contactAlpha = 0f,
+        dropAlpha = 0f,
+        maxAlpha = 0f,
+        contactSigmaPx = contactSigma,
+        dropSigmaPx = dropSigma,
+        dropOffsetYPx = dropOffsetY,
+        padXPx = padX,
+        padTopPx = padTop,
+        padBottomPx = padBottom,
+      )
+    }
+    return HyperOsShadowSpec(
+      enabled = true,
+      contactAlpha = 0.056f * lightBg,
+      dropAlpha = 0.068f * lightBg,
+      maxAlpha = 0.115f * lightBg,
+      contactSigmaPx = contactSigma,
+      dropSigmaPx = dropSigma,
+      dropOffsetYPx = dropOffsetY,
+      padXPx = padX,
+      padTopPx = padTop,
+      padBottomPx = padBottom,
+    )
+  }
+
+  /**
+   * Computes continuous 360-degree feathered Fresnel specular rim & cylindrical volume sheen
+   * parameters for the AGSL rim overlay.
+   */
+  fun rim(density: Float, darkIntensity: Float): HyperOsRimSpec {
+    val d = if (density.isFinite() && density > 0f) density.coerceIn(1f, 6f) else 3f
+    val lightBg = if (darkIntensity.isFinite()) darkIntensity.coerceIn(0f, 1f) else 0f
+    return HyperOsRimSpec(
+      lightBg = lightBg,
+      crestAlpha = lerp(0.35f, 0.92f, lightBg),
+      bloomAlpha = lerp(0.075f, 0.145f, lightBg),
+      cylSheenAlpha = lerp(0.020f, 0.050f, lightBg),
+      angularFloor = lerp(0.46f, 0.54f, lightBg),
+      crestSigmaPx = (d * lerp(0.30f, 0.34f, lightBg)).coerceIn(0.85f, 1.70f),
+      bloomSigmaPx = (d * lerp(0.58f, 0.62f, lightBg)).coerceIn(1.50f, 3.20f),
+    )
   }
 
   private fun lerp(start: Float, end: Float, fraction: Float): Float =

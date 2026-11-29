@@ -38,6 +38,29 @@ internal class LibxposedStaticScopeClient(
   }
 }
 
+internal class LibxposedOptionalScopeClient(
+  private val context: Context,
+  private val service: XposedService,
+) : OptionalScopeClient {
+  override val identity: Any get() = service
+  private val declared by lazy { readStaticScopeDeclaration(context) }
+
+  override fun isGranted(packageName: String): Boolean = packageName in service.scope
+
+  override fun request(packageName: String, callback: ScopeDecision) {
+    require(packageName in declared) { "Optional scope target $packageName is not declared in scope.list" }
+    service.requestScope(listOf(packageName), object : XposedService.OnScopeEventListener {
+      override fun onScopeRequestApproved(approved: List<String>) { callback.complete(true, null) }
+      override fun onScopeRequestFailed(message: String) { callback.complete(false, message) }
+    })
+  }
+
+  override fun remove(packageName: String) {
+    require(packageName in declared) { "Optional scope target $packageName is not declared in scope.list" }
+    service.removeScope(listOf(packageName))
+  }
+}
+
 internal fun readStaticScopeDeclaration(context: Context): List<String> =
   checkNotNull(context.classLoader.getResourceAsStream("META-INF/xposed/scope.list")) {
     "Missing static scope declaration"

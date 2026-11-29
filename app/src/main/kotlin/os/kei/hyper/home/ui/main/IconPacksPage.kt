@@ -47,14 +47,15 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.FolderOutline
-import top.yukonga.miuix.kmp.icon.glass.GridView
-import top.yukonga.miuix.kmp.icon.glass.Iphone
-import top.yukonga.miuix.kmp.icon.glass.Item
-import top.yukonga.miuix.kmp.icon.glass.Layers
-import top.yukonga.miuix.kmp.icon.glass.Phone
-import top.yukonga.miuix.kmp.icon.glass.SettingsOutline
-import top.yukonga.miuix.kmp.icon.glass.Theme
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.GridView
+import top.yukonga.miuix.kmp.icon.symbol.Iphone
+import top.yukonga.miuix.kmp.icon.symbol.Item
+import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.Phone
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
@@ -199,7 +200,7 @@ internal fun IconPacksPage(
             PackNavigationRow(
               stringResource(R.string.icon_pack_library),
               stringResource(R.string.pack_library_summary),
-              MiuixIcons.Glass.Item,
+              MiuixIcons.Symbol.Item.toCachedImageVector(),
               Os4BadgePalette.Blue,
             ) { onNavigate("library") }
             Os4InsetDivider()
@@ -214,14 +215,14 @@ internal fun IconPacksPage(
               stringResource(R.string.pack_completion_title),
               stringResource(if (pending != null) R.string.pack_pending_apply_hint
               else if (needsUpdate) R.string.pack_completion_update_hint else R.string.pack_completion_hint),
-              MiuixIcons.Glass.Layers,
+              MiuixIcons.Symbol.Layers.toCachedImageVector(),
               Os4BadgePalette.Pink,
             ) { onNavigate("fallback") }
             Os4InsetDivider()
             PackNavigationRow(
               stringResource(R.string.pack_action_settings),
               stringResource(R.string.pack_action_settings_summary),
-              MiuixIcons.Glass.SettingsOutline,
+              MiuixIcons.Symbol.Settings.toCachedImageVector(),
               Os4BadgePalette.Teal,
             ) { onNavigate("settings") }
           }
@@ -233,35 +234,35 @@ internal fun IconPacksPage(
             PackNavigationRow(
               stringResource(R.string.pack_builtin),
               stringResource(R.string.pack_builtin_summary),
-              MiuixIcons.Glass.Phone,
+              MiuixIcons.Symbol.Phone.toCachedImageVector(),
               Os4BadgePalette.Teal,
             ) { onNavigate("builtin") }
             Os4InsetDivider()
             PackNavigationRow(
               stringResource(R.string.perfect_icons_title),
               stringResource(R.string.perfect_icons_library_summary),
-              MiuixIcons.Glass.Theme,
+              MiuixIcons.Symbol.Theme.toCachedImageVector(),
               Os4BadgePalette.Pink,
             ) { onNavigate("perfect") }
             Os4InsetDivider()
             PackNavigationRow(
               stringResource(R.string.apple_pack_title),
               stringResource(R.string.apple_pack_summary),
-              MiuixIcons.Glass.Iphone,
+              MiuixIcons.Symbol.Iphone.toCachedImageVector(),
               Os4BadgePalette.Blue,
             ) { onNavigate("apple") }
             Os4InsetDivider()
             PackNavigationRow(
               stringResource(R.string.pack_installed),
               stringResource(R.string.pack_installed_summary),
-              MiuixIcons.Glass.GridView,
+              MiuixIcons.Symbol.GridView.toCachedImageVector(),
               Os4BadgePalette.Purple,
             ) { onNavigate("installed") }
             Os4InsetDivider()
             PackNavigationRow(
               stringResource(R.string.pack_imported),
               stringResource(R.string.pack_imported_summary),
-              MiuixIcons.Glass.FolderOutline,
+              MiuixIcons.Symbol.Folder.toCachedImageVector(),
               Os4BadgePalette.Gold,
             ) { onNavigate("imported") }
           }

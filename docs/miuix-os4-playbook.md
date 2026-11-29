@@ -47,9 +47,9 @@ Compose Android 项目规划和实施 OS4 UI 使用。重点是材质、采样�
 
 ## 2. 版本、模块与源码核对
 
-2026-11-27 的迁移使用 `0.9.5-e636bd6c-SNAPSHOT` 和 AndroidX Compose `1.13.0`。
+2026-11-29 的迁移使用 `0.9.5-a0d90ac8-SNAPSHOT` 和 AndroidX Compose `1.13.0`。
 以[当前版本目录](../gradle/libs.versions.toml)为准。
-构件、调用链和验证范围见 [e636bd6c 迁移记录](miuix/snapshots/miuix-snapshot-e636bd6c.md) 与 [bc1024d7 迁移记录](miuix/snapshots/miuix-snapshot-bc1024d7.md)。
+构件、调用链和验证范围见 [a0d90ac8 迁移记录](miuix/snapshots/miuix-snapshot-a0d90ac8.md) 与 [e636bd6c 迁移记录](miuix/snapshots/miuix-snapshot-e636bd6c.md)。
 
 Glass 输入通过 `TextFieldState`
 编辑 Monet 色值、缓存预算、连接设置和日志自定义时长。共用搜索控件继续管理查询、
@@ -60,8 +60,8 @@ Glass 输入通过 `TextFieldState`
 底栏合并两种 inset，统一预留一次。宽屏侧栏使用上游的分组动画。
 收起时由应用提供当前父标签，直接从其他分组进入也能选中正确标签。
 
-使用一个版本别名管理项目实际用到的 `ui`、`icons`、`preference`、`nav`、
-`blur`、`squircle`、`glass`、`glass-icons`、`material` 等模块，包括其传递依赖。
+使用一个版本别名管理项目实际用到的 `ui`、`icons-symbol`、`preference`、`nav`、
+`blur`、`squircle`、`glass`、`material` 等模块，包括其传递依赖。
 平台构件按项目的 Android / Multiplatform 结构选择，不必照搬 KeiHome 的全部依赖。
 
 Snapshot 版本中包含提交哈希。仓库元数据的 `latest` 可能按字符串顺序排列，

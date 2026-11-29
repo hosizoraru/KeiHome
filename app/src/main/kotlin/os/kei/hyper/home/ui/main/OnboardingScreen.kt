@@ -69,9 +69,11 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.ChevronForward
-import top.yukonga.miuix.kmp.icon.glass.Ok
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -133,7 +135,7 @@ internal fun OnboardingScreen(model: HomeViewModel, page: Int, replay: Boolean,
           GlassIconButton(onClick = onBack, backdrop = backdrop, inheritTopBarMaterial = false,
             style = GlassDefaults.style(LocalKeiHomeDarkTheme.current), size = 56.dp,
             modifier = Modifier.testTag("setup.previous").semantics { role = Role.Button; contentDescription = previous }) {
-            Icon(MiuixIcons.Glass.ChevronBackward, null, Modifier.size(24.dp))
+            Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), null, Modifier.size(24.dp))
           }
         }
       }
@@ -141,7 +143,7 @@ internal fun OnboardingScreen(model: HomeViewModel, page: Int, replay: Boolean,
         0 -> R.string.setup_os4_start
         4 -> R.string.setup_os4_done
         else -> R.string.setup_os4_next
-      }), if (page == 4) MiuixIcons.Glass.Ok else MiuixIcons.Glass.ChevronForward,
+      }), if (page == 4) MiuixIcons.Symbol.Ok.toCachedImageVector() else MiuixIcons.Symbol.ChevronForward.toCachedImageVector(),
         onClick = onNext, trailingIcon = true, modifier = Modifier.widthIn(max = 260.dp).testTag("setup.next"))
     }
     }
@@ -188,7 +190,7 @@ internal fun OnboardingDesktopScreen(model: HomeViewModel, onBack: () -> Unit, o
         scrollBehavior = behavior,
         color = if (backdrop != null) androidx.compose.ui.graphics.Color.Transparent else MiuixTheme.colorScheme.surface,
         navigationIcon = { IconButton(onClick = onBack) {
-          Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back))
+          Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
         } })
     }
   }) { insets ->

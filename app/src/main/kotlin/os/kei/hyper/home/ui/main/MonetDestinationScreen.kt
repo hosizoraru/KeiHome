@@ -62,9 +62,11 @@ import os.kei.hyper.home.ui.components.KeiHomeTopAppBar as TopAppBar
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.Info
-import top.yukonga.miuix.kmp.icon.glass.UsageHelp
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val MonetTabs = listOf(MonetSection.OVERVIEW, MonetSection.COLORS, MonetSection.DETAILS, MonetSection.INSTALL)
@@ -93,7 +95,7 @@ internal fun MonetDestinationScreen(model: HomeViewModel, onBack: () -> Unit, on
   val items = listOf(
     NavigationItem(label = stringResource(R.string.monet_tab_overview), icon = actionIcon(PageActionIcon.MONET)),
     NavigationItem(label = stringResource(R.string.monet_page_colors), icon = actionIcon(PageActionIcon.CUSTOMIZE)),
-    NavigationItem(label = stringResource(R.string.monet_page_details), icon = MiuixIcons.Glass.Info),
+    NavigationItem(label = stringResource(R.string.monet_page_details), icon = MiuixIcons.Symbol.Info.toCachedImageVector()),
     NavigationItem(label = stringResource(R.string.monet_page_install), icon = actionIcon(PageActionIcon.UPDATE)),
   )
   var help by rememberSaveable { mutableStateOf(false) }
@@ -149,11 +151,11 @@ private fun MonetTabPage(model: HomeViewModel, section: MonetSection, backdrop: 
           scrollBehavior = behavior,
           color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
           navigationIcon = { IconButton(onClick = onBack) {
-            Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back))
+            Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
           } },
           actions = {
             IconButton(onClick = onHelp, modifier = Modifier.testTag("monet.help.open")) {
-              Icon(MiuixIcons.Glass.UsageHelp, stringResource(R.string.pack_guidance_title))
+              Icon(rememberSymbolPainter(MiuixIcons.Symbol.UsageHelp, defaultSize = 28.dp), stringResource(R.string.pack_guidance_title))
             }
             RefreshAction(model, 2, Modifier.testTag("monet.page.refresh"))
           },

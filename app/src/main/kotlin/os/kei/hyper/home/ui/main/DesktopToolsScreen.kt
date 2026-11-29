@@ -53,7 +53,8 @@ import os.kei.hyper.home.ui.components.KeiHomeScaffold as Scaffold
 import os.kei.hyper.home.ui.components.KeiHomeTopAppBar as TopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal data class DesktopAppearanceUiState(
@@ -87,7 +88,7 @@ internal fun DesktopToolsScreen(model: HomeViewModel, onBack: () -> Unit) {
       TopAppBar(title = stringResource(R.string.desktop_dark_mode_statusbar), scrollBehavior = behavior, expandable = false,
         color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
         navigationIcon = { IconButton(onClick = onBack) {
-          Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back))
+          Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
         } },
         actions = {
           Os4RefreshIconButton(busy = state.checking, onClick = { model.readDesktopAppearance() },

@@ -45,8 +45,9 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Info
-import top.yukonga.miuix.kmp.icon.glass.Ok
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val REFRESH_SUCCESS_DISMISS_MS = 3_500L
@@ -94,7 +95,7 @@ internal fun RefreshFeedback(model: HomeViewModel, page: Int) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         Icon(
-          if (value.failed) MiuixIcons.Glass.Info else MiuixIcons.Glass.Ok,
+          if (value.failed) MiuixIcons.Symbol.Info.toCachedImageVector() else MiuixIcons.Symbol.Ok.toCachedImageVector(),
           contentDescription = null,
           modifier = Modifier.size(18.dp),
           tint = accent,
@@ -155,7 +156,7 @@ internal fun IconPackRefreshFeedback(model: HomeViewModel, section: String? = nu
             animationSpec = tween(160), label = "icon-pack-refresh") { target ->
             Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
               if (target == RefreshPhase.LOADING) CircularProgressIndicator(size = 20.dp, strokeWidth = 2.dp)
-              else Icon(if (target == RefreshPhase.FAILED) MiuixIcons.Glass.Info else MiuixIcons.Glass.Ok,
+              else Icon(if (target == RefreshPhase.FAILED) MiuixIcons.Symbol.Info.toCachedImageVector() else MiuixIcons.Symbol.Ok.toCachedImageVector(),
                 null, Modifier.size(20.dp), tint = if (target == RefreshPhase.FAILED) MiuixTheme.colorScheme.error
                   else MiuixTheme.colorScheme.primary)
             }

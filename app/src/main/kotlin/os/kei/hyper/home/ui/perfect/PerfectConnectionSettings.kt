@@ -64,8 +64,9 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Link
-import top.yukonga.miuix.kmp.icon.glass.UsageHelp
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Link
+import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -119,7 +120,7 @@ internal fun PerfectConnectionSettings(enabled: Boolean = true, onSaved: () -> U
     onClickLabel = title,
     interactionSource = pressSource,
     modifier = Modifier.testTag("perfect.connection.open").glassPress(pressSource, canEdit),
-    startAction = { Os4IconBadge(MiuixIcons.Glass.Link, Os4BadgePalette.Teal) },
+    startAction = { Os4IconBadge(MiuixIcons.Symbol.Link.toCachedImageVector(), Os4BadgePalette.Teal) },
     onClick = {
       if (canEdit) {
         val saved = preferences.read()
@@ -171,7 +172,7 @@ internal fun PerfectConnectionSettings(enabled: Boolean = true, onSaved: () -> U
             Os4InfoPopup(
               title = stringResource(R.string.perfect_connection_acceleration),
               summary = stringResource(R.string.perfect_connection_acceleration_help),
-              icon = MiuixIcons.Glass.UsageHelp,
+              icon = MiuixIcons.Symbol.UsageHelp.toCachedImageVector(),
             )
           }
           GlassTextField(
@@ -220,7 +221,7 @@ internal fun PerfectConnectionSettings(enabled: Boolean = true, onSaved: () -> U
             Os4InfoPopup(
               title = stringResource(R.string.perfect_connection_proxy),
               summary = stringResource(R.string.perfect_connection_proxy_help),
-              icon = MiuixIcons.Glass.UsageHelp,
+              icon = MiuixIcons.Symbol.UsageHelp.toCachedImageVector(),
             )
           }
           Os4DropdownPreference(

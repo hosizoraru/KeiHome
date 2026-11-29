@@ -55,7 +55,8 @@ import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Theme
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -225,7 +226,7 @@ internal fun PerfectCompletionPreferences(
                   else R.string.system_fallback_perfect_download_title,
                 ),
                 summary = stringResource(R.string.icon_fallback_perfect_compact_summary),
-                icon = MiuixIcons.Glass.Theme,
+                icon = MiuixIcons.Symbol.Theme.toCachedImageVector(),
                 tint = Os4BadgePalette.Pink,
                 badgeText = if (localStyles.isNotEmpty()) {
                   stringResource(R.string.icon_fallback_perfect_count, localStyles.size)
@@ -265,7 +266,7 @@ internal fun PerfectCompletionPreferences(
                 else R.string.system_fallback_perfect_download_title,
               ),
               summary = stringResource(R.string.perfect_completion_choices_summary),
-              icon = MiuixIcons.Glass.Theme,
+              icon = MiuixIcons.Symbol.Theme.toCachedImageVector(),
               tint = Os4BadgePalette.Pink,
               badgeText = if (localStyles.isNotEmpty()) {
                 stringResource(R.string.icon_fallback_perfect_count, localStyles.size)

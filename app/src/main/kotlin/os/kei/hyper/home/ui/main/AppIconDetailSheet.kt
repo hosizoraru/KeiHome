@@ -49,8 +49,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Copy
-import top.yukonga.miuix.kmp.icon.glass.Ok
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Copy
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -142,7 +144,7 @@ internal fun AppIconDetailSheet(
           label = "detail-copy-icon",
         ) { done ->
           Icon(
-            imageVector = if (done) MiuixIcons.Glass.Ok else MiuixIcons.Glass.Copy,
+            imageVector = if (done) MiuixIcons.Symbol.Ok.toCachedImageVector() else MiuixIcons.Symbol.Copy.toCachedImageVector(),
             contentDescription = stringResource(
               if (done) R.string.browser_action_copied else R.string.browser_action_copy_package,
             ),
@@ -180,7 +182,7 @@ internal fun AppIconDetailSheet(
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          Icon(MiuixIcons.Glass.Ok, null, Modifier.size(15.dp), tint = accent)
+          Icon(rememberSymbolPainter(MiuixIcons.Symbol.Ok, defaultSize = 28.dp), null, Modifier.size(15.dp), tint = accent)
           Text(
             feedbackText.orEmpty(),
             style = MiuixTheme.textStyles.footnote1,

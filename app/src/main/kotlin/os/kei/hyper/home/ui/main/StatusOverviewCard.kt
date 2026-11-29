@@ -51,9 +51,10 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Info
-import top.yukonga.miuix.kmp.icon.glass.Ok
-import top.yukonga.miuix.kmp.icon.glass.Report
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Report
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
@@ -292,9 +293,9 @@ internal fun BoxScope.StatusOverviewCornerSymbol(tone: StatusTone, color: Color)
       label = "status-overview-symbol",
     ) { target ->
       val icon = when (target) {
-        StatusTone.READY -> MiuixIcons.Glass.Ok
-        StatusTone.WARNING, StatusTone.CHECKING -> MiuixIcons.Glass.Info
-        StatusTone.ERROR -> MiuixIcons.Glass.Report
+        StatusTone.READY -> MiuixIcons.Symbol.Ok.toCachedImageVector()
+        StatusTone.WARNING, StatusTone.CHECKING -> MiuixIcons.Symbol.Info.toCachedImageVector()
+        StatusTone.ERROR -> MiuixIcons.Symbol.Report.toCachedImageVector()
       }
       Icon(
         imageVector = icon,

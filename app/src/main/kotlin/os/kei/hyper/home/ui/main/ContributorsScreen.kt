@@ -48,9 +48,11 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.Edit
-import top.yukonga.miuix.kmp.icon.glass.Ok
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Edit
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private data class ContributorHighlight(
@@ -105,7 +107,7 @@ internal fun ContributorsScreen(onBack: () -> Unit) {
         color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
         navigationIcon = {
           IconButton(onClick = onBack, modifier = Modifier.testTag("contributors.back")) {
-            Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back))
+            Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
           }
         })
     }
@@ -126,7 +128,7 @@ internal fun ContributorsScreen(onBack: () -> Unit) {
             verticalAlignment = Alignment.Top,
           ) {
             Os4IconBadge(
-              icon = MiuixIcons.Glass.Ok,
+              icon = MiuixIcons.Symbol.Ok.toCachedImageVector(),
               tint = Os4BadgePalette.Pink,
               size = 40.dp,
               cornerRadius = 12.dp,
@@ -262,7 +264,7 @@ internal fun ContributorsScreen(onBack: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Os4IconBadge(
-              icon = MiuixIcons.Glass.Edit,
+              icon = MiuixIcons.Symbol.Edit.toCachedImageVector(),
               tint = Os4BadgePalette.Blue,
               size = 38.dp,
               cornerRadius = 11.dp,

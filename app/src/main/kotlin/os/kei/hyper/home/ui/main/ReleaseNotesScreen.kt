@@ -88,12 +88,14 @@ import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.ChevronForward
-import top.yukonga.miuix.kmp.icon.glass.Info
-import top.yukonga.miuix.kmp.icon.glass.Ok
-import top.yukonga.miuix.kmp.icon.glass.SelectAll
-import top.yukonga.miuix.kmp.icon.glass.UsageHelp
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.SelectAll
+import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
 import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -156,7 +158,7 @@ internal fun ReleaseNotesScreen(
           navigationIcon = {
             IconButton(onClick = leave, minHeight = 48.dp, minWidth = 48.dp,
               modifier = Modifier.testTag("release-notes.back")) {
-              Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back))
+              Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
             }
           },
           actions = {
@@ -168,7 +170,7 @@ internal fun ReleaseNotesScreen(
             ) {
               IconButton(onClick = { onReadVersions(releases.map { it.version }.toSet()) },
                 modifier = Modifier.testTag("release-notes.read-all")) {
-                Icon(MiuixIcons.Glass.SelectAll, stringResource(R.string.release_notes_ui_read_all))
+                Icon(rememberSymbolPainter(MiuixIcons.Symbol.SelectAll, defaultSize = 28.dp), stringResource(R.string.release_notes_ui_read_all))
               }
             }
           },
@@ -186,7 +188,7 @@ internal fun ReleaseNotesScreen(
       if (onContinue != null) {
         PageActionFab(
           label = stringResource(R.string.release_notes_ui_continue),
-          icon = MiuixIcons.Glass.ChevronForward,
+          icon = MiuixIcons.Symbol.ChevronForward.toCachedImageVector(),
           onClick = { onReadVersions(viewedVersions.toSet()); onContinue() },
           trailingIcon = true,
           onHeightChanged = { actionHeight = it },
@@ -238,7 +240,7 @@ internal fun ReleaseNotesScreen(
                 BasicComponent(title = stringResource(R.string.setup_title),
                   summary = stringResource(R.string.setup_replay_summary), onClick = onOpenGuide,
                   interactionSource = guidePress,
-                  startAction = { Os4IconBadge(MiuixIcons.Glass.UsageHelp, Os4BadgePalette.Blue) },
+                  startAction = { Os4IconBadge(MiuixIcons.Symbol.UsageHelp.toCachedImageVector(), Os4BadgePalette.Blue) },
                   endActions = {
                     Os4TrailingChevron()
                   },
@@ -297,7 +299,7 @@ private fun ReleaseNotesEmptyCard(onlyUnread: Boolean) {
         contentAlignment = Alignment.Center,
       ) {
         Icon(
-          if (onlyUnread) MiuixIcons.Glass.Ok else MiuixIcons.Glass.Info,
+          if (onlyUnread) MiuixIcons.Symbol.Ok.toCachedImageVector() else MiuixIcons.Symbol.Info.toCachedImageVector(),
           contentDescription = null,
           tint = accent,
           modifier = Modifier.size(22.dp),

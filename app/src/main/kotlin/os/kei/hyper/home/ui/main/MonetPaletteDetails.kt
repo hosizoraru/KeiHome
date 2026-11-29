@@ -40,8 +40,9 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Copy
-import top.yukonga.miuix.kmp.icon.glass.Ok
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Copy
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4CategoryTabs
 import os.kei.hyper.home.ui.components.IconPreviewMode
@@ -163,7 +164,7 @@ private fun MonetCopyableColor(label: String, color: Int, modifier: Modifier = M
         MonetColorSample(color)
         Crossfade(targetState = copyFeedback.copied, animationSpec = tween(160), label = "monet-copy-icon") { copied ->
           Icon(
-            imageVector = if (copied) MiuixIcons.Glass.Ok else MiuixIcons.Glass.Copy,
+            imageVector = if (copied) MiuixIcons.Symbol.Ok.toCachedImageVector() else MiuixIcons.Symbol.Copy.toCachedImageVector(),
             contentDescription = null,
             modifier = Modifier.size(20.dp),
             tint = if (copied) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceSecondary,

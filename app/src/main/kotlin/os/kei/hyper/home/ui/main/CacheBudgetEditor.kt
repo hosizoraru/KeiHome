@@ -35,7 +35,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Edit
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -53,7 +54,7 @@ internal fun CacheBudgetEditor(customBudget: Long, effectiveBudget: Long, onChan
     draft.setTextAndPlaceCursorAtEnd(budget.toString())
     show = true
   }, modifier = Modifier.testTag("cache.budget.edit")) {
-    Icon(MiuixIcons.Glass.Edit, stringResource(R.string.storage_edit_budget))
+    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Edit, defaultSize = 28.dp), stringResource(R.string.storage_edit_budget))
   }
   Os4DetailsSheet(show, onDismissRequest = { show = false }, title = stringResource(R.string.storage_budget_title)) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

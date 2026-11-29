@@ -81,9 +81,11 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.Layers
-import top.yukonga.miuix.kmp.icon.glass.UsageHelp
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -158,7 +160,7 @@ internal fun PerfectCustomStaticScreen(
           color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
           navigationIcon = {
             KeiHomeIconButton(onClick = onBack) {
-              Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back))
+              Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
             }
           },
           actions = {
@@ -166,7 +168,7 @@ internal fun PerfectCustomStaticScreen(
               title = stringResource(R.string.perfect_custom_static),
               summary = stringResource(R.string.perfect_custom_pair_help) + "\n" +
                 stringResource(R.string.perfect_custom_id_help),
-              icon = MiuixIcons.Glass.UsageHelp,
+              icon = MiuixIcons.Symbol.UsageHelp.toCachedImageVector(),
             )
           },
         )
@@ -232,7 +234,7 @@ internal fun PerfectCustomStaticScreen(
                 Modifier.size(44.dp).squircleBackground(MiuixTheme.colorScheme.primary.copy(alpha = 0.14f), 14.dp),
                 contentAlignment = Alignment.Center,
               ) {
-                Icon(MiuixIcons.Glass.Layers, contentDescription = null,
+                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Layers, defaultSize = 28.dp), contentDescription = null,
                   modifier = Modifier.size(22.dp), tint = MiuixTheme.colorScheme.primary)
               }
               Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -402,7 +404,7 @@ private fun CustomStaticEmptyStudio(busy: Boolean, onAdd: () -> Unit) {
             .squircleBorder(1.5.dp, scheme.primary.copy(alpha = 0.48f), 20.dp),
           contentAlignment = Alignment.Center,
         ) {
-          Icon(MiuixIcons.Glass.Layers, contentDescription = null, modifier = Modifier.size(32.dp),
+          Icon(rememberSymbolPainter(MiuixIcons.Symbol.Layers, defaultSize = 28.dp), contentDescription = null, modifier = Modifier.size(32.dp),
             tint = scheme.primary)
         }
       }

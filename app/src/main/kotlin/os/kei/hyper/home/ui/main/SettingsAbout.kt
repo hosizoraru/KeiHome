@@ -91,11 +91,13 @@ import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.Info
-import top.yukonga.miuix.kmp.icon.glass.Link
-import top.yukonga.miuix.kmp.icon.glass.Log
-import top.yukonga.miuix.kmp.icon.glass.Share
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Link
+import top.yukonga.miuix.kmp.icon.symbol.Log1
+import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -156,7 +158,7 @@ internal fun AboutScreen(model: HomeViewModel, onBack: () -> Unit, onOpenNotices
         expandable = false,
         color = MiuixTheme.colorScheme.surface,
         navigationIcon = { IconButton(onClick = onBack, minHeight = 48.dp, minWidth = 48.dp) {
-          Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back))
+          Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
         } },
         actions = {
           Os4CopyIconButton(
@@ -280,7 +282,7 @@ internal fun AboutLinks(showSource: Boolean, showNotices: Boolean, onOpenNotices
         onClickLabel = stringResource(R.string.settings_source_open),
         interactionSource = sourcePress,
         modifier = Modifier.glassPress(sourcePress),
-        startAction = { Os4IconBadge(MiuixIcons.Glass.Link, Os4BadgePalette.Indigo, size = 32.dp, cornerRadius = 9.dp, iconSize = 17.dp) },
+        startAction = { Os4IconBadge(MiuixIcons.Symbol.Link.toCachedImageVector(), Os4BadgePalette.Indigo, size = 32.dp, cornerRadius = 9.dp, iconSize = 17.dp) },
         endActions = {
           Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("GitHub", style = MiuixTheme.textStyles.footnote1,
@@ -302,7 +304,7 @@ internal fun AboutLinks(showSource: Boolean, showNotices: Boolean, onOpenNotices
         insideMargin = linkMargin,
         interactionSource = channelPress,
         modifier = Modifier.glassPress(channelPress),
-        startAction = { Os4IconBadge(MiuixIcons.Glass.Share, Os4BadgePalette.Blue, size = 32.dp, cornerRadius = 9.dp, iconSize = 17.dp) },
+        startAction = { Os4IconBadge(MiuixIcons.Symbol.Share.toCachedImageVector(), Os4BadgePalette.Blue, size = 32.dp, cornerRadius = 9.dp, iconSize = 17.dp) },
         onClick = {
           if (!UpdateChannel.open(context))
             android.widget.Toast.makeText(context, R.string.update_channel_failed, android.widget.Toast.LENGTH_LONG).show()
@@ -333,7 +335,7 @@ internal fun AboutLinks(showSource: Boolean, showNotices: Boolean, onOpenNotices
         onClick = onOpenNotices,
         interactionSource = noticesPress,
         modifier = Modifier.glassPress(noticesPress).testTag("about.notices"),
-        startAction = { Os4IconBadge(MiuixIcons.Glass.Log, Os4BadgePalette.Teal, size = 32.dp, cornerRadius = 9.dp, iconSize = 17.dp) },
+        startAction = { Os4IconBadge(MiuixIcons.Symbol.Log1.toCachedImageVector(), Os4BadgePalette.Teal, size = 32.dp, cornerRadius = 9.dp, iconSize = 17.dp) },
         endActions = { Os4TrailingChevron() },
       )
       hasPrevious = true
@@ -347,7 +349,7 @@ internal fun AboutLinks(showSource: Boolean, showNotices: Boolean, onOpenNotices
         onClick = onOpenContributors,
         interactionSource = contribPress,
         modifier = Modifier.glassPress(contribPress).testTag("about.contributors"),
-        startAction = { Os4IconBadge(MiuixIcons.Glass.Info, Os4BadgePalette.Pink, size = 32.dp, cornerRadius = 9.dp, iconSize = 17.dp) },
+        startAction = { Os4IconBadge(MiuixIcons.Symbol.Info.toCachedImageVector(), Os4BadgePalette.Pink, size = 32.dp, cornerRadius = 9.dp, iconSize = 17.dp) },
         endActions = { Os4TrailingChevron() },
       )
     }

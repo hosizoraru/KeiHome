@@ -26,11 +26,12 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.DisplayBrightness
-import top.yukonga.miuix.kmp.icon.glass.FullScreen
-import top.yukonga.miuix.kmp.icon.glass.HomeOutline
-import top.yukonga.miuix.kmp.icon.glass.Item
-import top.yukonga.miuix.kmp.icon.glass.Wallpaper
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.DisplayBrightness
+import top.yukonga.miuix.kmp.icon.symbol.FullScreen
+import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
+import top.yukonga.miuix.kmp.icon.symbol.Item
+import top.yukonga.miuix.kmp.icon.symbol.Wallpaper
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -43,11 +44,11 @@ internal fun DesktopPage(model: HomeViewModel, onOpenSection: (String) -> Unit) 
       sections.forEachIndexed { index, section ->
         if (index > 0) os.kei.hyper.home.ui.components.Os4InsetDivider()
         val (icon, tint) = when (section) {
-          DesktopSection.DOCK -> MiuixIcons.Glass.HomeOutline to os.kei.hyper.home.ui.components.Os4BadgePalette.Blue
-          DesktopSection.APPEARANCE -> MiuixIcons.Glass.Wallpaper to os.kei.hyper.home.ui.components.Os4BadgePalette.Purple
-          DesktopSection.DARK_MODE -> MiuixIcons.Glass.DisplayBrightness to os.kei.hyper.home.ui.components.Os4BadgePalette.Indigo
-          DesktopSection.ICONS -> MiuixIcons.Glass.Item to os.kei.hyper.home.ui.components.Os4BadgePalette.Pink
-          DesktopSection.NAVIGATION -> MiuixIcons.Glass.FullScreen to os.kei.hyper.home.ui.components.Os4BadgePalette.Teal
+          DesktopSection.DOCK -> MiuixIcons.Symbol.HomeScreen.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Blue
+          DesktopSection.APPEARANCE -> MiuixIcons.Symbol.Wallpaper.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Purple
+          DesktopSection.DARK_MODE -> MiuixIcons.Symbol.DisplayBrightness.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Indigo
+          DesktopSection.ICONS -> MiuixIcons.Symbol.Item.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Pink
+          DesktopSection.NAVIGATION -> MiuixIcons.Symbol.FullScreen.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Teal
           else -> actionIcon(PageActionIcon.PACKS) to MiuixTheme.colorScheme.primary
         }
         os.kei.hyper.home.ui.components.Os4NavigationRow(

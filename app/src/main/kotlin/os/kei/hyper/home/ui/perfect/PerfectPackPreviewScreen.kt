@@ -81,8 +81,9 @@ import os.kei.hyper.home.ui.components.KeiHomeTopAppBar as TopAppBar
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.Sort
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
 import os.kei.hyper.home.ui.main.HomeViewModel
@@ -364,7 +365,7 @@ internal fun PerfectListSortMenu(labels: List<Int>, selected: Int, reverse: Bool
   ))
   val selectedLabel = labels.getOrNull(selected)?.let { stringResource(it) }.orEmpty()
   OverlayIconCascadingDropdownMenu(entries = listOf(choices, direction) + filterEntries, modifier = modifier) {
-    Icon(MiuixIcons.Glass.Sort, "${stringResource(R.string.browser_sort)}: $selectedLabel",
+    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Sort1, defaultSize = 28.dp), "${stringResource(R.string.browser_sort)}: $selectedLabel",
       tint = if (selected != 0 || reverse || filtersActive)
         MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground)
   }
@@ -395,7 +396,7 @@ internal fun PerfectSubpage(
       TopAppBar(title = title, scrollBehavior = behavior,
         color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
         navigationIcon = {
-          IconButton(onClick = onBack) { Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back)) }
+          IconButton(onClick = onBack) { Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back)) }
         },
         actions = {
           actions()

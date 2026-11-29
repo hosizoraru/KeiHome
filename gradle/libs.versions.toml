@@ -36,7 +36,7 @@ junit = "4.13.2"
 jvmJson = "20260814"
 kotlin = "2.5.0-RC2"
 libxposed = "102.0.0"
-miuix = "0.9.5-e636bd6c-SNAPSHOT"
+miuix = "0.9.5-a0d90ac8-SNAPSHOT"
 lucide-icons = "2.2.1"
 materialColorUtilities = "6.1.0"
 mmkv = "2.4.3"
@@ -96,12 +96,11 @@ material-color-utilities = { module = "com.materialkolor:material-color-utilitie
 mmkv = { module = "com.tencent:mmkv", version.ref = "mmkv" }
 zipflinger = { module = "com.android:zipflinger", version.ref = "zipflinger" }
 miuix-ui = { module = "top.yukonga.miuix.kmp:miuix-ui-android", version.ref = "miuix" }
-miuix-icons = { module = "top.yukonga.miuix.kmp:miuix-icons-android", version.ref = "miuix" }
+miuix-icons-symbol = { module = "top.yukonga.miuix.kmp:miuix-icons-symbol-android", version.ref = "miuix" }
 miuix-blur = { module = "top.yukonga.miuix.kmp:miuix-blur-android", version.ref = "miuix" }
 miuix-preference = { module = "top.yukonga.miuix.kmp:miuix-preference-android", version.ref = "miuix" }
 miuix-nav = { module = "top.yukonga.miuix.kmp:miuix-nav-android", version.ref = "miuix" }
 miuix-glass = { module = "top.yukonga.miuix.kmp:miuix-glass-android", version.ref = "miuix" }
-miuix-glass-icons = { module = "top.yukonga.miuix.kmp:miuix-glass-icons-android", version.ref = "miuix" }
 miuix-material = { module = "top.yukonga.miuix.kmp:miuix-material-android", version.ref = "miuix" }
 
 [bundles]
@@ -126,7 +125,7 @@ runtime-alignment = [
   "jetbrains-annotations",
   "jspecify",
 ]
-miuix = ["miuix-ui", "miuix-icons", "miuix-blur", "miuix-preference", "miuix-nav", "miuix-glass", "miuix-glass-icons", "miuix-material"]
+miuix = ["miuix-ui", "miuix-icons-symbol", "miuix-blur", "miuix-preference", "miuix-nav", "miuix-glass", "miuix-material"]
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "androidGradlePlugin" }

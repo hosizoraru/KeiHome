@@ -56,8 +56,9 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Help
-import top.yukonga.miuix.kmp.icon.glass.Ok
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.Help
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -286,8 +287,8 @@ internal fun CapabilityPill(
     modifier = Modifier.semantics(mergeDescendants = true) { stateDescription = value },
     trailingContent = {
       when (status) {
-        IconCapabilityStatus.DETECTED -> Icon(MiuixIcons.Glass.Ok, null, Modifier.size(11.dp), tint = tint)
-        IconCapabilityStatus.UNKNOWN -> Icon(MiuixIcons.Glass.Help, null, Modifier.size(11.dp), tint = tint)
+        IconCapabilityStatus.DETECTED -> Icon(rememberSymbolPainter(MiuixIcons.Symbol.Ok, defaultSize = 28.dp), null, Modifier.size(11.dp), tint = tint)
+        IconCapabilityStatus.UNKNOWN -> Icon(rememberSymbolPainter(MiuixIcons.Symbol.Help, defaultSize = 28.dp), null, Modifier.size(11.dp), tint = tint)
         IconCapabilityStatus.NOT_DETECTED -> Text("\u2014", style = MiuixTheme.textStyles.footnote2, color = tint)
       }
     },

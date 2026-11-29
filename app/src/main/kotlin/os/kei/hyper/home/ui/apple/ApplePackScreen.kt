@@ -97,8 +97,9 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.More
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -371,7 +372,7 @@ internal fun ApplePackScreen(
           color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
           navigationIcon = {
             IconButton(onClick = { if (selecting) exitSelection() else onBack() }) {
-              Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back))
+              Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
             }
           },
           actions = {
@@ -418,7 +419,7 @@ internal fun ApplePackScreen(
                 ),
               )
               OverlayIconCascadingDropdownMenu(entries = listOf(transferActions)) {
-                Icon(MiuixIcons.Glass.More, stringResource(R.string.apple_mapping_transfer))
+                Icon(rememberSymbolPainter(MiuixIcons.Symbol.More, defaultSize = 28.dp), stringResource(R.string.apple_mapping_transfer))
               }
             }
           },

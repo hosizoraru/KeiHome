@@ -30,8 +30,9 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Ok
-import top.yukonga.miuix.kmp.icon.glass.Theme
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -59,7 +60,7 @@ internal fun AppIconDetailSourceCard(
           originAccent
         }
         Os4IconBadge(
-          icon = MiuixIcons.Glass.Theme,
+          icon = MiuixIcons.Symbol.Theme.toCachedImageVector(),
           tint = originBadgeTint,
           size = 36.dp,
           cornerRadius = 10.dp,
@@ -336,7 +337,7 @@ private fun TriggeredRuleItem(
     KeiHomeTriggeredRule.MONOCHROME_QUALITY_GUARD -> stringResource(R.string.browser_rule_mono_guard_desc)
   }
   Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-    MetadataPill(label = title, color = accent, leadingIcon = MiuixIcons.Glass.Ok)
+    MetadataPill(label = title, color = accent, leadingIcon = MiuixIcons.Symbol.Ok.toCachedImageVector())
     Text(
       description,
       style = MiuixTheme.textStyles.footnote2,

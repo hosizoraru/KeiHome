@@ -81,7 +81,8 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.More
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Date
@@ -460,7 +461,7 @@ internal fun PerfectResourceContent(state: PerfectPackState, busy: Boolean,
             enabled = !busy && (state.catalog != null || state.resourceBytes > 0),
             onClick = { showDelete = true }),
 
-        )))) { Icon(MiuixIcons.Glass.More, stringResource(R.string.perfect_resource_manage),
+        )))) { Icon(rememberSymbolPainter(MiuixIcons.Symbol.More, defaultSize = 28.dp), stringResource(R.string.perfect_resource_manage),
           Modifier.testTag("perfect.resources.manage")) }
     },
     floatingActionButton = { dialogs() },

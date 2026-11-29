@@ -93,8 +93,9 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.Filter
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -268,7 +269,7 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
           color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
           navigationIcon = {
             IconButton(onClick = { back() }) {
-              Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back))
+              Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
             }
           },
           actions = {
@@ -279,8 +280,7 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
                 onClick = { controller.setShowHidden(!state.showHidden) },
               ),
             )))) {
-              Icon(
-                MiuixIcons.Glass.Filter,
+              Icon(rememberSymbolPainter(MiuixIcons.Symbol.Filter, defaultSize = 28.dp),
                 stringResource(R.string.icon_inventory_show_hidden),
                 tint = if (state.showHidden) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground,
               )

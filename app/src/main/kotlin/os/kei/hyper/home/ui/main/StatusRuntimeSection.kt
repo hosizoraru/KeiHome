@@ -45,7 +45,8 @@ import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Link
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -209,7 +210,7 @@ private fun RuntimeStatusCard(
   val apiLabel = state.apiVersion?.let { "API $it" }
   DashboardSheetCard(
     title = stringResource(R.string.dashboard_runtime),
-    icon = MiuixIcons.Glass.Link,
+    icon = MiuixIcons.Symbol.Link.toCachedImageVector(),
     iconTint = badgeTint,
     headerEnd = if (launcherPidLabel != null || apiLabel != null) {
       {
@@ -229,7 +230,7 @@ private fun RuntimeStatusCard(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Os4IconBadge(MiuixIcons.Glass.Link, badgeTint)
+        Os4IconBadge(MiuixIcons.Symbol.Link.toCachedImageVector(), badgeTint)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
           Text(
             stringResource(presentation.title),

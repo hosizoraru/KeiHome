@@ -20,7 +20,8 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronForward
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** One disclosure action and one trailing affordance, independent of a card's navigation actions. */
@@ -43,7 +44,7 @@ internal fun Os4DisclosureHeader(
     label = "disclosure-chevron",
   )
   val indicator: @Composable RowScope.() -> Unit = {
-    Icon(MiuixIcons.Glass.ChevronForward, null,
+    Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward, defaultSize = 28.dp), null,
       modifier = Modifier.size(16.dp).testTag("disclosure.indicator").graphicsLayer { rotationZ = rotation },
       tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
   }

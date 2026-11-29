@@ -76,11 +76,12 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.Info
-import top.yukonga.miuix.kmp.icon.glass.Filter
-import top.yukonga.miuix.kmp.icon.glass.Search
-import top.yukonga.miuix.kmp.icon.glass.Sort
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Filter
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -210,19 +211,19 @@ internal fun NavigationBackdropContent(
         expandable = true,
         color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
         navigationIcon = { IconButton(onClick = onBack) {
-          Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back))
+          Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
         } },
         actions = {
           if (isApps) {
             IconButton(onClick = { revealSearch() }, modifier = Modifier.testTag("nav-backdrop.open.search")) {
-              Icon(MiuixIcons.Glass.Search, stringResource(R.string.nav_backdrop_search))
+              Icon(rememberSymbolPainter(MiuixIcons.Symbol.Search, defaultSize = 28.dp), stringResource(R.string.nav_backdrop_search))
             }
             NavigationBackdropAppMenus(origin, sort, reverse, canRefresh = !state.loading && !state.saving,
               onOrigin = { origin = it; list.requestScrollToItem(0) },
               onSort = { sort = it; list.requestScrollToItem(0) },
               onReverse = { reverse = !reverse; list.requestScrollToItem(0) }, onRefresh = onRefresh)
           } else IconButton(modifier = Modifier.testTag("nav-backdrop.help"), onClick = { helpOpen = true }) {
-            Icon(MiuixIcons.Glass.Info, stringResource(R.string.nav_backdrop_help))
+            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Info, defaultSize = 28.dp), stringResource(R.string.nav_backdrop_help))
           }
         },
         bottomContent = {
@@ -426,7 +427,7 @@ private fun NavigationBackdropAppMenus(origin: AppOrigin, sort: AppSort, reverse
     onClick = onRefresh)))
   OverlayIconCascadingDropdownMenu(entries = if (canRefresh) listOf(origins, refresh) else listOf(origins),
     modifier = Modifier.testTag("nav-backdrop.filter")) {
-    Icon(MiuixIcons.Glass.Filter, stringResource(R.string.preserved_icons_filter, stringResource(origin.title)),
+    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Filter, defaultSize = 28.dp), stringResource(R.string.preserved_icons_filter, stringResource(origin.title)),
       tint = if (origin == AppOrigin.ALL) MiuixTheme.colorScheme.onBackground else MiuixTheme.colorScheme.primary)
   }
   val orders = DropdownEntry(items = AppSort.entries.map { value ->
@@ -435,7 +436,7 @@ private fun NavigationBackdropAppMenus(origin: AppOrigin, sort: AppSort, reverse
   val direction = DropdownEntry(items = listOf(DropdownItem(text = stringResource(R.string.browser_sort_reverse),
     selected = reverse, onClick = onReverse)))
   OverlayIconCascadingDropdownMenu(entries = listOf(orders, direction), modifier = Modifier.testTag("nav-backdrop.sort")) {
-    Icon(MiuixIcons.Glass.Sort, stringResource(R.string.preserved_icons_sort, stringResource(sort.title)),
+    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Sort1, defaultSize = 28.dp), stringResource(R.string.preserved_icons_sort, stringResource(sort.title)),
       tint = if (sort == AppSort.NAME && !reverse) MiuixTheme.colorScheme.onBackground else MiuixTheme.colorScheme.primary)
   }
 }

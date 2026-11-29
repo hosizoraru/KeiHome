@@ -84,9 +84,11 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.Link
-import top.yukonga.miuix.kmp.icon.glass.UsageHelp
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Link
+import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -153,14 +155,14 @@ internal fun LogSettingsScreen(onBack: () -> Unit) {
           color = if (backdrop != null) Color.Transparent else scheme.surface,
           navigationIcon = {
             IconButton(onClick = onBack) {
-              Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back))
+              Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
             }
           },
           actions = {
             Os4InfoPopup(
               title = stringResource(R.string.logs_app_title),
               summary = stringResource(R.string.logs_app_note),
-              icon = MiuixIcons.Glass.UsageHelp,
+              icon = MiuixIcons.Symbol.UsageHelp.toCachedImageVector(),
             )
             Os4RefreshIconButton(
               busy = loadingStats,
@@ -356,7 +358,7 @@ internal fun LogSettingsScreen(onBack: () -> Unit) {
         Os4NavigationRow(
           title = stringResource(R.string.logs_function_title),
           summary = stringResource(R.string.logs_scope),
-          icon = MiuixIcons.Glass.Link,
+          icon = MiuixIcons.Symbol.Link.toCachedImageVector(),
           tint = Os4BadgePalette.Blue,
           badgeText = "LSPosed",
           onClick = openFrameworkLogs,

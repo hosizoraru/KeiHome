@@ -59,9 +59,10 @@ import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronForward
-import top.yukonga.miuix.kmp.icon.glass.Filter
-import top.yukonga.miuix.kmp.icon.glass.Sort
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Filter
+import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import os.kei.hyper.home.ui.components.OverlayIconCascadingDropdownMenu
 import os.kei.hyper.home.ui.components.IconPreviewComparison
 import os.kei.hyper.home.ui.components.IconPreviewMode
@@ -113,7 +114,7 @@ internal fun AppleMappingFilterMenu(filter: AppleMappingFilter, region: String, 
     }),
   ))
   OverlayIconCascadingDropdownMenu(entries = listOf(groups, reset)) {
-    Icon(MiuixIcons.Glass.Filter, stringResource(R.string.filter_title), tint =
+    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Filter, defaultSize = 28.dp), stringResource(R.string.filter_title), tint =
       if (filter != AppleMappingFilter.ALL || region.isNotBlank()) MiuixTheme.colorScheme.primary
       else MiuixTheme.colorScheme.onBackground)
   }
@@ -265,7 +266,7 @@ internal fun LazyListScope.appleMappingCards(rows: List<AppleMappingRow>, state:
             Text(row.target.label, Modifier.weight(1f), style = MiuixTheme.textStyles.body1,
               maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (app != null) {
-              Icon(MiuixIcons.Glass.ChevronForward, null, Modifier.size(18.dp),
+              Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward, defaultSize = 28.dp), null, Modifier.size(18.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceSecondary)
               Text(app.name, Modifier.weight(1f), style = MiuixTheme.textStyles.body1,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)

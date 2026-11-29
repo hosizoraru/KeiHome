@@ -47,8 +47,9 @@ import top.yukonga.miuix.kmp.basic.SearchBarDefaults
 import top.yukonga.miuix.kmp.basic.SearchClearButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Search
-import top.yukonga.miuix.kmp.icon.glass.Close
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -132,7 +133,7 @@ internal fun LocalizedInputField(
                 start = SearchBarDefaults.LeadingIconStartPadding,
                 end = SearchBarDefaults.LeadingIconEndPadding,
               ),
-              imageVector = MiuixIcons.Glass.Search,
+              imageVector = MiuixIcons.Symbol.Search.toCachedImageVector(),
               tint = MiuixTheme.colorScheme.onSurfaceContainerHigh,
               contentDescription = null,
             )
@@ -158,7 +159,7 @@ internal fun LocalizedInputField(
               modifier = clearBounds.clip(CircleShape)
                 .os4Clickable(enabled = false, role = Role.Button, onClickLabel = clear) {}
                 .padding(12.dp),
-              imageVector = MiuixIcons.Glass.Close,
+              imageVector = MiuixIcons.Symbol.Close1.toCachedImageVector(),
               tint = MiuixTheme.colorScheme.onSurfaceContainerHighest,
               contentDescription = clear,
             )

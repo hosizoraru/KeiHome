@@ -54,10 +54,12 @@ import os.kei.hyper.home.ui.components.KeiHomeScaffold as Scaffold
 import os.kei.hyper.home.ui.components.KeiHomeTopAppBar as TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.DisplayBrightness
-import top.yukonga.miuix.kmp.icon.glass.Layers
-import top.yukonga.miuix.kmp.icon.glass.UsageHelp
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.DisplayBrightness
+import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import os.kei.hyper.home.ui.apple.ApplePackDestination
 import os.kei.hyper.home.ui.apple.ApplePackSearchDestination
@@ -164,7 +166,7 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
         }), scrollBehavior = behavior,
           color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
           navigationIcon = { IconButton(onClick = onBack) {
-            Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back))
+            Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
           } }, actions = {
             when (contentSection) {
               "installed", "imported" -> PackHelpAction(
@@ -175,7 +177,7 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
                 title = stringResource(R.string.pack_guidance_title),
                 summary = stringResource(R.string.extra_icons_instructions),
                 modifier = Modifier.testTag("extra-icons.help"),
-                icon = MiuixIcons.Glass.UsageHelp)
+                icon = MiuixIcons.Symbol.UsageHelp.toCachedImageVector())
               "fallback-settings" -> Os4InfoPopup(
                 title = stringResource(R.string.icon_fallback_title),
                 summary = stringResource(R.string.icon_fallback_priority_rules) + "\n\n" +
@@ -183,7 +185,7 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
                   stringResource(R.string.system_fallback_update_note),
                 presentation = os.kei.hyper.home.ui.components.Os4InfoPresentation.Sheet,
                 modifier = Modifier.testTag("icon-fallback.help"),
-                icon = MiuixIcons.Glass.UsageHelp)
+                icon = MiuixIcons.Symbol.UsageHelp.toCachedImageVector())
               "coloros" -> PackHelpAction(colorOsPackGuidance(prefs.autoApplyIconPack), PackGuidancePage.COLOROS)
             }
             if (section == "installed" || section == "imported") {
@@ -347,7 +349,7 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
             Os4NavigationRow(
               title = stringResource(R.string.extra_icons_title),
               summary = stringResource(R.string.extra_icons_entry),
-              icon = MiuixIcons.Glass.DisplayBrightness,
+              icon = MiuixIcons.Symbol.DisplayBrightness.toCachedImageVector(),
               tint = Os4BadgePalette.Orange,
               badgeText = extraCount.takeIf { it > 0 }?.toString(),
               modifier = Modifier.testTag("icon-packs.open-extra-icons"),
@@ -357,7 +359,7 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
             Os4NavigationRow(
               title = stringResource(R.string.icon_fallback_title),
               summary = stringResource(R.string.icon_fallback_entry_summary),
-              icon = MiuixIcons.Glass.Layers,
+              icon = MiuixIcons.Symbol.Layers.toCachedImageVector(),
               tint = Os4BadgePalette.Pink,
               badgeText = fallbackLabel,
               modifier = Modifier.testTag("icon-fallback.entry"),

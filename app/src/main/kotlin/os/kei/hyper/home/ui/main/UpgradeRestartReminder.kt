@@ -39,9 +39,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.HomeOutline
-import top.yukonga.miuix.kmp.icon.glass.Info
-import top.yukonga.miuix.kmp.icon.glass.Refresh
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val SYSTEM_LAUNCHER_PACKAGE = "com.miui.home"
@@ -69,7 +70,7 @@ internal fun UpgradeRestartReminder(version: String, onAcknowledged: (String) ->
     summary = stringResource(R.string.upgrade_restart_body, version),
     artwork = {
       Os4IconBadge(
-        icon = MiuixIcons.Glass.Refresh,
+        icon = MiuixIcons.Symbol.Refresh.toCachedImageVector(),
         tint = Os4BadgePalette.Blue,
         size = 44.dp,
         cornerRadius = 13.dp,
@@ -95,7 +96,7 @@ internal fun UpgradeRestartReminder(version: String, onAcknowledged: (String) ->
         ) {
           Column(Modifier.fillMaxWidth()) {
             RestartReasonSection(
-              icon = MiuixIcons.Glass.Info,
+              icon = MiuixIcons.Symbol.Info.toCachedImageVector(),
               title = stringResource(R.string.upgrade_restart_reason_title),
               body = stringResource(R.string.upgrade_restart_reason_body),
             )
@@ -104,7 +105,7 @@ internal fun UpgradeRestartReminder(version: String, onAcknowledged: (String) ->
               color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.10f),
             )
             RestartReasonSection(
-              icon = MiuixIcons.Glass.HomeOutline,
+              icon = MiuixIcons.Symbol.HomeScreen.toCachedImageVector(),
               title = stringResource(R.string.upgrade_restart_steps_title),
               body = stringResource(R.string.upgrade_restart_steps_body),
             )

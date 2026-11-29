@@ -43,9 +43,10 @@ import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Copy
-import top.yukonga.miuix.kmp.icon.glass.Ok
-import top.yukonga.miuix.kmp.icon.glass.Refresh
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.Copy
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -136,8 +137,7 @@ internal fun Os4RefreshIconButton(
     ) { loading ->
       Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (loading) CircularProgressIndicator(size = 22.dp, strokeWidth = 2.dp)
-        else Icon(
-          MiuixIcons.Glass.Refresh,
+        else Icon(rememberSymbolPainter(MiuixIcons.Symbol.Refresh, defaultSize = 28.dp),
           contentDescription = null,
           modifier = Modifier.size(26.dp),
           tint = MiuixTheme.colorScheme.onBackground,
@@ -200,7 +200,7 @@ internal fun Os4CopyIconButton(
     ) { done ->
       Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Icon(
-          imageVector = if (done) MiuixIcons.Glass.Ok else MiuixIcons.Glass.Copy,
+          imageVector = if (done) MiuixIcons.Symbol.Ok.toCachedImageVector() else MiuixIcons.Symbol.Copy.toCachedImageVector(),
           contentDescription = null,
           modifier = Modifier.size(if (done) 22.dp else 26.dp),
           tint = if (done) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground,

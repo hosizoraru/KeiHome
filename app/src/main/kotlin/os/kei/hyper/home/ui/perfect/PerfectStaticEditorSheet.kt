@@ -79,10 +79,12 @@ import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.Close
-import top.yukonga.miuix.kmp.icon.glass.GridView
-import top.yukonga.miuix.kmp.icon.glass.Ok
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.GridView
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal data class StaticDraft(val id: String? = null, val pair: PerfectCustomStatic? = null)
@@ -186,7 +188,7 @@ internal fun PerfectStaticEditorSheet(
         style = top.yukonga.miuix.kmp.material.GlassDefaults.style(dark),
       ) {
         Icon(
-          if (pickingApp) MiuixIcons.Glass.ChevronBackward else MiuixIcons.Glass.Close,
+          if (pickingApp) MiuixIcons.Symbol.ChevronBackward.toCachedImageVector() else MiuixIcons.Symbol.Close1.toCachedImageVector(),
           contentDescription = stringResource(if (pickingApp) R.string.pack_back else android.R.string.cancel),
         )
       }
@@ -203,8 +205,7 @@ internal fun PerfectStaticEditorSheet(
           backdrop = LocalKeiHomeBackdrop.current,
           style = top.yukonga.miuix.kmp.material.GlassDefaults.style(dark),
         ) {
-          Icon(
-            MiuixIcons.Glass.Ok,
+          Icon(rememberSymbolPainter(MiuixIcons.Symbol.Ok, defaultSize = 28.dp),
             contentDescription = stringResource(R.string.perfect_custom_save),
             tint = if (canSave) MiuixTheme.colorScheme.primary
             else MiuixTheme.colorScheme.onSurfaceSecondary.copy(alpha = 0.35f),
@@ -276,7 +277,7 @@ internal fun PerfectStaticEditorSheet(
                 enabled = available,
                 interactionSource = pickAppPress,
                 startAction = {
-                  Icon(MiuixIcons.Glass.GridView, contentDescription = null, modifier = Modifier.size(20.dp),
+                  Icon(rememberSymbolPainter(MiuixIcons.Symbol.GridView, defaultSize = 28.dp), contentDescription = null, modifier = Modifier.size(20.dp),
                     tint = MiuixTheme.colorScheme.primary)
                 },
                 endActions = { Os4TrailingChevron() },
@@ -288,7 +289,7 @@ internal fun PerfectStaticEditorSheet(
                 title = resolvedAppLabel ?: id,
                 summary = if (resolvedAppLabel != null) id else stringResource(R.string.perfect_custom_id),
                 startAction = {
-                  Icon(MiuixIcons.Glass.GridView, contentDescription = null, modifier = Modifier.size(20.dp),
+                  Icon(rememberSymbolPainter(MiuixIcons.Symbol.GridView, defaultSize = 28.dp), contentDescription = null, modifier = Modifier.size(20.dp),
                     tint = MiuixTheme.colorScheme.primary)
                 },
               )

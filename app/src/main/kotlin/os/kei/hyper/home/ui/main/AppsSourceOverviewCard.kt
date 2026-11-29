@@ -31,7 +31,8 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Theme
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -56,7 +57,7 @@ internal fun AppsSourceOverviewCard(
         if (syncing) {
           CircularProgressIndicator(size = 14.dp, strokeWidth = 2.dp)
         } else {
-          Icon(MiuixIcons.Glass.Theme, null, Modifier.size(16.dp), tint = MiuixTheme.colorScheme.onSurfaceSecondary)
+          Icon(rememberSymbolPainter(MiuixIcons.Symbol.Theme, defaultSize = 28.dp), null, Modifier.size(16.dp), tint = MiuixTheme.colorScheme.onSurfaceSecondary)
         }
         Text(
           stringResource(if (syncing) R.string.browser_source_syncing else R.string.browser_source_unavailable),
@@ -86,7 +87,7 @@ internal fun AppsSourceOverviewCard(
           horizontalArrangement = Arrangement.spacedBy(8.dp),
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Icon(MiuixIcons.Glass.Theme, null, Modifier.size(15.dp), tint = MiuixTheme.colorScheme.primary)
+          Icon(rememberSymbolPainter(MiuixIcons.Symbol.Theme, defaultSize = 28.dp), null, Modifier.size(15.dp), tint = MiuixTheme.colorScheme.primary)
           Text(
             source.pack.displayName,
             modifier = Modifier.weight(1f),

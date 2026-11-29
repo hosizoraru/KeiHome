@@ -48,7 +48,8 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Layers
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -67,7 +68,7 @@ internal fun IconFallbackSettingsEntry(onOpen: (String) -> Unit) {
     Os4NavigationRow(
       title = stringResource(R.string.icon_fallback_title),
       summary = stringResource(R.string.icon_fallback_entry_summary),
-      icon = MiuixIcons.Glass.Layers,
+      icon = MiuixIcons.Symbol.Layers.toCachedImageVector(),
       tint = Os4BadgePalette.Pink,
       modifier = Modifier.testTag("icon-fallback.entry"),
       onClick = { onOpen("fallback-settings") },

@@ -39,8 +39,10 @@ import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.symbol.SymbolWeights
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
@@ -178,5 +180,10 @@ internal fun Os4TrailingChevron(
   modifier: Modifier = Modifier,
   tint: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
 ) {
-  Icon(MiuixIcons.Glass.ChevronForward, contentDescription = null, modifier = modifier.size(16.dp), tint = tint)
+  Icon(
+    painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward, weight = SymbolWeights.Light),
+    contentDescription = null,
+    modifier = modifier.size(16.dp),
+    tint = tint,
+  )
 }

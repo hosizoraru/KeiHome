@@ -38,7 +38,8 @@ import os.kei.hyper.home.ui.components.KeiHomeScaffold as Scaffold
 import os.kei.hyper.home.ui.components.KeiHomeTopAppBar as TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -118,7 +119,7 @@ internal fun SettingsDestinationScreen(model: HomeViewModel, route: String, onBa
           }
         },
         navigationIcon = { IconButton(onClick = onBack) {
-          Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back))
+          Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
         } })
     }
   }) { insets ->

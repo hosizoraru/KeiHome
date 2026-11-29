@@ -84,11 +84,13 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.Filter
-import top.yukonga.miuix.kmp.icon.glass.GridView
-import top.yukonga.miuix.kmp.icon.glass.Sort
-import top.yukonga.miuix.kmp.icon.glass.UsageHelp
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.Filter
+import top.yukonga.miuix.kmp.icon.symbol.GridView
+import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
 import os.kei.hyper.home.ui.components.KeiHomeScaffold as Scaffold
@@ -294,12 +296,12 @@ internal fun PreservedIconsPage(
       TopAppBar(title = stringResource(R.string.preserved_icons_title), scrollBehavior = behavior,
         color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
         navigationIcon = { IconButton(onClick = onBack) {
-          Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back))
+          Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
         } }, actions = {
           os.kei.hyper.home.ui.components.Os4InfoPopup(
             title = stringResource(R.string.preserved_icons_title),
             summary = stringResource(R.string.preserved_icons_explanation),
-            icon = top.yukonga.miuix.kmp.icon.MiuixIcons.Glass.UsageHelp,
+            icon = top.yukonga.miuix.kmp.icon.MiuixIcons.Symbol.UsageHelp.toCachedImageVector(),
           )
           PreservedIconsFilter(origin, showHidden, onOriginChange = { origin = it },
             onShowHiddenChange = onShowHiddenChange,
@@ -439,7 +441,7 @@ private fun PreservedIconsFilter(origin: Int, showHidden: Boolean,
     entries = listOf(sources, hidden, reset),
     modifier = Modifier.testTag("preserved-icons.filter"),
   ) {
-    Icon(MiuixIcons.Glass.Filter,
+    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Filter, defaultSize = 28.dp),
       contentDescription = stringResource(R.string.preserved_icons_filter,
         stringResource(origins[origin.coerceIn(origins.indices)])),
       tint = if (origin == 0 && !showHidden) MiuixTheme.colorScheme.onBackground else MiuixTheme.colorScheme.primary)
@@ -458,7 +460,7 @@ private fun PreservedIconsSort(sort: Int, reverse: Boolean, onSortChange: (Int) 
   ))
   OverlayIconCascadingDropdownMenu(entries = listOf(choices, direction),
     modifier = Modifier.testTag("preserved-icons.sort")) {
-    Icon(MiuixIcons.Glass.Sort,
+    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Sort1, defaultSize = 28.dp),
       contentDescription = stringResource(R.string.preserved_icons_sort, stringResource(labels[sort.coerceIn(labels.indices)])),
       tint = if (sort != 0 || reverse) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground)
   }
@@ -492,6 +494,6 @@ internal fun OriginalPreservedIcon(app: PreservedIconApp?, inventory: PreservedI
 
 @Composable
 private fun PreservedIconPlaceholder() {
-  Icon(MiuixIcons.Glass.GridView, contentDescription = null, modifier = Modifier.size(44.dp),
+  Icon(rememberSymbolPainter(MiuixIcons.Symbol.GridView, defaultSize = 28.dp), contentDescription = null, modifier = Modifier.size(44.dp),
     tint = MiuixTheme.colorScheme.onSurfaceSecondary)
 }

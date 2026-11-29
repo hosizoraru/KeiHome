@@ -56,7 +56,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Info
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -87,7 +88,7 @@ class MiuixSnapshotDeviceTest {
           val source = rememberLayerBackdrop()
           KeiHomeScaffold(backdrop = source.takeIf { blur }, topBar = {},
             floatingToolbar = {
-              PageActionFab("Install ColorOS icons", MiuixIcons.Glass.Info, { taps++ },
+              PageActionFab("Install ColorOS icons", MiuixIcons.Symbol.Info.toCachedImageVector(), { taps++ },
                 modifier = Modifier.testTag("snapshot.action"), enabled = enabled, busy = busy)
             }) { padding ->
             Box(Modifier.fillMaxSize().layerBackdrop(source)
@@ -140,7 +141,7 @@ class MiuixSnapshotDeviceTest {
         MiuixTheme {
           Column {
             KeiHomeNavigationBar(AppNavigationBarStyle.OS4_GLASS,
-              List(5) { NavigationItem("Tab $it", MiuixIcons.Glass.Info) }, selected,
+              List(5) { NavigationItem("Tab $it", MiuixIcons.Symbol.Info.toCachedImageVector()) }, selected,
               { selected = it; selections++ }, badge = { index ->
                 if (badges && index in setOf(0, 4)) ({
                   Badge(Modifier.semantics { contentDescription = "Badge $index" })

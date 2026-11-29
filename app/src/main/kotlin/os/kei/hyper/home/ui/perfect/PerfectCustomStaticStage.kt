@@ -59,8 +59,9 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ImageOutline
-import top.yukonga.miuix.kmp.icon.glass.Ok
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.Image as SymbolImage
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -281,7 +282,7 @@ internal fun ReadinessChip(label: String, ready: Boolean) {
     horizontalArrangement = Arrangement.spacedBy(4.dp),
     verticalAlignment = Alignment.CenterVertically,
   ) {
-    if (ready) Icon(MiuixIcons.Glass.Ok, contentDescription = null, modifier = Modifier.size(12.dp), tint = color)
+    if (ready) Icon(rememberSymbolPainter(MiuixIcons.Symbol.Ok, defaultSize = 28.dp), contentDescription = null, modifier = Modifier.size(12.dp), tint = color)
     Text(label, style = MiuixTheme.textStyles.footnote2, color = color, fontWeight = FontWeight.Medium)
   }
 }
@@ -329,7 +330,7 @@ internal fun StaticLayerCard(
           overflow = TextOverflow.Ellipsis)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
           Text(file, style = MiuixTheme.textStyles.footnote2, color = accent, fontWeight = FontWeight.Medium)
-          if (loaded) Icon(MiuixIcons.Glass.Ok, contentDescription = null, modifier = Modifier.size(13.dp), tint = accent)
+          if (loaded) Icon(rememberSymbolPainter(MiuixIcons.Symbol.Ok, defaultSize = 28.dp), contentDescription = null, modifier = Modifier.size(13.dp), tint = accent)
         }
       }
       StaticArtwork(
@@ -395,8 +396,7 @@ internal fun StaticArtwork(
     Crossfade(targetState = layers, animationSpec = tween(180), label = "static-artwork") { activeLayers ->
       Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (activeLayers.isEmpty()) {
-          Icon(
-            MiuixIcons.Glass.ImageOutline,
+          Icon(rememberSymbolPainter(MiuixIcons.Symbol.SymbolImage, defaultSize = 28.dp),
             contentDescription = description,
             modifier = Modifier.size(28.dp),
             tint = when (backdropMode) {

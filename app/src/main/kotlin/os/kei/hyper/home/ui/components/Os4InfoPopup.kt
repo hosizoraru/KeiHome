@@ -70,7 +70,8 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Info
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils
@@ -96,7 +97,7 @@ fun Os4InfoPopup(
   contentDescription: String = stringResource(R.string.info_os4_show, title),
   enabled: Boolean = true,
   backdrop: Backdrop? = LocalKeiHomeBackdrop.current,
-  icon: ImageVector = MiuixIcons.Glass.Info,
+  icon: ImageVector = MiuixIcons.Symbol.Info.toCachedImageVector(),
   presentation: Os4InfoPresentation = Os4InfoPresentation.Popup,
   leadSummary: String? = null,
   horizontalAlignment: Alignment.Horizontal = Alignment.End,
@@ -168,7 +169,7 @@ internal fun Os4TitleInfoButton(
     contentDescription = contentDescription,
     enabled = enabled,
     backdrop = LocalKeiHomeBackdrop.current,
-    icon = MiuixIcons.Glass.Info,
+    icon = MiuixIcons.Symbol.Info.toCachedImageVector(),
     iconSize = iconSize,
     iconTint = tint,
     activeIconTint = activeTint,
@@ -189,8 +190,7 @@ internal fun Os4TitleInfoButton(
         .then(state.anchorModifier(15.dp))
         .then(state.triggerSemanticsModifier),
     ) {
-      Icon(
-        imageVector = MiuixIcons.Glass.Info,
+      Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Info, defaultSize = 28.dp),
         contentDescription = null,
         modifier = Modifier.size(iconSize).then(state.anchorContentModifier),
         tint = state.animatedIconTint,

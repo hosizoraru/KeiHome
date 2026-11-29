@@ -46,7 +46,8 @@ import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Theme
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -120,7 +121,7 @@ internal fun AppScalePreference(percent: Int, onChange: (Int) -> Unit) {
               horizontalArrangement = Arrangement.spacedBy(10.dp),
               verticalAlignment = Alignment.CenterVertically,
             ) {
-              Os4IconBadge(MiuixIcons.Glass.Theme, Os4BadgePalette.Pink, size = 32.dp, cornerRadius = 10.dp, iconSize = 17.dp)
+              Os4IconBadge(MiuixIcons.Symbol.Theme.toCachedImageVector(), Os4BadgePalette.Pink, size = 32.dp, cornerRadius = 10.dp, iconSize = 17.dp)
               Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(stringResource(R.string.app_name), style = MiuixTheme.textStyles.body1, fontWeight = FontWeight.Medium)
                 Text(

@@ -66,7 +66,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Info
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -354,5 +355,5 @@ class AdaptiveChromeDeviceTest {
   }
 
   private fun destinations() = listOf("Status", "Apps", "Icons", "Desktop", "Settings")
-    .map { NavigationItem(it, MiuixIcons.Glass.Info) }
+    .map { NavigationItem(it, MiuixIcons.Symbol.Info.toCachedImageVector()) }
 }

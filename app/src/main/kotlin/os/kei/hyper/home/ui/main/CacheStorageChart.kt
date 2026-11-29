@@ -76,7 +76,8 @@ import os.kei.hyper.home.ui.components.os4Clickable
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Info
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val cacheStorageColorsDark = listOf(
@@ -233,7 +234,7 @@ internal fun CacheStorageChart(bytes: List<Long>, budget: Long, ready: Boolean, 
                   modifier = Modifier.testTag("cache.category.info.$index"),
                   minHeight = 40.dp, minWidth = 40.dp,
                 ) {
-                  Icon(MiuixIcons.Glass.Info,
+                  Icon(rememberSymbolPainter(MiuixIcons.Symbol.Info, defaultSize = 28.dp),
                     stringResource(R.string.storage_category_info, stringResource(storageLabels[index])),
                     Modifier.size(20.dp), tint = MiuixTheme.colorScheme.onSurfaceSecondary)
                 }

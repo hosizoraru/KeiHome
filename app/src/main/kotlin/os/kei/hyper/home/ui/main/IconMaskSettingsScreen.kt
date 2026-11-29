@@ -86,8 +86,10 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.UsageHelp
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import os.kei.hyper.home.ui.components.Os4ViewTabs
 import os.kei.hyper.home.ui.components.OverlaySpinnerPreference
@@ -118,7 +120,7 @@ internal fun IconMaskSettingsScreen(model: HomeViewModel, onBack: () -> Unit) {
         color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
         navigationIcon = {
           IconButton(onClick = onBack) {
-            Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back))
+            Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
           }
         },
         actions = {
@@ -132,7 +134,7 @@ internal fun IconMaskSettingsScreen(model: HomeViewModel, onBack: () -> Unit) {
           os.kei.hyper.home.ui.components.Os4InfoPopup(
             title = stringResource(R.string.icon_mask_rules),
             summary = maskHelp,
-            icon = top.yukonga.miuix.kmp.icon.MiuixIcons.Glass.UsageHelp,
+            icon = top.yukonga.miuix.kmp.icon.MiuixIcons.Symbol.UsageHelp.toCachedImageVector(),
             presentation = os.kei.hyper.home.ui.components.Os4InfoPresentation.Auto,
           )
         })

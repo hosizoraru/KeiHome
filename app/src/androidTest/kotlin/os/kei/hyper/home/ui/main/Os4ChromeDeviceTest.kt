@@ -56,8 +56,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Info
-import top.yukonga.miuix.kmp.icon.glass.Refresh
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -88,14 +90,14 @@ class Os4ChromeDeviceTest {
           KeiHomeScaffold(backdrop = backdrop, topBar = {
             KeiHomeBarSurface(backdrop, backdrop != null, mode) {
               KeiHomeTopAppBar(title = "OS4", actions = {
-                KeiHomeIconButton(onClick = { refreshes++ }) { Icon(MiuixIcons.Glass.Refresh, "Refresh") }
+                KeiHomeIconButton(onClick = { refreshes++ }) { Icon(rememberSymbolPainter(MiuixIcons.Symbol.Refresh, defaultSize = 28.dp), "Refresh") }
                 KeiHomeIconButton(onClick = { error("Disabled control clicked") }, enabled = false) {
-                  Icon(MiuixIcons.Glass.Info, "Unavailable")
+                  Icon(rememberSymbolPainter(MiuixIcons.Symbol.Info, defaultSize = 28.dp), "Unavailable")
                 }
               })
             }
           }, bottomBar = {
-            KeiHomeNavigationBar(style, List(5) { NavigationItem("Tab $it", MiuixIcons.Glass.Info) },
+            KeiHomeNavigationBar(style, List(5) { NavigationItem("Tab $it", MiuixIcons.Symbol.Info.toCachedImageVector()) },
               selected, { selected = it }, Modifier.testTag("os4.navigation"), backdrop,
               badge = { index -> if (index == 2) ({
                 Badge(Modifier.semantics { contentDescription = "Update" })

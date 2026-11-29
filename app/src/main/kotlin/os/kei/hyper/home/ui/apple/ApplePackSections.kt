@@ -59,9 +59,10 @@ import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Info
-import top.yukonga.miuix.kmp.icon.glass.Iphone
-import top.yukonga.miuix.kmp.icon.glass.Refresh
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Iphone
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Immutable
@@ -155,7 +156,7 @@ internal fun LazyListScope.appleMainSectionItems(
         BasicComponent(
           title = stringResource(R.string.apple_download_cache),
           summary = stringResource(R.string.apple_cache_summary),
-          startAction = { Os4IconBadge(MiuixIcons.Glass.Iphone, Os4BadgePalette.Blue) },
+          startAction = { Os4IconBadge(MiuixIcons.Symbol.Iphone.toCachedImageVector(), Os4BadgePalette.Blue) },
           endActions = {
             MetadataPill(Formatter.formatShortFileSize(context, state.cacheBytes), Os4BadgePalette.Blue)
           },
@@ -165,7 +166,7 @@ internal fun LazyListScope.appleMainSectionItems(
           title = stringResource(R.string.apple_check_updates),
           enabled = enabled && state.retryAtMillis == 0L,
           summary = stringResource(R.string.apple_check_updates_summary),
-          startAction = { Os4IconBadge(MiuixIcons.Glass.Refresh, Os4BadgePalette.Teal) },
+          startAction = { Os4IconBadge(MiuixIcons.Symbol.Refresh.toCachedImageVector(), Os4BadgePalette.Teal) },
           endActions = { Os4TrailingChevron() },
           onClick = { controller.generate(refresh = true) },
         )
@@ -274,7 +275,7 @@ internal fun LazyListScope.appleBrowserSectionItems(
           Os4InfoPopup(
             title = stringResource(R.string.apple_mappings),
             summary = stringResource(R.string.apple_batch_intro, visibleMatchEligible.size),
-            icon = MiuixIcons.Glass.Info,
+            icon = MiuixIcons.Symbol.Info.toCachedImageVector(),
           )
         }
       }

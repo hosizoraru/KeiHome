@@ -66,8 +66,9 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
-import top.yukonga.miuix.kmp.icon.glass.More
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal data class BundledLicense(val key: String, val title: String, val asset: String)
@@ -137,7 +138,7 @@ internal fun NoticesDestinationScreen(route: String, onBack: () -> Unit, onNavig
         navigationIcon = {
           IconButton(onClick = onBack, minHeight = 48.dp, minWidth = 48.dp,
             modifier = Modifier.testTag("notices.back")) {
-            Icon(MiuixIcons.Glass.ChevronBackward, stringResource(R.string.pack_back))
+            Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
           }
         }, actions = {
           if (route == "notices" || category != null) {
@@ -148,7 +149,7 @@ internal fun NoticesDestinationScreen(route: String, onBack: () -> Unit, onNavig
               ))),
               modifier = Modifier.testTag("notices.documents"),
             ) {
-              Icon(MiuixIcons.Glass.More, stringResource(R.string.project_license_documents_menu))
+              Icon(rememberSymbolPainter(MiuixIcons.Symbol.More, defaultSize = 28.dp), stringResource(R.string.project_license_documents_menu))
             }
           }
           if (license != null) Os4CopyIconButton(

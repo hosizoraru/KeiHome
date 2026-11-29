@@ -62,10 +62,11 @@ import os.kei.hyper.home.ui.components.KeiHomeScaffold as Scaffold
 import os.kei.hyper.home.ui.components.KeiHomeTopAppBar as TopAppBar
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Filter
-import top.yukonga.miuix.kmp.icon.glass.Sort
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.Filter
+import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import os.kei.hyper.home.ui.components.OverlayIconCascadingDropdownMenu
-import top.yukonga.miuix.kmp.icon.glass.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -333,7 +334,7 @@ private fun AppsFilterMenu(model: HomeViewModel, onFilterChange: () -> Unit) {
     }),
   ))
   OverlayIconCascadingDropdownMenu(entries = listOf(filters, controls)) {
-    Icon(MiuixIcons.Glass.Filter, stringResource(R.string.filter_title), tint =
+    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Filter, defaultSize = 28.dp), stringResource(R.string.filter_title), tint =
       if (options.copy(origin = 0, sort = 0, reverse = false) != IconBrowserOptions()) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground)
   }
 }
@@ -358,7 +359,7 @@ private fun AppsSortMenu(model: HomeViewModel, onOrderChange: () -> Unit) {
       }),
   ))
   OverlayIconCascadingDropdownMenu(entries = listOf(entry, direction)) {
-    Icon(MiuixIcons.Glass.Sort, stringResource(R.string.browser_sort),
+    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Sort1, defaultSize = 28.dp), stringResource(R.string.browser_sort),
       tint = if (options.reverse) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground)
   }
 }
@@ -414,7 +415,7 @@ internal fun RefreshAction(model: HomeViewModel, page: Int, modifier: Modifier =
       animationSpec = tween(160), label = "refresh-action") { loading ->
       Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (loading) top.yukonga.miuix.kmp.basic.CircularProgressIndicator(size = 24.dp, strokeWidth = 2.dp)
-        else Icon(MiuixIcons.Glass.Refresh, null, Modifier.size(26.dp), tint = MiuixTheme.colorScheme.onBackground)
+        else Icon(rememberSymbolPainter(MiuixIcons.Symbol.Refresh, defaultSize = 28.dp), null, Modifier.size(26.dp), tint = MiuixTheme.colorScheme.onBackground)
       }
     }
   }

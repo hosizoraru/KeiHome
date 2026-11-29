@@ -39,7 +39,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Info
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.Info
 import os.kei.hyper.home.ui.perfect.PerfectListSortMenu
 
 class Os4ToolbarOptionsDeviceTest {
@@ -56,17 +57,17 @@ class Os4ToolbarOptionsDeviceTest {
           KeiHomeTopAppBar(title = "Toolbar", actions = {
             Os4InfoPopup("Info", "Summary", modifier = Modifier.testTag("toolbar.info"))
             KeiHomeIconButton({}, Modifier.testTag("toolbar.legacy"), minWidth = 48.dp, minHeight = 48.dp) {
-              Icon(MiuixIcons.Glass.Info, "Legacy")
+              Icon(rememberSymbolPainter(MiuixIcons.Symbol.Info, defaultSize = 28.dp), "Legacy")
             }
             KeiHomeIconButton({}, Modifier.testTag("toolbar.disabled"), enabled = false,
               minWidth = 48.dp, minHeight = 48.dp) {
-              Icon(MiuixIcons.Glass.Info, "Disabled")
+              Icon(rememberSymbolPainter(MiuixIcons.Symbol.Info, defaultSize = 28.dp), "Disabled")
             }
           })
         }) { padding ->
           Column(Modifier.fillMaxSize().layerBackdrop(backdrop).padding(padding)) {
             KeiHomeIconButton({}, Modifier.testTag("standalone")) {
-              Icon(MiuixIcons.Glass.Info, "Standalone")
+              Icon(rememberSymbolPainter(MiuixIcons.Symbol.Info, defaultSize = 28.dp), "Standalone")
             }
           }
         }

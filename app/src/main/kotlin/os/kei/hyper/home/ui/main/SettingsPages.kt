@@ -31,11 +31,12 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.AppData
-import top.yukonga.miuix.kmp.icon.glass.Info
-import top.yukonga.miuix.kmp.icon.glass.Link
-import top.yukonga.miuix.kmp.icon.glass.Log
-import top.yukonga.miuix.kmp.icon.glass.Theme
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.AppData
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Link
+import top.yukonga.miuix.kmp.icon.symbol.Log1
+import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal enum class SettingsSection(val route: String, @param:StringRes val title: Int, @param:StringRes val summary: Int) {
@@ -71,13 +72,13 @@ internal fun SettingsRootPage(model: HomeViewModel, onNavigate: (String) -> Unit
                 if (index > 0) os.kei.hyper.home.ui.components.Os4InsetDivider()
                 val (icon, tint) = when (section) {
                   SettingsSection.APP -> actionIcon(PageActionIcon.SETTINGS) to os.kei.hyper.home.ui.components.Os4BadgePalette.Blue
-                  SettingsSection.THEME -> MiuixIcons.Glass.Theme to os.kei.hyper.home.ui.components.Os4BadgePalette.Pink
+                  SettingsSection.THEME -> MiuixIcons.Symbol.Theme.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Pink
                   SettingsSection.PACKS -> actionIcon(PageActionIcon.PACKS) to os.kei.hyper.home.ui.components.Os4BadgePalette.Purple
-                  SettingsSection.HOOK -> MiuixIcons.Glass.Link to os.kei.hyper.home.ui.components.Os4BadgePalette.Green
-                  SettingsSection.CACHE -> MiuixIcons.Glass.AppData to os.kei.hyper.home.ui.components.Os4BadgePalette.Gold
-                  SettingsSection.LOG -> MiuixIcons.Glass.Log to os.kei.hyper.home.ui.components.Os4BadgePalette.Teal
+                  SettingsSection.HOOK -> MiuixIcons.Symbol.Link.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Green
+                  SettingsSection.CACHE -> MiuixIcons.Symbol.AppData.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Gold
+                  SettingsSection.LOG -> MiuixIcons.Symbol.Log1.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Teal
                   SettingsSection.RELEASE_NOTES -> actionIcon(PageActionIcon.HISTORY) to os.kei.hyper.home.ui.components.Os4BadgePalette.Indigo
-                  SettingsSection.ABOUT -> MiuixIcons.Glass.Info to os.kei.hyper.home.ui.components.Os4BadgePalette.Blue
+                  SettingsSection.ABOUT -> MiuixIcons.Symbol.Info.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Blue
                 }
                 os.kei.hyper.home.ui.components.Os4NavigationRow(
                   title = stringResource(section.title),

@@ -18,11 +18,12 @@ import os.kei.hyper.home.iconpack.KeiHomePackVersion
 import os.kei.hyper.home.status.SystemIconThemeReport
 import os.kei.hyper.home.ui.components.Os4BadgePalette
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.FolderOutline
-import top.yukonga.miuix.kmp.icon.glass.GridView
-import top.yukonga.miuix.kmp.icon.glass.Iphone
-import top.yukonga.miuix.kmp.icon.glass.Phone
-import top.yukonga.miuix.kmp.icon.glass.Theme
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.GridView
+import top.yukonga.miuix.kmp.icon.symbol.Iphone
+import top.yukonga.miuix.kmp.icon.symbol.Phone
+import top.yukonga.miuix.kmp.icon.symbol.Theme
 
 @Immutable
 internal data class ActiveIconPackSummary(
@@ -140,13 +141,13 @@ internal fun activePackSourceIcon(
   section: String?,
   source: SystemIconThemeReport.Source?,
 ): ImageVector = when (section) {
-  "perfect" -> MiuixIcons.Glass.Theme
-  "apple" -> MiuixIcons.Glass.Iphone
-  "coloros", "builtin" -> MiuixIcons.Glass.Phone
-  "installed" -> MiuixIcons.Glass.GridView
-  "imported" -> MiuixIcons.Glass.FolderOutline
+  "perfect" -> MiuixIcons.Symbol.Theme.toCachedImageVector()
+  "apple" -> MiuixIcons.Symbol.Iphone.toCachedImageVector()
+  "coloros", "builtin" -> MiuixIcons.Symbol.Phone.toCachedImageVector()
+  "installed" -> MiuixIcons.Symbol.GridView.toCachedImageVector()
+  "imported" -> MiuixIcons.Symbol.Folder.toCachedImageVector()
   else -> when (source) {
-    SystemIconThemeReport.Source.DEFAULT -> MiuixIcons.Glass.Phone
-    else -> MiuixIcons.Glass.Theme
+    SystemIconThemeReport.Source.DEFAULT -> MiuixIcons.Symbol.Phone.toCachedImageVector()
+    else -> MiuixIcons.Symbol.Theme.toCachedImageVector()
   }
 }

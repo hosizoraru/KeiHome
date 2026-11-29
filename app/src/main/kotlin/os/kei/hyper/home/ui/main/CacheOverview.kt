@@ -73,10 +73,11 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.FolderOutline
-import top.yukonga.miuix.kmp.icon.glass.Iphone
-import top.yukonga.miuix.kmp.icon.glass.Layers
-import top.yukonga.miuix.kmp.icon.glass.Theme
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.Iphone
+import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -218,7 +219,7 @@ internal fun CacheStorageContent(
       StorageManageRow(
         title = stringResource(R.string.storage_manage_imported),
         summary = stringResource(R.string.storage_manage_imported_summary),
-        icon = MiuixIcons.Glass.FolderOutline,
+        icon = MiuixIcons.Symbol.Folder.toCachedImageVector(),
         accent = storageColors[7],
         sizeText = sample?.let { size(it.disk.bytes[CacheBucket.IMPORTED_PACKS] ?: 0L) } ?: "\u2014",
         tag = "cache.storage.manage.imported",
@@ -228,7 +229,7 @@ internal fun CacheStorageContent(
       StorageManageRow(
         title = stringResource(R.string.storage_manage_perfect),
         summary = stringResource(R.string.storage_manage_perfect_summary),
-        icon = MiuixIcons.Glass.Theme,
+        icon = MiuixIcons.Symbol.Theme.toCachedImageVector(),
         accent = storageColors[5],
         sizeText = sample?.let { size(it.perfect) } ?: "\u2014",
         tag = "cache.storage.manage.perfect",
@@ -238,7 +239,7 @@ internal fun CacheStorageContent(
       StorageManageRow(
         title = stringResource(R.string.storage_manage_apple),
         summary = stringResource(R.string.storage_manage_apple_summary),
-        icon = MiuixIcons.Glass.Iphone,
+        icon = MiuixIcons.Symbol.Iphone.toCachedImageVector(),
         accent = storageColors[4],
         sizeText = sample?.let { size(it.apple) } ?: "\u2014",
         tag = "cache.storage.manage.apple",
@@ -256,7 +257,7 @@ internal fun CacheStorageContent(
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-          os.kei.hyper.home.ui.components.Os4IconBadge(MiuixIcons.Glass.Layers, badgeAccent, iconSize = 20.dp)
+          os.kei.hyper.home.ui.components.Os4IconBadge(MiuixIcons.Symbol.Layers.toCachedImageVector(), badgeAccent, iconSize = 20.dp)
           Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(stringResource(R.string.storage_memory), style = MiuixTheme.textStyles.body1,
               fontWeight = FontWeight.Medium)

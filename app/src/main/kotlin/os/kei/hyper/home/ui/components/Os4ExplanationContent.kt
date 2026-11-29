@@ -40,7 +40,8 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.Info
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 enum class Os4InfoPresentation {
@@ -418,8 +419,7 @@ internal fun Os4ExplanationSheetBody(
               modifier = Modifier.width(leadingRailWidth),
               contentAlignment = Alignment.Center,
             ) {
-              Icon(
-                imageVector = MiuixIcons.Glass.Info,
+              Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Info, defaultSize = 28.dp),
                 contentDescription = null,
                 tint = MiuixTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp),

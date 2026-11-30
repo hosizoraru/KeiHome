@@ -73,9 +73,13 @@ class IconPackUpdateNoticeTest {
       val selected = setOf(icon.packageName)
       val originals = if (preserved) selected else emptySet()
       val applied = source.copy(generation = IconGenerationManifest(schemaVersion = schema,
-        considered = setOf(component.flattened), extraIconPackages = selected, preservedIconPackages = originals))
+        considered = setOf(component.flattened), extraIconPackages = selected,
+        extraIconStyle = os.kei.hyper.home.iconpack.ExtraIconStyle.CLASSIC_ADAPTIVE,
+        preservedIconPackages = originals))
       return iconPackNeedsUpdate(pack, applied, if (installed) listOf(component) else emptyList(),
-        SystemIconFallback.DEFAULT, emptySet(), extraIconPackages = selected, preservedPackages = originals,
+        SystemIconFallback.DEFAULT, emptySet(), extraIconPackages = selected,
+        extraIconStyle = os.kei.hyper.home.iconpack.ExtraIconStyle.CLASSIC_ADAPTIVE,
+        preservedPackages = originals,
         customizedPackages = if (custom) selected else emptySet())
     }
     for (icon in listOf(ExtraIcon.KEY_ATTESTATION, ExtraIcon.VPN_HOTSPOT, ExtraIcon.FILEYAN)) {

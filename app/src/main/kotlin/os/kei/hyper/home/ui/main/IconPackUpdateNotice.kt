@@ -45,6 +45,8 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
   monetUnadaptedIcons: Boolean = false,
   monetFullBleedIconPadding: Boolean = false,
   extraIconPackages: Set<String> = emptySet(),
+  extraIconStyle: os.kei.hyper.home.iconpack.ExtraIconStyle =
+    os.kei.hyper.home.iconpack.ExtraIconStyle.DEFAULT,
   darkIconDimming: Boolean = false,
   darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope =
     os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
@@ -68,10 +70,14 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
   if (pack.colorOsProfile != null &&
     source.generation?.schemaVersion?.let { it < IconGenerationManifest.COLOR_OS_PLATE_FALLBACK_SCHEMA } == true) return true
   val effectivePreserved = preservedPackages - customizedPackages
+  val effectiveExtra = extraIconPackages - effectivePreserved - customizedPackages
+  if (effectiveExtra.isNotEmpty() && source.generation?.extraIconStyle != extraIconStyle &&
+    ExtraIcon.entries.any { icon ->
+      icon.packageName in effectiveExtra && targets.any(icon::accepts)
+    }) return true
   if (source.generation?.schemaVersion?.let { it < IconGenerationManifest.LAYERED_EXTRA_ARTWORK_SCHEMA } == true &&
     ExtraIcon.entries.any { icon ->
-      icon.adaptiveArtwork != null && icon.packageName in extraIconPackages &&
-        icon.packageName !in effectivePreserved && icon.packageName !in customizedPackages &&
+      icon.adaptiveArtwork != null && icon.packageName in effectiveExtra &&
         targets.any(icon::accepts)
     }) return true
   if (previousMappings.weiboLite != recommendedMappings.weiboLite &&

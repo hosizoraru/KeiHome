@@ -53,6 +53,8 @@ internal data class CompletionProbePrefs(
   val darkIconDimming: Boolean = false,
   val darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope =
     os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
+  val extraIconStyle: os.kei.hyper.home.iconpack.ExtraIconStyle =
+    os.kei.hyper.home.iconpack.ExtraIconStyle.DEFAULT,
 ) {
   companion object {
     fun from(state: AppPreferencesState): CompletionProbePrefs = CompletionProbePrefs(
@@ -69,6 +71,7 @@ internal data class CompletionProbePrefs(
       colorOsComponents = state.colorOsComponents,
       darkIconDimming = state.darkIconDimming,
       darkIconDimmingScope = state.darkIconDimmingScope,
+      extraIconStyle = state.extraIconStyle,
     )
   }
 }
@@ -105,6 +108,8 @@ internal data class BuildFingerprintBase(
   val darkIconDimming: Boolean = false,
   val darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope =
     os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
+  val extraIconStyle: os.kei.hyper.home.iconpack.ExtraIconStyle =
+    os.kei.hyper.home.iconpack.ExtraIconStyle.DEFAULT,
 ) {
   fun fingerprintFor(appearance: AppearanceFingerprintPrefs): String = computeIconPackBuildFingerprint(
     baseSourceId = baseSourceId,
@@ -125,6 +130,7 @@ internal data class BuildFingerprintBase(
     staticAppearanceIcons = appearance.staticAppearanceIcons,
     darkIconDimming = darkIconDimming,
     darkIconDimmingScope = darkIconDimmingScope,
+    extraIconStyle = extraIconStyle,
   )
 }
 
@@ -467,6 +473,7 @@ internal class CompletionProbeCoordinator(
         monetFullBleedIconPadding = prefs.monetFullBleedIconPadding,
         darkIconDimming = prefs.darkIconDimming,
         darkIconDimmingScope = prefs.darkIconDimmingScope,
+        extraIconStyle = prefs.extraIconStyle,
       )
 
       val update = if (apkSourceUpdated) {
@@ -495,6 +502,7 @@ internal class CompletionProbeCoordinator(
             monetUnadaptedIcons = prefs.monetUnadaptedIcons,
             monetFullBleedIconPadding = prefs.monetFullBleedIconPadding,
             extraIconPackages = prefs.extraIconPackages,
+            extraIconStyle = prefs.extraIconStyle,
             darkIconDimming = prefs.darkIconDimming,
             darkIconDimmingScope = prefs.darkIconDimmingScope,
           ) { component ->
@@ -544,6 +552,7 @@ internal class CompletionProbeCoordinator(
       staticAppearanceIcons = selected.staticAppearanceIcons,
       darkIconDimming = selected.darkIconDimming,
       darkIconDimmingScope = selected.darkIconDimmingScope,
+      extraIconStyle = selected.extraIconStyle,
     )
   }
 }

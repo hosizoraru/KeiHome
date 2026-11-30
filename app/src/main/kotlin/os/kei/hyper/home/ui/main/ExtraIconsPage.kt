@@ -52,6 +52,7 @@ import os.kei.hyper.home.R
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.iconpack.ColorOsFallbackRenderer
 import os.kei.hyper.home.iconpack.ExtraIcon
+import os.kei.hyper.home.iconpack.ExtraIconStyle
 import os.kei.hyper.home.iconpack.IconMaskPolicy
 import os.kei.hyper.home.iconpack.IconPackComponent
 import os.kei.hyper.home.iconpack.IconPackSource
@@ -60,6 +61,7 @@ import os.kei.hyper.home.iconpack.NativeIconShapeConfig
 import os.kei.hyper.home.iconpack.nativeLauncherIconNames
 import os.kei.hyper.home.ui.components.IconPreviewArtworkFrame
 import os.kei.hyper.home.ui.components.Os4BadgePalette
+import os.kei.hyper.home.ui.components.Os4DropdownPreference
 import os.kei.hyper.home.ui.components.Os4LazyColumn
 import os.kei.hyper.home.ui.components.Os4Motion
 import os.kei.hyper.home.ui.components.Os4ShimmerPlaceholder
@@ -186,6 +188,21 @@ internal fun ExtraIconsPage(model: HomeViewModel, modifier: Modifier, padding: P
         }
       }
     }
+    item(key = "style", contentType = "style") {
+      Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
+        Os4DropdownPreference(
+          title = stringResource(R.string.extra_icons_style_title),
+          summary = stringResource(extraIconStyleSummary(prefs.extraIconStyle)),
+          items = ExtraIconStyle.entries.map { stringResource(extraIconStyleLabel(it)) },
+          selectedIndex = prefs.extraIconStyle.ordinal,
+          enabled = packs.nativeImporting == null,
+          onSelectedIndexChange = { index ->
+            model.preferences.setExtraIconStyle(ExtraIconStyle.entries[index])
+          },
+          modifier = Modifier.testTag("extra-icons.style"),
+        )
+      }
+    }
     item(key = "search", contentType = "search") {
       Os4SearchField(
         query = query,
@@ -265,6 +282,7 @@ internal fun ExtraIconsPage(model: HomeViewModel, modifier: Modifier, padding: P
         val extraArtwork by produceState<Pair<Boolean, Bitmap?>>(
           false to null,
           icon,
+          prefs.extraIconStyle,
           maskState,
           installed.previewGeneration,
           targetComponent,
@@ -273,7 +291,9 @@ internal fun ExtraIconsPage(model: HomeViewModel, modifier: Modifier, padding: P
           val rendered = try {
             withContext(Dispatchers.IO) {
               val caller = currentCoroutineContext()
-              renderer.renderExtra(icon, targetComponent, 192, maskState.second) {
+              renderer.renderExtra(
+                icon, targetComponent, 192, maskState.second, extraStyle = prefs.extraIconStyle,
+              ) {
                 caller.ensureActive()
               }
             }
@@ -364,6 +384,16 @@ internal fun ExtraIconsPage(model: HomeViewModel, modifier: Modifier, padding: P
 }
 
 private data class ExtraCurrentArtwork(val bitmap: Bitmap?, val original: Boolean)
+
+private fun extraIconStyleLabel(style: ExtraIconStyle): Int = when (style) {
+  ExtraIconStyle.COLOR_OS_CLASSIC_ART_PLUS -> R.string.extra_icons_style_coloros_classic_art_plus
+  ExtraIconStyle.CLASSIC_ADAPTIVE -> R.string.extra_icons_style_classic_adaptive
+}
+
+private fun extraIconStyleSummary(style: ExtraIconStyle): Int = when (style) {
+  ExtraIconStyle.COLOR_OS_CLASSIC_ART_PLUS -> R.string.extra_icons_style_coloros_classic_art_plus_summary
+  ExtraIconStyle.CLASSIC_ADAPTIVE -> R.string.extra_icons_style_classic_adaptive_summary
+}
 
 @Composable
 private fun ExtraIconsRow(

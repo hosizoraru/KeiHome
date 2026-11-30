@@ -95,9 +95,13 @@ internal class ColorOsFallbackRenderer(
 
   fun renderExtra(
     icon: ExtraIcon, target: IconPackComponent, sizePx: Int,
-    mask: NativeAdaptiveIconMask? = null, original: Boolean = false, check: () -> Unit = {},
+    mask: NativeAdaptiveIconMask? = null, original: Boolean = false,
+    extraStyle: ExtraIconStyle = ExtraIconStyle.DEFAULT, check: () -> Unit = {},
   ): Bitmap? {
     if (!icon.accepts(target)) return null
+    if (!original && extraStyle.assetDir != null) {
+      ExtraIcons.renderBundled(context, icon, extraStyle, sizePx, mask, check)?.let { return it }
+    }
     val resolved = target.copy(className = target.className ?: icon.activity)
     val flat = load(resolved, false, sizePx, null, false, check,
       extra = icon.takeUnless { original }, applicationIconOnly = icon.applicationIconOnly) ?: return null

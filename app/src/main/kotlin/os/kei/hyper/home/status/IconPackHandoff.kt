@@ -108,6 +108,9 @@ internal object IconPackHandoffs {
     val extraIcons = withContext(Dispatchers.IO) {
       if (applyCustomIcons) ExtraIcons.snapshot(context) else emptySet()
     }
+    val extraIconStyle = withContext(Dispatchers.IO) {
+      ExtraIcons.snapshotStyle(context)
+    }
     val effectiveExtraIcons = extraIcons - preserved - custom.packages
     val exportTargets = targets.filterNot { it.packageName in preserved }
     val isNative = pack.format == IconPackFormat.MIUI_MTZ || pack.format == IconPackFormat.MIUI_ICONS
@@ -406,6 +409,7 @@ internal object IconPackHandoffs {
                 recommendedMappings = mappings,
                 schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,
                 extraIconPackages = extraIcons,
+                extraIconStyle = extraIconStyle,
                 customIconIdentity = custom.identity,
                 monetUnadaptedIcons = monetUnadaptedIcons,
                 monetFullBleedIconPadding = monetFullBleedIconPadding,
@@ -527,6 +531,7 @@ internal object IconPackHandoffs {
                   shapeOverride = extraShape,
                   useExplicitShape = true,
                   fixedDark = !isNative && sourceAppearance == IconPackAppearance.DARK,
+                  extraStyle = extraIconStyle,
                   onApplied = { mappingProvenance.extraApplied += it },
                 )
                 if (extraReplacements.isNotEmpty()) {

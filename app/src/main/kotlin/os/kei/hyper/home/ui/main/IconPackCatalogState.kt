@@ -109,6 +109,8 @@ internal fun computeIconPackBuildFingerprint(
   darkIconDimming: Boolean = false,
   darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope =
     os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
+  extraIconStyle: os.kei.hyper.home.iconpack.ExtraIconStyle =
+    os.kei.hyper.home.iconpack.ExtraIconStyle.DEFAULT,
 ): String {
   val payload = buildString {
     append("base=").append(SystemIconFallback.baseSourceId(baseSourceId)).append('\n')
@@ -124,6 +126,9 @@ internal fun computeIconPackBuildFingerprint(
     append("mappings=").append(recommendedMappings).append('\n')
     append("custom=").append(customIconIdentity.orEmpty()).append('\n')
     append("extra=").append(extraIconPackages.sorted().joinToString(",")).append('\n')
+    if (extraIconPackages.isNotEmpty()) {
+      append("extraStyle=").append(extraIconStyle.storageValue).append('\n')
+    }
     append("monet=").append(monetUnadaptedIcons).append('\n')
     append("monetInset=").append(monetFullBleedIconPadding).append('\n')
     append("static=").append(staticAppearanceIcons)

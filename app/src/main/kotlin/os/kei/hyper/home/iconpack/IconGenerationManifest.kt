@@ -24,6 +24,8 @@ internal data class IconGenerationManifest(
   val monetUnadaptedIcons: Boolean = false,
   val monetFullBleedIconPadding: Boolean = false,
   val extraIconPackages: Set<String> = emptySet(),
+  val extraIconStyle: ExtraIconStyle =
+    if (schemaVersion >= EXTRA_ICON_STYLE_SCHEMA) ExtraIconStyle.DEFAULT else ExtraIconStyle.CLASSIC_ADAPTIVE,
   val darkIconDimming: Boolean = false,
   val darkIconDimmingScope: DarkIconDimmingScope = DarkIconDimmingScope.UNADAPTED_ONLY,
 ) {
@@ -45,6 +47,7 @@ internal data class IconGenerationManifest(
     require(!monetFullBleedIconPadding || schemaVersion >= 15)
     require((schemaVersion >= 17 || extraIconPackages.isEmpty()) &&
       extraIconPackages == ExtraIcons.normalize(extraIconPackages))
+    require(schemaVersion >= EXTRA_ICON_STYLE_SCHEMA || extraIconStyle == ExtraIconStyle.CLASSIC_ADAPTIVE)
     require(schemaVersion >= DARK_ICON_DIMMING_SCHEMA || !darkIconDimming)
     val darkDimToken = when {
       !darkIconDimming -> "off"
@@ -53,6 +56,7 @@ internal data class IconGenerationManifest(
     }
     return (listOf("KeiHomeIconGeneration$schemaVersion") +
     listOfNotNull(customIconIdentity?.let { "custom\t$it" }) +
+    (if (schemaVersion >= EXTRA_ICON_STYLE_SCHEMA) listOf("extra-style\t${extraIconStyle.storageValue}") else emptyList()) +
     (if (schemaVersion >= DARK_ICON_DIMMING_SCHEMA) listOf("dark-dim\t$darkDimToken") else emptyList()) +
     (if (schemaVersion >= 11) listOf("monet-fallback\t${if (monetUnadaptedIcons) "on" else "off"}") else emptyList()) +
     (if (schemaVersion >= 15) listOf("monet-inset\t${if (monetFullBleedIconPadding) "on" else "off"}") else emptyList()) +
@@ -71,7 +75,8 @@ internal data class IconGenerationManifest(
   }
 
   companion object {
-    const val CURRENT_SCHEMA = 27
+    const val CURRENT_SCHEMA = 28
+    const val EXTRA_ICON_STYLE_SCHEMA = 28
     const val DARK_ICON_DIMMING_SCHEMA = 27
     const val COLOR_OS_PLATE_FALLBACK_SCHEMA = 27
     const val LAYER_VIEWPORT_SCHEMA = 26
@@ -112,6 +117,7 @@ internal data class IconGenerationManifest(
         "KeiHomeIconGeneration25" -> 25
         "KeiHomeIconGeneration26" -> 26
         "KeiHomeIconGeneration27" -> 27
+        "KeiHomeIconGeneration28" -> 28
         else -> error("Unknown generation schema")
       }
       require(lines.last().isEmpty() && lines.size <= maxLines(schema))
@@ -127,10 +133,16 @@ internal data class IconGenerationManifest(
       var monetFallback: Boolean? = null
       var monetInset: Boolean? = null
       var darkDim: Pair<Boolean, DarkIconDimmingScope>? = null
+      var extraStyle: ExtraIconStyle? = null
       fun target(value: String) = IconPackComponent.parse(value)?.flattened == value
       lines.drop(1).dropLast(1).forEach { line ->
         val row = line.split('\t')
         when (row.first()) {
+          "extra-style" -> {
+            require(schema >= EXTRA_ICON_STYLE_SCHEMA && row.size == 2 && extraStyle == null)
+            extraStyle = ExtraIconStyle.entries.firstOrNull { it.storageValue == row[1] }
+              ?: error("Unknown extra-style value")
+          }
           "dark-dim" -> {
             require(schema >= DARK_ICON_DIMMING_SCHEMA && row.size == 2 && darkDim == null)
             darkDim = when (row[1]) {
@@ -195,6 +207,7 @@ internal data class IconGenerationManifest(
       require(schema < 11 || monetFallback != null)
       require(schema < 15 || monetInset != null)
       require(schema < DARK_ICON_DIMMING_SCHEMA || darkDim != null)
+      require(schema < EXTRA_ICON_STYLE_SCHEMA || extraStyle != null)
       return IconGenerationManifest(
         colorOsPackages = packages,
         considered = targets,
@@ -210,6 +223,7 @@ internal data class IconGenerationManifest(
         monetUnadaptedIcons = monetFallback == true,
         monetFullBleedIconPadding = monetInset == true,
         extraIconPackages = extra,
+        extraIconStyle = extraStyle ?: ExtraIconStyle.CLASSIC_ADAPTIVE,
         darkIconDimming = darkDim?.first == true,
         darkIconDimmingScope = darkDim?.second ?: DarkIconDimmingScope.UNADAPTED_ONLY,
       ).also {
@@ -217,7 +231,8 @@ internal data class IconGenerationManifest(
       }
     }
     // Active components can add one row per previously considered target.
-    private fun maxLines(schema: Int) = if (schema >= DARK_ICON_DIMMING_SCHEMA) 60014 + ExtraIcon.entries.size
+    private fun maxLines(schema: Int) = if (schema >= EXTRA_ICON_STYLE_SCHEMA) 60015 + ExtraIcon.entries.size
+      else if (schema >= DARK_ICON_DIMMING_SCHEMA) 60014 + ExtraIcon.entries.size
       else if (schema >= 17) 60013 + ExtraIcon.entries.size
       else if (schema >= 15) 60013 else if (schema >= 10) 60012 else if (schema >= 6) 60005 else 30005
     private fun validActiveTarget(value: String): Boolean {

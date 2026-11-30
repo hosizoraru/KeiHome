@@ -26,4 +26,9 @@
     <string name="extra_icons_summary_count">Enabled %1$d / %2$d</string>
     <string name="extra_icons_light_mode_note">Current appearance is Always light; extra dark icons apply in System or Dark mode.</string>
     <string name="extra_icons_not_installed">Not installed</string>
+    <string name="extra_icons_style_title">Completion style</string>
+    <string name="extra_icons_style_coloros_classic_art_plus">ColorOS · Classic · ART+</string>
+    <string name="extra_icons_style_coloros_classic_art_plus_summary">Unified ColorOS Classic ART+ dark graphite plate with redesigned artwork. Update and reapply after switching.</string>
+    <string name="extra_icons_style_classic_adaptive">Original icon synthesis</string>
+    <string name="extra_icons_style_classic_adaptive_summary">Extracts foregrounds from installed app icons onto dark gradient plates (legacy dynamic mode).</string>
 </resources>

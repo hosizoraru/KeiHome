@@ -26,4 +26,9 @@
     <string name="extra_icons_summary_count">有効 %1$d / %2$d</string>
     <string name="extra_icons_light_mode_note">現在の外観が「常にライト」のため、ダーク追加アイコンはシステム準拠またはダーク時に適用されます。</string>
     <string name="extra_icons_not_installed">未インストール</string>
+    <string name="extra_icons_style_title">補完スタイル</string>
+    <string name="extra_icons_style_coloros_classic_art_plus">ColorOS · クラシック · ART+</string>
+    <string name="extra_icons_style_coloros_classic_art_plus_summary">統一された ColorOS クラシック ART+ のダークグラファイト台紙と再描画アイコンを使用します。切替後は更新して再適用してください。</string>
+    <string name="extra_icons_style_classic_adaptive">元アイコン自動合成</string>
+    <string name="extra_icons_style_classic_adaptive_summary">インストール済みアプリの前景を抽出し、ダークグラデーション台紙へ合成します（従来方式）。</string>
 </resources>

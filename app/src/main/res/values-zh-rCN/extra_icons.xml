@@ -26,4 +26,9 @@
     <string name="extra_icons_summary_count">已启用 %1$d / %2$d</string>
     <string name="extra_icons_light_mode_note">当前外观为「始终浅色」，额外深色图标仅在跟随系统或深色模式下生效。</string>
     <string name="extra_icons_not_installed">未安装</string>
+    <string name="extra_icons_style_title">补全风格</string>
+    <string name="extra_icons_style_coloros_classic_art_plus">ColorOS · 经典 · ART+</string>
+    <string name="extra_icons_style_coloros_classic_art_plus_summary">统一 ColorOS 经典 ART+ 深炭灰渐变底板与重绘前景，切换后需更新并重新应用图标包。</string>
+    <string name="extra_icons_style_classic_adaptive">应用原图自动合成</string>
+    <string name="extra_icons_style_classic_adaptive_summary">基于已安装应用原图提取前景并叠加深色渐变底板（旧版动态方案）。</string>
 </resources>

@@ -88,6 +88,8 @@ internal data class AppPreferencesState(
   val installedIconsOnly: Boolean = false,
   val preservedIconPackages: Set<String> = emptySet(),
   val extraIconPackages: Set<String> = emptySet(),
+  val extraIconStyle: os.kei.hyper.home.iconpack.ExtraIconStyle =
+    os.kei.hyper.home.iconpack.ExtraIconStyle.DEFAULT,
   val rememberMenuSelections: Boolean = true,
   val showIconPreviews: Boolean = true,
   val iconPackAppearance: IconPackAppearance = IconPackAppearance.SYSTEM,
@@ -185,6 +187,7 @@ internal class AppPreferences internal constructor(
     installedIconsOnly = preferences.getBoolean(Keys.INSTALLED_ICONS_ONLY, false),
     preservedIconPackages = PreservedIcons.read(preferences),
     extraIconPackages = ExtraIcons.read(preferences),
+    extraIconStyle = ExtraIcons.readStyle(preferences),
     rememberMenuSelections = preferences.getBoolean(Keys.REMEMBER_MENUS, true),
     // MIUIX retired TapToHalt; migrate its persisted IOS_LIKE value to CrossAxis.
     pagerGesture = readEnum(Keys.PAGER_GESTURE, AppPagerGesture.CROSS_AXIS),
@@ -282,6 +285,11 @@ internal class AppPreferences internal constructor(
     val updated = if (enabled) current + icon.packageName else current - icon.packageName
     preferences.edit().putStringSet(ExtraIcons.KEY, updated).apply()
     state.update { it.copy(extraIconPackages = updated) }
+  }
+
+  fun setExtraIconStyle(style: os.kei.hyper.home.iconpack.ExtraIconStyle) {
+    preferences.edit().putString(ExtraIcons.STYLE_KEY, style.storageValue).apply()
+    state.update { it.copy(extraIconStyle = style) }
   }
 
   fun setRememberMenuSelections(value: Boolean) {

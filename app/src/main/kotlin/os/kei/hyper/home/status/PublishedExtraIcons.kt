@@ -11,6 +11,7 @@ import java.util.zip.ZipFile
 import os.kei.hyper.home.iconpack.ColorOsFallbackRenderer
 import os.kei.hyper.home.iconpack.CustomIconResources
 import os.kei.hyper.home.iconpack.ExtraIcon
+import os.kei.hyper.home.iconpack.ExtraIconStyle
 import os.kei.hyper.home.iconpack.ForeignLauncherClasses
 import os.kei.hyper.home.iconpack.IconMaskPolicy
 import os.kei.hyper.home.iconpack.IconPackComponent
@@ -51,6 +52,7 @@ internal object PublishedExtraIcons {
     shapeOverride: NativeAdaptiveIconMask? = null,
     useExplicitShape: Boolean = false,
     fixedDark: Boolean = false,
+    extraStyle: ExtraIconStyle = ExtraIconStyle.DEFAULT,
     onApplied: ((String) -> Unit)? = null,
   ): Map<String, ByteArray> {
     if (packages.isEmpty()) return emptyMap()
@@ -100,7 +102,9 @@ internal object PublishedExtraIcons {
           if (plans.any { it == null }) continue
           for (plan in plans.filterNotNull()) {
             if (plan.size !in rendered) {
-              rendered[plan.size] = renderer.renderExtra(icon, target, plan.size, shape, check = check)?.toPng()
+              rendered[plan.size] = renderer.renderExtra(
+                icon, target, plan.size, shape, extraStyle = extraStyle, check = check,
+              )?.toPng()
             }
             val dark = rendered[plan.size] ?: continue
             val entries = when {

@@ -85,7 +85,8 @@ internal fun ColorOsSettings(model: HomeViewModel) {
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             (preview?.pack?.entries?.firstOrNull { it.component?.packageName == "com.android.camera" }
               ?: preview?.previewEntries?.firstOrNull())?.let {
-              PackStyleThumbnail(preview!!.pack, it, model.packPreviews, preferences.iconPackAppearance)
+              PackStyleThumbnail(preview!!.pack, it, model.packPreviews, preferences.iconPackAppearance,
+                preferences.darkIconDimmingConfig)
             }
             Text(stringResource(colorOsStyleLabel(option)), style = MiuixTheme.textStyles.footnote2,
               color = labelColor)
@@ -100,7 +101,8 @@ internal fun ColorOsSettings(model: HomeViewModel) {
             Text("ColorOS · ${stringResource(colorOsStyleLabel(currentStyle))}", style = MiuixTheme.textStyles.body1)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
               previewCard.previewEntries.forEach { entry ->
-                PackIconPair(previewCard.pack, entry, model.packPreviews, preferences.iconPackAppearance, Modifier.weight(1f), compact = true)
+                PackIconPair(previewCard.pack, entry, model.packPreviews, preferences.iconPackAppearance, Modifier.weight(1f), compact = true,
+                  darkIconDimming = preferences.darkIconDimmingConfig)
               }
             }
           }
@@ -116,7 +118,11 @@ internal fun ColorOsSettings(model: HomeViewModel) {
     IconPackAppearancePreference(preferences.iconPackAppearance,
       model.preferences::setIconPackAppearance, !busy, compact = true,
       staticAppearance = preferences.staticAppearanceIcons,
-      onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons)
+      onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons,
+      darkIconDimming = preferences.darkIconDimming,
+      darkIconDimmingScope = preferences.darkIconDimmingScope,
+      onDarkIconDimmingChange = model.preferences::setDarkIconDimming,
+      onDarkIconDimmingScopeChange = model.preferences::setDarkIconDimmingScope)
     Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
       SwitchPreference(title = stringResource(R.string.pack_art_plus),
         summary = stringResource(R.string.pack_art_summary), checked = preferences.colorOsArtPlus,

@@ -7,6 +7,14 @@
     <string name="icon_pack_appearance_light">常にライト</string>
     <string name="icon_pack_appearance_dark">常にダーク</string>
     <string name="icon_pack_appearance_dim">夜間に暗くする</string>
+    <string name="icon_pack_dark_dimming_title">ダークモードでアイコンを暗くする</string>
+    <string name="icon_pack_dark_dimming_summary">ダークモード時にアイコンの輝度を下げ、パック未収録のアプリも対象に含めます。</string>
+    <string name="icon_pack_dark_dimming_help">ダークモード時に対象アイコンを 214/255 に減光し、ライトモード時は元のまま保ちます。ダーク素材のないアプリ（パック未収録のインストール済みアプリを含む）のみに適用するか、すべてのアイコンに適用するかを選べます。「元のアイコンを保持」したアプリとライブ動的アイコンは変更されません。次回の取り込み・更新から反映されます。</string>
+    <string name="icon_pack_dark_dimming_scope_title">減光の対象範囲</string>
+    <string name="icon_pack_dark_dimming_scope_unadapted">ダークアイコン未対応のアプリのみ</string>
+    <string name="icon_pack_dark_dimming_scope_unadapted_summary">ダーク素材があるアイコンはそのまま保ち、ライト専用アイコンと未収録アプリのみ夜間に暗くします。</string>
+    <string name="icon_pack_dark_dimming_scope_all">すべてのアイコン</string>
+    <string name="icon_pack_dark_dimming_scope_all_summary">ダーク素材があるアイコンも含め、ダークモード時にすべて暗くします。</string>
     <string name="icon_pack_appearance_update_note">次回の取り込み・更新後に反映。再適用が必要です。</string>
     <string name="icon_pack_static_appearance">静的な明暗切り替え</string>
     <string name="icon_pack_static_appearance_summary">システムに合わせて生成済みのライト／ダークアイコンを切り替えます。</string>

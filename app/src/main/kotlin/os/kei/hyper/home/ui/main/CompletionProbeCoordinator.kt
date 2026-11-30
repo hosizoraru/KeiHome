@@ -50,6 +50,9 @@ internal data class CompletionProbePrefs(
   val monetFullBleedIconPadding: Boolean,
   val extraIconPackages: Set<String>,
   val colorOsComponents: Map<String, Boolean>,
+  val darkIconDimming: Boolean = false,
+  val darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope =
+    os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
 ) {
   companion object {
     fun from(state: AppPreferencesState): CompletionProbePrefs = CompletionProbePrefs(
@@ -64,6 +67,8 @@ internal data class CompletionProbePrefs(
       monetFullBleedIconPadding = state.monetFullBleedIconPadding,
       extraIconPackages = state.extraIconPackages,
       colorOsComponents = state.colorOsComponents,
+      darkIconDimming = state.darkIconDimming,
+      darkIconDimmingScope = state.darkIconDimmingScope,
     )
   }
 }
@@ -97,6 +102,9 @@ internal data class BuildFingerprintBase(
   val extraIconPackages: Set<String>,
   val monetUnadaptedIcons: Boolean,
   val monetFullBleedIconPadding: Boolean,
+  val darkIconDimming: Boolean = false,
+  val darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope =
+    os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
 ) {
   fun fingerprintFor(appearance: AppearanceFingerprintPrefs): String = computeIconPackBuildFingerprint(
     baseSourceId = baseSourceId,
@@ -115,6 +123,8 @@ internal data class BuildFingerprintBase(
     monetUnadaptedIcons = monetUnadaptedIcons,
     monetFullBleedIconPadding = monetFullBleedIconPadding,
     staticAppearanceIcons = appearance.staticAppearanceIcons,
+    darkIconDimming = darkIconDimming,
+    darkIconDimmingScope = darkIconDimmingScope,
   )
 }
 
@@ -455,6 +465,8 @@ internal class CompletionProbeCoordinator(
         extraIconPackages = prefs.extraIconPackages,
         monetUnadaptedIcons = prefs.monetUnadaptedIcons,
         monetFullBleedIconPadding = prefs.monetFullBleedIconPadding,
+        darkIconDimming = prefs.darkIconDimming,
+        darkIconDimmingScope = prefs.darkIconDimmingScope,
       )
 
       val update = if (apkSourceUpdated) {
@@ -483,6 +495,8 @@ internal class CompletionProbeCoordinator(
             monetUnadaptedIcons = prefs.monetUnadaptedIcons,
             monetFullBleedIconPadding = prefs.monetFullBleedIconPadding,
             extraIconPackages = prefs.extraIconPackages,
+            darkIconDimming = prefs.darkIconDimming,
+            darkIconDimmingScope = prefs.darkIconDimmingScope,
           ) { component ->
             val session = lazySession ?: backend.openSession(
               pack = pack,
@@ -528,6 +542,8 @@ internal class CompletionProbeCoordinator(
       monetUnadaptedIcons = selected.monetUnadaptedIcons,
       monetFullBleedIconPadding = selected.monetFullBleedIconPadding,
       staticAppearanceIcons = selected.staticAppearanceIcons,
+      darkIconDimming = selected.darkIconDimming,
+      darkIconDimmingScope = selected.darkIconDimmingScope,
     )
   }
 }

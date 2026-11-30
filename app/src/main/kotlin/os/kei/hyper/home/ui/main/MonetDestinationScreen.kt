@@ -103,7 +103,7 @@ internal fun MonetDestinationScreen(model: HomeViewModel, onBack: () -> Unit, on
   val actionClearance = with(LocalDensity.current) { actionHeight.toDp() }.coerceAtLeast(76.dp) + 24.dp
   MonetPicker(snapshot = monet.snapshot, readFailed = monet.readFailed,
     preferredStyle = if (inspiration) MonetSchemeStyle.COLOROS_INSPIRATION else null,
-    preferredAppearance = preferences.iconPackAppearance,
+    preferredAppearance = preferences.effectiveMonetAppearance(),
     familiesExpanded = preferences.monetPalettesExpanded,
     onFamiliesExpandedChange = model.preferences::setMonetPalettesExpanded,
     iconsExpanded = preferences.monetIconColorsExpanded,
@@ -267,9 +267,20 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
   }
   Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
     Os4AnimatedVisibility(visible = inspiration, label = "monet-inspiration-appearance") {
-      IconPackAppearanceControl(preferences.iconPackAppearance,
-        model.preferences::setIconPackAppearance, editable, compact = true)
+      Column {
+        IconPackAppearanceControl(preferences.iconPackAppearance,
+          model.preferences::setIconPackAppearance, editable, compact = true)
+        os.kei.hyper.home.ui.components.Os4InsetDivider(start = 16.dp)
+      }
     }
+    DarkIconDimmingControls(
+      checked = preferences.darkIconDimming,
+      scope = preferences.darkIconDimmingScope,
+      enabled = editable,
+      onCheckedChange = model.preferences::setDarkIconDimming,
+      onScopeChange = model.preferences::setDarkIconDimmingScope,
+    )
+    os.kei.hyper.home.ui.components.Os4InsetDivider(start = 16.dp)
     MonetArtworkPreferences(
       enabled = preferences.monetUnadaptedIcons,
       padding = preferences.monetFullBleedIconPadding,

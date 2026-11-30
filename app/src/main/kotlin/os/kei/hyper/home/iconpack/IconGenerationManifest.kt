@@ -1,5 +1,6 @@
 package os.kei.hyper.home.iconpack
 
+import os.kei.hyper.home.data.DarkIconDimmingScope
 import os.kei.hyper.home.data.RecommendedIconMappings
 
 /** Applied generation decisions, independent of preview additions and catalog size. */
@@ -23,6 +24,8 @@ internal data class IconGenerationManifest(
   val monetUnadaptedIcons: Boolean = false,
   val monetFullBleedIconPadding: Boolean = false,
   val extraIconPackages: Set<String> = emptySet(),
+  val darkIconDimming: Boolean = false,
+  val darkIconDimmingScope: DarkIconDimmingScope = DarkIconDimmingScope.UNADAPTED_ONLY,
 ) {
   fun encode(): ByteArray {
     require(schemaVersion in 1..CURRENT_SCHEMA && (schemaVersion != 1 || !installedOnly) &&
@@ -42,8 +45,15 @@ internal data class IconGenerationManifest(
     require(!monetFullBleedIconPadding || schemaVersion >= 15)
     require((schemaVersion >= 17 || extraIconPackages.isEmpty()) &&
       extraIconPackages == ExtraIcons.normalize(extraIconPackages))
+    require(schemaVersion >= DARK_ICON_DIMMING_SCHEMA || !darkIconDimming)
+    val darkDimToken = when {
+      !darkIconDimming -> "off"
+      darkIconDimmingScope == DarkIconDimmingScope.ALL -> "all"
+      else -> "unadapted"
+    }
     return (listOf("KeiHomeIconGeneration$schemaVersion") +
     listOfNotNull(customIconIdentity?.let { "custom\t$it" }) +
+    (if (schemaVersion >= DARK_ICON_DIMMING_SCHEMA) listOf("dark-dim\t$darkDimToken") else emptyList()) +
     (if (schemaVersion >= 11) listOf("monet-fallback\t${if (monetUnadaptedIcons) "on" else "off"}") else emptyList()) +
     (if (schemaVersion >= 15) listOf("monet-inset\t${if (monetFullBleedIconPadding) "on" else "off"}") else emptyList()) +
     (if (schemaVersion >= 2) listOf("scope\t${if (installedOnly) "installed" else "all"}") else emptyList()) +
@@ -61,7 +71,8 @@ internal data class IconGenerationManifest(
   }
 
   companion object {
-    const val CURRENT_SCHEMA = 26
+    const val CURRENT_SCHEMA = 27
+    const val DARK_ICON_DIMMING_SCHEMA = 27
     const val LAYER_VIEWPORT_SCHEMA = 26
     const val FOREIGN_SHIELD_SCHEMA = 25
     const val TELEGRAM_COMPONENT_SCHEMA = 21
@@ -99,6 +110,7 @@ internal data class IconGenerationManifest(
         "KeiHomeIconGeneration24" -> 24
         "KeiHomeIconGeneration25" -> 25
         "KeiHomeIconGeneration26" -> 26
+        "KeiHomeIconGeneration27" -> 27
         else -> error("Unknown generation schema")
       }
       require(lines.last().isEmpty() && lines.size <= maxLines(schema))
@@ -113,10 +125,20 @@ internal data class IconGenerationManifest(
       var custom: String? = null
       var monetFallback: Boolean? = null
       var monetInset: Boolean? = null
+      var darkDim: Pair<Boolean, DarkIconDimmingScope>? = null
       fun target(value: String) = IconPackComponent.parse(value)?.flattened == value
       lines.drop(1).dropLast(1).forEach { line ->
         val row = line.split('\t')
         when (row.first()) {
+          "dark-dim" -> {
+            require(schema >= DARK_ICON_DIMMING_SCHEMA && row.size == 2 && darkDim == null)
+            darkDim = when (row[1]) {
+              "off" -> false to DarkIconDimmingScope.UNADAPTED_ONLY
+              "unadapted" -> true to DarkIconDimmingScope.UNADAPTED_ONLY
+              "all" -> true to DarkIconDimmingScope.ALL
+              else -> error("Unknown dark-dim value")
+            }
+          }
           "monet-inset" -> {
             require(schema >= 15 && row.size == 2 && monetInset == null && row[1] in setOf("on", "off"))
             monetInset = row[1] == "on"
@@ -171,14 +193,31 @@ internal data class IconGenerationManifest(
       require(schema < 8 || mappings != null)
       require(schema < 11 || monetFallback != null)
       require(schema < 15 || monetInset != null)
-      return IconGenerationManifest(packages, targets, native, scope == "installed", schema, shape == "complete",
-        mask ?: if (shape == "complete") IconMaskPolicy.DEFAULT_IDENTITY else "original", active, preserved,
-        mappings ?: RecommendedIconMappings.LEGACY, custom, monetFallback == true, monetInset == true, extra).also {
+      require(schema < DARK_ICON_DIMMING_SCHEMA || darkDim != null)
+      return IconGenerationManifest(
+        colorOsPackages = packages,
+        considered = targets,
+        nativeAdaptations = native,
+        installedOnly = scope == "installed",
+        schemaVersion = schema,
+        completeSystemIconConfig = shape == "complete",
+        iconMaskIdentity = mask ?: if (shape == "complete") IconMaskPolicy.DEFAULT_IDENTITY else "original",
+        activeLauncherTargets = active,
+        preservedIconPackages = preserved,
+        recommendedMappings = mappings ?: RecommendedIconMappings.LEGACY,
+        customIconIdentity = custom,
+        monetUnadaptedIcons = monetFallback == true,
+        monetFullBleedIconPadding = monetInset == true,
+        extraIconPackages = extra,
+        darkIconDimming = darkDim?.first == true,
+        darkIconDimmingScope = darkDim?.second ?: DarkIconDimmingScope.UNADAPTED_ONLY,
+      ).also {
         require(it.encode().contentEquals(bytes)) { "Noncanonical generation decisions" }
       }
     }
     // Active components can add one row per previously considered target.
-    private fun maxLines(schema: Int) = if (schema >= 17) 60013 + ExtraIcon.entries.size
+    private fun maxLines(schema: Int) = if (schema >= DARK_ICON_DIMMING_SCHEMA) 60014 + ExtraIcon.entries.size
+      else if (schema >= 17) 60013 + ExtraIcon.entries.size
       else if (schema >= 15) 60013 else if (schema >= 10) 60012 else if (schema >= 6) 60005 else 30005
     private fun validActiveTarget(value: String): Boolean {
       val component = IconPackComponent.parse(value) ?: return false

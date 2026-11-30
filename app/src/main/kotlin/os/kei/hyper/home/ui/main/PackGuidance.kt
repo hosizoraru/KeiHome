@@ -122,13 +122,16 @@ internal fun PackHelpAction(
 }
 
 @Composable
-internal fun packListGuidance(appearance: os.kei.hyper.home.data.IconPackAppearance): List<String> = buildList {
+internal fun packListGuidance(
+  appearance: os.kei.hyper.home.data.IconPackAppearance,
+  darkIconDimming: os.kei.hyper.home.data.DarkIconDimmingConfig = os.kei.hyper.home.data.DarkIconDimmingConfig.OFF,
+): List<String> = buildList {
   add(stringResource(R.string.icon_pack_appearance_preview_note))
   add(stringResource(R.string.icon_pack_appearance_scope_note))
   if (appearance == os.kei.hyper.home.data.IconPackAppearance.SYSTEM)
     add(stringResource(R.string.icon_pack_appearance_system_note))
-  if (appearance == os.kei.hyper.home.data.IconPackAppearance.DIM_AT_NIGHT)
-    add(stringResource(R.string.icon_pack_appearance_dim_note))
+  if (darkIconDimming.enabled || appearance == os.kei.hyper.home.data.IconPackAppearance.DIM_AT_NIGHT)
+    add(stringResource(R.string.icon_pack_dark_dimming_help))
   add(stringResource(R.string.icon_pack_appearance_snapshot_note))
   add(stringResource(R.string.icon_pack_native_note))
   add(stringResource(R.string.icon_pack_effects_note))

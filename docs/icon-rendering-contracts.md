@@ -108,6 +108,23 @@ Generation schema 26 marks shared intrinsic-viewport composition via
 such as MiShare across `ColorOsFallbackRenderer`, `OriginalAppIcons`,
 `IconPackRenderer`, and `IconResourceProbeService`) and stops `prefersAppIcon`
 from preempting `SystemIconFallbackRenderer` on uncovered targets.
+Generation schema 27 adds the independent `dark-dim` policy (`off`, `unadapted`,
+or `all`) decoupled from `IconPackAppearance` (`SYSTEM`, `LIGHT`, `DARK`;
+legacy `DIM_AT_NIGHT` auto-migrates to `LIGHT` + `darkIconDimming=true` + `ALL`).
+`PublishedDarkIconDimming` runs inside `IconPackHandoffs.prepare` after
+`PublishedIconCompositeMask` and before `PublishedGenericMonet` for both
+converted and native packs (ColorOS, Apple, Installed APK, Classic ZIP, Native
+MTZ/icons ZIP, and Perfect Icons). Under `UNADAPTED_ONLY`, icons that already
+provide dedicated dark artwork keep their dark artwork untouched while
+light-only icons and uncovered installed launcher apps without dedicated night
+artwork get dimmed dark variants (`LightingColorFilter(0x00D6D6D6, 0)`). Under
+`ALL`, all eligible covered and uncovered icons receive dimmed dark variants.
+Preserved packages (`preservedIconPackages`), live dynamic clocks/calendars/
+weather, and authored `animating_icons/`/`nightmode/fancy_icons/` keep their
+existing protection; `NativeAppearanceVariants` ("静态明暗切换") activates
+whenever `SYSTEM` appearance or `darkIconDimming` is enabled; and dimmed
+uncovered originals are shielded from being treated as foreign pack entries by
+`PublishedGenericMonet` so official `<monochrome>` masks stay intact.
 Historical generation schemas remain readable.
 
 ## Monet coverage and application

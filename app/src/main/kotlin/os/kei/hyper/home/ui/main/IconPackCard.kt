@@ -82,6 +82,7 @@ internal fun IconPackCard(
   removeEnabled: Boolean = true,
   removing: Boolean = false,
   manualThemeFallback: Boolean = false,
+  darkIconDimming: os.kei.hyper.home.data.DarkIconDimmingConfig = os.kei.hyper.home.data.DarkIconDimmingConfig.OFF,
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
@@ -200,7 +201,8 @@ internal fun IconPackCard(
           val count = ((maxWidth.value + 6f) / 38f).toInt().coerceIn(0, 6)
           Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             card.previewEntries.take(count).forEach { entry ->
-              PackIconPair(pack, entry, previews, previewAppearance, Modifier.width(32.dp), compact = true)
+              PackIconPair(pack, entry, previews, previewAppearance, Modifier.width(32.dp), compact = true,
+                darkIconDimming = darkIconDimming)
             }
           }
         }
@@ -335,6 +337,7 @@ internal fun PackIconPair(
   modifier: Modifier,
   compact: Boolean = false,
   distinctOnly: Boolean = false,
+  darkIconDimming: os.kei.hyper.home.data.DarkIconDimmingConfig = os.kei.hyper.home.data.DarkIconDimmingConfig.OFF,
 ) {
   val configuration = LocalConfiguration.current.toString()
   val maskRevision by repository.revision.collectAsStateWithLifecycle()
@@ -345,8 +348,12 @@ internal fun PackIconPair(
   val darkArtwork = if (appearance.sourceDarkMode(true)) preview?.dark else preview?.light
   val light = remember(lightArtwork) { lightArtwork?.asImageBitmap() }
   val dark = remember(darkArtwork) { darkArtwork?.asImageBitmap() }
-  val nightFilter = remember(appearance) {
-    if (appearance == IconPackAppearance.DIM_AT_NIGHT) {
+  val hasDedicatedDark = appearance.normalized() != IconPackAppearance.LIGHT &&
+    entry.dark != null && entry.dark != entry.light
+  val shouldDimAtNight = appearance == IconPackAppearance.DIM_AT_NIGHT ||
+    darkIconDimming.shouldDim(hasDedicatedDark)
+  val nightFilter = remember(shouldDimAtNight) {
+    if (shouldDimAtNight) {
       ColorFilter.lighting(Color(IconPackAppearance.DIM_COLOR_MULTIPLY).copy(alpha = 1f), Color.Black)
     } else null
   }
@@ -355,7 +362,7 @@ internal fun PackIconPair(
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    val appearances = if (distinctOnly && entry.light == entry.dark) listOf(light to false)
+    val appearances = if (distinctOnly && entry.light == entry.dark && !shouldDimAtNight) listOf(light to false)
     else listOf(light to false, dark to true)
     val appDark = LocalKeiHomeDarkTheme.current
     appearances.forEach { (bitmap, isDark) ->
@@ -399,10 +406,18 @@ internal fun PackStyleThumbnail(
   entry: IconPackEntry,
   repository: IconPackPreviewRepository,
   appearance: IconPackAppearance,
+  darkIconDimming: os.kei.hyper.home.data.DarkIconDimmingConfig = os.kei.hyper.home.data.DarkIconDimmingConfig.OFF,
 ) {
   val configuration = LocalConfiguration.current
   val appDark = LocalKeiHomeDarkTheme.current
   val dark = appearance.sourceDarkMode(appDark)
+  val hasDedicatedDark = appearance.normalized() != IconPackAppearance.LIGHT &&
+    entry.dark != null && entry.dark != entry.light
+  val dimFilter = remember(appDark, appearance, darkIconDimming, hasDedicatedDark) {
+    if (appDark && (appearance == IconPackAppearance.DIM_AT_NIGHT || darkIconDimming.shouldDim(hasDedicatedDark))) {
+      ColorFilter.lighting(Color(IconPackAppearance.DIM_COLOR_MULTIPLY).copy(alpha = 1f), Color.Black)
+    } else null
+  }
   val maskRevision by repository.revision.collectAsStateWithLifecycle()
   val preview by key(pack.id, pack.source, entry, configuration.toString(), maskRevision) {
     produceState<IconPackPreviews?>(null) { value = repository.load(pack, entry, 144) }
@@ -423,6 +438,7 @@ internal fun PackStyleThumbnail(
           if (!appDark) Modifier.squircleBorder(0.5.dp, Color(0xFF1F2430).copy(alpha = 0.10f), 12.dp)
           else Modifier,
         ),
+        colorFilter = dimFilter,
       )
       else if (loading) Os4ShimmerPlaceholder(Modifier.size(46.dp), cornerRadius = 12.dp)
     }

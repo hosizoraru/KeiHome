@@ -7,6 +7,14 @@
     <string name="icon_pack_appearance_light">始终浅色</string>
     <string name="icon_pack_appearance_dark">始终深色</string>
     <string name="icon_pack_appearance_dim">夜间调暗</string>
+    <string name="icon_pack_dark_dimming_title">深色模式下调暗图标</string>
+    <string name="icon_pack_dark_dimming_summary">在深色模式下降低图标亮度，并自动涵盖未覆盖的应用图标。</string>
+    <string name="icon_pack_dark_dimming_help">深色模式下按 214/255 调暗符合条件的图标，白天保持原样。支持自定义生效范围：可仅调暗缺少深色图标的应用（含图标包未覆盖的已安装应用），或对所有图标统一调暗。已加入「保持原图标」的应用及系统动态图标不受影响。下次导入或更新后生效。</string>
+    <string name="icon_pack_dark_dimming_scope_title">调暗生效范围</string>
+    <string name="icon_pack_dark_dimming_scope_unadapted">仅未适配深色图标的应用</string>
+    <string name="icon_pack_dark_dimming_scope_unadapted_summary">保留已有深色图标的原样，仅在夜间调暗无深色素材及未覆盖的应用。</string>
+    <string name="icon_pack_dark_dimming_scope_all">全部图标</string>
+    <string name="icon_pack_dark_dimming_scope_all_summary">深色模式下对所有图标统一调暗，包括已有深色素材的图标。</string>
     <string name="icon_pack_appearance_update_note">下次导入／更新后生效，需重新应用。</string>
     <string name="icon_pack_static_appearance">静态明暗切换</string>
     <string name="icon_pack_static_appearance_summary">随系统切换预先生成的深浅色图标。</string>

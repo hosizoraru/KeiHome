@@ -45,6 +45,9 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
   monetUnadaptedIcons: Boolean = false,
   monetFullBleedIconPadding: Boolean = false,
   extraIconPackages: Set<String> = emptySet(),
+  darkIconDimming: Boolean = false,
+  darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope =
+    os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
   canComplete: (IconPackComponent) -> Boolean = { true }): Boolean {
   val pack = BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores)
   val previousMappings = source.generation?.recommendedMappings ?: RecommendedIconMappings()
@@ -52,6 +55,8 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
   val resolver by lazy { IconMappingResolver(pack, recommendedMappings, customizedPackages) }
   if (source.generation?.customIconIdentity != customIconIdentity) return true
   if (source.generation?.extraIconPackages.orEmpty() != extraIconPackages) return true
+  if ((source.generation?.darkIconDimming ?: false) != darkIconDimming) return true
+  if (darkIconDimming && source.generation?.darkIconDimmingScope != darkIconDimmingScope) return true
   if ((source.generation?.monetUnadaptedIcons ?: false) != monetUnadaptedIcons) return true
   if ((source.generation?.monetFullBleedIconPadding ?: false) !=
     monetFullBleedIconPadding) return true
@@ -112,6 +117,9 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
     val perfect = fallback.isPerfect
     if (aliases.any { it in names } || target.flattened in source.generation?.considered.orEmpty() ||
       pack.colorOsProfile?.source(target)?.requiresLiveIcon == true) false else {
+      if (darkIconDimming && !os.kei.hyper.home.iconpack.monet.MonetCandidatePlanner.isLiveDynamicPackage(target.packageName)) {
+        return@any true
+      }
       val exact = resolver.exactMatch(target)
       val mapped = exact != null
       val colorOs = (pack.colorOsProfile != null || colorOsForOtherPacks) &&

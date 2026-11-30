@@ -126,6 +126,8 @@ internal fun ApplePackScreen(
     model.preferences.state.map {
       ApplePackPrefsSlice(
         iconPackAppearance = it.iconPackAppearance,
+        darkIconDimming = it.darkIconDimming,
+        darkIconDimmingScope = it.darkIconDimmingScope,
         staticAppearanceIcons = it.staticAppearanceIcons,
         systemIconFallback = it.systemIconFallback,
         manualThemeFallback = it.manualThemeFallback,
@@ -134,7 +136,10 @@ internal fun ApplePackScreen(
   }
   val initialPrefs = remember(model.preferences) {
     val cur = model.preferences.state.value
-    ApplePackPrefsSlice(cur.iconPackAppearance, cur.staticAppearanceIcons, cur.systemIconFallback, cur.manualThemeFallback)
+    ApplePackPrefsSlice(
+      cur.iconPackAppearance, cur.darkIconDimming, cur.darkIconDimmingScope,
+      cur.staticAppearanceIcons, cur.systemIconFallback, cur.manualThemeFallback,
+    )
   }
   val prefs by prefsFlow.collectAsStateWithLifecycle(initialValue = initialPrefs)
   val maskRevision by model.packPreviews.revision.collectAsStateWithLifecycle()
@@ -157,7 +162,9 @@ internal fun ApplePackScreen(
       add(stringResource(R.string.icon_pack_appearance_preview_note))
       add(stringResource(R.string.icon_pack_appearance_scope_note))
       if (prefs.iconPackAppearance == IconPackAppearance.SYSTEM) add(stringResource(R.string.icon_pack_appearance_system_note))
-      if (prefs.iconPackAppearance == IconPackAppearance.DIM_AT_NIGHT) add(stringResource(R.string.icon_pack_appearance_dim_note))
+      if (prefs.darkIconDimming || prefs.iconPackAppearance == IconPackAppearance.DIM_AT_NIGHT) {
+        add(stringResource(R.string.icon_pack_dark_dimming_help))
+      }
       add(stringResource(R.string.icon_pack_appearance_snapshot_note))
       add(stringResource(R.string.icon_pack_effects_note))
     } else if (search) {

@@ -170,7 +170,7 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
           } }, actions = {
             when (contentSection) {
               "installed", "imported" -> PackHelpAction(
-                notes = packListGuidance(prefs.iconPackAppearance) +
+                notes = packListGuidance(prefs.iconPackAppearance, prefs.darkIconDimmingConfig) +
                   if (section == "installed") listOf(stringResource(R.string.icon_pack_apk_file_guidance)) else emptyList(),
                 page = if (section == "installed") PackGuidancePage.INSTALLED else PackGuidancePage.IMPORTED)
               "extra-icons" -> Os4InfoPopup(

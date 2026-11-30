@@ -21,6 +21,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runInterruptible
+import os.kei.hyper.home.data.DarkIconDimmingConfig
+import os.kei.hyper.home.data.DarkIconDimmingScope
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.iconpack.IconPackComponent
 import os.kei.hyper.home.iconpack.IconPackDescriptor
@@ -79,6 +81,7 @@ internal object IconPackHandoffs {
     applyCustomIcons: Boolean = true,
     monetUnadaptedIcons: Boolean = false,
     monetFullBleedIconPadding: Boolean = false,
+    darkIconDimming: DarkIconDimmingConfig = DarkIconDimmingConfig.OFF,
     onProgress: (ColorOsGenerationProgress) -> Unit = {}): IconPackHandoff {
     val sources = if (pack.colorOsProfile != null) ColorOsFallbackRenderer.Sources(context) else null
     fun progress(stage: ColorOsGenerationStage): (Int, Int, String) -> Unit = { done, total, name ->
@@ -108,11 +111,15 @@ internal object IconPackHandoffs {
     val effectiveExtraIcons = extraIcons - preserved - custom.packages
     val exportTargets = targets.filterNot { it.packageName in preserved }
     val isNative = pack.format == IconPackFormat.MIUI_MTZ || pack.format == IconPackFormat.MIUI_ICONS
-    val sourceAppearance = if (isNative) IconPackAppearance.SYSTEM else appearance
+    val effectiveDimming = if (appearance == IconPackAppearance.DIM_AT_NIGHT && !darkIconDimming.enabled) {
+      DarkIconDimmingConfig(enabled = true, scope = DarkIconDimmingScope.ALL)
+    } else darkIconDimming
+    val sourceAppearance = if (isNative) IconPackAppearance.SYSTEM else appearance.normalized()
     val hasColorOsLive = pack.colorOsProfile?.let { profile ->
       exportTargets.any { profile.source(it)?.requiresLiveIcon == true }
     } == true
-    val allowEmptyBase = custom.resources.isNotEmpty() || effectiveExtraIcons.isNotEmpty() || hasColorOsLive
+    val allowEmptyBase = custom.resources.isNotEmpty() || effectiveExtraIcons.isNotEmpty() ||
+      hasColorOsLive || effectiveDimming.enabled
     val token = UUID.randomUUID().toString()
     val target = file(context, token)
     var lightResult: IconPackExportResult? = null
@@ -139,7 +146,6 @@ internal object IconPackHandoffs {
           onNativeProgress = onProgress,
         ).also { lightResult = it }
         onProgress(ColorOsGenerationProgress(ColorOsGenerationStage.DARK))
-        val dimInline = sourceAppearance == IconPackAppearance.DIM_AT_NIGHT
         val dark = when (sourceAppearance) {
           IconPackAppearance.SYSTEM ->
             repository.exportNativeIcons(
@@ -156,7 +162,7 @@ internal object IconPackHandoffs {
               .archive.also { darkFile = it }
           else -> light.archive
         }
-        if (!dimInline) onProgress(ColorOsGenerationProgress(ColorOsGenerationStage.PAIRING))
+        onProgress(ColorOsGenerationProgress(ColorOsGenerationStage.PAIRING))
         withContext(Dispatchers.IO) {
           val current = currentCoroutineContext()
           // A custom selection owns the complete package namespace. Keep dynamic
@@ -167,121 +173,21 @@ internal object IconPackHandoffs {
             preserved + custom.packages,
             targets + pack.entries.mapNotNull { it.component },
           ) { current.ensureActive() }
-          val dynamic = (colorOsDynamicEntries(pack, exportTargets, sourceAppearance) { current.ensureActive() } +
-            AppleDynamicIconArchive.entries(pack, exportTargets, installedOnly, sourceAppearance) { current.ensureActive() })
+          val dynamic = (colorOsDynamicEntries(pack, exportTargets, sourceAppearance, effectiveDimming) { current.ensureActive() } +
+            AppleDynamicIconArchive.entries(pack, exportTargets, installedOnly, sourceAppearance, effectiveDimming) { current.ensureActive() })
             .filterKeys { !exclusions.containsPath(it) }
           File.createTempFile("paired-icons-", ".zip", context.cacheDir).also { paired ->
             merged = paired
             ZipFile(light.archive).use { dayZip ->
               val pairAppearances = systemFallback != null || includePalette ||
-                sourceAppearance == IconPackAppearance.SYSTEM || dimInline
+                sourceAppearance == IconPackAppearance.SYSTEM
               val dayFallbackManifest = dayZip.getEntry(SystemIconFallbackManifest.PATH)?.let { entry ->
                 SystemIconFallbackManifest.decode(dayZip.getInputStream(entry).use {
                   it.readNBytes(SystemIconFallbackManifest.MAX_BYTES + 1)
                 })
               }
               var systemNames = if (pairAppearances) dayFallbackManifest?.names.orEmpty() else emptySet()
-              if (dimInline) {
-                // Batch-parallel DIM_AT_NIGHT: dim PNG batches across CPU workers, commit deterministically.
-                val entries = dayZip.entries().asSequence().filterNot { it.isDirectory }.toList()
-                val dimProgress = progress(ColorOsGenerationStage.DARK)
-                var dimDone = 0
-                val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
-                val pool = Executors.newFixedThreadPool(workers) { r ->
-                  Thread(r, "KeiHomeDimWorker").apply { isDaemon = true }
-                }
-                try {
-                  ZipOutputStream(BufferedOutputStream(paired.outputStream(), 65536)).use { output ->
-                    val drawableEntries = ArrayList<ZipEntry>()
-                    for (entry in entries) {
-                      current.ensureActive()
-                      val isDrawablePng = entry.name.startsWith("res/drawable-xxhdpi/") && entry.name.endsWith(".png")
-                      if (!isDrawablePng) {
-                        dimProgress(dimDone++, entries.size, "")
-                        if (entry.name !in dynamic) {
-                          ImageArchiveZip.copyEntry(output, dayZip, entry, entry.name, time = 0) { current.ensureActive() }
-                        }
-                        if (!os.kei.hyper.home.iconpack.KeiHomeArchiveMetadata.isMetadataPath(entry.name) &&
-                          entry.name != NativeIconShapeConfig.PATH) {
-                          val nightName = "nightmode/${entry.name}"
-                          if (nightName !in dynamic) {
-                            ImageArchiveZip.copyEntry(output, dayZip, entry, nightName, time = 0) { current.ensureActive() }
-                          }
-                        }
-                      } else {
-                        drawableEntries += entry
-                      }
-                    }
-                    val batchSize = workers * 4
-                    var idx = 0
-                    while (idx < drawableEntries.size) {
-                      current.ensureActive()
-                      val end = minOf(idx + batchSize, drawableEntries.size)
-                      val batch = ArrayList<Pair<ZipEntry, ByteArray>>(end - idx)
-                      for (i in idx until end) {
-                        current.ensureActive()
-                        val entry = drawableEntries[i]
-                        batch += entry to dayZip.getInputStream(entry).use { it.readBytes() }
-                      }
-                      val futures = batch.map { (entry, dayBytes) ->
-                        pool.submit(Callable {
-                          current.ensureActive()
-                          Triple(entry, dayBytes, dimPngBytes(dayBytes, nightDimmingPaint()))
-                        })
-                      }
-                      try {
-                        for (future in futures) {
-                          current.ensureActive()
-                          val (entry, dayBytes, dimmedBytes) = try {
-                            future.get()
-                          } catch (e: java.util.concurrent.ExecutionException) {
-                            throw e.cause ?: e
-                          }
-                          dimProgress(dimDone++, entries.size, "")
-                          if (entry.name !in dynamic) {
-                            ImageArchiveZip.writeBytes(output, entry.name, dayBytes) { current.ensureActive() }
-                          }
-                          val nightName = "nightmode/${entry.name}"
-                          if (nightName !in dynamic) {
-                            ImageArchiveZip.writeBytes(output, nightName, dimmedBytes) { current.ensureActive() }
-                          }
-                          val name = entry.name.removePrefix("res/drawable-xxhdpi/").removeSuffix(".png")
-                          if ("fancy_icons/$name/manifest.xml" in dynamic) continue
-                          val mask = light.monochrome[name].takeIf { includePalette || name in light.fallbackPaletteNames }
-                          val background = light.monochromeBackgrounds[name] ?: light.paletteBackground
-                          val generated = when {
-                            mask != null && background != null ->
-                              NativePaletteIcon.entries(name, dayBytes, dimmedBytes, mask, background)
-                            NativeDayNightIcon.needsSelector(dayBytes, dimmedBytes, name in systemNames) ->
-                              NativeDayNightIcon.entries(name, dayBytes, dimmedBytes)
-                            else -> continue
-                          }
-                          for ((path, bytes) in generated) {
-                            if (!path.startsWith("fancy_icons/")) continue
-                            ImageArchiveZip.writeBytes(output, path, bytes) { current.ensureActive() }
-                          }
-                        }
-                      } catch (failure: Throwable) {
-                        futures.forEach { it.cancel(true) }
-                        throw failure
-                      }
-                      idx = end
-                    }
-                    dimProgress(dimDone, entries.size, "")
-                    onProgress(ColorOsGenerationProgress(ColorOsGenerationStage.PAIRING))
-                    val pairingProgress = progress(ColorOsGenerationStage.PAIRING)
-                    var dynDone = 0
-                    for ((path, bytes) in dynamic) {
-                      current.ensureActive()
-                      pairingProgress(dynDone++, dynamic.size, "")
-                      ImageArchiveZip.writeBytes(output, path, bytes) { current.ensureActive() }
-                    }
-                    pairingProgress(dynDone, dynamic.size, "")
-                  }
-                } finally {
-                  pool.shutdownNow()
-                }
-              } else {
+              run {
                 ZipFile(dark).use { nightZip ->
                   val nightFallbackManifest = if (dark != light.archive) {
                     nightZip.getEntry(SystemIconFallbackManifest.PATH)?.let { entry ->
@@ -503,6 +409,8 @@ internal object IconPackHandoffs {
                 customIconIdentity = custom.identity,
                 monetUnadaptedIcons = monetUnadaptedIcons,
                 monetFullBleedIconPadding = monetFullBleedIconPadding,
+                darkIconDimming = effectiveDimming.enabled,
+                darkIconDimmingScope = effectiveDimming.scope,
               )
               caller.ensureActive()
               onProgress(ColorOsGenerationProgress(ColorOsGenerationStage.STAMPING))
@@ -700,6 +608,28 @@ internal object IconPackHandoffs {
               }
               maskMs = (System.nanoTime() - maskStartNs) / 1_000_000L
 
+              // Stage 4.5: Unified dark-mode icon dimming (covered archive icons + uncovered installed apps).
+              val dimExcluded = preservedExclusions ?: PreservedIconResources(emptySet(), emptyList())
+              val darkAdaptedNames = if (!isNative && sourceAppearance == IconPackAppearance.DARK) {
+                lightResult?.darkAdaptedNames.orEmpty()
+              } else emptySet()
+              val dimResult = if (effectiveDimming.enabled) {
+                val dimProgress = progress(ColorOsGenerationStage.DARK)
+                os.kei.hyper.home.iconpack.PublishedDarkIconDimming.apply(
+                  context = context,
+                  config = effectiveDimming,
+                  paths = overlay.paths(),
+                  read = { path, limit -> overlay.read(path, limit) { caller.ensureActive() } },
+                  writeEntries = { entries -> overlay.putSpooled(entries) { caller.ensureActive() } },
+                  targets = targets,
+                  excluded = dimExcluded,
+                  darkAdaptedNames = darkAdaptedNames,
+                  onProgress = { done, total -> dimProgress(done, total, "") },
+                  check = { caller.ensureActive() },
+                )
+              } else os.kei.hyper.home.iconpack.PublishedDarkIconDimming.Result(false, emptySet(), emptySet())
+              if (dimResult.modified && !runMonet) writeStage = ColorOsGenerationStage.DARK
+
               // Stage 5: Batch-parallel generic Monet & full-bleed inset over the unified overlay.
               val monetStartNs = System.nanoTime()
               overlay.exclude(PublishedGenericMonet.UNCOVERED_MANIFEST_PATH)
@@ -711,7 +641,7 @@ internal object IconPackHandoffs {
                   writtenMonetPaths.addAll(layers.keys)
                   overlay.putSpooled(layers) { caller.ensureActive() }
                 }
-                val monetExcluded = preservedExclusions ?: PreservedIconResources(emptySet(), emptyList())
+                val monetExcluded = dimExcluded
                 val monetProvenance = PublishedGenericMonet.ProvenanceRecorder()
                 val monetApplied = PublishedGenericMonet.apply(
                   paths = overlay.paths(),
@@ -724,7 +654,7 @@ internal object IconPackHandoffs {
                   generatedPaletteNames = generatedPaletteNames,
                   targets = targets,
                   provenance = monetProvenance,
-                  shieldedOriginalNames = mappingProvenance.shieldedOriginal,
+                  shieldedOriginalNames = mappingProvenance.shieldedOriginal + dimResult.dimmedUncoveredNames,
                   context = context,
                   onProgress = { done, total -> monetProgress(done, total, "") },
                   onReplaced = { replaced, written -> overlay.excludeReplaced(replaced, written) },
@@ -810,7 +740,9 @@ internal object IconPackHandoffs {
             val lightArtwork = if (sourceAppearance.sourceDarkMode(false)) artwork?.dark else artwork?.light
             val darkArtwork = if (sourceAppearance.sourceDarkMode(true)) artwork?.dark else artwork?.light
             lightArtwork?.let { canvas.drawBitmap(it, 28f, 358f, null) }
-            val nightPaint = if (sourceAppearance == IconPackAppearance.DIM_AT_NIGHT) nightDimmingPaint() else null
+            val coverHasDark = sourceAppearance != IconPackAppearance.LIGHT &&
+              first?.dark != null && first.dark != first.light
+            val nightPaint = if (effectiveDimming.shouldDim(coverHasDark)) nightDimmingPaint() else null
             darkArtwork?.let { canvas.drawBitmap(it, 228f, 358f, nightPaint) }
             java.io.ByteArrayOutputStream().use { buffer ->
               check(cover.compress(Bitmap.CompressFormat.PNG, 100, buffer))
@@ -876,6 +808,7 @@ internal object IconPackHandoffs {
 
   private fun colorOsDynamicEntries(
     pack: IconPackDescriptor, targets: List<IconPackComponent>, appearance: IconPackAppearance,
+    darkIconDimming: DarkIconDimmingConfig = DarkIconDimmingConfig.OFF,
     check: () -> Unit,
   ): Map<String, ByteArray> {
     val profile = pack.colorOsProfile ?: return emptyMap()
@@ -898,38 +831,29 @@ internal object IconPackHandoffs {
         val assets = leaves.associateWith { profile.read("coloros-dynamic/$name/$it", check) }
         val aliases = listOfNotNull(nativeLauncherActivityName(target)) +
           if (group.size == 1 || target.className == null) listOf(pkg) else emptyList()
+        val normalized = appearance.normalized()
+        val shouldDim = appearance == IconPackAppearance.DIM_AT_NIGHT ||
+          darkIconDimming.shouldDim(hasDedicatedDarkArtwork = normalized != IconPackAppearance.LIGHT)
         for (alias in aliases.distinct()) {
           output.putAll(NativeColorOsDynamicIcon.entries(alias, kind, assets,
-            fixedDark = when (appearance) {
-              IconPackAppearance.LIGHT, IconPackAppearance.DIM_AT_NIGHT -> false
+            fixedDark = when (normalized) {
+              IconPackAppearance.LIGHT -> false
               IconPackAppearance.DARK -> true
               IconPackAppearance.SYSTEM -> null
+              IconPackAppearance.DIM_AT_NIGHT -> false
             },
-            dim = appearance == IconPackAppearance.DIM_AT_NIGHT))
+            dim = shouldDim))
         }
       }
     }
     return output
   }
 
-  private fun dimPngBytes(bytes: ByteArray, paint: Paint): ByteArray {
-    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("Cannot decode exported icon")
-    return try {
-      val dimmed = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
-      try {
-        Canvas(dimmed).drawBitmap(bitmap, 0f, 0f, paint)
-        java.io.ByteArrayOutputStream().use { buffer ->
-          check(dimmed.compress(Bitmap.CompressFormat.PNG, 100, buffer))
-          buffer.toByteArray()
-        }
-      } finally { dimmed.recycle() }
-    } finally { bitmap.recycle() }
-  }
+  private fun dimPngBytes(bytes: ByteArray, paint: Paint): ByteArray =
+    os.kei.hyper.home.iconpack.PublishedDarkIconDimming.dimPngBytes(bytes, paint)
 
-  // ColorOS's default-style night filter multiplies RGB by floor(255 * 0.84) / 255.
-  private fun nightDimmingPaint() = Paint().apply {
-    colorFilter = LightingColorFilter(IconPackAppearance.DIM_COLOR_MULTIPLY, 0)
-  }
+  private fun nightDimmingPaint() =
+    os.kei.hyper.home.iconpack.PublishedDarkIconDimming.nightDimmingPaint()
 
   private fun iconPackPreviewEntry(pack: IconPackDescriptor, targets: List<IconPackComponent>): os.kei.hyper.home.iconpack.IconPackEntry? {
     val components = targets.toHashSet()

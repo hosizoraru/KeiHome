@@ -60,11 +60,16 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Immutable
 private data class IconPacksPrefsSlice(
   val iconPackAppearance: IconPackAppearance,
+  val darkIconDimming: Boolean,
+  val darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope,
   val staticAppearanceIcons: Boolean,
   val systemIconFallback: SystemIconFallback,
   val manualThemeFallback: Boolean,
   val colorOsComponents: Map<String, Boolean>,
-)
+) {
+  val darkIconDimmingConfig: os.kei.hyper.home.data.DarkIconDimmingConfig
+    get() = os.kei.hyper.home.data.DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope)
+}
 
 @Composable
 internal fun IconPacksPage(
@@ -84,6 +89,8 @@ internal fun IconPacksPage(
     model.preferences.state.map {
       IconPacksPrefsSlice(
         iconPackAppearance = it.iconPackAppearance,
+        darkIconDimming = it.darkIconDimming,
+        darkIconDimmingScope = it.darkIconDimmingScope,
         staticAppearanceIcons = it.staticAppearanceIcons,
         systemIconFallback = it.systemIconFallback,
         manualThemeFallback = it.manualThemeFallback,
@@ -94,7 +101,8 @@ internal fun IconPacksPage(
   val initialPrefs = remember(model.preferences) {
     val cur = model.preferences.state.value
     IconPacksPrefsSlice(
-      cur.iconPackAppearance, cur.staticAppearanceIcons, cur.systemIconFallback,
+      cur.iconPackAppearance, cur.darkIconDimming, cur.darkIconDimmingScope,
+      cur.staticAppearanceIcons, cur.systemIconFallback,
       cur.manualThemeFallback, cur.colorOsComponents,
     )
   }
@@ -333,6 +341,10 @@ internal fun IconPacksPage(
               compact = true,
               staticAppearance = preferences.staticAppearanceIcons,
               onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons,
+              darkIconDimming = preferences.darkIconDimming,
+              darkIconDimmingScope = preferences.darkIconDimmingScope,
+              onDarkIconDimmingChange = model.preferences::setDarkIconDimming,
+              onDarkIconDimmingScopeChange = model.preferences::setDarkIconDimmingScope,
             )
             Os4AnimatedVisibility(!state.importing && state.importName != null) {
               PackInfoCard(
@@ -393,6 +405,7 @@ internal fun IconPacksPage(
             updateNeeded = isCurrent && needsUpdate && pending == null,
             sourceUpdated = isCurrent && sourceUpdated && pending == null,
             manualThemeFallback = preferences.manualThemeFallback,
+            darkIconDimming = preferences.darkIconDimmingConfig,
             onRemove = if (card.pack.source is IconPackSource.Imported) ({
               removingPack = card.pack
               confirmRemoval = true

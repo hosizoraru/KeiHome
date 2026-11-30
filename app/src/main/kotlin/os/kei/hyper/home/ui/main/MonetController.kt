@@ -130,7 +130,7 @@ internal class MonetController(
     if (enabled && colorOsPaletteUnavailable()) return
     val service = FrameworkConnection.service.value ?: return
     applyJob?.cancel()
-    val submitted = choice.copy(iconAppearance = preferences.state.value.iconPackAppearance)
+    val submitted = choice.copy(iconAppearance = preferences.state.value.effectiveMonetAppearance())
     state.update { it.copy(action = MonetActionStatus.APPLYING, submittedChoice = submitted) }
     applyJob = scope.launch {
       try {

@@ -30,8 +30,29 @@ internal enum class ColorOsStyle(val key: String) {
     "coloros:$key:${appearance.name}:$assetId"
 }
 
+internal enum class DarkIconDimmingScope {
+  /** Dim only icons without dedicated dark artwork (light-only pack icons + uncovered installed apps). */
+  UNADAPTED_ONLY,
+  /** Dim all eligible icons in dark mode, including icons that already provide dark artwork. */
+  ALL,
+}
+
+internal data class DarkIconDimmingConfig(
+  val enabled: Boolean = false,
+  val scope: DarkIconDimmingScope = DarkIconDimmingScope.UNADAPTED_ONLY,
+) {
+  fun shouldDim(hasDedicatedDarkArtwork: Boolean): Boolean =
+    enabled && (scope == DarkIconDimmingScope.ALL || !hasDedicatedDarkArtwork)
+
+  companion object {
+    val OFF = DarkIconDimmingConfig(enabled = false)
+  }
+}
+
 internal enum class IconPackAppearance {
   SYSTEM, LIGHT, DARK, DIM_AT_NIGHT;
+
+  fun normalized(): IconPackAppearance = if (this == DIM_AT_NIGHT) LIGHT else this
 
   fun sourceDarkMode(systemDarkMode: Boolean): Boolean = when (this) {
     SYSTEM -> systemDarkMode
@@ -47,6 +68,7 @@ internal enum class IconPackAppearance {
 
   companion object {
     const val DIM_COLOR_MULTIPLY = 0x00d6d6d6
+    val selectableEntries: List<IconPackAppearance> = listOf(SYSTEM, LIGHT, DARK)
   }
 }
 
@@ -69,6 +91,8 @@ internal data class AppPreferencesState(
   val rememberMenuSelections: Boolean = true,
   val showIconPreviews: Boolean = true,
   val iconPackAppearance: IconPackAppearance = IconPackAppearance.SYSTEM,
+  val darkIconDimming: Boolean = false,
+  val darkIconDimmingScope: DarkIconDimmingScope = DarkIconDimmingScope.UNADAPTED_ONLY,
   /** Follow the system with fixed light/dark copies instead of per-icon MAML selectors. */
   val staticAppearanceIcons: Boolean = false,
   val systemIconFallback: SystemIconFallback = SystemIconFallback.DEFAULT,
@@ -97,6 +121,14 @@ internal data class AppPreferencesState(
   val recommendedIconMappings: RecommendedIconMappings
     get() = RecommendedIconMappings(telegramChannelMapping, colorOsThemeStoreMapping,
       phoneCompanions = phoneCompanionMapping, weiboLite = weiboLiteMapping)
+
+  val darkIconDimmingConfig: DarkIconDimmingConfig
+    get() = DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope)
+
+  fun effectiveMonetAppearance(): IconPackAppearance {
+    val base = iconPackAppearance.normalized()
+    return if (base == IconPackAppearance.LIGHT && darkIconDimming) IconPackAppearance.DIM_AT_NIGHT else base
+  }
 }
 
 internal class AppPreferences internal constructor(
@@ -138,7 +170,11 @@ internal class AppPreferences internal constructor(
     state.update { it.transform(value) }
   }
 
-  private fun read() = AppPreferencesState(
+  private fun read(): AppPreferencesState {
+    val storedAppearance = readEnum(Keys.ICON_PACK_APPEARANCE, IconPackAppearance.SYSTEM)
+    val legacyDimMigration = storedAppearance == IconPackAppearance.DIM_AT_NIGHT &&
+      !preferences.contains(Keys.DARK_ICON_DIMMING)
+    return AppPreferencesState(
     appearance = readEnum(Keys.APPEARANCE, AppAppearance.SYSTEM),
     darkStyle = readEnum(Keys.DARK_STYLE, AppDarkStyle.ENHANCED),
     colorMode = readEnum(Keys.UI_COLOR_MODE, AppColorMode.FOLLOW_ICONS),
@@ -159,7 +195,10 @@ internal class AppPreferences internal constructor(
     else DEFAULT_APP_SCALE_PERCENT,
     scrollEndHaptic = preferences.getBoolean(Keys.UI_SCROLL_END_HAPTIC, true),
     showIconPreviews = preferences.getBoolean(Keys.ICON_PREVIEWS, true),
-    iconPackAppearance = readEnum(Keys.ICON_PACK_APPEARANCE, IconPackAppearance.SYSTEM),
+    iconPackAppearance = storedAppearance.normalized(),
+    darkIconDimming = if (legacyDimMigration) true else preferences.getBoolean(Keys.DARK_ICON_DIMMING, false),
+    darkIconDimmingScope = if (legacyDimMigration) DarkIconDimmingScope.ALL
+      else readEnum(Keys.DARK_ICON_DIMMING_SCOPE, DarkIconDimmingScope.UNADAPTED_ONLY),
     staticAppearanceIcons = preferences.getBoolean(Keys.ICON_PACK_STATIC_APPEARANCE, false),
     systemIconFallback = preferences.getString(Keys.SYSTEM_ICON_FALLBACK, null)?.let { name ->
       runCatching { SystemIconFallback.valueOf(name) }.getOrNull()
@@ -197,7 +236,8 @@ internal class AppPreferences internal constructor(
     navigationBarStyle = readEnum(Keys.NAVIGATION_BAR_STYLE, AppNavigationBarStyle.OS4_GLASS),
     cacheReminderBytes = preferences.getLong(Keys.CACHE_REMINDER_BYTES, 0L)
       .takeIf(CacheReminderBudget::isValidCustom) ?: 0L,
-  )
+    )
+  }
 
   fun setAppearance(value: AppAppearance) = updateEnum(Keys.APPEARANCE, value) { copy(appearance = it) }
   fun setDarkStyle(value: AppDarkStyle) = updateEnum(Keys.DARK_STYLE, value) { copy(darkStyle = it) }
@@ -291,8 +331,28 @@ internal class AppPreferences internal constructor(
   fun setShowIconPreviews(value: Boolean) = updateBoolean(Keys.ICON_PREVIEWS, value) { copy(showIconPreviews = it) }
   fun setKeepLatestGeneratedPacks(value: Boolean) =
     updateBoolean(Keys.KEEP_LATEST_GENERATED_PACKS, value) { copy(keepLatestGeneratedPacks = it) }
-  fun setIconPackAppearance(value: IconPackAppearance) =
+  fun setIconPackAppearance(value: IconPackAppearance) {
+    if (value == IconPackAppearance.DIM_AT_NIGHT) {
+      preferences.edit()
+        .putString(Keys.ICON_PACK_APPEARANCE, IconPackAppearance.LIGHT.name)
+        .putBoolean(Keys.DARK_ICON_DIMMING, true)
+        .putString(Keys.DARK_ICON_DIMMING_SCOPE, DarkIconDimmingScope.ALL.name)
+        .apply()
+      state.update {
+        it.copy(
+          iconPackAppearance = IconPackAppearance.LIGHT,
+          darkIconDimming = true,
+          darkIconDimmingScope = DarkIconDimmingScope.ALL,
+        )
+      }
+      return
+    }
     updateEnum(Keys.ICON_PACK_APPEARANCE, value) { copy(iconPackAppearance = it) }
+  }
+  fun setDarkIconDimming(value: Boolean) =
+    updateBoolean(Keys.DARK_ICON_DIMMING, value) { copy(darkIconDimming = it) }
+  fun setDarkIconDimmingScope(value: DarkIconDimmingScope) =
+    updateEnum(Keys.DARK_ICON_DIMMING_SCOPE, value) { copy(darkIconDimmingScope = it) }
   fun setStaticAppearanceIcons(value: Boolean) =
     updateBoolean(Keys.ICON_PACK_STATIC_APPEARANCE, value) { copy(staticAppearanceIcons = it) }
 
@@ -374,6 +434,8 @@ internal class AppPreferences internal constructor(
     const val UI_SCROLL_END_HAPTIC = "ui_scroll_end_haptic"
     const val ICON_PREVIEWS = "icon_previews"
     const val ICON_PACK_APPEARANCE = "icon_pack_appearance"
+    const val DARK_ICON_DIMMING = "dark_icon_dimming"
+    const val DARK_ICON_DIMMING_SCOPE = "dark_icon_dimming_scope"
     const val ICON_PACK_STATIC_APPEARANCE = "icon_pack_static_appearance"
     const val SYSTEM_ICON_FALLBACK = "system_icon_fallback"
     const val NATIVE_SYSTEM_ICON_FALLBACK = "native_system_icon_fallback"

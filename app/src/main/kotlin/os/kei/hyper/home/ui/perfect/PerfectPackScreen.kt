@@ -281,6 +281,19 @@ internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenReso
         PerfectPackOptions(state.options, availableStyles, state.catalog?.downloadedStyles.orEmpty(),
           !busy, vm.perfectPacks::setOptions)
       }
+      item("dark-dimming") {
+        os.kei.hyper.home.ui.main.DarkIconDimmingCard(
+          checked = prefs.darkIconDimming,
+          scope = prefs.darkIconDimmingScope,
+          enabled = !busy,
+          onCheckedChange = vm.preferences::setDarkIconDimming,
+          onScopeChange = vm.preferences::setDarkIconDimmingScope,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+          staticAppearance = prefs.staticAppearanceIcons,
+          onStaticAppearanceChange = vm.preferences::setStaticAppearanceIcons,
+          showStaticAppearance = state.options.staticNight && !state.options.useFixedDark,
+        )
+      }
       item("generated") {
         state.pack?.let { card ->
           val runtime by vm.runtime.collectAsStateWithLifecycle()
@@ -316,6 +329,7 @@ internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenReso
               packs.nativeResult?.takeIf { it.sourceId == sourceId },
               onImport = { vm.importNativeIconPack(card.pack) }, onRecheck = vm::recheckNativeIconImport,
               manualThemeFallback = prefs.manualThemeFallback,
+              darkIconDimming = prefs.darkIconDimmingConfig,
               metadataContent = {
                 state.generatedOptions?.let { generated ->
                   MetadataPill(stringResource(perfectNightModeLabel(generated)), MiuixTheme.colorScheme.onSurfaceSecondary)

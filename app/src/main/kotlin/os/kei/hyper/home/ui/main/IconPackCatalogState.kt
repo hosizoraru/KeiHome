@@ -106,6 +106,9 @@ internal fun computeIconPackBuildFingerprint(
   monetUnadaptedIcons: Boolean,
   monetFullBleedIconPadding: Boolean,
   staticAppearanceIcons: Boolean,
+  darkIconDimming: Boolean = false,
+  darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope =
+    os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
 ): String {
   val payload = buildString {
     append("base=").append(SystemIconFallback.baseSourceId(baseSourceId)).append('\n')
@@ -124,6 +127,9 @@ internal fun computeIconPackBuildFingerprint(
     append("monet=").append(monetUnadaptedIcons).append('\n')
     append("monetInset=").append(monetFullBleedIconPadding).append('\n')
     append("static=").append(staticAppearanceIcons)
+    if (darkIconDimming) {
+      append('\n').append("darkDim=").append(darkIconDimmingScope.name)
+    }
   }
   return java.security.MessageDigest.getInstance("SHA-256")
     .digest(payload.toByteArray(Charsets.UTF_8))

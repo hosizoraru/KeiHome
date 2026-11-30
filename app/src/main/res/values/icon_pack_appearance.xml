@@ -7,6 +7,14 @@
     <string name="icon_pack_appearance_light">Always light</string>
     <string name="icon_pack_appearance_dark">Always dark</string>
     <string name="icon_pack_appearance_dim">Dim at night</string>
+    <string name="icon_pack_dark_dimming_title">Dim icons in dark mode</string>
+    <string name="icon_pack_dark_dimming_summary">Lower icon brightness in dark mode, including apps not covered by the icon pack.</string>
+    <string name="icon_pack_dark_dimming_help">Dims eligible icons to 214/255 in dark mode while keeping daytime icons unchanged. Choose whether to dim only icons without dedicated dark artwork (including uncovered installed apps) or all icons. Preserved original icons and live dynamic icons are untouched. Applies on the next import or update.</string>
+    <string name="icon_pack_dark_dimming_scope_title">Dimming scope</string>
+    <string name="icon_pack_dark_dimming_scope_unadapted">Only apps without dark icons</string>
+    <string name="icon_pack_dark_dimming_scope_unadapted_summary">Keep dedicated dark icons as authored; dim light-only pack icons and uncovered apps at night.</string>
+    <string name="icon_pack_dark_dimming_scope_all">All icons</string>
+    <string name="icon_pack_dark_dimming_scope_all_summary">Dim every eligible icon in dark mode, including icons that already have dark artwork.</string>
     <string name="icon_pack_appearance_update_note">Next import/update only. Reapply in Themes.</string>
     <string name="icon_pack_static_appearance">Static day/night icons</string>
     <string name="icon_pack_static_appearance_summary">Switch between prepared light and dark icons with the system.</string>

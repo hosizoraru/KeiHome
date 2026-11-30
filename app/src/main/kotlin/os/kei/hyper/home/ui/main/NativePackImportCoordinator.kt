@@ -394,7 +394,8 @@ internal class NativePackImportCoordinator(
           selected.systemAppNameMatching, selected.colorOsForOtherPacks, selected.installedIconsOnly,
           selected.completeSystemIconConfig, selected.recommendedIconMappings,
           monetUnadaptedIcons = selected.monetUnadaptedIcons,
-          monetFullBleedIconPadding = selected.monetFullBleedIconPadding, onProgress = progress::update,
+          monetFullBleedIconPadding = selected.monetFullBleedIconPadding,
+          darkIconDimming = selected.darkIconDimmingConfig, onProgress = progress::update,
         )
         caller.ensureActive()
         val preparedFp = computePreparedFingerprint(original.id, appearance, selected)
@@ -414,7 +415,8 @@ internal class NativePackImportCoordinator(
         val result = IconPackImportProtocol.submit(
           application, service, handoff, selected.autoApplyIconPack,
           preparedPalette = if (pack.builtinKey != null) includePalette else null,
-          staticAppearance = selected.staticAppearanceIcons && appearance == IconPackAppearance.SYSTEM,
+          staticAppearance = selected.staticAppearanceIcons &&
+            (appearance == IconPackAppearance.SYSTEM || selected.darkIconDimming || appearance == IconPackAppearance.DIM_AT_NIGHT),
         ) ?: NativeIconImportReport(handoff.token, Process.myUid() / 100_000, pack.id, "UNCERTAIN")
         readImportState()?.let { stored ->
           _iconPacks.update { it.copy(nativeAssociations = stored.associations, nativeSources = stored.allSources) }

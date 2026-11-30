@@ -71,10 +71,15 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Immutable
 internal data class ApplePackPrefsSlice(
   val iconPackAppearance: IconPackAppearance,
+  val darkIconDimming: Boolean,
+  val darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope,
   val staticAppearanceIcons: Boolean,
   val systemIconFallback: SystemIconFallback,
   val manualThemeFallback: Boolean,
-)
+) {
+  val darkIconDimmingConfig: os.kei.hyper.home.data.DarkIconDimmingConfig
+    get() = os.kei.hyper.home.data.DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope)
+}
 
 internal fun LazyListScope.appleMainSectionItems(
   context: Context,
@@ -179,6 +184,10 @@ internal fun LazyListScope.appleMainSectionItems(
         compact = true,
         staticAppearance = prefs.staticAppearanceIcons,
         onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons,
+        darkIconDimming = prefs.darkIconDimming,
+        darkIconDimmingScope = prefs.darkIconDimmingScope,
+        onDarkIconDimmingChange = model.preferences::setDarkIconDimming,
+        onDarkIconDimmingScopeChange = model.preferences::setDarkIconDimmingScope,
       )
     }
   }
@@ -271,6 +280,7 @@ internal fun LazyListScope.appleMainSectionItems(
           onImport = { model.importNativeIconPack(card.pack) },
           onRecheck = model::recheckNativeIconImport,
           manualThemeFallback = prefs.manualThemeFallback,
+          darkIconDimming = prefs.darkIconDimmingConfig,
         )
       }
     }

@@ -8,6 +8,7 @@ import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
+import os.kei.hyper.home.data.DarkIconDimmingConfig
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.iconpack.IconPackArchive
 import os.kei.hyper.home.iconpack.IconPackComponent
@@ -50,7 +51,8 @@ internal object AppleDynamicIconArchive {
   }
 
   fun entries(pack: IconPackDescriptor, targets: List<IconPackComponent>, installedOnly: Boolean,
-    appearance: IconPackAppearance, check: () -> Unit): Map<String, ByteArray> {
+    appearance: IconPackAppearance, darkIconDimming: DarkIconDimmingConfig = DarkIconDimmingConfig.OFF,
+    check: () -> Unit): Map<String, ByteArray> {
     val file = when (val source = pack.source) {
       is IconPackSource.Generated -> source.file
       is IconPackSource.Imported -> source.record.originalFile
@@ -87,16 +89,18 @@ internal object AppleDynamicIconArchive {
         "res/drawable-nodpi/apple_$resource.png", 8 * 1024 * 1024, check))
       assets["fallback-night.png"] = fallbackSnapshot(IconPackArchive.readEntry(file,
         "res/drawable-night-nodpi/apple_$resource.png", 8 * 1024 * 1024, check))
-      val fixed = when (appearance) {
+      val normalized = appearance.normalized()
+      val fixed = when (normalized) {
         IconPackAppearance.SYSTEM -> null
         IconPackAppearance.DARK -> true
         else -> false
       }
+      val shouldDim = appearance == IconPackAppearance.DIM_AT_NIGHT ||
+        darkIconDimming.shouldDim(hasDedicatedDarkArtwork = normalized != IconPackAppearance.LIGHT)
       val aliases = listOfNotNull(target.packageName, nativeLauncherActivityName(target))
       for (name in aliases.distinct()) {
         if ("fancy_icons/$name/manifest.xml" in result) continue
-        val entries = NativeAppleDynamicIcon.entries(name, kind, assets, fixed,
-          appearance == IconPackAppearance.DIM_AT_NIGHT)
+        val entries = NativeAppleDynamicIcon.entries(name, kind, assets, fixed, shouldDim)
         total += entries.values.sumOf { it.size.toLong() }
         require(total <= 64L * 1024 * 1024) { "Apple dynamic icon resources exceed 64 MiB" }
         result.putAll(entries)

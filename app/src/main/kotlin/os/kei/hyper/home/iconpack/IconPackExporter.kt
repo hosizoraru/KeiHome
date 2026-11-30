@@ -34,6 +34,7 @@ internal data class IconPackExportResult(
   val colorOsPackages: Set<String> = emptySet(),
   val nativeAdaptationTargets: Set<IconPackComponent> = emptySet(),
   val mappedRules: Map<String, IconMappingRule> = emptyMap(),
+  val darkAdaptedNames: Set<String> = emptySet(),
 )
 
 internal class IconPackExporter(private val context: Context, private val limits: IconPackLimits,
@@ -332,6 +333,7 @@ internal class IconPackExporter(private val context: Context, private val limits
         val monochrome = linkedMapOf<String, ByteArray>()
         val monochromeBackgrounds = linkedMapOf<String, ByteArray>()
         val fallbackPaletteNames = linkedSetOf<String>()
+        val darkAdaptedNames = linkedSetOf<String>()
         val colorOsPackages = linkedSetOf<String>()
         val nativeAdaptationTargets = linkedSetOf<IconPackComponent>()
         val mappedRules = linkedMapOf<String, IconMappingRule>()
@@ -410,16 +412,17 @@ internal class IconPackExporter(private val context: Context, private val limits
                   continue
                 }
                 var usedSystemFallback = false
+                var usedColorOsFallback = false
                 val png = try {
                   val missingMode = entry == null || (colorOs != null && entry.artwork(darkMode) == null)
                   val bitmap = renderer.renderTarget(entry, target, sizePx, check)
                     ?: if (missingMode && systemRenderer?.requiresLiveSource(target) == true) null
                     else if (missingMode && (systemFallback?.isPerfect == true || systemRenderer?.isSystem(target) == true)) {
                       systemRenderer?.render(target, sizePx, darkMode, check)?.also { usedSystemFallback = true }
-                        ?: fallback?.also { nativeAdaptationTargets += target }
+                        ?: fallback?.also { nativeAdaptationTargets += target; usedColorOsFallback = true }
                           ?.render(target, darkMode, sizePx, mask = colorOsFallbackMask, check = check)
                     } else if (missingMode) {
-                      fallback?.also { nativeAdaptationTargets += target }
+                      fallback?.also { nativeAdaptationTargets += target; usedColorOsFallback = true }
                         ?.render(target, darkMode, sizePx, mask = colorOsFallbackMask, check = check)
                     } else null
                   bitmap?.let { encodePng(renderer.maskOutput(it)) }
@@ -432,19 +435,26 @@ internal class IconPackExporter(private val context: Context, private val limits
                   skipped += IconPackExportSkip(target, "No static artwork for this mode")
                   continue
                 }
+                val hasDistinctDarkSource = darkMode && (
+                  (entry != null && entry.dark != null && entry.dark != entry.light) ||
+                    usedSystemFallback || usedColorOsFallback
+                )
                 val resolvedRule = resolutions[target]?.rule?.takeIf { !usedSystemFallback && it.isRecommended }
                 nativeLauncherActivityName(target)?.let { name ->
                   write(name, png)
                   if (resolvedRule != null) mappedRules[name] = resolvedRule
+                  if (hasDistinctDarkSource) darkAdaptedNames += name
                 }
                 if (common != null && !packageWritten) {
                   write(pkg, png)
                   if (resolvedRule != null) mappedRules[pkg] = resolvedRule
+                  if (hasDistinctDarkSource) darkAdaptedNames += pkg
                   packageWritten = true
                 }
                 if (target.className == null && !packageWritten) {
                   write(pkg, png)
                   if (resolvedRule != null) mappedRules[pkg] = resolvedRule
+                  if (hasDistinctDarkSource) darkAdaptedNames += pkg
                 }
                 if (usedSystemFallback) {
                   nativeLauncherActivityName(target)?.let(systemNames::add)
@@ -521,7 +531,8 @@ internal class IconPackExporter(private val context: Context, private val limits
         return IconPackExportResult(archive, hash, exported, skipped, names.size, darkMode,
           monochrome = monochrome, paletteBackground = paletteBackground, monochromeBackgrounds = monochromeBackgrounds,
           fallbackPaletteNames = fallbackPaletteNames, colorOsPackages = colorOsPackages,
-          nativeAdaptationTargets = nativeAdaptationTargets, mappedRules = mappedRules)
+          nativeAdaptationTargets = nativeAdaptationTargets, mappedRules = mappedRules,
+          darkAdaptedNames = darkAdaptedNames)
       } finally {
         nested.delete()
         if (!success) archive.delete()

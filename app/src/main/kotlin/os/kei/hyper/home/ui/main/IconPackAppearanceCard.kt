@@ -11,9 +11,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import os.kei.hyper.home.R
+import os.kei.hyper.home.data.DarkIconDimmingScope
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4ExplainedSwitchPreference
+import os.kei.hyper.home.ui.components.Os4InsetDivider
 import os.kei.hyper.home.ui.components.OverlaySpinnerPreference
 import os.kei.hyper.home.ui.components.os4ContentSize
 import top.yukonga.miuix.kmp.basic.Card
@@ -30,21 +32,40 @@ internal fun IconPackAppearancePreference(
   compact: Boolean = false,
   staticAppearance: Boolean = false,
   onStaticAppearanceChange: ((Boolean) -> Unit)? = null,
+  darkIconDimming: Boolean = false,
+  darkIconDimmingScope: DarkIconDimmingScope = DarkIconDimmingScope.UNADAPTED_ONLY,
+  onDarkIconDimmingChange: ((Boolean) -> Unit)? = null,
+  onDarkIconDimmingScopeChange: ((DarkIconDimmingScope) -> Unit)? = null,
 ) {
   Card(modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
     Column {
       IconPackAppearanceControl(appearance, onChange, enabled, compact, compactNote = compact)
-      Os4AnimatedVisibility(appearance == IconPackAppearance.SYSTEM && onStaticAppearanceChange != null) {
+      if (onDarkIconDimmingChange != null && onDarkIconDimmingScopeChange != null) {
+        Os4InsetDivider(start = 16.dp)
+        DarkIconDimmingControls(
+          checked = darkIconDimming,
+          scope = darkIconDimmingScope,
+          enabled = enabled,
+          onCheckedChange = onDarkIconDimmingChange,
+          onScopeChange = onDarkIconDimmingScopeChange,
+        )
+      }
+      val showStatic = (appearance.normalized() == IconPackAppearance.SYSTEM || darkIconDimming) &&
+        onStaticAppearanceChange != null
+      Os4AnimatedVisibility(showStatic) {
         onStaticAppearanceChange?.let { onChangeStatic ->
-          Os4ExplainedSwitchPreference(
-            title = stringResource(R.string.icon_pack_static_appearance),
-            summary = stringResource(R.string.icon_pack_static_appearance_summary),
-            explanation = stringResource(R.string.icon_pack_static_appearance_help),
-            checked = staticAppearance,
-            enabled = enabled,
-            tag = "icon-packs.static-appearance",
-            onCheckedChange = onChangeStatic,
-          )
+          Column {
+            Os4InsetDivider(start = 16.dp)
+            Os4ExplainedSwitchPreference(
+              title = stringResource(R.string.icon_pack_static_appearance),
+              summary = stringResource(R.string.icon_pack_static_appearance_summary),
+              explanation = stringResource(R.string.icon_pack_static_appearance_help),
+              checked = staticAppearance,
+              enabled = enabled,
+              tag = "icon-packs.static-appearance",
+              onCheckedChange = onChangeStatic,
+            )
+          }
         }
       }
       if (!compact) Text(
@@ -52,6 +73,90 @@ internal fun IconPackAppearancePreference(
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
         style = MiuixTheme.textStyles.footnote2,
         color = MiuixTheme.colorScheme.onSurfaceSecondary,
+      )
+    }
+  }
+}
+
+@Composable
+internal fun DarkIconDimmingCard(
+  checked: Boolean,
+  scope: DarkIconDimmingScope,
+  enabled: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+  onScopeChange: (DarkIconDimmingScope) -> Unit,
+  modifier: Modifier = Modifier,
+  staticAppearance: Boolean = false,
+  onStaticAppearanceChange: ((Boolean) -> Unit)? = null,
+  showStaticAppearance: Boolean = false,
+) {
+  Card(modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
+    Column {
+      DarkIconDimmingControls(
+        checked = checked,
+        scope = scope,
+        enabled = enabled,
+        onCheckedChange = onCheckedChange,
+        onScopeChange = onScopeChange,
+      )
+      Os4AnimatedVisibility((showStaticAppearance || checked) && onStaticAppearanceChange != null) {
+        onStaticAppearanceChange?.let { onChangeStatic ->
+          Column {
+            Os4InsetDivider(start = 16.dp)
+            Os4ExplainedSwitchPreference(
+              title = stringResource(R.string.icon_pack_static_appearance),
+              summary = stringResource(R.string.icon_pack_static_appearance_summary),
+              explanation = stringResource(R.string.icon_pack_static_appearance_help),
+              checked = staticAppearance,
+              enabled = enabled,
+              tag = "icon-packs.static-appearance",
+              onCheckedChange = onChangeStatic,
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun DarkIconDimmingControls(
+  checked: Boolean,
+  scope: DarkIconDimmingScope,
+  enabled: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+  onScopeChange: (DarkIconDimmingScope) -> Unit,
+) {
+  val unadaptedLabel = stringResource(R.string.icon_pack_dark_dimming_scope_unadapted)
+  val allLabel = stringResource(R.string.icon_pack_dark_dimming_scope_all)
+  val scopeItems = remember(unadaptedLabel, allLabel) {
+    listOf(unadaptedLabel, allLabel).map { DropdownItem(text = it) }
+  }
+  Os4ExplainedSwitchPreference(
+    title = stringResource(R.string.icon_pack_dark_dimming_title),
+    summary = stringResource(R.string.icon_pack_dark_dimming_summary),
+    explanation = stringResource(R.string.icon_pack_dark_dimming_help),
+    checked = checked,
+    enabled = enabled,
+    tag = "icon-packs.dark-dimming",
+    onCheckedChange = onCheckedChange,
+  )
+  Os4AnimatedVisibility(checked, label = "icon-pack-dark-dimming-scope") {
+    Column {
+      Os4InsetDivider(start = 16.dp)
+      OverlaySpinnerPreference(
+        title = stringResource(R.string.icon_pack_dark_dimming_scope_title),
+        summary = stringResource(
+          when (scope) {
+            DarkIconDimmingScope.UNADAPTED_ONLY -> R.string.icon_pack_dark_dimming_scope_unadapted_summary
+            DarkIconDimmingScope.ALL -> R.string.icon_pack_dark_dimming_scope_all_summary
+          },
+        ),
+        items = scopeItems,
+        selectedIndex = scope.ordinal,
+        onSelectedIndexChange = { onScopeChange(DarkIconDimmingScope.entries[it]) },
+        enabled = enabled,
+        modifier = Modifier.testTag("icon-packs.dark-dimming-scope"),
       )
     }
   }
@@ -68,10 +173,11 @@ internal fun IconPackAppearanceControl(
   val system = stringResource(R.string.icon_pack_appearance_system)
   val light = stringResource(R.string.icon_pack_appearance_light)
   val dark = stringResource(R.string.icon_pack_appearance_dark)
-  val dim = stringResource(R.string.icon_pack_appearance_dim)
-  val items = remember(system, light, dark, dim) {
-    listOf(system, light, dark, dim).map { DropdownItem(text = it) }
+  val items = remember(system, light, dark) {
+    listOf(system, light, dark).map { DropdownItem(text = it) }
   }
+  val selectable = IconPackAppearance.selectableEntries
+  val selectedIndex = selectable.indexOf(appearance.normalized()).coerceAtLeast(0)
   OverlaySpinnerPreference(
     title = stringResource(R.string.icon_pack_appearance_title),
     summary = when {
@@ -80,8 +186,8 @@ internal fun IconPackAppearanceControl(
       else -> stringResource(R.string.icon_pack_appearance_summary)
     },
     items = items,
-    selectedIndex = appearance.ordinal,
-    onSelectedIndexChange = { onChange(IconPackAppearance.entries[it]) },
+    selectedIndex = selectedIndex,
+    onSelectedIndexChange = { onChange(selectable[it]) },
     enabled = enabled,
     modifier = Modifier.testTag("icon-packs.appearance"),
   )

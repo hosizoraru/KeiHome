@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import os.kei.hyper.home.data.SplashAppearancePreferences
+import os.kei.hyper.home.data.SplashDarkStyle
 import os.kei.hyper.home.data.ThemeEffectsPreferences
 import os.kei.hyper.home.data.WallpaperDimmingPreferences
 import os.kei.hyper.home.data.supportsLowBrightnessContrast
@@ -18,6 +19,18 @@ import os.kei.hyper.home.status.FrameworkConnection
 import os.kei.hyper.home.status.RuntimeStatusProtocol
 import os.kei.hyper.home.status.RuntimeStatusUiState
 import os.kei.hyper.home.status.WallpaperPreviewProtocol
+
+internal data class SplashDarkStyleUiState(
+  val savedStyle: SplashDarkStyle? = null,
+  val loading: Boolean = false,
+  val saving: Boolean = false,
+  val readFailed: Boolean = false,
+  val saveFailed: Boolean = false,
+  val unavailable: Boolean = false,
+) {
+  fun canSave(target: SplashDarkStyle): Boolean =
+    !loading && !saving && !unavailable && (readFailed || saveFailed || (savedStyle != null && savedStyle != target))
+}
 
 /**
  * Owns Desktop/Appearance/Theme-Effects/Splash/Wallpaper remote settings and queries previously
@@ -32,6 +45,7 @@ internal class DesktopAppearanceCoordinator(
 ) {
   private val themeEffectsMutex = Mutex()
   private val splashAppearanceMutex = Mutex()
+  private val splashDarkStyleMutex = Mutex()
 
   private val _desktopAppearance = MutableStateFlow(DesktopAppearanceUiState())
   val desktopAppearance: StateFlow<DesktopAppearanceUiState> = _desktopAppearance
@@ -41,6 +55,9 @@ internal class DesktopAppearanceCoordinator(
 
   private val _splashAppearance = MutableStateFlow(ThemeEffectsUiState())
   val splashAppearance: StateFlow<ThemeEffectsUiState> = _splashAppearance
+
+  private val _splashDarkStyle = MutableStateFlow(SplashDarkStyleUiState())
+  val splashDarkStyle: StateFlow<SplashDarkStyleUiState> = _splashDarkStyle
 
   val launcherLabels = LauncherLabelSettings(scope) { framework.value.launcherLabelsInScope() }
   val navigationBackdrop = NavigationBackdropSettings(application, scope, {
@@ -132,7 +149,8 @@ internal class DesktopAppearanceCoordinator(
     DesktopSection.DARK_MODE -> wallpaperDimming.state.value.readFailed ||
       wallpaperDimmingStrength.state.value.failed ||
       lowBrightnessContrast.state.value.readFailed ||
-      _splashAppearance.value.readFailed
+      _splashAppearance.value.readFailed ||
+      _splashDarkStyle.value.readFailed
     else -> homeScreenRuntime.readFailed || homeScreenRuntime.timedOut ||
       when (desktopSection) {
         DesktopSection.DOCK -> dockGlass.state.value.failed || launcherGlass.state.value.failed
@@ -202,6 +220,62 @@ internal class DesktopAppearanceCoordinator(
   suspend fun readSplashAppearance() {
     splashIcons.read()
     readSplashBackgroundAppearance()
+    readSplashDarkStyle()
+  }
+
+  private suspend fun readSplashDarkStyle() = splashDarkStyleMutex.withLock {
+    val service = FrameworkConnection.service.value ?: return@withLock
+    if (!framework.value.splashAppearanceInScope() || _splashDarkStyle.value.saving ||
+      _splashDarkStyle.value.saveFailed
+    ) return@withLock
+    _splashDarkStyle.update { it.copy(loading = it.savedStyle == null) }
+    try {
+      val saved = SplashAppearancePreferences.readStyle(service)
+      if (FrameworkConnection.service.value === service && !_splashDarkStyle.value.saving) {
+        _splashDarkStyle.value = SplashDarkStyleUiState(savedStyle = saved)
+      }
+    } catch (cancelled: CancellationException) {
+      throw cancelled
+    } catch (_: UnsupportedOperationException) {
+      if (FrameworkConnection.service.value === service && !_splashDarkStyle.value.saving) {
+        _splashDarkStyle.value = SplashDarkStyleUiState(unavailable = true)
+      }
+    } catch (_: Exception) {
+      if (FrameworkConnection.service.value === service && !_splashDarkStyle.value.saving) {
+        _splashDarkStyle.value = SplashDarkStyleUiState(readFailed = true)
+      }
+    } finally {
+      if (FrameworkConnection.service.value === service) _splashDarkStyle.update { it.copy(loading = false) }
+    }
+  }
+
+  fun setSplashDarkStyle(style: SplashDarkStyle) {
+    val service = FrameworkConnection.service.value ?: return
+    if (!framework.value.splashAppearanceInScope() ||
+      !_splashDarkStyle.value.canSave(style)
+    ) return
+    _splashDarkStyle.update { it.copy(saving = true) }
+    scope.launch {
+      splashDarkStyleMutex.withLock {
+        try {
+          if (FrameworkConnection.service.value !== service ||
+            !framework.value.splashAppearanceInScope()
+          ) return@withLock
+          SplashAppearancePreferences.saveStyle(service, style)
+          if (FrameworkConnection.service.value === service) {
+            _splashDarkStyle.value = SplashDarkStyleUiState(savedStyle = style)
+          }
+        } catch (cancelled: CancellationException) {
+          throw cancelled
+        } catch (_: UnsupportedOperationException) {
+          if (FrameworkConnection.service.value === service) _splashDarkStyle.update { it.copy(unavailable = true) }
+        } catch (_: Exception) {
+          if (FrameworkConnection.service.value === service) _splashDarkStyle.update { it.copy(saveFailed = true) }
+        } finally {
+          if (FrameworkConnection.service.value === service) _splashDarkStyle.update { it.copy(saving = false) }
+        }
+      }
+    }
   }
 
   private suspend fun readSplashBackgroundAppearance() = splashAppearanceMutex.withLock {
@@ -266,6 +340,7 @@ internal class DesktopAppearanceCoordinator(
     dockGlass.reset()
     launcherGlass.reset()
     _splashAppearance.value = ThemeEffectsUiState()
+    _splashDarkStyle.value = SplashDarkStyleUiState()
     splashIcons.reset()
     wallpaperDimming.reset()
     lowBrightnessContrast.reset()

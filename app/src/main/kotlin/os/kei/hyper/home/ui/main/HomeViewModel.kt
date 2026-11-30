@@ -216,6 +216,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   val desktopAppearance: StateFlow<DesktopAppearanceUiState> get() = desktopCoordinator.desktopAppearance
   val themeEffects: StateFlow<ThemeEffectsUiState> get() = desktopCoordinator.themeEffects
   val splashAppearance: StateFlow<ThemeEffectsUiState> get() = desktopCoordinator.splashAppearance
+  val splashDarkStyle: StateFlow<SplashDarkStyleUiState> get() = desktopCoordinator.splashDarkStyle
   val launcherLabels: LauncherLabelSettings get() = desktopCoordinator.launcherLabels
   val navigationBackdrop: NavigationBackdropSettings get() = desktopCoordinator.navigationBackdrop
   val dockGlass: DockGlassSettings get() = desktopCoordinator.dockGlass
@@ -232,6 +233,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   fun readLauncherLabelSettings() = desktopCoordinator.readLauncherLabelSettings()
   fun setPreserveSystemMaterials(enabled: Boolean) = desktopCoordinator.setPreserveSystemMaterials(enabled)
   fun setSplashAppearance(enabled: Boolean) = desktopCoordinator.setSplashAppearance(enabled)
+  fun setSplashDarkStyle(style: os.kei.hyper.home.data.SplashDarkStyle) = desktopCoordinator.setSplashDarkStyle(style)
   suspend fun refreshHomeScreenStatus() { readRuntimeStatus(includeIconTheme = false, force = true) }
 
   private var visiblePage: Int? = null
@@ -522,7 +524,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
           desktopCoordinator.readSplashAppearance()
           desktopCoordinator.readThemeEffects()
           val failed = framework.value.readFailed || themeEffects.value.readFailed ||
-            themeEffects.value.saveFailed || splashAppearance.value.readFailed
+            themeEffects.value.saveFailed || splashAppearance.value.readFailed ||
+            splashDarkStyle.value.readFailed
           refreshResults.update { it + (page to PageRefreshResult(System.currentTimeMillis(), failed)) }
           return@launch
         }

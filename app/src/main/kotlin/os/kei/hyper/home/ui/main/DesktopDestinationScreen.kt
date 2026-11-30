@@ -147,6 +147,7 @@ private fun DesktopIconSettings(model: HomeViewModel, feature: DesktopFeature) {
   val framework by model.framework.collectAsStateWithLifecycle()
   val effects by model.themeEffects.collectAsStateWithLifecycle()
   val splash by model.splashAppearance.collectAsStateWithLifecycle()
+  val splashDarkStyle by model.splashDarkStyle.collectAsStateWithLifecycle()
   val splashIcons by model.splashIcons.state.collectAsStateWithLifecycle()
   when (feature) {
     DesktopFeature.ICON_EFFECTS -> ThemeEffectsCard(effects, framework, model::setPreserveSystemMaterials, showStatus = false)
@@ -156,7 +157,16 @@ private fun DesktopIconSettings(model: HomeViewModel, feature: DesktopFeature) {
     DesktopFeature.SPLASH -> SplashAppearanceSettingsCard(splash, framework.splashAppearanceInScope(),
       model::setSplashAppearance, showStatus = false,
       scopeChecking = framework.desktopScopeChecking(), scopeReadFailed = framework.readFailed,
-      help = R.string.splash_adapt_help)
+      help = R.string.splash_adapt_help) {
+      SplashDarkStyleControls(
+        visible = splash.savedChoice == true,
+        state = splashDarkStyle,
+        inScope = framework.splashAppearanceInScope(),
+        scopeChecking = framework.desktopScopeChecking(),
+        scopeReadFailed = framework.readFailed,
+        onSelect = model::setSplashDarkStyle,
+      )
+    }
     else -> Unit
   }
 }

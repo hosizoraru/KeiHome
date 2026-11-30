@@ -13,6 +13,8 @@ internal object SplashAppearancePreferences {
   const val GROUP = "splash_appearance"
   const val KEY = "adapt_neutral_background"
   const val DEFAULT = true
+  const val STYLE_KEY = "dark_style"
+  val STYLE_DEFAULT = SplashDarkStyle.DEFAULT
   const val ICON_KEY = "fill_missing_icon"
   const val ICON_DEFAULT = false
   private val mutex = Mutex()
@@ -31,6 +33,24 @@ internal object SplashAppearancePreferences {
       val prefs = remote(service)
       unconfirmed.add(prefs)
       check(prefs.edit().putBoolean(KEY, enabled).commit()) { "Remote save is unconfirmed" }
+      unconfirmed.remove(prefs)
+      Unit
+    }
+  }
+
+  suspend fun readStyle(service: XposedService): SplashDarkStyle = withContext(Dispatchers.IO) {
+    mutex.withLock {
+      val prefs = remote(service)
+      check(prefs !in unconfirmed) { "Remote save is unconfirmed" }
+      SplashDarkStyle.fromStorage(prefs.getString(STYLE_KEY, STYLE_DEFAULT.storageValue))
+    }
+  }
+
+  suspend fun saveStyle(service: XposedService, style: SplashDarkStyle) = withContext(Dispatchers.IO) {
+    mutex.withLock {
+      val prefs = remote(service)
+      unconfirmed.add(prefs)
+      check(prefs.edit().putString(STYLE_KEY, style.storageValue).commit()) { "Remote save is unconfirmed" }
       unconfirmed.remove(prefs)
       Unit
     }

@@ -5,7 +5,9 @@ import android.content.SharedPreferences
 import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import os.kei.hyper.home.data.SplashAppearancePreferences
+import os.kei.hyper.home.data.SplashDarkStyle
 
 /** Owns SystemUI starting-window background and icon fallback preferences, hooks, and artwork prep. */
 internal class SystemUiSplashFeature(
@@ -21,6 +23,7 @@ internal class SystemUiSplashFeature(
 ) {
   private val splashArtworkKey = Any()
   private val splashEnabled = AtomicBoolean(SplashAppearancePreferences.DEFAULT)
+  private val splashDarkStyle = AtomicReference(SplashAppearancePreferences.STYLE_DEFAULT)
   private val splashIconsEnabled = AtomicBoolean(SplashAppearancePreferences.ICON_DEFAULT)
   private val splashPreferenceGuard = optionalGuard("splash preference")
   @Volatile private var splashPreferences: SharedPreferences? = null
@@ -42,6 +45,15 @@ internal class SystemUiSplashFeature(
         })
       } finally { lifecycle.leave() }
     }
+    if (key == null || key == SplashAppearancePreferences.STYLE_KEY) {
+      if (lifecycle.enter()) try {
+        splashDarkStyle.set(splashPreferenceGuard.run(SplashAppearancePreferences.STYLE_DEFAULT) {
+          SplashDarkStyle.fromStorage(
+            prefs.getString(SplashAppearancePreferences.STYLE_KEY, SplashAppearancePreferences.STYLE_DEFAULT.storageValue),
+          )
+        })
+      } finally { lifecycle.leave() }
+    }
   }
 
   fun initialize(hostInitialization: SystemUiInitialization) {
@@ -50,6 +62,11 @@ internal class SystemUiSplashFeature(
         .also { splashPreferences = it }
       prefs.registerOnSharedPreferenceChangeListener(splashPreferenceListener)
       splashEnabled.set(prefs.getBoolean(SplashAppearancePreferences.KEY, SplashAppearancePreferences.DEFAULT))
+      splashDarkStyle.set(
+        SplashDarkStyle.fromStorage(
+          prefs.getString(SplashAppearancePreferences.STYLE_KEY, SplashAppearancePreferences.STYLE_DEFAULT.storageValue),
+        ),
+      )
       splashIconsEnabled.set(
         prefs.getBoolean(SplashAppearancePreferences.ICON_KEY, SplashAppearancePreferences.ICON_DEFAULT),
       )
@@ -57,7 +74,7 @@ internal class SystemUiSplashFeature(
     }
     if (splashReady) hostInitialization.run("splash hooks") {
       SplashBackgroundRuntime(
-        xposed, classLoader, lifecycle, splashEnabled, replace, reportOptionalFailure,
+        xposed, classLoader, lifecycle, splashEnabled, replace, reportOptionalFailure, splashDarkStyle,
       ).install()
       true
     }

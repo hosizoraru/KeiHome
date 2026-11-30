@@ -4,13 +4,18 @@ import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
 import android.view.Gravity
+import os.kei.hyper.home.data.SplashDarkStyle
 
 internal object SplashBackgroundDrawable {
   fun backgroundColor(drawable: Drawable?): Int? = base(drawable)?.color
 
-  fun adapt(drawable: Drawable, night: Boolean): Drawable {
+  fun adapt(
+    drawable: Drawable,
+    night: Boolean,
+    style: SplashDarkStyle = SplashDarkStyle.DEFAULT,
+  ): Drawable {
     val color = backgroundColor(drawable) ?: return drawable
-    val adapted = SplashBackgroundPolicy.adapt(color, night)
+    val adapted = SplashBackgroundPolicy.adapt(color, night, style = style)
     if (adapted == color) return drawable
     val state = drawable.constantState ?: return drawable
     val copy = state.newDrawable().mutate()

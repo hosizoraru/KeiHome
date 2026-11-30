@@ -66,6 +66,8 @@ internal fun SettingsContent(
   onManualThemeFallbackChange: ((Boolean) -> Unit)? = null,
   onOpenAppTheme: (() -> Unit)? = null,
   onOpenRecommendedMappings: (() -> Unit)? = null,
+  splashDarkStyle: SplashDarkStyleUiState = SplashDarkStyleUiState(),
+  onSplashDarkStyleChange: (os.kei.hyper.home.data.SplashDarkStyle) -> Unit = {},
   fallbackContent: @Composable () -> Unit,
 ) {
   val context = LocalContext.current
@@ -129,7 +131,10 @@ internal fun SettingsContent(
     R.string.dock_glass_reset, R.string.dock_glass_reset_summary)
   val splashIconsVisible = migratedSearch && matches(SettingsSection.HOOK, R.string.splash_section, R.string.splash_icons_title, R.string.splash_icons_summary, R.string.splash_icons_help)
   val splashVisible = migratedSearch && matches(SettingsSection.HOOK, R.string.splash_section,
-    R.string.splash_adapt, R.string.splash_adapt_summary, R.string.splash_adapt_help)
+    R.string.splash_adapt, R.string.splash_adapt_summary, R.string.splash_adapt_help,
+    R.string.splash_dark_style_title, R.string.splash_dark_style_enhanced,
+    R.string.splash_dark_style_charcoal, R.string.splash_dark_style_medium,
+    R.string.splash_dark_style_gentle, R.string.splash_dark_style_warm, extra = "OLED")
   val autoApply = matches(SettingsSection.PACKS, R.string.pack_action_settings, R.string.pack_auto_apply, R.string.pack_auto_apply_summary)
   val manualThemeFallback = onManualThemeFallbackChange != null &&
     matches(SettingsSection.PACKS, R.string.pack_action_settings,
@@ -210,7 +215,16 @@ internal fun SettingsContent(
     if (wallpaperDimming) wallpaperDimmingContent()
     if (splashVisible) SplashAppearanceSettingsCard(splash, splashInScope, onSplashChange,
       scopeChecking = framework.desktopScopeChecking(), scopeReadFailed = framework.readFailed,
-      help = R.string.splash_adapt_help)
+      help = R.string.splash_adapt_help) {
+      SplashDarkStyleControls(
+        visible = splash.savedChoice == true,
+        state = splashDarkStyle,
+        inScope = splashInScope,
+        scopeChecking = framework.desktopScopeChecking(),
+        scopeReadFailed = framework.readFailed,
+        onSelect = onSplashDarkStyleChange,
+      )
+    }
     if (autoApply || manualThemeFallback || installedIconsOnly || rememberMenus || keepLatestGeneratedPacks || previews) {
       PackSettingsContent(preferences, onAutoApplyChange, onInstalledIconsOnlyChange,
         onRememberMenusChange, onPreviewsChange,

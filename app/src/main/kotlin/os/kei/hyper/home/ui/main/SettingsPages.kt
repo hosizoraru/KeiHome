@@ -134,6 +134,7 @@ internal fun SettingsSectionContent(model: HomeViewModel, section: SettingsSecti
   showEmptySearch: Boolean = true) {
   val preferences by model.preferences.state.collectAsStateWithLifecycle()
   val splash by model.splashAppearance.collectAsStateWithLifecycle()
+  val splashDarkStyle by model.splashDarkStyle.collectAsStateWithLifecycle()
   val splashIcons by model.splashIcons.state.collectAsStateWithLifecycle()
   val themeEffects by model.themeEffects.collectAsStateWithLifecycle()
   val framework by model.framework.collectAsStateWithLifecycle()
@@ -167,6 +168,8 @@ internal fun SettingsSectionContent(model: HomeViewModel, section: SettingsSecti
     onManualThemeFallbackChange = model.preferences::setManualThemeFallback,
     onOpenAppTheme = { onNavigate(SettingsSection.THEME.route) },
     onOpenRecommendedMappings = onOpenPerfectIcons?.let { open -> { open("recommended-mappings") } },
+    splashDarkStyle = splashDarkStyle,
+    onSplashDarkStyleChange = model::setSplashDarkStyle,
     desktopStatusObserver = {
       LaunchedEffect(model, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.observeDesktopStatus() }

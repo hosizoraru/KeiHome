@@ -9,6 +9,8 @@ import android.util.Pair
 import io.github.libxposed.api.XposedInterface
 import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import os.kei.hyper.home.data.SplashDarkStyle
 
 /** Runs inside the existing Shell splash worker; never changes app windows or task snapshots. */
 internal class SplashBackgroundRuntime(
@@ -18,6 +20,7 @@ internal class SplashBackgroundRuntime(
   private val enabled: AtomicBoolean,
   private val replace: (Method, String, XposedInterface.Hooker) -> Unit,
   private val reportFailure: (String, Throwable) -> Unit,
+  private val style: AtomicReference<SplashDarkStyle> = AtomicReference(SplashDarkStyle.DEFAULT),
 ) {
   private data class Request(
     val context: Context,
@@ -26,7 +29,8 @@ internal class SplashBackgroundRuntime(
     var backgroundProtected: Boolean? = null,
   )
   private val request = ThreadLocal<Request>()
-  private val appliedLogged = AtomicBoolean()
+  private val cacheLookupDepth = ThreadLocal<Int>()
+  private val lastLoggedStyle = AtomicReference<SplashDarkStyle?>(null)
 
   fun install() {
     val drawer = Class.forName(DRAWER, false, loader)
@@ -99,7 +103,9 @@ internal class SplashBackgroundRuntime(
           val current = Request(chain.getArg(0) as Context, false)
           request.set(current)
           val original = chain.proceed()
-          estimateGuard.run(original) {
+          // When invoked inside getBGColorFromCache, keep SystemUI's color cache unadapted so
+          // style changes, dark-mode toggles, or disabling this option apply on the next launch.
+          if ((cacheLookupDepth.get() ?: 0) > 0) original else estimateGuard.run(original) {
             if (original is Int && !protected(current)) adapt(current.context, original)
             else original
           }
@@ -109,10 +115,23 @@ internal class SplashBackgroundRuntime(
         }
       }
     })
-    replace(background, "$PREFIX.color", nativeResult { result ->
-      val current = request.get() ?: return@nativeResult result
-      if (result !is Int || protected(current)) result
-      else adapt(current.context, result)
+    val colorGuard = guard("color")
+    replace(background, "$PREFIX.color", XposedInterface.Hooker { chain ->
+      if (!lifecycle.enter()) chain.proceed() else {
+        val depth = (cacheLookupDepth.get() ?: 0) + 1
+        cacheLookupDepth.set(depth)
+        try {
+          val original = chain.proceed()
+          if (!enabled.get()) original else colorGuard.run(original) {
+            val current = request.get() ?: return@run original
+            if (original !is Int || protected(current)) original
+            else adapt(current.context, original)
+          }
+        } finally {
+          if (depth <= 1) cacheLookupDepth.remove() else cacheLookupDepth.set(depth - 1)
+          lifecycle.leave()
+        }
+      }
     })
     replace(modify, "$PREFIX.overlay", nativeResult { result ->
       val current = request.get() ?: return@nativeResult result
@@ -121,12 +140,16 @@ internal class SplashBackgroundRuntime(
       // Clone only a plain backing layer; preserve the artwork above it.
       val drawable = result.second as? android.graphics.drawable.Drawable ?: return@nativeResult result
       val night = isDarkMode(current.context)
-      val adapted = SplashBackgroundDrawable.adapt(drawable, night)
+      val adapted = SplashBackgroundDrawable.adapt(drawable, night, style.get())
       if (adapted === drawable) result else Pair(result.first, adapted)
     })
     xposed.deoptimize(make)
     xposed.deoptimize(estimate)
-    xposed.log(Log.INFO, TAG, "Native Shell splash background profile ready; enabled=${enabled.get()}")
+    xposed.log(
+      Log.INFO,
+      TAG,
+      "Native Shell splash background profile ready; enabled=${enabled.get()} style=${style.get().storageValue}",
+    )
   }
 
   private fun nativeResult(action: (Any?) -> Any?): XposedInterface.Hooker {
@@ -145,10 +168,11 @@ internal class SplashBackgroundRuntime(
 
   private fun adapt(context: Context, color: Int): Int {
     val night = isDarkMode(context)
-    val adapted = SplashBackgroundPolicy.adapt(color, night)
-    if (adapted != color && appliedLogged.compareAndSet(false, true)) {
+    val activeStyle = style.get()
+    val adapted = SplashBackgroundPolicy.adapt(color, night, style = activeStyle)
+    if (adapted != color && lastLoggedStyle.getAndSet(activeStyle) != activeStyle) {
       Log.i(TAG,
-        "Adapted neutral splash ${context.packageName}: ${color.toUInt().toString(16)} -> ${adapted.toUInt().toString(16)}")
+        "Adapted neutral splash ${context.packageName} (${activeStyle.storageValue}): ${color.toUInt().toString(16)} -> ${adapted.toUInt().toString(16)}")
     }
     return adapted
   }

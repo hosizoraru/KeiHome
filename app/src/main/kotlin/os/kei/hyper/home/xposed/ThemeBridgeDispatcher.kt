@@ -86,7 +86,7 @@ internal class ThemeBridgeDispatcher(
       if (failure is InterruptedException) Thread.currentThread().interrupt()
       out.writeNoException()
       out.writeInt(0)
-      out.writeString("${failure.javaClass.simpleName}: ${failure.message}".take(512))
+      out.writeString(formatFailure(failure))
     }
     return true
   }
@@ -125,7 +125,7 @@ internal class ThemeBridgeDispatcher(
       if (failure is InterruptedException) Thread.currentThread().interrupt()
       out.writeNoException()
       out.writeInt(0)
-      out.writeString("${failure.javaClass.simpleName}: ${failure.message}".take(512))
+      out.writeString(formatFailure(failure))
     }
     return true
   }
@@ -220,7 +220,68 @@ internal class ThemeBridgeDispatcher(
   private fun readBoundedString(data: Parcel): String =
     requireNotNull(data.readString()).also { require(it.length in 1..4096) }
 
-  private companion object {
+  internal companion object {
     const val SYSTEM_UID = 1000
+
+    /**
+     * Fail-closed diagnostic Binder returned when Themes-side contract resolution or native PC
+     * Binder discovery fails. Exposes only [ThemeIconImportRuntime.READ_DIAGNOSTIC] to [SYSTEM_UID];
+     * rejects every import, inventory, and grant opcode.
+     */
+    fun createDiagnosticBinder(
+      gate: ThemeIconImportGate,
+      reason: String,
+      callingUid: () -> Int = { Binder.getCallingUid() },
+    ): IBinder = object : Binder() {
+      init { attachInterface(null, ThemeIconImportRuntime.DIAGNOSTIC_DESCRIPTOR) }
+
+      override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean =
+        dispatchDiagnostic(gate, reason, code, data, reply, flags, callingUid)
+    }
+
+    internal fun dispatchDiagnostic(
+      gate: ThemeIconImportGate,
+      reason: String,
+      code: Int,
+      data: Parcel,
+      reply: Parcel?,
+      flags: Int,
+      callingUid: () -> Int = { Binder.getCallingUid() },
+    ): Boolean {
+      if (!gate.enter()) throw SecurityException("Themes import bridge retired")
+      try {
+        if (callingUid() != SYSTEM_UID) throw SecurityException("Themes import bridge requires system UID")
+        return when (code) {
+          IBinder.INTERFACE_TRANSACTION -> {
+            requireNotNull(reply).writeString(ThemeIconImportRuntime.DIAGNOSTIC_DESCRIPTOR)
+            true
+          }
+          ThemeIconImportRuntime.READ_DIAGNOSTIC -> {
+            require(flags and IBinder.FLAG_ONEWAY == 0 && reply != null) {
+              "Diagnostic status requires a synchronous reply"
+            }
+            data.enforceInterface(ThemeIconImportRuntime.DIAGNOSTIC_DESCRIPTOR)
+            require(data.dataAvail() == 0)
+            reply.writeNoException()
+            reply.writeString(reason.take(320))
+            true
+          }
+          else -> throw SecurityException("Themes import bridge unavailable")
+        }
+      } finally {
+        gate.leave()
+      }
+    }
+
+    internal fun formatFailure(failure: Throwable, fallbackLabel: String = "ThemesBridgeError"): String {
+      val name = failure.javaClass.name
+      val label = if (name.startsWith("java.") || name.startsWith("android.")) {
+        failure.javaClass.simpleName
+      } else {
+        fallbackLabel
+      }
+      val detail = failure.message?.replace('\n', ' ')?.replace('\r', ' ')?.trim().orEmpty()
+      return (if (detail.isNotEmpty()) "$label: $detail" else label).take(240)
+    }
   }
 }

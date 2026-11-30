@@ -626,7 +626,8 @@ internal object SystemUiMaterialDexKit {
     val source = (moduleLoader as? BaseDexClassLoader)?.findLibrary("dexkit")
       ?: error("Module ClassLoader cannot locate libdexkit.so")
     val directory = File(cacheDir, "keihome-material-dexkit")
-    check(directory.isDirectory || directory.mkdirs()) { "Cannot create DexKit reload directory" }
+    directory.mkdirs()
+    check(directory.isDirectory) { "Cannot create DexKit reload directory" }
     val copy = File.createTempFile("libdexkit-", ".so", directory)
     try {
       copy.outputStream().use { output ->

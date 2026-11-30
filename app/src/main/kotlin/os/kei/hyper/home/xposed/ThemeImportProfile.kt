@@ -1,11 +1,13 @@
 package os.kei.hyper.home.xposed
 
 import android.content.pm.ApplicationInfo
-import android.util.AtomicFile
+import android.os.Process
 import java.io.File
+import java.io.FileOutputStream
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.security.MessageDigest
+import java.util.UUID
 import java.util.zip.ZipFile
 import org.json.JSONObject
 import org.luckypray.dexkit.annotations.DexKitExperimentalApi
@@ -25,7 +27,8 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
     fun resolve(loader: ClassLoader, info: ApplicationInfo): ThemeImportProfile {
       require(info.packageName == ThemeIconImportRuntime.PACKAGE_NAME && info.uid == android.os.Process.myUid())
       val directory = File(info.dataDir, "code_cache/keihome-theme-profile")
-      check(directory.isDirectory || directory.mkdirs())
+      directory.mkdirs()
+      check(directory.isDirectory) { "Cannot create Themes profile cache directory" }
       val apk = File(info.sourceDir)
       val dexStamp = ZipFile(apk).use { zip -> zip.entries().asSequence()
         .filter { it.name.matches(Regex("classes(?:[0-9]+)?\\.dex")) || it.name == "AndroidManifest.xml" }
@@ -33,10 +36,10 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
       require(dexStamp.isNotEmpty())
       val identity = "theme-import-roles-v2:${apk.canonicalPath}:$dexStamp"
       val key = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString("") { "%02x".format(it) }
-      val cache = AtomicFile(File(directory, "$key.json"))
+      val cacheFile = File(directory, "$key.json")
       val cached = runCatching {
-        require(cache.baseFile.length() in 1..32768)
-        val root = JSONObject(cache.openRead().use { it.readNBytes(32769).toString(Charsets.UTF_8) })
+        require(cacheFile.isFile && cacheFile.length() in 1..32768)
+        val root = JSONObject(cacheFile.inputStream().use { it.readNBytes(32769).toString(Charsets.UTF_8) })
         require(root.getString("identity") == identity)
         val data = root.getJSONObject("roles")
         require(data.keys().asSequence().toSet() == roles)
@@ -64,10 +67,26 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
       val proof = inspect(info.sourceDir, directory)
       val profile = reflect(proof)
       val bytes = JSONObject().put("identity", identity).put("roles", JSONObject(proof)).toString().toByteArray()
-      val stream = cache.startWrite()
-      try { stream.write(bytes); cache.finishWrite(stream) } catch (failure: Throwable) { cache.failWrite(stream); throw failure }
+      writeCacheAtomically(directory, cacheFile, key, bytes)
       android.util.Log.i("KeiHomeThemeProfile", "Resolved ${proof.size} method roles in ${(System.nanoTime() - started) / 1_000_000}ms")
       return profile
+    }
+
+    /** Multi-process safe cache write; cache I/O failure never discards a verified in-memory profile. */
+    private fun writeCacheAtomically(directory: File, target: File, key: String, bytes: ByteArray) {
+      val tmp = File(directory, "$key.${Process.myPid()}.${UUID.randomUUID()}.tmp")
+      try {
+        FileOutputStream(tmp).use { stream ->
+          stream.write(bytes)
+          stream.fd.sync()
+        }
+        if (!tmp.renameTo(target)) {
+          tmp.delete()
+        }
+      } catch (failure: Exception) {
+        tmp.delete()
+        android.util.Log.w("KeiHomeThemeProfile", "Could not persist Themes profile cache", failure)
+      }
     }
 
     /** DEX-only diagnostics; does not initialize host classes or install hooks. */

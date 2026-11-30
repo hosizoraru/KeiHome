@@ -7,6 +7,7 @@ import android.content.Intent
 import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
+import android.os.IInterface
 import android.os.Looper
 import android.os.Parcel
 import android.os.Process
@@ -115,15 +116,21 @@ internal class ThemeIconImportRuntime(
               val host = requireNotNull(chain.thisObject)
               val context = (host as Context).applicationContext
               (context as? Application)?.let { initialize(it) }
-              guardedBinder(resolveNativeBinder(host), context)
+              guardedBinder(resolveNativePcBinder(host), context)
             } catch (failure: Exception) {
               xposed.log(Log.WARN, TAG, "Could not resolve the native PC import Binder", failure)
-              null
+              ThemeBridgeDispatcher.createDiagnosticBinder(
+                gate,
+                "Native PC Binder unavailable: ${ThemeBridgeDispatcher.formatFailure(failure, "BinderError")}",
+              )
             }
           }
         } finally { gate.leave() }
       }
-      hooks.installOrReplace(HOOK_ID, method, hooker)
+      // Run outermost for our private Binder action so conflicting Themes modules hooking onBind
+      // at default/legacy priority cannot short-circuit or overwrite PRIVATE_ACTION to null.
+      // Every non-private intent transparently proceeds through chain.proceed().
+      hooks.installOrReplace(HOOK_ID, method, hooker, priority = XposedInterface.PRIORITY_HIGHEST)
       hooks.installOrReplace(RIGHTS_HOOK_ID, rights, XposedInterface.Hooker { chain ->
         if (!gate.enter()) return@Hooker chain.proceed()
         try {
@@ -354,16 +361,6 @@ internal class ThemeIconImportRuntime(
 
   override fun retirementStatus(): String = gate.retirementStatus()
 
-  private fun resolveNativeBinder(service: Any): IBinder {
-    val candidates = service.javaClass.declaredFields.filter {
-      !Modifier.isStatic(it.modifiers) && IBinder::class.java.isAssignableFrom(it.type)
-    }.mapNotNull { field ->
-      field.isAccessible = true
-      (field.get(service) as? IBinder)?.takeIf { it.isBinderAlive && it.interfaceDescriptor == PC_DESCRIPTOR }
-    }
-    return candidates.singleOrNull() ?: error("Expected one live native PC Binder field, found ${candidates.size}")
-  }
-
   private val bridgeDispatcher = ThemeBridgeDispatcher(
     gate = gate,
     isGrantsReady = { grantsReady },
@@ -385,9 +382,11 @@ internal class ThemeIconImportRuntime(
     const val SERVICE_CLASS = "$PACKAGE_NAME.service.ThemePCService"
     const val PRIVATE_ACTION = "os.kei.hyper.home.action.BIND_NATIVE_ICON_IMPORT"
     const val PC_DESCRIPTOR = "$PACKAGE_NAME.service.IThemePCService"
-    const val HOOK_ID = "keihome.theme.icon_import.bind.v1"
+    const val HOOK_ID = "keihome.theme.icon_import.bind.v2"
     private const val ATTACH_HOOK_ID = "keihome.theme.converted_icon.attach.v1"
     const val GRANT_DESCRIPTOR = "os.kei.hyper.home.IConvertedIconGrant.v1"
+    const val DIAGNOSTIC_DESCRIPTOR = "os.kei.hyper.home.IThemeImportBridgeDiagnostic.v1"
+    const val READ_DIAGNOSTIC = 0x004b4800
     const val REGISTER_CONVERTED = 0x004b4801
     const val AUTHORIZE_AUTO_APPLY = 0x004b4802
     const val REGISTER_APPEARANCE_VARIANTS = 0x004b4803
@@ -422,4 +421,95 @@ internal class ThemeIconImportGate(
   ): Boolean = lifecycle.retire(workersStopped, onAdmissionClosed, saveState)
 
   fun retirementStatus(): String = lifecycle.retirementFailure ?: "cleanup pending"
+}
+
+/**
+ * Resolves the single live native `IThemePCService` Binder from [service], walking superclasses
+ * up to `android.app.Service` and accepting both `IBinder` and `IInterface` instance fields.
+ */
+internal fun resolveNativePcBinder(
+  service: Any,
+  expectedDescriptor: String = ThemeIconImportRuntime.PC_DESCRIPTOR,
+): IBinder {
+  val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<IBinder, Boolean>())
+  val candidates = mutableListOf<IBinder>()
+  var type: Class<*>? = service.javaClass
+  while (type != null && type != Any::class.java &&
+    type.name != "android.app.Service" &&
+    type.name != "android.content.ContextWrapper" &&
+    type.name != "android.content.Context"
+  ) {
+    for (field in type.declaredFields) {
+      if (Modifier.isStatic(field.modifiers)) continue
+      if (!IBinder::class.java.isAssignableFrom(field.type) &&
+        !IInterface::class.java.isAssignableFrom(field.type)
+      ) continue
+      field.isAccessible = true
+      val value = field.get(service)
+      val binder = (value as? IBinder) ?: (value as? IInterface)?.asBinder() ?: continue
+      if (binder.isBinderAlive && binder.interfaceDescriptor == expectedDescriptor && seen.add(binder)) {
+        candidates += binder
+      }
+    }
+    type = type.superclass
+  }
+  return candidates.singleOrNull()
+    ?: error("Expected one live native PC Binder field, found ${candidates.size}")
+}
+
+/**
+ * Fail-closed fallback runtime installed only when [ThemeImportProfile] or [ThemeIconImportRuntime]
+ * setup fails. Hooks only `ThemePCService.onBind` for [ThemeIconImportRuntime.PRIVATE_ACTION] at
+ * [XposedInterface.PRIORITY_HIGHEST] so system_server receives the exact failure cause instead of
+ * an opaque `onNullBinding`, while never exposing import or approval operations.
+ */
+internal class ThemeImportDiagnosticRuntime(
+  private val xposed: XposedInterface,
+  val classLoader: ClassLoader,
+  private val reason: String,
+) : ReloadableRuntime {
+  override val exportedHostLoader: ClassLoader
+    get() = classLoader
+  private val gate = ThemeIconImportGate()
+  @Volatile private var hookHandle: XposedInterface.HookHandle? = null
+
+  fun install(oldHooks: List<XposedInterface.HookHandle> = emptyList()) {
+    val service = Class.forName(ThemeIconImportRuntime.SERVICE_CLASS, false, classLoader)
+    val method = service.getDeclaredMethod("onBind", Intent::class.java)
+    require(method.returnType == IBinder::class.java) { "Unexpected Themes onBind contract" }
+    val hooks = HookGroup(xposed, oldHooks)
+    try {
+      val handle = hooks.installOrReplace(
+        ThemeIconImportRuntime.HOOK_ID,
+        method,
+        XposedInterface.Hooker { chain ->
+          val isPrivate = (chain.getArg(0) as? Intent)?.action == ThemeIconImportRuntime.PRIVATE_ACTION
+          if (!gate.enter()) return@Hooker if (isPrivate) null else chain.proceed()
+          try {
+            if (!isPrivate) chain.proceed()
+            else ThemeBridgeDispatcher.createDiagnosticBinder(gate, reason)
+          } finally {
+            gate.leave()
+          }
+        },
+        priority = XposedInterface.PRIORITY_HIGHEST,
+      )
+      hooks.removeUnreplacedOldHooks { xposed.log(Log.WARN, TAG, "Could not remove old Themes hook", it) }
+      hookHandle = handle
+    } catch (failure: Throwable) {
+      hooks.rollback { xposed.log(Log.WARN, TAG, "Could not roll back Themes diagnostic hook", it) }
+      throw failure
+    }
+    xposed.log(Log.WARN, TAG, "Installed fail-closed Themes diagnostic bridge: $reason")
+  }
+
+  fun activeHandles(): List<XposedInterface.HookHandle> = listOfNotNull(hookHandle)
+
+  override fun retire(saveState: () -> Unit): Boolean = gate.retire { saveState() }
+
+  override fun retirementStatus(): String = gate.retirementStatus()
+
+  private companion object {
+    const val TAG = "KeiHomeThemeImport"
+  }
 }

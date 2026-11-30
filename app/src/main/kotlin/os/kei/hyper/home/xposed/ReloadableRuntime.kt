@@ -38,12 +38,15 @@ internal fun installOrReplaceIconHook(
   id: String,
   executable: Executable,
   hooker: XposedInterface.Hooker,
+  priority: Int = XposedInterface.PRIORITY_DEFAULT,
 ): Pair<XposedInterface.HookHandle, XposedInterface.HookHandle?> {
   return if (previous != null) {
     require(previous.id == id && previous.executable == executable)
     previous.replaceHook(hooker) to previous
   } else {
-    xposed.hook(executable).setId(id).intercept(hooker) to null
+    val builder = xposed.hook(executable).setId(id)
+    if (priority != XposedInterface.PRIORITY_DEFAULT) builder.setPriority(priority)
+    builder.intercept(hooker) to null
   }
 }
 
@@ -71,8 +74,9 @@ internal class HookGroup(
     executable: Executable,
     hooker: XposedInterface.Hooker,
     previous: XposedInterface.HookHandle? = preflight(id, executable),
+    priority: Int = XposedInterface.PRIORITY_DEFAULT,
   ): XposedInterface.HookHandle {
-    val installed = installOrReplaceIconHook(xposed, previous, id, executable, hooker)
+    val installed = installOrReplaceIconHook(xposed, previous, id, executable, hooker, priority)
     val handle = installed.first
     if (handle.id != id || handle.executable != executable) {
       try {

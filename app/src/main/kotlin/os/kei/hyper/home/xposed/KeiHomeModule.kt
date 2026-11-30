@@ -19,7 +19,7 @@ import os.kei.hyper.home.BuildConfig
 
 class KeiHomeModule : XposedModule() {
   @Volatile private var launcherRefresh: LauncherIconRefreshRuntime? = null
-  @Volatile private var themeIconImport: ThemeIconImportRuntime? = null
+  @Volatile private var themeIconImport: ReloadableRuntime? = null
   @Volatile private var systemUiTheme: SystemUiThemeCompatibilityRuntime? = null
   @Volatile private var shareIcons: HyperOsShareIcons? = null
   @Volatile private var hostAppIcons: HostAppIconRuntime? = null
@@ -74,8 +74,14 @@ class KeiHomeModule : XposedModule() {
           installHostAppIcons(param.classLoader)
       HyperOsShareProfile.PACKAGE ->
         if (shareIcons == null) installShareIcons(param.classLoader)
-      ThemeIconImportRuntime.PACKAGE_NAME ->
-        if (themeIconImport == null) installThemeImportHooks(param.classLoader, info = param.applicationInfo)
+      ThemeIconImportRuntime.PACKAGE_NAME -> {
+        val current = themeIconImport
+        if (current == null) {
+          installThemeImportHooks(param.classLoader, info = param.applicationInfo)
+        } else if (current is ThemeImportDiagnosticRuntime && current.exportedHostLoader !== param.classLoader) {
+          installThemeImportHooks(param.classLoader, oldHooks = current.activeHandles(), info = param.applicationInfo)
+        }
+      }
       SystemUiThemeCompatibilityRuntime.PACKAGE_NAME -> {
         if (systemUiTheme == null) installSystemUiThemeHooks(param.classLoader)
         else systemUiTheme?.retryInitialization()
@@ -401,15 +407,41 @@ class KeiHomeModule : XposedModule() {
       val profile = ThemeImportProfile.resolve(loader, hostInfo)
       ThemeIconImportRuntime(this, loader, profile)
     } catch (failure: Throwable) {
-      unhookAllSafely(oldHooks)
-      throw failure
+      log(Log.WARN, "KeiHomeThemeImport", "Themes import profile resolution failed; installing diagnostic bridge", failure)
+      installThemeDiagnosticBridge(
+        loader,
+        oldHooks,
+        "Themes profile unavailable: ${ThemeBridgeDispatcher.formatFailure(failure, "ProfileError")}",
+      )
+      return
     }
     themeIconImport = runtime
     try {
       runtime.install(oldHooks)
     } catch (failure: Throwable) {
       if (themeIconImport === runtime) themeIconImport = null
-      throw failure
+      log(Log.WARN, "KeiHomeThemeImport", "Themes import hook installation failed; installing diagnostic bridge", failure)
+      // ThemeIconImportRuntime.install rolls back oldHooks on failure; start fresh for diagnostic bridge.
+      installThemeDiagnosticBridge(
+        loader,
+        emptyList(),
+        "Themes hooks unavailable: ${ThemeBridgeDispatcher.formatFailure(failure, "HookError")}",
+      )
+    }
+  }
+
+  private fun installThemeDiagnosticBridge(
+    loader: ClassLoader,
+    oldHooks: List<XposedInterface.HookHandle>,
+    reason: String,
+  ) {
+    val diagnostic = ThemeImportDiagnosticRuntime(this, loader, reason)
+    try {
+      diagnostic.install(oldHooks)
+      themeIconImport = diagnostic
+    } catch (failure: Throwable) {
+      unhookAllSafely(oldHooks)
+      log(Log.WARN, "KeiHomeThemeImport", "Could not install Themes diagnostic bridge", failure)
     }
   }
 

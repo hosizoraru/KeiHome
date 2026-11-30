@@ -1,6 +1,13 @@
 # Native launcher compatibility matrix
 
-The latest added Phone fixture (2026-11-28) is **9263**,
+The latest added Phone fixture (2026-12-01) is **0311**,
+`RELEASE-8.01.03.311-261102-11302004-R`. The
+[0311 compatibility record](launcher-0311-compatibility.md) extends the retained
+Phone inventory to 15 builds, adds the `IconComposer.applyStyle` callee delta in
+Monet selection, verifies all remaining native roles and linked ARM64 bridges
+unchanged, and records in-place physical Xiaomi 17 Pro acceptance (`0x1FF`).
+
+The previous added Phone fixture (2026-11-28) is **9263**,
 `RELEASE-8.01.02.9263-261013-11192009-R`. The
 [9263 compatibility record](launcher-9263-compatibility.md) extends the retained
 Phone inventory to 14 builds, adds the single `FolderFallback` callee delta in

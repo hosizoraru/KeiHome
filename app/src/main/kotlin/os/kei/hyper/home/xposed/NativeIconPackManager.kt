@@ -166,7 +166,7 @@ internal object NativeIconPackManager {
           e is InvalidArchive -> ImportStatus.INVALID_ARCHIVE
           else -> ImportStatus.FAILED
         },
-        message = "${e.javaClass.simpleName}: ${e.message}".take(512),
+        message = formatImportFailureMessage(e),
         mayHaveImported = submitted,
         retainedStagePath = retained,
       )
@@ -230,7 +230,7 @@ internal object NativeIconPackManager {
       }
     } catch (failure: Exception) {
       if (failure is InterruptedException) Thread.currentThread().interrupt()
-      return uncertain("${failure.javaClass.simpleName}: ${failure.message}")
+      return uncertain(formatImportFailureMessage(failure))
     } finally {
       importing.set(false)
     }
@@ -721,5 +721,20 @@ internal object NativeIconPackManager {
 
   private fun String?.nonBlank(): String? = this?.takeIf { it.isNotBlank() }
   private fun JSONObject.string(key: String): String? = (opt(key) as? String).nonBlank()
-  private class InvalidArchive(message: String) : IOException(message)
+  internal class InvalidArchive(message: String) : IOException(message)
+
+  /** Avoid leaking R8-minified internal exception class names (e.g. `wp5: ...`) into user reports. */
+  internal fun formatImportFailureMessage(failure: Exception): String {
+    val label = when (failure) {
+      is ThemePcBridge.UnsupportedContract -> "UnsupportedContract"
+      is InvalidArchive -> "InvalidArchive"
+      else -> {
+        val name = failure.javaClass.name
+        if (name.startsWith("java.") || name.startsWith("android.")) failure.javaClass.simpleName
+        else "ImportError"
+      }
+    }
+    val detail = failure.message?.replace('\n', ' ')?.replace('\r', ' ')?.trim().orEmpty()
+    return (if (detail.isNotEmpty()) "$label: $detail" else label).take(512)
+  }
 }

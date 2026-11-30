@@ -23,30 +23,68 @@ internal object ThemePcBridge {
   const val THEMES_PACKAGE = "com.android.thememanager"
   const val PC_DESCRIPTOR = "com.android.thememanager.service.IThemePCService"
 
-  class UnsupportedContract(message: String) : IOException(message)
+  class UnsupportedContract(
+    message: String,
+    val retryable: Boolean = true,
+  ) : IOException(message)
+
+  private val REBIND_DELAYS_MS = longArrayOf(250L, 500L)
 
   fun verifyInstalledContract(context: Context) {
     val info = context.packageManager.getPackageInfo(THEMES_PACKAGE, 0)
-    val app = info.applicationInfo ?: throw UnsupportedContract("Themes application info unavailable")
+    val app = info.applicationInfo
+      ?: throw UnsupportedContract("Themes application info unavailable", retryable = false)
     if (app.uid < 0 ||
       app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) {
-      throw UnsupportedContract("Themes system application identity unavailable")
+      throw UnsupportedContract("Themes system application identity unavailable", retryable = false)
     }
     val service = context.packageManager.getServiceInfo(
       ComponentName(THEMES_PACKAGE, "$THEMES_PACKAGE.service.ThemePCService"),
       0,
     )
     if (!service.exported || service.applicationInfo.uid != app.uid) {
-      throw UnsupportedContract("Native PC service identity mismatch")
+      throw UnsupportedContract("Native PC service identity mismatch", retryable = false)
     }
   }
 
   fun <T> withNativeImporter(context: Context, action: (IBinder) -> T): T {
+    val themesVersion = readThemesVersionSummary(context)
+    var enteredAction = false
+    return bindWithRetry(
+      shouldRetry = { failure -> !enteredAction && failure is UnsupportedContract && failure.retryable },
+    ) {
+      bindOnce(context, themesVersion) { binder ->
+        enteredAction = true
+        action(binder)
+      }
+    }
+  }
+
+  internal fun <T> bindWithRetry(
+    delaysMs: LongArray = REBIND_DELAYS_MS,
+    pause: (Long) -> Unit = Thread::sleep,
+    shouldRetry: (Throwable) -> Boolean,
+    attempt: () -> T,
+  ): T {
+    var index = 0
+    while (true) {
+      checkInterrupted()
+      try {
+        return attempt()
+      } catch (failure: Throwable) {
+        if (failure is InterruptedException) throw failure
+        if (index >= delaysMs.size || !shouldRetry(failure)) throw failure
+        pause(delaysMs[index++])
+      }
+    }
+  }
+
+  private fun <T> bindOnce(context: Context, themesVersion: String?, action: (IBinder) -> T): T {
     val lock = Any()
     val ready = CountDownLatch(1)
     var closed = false
     var remote: IBinder? = null
-    var failure = "Themes import bridge unavailable; check the Themes module scope"
+    var failure = nullBindingMessage(themesVersion)
     val connection = object : ServiceConnection {
       override fun onServiceConnected(name: ComponentName, service: IBinder) = synchronized(lock) {
         if (!closed) { remote = service; ready.countDown() }
@@ -75,12 +113,14 @@ internal object ThemePcBridge {
       // Direct callbacks do only locked state publication. No reply thread or main-looper work
       // is created; closing below makes late framework callbacks inert before worker retirement.
       if (!context.bindService(intent, Context.BIND_AUTO_CREATE, Executor { it.run() }, connection)) {
-        throw UnsupportedContract("Could not bind the Themes import bridge")
+        throw UnsupportedContract("Could not bind the Themes import bridge", retryable = false)
       }
-      if (!ready.await(10, TimeUnit.SECONDS)) throw UnsupportedContract("Themes import bridge bind timed out")
+      if (!ready.await(10, TimeUnit.SECONDS)) {
+        throw UnsupportedContract("Themes import bridge bind timed out", retryable = false)
+      }
       checkInterrupted()
-      val binder = synchronized(lock) { remote ?: throw UnsupportedContract(failure) }
-      return action(verifyPcBinder(binder))
+      val binder = synchronized(lock) { remote ?: throw UnsupportedContract(failure, retryable = true) }
+      return action(verifyPcBinder(binder, themesVersion))
     } finally {
       synchronized(lock) { closed = true; remote = null }
       if (attempted) {
@@ -89,17 +129,58 @@ internal object ThemePcBridge {
     }
   }
 
-  fun verifyPcBinder(binder: IBinder): IBinder {
+  fun verifyPcBinder(binder: IBinder, themesVersion: String? = null): IBinder {
     val descriptor = try {
       if (!binder.isBinderAlive) null else binder.interfaceDescriptor
     } catch (failure: SecurityException) {
-      if (isRetiredBridgeError(failure)) throw UnsupportedContract("Themes import bridge retired")
+      if (isRetiredBridgeError(failure)) throw UnsupportedContract("Themes import bridge retired", retryable = true)
       throw failure
     }
+    if (descriptor == ThemeIconImportRuntime.DIAGNOSTIC_DESCRIPTOR) {
+      val reason = readDiagnosticReason(binder)
+      throw UnsupportedContract(formatBridgeDiagnostic(themesVersion, reason), retryable = false)
+    }
     if (descriptor != PC_DESCRIPTOR) {
-      throw UnsupportedContract("Native PC importer ABI mismatch")
+      throw UnsupportedContract("Native PC importer ABI mismatch", retryable = false)
     }
     return binder
+  }
+
+  private fun readDiagnosticReason(binder: IBinder): String {
+    val data = Parcel.obtain()
+    val reply = Parcel.obtain()
+    return try {
+      data.writeInterfaceToken(ThemeIconImportRuntime.DIAGNOSTIC_DESCRIPTOR)
+      if (!binder.transact(ThemeIconImportRuntime.READ_DIAGNOSTIC, data, reply, 0)) {
+        "Themes diagnostic status unreadable"
+      } else {
+        reply.readException()
+        reply.readString()?.trim()?.takeIf { it.isNotEmpty() } ?: "Themes contract unavailable"
+      }
+    } catch (failure: SecurityException) {
+      if (isRetiredBridgeError(failure)) throw UnsupportedContract("Themes import bridge retired", retryable = true)
+      throw failure
+    } finally {
+      reply.recycle()
+      data.recycle()
+    }
+  }
+
+  private fun readThemesVersionSummary(context: Context): String? = runCatching {
+    val info = context.packageManager.getPackageInfo(THEMES_PACKAGE, 0)
+    val name = info.versionName?.trim()?.takeIf { it.isNotEmpty() }
+    val code = info.longVersionCode
+    if (name != null) "$name/$code" else code.toString()
+  }.getOrNull()
+
+  internal fun nullBindingMessage(themesVersion: String?): String {
+    val suffix = themesVersion?.let { " (Themes $it)" }.orEmpty()
+    return "Themes import bridge returned null$suffix; check the Themes module scope or conflicting Themes Xposed modules"
+  }
+
+  internal fun formatBridgeDiagnostic(themesVersion: String?, reason: String): String {
+    val suffix = themesVersion?.let { " (Themes $it)" }.orEmpty()
+    return "Themes import bridge unavailable$suffix: $reason"
   }
 
   fun pcRequest(binder: IBinder, code: Int, value: String): JSONObject {
@@ -166,11 +247,11 @@ internal object ThemePcBridge {
     try {
       data.writeInterfaceToken(descriptor)
       write(data)
-      if (!binder.transact(code, data, reply, 0)) throw UnsupportedContract(unsupportedMessage)
+      if (!binder.transact(code, data, reply, 0)) throw UnsupportedContract(unsupportedMessage, retryable = false)
       reply.readException()
       return read(reply)
     } catch (failure: SecurityException) {
-      if (isRetiredBridgeError(failure)) throw UnsupportedContract("Themes import bridge retired")
+      if (isRetiredBridgeError(failure)) throw UnsupportedContract("Themes import bridge retired", retryable = true)
       throw failure
     } finally {
       reply.recycle()

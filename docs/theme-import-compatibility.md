@@ -187,3 +187,32 @@ compatibility across every hooked and reflected contract:
   - `ThemeDetailActivity.v0af` retains `ViewLocalResource` fragment lookup and `-1` group/index handling;
     `ThemeTabActivity`, `ThemeRuntimeDataProvider` (`com.android.thememanager.provider`), and
     `ThemeProvider` (`com.android.thememanager.theme_provider`) remain exported in the manifest.
+
+## Import bridge coexistence, rebind recovery, and diagnostics (November 30)
+
+Investigating user reports of persistent `onNullBinding` failures alongside third-party closed-source
+Themes Xposed modules (such as ThemeKit) identified five structural weaknesses along the
+`ThemePcBridge` <-> `ThemeIconImportRuntime` path, resolved without dirty workarounds:
+
+- **Private-action priority isolation (`keihome.theme.icon_import.bind.v2`)**:
+  `ThemeIconImportRuntime` now hooks `ThemePCService.onBind(Intent)` at
+  `XposedInterface.PRIORITY_HIGHEST` (`2147483647`, above default `50` and legacy Xposed/YukiHookAPI
+  `10000`). Only KeiHome's exclusive `PRIVATE_ACTION` short-circuits directly to the guarded Binder;
+  all other intents call `chain.proceed()` untouched so co-installed Themes modules remain unaffected
+  and cannot shadow or overwrite KeiHome's private bind to `null`.
+- **Fail-closed diagnostic Binder (`IThemeImportBridgeDiagnostic.v1`)**:
+  If `ThemeImportProfile.resolve`, non-bridge hook installation, or `resolveNativePcBinder` fails,
+  KeiHome never permits import (`2`), inventory (`5`), or grant opcodes, and installs
+  `ThemeImportDiagnosticRuntime` on `ThemePCService.onBind` (authenticated strictly to `SYSTEM_UID`)
+  so `ThemePcBridge` reports the exact Themes version and failure cause instead of an opaque
+  `onNullBinding`.
+- **Resilient native Binder resolution & multi-process profile cache**:
+  `resolveNativePcBinder` walks superclasses up to `Service`, inspects both `IBinder` and
+  `IInterface` (`.asBinder()`) fields, and deduplicates by identity. `ThemeImportProfile` removes the
+  `mkdirs()` TOCTOU race and writes cache files via per-PID atomic rename so cache I/O races across
+  Themes sub-processes never discard a verified profile.
+- **Pre-action transient rebind retry & clean error labels**:
+  `ThemePcBridge.withNativeImporter` retries transient pre-action `onNullBinding`, pre-connect
+  disconnect, and `Themes import bridge retired` errors up to 3 times (`250 ms` / `500 ms` backoff)
+  while guaranteeing `action` never runs more than once. `NativeIconPackManager.formatImportFailureMessage`
+  replaces R8-minified exception names (such as `wp5:`) with stable diagnostic labels.

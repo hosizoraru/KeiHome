@@ -713,7 +713,7 @@ private const val APPEARANCE_MAX_RETRIES = 3
 
 /** Retries transient Themes bridge unavailability while Themes restarts or reloads alongside system_server. */
 internal fun shouldRetryAppearanceSyncFailure(failure: Throwable, retries: Int, maxRetries: Int): Boolean =
-  failure is ThemePcBridge.UnsupportedContract && retries < maxRetries
+  failure is ThemePcBridge.UnsupportedContract && failure.retryable && retries < maxRetries
 
 /** The global configuration as committed by system_server, not this worker's possibly stale resources. */
 private fun currentNightMode(): Boolean? {

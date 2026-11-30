@@ -248,7 +248,8 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
   val packs by model.iconPacks.collectAsStateWithLifecycle()
   val readiness = nativeIconImportReadiness(framework, runtime)
   val ready = readiness.isReady
-  val importAlert = activeIconPackImportAlert(packs)
+  val activeLocalId = runtime.report?.iconTheme?.localId
+  val importAlert = activeIconPackImportAlert(packs, activeLocalId = activeLocalId)
   val editable = packs.nativeImporting == null
   if (!ready) {
     IconPackImportReadinessBanner(model, framework, runtime)

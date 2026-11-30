@@ -218,7 +218,7 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
         val framework by model.framework.collectAsStateWithLifecycle()
         val runtime by model.runtime.collectAsStateWithLifecycle()
         val readiness = nativeIconImportReadiness(framework, runtime)
-        val alert = activeIconPackImportAlert(packState)
+        val alert = activeIconPackImportAlert(packState, activeLocalId = runtime.report?.iconTheme?.localId)
         Column(contentModifier.verticalScroll(rememberScrollState(), overscrollEffect = null).padding(padding),
           verticalArrangement = Arrangement.spacedBy(12.dp)) {
           if (!readiness.isReady) {
@@ -267,7 +267,7 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
           expectedBaseSourceId = activePack?.id,
           expectedFingerprint = currentFingerprint,
         ) != null
-        val alert = activeIconPackImportAlert(packState)
+        val alert = activeIconPackImportAlert(packState, activeLocalId = runtime.report?.iconTheme?.localId)
         Column(contentModifier.verticalScroll(rememberScrollState(), overscrollEffect = null).padding(padding),
           verticalArrangement = Arrangement.spacedBy(12.dp)) {
           if (!readiness.isReady) {

@@ -34,6 +34,7 @@ internal data class IconPackImportAlertState(
 internal fun activeIconPackImportAlert(
   state: IconPacksUiState,
   includeError: Boolean = true,
+  activeLocalId: String? = null,
   matchesSourceId: ((String) -> Boolean)? = null,
 ): IconPackImportAlertState {
   if (state.preparing) return IconPackImportAlertState()
@@ -43,7 +44,10 @@ internal fun activeIconPackImportAlert(
       (matchesSourceId == null || matchesSourceId(it.sourceId))
   }
   val autoApplyIssue = if (result == null && state.nativeImporting == null) {
-    state.autoApplyIssue?.takeIf { matchesSourceId == null || matchesSourceId(it.sourceId) }
+    state.autoApplyIssue?.takeIf { issue ->
+      (activeLocalId == null || issue.localId != activeLocalId) &&
+        (matchesSourceId == null || matchesSourceId(issue.sourceId))
+    }
   } else null
   val errorText = if (includeError) state.error?.takeIf { it.isNotBlank() } else null
   return IconPackImportAlertState(result = result, autoApplyIssue = autoApplyIssue, errorText = errorText)

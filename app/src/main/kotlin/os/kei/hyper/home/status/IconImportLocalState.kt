@@ -25,7 +25,9 @@ internal data class IconImportLocalState(
     val repeated = pendingToken == null && result?.token == report.token && result.sourceId == report.sourceId
     val bootstrap = pendingToken == null && result == null && !report.pending
     val regressive = result?.token == report.token && !result.pending && report.pending
-    val publish = (current || repeated || bootstrap) && !regressive
+    val alreadyNavigatedReplay = repeated && report.token in navigated &&
+      result.imported && report.imported && result.convertedReady == report.convertedReady
+    val publish = (current || repeated || bootstrap) && !regressive && !alreadyNavigatedReplay
     val history = if (report.imported) {
       val retained = associations.entries.associate { it.value to it.key } + sources
       if (publish || report.localId !in retained) retained + (requireNotNull(report.localId) to report.sourceId) else retained

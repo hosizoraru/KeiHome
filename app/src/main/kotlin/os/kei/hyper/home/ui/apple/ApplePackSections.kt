@@ -87,12 +87,16 @@ internal fun LazyListScope.appleMainSectionItems(
   onRequestClearDownloads: () -> Unit,
 ) {
   val generatedCard = packs.packs.firstOrNull { it.pack.id == "apple" }
-  val importAlert = activeIconPackImportAlert(packs)
   if (generatedCard == null) {
     item("import-status-top") {
       val runtime by model.runtime.collectAsStateWithLifecycle()
       val framework by model.framework.collectAsStateWithLifecycle()
       val readiness = nativeIconImportReadiness(framework, runtime)
+      val importAlert = activeIconPackImportAlert(
+        state = packs,
+        activeLocalId = runtime.report?.iconTheme?.localId,
+        matchesSourceId = { os.kei.hyper.home.data.SystemIconFallback.baseSourceId(it) == "apple" },
+      )
       if (!readiness.isReady || importAlert.hasContent) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
           if (!readiness.isReady) {
@@ -234,6 +238,11 @@ internal fun LazyListScope.appleMainSectionItems(
       val framework by model.framework.collectAsStateWithLifecycle()
       val readiness = nativeIconImportReadiness(framework, runtime)
       val ready = readiness.isReady
+      val importAlert = activeIconPackImportAlert(
+        state = packs,
+        activeLocalId = runtime.report?.iconTheme?.localId,
+        matchesSourceId = { os.kei.hyper.home.data.SystemIconFallback.baseSourceId(it) == "apple" },
+      )
       val sourceId = prefs.systemIconFallback.sourceId(card.pack.id)
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!ready) {

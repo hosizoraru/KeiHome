@@ -139,6 +139,21 @@ class IconImportLocalStateTest {
     assertNull(replayed.consumeNavigation(receipt))
   }
 
+  @Test fun expiredReplayAfterNavigationDoesNotOverwriteCleanImportedReceipt() {
+    val receipt = result().copy(convertedReady = true)
+    val completed = IconImportLocalState().begin(request().copy(autoApply = true)).accept(receipt).state
+    val navigated = requireNotNull(completed.consumeNavigation(receipt))
+    val expiredReplay = receipt.copy(
+      autoApplyToken = null,
+      message = "Imported; automatic application request expired",
+    )
+    val mutation = navigated.accept(expiredReplay)
+    assertTrue(mutation.accepted)
+    assertFalse(mutation.publish)
+    assertNull(mutation.state.result?.message)
+    assertEquals(receipt, mutation.state.result)
+  }
+
   @Test fun paletteMetadataBelongsToTheAcceptedOperationAndSurvivesLaterPreparation() {
     val first = IconImportLocalState().begin(request().copy(preparedPalette = true)).accept(result()).state
     assertEquals(true, first.componentPalette["component"])

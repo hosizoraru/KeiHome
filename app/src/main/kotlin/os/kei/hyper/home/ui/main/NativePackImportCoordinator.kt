@@ -109,7 +109,10 @@ internal class NativePackImportCoordinator(
         _iconPacks.update { it.copy(preparedBuildFingerprint = saved) }
       }
       readImportState()
-      IconPackImportProtocol.states(application).filterNotNull().collect { stored ->
+      combine(
+        IconPackImportProtocol.states(application).filterNotNull(),
+        runtime.map { it.report?.iconTheme?.localId }.distinctUntilChanged(),
+      ) { stored, activeLocalId -> stored to activeLocalId }.collect { (stored, activeLocalId) ->
         stored.result?.takeIf { it.imported }?.let { result ->
           val id = requireNotNull(result.localId)
           val palette = stored.componentPalette[id]
@@ -121,25 +124,17 @@ internal class NativePackImportCoordinator(
         val filtered = presented?.takeUnless {
           !it.imported && !it.pending && it.token.isNotEmpty() && it.token == dismissedImportResultToken
         }
-        val derivedAutoApplyIssue = stored.result?.takeIf { report ->
-          report.imported && report.convertedReady != false &&
-            preferences.state.value.autoApplyIconPack &&
-            report.autoApplyToken == null &&
-            !report.message.isNullOrBlank() &&
-            (report.token.isEmpty() || report.token != dismissedImportResultToken)
-        }?.let { report ->
-          NativeAutoApplyIssue(
-            token = report.token,
-            sourceId = report.sourceId,
-            localId = requireNotNull(report.localId),
-            reason = NativeAutoApplyFailureReason.AUTHORIZATION_UNAVAILABLE,
-            detail = report.message?.trim()?.takeIf { it.isNotEmpty() },
-          )
-        }
+        val derivedAutoApplyIssue = deriveAutoApplyIssue(
+          stored = stored,
+          autoApplyEnabled = preferences.state.value.autoApplyIconPack,
+          activeLocalId = activeLocalId,
+          dismissedToken = dismissedImportResultToken,
+        )
         _iconPacks.update {
           val retainedIssue = it.autoApplyIssue?.takeIf { existing ->
             existing.token == stored.result?.token &&
-              (existing.token.isEmpty() || existing.token != dismissedImportResultToken)
+              (existing.token.isEmpty() || existing.token != dismissedImportResultToken) &&
+              (activeLocalId == null || existing.localId != activeLocalId)
           }
           it.copy(
             nativeAssociations = stored.associations,
@@ -512,6 +507,10 @@ internal class NativePackImportCoordinator(
     detail: String? = null,
   ) {
     val localId = report.localId?.takeIf { it.isNotBlank() } ?: return
+    if (runtime.value.report?.iconTheme?.localId == localId) {
+      _iconPacks.update { it.copy(autoApplyIssue = null) }
+      return
+    }
     val cleanedDetail = detail?.trim()?.takeIf { it.isNotEmpty() }
       ?: report.message?.trim()?.takeIf { it.isNotEmpty() }
     scope.launch(Dispatchers.IO) {
@@ -712,4 +711,27 @@ internal class NativePackImportCoordinator(
 
   private fun Throwable.readableMessage(): String =
     message?.trim()?.takeIf { it.isNotEmpty() } ?: javaClass.simpleName
+}
+
+internal fun deriveAutoApplyIssue(
+  stored: IconImportLocalState,
+  autoApplyEnabled: Boolean,
+  activeLocalId: String?,
+  dismissedToken: String?,
+): NativeAutoApplyIssue? {
+  if (!autoApplyEnabled) return null
+  val report = stored.result ?: return null
+  if (!report.imported || report.convertedReady == false) return null
+  val localId = report.localId?.takeIf { it.isNotBlank() } ?: return null
+  if (report.autoApplyToken != null) return null
+  if (report.message.isNullOrBlank()) return null
+  if (report.token.isNotEmpty() && (report.token == dismissedToken || report.token in stored.navigated)) return null
+  if (activeLocalId != null && localId == activeLocalId) return null
+  return NativeAutoApplyIssue(
+    token = report.token,
+    sourceId = report.sourceId,
+    localId = localId,
+    reason = NativeAutoApplyFailureReason.AUTHORIZATION_UNAVAILABLE,
+    detail = report.message.trim().takeIf { it.isNotEmpty() },
+  )
 }

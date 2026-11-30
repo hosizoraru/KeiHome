@@ -136,5 +136,72 @@ class IconPackImportReadinessTest {
       matchesSourceId = { it == "other" },
     )
     assertFalse(filteredOut.hasContent)
+
+    // Already-active launcher theme suppresses stale auto-apply alert.
+    val alreadyActive = activeIconPackImportAlert(
+      IconPacksUiState(autoApplyIssue = autoIssue),
+      activeLocalId = "local-apple-1",
+    )
+    assertFalse(alreadyActive.hasContent)
+  }
+
+  @Test fun deriveAutoApplyIssueIgnoresAlreadyNavigatedOrAppliedImports() {
+    val report = NativeIconImportReport(
+      token = "tok-expired",
+      userId = 0,
+      sourceId = "coloros:classic:SYSTEM:hash:system-fallback-v6:DEFAULT",
+      status = "IMPORTED",
+      localId = "local-coloros-1",
+      message = "Imported; automatic application request expired",
+      convertedReady = true,
+      autoApplyToken = null,
+    )
+    val genuineState = os.kei.hyper.home.status.IconImportLocalState(result = report)
+    val derived = deriveAutoApplyIssue(
+      stored = genuineState,
+      autoApplyEnabled = true,
+      activeLocalId = "some-other-theme",
+      dismissedToken = null,
+    )
+    assertEquals(NativeAutoApplyFailureReason.AUTHORIZATION_UNAVAILABLE, derived?.reason)
+    assertEquals("local-coloros-1", derived?.localId)
+
+    // Already consumed auto-apply navigation must never resurface as an auto-apply failure.
+    assertNull(
+      deriveAutoApplyIssue(
+        stored = genuineState.copy(navigated = setOf("tok-expired")),
+        autoApplyEnabled = true,
+        activeLocalId = "some-other-theme",
+        dismissedToken = null,
+      ),
+    )
+
+    // Already active on the launcher must never surface as an incomplete auto-apply.
+    assertNull(
+      deriveAutoApplyIssue(
+        stored = genuineState,
+        autoApplyEnabled = true,
+        activeLocalId = "local-coloros-1",
+        dismissedToken = null,
+      ),
+    )
+
+    // Disabled auto-apply or dismissed token suppresses derivation.
+    assertNull(
+      deriveAutoApplyIssue(
+        stored = genuineState,
+        autoApplyEnabled = false,
+        activeLocalId = "some-other-theme",
+        dismissedToken = null,
+      ),
+    )
+    assertNull(
+      deriveAutoApplyIssue(
+        stored = genuineState,
+        autoApplyEnabled = true,
+        activeLocalId = "some-other-theme",
+        dismissedToken = "tok-expired",
+      ),
+    )
   }
 }

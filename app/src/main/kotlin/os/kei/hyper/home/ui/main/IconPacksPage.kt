@@ -174,7 +174,7 @@ internal fun IconPacksPage(
             IconPackImportReadinessBanner(model, framework, runtime)
           }
         }
-        val homeAlert = activeIconPackImportAlert(state)
+        val homeAlert = activeIconPackImportAlert(state, activeLocalId = activeId)
         if (homeAlert.hasContent) {
           item("home-import-alert") {
             IconPackImportFailureBanner(
@@ -340,7 +340,20 @@ internal fun IconPacksPage(
                 Modifier.padding(top = 12.dp).testTag("packs.file-import.status"),
               )
             }
-            val catalogAlert = if (state.importing) IconPackImportAlertState() else activeIconPackImportAlert(state)
+            val catalogAlert = if (state.importing) IconPackImportAlertState() else activeIconPackImportAlert(
+              state = state,
+              activeLocalId = activeId,
+              matchesSourceId = { sourceId ->
+                val base = os.kei.hyper.home.data.SystemIconFallback.baseSourceId(sourceId)
+                when (section) {
+                  "installed" -> base.startsWith("installed:")
+                  "imported" -> state.packs.any {
+                    it.pack.source is os.kei.hyper.home.iconpack.IconPackSource.Imported && it.pack.id == base
+                  }
+                  else -> true
+                }
+              },
+            )
             if (!readiness.isReady) {
               Box(Modifier.padding(top = 12.dp)) {
                 IconPackImportReadinessBanner(model, framework, runtime)

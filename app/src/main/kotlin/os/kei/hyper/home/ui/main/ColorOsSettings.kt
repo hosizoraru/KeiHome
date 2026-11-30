@@ -125,7 +125,14 @@ internal fun ColorOsSettings(model: HomeViewModel) {
     if (!readiness.isReady) {
       IconPackImportReadinessBanner(model, framework, runtime)
     }
-    val importAlert = activeIconPackImportAlert(state)
+    val stylePrefix = style.importSourceId("", preferences.iconPackAppearance)
+    val importAlert = activeIconPackImportAlert(
+      state = state,
+      activeLocalId = runtime.report?.iconTheme?.localId,
+      matchesSourceId = {
+        os.kei.hyper.home.data.SystemIconFallback.baseSourceId(it).startsWith(stylePrefix)
+      },
+    )
     Os4AnimatedVisibility(importAlert.hasContent) {
       if (importAlert.hasContent) {
         IconPackImportFailureBanner(

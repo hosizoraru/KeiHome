@@ -124,7 +124,7 @@ internal fun ExtraIconsPage(model: HomeViewModel, modifier: Modifier, padding: P
   val framework by model.framework.collectAsStateWithLifecycle()
   val runtime by model.runtime.collectAsStateWithLifecycle()
   val readiness = nativeIconImportReadiness(framework, runtime)
-  val extraAlert = activeIconPackImportAlert(packs)
+  val extraAlert = activeIconPackImportAlert(packs, activeLocalId = runtime.report?.iconTheme?.localId)
   val listState = rememberLazyListState()
   val activePack = model.currentFallbackSource(
     runtime.report?.iconTheme,

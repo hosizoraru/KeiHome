@@ -239,7 +239,12 @@ internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenReso
           val runtime by vm.runtime.collectAsStateWithLifecycle()
           val framework by vm.framework.collectAsStateWithLifecycle()
           val readiness = nativeIconImportReadiness(framework, runtime)
-          val importAlert = activeIconPackImportAlert(packs)
+          val importAlert = activeIconPackImportAlert(
+            state = packs,
+            includeError = false,
+            activeLocalId = runtime.report?.iconTheme?.localId,
+            matchesSourceId = { false },
+          )
           if (!readiness.isReady || importAlert.hasContent) {
             Column(
               Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
@@ -282,7 +287,11 @@ internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenReso
           val framework by vm.framework.collectAsStateWithLifecycle()
           val readiness = nativeIconImportReadiness(framework, runtime)
           val ready = readiness.isReady
-          val importAlert = activeIconPackImportAlert(packs)
+          val importAlert = activeIconPackImportAlert(
+            state = packs,
+            activeLocalId = runtime.report?.iconTheme?.localId,
+            matchesSourceId = { SystemIconFallback.baseSourceId(it) == card.pack.id },
+          )
           Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             if (!ready) {

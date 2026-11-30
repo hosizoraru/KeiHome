@@ -87,6 +87,10 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
     PreservedIconsScreen(model, onBack)
     return
   }
+  if (section == "extra-icons") {
+    ExtraIconsScreen(model, onBack)
+    return
+  }
   if (section == "recommended-mappings") {
     RecommendedMappingsScreen(model, onBack)
     return
@@ -123,7 +127,6 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
   )
   val fallback = section == "fallback"
   val fallbackSettings = section == "fallback-settings"
-  val extraIcons = section == "extra-icons"
   val fileImport = section == "installed" || section == "imported"
   var actionHeight by remember { mutableIntStateOf(0) }
   val actionBottomPadding = maxOf(100.dp, with(LocalDensity.current) { actionHeight.toDp() } + 24.dp)
@@ -133,7 +136,7 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
     lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       coroutineScope {
         launch { model.observePage(3, locales) }
-        if (fallback || fallbackSettings || extraIcons) model.observeFallbackResources(pageObserved = true)
+        if (fallback || fallbackSettings) model.observeFallbackResources(pageObserved = true)
       }
     }
   }
@@ -161,7 +164,6 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
           "imported" -> R.string.pack_imported
           "fallback" -> R.string.pack_completion_title
           "fallback-settings" -> R.string.icon_fallback_title
-          "extra-icons" -> R.string.extra_icons_title
           else -> R.string.pack_coloros_title
         }), scrollBehavior = behavior,
           color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
@@ -173,11 +175,6 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
                 notes = packListGuidance(prefs.iconPackAppearance, prefs.darkIconDimmingConfig) +
                   if (section == "installed") listOf(stringResource(R.string.icon_pack_apk_file_guidance)) else emptyList(),
                 page = if (section == "installed") PackGuidancePage.INSTALLED else PackGuidancePage.IMPORTED)
-              "extra-icons" -> Os4InfoPopup(
-                title = stringResource(R.string.pack_guidance_title),
-                summary = stringResource(R.string.extra_icons_instructions),
-                modifier = Modifier.testTag("extra-icons.help"),
-                icon = MiuixIcons.Symbol.UsageHelp.toCachedImageVector())
               "fallback-settings" -> Os4InfoPopup(
                 title = stringResource(R.string.icon_fallback_title),
                 summary = stringResource(R.string.icon_fallback_priority_rules) + "\n\n" +
@@ -207,13 +204,11 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
     Box(Modifier.fillMaxSize().then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)) {
       val padding = PaddingValues(start = 16.dp, end = 16.dp, top = insets.calculateTopPadding() + 4.dp,
         bottom = insets.calculateBottomPadding() +
-          if (fallbackSettings || extraIcons || fileImport) actionBottomPadding + 24.dp
+          if (fallbackSettings || fileImport) actionBottomPadding + 24.dp
           else if (contentSection == "coloros" || fallback)
             actionBottomPadding + 12.dp else 24.dp)
       val contentModifier = Modifier.fillMaxSize().keiHomeTopBarScroll(behavior)
-      if (extraIcons) {
-        ExtraIconsPage(model, contentModifier, padding)
-      } else if (fallbackSettings) {
+      if (fallbackSettings) {
         val packState by model.iconPacks.collectAsStateWithLifecycle()
         val framework by model.framework.collectAsStateWithLifecycle()
         val runtime by model.runtime.collectAsStateWithLifecycle()

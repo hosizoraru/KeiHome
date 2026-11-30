@@ -280,11 +280,15 @@ internal class AppPreferences internal constructor(
     state.update { it.copy(preservedIconPackages = packages) }
   }
 
+  fun setExtraIconPackages(packages: Set<String>) {
+    val normalized = ExtraIcons.normalize(packages)
+    preferences.edit().putStringSet(ExtraIcons.KEY, normalized.toMutableSet()).apply()
+    state.update { it.copy(extraIconPackages = normalized) }
+  }
+
   fun setExtraIconEnabled(icon: ExtraIcon, enabled: Boolean) {
     val current = state.value.extraIconPackages
-    val updated = if (enabled) current + icon.packageName else current - icon.packageName
-    preferences.edit().putStringSet(ExtraIcons.KEY, updated).apply()
-    state.update { it.copy(extraIconPackages = updated) }
+    setExtraIconPackages(if (enabled) current + icon.packageName else current - icon.packageName)
   }
 
   fun setExtraIconStyle(style: os.kei.hyper.home.iconpack.ExtraIconStyle) {

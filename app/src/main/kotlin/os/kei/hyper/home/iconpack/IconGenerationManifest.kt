@@ -73,6 +73,7 @@ internal data class IconGenerationManifest(
   companion object {
     const val CURRENT_SCHEMA = 27
     const val DARK_ICON_DIMMING_SCHEMA = 27
+    const val COLOR_OS_PLATE_FALLBACK_SCHEMA = 27
     const val LAYER_VIEWPORT_SCHEMA = 26
     const val FOREIGN_SHIELD_SCHEMA = 25
     const val TELEGRAM_COMPONENT_SCHEMA = 21

@@ -108,9 +108,16 @@ Generation schema 26 marks shared intrinsic-viewport composition via
 such as MiShare across `ColorOsFallbackRenderer`, `OriginalAppIcons`,
 `IconPackRenderer`, and `IconResourceProbeService`) and stops `prefersAppIcon`
 from preempting `SystemIconFallbackRenderer` on uncovered targets.
-Generation schema 27 adds the independent `dark-dim` policy (`off`, `unadapted`,
-or `all`) decoupled from `IconPackAppearance` (`SYSTEM`, `LIGHT`, `DARK`;
-legacy `DIM_AT_NIGHT` auto-migrates to `LIGHT` + `darkIconDimming=true` + `ALL`).
+Generation schema 27 adds both the independent `dark-dim` policy (`off`,
+`unadapted`, or `all`) decoupled from `IconPackAppearance` (`SYSTEM`, `LIGHT`,
+`DARK`; legacy `DIM_AT_NIGHT` auto-migrates to `LIGHT` + `darkIconDimming=true`
++ `ALL`) and `ColorOsFlatArtworkGeometry` pre-shaped plate detection in
+`ColorOsFallbackRenderer`: legacy padded rounded-square icons and MIUI/HyperOS
+pre-shaped squircles with outer transparent rims (e.g. `com.dp.logcatapp`,
+`com.miui.securityadd`, `com.xiaomi.macro`, `com.lbe.security.miui`) are cropped
+to their tight opaque plate and drawn edge-to-edge instead of being double-framed
+and shrunk inside ColorOS's `#FBFBFB` 38/60 plate, while genuinely irregular
+transparent silhouettes, circles, and hexagons keep the `#FBFBFB` plate.
 `PublishedDarkIconDimming` runs inside `IconPackHandoffs.prepare` after
 `PublishedIconCompositeMask` and before `PublishedGenericMonet` for both
 converted and native packs (ColorOS, Apple, Installed APK, Classic ZIP, Native

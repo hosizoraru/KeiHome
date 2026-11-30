@@ -607,16 +607,16 @@ class IconPackUpdateNoticeTest {
       listOf(target), selected, emptySet()))
   }
 
-  @Test fun colorOsLayerViewportUpgradeRequiresReapplyBeforeSchema26() {
+  @Test fun colorOsFallbackUpgradeRequiresReapplyBeforeSchema27() {
     val colorOsPack = pack.copy(
       colorOsProfile = ColorOsPackProfile(file = null, maskPath = "coloros-mask.png", icons = emptyMap()),
     )
-    for (schema in listOf(24, 25, IconGenerationManifest.LAYER_VIEWPORT_SCHEMA)) {
+    for (schema in listOf(24, 25, 26, IconGenerationManifest.COLOR_OS_PLATE_FALLBACK_SCHEMA)) {
       val current = source.copy(generation = IconGenerationManifest(
         schemaVersion = schema,
         considered = setOf(target.flattened),
       ))
-      assertEquals("schema=$schema", schema < IconGenerationManifest.LAYER_VIEWPORT_SCHEMA,
+      assertEquals("schema=$schema", schema < IconGenerationManifest.COLOR_OS_PLATE_FALLBACK_SCHEMA,
         iconPackNeedsUpdate(colorOsPack, current, listOf(target),
           SystemIconFallback.DEFAULT, emptySet(), monetUnadaptedIcons = false))
     }

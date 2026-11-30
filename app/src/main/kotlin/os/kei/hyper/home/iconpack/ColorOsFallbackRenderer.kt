@@ -15,6 +15,7 @@ import android.graphics.Color
 import android.graphics.ColorSpace
 import android.graphics.LightingColorFilter
 import android.graphics.Paint
+import android.graphics.PaintFlagsDrawFilter
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
@@ -29,7 +30,6 @@ import android.os.Bundle
 import android.util.TypedValue
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
-import androidx.core.graphics.get
 import java.util.concurrent.CancellationException
 import kotlin.math.ceil
 import org.xmlpull.v1.XmlPullParser
@@ -294,7 +294,9 @@ internal class ColorOsFallbackRenderer(
         val foreground = createBitmap(sizePx, sizePx)
         try {
           val layer = Canvas(foreground)
-          drawLayer(layer, drawable, Rect(0, 0, sizePx, sizePx), dark, check)
+          val plate = if (adaptive == null) analyzeFlatArtwork(drawable, check).plateBounds else null
+          if (plate != null) drawCroppedPlate(layer, drawable, plate, Rect(0, 0, sizePx, sizePx), dark, check)
+          else drawLayer(layer, drawable, Rect(0, 0, sizePx, sizePx), dark, check)
           val circle = createBitmap(sizePx, sizePx)
           try {
             Canvas(circle).drawCircle(sizePx / 2f, sizePx / 2f, sizePx / 2f,
@@ -313,11 +315,19 @@ internal class ColorOsFallbackRenderer(
         val offset = (sizePx - extent) / 2
         val bounds = Rect(offset, offset, offset + extent, offset + extent)
         maskBounds = bounds
-        if (adaptive == null && hasTransparentEdges(drawable, check)) {
-          drawLayer(canvas, 0xfffbfbfb.toInt().toDrawable(), bounds, dark, check)
-          val fg = (sizePx * 38f * 1.25f / 60f).toInt()
-          val start = (sizePx - fg) / 2
-          drawLayer(canvas, drawable, Rect(start, start, start + fg, start + fg), dark, check)
+        if (adaptive == null) {
+          val flat = analyzeFlatArtwork(drawable, check)
+          when (flat.kind) {
+            ColorOsFlatArtworkGeometry.FlatKind.PRESHAPED_PLATE ->
+              drawCroppedPlate(canvas, drawable, requireNotNull(flat.plateBounds), bounds, dark, check)
+            ColorOsFlatArtworkGeometry.FlatKind.TRANSPARENT_GLYPH -> {
+              drawLayer(canvas, 0xfffbfbfb.toInt().toDrawable(), bounds, dark, check)
+              val fg = (sizePx * 38f * 1.25f / 60f).toInt()
+              val start = (sizePx - fg) / 2
+              drawLayer(canvas, drawable, Rect(start, start, start + fg, start + fg), dark, check)
+            }
+            ColorOsFlatArtworkGeometry.FlatKind.OPAQUE_FULL -> drawLayer(canvas, drawable, bounds, dark, check)
+          }
         } else drawLayer(canvas, drawable, bounds, dark, check)
       } else if (adaptive != null) {
         if (adaptive.background == null && adaptive.foreground == null) {
@@ -328,16 +338,23 @@ internal class ColorOsFallbackRenderer(
         val bounds = adaptiveBounds(sizePx)
         adaptive.background?.let { drawLayer(canvas, it, bounds, dark, check) }
         adaptive.foreground?.let { drawLayer(canvas, it, bounds, dark, check) }
-      } else if (hasTransparentEdges(drawable, check)) {
-        val background = 0xfffbfbfb.toInt().toDrawable()
-        drawLayer(canvas, background, Rect(0, 0, sizePx, sizePx), dark, check)
-        val maximum = (60f * density + 0.5f).toInt().coerceAtLeast(1)
-        val foreground = (38f * density + 0.5f).toInt()
-        val extent = ceil(sizePx * (foreground.toFloat() / maximum)).toInt()
-        val offset = (sizePx - extent) / 2
-        drawLayer(canvas, drawable, Rect(offset, offset, offset + extent, offset + extent), dark, check)
       } else {
-        drawLayer(canvas, drawable, Rect(0, 0, sizePx, sizePx), dark, check)
+        val flat = analyzeFlatArtwork(drawable, check)
+        when (flat.kind) {
+          ColorOsFlatArtworkGeometry.FlatKind.PRESHAPED_PLATE ->
+            drawCroppedPlate(canvas, drawable, requireNotNull(flat.plateBounds), Rect(0, 0, sizePx, sizePx), dark, check)
+          ColorOsFlatArtworkGeometry.FlatKind.TRANSPARENT_GLYPH -> {
+            val background = 0xfffbfbfb.toInt().toDrawable()
+            drawLayer(canvas, background, Rect(0, 0, sizePx, sizePx), dark, check)
+            val maximum = (60f * density + 0.5f).toInt().coerceAtLeast(1)
+            val foreground = (38f * density + 0.5f).toInt()
+            val extent = ceil(sizePx * (foreground.toFloat() / maximum)).toInt()
+            val offset = (sizePx - extent) / 2
+            drawLayer(canvas, drawable, Rect(offset, offset, offset + extent, offset + extent), dark, check)
+          }
+          ColorOsFlatArtworkGeometry.FlatKind.OPAQUE_FULL ->
+            drawLayer(canvas, drawable, Rect(0, 0, sizePx, sizePx), dark, check)
+        }
       }
       check()
       if (mask != null) applyMask(canvas, mask, sizePx, maskBounds)
@@ -400,41 +417,67 @@ internal class ColorOsFallbackRenderer(
     return false
   }
 
-  private fun hasTransparentEdges(drawable: Drawable, check: () -> Unit): Boolean {
+  private fun drawCroppedPlate(
+    canvas: Canvas,
+    drawable: Drawable,
+    plate: ColorOsFlatArtworkGeometry.PlateBounds,
+    targetBounds: Rect,
+    dark: Boolean,
+    check: () -> Unit,
+  ) {
+    val expanded = ColorOsFlatArtworkGeometry.expandedBounds(
+      plate, targetBounds.left, targetBounds.top, targetBounds.right, targetBounds.bottom,
+    )
+    val saved = canvas.save()
+    val previousFilter = canvas.drawFilter
+    try {
+      if (previousFilter == null) canvas.drawFilter = FILTER_BITMAP_DRAW_FILTER
+      canvas.clipRect(targetBounds)
+      drawLayer(
+        canvas,
+        drawable,
+        Rect(expanded.left, expanded.top, expanded.right, expanded.bottom),
+        dark,
+        check,
+      )
+    } finally {
+      canvas.drawFilter = previousFilter
+      canvas.restoreToCount(saved)
+    }
+  }
+
+  private fun analyzeFlatArtwork(
+    drawable: Drawable,
+    check: () -> Unit,
+  ): ColorOsFlatArtworkGeometry.Classification {
     val original = (drawable as? BitmapDrawable)?.bitmap
     var owned: Bitmap? = null
     try {
       val bitmap = if (original != null && original.config != Bitmap.Config.HARDWARE) original else {
         if (original != null) original.copy(Bitmap.Config.ARGB_8888, false).also { owned = it }
         else {
-          val width = drawable.intrinsicWidth.coerceAtLeast(1)
-          val height = drawable.intrinsicHeight.coerceAtLeast(1)
-          if (width.toLong() * height > MAX_PIXELS) throw Unavailable(SkipReason.RESOURCE_LIMIT)
+          val rawW = drawable.intrinsicWidth.coerceAtLeast(1)
+          val rawH = drawable.intrinsicHeight.coerceAtLeast(1)
+          if (rawW.toLong() * rawH > MAX_PIXELS) throw Unavailable(SkipReason.RESOURCE_LIMIT)
+          // Cap vector/shape analysis canvas while preserving exact aspect ratio for fast sampling.
+          val maxDim = maxOf(rawW, rawH)
+          val scale = if (maxDim > ANALYSIS_MAX_DIM) ANALYSIS_MAX_DIM.toFloat() / maxDim else 1f
+          val width = (rawW * scale).toInt().coerceAtLeast(1)
+          val height = (rawH * scale).toInt().coerceAtLeast(1)
           createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
             owned = it
             drawLayer(Canvas(it), drawable, Rect(0, 0, width, height), false, check)
           }
         }
       } ?: throw Unavailable(SkipReason.RESOURCE_UNAVAILABLE)
-      // No complete three-pixel edge samples exist on these tiny/missing intrinsic bounds.
-      // Treat them as background artwork rather than inventing transparent padding.
-      if (bitmap.width < 5 || bitmap.height < 5) return false
-      var transparent = 0
-      val stepX = ceil(bitmap.width / 4f).toInt()
-      val stepY = ceil(bitmap.height / 4f).toInt()
-      fun group(xs: IntArray, ys: IntArray) {
-        check()
-        if (xs.indices.count { Color.alpha(bitmap[xs[it], ys[it]]) < 220 } >= 2) transparent++
+      if (bitmap.width < 5 || bitmap.height < 5) {
+        return ColorOsFlatArtworkGeometry.Classification(ColorOsFlatArtworkGeometry.FlatKind.OPAQUE_FULL)
       }
-      for (x in stepX until bitmap.width step stepX) {
-        group(intArrayOf(x, x, x), intArrayOf(1, 2, 3))
-        group(intArrayOf(x, x, x), intArrayOf(bitmap.height - 2, bitmap.height - 3, bitmap.height - 4))
-      }
-      for (y in stepY until bitmap.height step stepY) {
-        group(intArrayOf(1, 2, 3), intArrayOf(y, y, y))
-        group(intArrayOf(bitmap.width - 2, bitmap.width - 3, bitmap.width - 4), intArrayOf(y, y, y))
-      }
-      return transparent >= 6
+      check()
+      val pixels = IntArray(bitmap.width * bitmap.height)
+      bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+      check()
+      return ColorOsFlatArtworkGeometry.classify(pixels, bitmap.width, bitmap.height)
     } finally {
       owned?.recycle()
     }
@@ -540,6 +583,8 @@ internal class ColorOsFallbackRenderer(
 
   internal companion object {
     private const val MAX_PIXELS = 4L * 1024 * 1024
+    private const val ANALYSIS_MAX_DIM = 256
+    private val FILTER_BITMAP_DRAW_FILTER = PaintFlagsDrawFilter(0, Paint.FILTER_BITMAP_FLAG)
     private val ANIMATED_TAGS = setOf("animated-vector", "animated-selector", "animated-rotate",
       "animated-image", "animation-list", "transition")
     private val STATIC_TAGS = setOf("adaptive-icon", "background", "foreground", "monochrome",

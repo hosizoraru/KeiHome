@@ -279,6 +279,34 @@ class ColorOsFallbackRendererTest {
   }
 
   @Test
+  fun preshapedRoundedSquarePlateCropsOuterMarginWithoutAddingWhiteBorder() {
+    // Reproduces legacy padded rounded-square icons (Logcat Reader) & MIUI squircles (securityadd).
+    val source = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
+    val teal = 0xFF26A69A.toInt()
+    Canvas(source).drawRoundRect(
+      20f, 20f, 172f, 172f, 12f, 12f,
+      Paint(Paint.ANTI_ALIAS_FLAG).apply { color = teal },
+    )
+    val drawable = BitmapDrawable(context.resources, source)
+    val light = renderer.rasterize(drawable, false, 192)
+    val dark = renderer.rasterize(drawable, true, 192)
+    val material = ColorOsFallbackRenderer(context, style = "material").rasterize(drawable, false, 192)
+    try {
+      // Mid-edges must be filled edge-to-edge with the icon's teal plate, NOT #FBFBFB / #D3D3D3.
+      assertEquals(teal, light.getPixel(4, 96))
+      assertEquals(teal, light.getPixel(187, 96))
+      assertEquals(teal, light.getPixel(96, 4))
+      assertEquals(teal, light.getPixel(96, 187))
+      assertEquals(0xFF208B81.toInt(), dark.getPixel(4, 96))
+      // Material style fills its 0.8375 inset rect without adding a white border inside it.
+      assertEquals(teal, material.getPixel(22, 96))
+      assertEquals(Color.TRANSPARENT, material.getPixel(2, 96))
+    } finally {
+      light.recycle(); dark.recycle(); material.recycle(); source.recycle()
+    }
+  }
+
+  @Test
   fun cancellationPropagatesFromPublicAndRasterPaths() {
     val cancellation = CancellationException("fixture cancelled")
     val publicFailure = assertThrows(CancellationException::class.java) {

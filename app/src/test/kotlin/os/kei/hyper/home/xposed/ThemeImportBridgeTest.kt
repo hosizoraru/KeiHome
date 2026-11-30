@@ -257,4 +257,33 @@ class ThemeImportBridgeTest {
     assertEquals(null, resolver.resolve { lookups++; expected })
     assertEquals(1, lookups)
   }
+
+  @Test fun activeThemeIdentityCacheAvoidsRepeatedThemesQueriesUntilArchiveOrGenerationChanges() {
+    val active = java.io.File.createTempFile("keihome-theme-identity-", ".zip").apply {
+      deleteOnExit()
+      writeBytes(byteArrayOf(0x50, 0x4B, 0x05, 0x06))
+    }
+    val cache = ActiveThemeIdentityCache(ActiveIconTheme(activeIcons = active))
+    var lookups = 0
+    val first = NativeIconPackManager.Identity("Apple", "local-1", default = false, hash = "h1")
+    val second = NativeIconPackManager.Identity("Apple 2", "local-2", default = false, hash = "h2")
+
+    assertEquals(first, cache.resolve(userId = 0, generation = 1L) { lookups++; first })
+    assertEquals(first, cache.resolve(userId = 0, generation = 1L) { lookups++; second })
+    assertEquals(1, lookups)
+
+    // Generation bump invalidates cache even if the archive stamp is unchanged.
+    assertEquals(second, cache.resolve(userId = 0, generation = 2L) { lookups++; second })
+    assertEquals(2, lookups)
+
+    // Changing the active archive bytes/size invalidates cache for the same generation.
+    active.writeBytes(byteArrayOf(0x50, 0x4B, 0x05, 0x06, 0x00, 0x00))
+    assertEquals(first, cache.resolve(userId = 0, generation = 2L) { lookups++; first })
+    assertEquals(3, lookups)
+
+    // Missing archive bypasses file caching cleanly.
+    assertTrue(active.delete())
+    assertEquals(null, cache.resolve(userId = 0, generation = 2L) { lookups++; null })
+    assertEquals(4, lookups)
+  }
 }

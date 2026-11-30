@@ -29,6 +29,37 @@ import os.kei.hyper.home.status.RuntimeStatusRequest
 import os.kei.hyper.home.status.SystemIconThemeReport
 import os.kei.hyper.home.status.ThemeMaterialAutoEnable
 
+internal class ActiveThemeIdentityCache(
+  private val iconTheme: ActiveIconTheme,
+) {
+  private data class Key(
+    val userId: Int,
+    val stamp: ActiveIconTheme.SourceStamp,
+    val generation: Long,
+  )
+
+  @Volatile private var cached: Pair<Key, NativeIconPackManager.Identity>? = null
+
+  fun resolve(
+    userId: Int,
+    generation: Long,
+    lookup: () -> NativeIconPackManager.Identity?,
+  ): NativeIconPackManager.Identity? {
+    val stamp = iconTheme.activeArchiveStamp()
+    if (stamp.kind != ActiveIconTheme.Kind.FILE) {
+      cached = null
+      return lookup()
+    }
+    val key = Key(userId, stamp, generation)
+    cached?.takeIf { it.first == key }?.let { return it.second }
+    return lookup()?.also { cached = key to it }
+  }
+
+  fun clear() {
+    cached = null
+  }
+}
+
 internal class AppearancePrimaryResolver(
   private val iconTheme: ActiveIconTheme,
   private val hasAppearanceVariants: () -> Boolean = { true },
@@ -75,9 +106,15 @@ internal class MonetColorSynchronizer(
   private val dockGlass = DockGlassLease()
   private val launcherGlass = LauncherGlassLease()
   private val appearancePrimary = AppearancePrimaryResolver(iconTheme, hasAppearanceVariants)
+  private val themeIdentityCache = ActiveThemeIdentityCache(iconTheme)
 
   private fun resolveAppearancePrimarySha256(context: Context): String? =
     appearancePrimary.resolve { activeAppearancePrimaryLookup(context) }
+
+  private fun resolveThemeIdentity(context: Context, userId: Int): NativeIconPackManager.Identity? =
+    themeIdentityCache.resolve(userId, materialIdentityGeneration.get()) {
+      NativeIconPackManager.identity(context)
+    }
 
   fun synchronizeLauncherGlass(baseContext: Context, preferences: SharedPreferences?, mayWrite: () -> Boolean): Boolean {
     if (!mayWrite() || Thread.currentThread().isInterrupted) return false
@@ -120,6 +157,8 @@ internal class MonetColorSynchronizer(
   private val materialIdentityGeneration = AtomicLong()
   private var defaultMaterialIdentityGeneration = -1L
   private var defaultMaterialIdentityUser = -1
+  private var autoEnableRetryGeneration = -1L
+  private var autoEnableRetryAtElapsed = 0L
   private var lastPaletteRefresh: Long? = null
   internal data class Publication(
     val colors: IconColors,
@@ -143,7 +182,10 @@ internal class MonetColorSynchronizer(
   fun start(): Boolean = native.start()
   fun invalidateIconResources(packageName: String? = null) {
     resources.invalidate(packageName)
-    if (packageName == null) materialIdentityGeneration.incrementAndGet()
+    if (packageName == null) {
+      materialIdentityGeneration.incrementAndGet()
+      themeIdentityCache.clear()
+    }
   }
   fun stop() {
     paletteQuery.getAndSet(null)?.cancel()
@@ -161,17 +203,33 @@ internal class MonetColorSynchronizer(
     val userId = currentUserId() ?: return false
     val context = contextForUser(baseContext, userId) ?: return false
     val identityGeneration = materialIdentityGeneration.get()
+    val nowElapsed = SystemClock.elapsedRealtime()
+    val retryCooling = autoEnableRetryGeneration == identityGeneration && nowElapsed < autoEnableRetryAtElapsed
     if (preferences != null && !preferences.getBoolean(ThemeEffectsPreferences.AUTO_ENABLE_HANDLED, false) &&
-      (defaultMaterialIdentityGeneration != identityGeneration || defaultMaterialIdentityUser != userId)) {
-      when (NativeIconPackManager.identity(context)?.default) {
-        true -> {
-          defaultMaterialIdentityGeneration = identityGeneration
-          defaultMaterialIdentityUser = userId
+      !retryCooling &&
+      (defaultMaterialIdentityGeneration != identityGeneration || defaultMaterialIdentityUser != userId) &&
+      context.getSystemService(android.os.UserManager::class.java)?.isUserUnlocked == true
+    ) {
+      val stamp = iconTheme.activeArchiveStamp()
+      if (stamp.kind == ActiveIconTheme.Kind.MISSING) {
+        defaultMaterialIdentityGeneration = identityGeneration
+        defaultMaterialIdentityUser = userId
+      } else {
+        when (resolveThemeIdentity(context, userId)?.default) {
+          true -> {
+            defaultMaterialIdentityGeneration = identityGeneration
+            defaultMaterialIdentityUser = userId
+          }
+          false -> if (mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == userId) {
+            autoEnableRetryGeneration = identityGeneration
+            autoEnableRetryAtElapsed = SystemClock.elapsedRealtime() + AUTO_ENABLE_RETRY_COOLDOWN_MS
+            context.contentResolver.call(RuntimeStatusInbox.AUTHORITY, ThemeMaterialAutoEnable.METHOD, null, null)
+          }
+          null -> {
+            autoEnableRetryGeneration = identityGeneration
+            autoEnableRetryAtElapsed = SystemClock.elapsedRealtime() + AUTO_ENABLE_RETRY_COOLDOWN_MS
+          }
         }
-        false -> if (mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == userId) {
-          context.contentResolver.call(RuntimeStatusInbox.AUTHORITY, ThemeMaterialAutoEnable.METHOD, null, null)
-        }
-        null -> Unit
       }
     }
     val enabled = preferences?.getBoolean(ThemeEffectsPreferences.KEY, false) ?: false
@@ -255,7 +313,7 @@ internal class MonetColorSynchronizer(
       iconTheme = if (request.includeIconTheme && activeUser == request.userId) {
         val primarySha256 = resolveAppearancePrimarySha256(context)
         val inventory = iconTheme.describe(primaryIdentity = primarySha256)
-        val identity = NativeIconPackManager.identity(context)
+        val identity = resolveThemeIdentity(context, request.userId)
         val exportPrimary: ((Set<String>) -> java.io.File?)? = if (primarySha256 == null) null else ({ names ->
           NativeIconPackManager.exportAppearancePrimaryPreview(context, primarySha256, names)
         })
@@ -747,6 +805,7 @@ internal class MonetColorSynchronizer(
     const val KEY_MONOCHROME = "key_monochrome"
     const val KEY_MONOCHROME_COLOR = "key_monochrome_color"
     const val KEY_AUTO_COLOR = "keihome_monet_auto_color"
+    const val AUTO_ENABLE_RETRY_COOLDOWN_MS = 60_000L
   }
 }
 

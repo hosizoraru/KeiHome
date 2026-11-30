@@ -107,8 +107,10 @@ internal class MonetColorMonitor(
     private fun statusDiagnostic(message: String) {
       if (statusDiagnostics.getAndIncrement() < 16) onStatusDiagnostic(message)
     }
-    private val statusListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-      statusDiagnostic("request notification")
+    private val statusListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+      if (key == null || key == RuntimeStatusProtocol.REQUEST_ID) {
+        statusDiagnostic("request notification")
+      }
       requestStatus()
     }
     private val materialListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->

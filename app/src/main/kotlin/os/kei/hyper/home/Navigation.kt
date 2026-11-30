@@ -31,6 +31,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import os.kei.hyper.home.status.IconPackImportProtocol
+import os.kei.hyper.home.status.NativeIconImportReport
+import os.kei.hyper.home.status.NativeThemeApplyOutcome
 import os.kei.hyper.home.status.NativeThemeApplyWindow
 import os.kei.hyper.home.ui.components.KeiHomeAdaptiveNavigation
 import os.kei.hyper.home.ui.components.ProvideKeiHomeNavChrome
@@ -263,18 +265,24 @@ private fun NativeIconAutoNavigation(model: HomeViewModel): IconPackStep? {
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val windowState by model.nativeThemeApplyWindow.state.collectAsStateWithLifecycle()
   var applying by rememberSaveable { mutableStateOf(false) }
+  var activeReport by remember { mutableStateOf<NativeIconImportReport?>(null) }
   val phase = remember { mutableStateOf<IconPackStep?>(null) }
   val apply = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+    val finishedReport = activeReport
     if (applying) {
       applying = false
+      activeReport = null
       phase.value = if (result.resultCode == android.app.Activity.RESULT_OK) IconPackStep.COMPLETE else null
     }
     if (result.resultCode == android.app.Activity.RESULT_OK) {
+      model.reportAutoApplySucceeded()
       model.refreshAppliedIconTheme()
       activity?.window?.decorView?.apply {
         requestLayout()
         postInvalidateOnAnimation()
       }
+    } else if (finishedReport != null) {
+      model.reportAutoApplyIssue(finishedReport, os.kei.hyper.home.ui.main.NativeAutoApplyFailureReason.CANCELLED_OR_INCOMPLETE)
     }
   }
   LaunchedEffect(model, lifecycle) {
@@ -283,9 +291,38 @@ private fun NativeIconAutoNavigation(model: HomeViewModel): IconPackStep? {
         .distinctUntilChanged().collect { report ->
           if (report != null && model.preferences.state.value.autoApplyIconPack) {
             val intent = withContext(Dispatchers.IO) { IconPackImportProtocol.takeAutoApply(context, report) }
-            if (intent != null && !model.nativeThemeApplyWindow.launch(context, intent) { model.refreshAppliedIconTheme() }) {
-              applying = true
-              runCatching { apply.launch(intent) }.onFailure { applying = false }
+            if (intent != null) {
+              val launchedFreeform = model.nativeThemeApplyWindow.launch(context, intent) { outcome ->
+                when (outcome) {
+                  NativeThemeApplyOutcome.APPLIED -> {
+                    model.reportAutoApplySucceeded()
+                    model.refreshAppliedIconTheme()
+                  }
+                  NativeThemeApplyOutcome.CANCELLED_OR_INCOMPLETE ->
+                    model.reportAutoApplyIssue(
+                      report,
+                      os.kei.hyper.home.ui.main.NativeAutoApplyFailureReason.CANCELLED_OR_INCOMPLETE,
+                    )
+                  NativeThemeApplyOutcome.TIMED_OUT ->
+                    model.reportAutoApplyIssue(
+                      report,
+                      os.kei.hyper.home.ui.main.NativeAutoApplyFailureReason.TIMED_OUT,
+                    )
+                }
+              }
+              if (!launchedFreeform) {
+                applying = true
+                activeReport = report
+                runCatching { apply.launch(intent) }.onFailure { failure ->
+                  applying = false
+                  activeReport = null
+                  model.reportAutoApplyIssue(
+                    report,
+                    os.kei.hyper.home.ui.main.NativeAutoApplyFailureReason.LAUNCH_FAILED,
+                    failure.message,
+                  )
+                }
+              }
             }
           }
         }

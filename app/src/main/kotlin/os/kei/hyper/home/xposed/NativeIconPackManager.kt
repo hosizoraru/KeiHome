@@ -417,7 +417,7 @@ internal object NativeIconPackManager {
   fun activeAppearancePrimarySha256(context: Context): String? = try {
     asSystemWorker {
       ThemePcBridge.verifyInstalledContract(context)
-      ThemePcBridge.withNativeImporter(context) { pc ->
+      ThemePcBridge.withNativeImporter(context, bindTimeoutMs = 2_000L, retry = false) { pc ->
         ThemePcBridge.grantTransactOrNull(
           binder = pc,
           code = ThemeIconImportRuntime.OPEN_APPEARANCE_PRIMARY,

@@ -32,6 +32,21 @@ internal data class IconPackCardData(
   }
 }
 
+internal enum class NativeAutoApplyFailureReason {
+  AUTHORIZATION_UNAVAILABLE,
+  LAUNCH_FAILED,
+  CANCELLED_OR_INCOMPLETE,
+  TIMED_OUT,
+}
+
+internal data class NativeAutoApplyIssue(
+  val token: String,
+  val sourceId: String,
+  val localId: String,
+  val reason: NativeAutoApplyFailureReason,
+  val detail: String? = null,
+)
+
 internal data class IconPacksUiState(
   val packs: List<IconPackCardData> = emptyList(),
   val loading: Boolean = false,
@@ -49,6 +64,7 @@ internal data class IconPacksUiState(
   val nativeAssociations: Map<String, String> = emptyMap(),
   val nativeSources: Map<String, String> = emptyMap(),
   val nativeResult: os.kei.hyper.home.status.NativeIconImportReport? = null,
+  val autoApplyIssue: NativeAutoApplyIssue? = null,
   val preparedBuildFingerprint: Pair<String, String>? = null,
 )
 

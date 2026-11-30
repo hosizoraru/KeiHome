@@ -29,6 +29,29 @@ import os.kei.hyper.home.status.RuntimeStatusRequest
 import os.kei.hyper.home.status.SystemIconThemeReport
 import os.kei.hyper.home.status.ThemeMaterialAutoEnable
 
+internal class AppearancePrimaryResolver(
+  private val iconTheme: ActiveIconTheme,
+  private val hasAppearanceVariants: () -> Boolean = { true },
+) {
+  @Volatile private var cached: Pair<ActiveIconTheme.SourceStamp, String?>? = null
+
+  fun resolve(lookup: () -> String?): String? {
+    if (!hasAppearanceVariants()) {
+      cached = null
+      return null
+    }
+    val stamp = iconTheme.activeArchiveStamp()
+    if (stamp.kind != ActiveIconTheme.Kind.FILE) {
+      cached = null
+      return null
+    }
+    cached?.takeIf { it.first == stamp }?.let { return it.second }
+    val resolved = lookup()
+    cached = stamp to resolved
+    return resolved
+  }
+}
+
 /**
  * Keeps HyperOS's selected monochrome icon color aligned with its live
  * wallpaper palette without taking ownership of a user's manual selection.
@@ -39,6 +62,8 @@ import os.kei.hyper.home.status.ThemeMaterialAutoEnable
  */
 internal class MonetColorSynchronizer(
   private val iconTheme: ActiveIconTheme,
+  hasAppearanceVariants: () -> Boolean = { true },
+  private val activeAppearancePrimaryLookup: (Context) -> String? = NativeIconPackManager::activeAppearancePrimarySha256,
   private val systemClassLoader: () -> ClassLoader? = { null },
 ) {
   private val native = NativeMonetClient()
@@ -49,19 +74,10 @@ internal class MonetColorSynchronizer(
   private val launcherLabels = LauncherLabelLease()
   private val dockGlass = DockGlassLease()
   private val launcherGlass = LauncherGlassLease()
-  @Volatile private var cachedAppearancePrimary: Pair<ActiveIconTheme.SourceStamp, String?>? = null
+  private val appearancePrimary = AppearancePrimaryResolver(iconTheme, hasAppearanceVariants)
 
-  private fun resolveAppearancePrimarySha256(context: Context): String? {
-    val stamp = iconTheme.activeArchiveStamp()
-    if (stamp.kind != ActiveIconTheme.Kind.FILE) {
-      cachedAppearancePrimary = null
-      return null
-    }
-    cachedAppearancePrimary?.takeIf { it.first == stamp }?.let { return it.second }
-    val resolved = NativeIconPackManager.activeAppearancePrimarySha256(context)
-    cachedAppearancePrimary = stamp to resolved
-    return resolved
-  }
+  private fun resolveAppearancePrimarySha256(context: Context): String? =
+    appearancePrimary.resolve { activeAppearancePrimaryLookup(context) }
 
   fun synchronizeLauncherGlass(baseContext: Context, preferences: SharedPreferences?, mayWrite: () -> Boolean): Boolean {
     if (!mayWrite() || Thread.currentThread().isInterrupted) return false

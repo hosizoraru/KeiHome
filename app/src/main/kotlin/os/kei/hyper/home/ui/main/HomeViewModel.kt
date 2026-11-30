@@ -458,7 +458,10 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         while (true) { readFramework(); delay(5_000) }
       }
       if (page in 0..3) launch {
-        while (true) { readRuntimeStatus(true); delay(10_000) }
+        while (true) {
+          readRuntimeStatus(true)
+          delay(if (runtime.value.timedOut || runtime.value.readFailed) 3_000 else 10_000)
+        }
       }
       if (page in 0..2) launch {
         while (true) { readPalette(); delay(5_000) }
@@ -610,6 +613,14 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   fun cancelIconPackPreparation() = packImportCoordinator.cancelIconPackPreparation()
 
   fun dismissIconPackImportFailure() = packImportCoordinator.dismissIconPackImportFailure()
+
+  fun reportAutoApplySucceeded() = packImportCoordinator.reportAutoApplySucceeded()
+
+  fun reportAutoApplyIssue(
+    report: os.kei.hyper.home.status.NativeIconImportReport,
+    reason: NativeAutoApplyFailureReason,
+    detail: String? = null,
+  ) = packImportCoordinator.reportAutoApplyIssue(report, reason, detail)
 
   fun setSystemIconFallback(value: SystemIconFallback) {
     preferences.setSystemIconFallback(value)
@@ -780,7 +791,11 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     }
     val probeDeferred = viewModelScope.async {
       try {
-        val report = RuntimeStatusProtocol.query(service, includeIconTheme, timeoutMs = 6_000L)
+        val report = RuntimeStatusProtocol.query(
+          service,
+          includeIconTheme,
+          timeoutMs = if (includeIconTheme) 9_500L else 6_000L,
+        )
         if (FrameworkConnection.service.value === service && browserBindingRevision == bindingRevision) {
           status.value = RuntimeStatusUiState(report = report, timedOut = report == null)
           if (includeIconTheme) {

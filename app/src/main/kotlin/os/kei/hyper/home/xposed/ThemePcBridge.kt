@@ -28,7 +28,9 @@ internal object ThemePcBridge {
     val retryable: Boolean = true,
   ) : IOException(message)
 
+  private const val DEFAULT_BIND_TIMEOUT_MS = 10_000L
   private val REBIND_DELAYS_MS = longArrayOf(250L, 500L)
+  private val EMPTY_DELAYS_MS = longArrayOf()
 
   fun verifyInstalledContract(context: Context) {
     val info = context.packageManager.getPackageInfo(THEMES_PACKAGE, 0)
@@ -47,13 +49,19 @@ internal object ThemePcBridge {
     }
   }
 
-  fun <T> withNativeImporter(context: Context, action: (IBinder) -> T): T {
+  fun <T> withNativeImporter(
+    context: Context,
+    bindTimeoutMs: Long = DEFAULT_BIND_TIMEOUT_MS,
+    retry: Boolean = true,
+    action: (IBinder) -> T,
+  ): T {
     val themesVersion = readThemesVersionSummary(context)
     var enteredAction = false
     return bindWithRetry(
-      shouldRetry = { failure -> !enteredAction && failure is UnsupportedContract && failure.retryable },
+      delaysMs = if (retry) REBIND_DELAYS_MS else EMPTY_DELAYS_MS,
+      shouldRetry = { failure -> retry && !enteredAction && failure is UnsupportedContract && failure.retryable },
     ) {
-      bindOnce(context, themesVersion) { binder ->
+      bindOnce(context, themesVersion, bindTimeoutMs) { binder ->
         enteredAction = true
         action(binder)
       }
@@ -79,7 +87,12 @@ internal object ThemePcBridge {
     }
   }
 
-  private fun <T> bindOnce(context: Context, themesVersion: String?, action: (IBinder) -> T): T {
+  private fun <T> bindOnce(
+    context: Context,
+    themesVersion: String?,
+    bindTimeoutMs: Long = DEFAULT_BIND_TIMEOUT_MS,
+    action: (IBinder) -> T,
+  ): T {
     val lock = Any()
     val ready = CountDownLatch(1)
     var closed = false
@@ -115,7 +128,7 @@ internal object ThemePcBridge {
       if (!context.bindService(intent, Context.BIND_AUTO_CREATE, Executor { it.run() }, connection)) {
         throw UnsupportedContract("Could not bind the Themes import bridge", retryable = false)
       }
-      if (!ready.await(10, TimeUnit.SECONDS)) {
+      if (!ready.await(bindTimeoutMs, TimeUnit.MILLISECONDS)) {
         throw UnsupportedContract("Themes import bridge bind timed out", retryable = false)
       }
       checkInterrupted()

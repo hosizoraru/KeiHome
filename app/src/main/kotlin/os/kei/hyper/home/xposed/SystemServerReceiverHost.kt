@@ -74,7 +74,11 @@ internal class SystemServerReceiverHost(
     onFailure = { logFailure("launcher control operation failed", it) },
   )
 
-  val monetColorSynchronizer = MonetColorSynchronizer(iconTheme) { recentTaskLoader }
+  val monetColorSynchronizer = MonetColorSynchronizer(
+    iconTheme = iconTheme,
+    hasAppearanceVariants = { convertedIconRuntime?.hasAppearanceVariants() == true },
+    systemClassLoader = { recentTaskLoader },
+  )
 
   val iconPackImportMonitor = IconPackImportMonitor(
     { xposed.getRemotePreferences(IconPackImportProtocol.GROUP) },

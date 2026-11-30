@@ -31,44 +31,91 @@ private const val FREEFORM = 5
 private const val DETAIL_LAUNCHED_AT = "detailLaunchedAt"
 private const val EARLY_DETAIL_EXIT_MS = 1_500L
 
+internal enum class NativeThemeApplyOutcome {
+  APPLIED,
+  CANCELLED_OR_INCOMPLETE,
+  TIMED_OUT,
+}
+
 /** Owns the callback while the separate theme task is in front of KeiHome. */
-internal class NativeThemeApplyWindow(private val scope: CoroutineScope) {
+internal class NativeThemeApplyWindow(
+  private val scope: CoroutineScope,
+  private val startWindow: (Context, Intent, (Int) -> Unit) -> Boolean = ::startFreeformWithReceiver,
+  private val timeoutMillis: Long = 120_000L,
+  private val completeHoldMillis: Long = 850L,
+) {
   enum class State { IDLE, APPLYING, COMPLETE }
   val state: StateFlow<State>
     field = MutableStateFlow(State.IDLE)
 
-  fun launch(context: Context, intent: Intent, onApplied: () -> Unit): Boolean {
+  private val launchLock = Any()
+  private var activeLaunchId = 0L
+
+  fun launch(
+    context: Context,
+    intent: Intent,
+    onOutcome: (NativeThemeApplyOutcome) -> Unit,
+  ): Boolean = launchWithStarter(
+    start = { onResult -> startWindow(context, intent, onResult) },
+    onOutcome = onOutcome,
+  )
+
+  internal fun launchWithStarter(
+    start: ((Int) -> Unit) -> Boolean,
+    onOutcome: (NativeThemeApplyOutcome) -> Unit,
+  ): Boolean {
     val reply = CompletableDeferred<Int>()
-    val receiver = object : ResultReceiver(Handler(Looper.getMainLooper())) {
-      override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
-        reply.complete(resultCode)
-      }
+    if (!start { resultCode -> reply.complete(resultCode) }) {
+      reply.cancel()
+      return false
     }
-    val parcel = Parcel.obtain()
-    val callback = try {
-      // Parcel the framework type so it can be restored without the anonymous subclass.
-      receiver.writeToParcel(parcel, 0)
-      parcel.setDataPosition(0)
-      ResultReceiver.CREATOR.createFromParcel(parcel)
-    } finally {
-      parcel.recycle()
-    }
-    if (!startThemeInFreeform(context, intent, callback)) return false
+    val launchId = synchronized(launchLock) { ++activeLaunchId }
     state.value = State.APPLYING
     scope.launch {
       try {
-        if (withTimeoutOrNull(120_000) { reply.await() } == Activity.RESULT_OK) {
-          state.value = State.COMPLETE
-          onApplied()
-          delay(850)
+        val resultCode = withTimeoutOrNull(timeoutMillis) { reply.await() }
+        val isCurrent = synchronized(launchLock) { activeLaunchId == launchId }
+        if (!isCurrent) return@launch
+        when (resultCode) {
+          Activity.RESULT_OK -> {
+            state.value = State.COMPLETE
+            onOutcome(NativeThemeApplyOutcome.APPLIED)
+            if (completeHoldMillis > 0L) delay(completeHoldMillis)
+          }
+          null -> onOutcome(NativeThemeApplyOutcome.TIMED_OUT)
+          else -> onOutcome(NativeThemeApplyOutcome.CANCELLED_OR_INCOMPLETE)
         }
       } finally {
         reply.cancel()
-        state.value = State.IDLE
+        synchronized(launchLock) {
+          if (activeLaunchId == launchId) state.value = State.IDLE
+        }
       }
     }
     return true
   }
+}
+
+private fun startFreeformWithReceiver(
+  context: Context,
+  intent: Intent,
+  onResult: (Int) -> Unit,
+): Boolean {
+  val receiver = object : ResultReceiver(Handler(Looper.getMainLooper())) {
+    override fun onReceiveResult(resultCode: Int, resultData: Bundle?) {
+      onResult(resultCode)
+    }
+  }
+  val parcel = Parcel.obtain()
+  val callback = try {
+    // Parcel the framework type so it can be restored without the anonymous subclass.
+    receiver.writeToParcel(parcel, 0)
+    parcel.setDataPosition(0)
+    ResultReceiver.CREATOR.createFromParcel(parcel)
+  } finally {
+    parcel.recycle()
+  }
+  return startThemeInFreeform(context, intent, callback)
 }
 
 internal fun openNativeThemeDetail(context: Context, localId: String) {
@@ -116,6 +163,14 @@ private fun showThemeDetailRetry(context: Context) {
 class NativeThemeWindowActivity : androidx.activity.ComponentActivity() {
   private val applyCallback get() = intent.getParcelableExtra(THEME_APPLY_RESULT, ResultReceiver::class.java)
   private var launchedAt = 0L
+  private var resultDelivered = false
+
+  private fun deliverResult(resultCode: Int) {
+    if (resultDelivered) return
+    resultDelivered = true
+    applyCallback?.send(resultCode, null)
+  }
+
   private val openTheme = registerForActivityResult(
     androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()
   ) { result ->
@@ -125,7 +180,7 @@ class NativeThemeWindowActivity : androidx.activity.ComponentActivity() {
       Log.i("KeiHomePackImport", "Manual Themes detail closed immediately; showing reimport guidance")
       showThemeDetailRetry(this)
     }
-    callback?.send(result.resultCode, null)
+    deliverResult(result.resultCode)
     finishAndRemoveTask()
   }
 
@@ -144,8 +199,15 @@ class NativeThemeWindowActivity : androidx.activity.ComponentActivity() {
     }
     val callback = applyCallback
     if (callback == null) showThemeDetailRetry(this)
-    callback?.send(RESULT_CANCELED, null)
+    deliverResult(RESULT_CANCELED)
     finishAndRemoveTask()
+  }
+
+  override fun onDestroy() {
+    if (isFinishing && !resultDelivered) {
+      deliverResult(RESULT_CANCELED)
+    }
+    super.onDestroy()
   }
 
   override fun onSaveInstanceState(outState: Bundle) {

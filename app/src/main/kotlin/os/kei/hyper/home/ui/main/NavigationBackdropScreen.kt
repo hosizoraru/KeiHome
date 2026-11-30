@@ -78,7 +78,8 @@ internal fun NavigationBackdropScreen(
     } },
     onBilibiliArtwork = model.navigationBackdrop::bilibiliArtwork, onOpenManager = openManager,
     bilibili = installation, artworkReceipt = artwork,
-    onGlassHandle = model.navigationBackdrop::glassHandle, appIcon = appIcon,
+    onGlassHandle = model.navigationBackdrop::glassHandle,
+    onHideHandleOnLauncher = model.navigationBackdrop::hideHandleOnLauncher, appIcon = appIcon,
     onRequestBilibiliScope = model.navigationBackdrop::requestBilibiliScope,
     onRemoveBilibiliScope = model.navigationBackdrop::removeBilibiliScope)
 }

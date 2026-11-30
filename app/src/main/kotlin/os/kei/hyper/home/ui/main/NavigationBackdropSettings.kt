@@ -160,6 +160,7 @@ internal class NavigationBackdropSettings(
 
   fun enabled(value: Boolean) = save { it.copy(enabled = value) }
   fun glassHandle(value: Boolean) = save { it.copy(glassHandle = value) }
+  fun hideHandleOnLauncher(value: Boolean) = save { it.copy(hideHandleOnLauncher = value) }
   fun bilibiliArtwork(value: Boolean) = save { it.copy(bilibiliArtwork = value) }
 
   fun toggle(packageName: String) = save {
@@ -178,7 +179,13 @@ internal class NavigationBackdropSettings(
     val backend = NavigationBackdropInbox.status.value
     val disablingArtwork = !choice.bilibiliArtwork && current.choice.bilibiliArtwork
     if ((enablingArtwork || disablingArtwork) && current.bilibiliScope.busy) return
-    if (choice.glassHandle == current.choice.glassHandle && !disablingArtwork && (choice.enabled || enablingArtwork) &&
+    val handleAppearanceOnly =
+      (choice.glassHandle != current.choice.glassHandle ||
+        choice.hideHandleOnLauncher != current.choice.hideHandleOnLauncher) &&
+        choice.enabled == current.choice.enabled &&
+        choice.packages == current.choice.packages &&
+        choice.bilibiliArtwork == current.choice.bilibiliArtwork
+    if (!handleAppearanceOnly && !disablingArtwork && (choice.enabled || enablingArtwork) &&
       (backend?.available != true || backend.version != BuildConfig.VERSION_CODE.toLong())) return
     mutable.update { it.copy(saving = true) }
     scope.launch {

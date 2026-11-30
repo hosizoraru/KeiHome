@@ -62,6 +62,7 @@ internal class GestureHandleGlass(
   private val fallbackRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 
   @Volatile private var enabled = false
+  @Volatile private var hidden = false
   @Volatile private var closed = false
   @Volatile private var crossWindowBlurEnabled = windowManager?.isCrossWindowBlurEnabled == true
   @Volatile private var softMaterialStyleEnabled = false
@@ -88,6 +89,15 @@ internal class GestureHandleGlass(
   }
 
   val isEnabled: Boolean get() = enabled && !closed
+
+  fun setHidden(suppressed: Boolean) {
+    if (closed || hidden == suppressed) return
+    hidden = suppressed
+    if (suppressed) {
+      bindings.values.forEach { it.hide() }
+    }
+    onStateChanged()
+  }
 
   fun setEnabled(active: Boolean) {
     if (closed) return
@@ -116,7 +126,9 @@ internal class GestureHandleGlass(
       return
     }
     val binding = bindings.getOrPut(view) { HostBinding(view).also { it.register() } }
-    if (mode == GestureGlassRenderMode.HYPEROS_GLASS) {
+    if (hidden) {
+      binding.hide()
+    } else if (mode == GestureGlassRenderMode.HYPEROS_GLASS) {
       binding.syncNative()
     }
   }
@@ -126,7 +138,7 @@ internal class GestureHandleGlass(
    * native HyperOS glass layout/parameters are synchronized exclusively in `OnPreDrawListener`.
    */
   fun draw(view: View, canvas: Canvas, nativeColor: Int): Boolean {
-    if (!isEnabled) return false
+    if (!isEnabled || hidden) return false
     val mode = currentMode(hardwareAccelerated = canvas.isHardwareAccelerated)
     if (mode == GestureGlassRenderMode.STOCK) {
       release(view)
@@ -169,6 +181,7 @@ internal class GestureHandleGlass(
   fun close(): Boolean {
     closed = true
     enabled = false
+    hidden = false
     main.removeCallbacksAndMessages(null)
     val unwatched = stopWatching()
     releaseAll()
@@ -346,6 +359,10 @@ internal class GestureHandleGlass(
         release(host)
         return true
       }
+      if (hidden) {
+        hide()
+        return true
+      }
       val mode = currentMode(hardwareAccelerated = host.isHardwareAccelerated)
       when (mode) {
         GestureGlassRenderMode.HYPEROS_GLASS -> {
@@ -360,6 +377,11 @@ internal class GestureHandleGlass(
         }
       }
       return true
+    }
+
+    fun hide() {
+      surface?.sync(host, EMPTY_RECT, 0f, 0f)
+      releaseFallback()
     }
 
     fun syncNative() {
@@ -396,7 +418,9 @@ internal class GestureHandleGlass(
 
     override fun onViewAttachedToWindow(v: View) {
       attachPreDrawObserver()
-      if (isEnabled && currentMode(v.isHardwareAccelerated) == GestureGlassRenderMode.HYPEROS_GLASS) {
+      if (hidden) {
+        hide()
+      } else if (isEnabled && currentMode(v.isHardwareAccelerated) == GestureGlassRenderMode.HYPEROS_GLASS) {
         syncNative()
       }
     }

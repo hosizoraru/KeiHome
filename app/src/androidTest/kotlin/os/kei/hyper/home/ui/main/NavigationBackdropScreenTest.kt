@@ -55,6 +55,7 @@ class NavigationBackdropScreenTest {
     onToggle: (String) -> Unit = {},
     onEnabled: (Boolean) -> Unit = {},
     onGlassHandle: (Boolean) -> Unit = {},
+    onHideHandleOnLauncher: (Boolean) -> Unit = {},
     onRefresh: () -> Unit = {},
     onBilibiliArtwork: (Boolean) -> Unit = {},
     onOpenManager: () -> Unit = {},
@@ -67,6 +68,7 @@ class NavigationBackdropScreenTest {
       KeiHomeTheme {
         NavigationBackdropContent(page, state, backend, {}, {}, onEnabled, onToggle, onRefresh,
           onBilibiliArtwork, onOpenManager, bilibili, receipt, onGlassHandle,
+          onHideHandleOnLauncher = onHideHandleOnLauncher,
           onRequestBilibiliScope = onRequestBilibiliScope,
           onRemoveBilibiliScope = onRemoveBilibiliScope)
       }
@@ -228,6 +230,13 @@ class NavigationBackdropScreenTest {
     show(backend = null, onGlassHandle = { glass = it })
     rule.onNodeWithTag("nav-backdrop.glass").assertIsEnabled().performClick()
     rule.runOnIdle { assertEquals(true, glass) }
+  }
+
+  @Test fun hideHandleOnLauncherCanBeEnabledWithoutSelectingApps() {
+    var hidden = false
+    show(backend = null, onHideHandleOnLauncher = { hidden = it })
+    rule.onNodeWithTag("nav-backdrop.hide-launcher").performScrollTo().assertIsEnabled().performClick()
+    rule.runOnIdle { assertEquals(true, hidden) }
   }
 
   @Test fun failedReadBlocksEditsEvenWithPreviouslyLoadedChoice() {

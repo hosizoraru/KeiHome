@@ -1,5 +1,37 @@
 # Gesture navigation backdrop investigation
 
+## Hide gesture handle on Home screen (December 1)
+
+Added the opt-in **Hide gesture handle on Home screen** (`hide_handle_on_launcher`)
+preference inside Desktop → Immersive gesture bar (`NavigationBackdropPreferences`
+/ `NavigationBackdropContent`), defaulting to `false`:
+
+- **SystemUI scope**: Implemented in `SystemUiGestureHandleController`
+  (`shouldHideGestureHandleOnLauncher`) and coordinated with `GestureHandleGlass`
+  via `setHidden(Boolean)`.
+- **Scene boundary**: Hides the primary-display `NavigationHandle` strictly when
+  the system launcher Home activity (`com.miui.home/com.miui.home.launcher.Launcher`)
+  owns the foreground bar without an active IME (`navbarColorManagedByIme == false`
+  and `WindowInsets.Type.ime()` not visible). Sub-activities inside `com.miui.home`
+  (such as `MiuiHomeSettingActivity`) and all other apps keep the handle visible via
+  `NavigationBar.onSystemBarAttributesChanged` (`keihome.systemui.gesture.owner`)
+  plus the fail-soft `TaskStackChangeListeners$Impl.onTaskStackChanged` hook
+  (`keihome.systemui.gesture.task`).
+- **Soft-light glass & touch preservation**: Skips `NavigationHandle.onDraw` and
+  deactivates `HyperOsGlassSurface` (`rootOverlay = GONE`, releasing `PassBlur`
+  buffers to `0`) without modifying `NavigationBar0` insets, layout height, or
+  gesture touch dispatch. Disabling the toggle or retiring over API 102 hot reload
+  restores stock or glass rendering immediately.
+- **Live Xiaomi 17 Pro acceptance (`1.19.2` build `119020977`, `OS4.0.8.0.XBLCNXM`, Home `0311`)**:
+  - Installed in place over API 102 hot reload; `com.android.systemui` (`PID 26780`)
+    and `com.miui.home` (`PID 29042`) survived with zero restarts.
+  - Verified both Soft glass (`glass_handle=true`) and Stock (`glass_handle=false`)
+    modes: hidden cleanly on `com.miui.home/.launcher.Launcher` (`0` `1220x65`
+    `passBlur` buffers on Home), restored immediately inside KeiHome and
+    `com.miui.home/.settings.MiuiHomeSettingActivity` (3 `1220x65` `passBlur`
+    buffers), swipe-up gesture from the bottom edge remained functional while hidden,
+    and toggling OFF immediately restored the handle on Home.
+
 ## Soft-light glass gesture handle rewrite for HyperOS 4 Bionics (November 29)
 
 The **Soft glass gesture handle** renderer and SystemUI hook coordinator were

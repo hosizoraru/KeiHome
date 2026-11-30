@@ -60,4 +60,6 @@
   <string name="nav_backdrop_artwork_solid">Tab color matched</string>
   <string name="nav_backdrop_glass">Soft glass gesture handle</string>
   <string name="nav_backdrop_glass_summary">Let the background show through the handle. Its soft highlights follow the gesture and adapt to light and dark backgrounds.</string>
+  <string name="nav_backdrop_hide_launcher">Hide gesture handle on Home screen</string>
+  <string name="nav_backdrop_hide_launcher_summary">Hide the bottom gesture handle only on the system launcher without affecting gestures. It reappears automatically in apps.</string>
 </resources>

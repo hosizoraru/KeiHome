@@ -13,6 +13,7 @@ internal data class NavigationBackdropChoice(
   val userId: Int = 0,
   val bilibiliArtwork: Boolean = false,
   val glassHandle: Boolean = false,
+  val hideHandleOnLauncher: Boolean = false,
 ) {
   val selectedPackages: Set<String> get() = if (bilibiliArtwork) packages + BILIBILI_PACKAGE else packages
 
@@ -38,6 +39,7 @@ internal object NavigationBackdropPreferences {
   private const val PACKAGES = "packages"
   private const val USER = "user"
   const val GLASS_HANDLE = "glass_handle"
+  const val HIDE_HANDLE_ON_LAUNCHER = "hide_handle_on_launcher"
   private const val BILIBILI_ARTWORK = "bilibili_artwork"
   const val MAX_PACKAGES = 64
   private val packagePattern = Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z0-9_]+)+")
@@ -50,8 +52,14 @@ internal object NavigationBackdropPreferences {
     require(packages.size <= MAX_PACKAGES && packages.all(::validPackage))
     val user = preferences.getInt(USER, 0)
     require(user in 0..999)
-    return NavigationBackdropChoice(preferences.getBoolean(ENABLED, false), packages, user,
-      preferences.getBoolean(BILIBILI_ARTWORK, false), preferences.getBoolean(GLASS_HANDLE, false)).also {
+    return NavigationBackdropChoice(
+      enabled = preferences.getBoolean(ENABLED, false),
+      packages = packages,
+      userId = user,
+      bilibiliArtwork = preferences.getBoolean(BILIBILI_ARTWORK, false),
+      glassHandle = preferences.getBoolean(GLASS_HANDLE, false),
+      hideHandleOnLauncher = preferences.getBoolean(HIDE_HANDLE_ON_LAUNCHER, false),
+    ).also {
       require(it.selectedPackages.size <= MAX_PACKAGES)
     }
   }
@@ -68,7 +76,9 @@ internal object NavigationBackdropPreferences {
     // API 102 serializes Set values verbatim into a process without Kotlin.
     check(preferences.edit().putBoolean(ENABLED, choice.enabled)
       .putStringSet(PACKAGES, java.util.HashSet(choice.packages)).putInt(USER, choice.userId)
-      .putBoolean(BILIBILI_ARTWORK, choice.bilibiliArtwork).putBoolean(GLASS_HANDLE, choice.glassHandle).commit()) {
+      .putBoolean(BILIBILI_ARTWORK, choice.bilibiliArtwork)
+      .putBoolean(GLASS_HANDLE, choice.glassHandle)
+      .putBoolean(HIDE_HANDLE_ON_LAUNCHER, choice.hideHandleOnLauncher).commit()) {
       "Navigation backdrop save is unconfirmed"
     }
   }

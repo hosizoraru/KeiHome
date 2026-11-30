@@ -237,4 +237,122 @@ class NavigationRuleOverlayTest {
       assertEquals(color, plainGesturePaint(color))
     }
   }
+
+  @Test fun hideHandleOnLauncherDefaultsOffAndDoesNotChangeSystemServerFingerprint() {
+    val base = NavigationBackdropChoice(enabled = true, packages = setOf("one.app"), glassHandle = true)
+    assertFalse(base.hideHandleOnLauncher)
+    assertFalse(NavigationBackdropPreferences.read(null).hideHandleOnLauncher)
+    val hidden = base.copy(hideHandleOnLauncher = true)
+    assertEquals(base.fingerprint(), hidden.fingerprint())
+    assertNotEquals(base, hidden)
+  }
+
+  @Test fun launcherHandleHideAppliesStrictlyToSystemLauncherHomeScene() {
+    assertFalse(
+      shouldHideGestureHandleOnLauncher(
+        hideEnabled = false,
+        barPackageKnown = true,
+        foregroundBarPackage = SYSTEM_LAUNCHER_PACKAGE,
+        imeManagedBar = false,
+        topPackageName = SYSTEM_LAUNCHER_PACKAGE,
+        topActivityClassName = SYSTEM_LAUNCHER_HOME_ACTIVITY,
+      ),
+    )
+    assertTrue(
+      shouldHideGestureHandleOnLauncher(
+        hideEnabled = true,
+        barPackageKnown = true,
+        foregroundBarPackage = SYSTEM_LAUNCHER_PACKAGE,
+        imeManagedBar = false,
+        topPackageName = SYSTEM_LAUNCHER_PACKAGE,
+        topActivityClassName = SYSTEM_LAUNCHER_HOME_ACTIVITY,
+      ),
+    )
+    // WMS can switch bar ownership to com.miui.home slightly before AMS updates topActivity.
+    assertTrue(
+      shouldHideGestureHandleOnLauncher(
+        hideEnabled = true,
+        barPackageKnown = true,
+        foregroundBarPackage = SYSTEM_LAUNCHER_PACKAGE,
+        imeManagedBar = false,
+        topPackageName = "os.kei.hyper.home",
+        topActivityClassName = "os.kei.hyper.home.LauncherEntry",
+      ),
+    )
+    // Launcher settings / sub-activities inside com.miui.home keep the gesture handle visible.
+    assertFalse(
+      shouldHideGestureHandleOnLauncher(
+        hideEnabled = true,
+        barPackageKnown = true,
+        foregroundBarPackage = SYSTEM_LAUNCHER_PACKAGE,
+        imeManagedBar = false,
+        topPackageName = SYSTEM_LAUNCHER_PACKAGE,
+        topActivityClassName = "com.miui.home.settings.MiuiHomeSettingActivity",
+      ),
+    )
+    // Any other app always shows the gesture handle.
+    assertFalse(
+      shouldHideGestureHandleOnLauncher(
+        hideEnabled = true,
+        barPackageKnown = true,
+        foregroundBarPackage = "os.kei.hyper.home",
+        imeManagedBar = false,
+        topPackageName = SYSTEM_LAUNCHER_PACKAGE,
+        topActivityClassName = SYSTEM_LAUNCHER_HOME_ACTIVITY,
+      ),
+    )
+    // IME active over launcher never suppresses the handle.
+    assertFalse(
+      shouldHideGestureHandleOnLauncher(
+        hideEnabled = true,
+        barPackageKnown = true,
+        foregroundBarPackage = null,
+        imeManagedBar = true,
+        topPackageName = SYSTEM_LAUNCHER_PACKAGE,
+        topActivityClassName = SYSTEM_LAUNCHER_HOME_ACTIVITY,
+      ),
+    )
+    assertFalse(
+      shouldHideGestureHandleOnLauncher(
+        hideEnabled = true,
+        barPackageKnown = true,
+        foregroundBarPackage = SYSTEM_LAUNCHER_PACKAGE,
+        imeManagedBar = false,
+        topPackageName = SYSTEM_LAUNCHER_PACKAGE,
+        topActivityClassName = SYSTEM_LAUNCHER_HOME_ACTIVITY,
+        imeVisible = true,
+      ),
+    )
+    // Before the first bar attribute event (e.g. API 102 hot reload while on Home), use topActivity.
+    assertTrue(
+      shouldHideGestureHandleOnLauncher(
+        hideEnabled = true,
+        barPackageKnown = false,
+        foregroundBarPackage = null,
+        imeManagedBar = false,
+        topPackageName = SYSTEM_LAUNCHER_PACKAGE,
+        topActivityClassName = SYSTEM_LAUNCHER_HOME_ACTIVITY,
+      ),
+    )
+    assertFalse(
+      shouldHideGestureHandleOnLauncher(
+        hideEnabled = true,
+        barPackageKnown = false,
+        foregroundBarPackage = null,
+        imeManagedBar = false,
+        topPackageName = SYSTEM_LAUNCHER_PACKAGE,
+        topActivityClassName = "com.miui.home.settings.MiuiHomeSettingActivity",
+      ),
+    )
+    assertFalse(
+      shouldHideGestureHandleOnLauncher(
+        hideEnabled = true,
+        barPackageKnown = false,
+        foregroundBarPackage = null,
+        imeManagedBar = false,
+        topPackageName = "os.kei.hyper.home",
+        topActivityClassName = "os.kei.hyper.home.LauncherEntry",
+      ),
+    )
+  }
 }

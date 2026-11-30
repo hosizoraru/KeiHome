@@ -60,4 +60,6 @@
   <string name="nav_backdrop_artwork_solid">下部バーの色を反映済み</string>
   <string name="nav_backdrop_glass">ソフトガラスのジェスチャーバー</string>
   <string name="nav_backdrop_glass_summary">背景が透けて見えます。やわらかな光沢がジェスチャーに合わせて伸び、背景の明暗に応じて変化します。</string>
+  <string name="nav_backdrop_hide_launcher">ホーム画面でジェスチャーバーを非表示</string>
+  <string name="nav_backdrop_hide_launcher_summary">システムホーム画面でのみ下部のジェスチャーバーを非表示にします。ジェスチャー操作には影響せず、アプリを開くと自動で再表示されます。</string>
 </resources>

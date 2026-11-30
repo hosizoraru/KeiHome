@@ -110,7 +110,11 @@ class NavigationBackdropDeviceTest {
     val name = "navigation_backdrop_test_${UUID.randomUUID()}"
     val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
     try {
-      assertFalse(NavigationBackdropPreferences.read(prefs).enabled)
+      val defaults = NavigationBackdropPreferences.read(prefs)
+      assertFalse(defaults.enabled)
+      assertFalse(defaults.hideHandleOnLauncher)
+      NavigationBackdropPreferences.write(prefs, NavigationBackdropChoice(hideHandleOnLauncher = true))
+      assertTrue(NavigationBackdropPreferences.read(prefs).hideHandleOnLauncher)
       prefs.edit().putBoolean("enabled", true).putStringSet("packages", setOf("bad/package")).commit()
       assertThrows(IllegalArgumentException::class.java) { NavigationBackdropPreferences.read(prefs) }
       prefs.edit().putStringSet("packages", setOf("test.valid")).putInt("user", -1).commit()

@@ -60,4 +60,6 @@
   <string name="nav_backdrop_artwork_solid">已匹配底栏颜色</string>
   <string name="nav_backdrop_glass">柔光玻璃手势条</string>
   <string name="nav_backdrop_glass_summary">让底色透过手势条，柔和的高光随手势伸展，并适应背景明暗。</string>
+  <string name="nav_backdrop_hide_launcher">在系统桌面隐藏手势条</string>
+  <string name="nav_backdrop_hide_launcher_summary">仅在系统桌面隐藏底部手势条，不影响手势操作；切入应用后自动恢复显示。</string>
 </resources>

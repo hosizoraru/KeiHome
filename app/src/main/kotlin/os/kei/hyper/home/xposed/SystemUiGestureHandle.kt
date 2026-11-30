@@ -31,15 +31,44 @@ import os.kei.hyper.home.data.BILIBILI_PACKAGE
 import os.kei.hyper.home.data.NavigationBackdropChoice
 import os.kei.hyper.home.data.NavigationBackdropPreferences
 
+internal const val SYSTEM_LAUNCHER_PACKAGE = "com.miui.home"
+internal const val SYSTEM_LAUNCHER_HOME_ACTIVITY = "com.miui.home.launcher.Launcher"
+
+/**
+ * Pure visibility predicate deciding whether SystemUI's gesture handle should be hidden on the
+ * system launcher Home screen. Keeps the handle visible for all other apps, launcher settings /
+ * sub-activities, IME sessions, and whenever the user preference is off.
+ */
+internal fun shouldHideGestureHandleOnLauncher(
+  hideEnabled: Boolean,
+  barPackageKnown: Boolean,
+  foregroundBarPackage: String?,
+  imeManagedBar: Boolean,
+  topPackageName: String?,
+  topActivityClassName: String?,
+  imeVisible: Boolean = false,
+): Boolean {
+  if (!hideEnabled || imeManagedBar || imeVisible) return false
+  if (barPackageKnown) {
+    if (foregroundBarPackage != SYSTEM_LAUNCHER_PACKAGE) return false
+    if (topPackageName == SYSTEM_LAUNCHER_PACKAGE && topActivityClassName != null) {
+      return topActivityClassName == SYSTEM_LAUNCHER_HOME_ACTIVITY
+    }
+    return true
+  }
+  return topPackageName == SYSTEM_LAUNCHER_PACKAGE && topActivityClassName == SYSTEM_LAUNCHER_HOME_ACTIVITY
+}
+
 /**
  * Coordinates SystemUI's primary-display `NavigationHandle` appearance across:
  * 1. Soft-light glass handle (`GestureHandleGlass`),
  * 2. Bilibili artwork footer tint IPC (`BilibiliGestureTint`),
- * 3. Plain-backdrop contrast timing (`plainGesturePaint`).
+ * 3. Plain-backdrop contrast timing (`plainGesturePaint`),
+ * 4. System launcher Home-only handle hiding (`hideHandleOnLauncher`).
  *
- * Preserves the three canonical hook IDs (`keihome.systemui.gesture.owner`,
- * `keihome.systemui.gesture.contrast.duration`, `keihome.systemui.gesture.tint`)
- * for clean API 102 hot reload.
+ * Preserves the canonical hook IDs (`keihome.systemui.gesture.owner`,
+ * `keihome.systemui.gesture.contrast.duration`, `keihome.systemui.gesture.tint`,
+ * `keihome.systemui.gesture.task`) for clean API 102 hot reload.
  */
 internal class SystemUiGestureHandleController(
   private val context: Context,
@@ -53,8 +82,12 @@ internal class SystemUiGestureHandleController(
   @Volatile private var color: Int? = null
   @Volatile private var closed = false
   @Volatile private var glassOn = false
+  @Volatile private var hideOnLauncher = false
+  @Volatile private var hideOnLauncherActive = false
 
   private var allowedOwner: Boolean? = null
+  private var barPackageKnown = false
+  private var imeManagedBar = false
   private var foregroundBarPackage: String? = null
   private var plainHandle: WeakReference<View>? = null
   private var choice: NavigationBackdropChoice? = null
@@ -67,6 +100,7 @@ internal class SystemUiGestureHandleController(
   private lateinit var handleClass: Class<*>
 
   private val refreshRunnable = Runnable { refreshPreferences() }
+  private val launcherHideRunnable = Runnable { updateLauncherHideState() }
 
   private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
     main.removeCallbacks(refreshRunnable)
@@ -126,38 +160,49 @@ internal class SystemUiGestureHandleController(
     }
     replace(attrs, "keihome.systemui.gesture.owner", XposedInterface.Hooker { chain ->
       if (!closed && chain.getArg(0) == Display.DEFAULT_DISPLAY) {
-        val pkg = (chain.getArg(6) as? String)?.takeIf { chain.getArg(3) == false }
+        val imeManaged = chain.getArg(3) == true
+        val pkg = (chain.getArg(6) as? String)?.takeIf { !imeManaged }
         if (foregroundBarPackage != pkg) trackPlainHandle(null)
+        barPackageKnown = true
+        imeManagedBar = imeManaged
         foregroundBarPackage = pkg
         allowedOwner = foregroundBarPackage == BILIBILI_PACKAGE
         if (allowedOwner == false && owner != null) resetTint()
+        updateLauncherHideState()
       }
       chain.proceed()
     })
 
+    installLauncherTaskObserver(loader, replace)
     installPlainTintTiming(loader, replace)
 
     replace(handle.getDeclaredMethod("onDraw", Canvas::class.java), "keihome.systemui.gesture.tint", XposedInterface.Hooker { chain ->
-      val tint = color
       val view = chain.thisObject as View
-      val plain = plainHandle?.get() === view &&
-        view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == false
-      if (closed || (!glassOn && tint == null && !plain) ||
-        view.id != handleId || view.display?.displayId != Display.DEFAULT_DISPLAY) {
+      if (closed || view.id != handleId || view.display?.displayId != Display.DEFAULT_DISPLAY) {
         chain.proceed()
       } else {
-        val brush = paintField.get(view) as Paint
-        val old = brush.color
-        if (glassOn && runCatching { glass?.draw(view, chain.getArg(0) as Canvas, old) }.getOrDefault(false) == true) {
+        val imeVisible = view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+        if (hideOnLauncherActive && !imeVisible) {
           return@Hooker null
         }
-        val adjusted = tint ?: if (plain) plainGesturePaint(old) else old
-        if (adjusted == old) return@Hooker chain.proceed()
-        brush.color = adjusted
-        try {
+        val tint = color
+        val plain = plainHandle?.get() === view && !imeVisible
+        if (!glassOn && tint == null && !plain) {
           chain.proceed()
-        } finally {
-          brush.color = old
+        } else {
+          val brush = paintField.get(view) as Paint
+          val old = brush.color
+          if (glassOn && runCatching { glass?.draw(view, chain.getArg(0) as Canvas, old) }.getOrDefault(false) == true) {
+            return@Hooker null
+          }
+          val adjusted = tint ?: if (plain) plainGesturePaint(old) else old
+          if (adjusted == old) return@Hooker chain.proceed()
+          brush.color = adjusted
+          try {
+            chain.proceed()
+          } finally {
+            brush.color = old
+          }
         }
       }
     })
@@ -167,6 +212,25 @@ internal class SystemUiGestureHandleController(
     prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
     prefsRegistered = true
     main.post(refreshRunnable)
+  }
+
+  private fun installLauncherTaskObserver(
+    loader: ClassLoader,
+    replace: (Method, String, XposedInterface.Hooker) -> Unit,
+  ) {
+    val taskStackImpl = runCatching {
+      loader.loadClass("com.android.systemui.shared.system.TaskStackChangeListeners\$Impl")
+    }.getOrNull() ?: return
+    val onTaskStackChanged = taskStackImpl.declaredMethods.singleOrNull {
+      it.name == "onTaskStackChanged" && it.parameterCount == 0
+    } ?: return
+    replace(onTaskStackChanged, "keihome.systemui.gesture.task", XposedInterface.Hooker { chain ->
+      if (!closed && hideOnLauncher) {
+        main.removeCallbacks(launcherHideRunnable)
+        main.post(launcherHideRunnable)
+      }
+      chain.proceed()
+    })
   }
 
   private fun refreshPreferences() {
@@ -180,16 +244,46 @@ internal class SystemUiGestureHandleController(
     if (prevGlass != wantGlass) {
       Log.i(TAG, "Gesture glass preference changed: $prevGlass -> $wantGlass")
     }
+    val wantHide = nextChoice?.hideHandleOnLauncher == true
+    val prevHide = hideOnLauncher
+    hideOnLauncher = wantHide
+    if (prevHide != wantHide) {
+      Log.i(TAG, "Hide gesture handle on launcher preference changed: $prevHide -> $wantHide")
+    }
     if (owner != null && (wantGlass || nextChoice?.includesBilibiliArtwork(ownerUid) != true)) {
       resetTint()
     }
     if (wantGlass && glass == null) {
       glass = runCatching {
-        GestureHandleGlass(context, handleClass, onStateChanged = ::invalidateHandles)
+        GestureHandleGlass(context, handleClass, onStateChanged = { invalidateHandles(bindGlass = glassOn && !hideOnLauncherActive) })
       }.getOrNull()
     }
     glass?.setEnabled(wantGlass)
-    invalidateHandles(bindGlass = wantGlass)
+    updateLauncherHideState(forceInvalidate = true)
+  }
+
+  private fun updateLauncherHideState(forceInvalidate: Boolean = false) {
+    if (closed) return
+    val needsTopActivity = hideOnLauncher && !imeManagedBar &&
+      (!barPackageKnown || foregroundBarPackage == SYSTEM_LAUNCHER_PACKAGE)
+    @Suppress("DEPRECATION")
+    val top = if (needsTopActivity) {
+      runCatching { tasks?.getRunningTasks(1)?.firstOrNull()?.topActivity }.getOrNull()
+    } else null
+    val nextHidden = shouldHideGestureHandleOnLauncher(
+      hideEnabled = hideOnLauncher,
+      barPackageKnown = barPackageKnown,
+      foregroundBarPackage = foregroundBarPackage,
+      imeManagedBar = imeManagedBar,
+      topPackageName = top?.packageName,
+      topActivityClassName = top?.className,
+    )
+    val changed = hideOnLauncherActive != nextHidden
+    hideOnLauncherActive = nextHidden
+    glass?.setHidden(nextHidden)
+    if (changed || forceInvalidate) {
+      invalidateHandles(bindGlass = glassOn && !nextHidden)
+    }
   }
 
   private fun installPlainTintTiming(
@@ -254,7 +348,7 @@ internal class SystemUiGestureHandleController(
   private fun visitHandles(view: View, bindGlass: Boolean) {
     if (view.id == handleId) {
       if (bindGlass) glass?.bind(view)
-      if (view.isShown) view.invalidate()
+      view.invalidate()
     } else if (view is ViewGroup) {
       for (index in 0 until view.childCount) {
         visitHandles(view.getChildAt(index), bindGlass)
@@ -307,6 +401,8 @@ internal class SystemUiGestureHandleController(
     trackPlainHandle(null)
     closed = true
     glassOn = false
+    hideOnLauncher = false
+    hideOnLauncherActive = false
     main.removeCallbacksAndMessages(null)
     var allClean = true
     if (receiverRegistered) {

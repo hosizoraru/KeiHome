@@ -108,6 +108,7 @@ internal fun NavigationBackdropContent(
   bilibili: BilibiliInstallation? = null,
   artworkReceipt: BilibiliArtworkReceipt? = null,
   onGlassHandle: (Boolean) -> Unit = {},
+  onHideHandleOnLauncher: (Boolean) -> Unit = {},
   appIcon: @Composable (InstalledIconCapability?) -> Unit = {},
   onRequestBilibiliScope: () -> Unit = {},
   onRemoveBilibiliScope: () -> Unit = {},
@@ -290,6 +291,15 @@ internal fun NavigationBackdropContent(
               SwitchPreference(title = stringResource(R.string.nav_backdrop_glass),
                 summary = stringResource(R.string.nav_backdrop_glass_summary), checked = choice?.glassHandle == true,
                 enabled = editable, onCheckedChange = onGlassHandle, modifier = Modifier.testTag("nav-backdrop.glass"))
+            }
+          }
+          item("hide-launcher", contentType = "setting") {
+            Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+              SwitchPreference(title = stringResource(R.string.nav_backdrop_hide_launcher),
+                summary = stringResource(R.string.nav_backdrop_hide_launcher_summary),
+                checked = choice?.hideHandleOnLauncher == true,
+                enabled = editable, onCheckedChange = onHideHandleOnLauncher,
+                modifier = Modifier.testTag("nav-backdrop.hide-launcher"))
             }
           }
           item("enable", contentType = "setting") {

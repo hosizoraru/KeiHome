@@ -77,7 +77,7 @@ internal class ConvertedIconGrants(
     val stage = File(stagePath)
     val directory = requireNotNull(stage.parentFile)
     require(stage.isAbsolute && stage.name == "icons.mtz" &&
-      directory.parentFile == File("/data/system/theme/.keihome-import") &&
+      directory.parentFile == File(ThemeAppearanceVariants.IMPORT_STAGE_ROOT) &&
       UUID.fromString(directory.name).toString() == directory.name && stage.canonicalFile == stage) {
       "Converted proof is outside the system-owned staging path"
     }

@@ -8,7 +8,7 @@ import org.junit.Test
 class AppearanceFastSwapTest {
   private val active = AppearanceFileKey(1, 10, 100, 1_000)
   private val staged = AppearanceFileKey(1, 11, 90, 2_000)
-  private val stagedPath = "/data/system/theme/.keihome-appearance-dark.icons"
+  private val stagedPath = "/data/system/theme_magic/.keihome-appearance-dark.icons"
   private val ready = AppearanceFastSwap.State(active, activeNight = false, stagedPath, staged, stagedNight = true)
 
   private class Disk(val files: MutableMap<String, AppearanceFileKey>) {
@@ -61,8 +61,13 @@ class AppearanceFastSwapTest {
   }
 
   @Test fun rejectsUnexpectedStagingPaths() {
-    for (path in listOf("/data/system/theme/icons", "/data/system/theme/.keihome-appearance-primary.icons",
-      "/data/system/theme/../theme/.keihome-appearance-dark.icons", "/sdcard/.keihome-appearance-dark.icons")) {
+    for (path in listOf(
+      "/data/system/theme/icons",
+      "/data/system/theme/.keihome-appearance-dark.icons",
+      "/data/system/theme_magic/.keihome-appearance-primary.icons",
+      "/data/system/theme_magic/../theme_magic/.keihome-appearance-dark.icons",
+      "/sdcard/.keihome-appearance-dark.icons",
+    )) {
       val disk = Disk(mutableMapOf(AppearanceFastSwap.ACTIVE to active, path to staged))
       val swap = disk.swap()
       swap.publish(ready.copy(stagedPath = path))

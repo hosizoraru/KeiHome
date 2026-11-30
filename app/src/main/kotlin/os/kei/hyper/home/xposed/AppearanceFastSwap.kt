@@ -21,8 +21,10 @@ internal data class AppearanceFileKey(val device: Long, val inode: Long, val siz
  *
  * Called from the UiModeManager commit hook before the new night bit is dispatched, so Home
  * already finds the matching archive when it applies the night change and reloads its icons.
- * It performs two stats and one same-directory rename, and only for exact identities Themes
- * just verified. Anything else returns false and leaves the slower Themes path to the worker.
+ * It performs two stats and one same-filesystem atomic rename from [ThemeAppearanceVariants.STAGING_DIR]
+ * (outside `/data/system/theme/`, which `miui.drm.ThemeReceiver` scans) into [ACTIVE], and only
+ * for exact identities Themes just verified. Anything else returns false and leaves the slower
+ * Themes path to the worker.
  */
 internal class AppearanceFastSwap(
   private val stat: (String) -> AppearanceFileKey?,
@@ -58,7 +60,9 @@ internal class AppearanceFastSwap(
 
   companion object {
     const val ACTIVE = ThemeAppearanceVariants.ACTIVE
-    private val STAGED = Regex(Regex.escape("/data/system/theme/${ThemeAppearanceVariants.STAGED_PREFIX}") +
-      "(light|dark)\\.icons")
+    private val STAGED = Regex(
+      Regex.escape("${ThemeAppearanceVariants.STAGING_DIR}/${ThemeAppearanceVariants.STAGED_PREFIX}") +
+        "(light|dark)\\.icons",
+    )
   }
 }

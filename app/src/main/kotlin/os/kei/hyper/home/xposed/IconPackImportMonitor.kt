@@ -228,6 +228,17 @@ internal class IconPackImportMonitor(
       thread.start()
       handler.post {
         if (closed) return@post
+        // Remove legacy staging files left under /data/system/theme/ by older releases before
+        // HyperOS's periodic ThemeReceiver DRM check can flag them and trigger resetDefault.
+        try {
+          val removed = NativeIconPackManager.cleanupLegacyThemeDirectoryArtifacts()
+          if (removed > 0) {
+            onAppearanceStatus("Removed $removed legacy staging artifact(s) from /data/system/theme")
+          }
+        } catch (failure: Exception) {
+          if (failure is InterruptedException) Thread.currentThread().interrupt()
+          else if (!closed) onFailure(failure)
+        }
         // Startup, hot reload and reboot: reconcile the active archive with registered copies.
         requestAppearanceSync()
         try {

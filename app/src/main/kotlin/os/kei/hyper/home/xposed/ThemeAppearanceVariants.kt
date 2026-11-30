@@ -96,7 +96,8 @@ internal class ThemeAppearanceVariants(private val context: Context) {
 
   /**
    * Filters only the requested installed-app entries from the verified primary archive into a
-   * temporary `theme_data_file` archive beside [ACTIVE]. Themes reads its own FUSE-backed `.mrc`
+   * temporary `theme_data_file` archive in [STAGING_DIR] (outside `/data/system/theme/`, which
+   * HyperOS's periodic `ThemeReceiver` DRM scan walks). Themes reads its own FUSE-backed `.mrc`
    * directly with random-access [ZipFile], avoiding SELinux `fuse` FD denials in `system_server`.
    */
   fun exportActivePrimaryPreview(expectedPrimarySha256: String, selectionNames: Set<String>): String? =
@@ -111,7 +112,13 @@ internal class ThemeAppearanceVariants(private val context: Context) {
       val primaryFile = File(record.primaryContent)
       val primaryKey = statKey(primaryFile) ?: return null
       if (currentDigest(primaryFile, primaryKey) != record.primary) return null
-      AppearancePreviewExporter.export(active, primaryFile, selectionNames, ::matchActiveMetadata)
+      AppearancePreviewExporter.export(
+        active = active,
+        primaryFile = primaryFile,
+        selectionNames = selectionNames,
+        matchMetadata = ::matchActiveMetadata,
+        stagingDir = stagingDirectory(),
+      )
     }
 
   fun register(
@@ -239,7 +246,7 @@ internal class ThemeAppearanceVariants(private val context: Context) {
     active: File,
     before: AppearanceFileKey,
   ): Boolean {
-    val staged = File(active.parentFile, "$STAGED_PREFIX${UUID.randomUUID()}.tmp")
+    val staged = File(stagingDirectory(), "$STAGED_PREFIX${UUID.randomUUID()}.tmp")
     try {
       copyVerified(source, staged, expected)
       matchActiveMetadata(active, staged)
@@ -262,26 +269,26 @@ internal class ThemeAppearanceVariants(private val context: Context) {
   }
 
   /**
-   * Removes copies a killed process left mid-write. Every writer holds [lock] in this process,
-   * so no temporary file is in use when a locked operation starts.
+   * Removes copies a killed process left mid-write, plus any legacy staged copies placed under
+   * `/data/system/theme/` by older KeiHome releases (which HyperOS's `ThemeReceiver` DRM scan
+   * would otherwise treat as illegal components and trigger `resetDefault`). Every writer holds
+   * [lock] in this process, so no temporary file is in use when a locked operation starts.
    */
   private fun sweepTemporaries() {
-    val theme = File(ACTIVE).parentFile ?: return
-    val leftovers = theme.listFiles { _, name ->
-      name.endsWith(".tmp") && (name.startsWith(STAGED_PREFIX) || name.startsWith(".$STAGED_PREFIX"))
-    }.orEmpty().toMutableList()
-    for (folder in root().listFiles().orEmpty()) {
-      if (folder.isDirectory && folder.name.matches(HEX_64)) {
-        leftovers += folder.listFiles { _, name -> name.startsWith(".") && name.endsWith(".tmp") }.orEmpty()
-      }
-    }
-    for (file in leftovers) {
-      try { Files.deleteIfExists(file.toPath()) } catch (_: IOException) { /* Best effort. */ }
-    }
+    sweepLegacyAndTemporaries(
+      stagingDir = File(STAGING_DIR),
+      legacyThemeDir = File(ACTIVE).parentFile,
+      storeRoot = root(),
+    )
   }
 
-  /** Copies [role] next to the active archive with the active archive's owner, mode and label. */
+  /**
+   * Copies [role] into [STAGING_DIR] (same `/data` mount and `theme_data_file` label as [ACTIVE],
+   * outside `/data/system/theme/` so `ThemeReceiver` never scans it) with [ACTIVE]'s owner, mode
+   * and compatible SELinux label.
+   */
   private fun stage(record: Record, role: NativeAppearanceVariants.Role, active: File): AppearanceFileKey {
+    val stagingDir = stagingDirectory()
     val target = stagedFile(role)
     for (other in NativeAppearanceVariants.Role.entries) {
       if (other != role) Files.deleteIfExists(stagedFile(other).toPath())
@@ -289,7 +296,7 @@ internal class ThemeAppearanceVariants(private val context: Context) {
     val expected = digestFor(record, role)
     statKey(target)?.let { existing -> if (known[existing] == expected) return existing }
     Files.deleteIfExists(target.toPath())
-    val temporary = File(active.parentFile, "$STAGED_PREFIX${UUID.randomUUID()}.tmp")
+    val temporary = File(stagingDir, "$STAGED_PREFIX${UUID.randomUUID()}.tmp")
     try {
       copyVerified(sourceFor(record, role), temporary, expected)
       matchActiveMetadata(active, temporary)
@@ -305,13 +312,21 @@ internal class ThemeAppearanceVariants(private val context: Context) {
   private fun clearStaging(status: String): SyncResult {
     for (role in NativeAppearanceVariants.Role.entries) {
       try { Files.deleteIfExists(stagedFile(role).toPath()) } catch (_: IOException) { /* Best effort. */ }
+      try { Files.deleteIfExists(legacyStagedFile(role).toPath()) } catch (_: IOException) { /* Best effort. */ }
     }
     return SyncResult(status, null)
   }
 
   private val NativeAppearanceVariants.Role.label get() = name.lowercase()
 
+  private fun stagingDirectory(): File = File(STAGING_DIR).also { dir ->
+    if (!dir.isDirectory) throw IOException("Theme staging directory unavailable: $STAGING_DIR")
+  }
+
   private fun stagedFile(role: NativeAppearanceVariants.Role) =
+    File(STAGING_DIR, "$STAGED_PREFIX${role.label}.icons")
+
+  private fun legacyStagedFile(role: NativeAppearanceVariants.Role) =
     File(File(ACTIVE).parentFile, "$STAGED_PREFIX${role.label}.icons")
 
   private fun digestFor(record: Record, role: NativeAppearanceVariants.Role) = when (role) {
@@ -333,7 +348,7 @@ internal class ThemeAppearanceVariants(private val context: Context) {
   private fun requireSystemStage(stage: File) {
     val folder = requireNotNull(stage.parentFile)
     require(stage.isAbsolute && stage.canonicalFile == stage && stage.name in setOf(LIGHT, DARK) &&
-      folder.parentFile == File(STAGE_ROOT) && UUID.fromString(folder.name).toString() == folder.name) {
+      folder.parentFile == File(IMPORT_STAGE_ROOT) && UUID.fromString(folder.name).toString() == folder.name) {
       "Appearance copy is outside the system-owned staging path"
     }
     for (file in listOf(folder.parentFile!!, folder, stage)) {
@@ -370,20 +385,23 @@ internal class ThemeAppearanceVariants(private val context: Context) {
     }
   }
 
-  /** Same owner, mode and SELinux label as the archive Themes applied. */
+  /** Same owner, mode and compatible `theme_data_file` SELinux label as the archive Themes applied. */
   private fun matchActiveMetadata(active: File, staged: File) {
     val selinux = Class.forName("android.os.SELinux")
     val fileContext = selinux.getMethod("getFileContext", String::class.java)
+    val processContext = runCatching { selinux.getMethod("getContext").invoke(null) as? String }.getOrNull()
     val wanted = fileContext.invoke(null, active.path) as? String
       ?: throw IOException("Active icons archive has no SELinux label")
-    if (fileContext.invoke(null, staged.path) != wanted) {
+    val currentLabel = fileContext.invoke(null, staged.path) as? String
+    if (!isCompatibleThemeContext(currentLabel, wanted, processContext)) {
       Class.forName("miui.content.res.ThemeNativeUtils")
         .getMethod("updateFilePermissionWithThemeContext", String::class.java).invoke(null, staged.path)
     }
     val current = Os.stat(active.path)
     val replacement = Os.stat(staged.path)
+    val finalLabel = fileContext.invoke(null, staged.path) as? String
     if (current.st_uid != replacement.st_uid || current.st_gid != replacement.st_gid ||
-      fileContext.invoke(null, staged.path) != wanted) {
+      !isCompatibleThemeContext(finalLabel, wanted, processContext)) {
       throw IOException("Could not match the active icons archive owner and label")
     }
     Os.chmod(staged.path, current.st_mode and 0x1ff)
@@ -448,11 +466,84 @@ internal class ThemeAppearanceVariants(private val context: Context) {
       return others.filter { it != pinned }.takeLast(room) + listOfNotNull(pinned) + added
     }
 
+    /**
+     * Removes temporary copies left in [stagingDir] and [storeRoot], plus any legacy KeiHome
+     * staged copies or temporaries under [legacyThemeDir] (`/data/system/theme/`).
+     */
+    internal fun sweepLegacyAndTemporaries(
+      stagingDir: File?,
+      legacyThemeDir: File?,
+      storeRoot: File?,
+    ) {
+      val leftovers = mutableListOf<File>()
+      if (stagingDir != null && stagingDir.isDirectory) {
+        leftovers += stagingDir.listFiles { _, name ->
+          name.endsWith(".tmp") && (name.startsWith(STAGED_PREFIX) || name.startsWith(".$STAGED_PREFIX"))
+        }.orEmpty()
+      }
+      if (legacyThemeDir != null && legacyThemeDir.isDirectory && legacyThemeDir != stagingDir) {
+        leftovers += legacyThemeDir.listFiles { _, name ->
+          isLegacyThemeAppearanceFile(name)
+        }.orEmpty()
+      }
+      if (storeRoot != null && storeRoot.isDirectory) {
+        for (folder in storeRoot.listFiles().orEmpty()) {
+          if (folder.isDirectory && folder.name.matches(HEX_64)) {
+            leftovers += folder.listFiles { _, name -> name.startsWith(".") && name.endsWith(".tmp") }.orEmpty()
+          }
+        }
+      }
+      for (file in leftovers) {
+        try {
+          if (!Files.isSymbolicLink(file.toPath()) && Files.isRegularFile(file.toPath())) {
+            Files.deleteIfExists(file.toPath())
+          }
+        } catch (_: IOException) { /* Best effort. */ }
+      }
+    }
+
+    internal fun isLegacyThemeAppearanceFile(name: String): Boolean =
+      (name.startsWith(STAGED_PREFIX) && (name.endsWith(".tmp") || name.endsWith(".icons"))) ||
+        (name.startsWith(".$STAGED_PREFIX") && name.endsWith(".tmp"))
+
+    /**
+     * Checks whether [actual] satisfies the active archive's SELinux label [wanted].
+     *
+     * HyperOS `com.android.thememanager` runs with user MLS categories (e.g. `u:r:theme:s0:c512,c768`)
+     * and SELinux denies `relabelto` when stripping categories back to `u:object_r:theme_data_file:s0`.
+     * Accepting the same `theme_data_file:s0` base type with only the calling process's own MLS
+     * categories avoids spurious `relabelto` denials when `/data/system/theme/icons` was relabeled
+     * to plain `theme_data_file:s0`, while rejecting any non-`theme_data_file` label or foreign categories.
+     */
+    internal fun isCompatibleThemeContext(
+      actual: String?,
+      wanted: String,
+      processContext: String? = null,
+    ): Boolean {
+      if (actual == null) return false
+      if (actual == wanted) return true
+      if (wanted != THEME_CONTEXT) return false
+      if (processContext == null) return COMPATIBLE_THEME_CONTEXT.matches(actual)
+      val processCategories = processContext.substringAfter(":s0:", missingDelimiterValue = "")
+        .takeIf { it.isNotEmpty() && MLS_CATEGORIES.matches(it) } ?: return false
+      return actual == "$THEME_CONTEXT:$processCategories"
+    }
+
     const val ACTIVE = "/data/system/theme/icons"
+    /**
+     * Staging directory for fixed-appearance copies, replacement temps, and preview exports.
+     * Shares the `/data` filesystem, `system_theme` owner, `0777` mode, and `theme_data_file:s0`
+     * SELinux `file_contexts` rule with `/data/system/theme/`, while sitting outside
+     * `miui.drm.ThemeReceiver`'s scan root (`/data/system/theme/`).
+     */
+    const val STAGING_DIR = "/data/system/theme_magic"
     /** Sync status marker: the copy replaced the original that Themes had just applied. */
     const val FROM_PRIMARY = "after apply"
     const val STAGED_PREFIX = ".keihome-appearance-"
-    private const val STAGE_ROOT = "/data/system/theme/.keihome-import"
+    const val IMPORT_STAGE_ROOT = "$STAGING_DIR/.keihome-import"
+    private const val THEME_CONTEXT = "u:object_r:theme_data_file:s0"
+    private val MLS_CATEGORIES = Regex("c\\d+(?:,c\\d+)*")
+    private val COMPATIBLE_THEME_CONTEXT = Regex("u:object_r:theme_data_file:s0:c\\d+(?:,c\\d+)*")
     private const val DIRECTORY = "keihome_appearance_variants"
     private const val RECORDS = "variants-v1.json"
     private const val PALETTE_KEY = "palette-primary-key"

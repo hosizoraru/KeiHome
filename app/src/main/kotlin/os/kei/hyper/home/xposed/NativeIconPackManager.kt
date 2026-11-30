@@ -74,7 +74,8 @@ internal object NativeIconPackManager {
   private const val THEME_CONTEXT = "u:object_r:theme_data_file:s0"
   private const val MAX_ARCHIVE_BYTES = IconPackBudgets.ARCHIVE_BYTES
   private const val MAX_METADATA_BYTES = 32L * 1024 * 1024
-  private val stageRoot = File("/data/system/theme/.keihome-import")
+  private val stageRoot = File(ThemeAppearanceVariants.IMPORT_STAGE_ROOT)
+  private val legacyStageRoot = File("/data/system/theme/.keihome-import")
   private val importing = AtomicBoolean()
   private val projection = arrayOf("local_id", "resource_name", "resource_path", "resource_hash", "online_id")
 
@@ -435,7 +436,8 @@ internal object NativeIconPackManager {
 
   /**
    * Asks Themes to filter only [selectionNames] from the verified primary archive into a
-   * temporary `theme_data_file` archive beside `/data/system/theme/icons`. Caller deletes it.
+   * temporary `theme_data_file` archive in [ThemeAppearanceVariants.STAGING_DIR] (outside
+   * `/data/system/theme/`). Caller deletes it.
    */
   fun exportAppearancePrimaryPreview(
     context: Context,
@@ -459,7 +461,7 @@ internal object NativeIconPackManager {
             if (reply.readInt() != 1) return@grantTransactOrNull null
             val stagedPath = reply.readString() ?: return@grantTransactOrNull null
             val file = File(stagedPath)
-            if (file.parentFile?.path == "/data/system/theme" &&
+            if (file.parentFile?.path == ThemeAppearanceVariants.STAGING_DIR &&
               file.name.startsWith("${ThemeAppearanceVariants.STAGED_PREFIX}preview-") &&
               file.name.endsWith(".tmp") && file.isFile) file
             else null
@@ -518,10 +520,15 @@ internal object NativeIconPackManager {
     checkInterrupted()
     val stage = File(path)
     val folder = stage.parentFile ?: throw IOException("Invalid retained stage path")
-    if (!stage.isAbsolute || stage.name != "icons.mtz" || folder.parentFile != stageRoot ||
+    val stageRootForPath = when (folder.parentFile) {
+      stageRoot -> stageRoot
+      legacyStageRoot -> legacyStageRoot
+      else -> throw IOException("Retained stage is outside the owned import path")
+    }
+    if (!stage.isAbsolute || stage.name != "icons.mtz" ||
       UUID.fromString(folder.name).toString() != folder.name || stage.canonicalFile != stage.absoluteFile ||
       stage.canonicalFile == original.canonicalFile) throw IOException("Retained stage is outside the owned import path")
-    for (directory in listOf(stageRoot, folder)) {
+    for (directory in listOf(stageRootForPath, folder)) {
       val stat = try { Os.lstat(directory.path) } catch (failure: ErrnoException) {
         if (failure.errno == OsConstants.ENOENT) return // Already cleaned by an earlier reconciliation.
         throw failure
@@ -543,7 +550,94 @@ internal object NativeIconPackManager {
     }
     // Never recursively remove contents or change permissions/labels during reconciliation.
     if (!folder.delete()) throw IOException("Could not remove the staging directory")
+    if (stageRootForPath == legacyStageRoot) runCatching { legacyStageRoot.delete() }
   }
+
+  /**
+   * Removes legacy KeiHome staging files/directories left under `/data/system/theme/` by earlier
+   * releases so `miui.drm.ThemeReceiver` cannot flag them as illegal theme components and reset
+   * the active theme. Any legacy import directory referenced by a still-pending journal is skipped.
+   */
+  fun cleanupLegacyThemeDirectoryArtifacts(
+    importsDirectory: File = File("/data/system/keihome-icon-imports"),
+  ): Int = asSystemWorker {
+    val myUid = Process.myUid()
+    cleanupLegacyThemeDirectoryArtifacts(
+      themeDir = File("/data/system/theme"),
+      legacyImportDir = legacyStageRoot,
+      protectedStageDirs = collectPendingRetainedStageDirs(importsDirectory),
+      isRegularFile = { file ->
+        try { OsConstants.S_ISREG(Os.lstat(file.path).st_mode) } catch (_: ErrnoException) { false }
+      },
+      isOwnedDirectory = { dir ->
+        try {
+          val stat = Os.lstat(dir.path)
+          OsConstants.S_ISDIR(stat.st_mode) && stat.st_uid == myUid && dir.canonicalFile == dir
+        } catch (_: Exception) { false }
+      },
+      isOwnedRegularFile = { file ->
+        try {
+          val stat = Os.lstat(file.path)
+          OsConstants.S_ISREG(stat.st_mode) && stat.st_uid == myUid && file.canonicalFile == file
+        } catch (_: Exception) { false }
+      },
+    )
+  }
+
+  internal fun cleanupLegacyThemeDirectoryArtifacts(
+    themeDir: File,
+    legacyImportDir: File,
+    protectedStageDirs: Set<File>,
+    isRegularFile: (File) -> Boolean,
+    isOwnedDirectory: (File) -> Boolean,
+    isOwnedRegularFile: (File) -> Boolean,
+  ): Int {
+    var removed = 0
+    if (themeDir.isDirectory) {
+      for (file in themeDir.listFiles().orEmpty()) {
+        if (ThemeAppearanceVariants.isLegacyThemeAppearanceFile(file.name) && isRegularFile(file)) {
+          if (runCatching { file.delete() }.getOrDefault(false)) removed++
+        }
+      }
+    }
+    if (isOwnedDirectory(legacyImportDir)) {
+      for (child in legacyImportDir.listFiles().orEmpty()) {
+        if (!isUuidDirectoryName(child.name) || !isOwnedDirectory(child)) continue
+        if (child in protectedStageDirs) continue
+        for (staged in child.listFiles().orEmpty()) {
+          if (isLegacyImportStageFileName(staged.name) && isOwnedRegularFile(staged)) {
+            if (runCatching { staged.delete() }.getOrDefault(false)) removed++
+          }
+        }
+        if (runCatching { child.delete() }.getOrDefault(false)) removed++
+      }
+      if (runCatching { legacyImportDir.delete() }.getOrDefault(false)) removed++
+    }
+    return removed
+  }
+
+  private fun collectPendingRetainedStageDirs(importsDirectory: File): Set<File> {
+    if (!importsDirectory.isDirectory) return emptySet()
+    val protectedDirs = HashSet<File>()
+    for (file in importsDirectory.listFiles { _, name -> name.endsWith(".json") }.orEmpty()) {
+      if (!isUuidDirectoryName(file.name.removeSuffix(".json"))) continue
+      val stage = runCatching {
+        val json = JSONObject(file.readText(Charsets.UTF_8))
+        val stagePath = json.optString("stage").takeIf { it.isNotBlank() && it != "null" } ?: return@runCatching null
+        val report = os.kei.hyper.home.status.NativeIconImportReport.decode(json.optString("report"))
+        if (report == null || report.pending) File(stagePath).parentFile else null
+      }.getOrNull()
+      if (stage != null) protectedDirs += stage
+    }
+    return protectedDirs
+  }
+
+  private fun isUuidDirectoryName(name: String): Boolean =
+    runCatching { UUID.fromString(name).toString() == name }.getOrDefault(false)
+
+  private fun isLegacyImportStageFileName(name: String): Boolean =
+    name == "icons.mtz" || name == "primary.icons" || name == "light.icons" || name == "dark.icons" ||
+      (name.startsWith("keihome-converted-") && name.endsWith(".icons"))
 
   private fun readIdentityRow(context: Context): List<String?> {
     checkInterrupted()

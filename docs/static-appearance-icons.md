@@ -64,10 +64,15 @@ swaps between them.
    The receipt is read under the store's lock on every use, without a cache.
 4. **Swap** (`0x004b4804`). Themes replaces `/data/system/theme/icons` only when
    its digest equals a registered primary or copy. It writes a verified temporary
-   file beside the active archive and matches its owner, mode and SELinux label.
-   It checks that the active archive did not change, renames atomically, and then
-   stages the *opposite* copy as `/data/system/theme/.keihome-appearance-{light,dark}.icons`.
-   Each locked operation first removes temporary files a killed process left behind.
+   file in `/data/system/theme_magic/` (same `/data` filesystem and `theme_data_file`
+   label as `/data/system/theme/icons`, but outside `/data/system/theme/` so HyperOS's
+   periodic `miui.drm.ThemeReceiver` scan never flags KeiHome staging files as
+   illegal components and triggers `ThemeRuntimeManager.resetDefault`) and matches
+   its owner, mode and compatible SELinux label. It checks that the active archive
+   did not change, renames atomically into `/data/system/theme/icons`, and then
+   stages the *opposite* copy as `/data/system/theme_magic/.keihome-appearance-{light,dark}.icons`.
+   Each locked operation first removes temporary files a killed process left behind
+   (as well as any legacy staged files under `/data/system/theme/`).
    The reply carries both files' identities (device, inode, size, mtime).
    system_server coalesces requests on the import worker. They come from
    night-mode changes, icon-theme changes (including re-applying the archive),
@@ -76,7 +81,7 @@ swaps between them.
    runs before the new night bit is sent to any process. It holds only the
    UiModeManager lock. If the active archive and the staged copy still have the
    identities Themes just verified, `AppearanceFastSwap` renames the staged copy
-   into place. That is two `lstat` calls and one same-directory `rename`.
+   into place. That is two `lstat` calls and one same-filesystem atomic `rename`.
 6. **Post-apply validation in Themes** (`ConvertedIconGrants.validates`,
    `ThemeConvertedGuard.validates`) also accepts a grant's registered copies.
    The guard is published only after its copy lookup is bound. In system_server,

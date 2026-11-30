@@ -16,8 +16,8 @@ import os.kei.hyper.home.iconpack.nativeFallbackProtectedNames
 
 /**
  * Filters requested installed-app entries from Themes' verified primary archive into a temporary
- * `theme_data_file` ZIP beside `/data/system/theme/icons`, avoiding SELinux `fuse` FD denials in
- * `system_server`.
+ * `theme_data_file` ZIP in [ThemeAppearanceVariants.STAGING_DIR] (outside `/data/system/theme/`,
+ * which `miui.drm.ThemeReceiver` scans), avoiding SELinux `fuse` FD denials in `system_server`.
  */
 internal object AppearancePreviewExporter {
   fun export(
@@ -25,11 +25,12 @@ internal object AppearancePreviewExporter {
     primaryFile: File,
     selectionNames: Set<String>,
     matchMetadata: (active: File, staged: File) -> Unit,
+    stagingDir: File = File(ThemeAppearanceVariants.STAGING_DIR),
   ): String {
     val limits = IconPackLimits()
     require(primaryFile.length() in 1..limits.maxInputBytes)
     val selection = CurrentIconSnapshotSelection(selectionNames)
-    val staged = File(active.parentFile, "${ThemeAppearanceVariants.STAGED_PREFIX}preview-${UUID.randomUUID()}.tmp")
+    val staged = File(stagingDir, "${ThemeAppearanceVariants.STAGED_PREFIX}preview-${UUID.randomUUID()}.tmp")
     val written = hashSetOf<String>()
     val budget = CurrentIconSnapshotBudget(limits) {
       if (Thread.currentThread().isInterrupted) throw InterruptedException()

@@ -19,6 +19,13 @@ internal object ReleaseNotesCatalog {
   // Dates come from the tagged commits, rather than tag creation or APK build time.
   val releases: List<ReleaseNote> = listOf(
     ReleaseNote(
+      version = "1.20.0",
+      introduction = R.string.release_notes_1_20_0_introduction,
+      changes = R.array.release_notes_1_20_0_changes,
+      footnote = R.string.release_notes_1_20_0_footnote,
+      recommendSystemRestart = true,
+    ),
+    ReleaseNote(
       version = "1.19.2",
       tag = "v1.19.2",
       committedAt = "2026-11-30T15:49:15+08:00",

@@ -192,6 +192,20 @@ class ReleaseNotesPolicyTest {
     assertFalse(ReleaseNotesCatalog.releases.first { it.version == "1.12.0" }.recommendSystemRestart)
   }
 
+  @Test fun release1200ShowsNotesAndRecommendsRestartForNativeUpdate() {
+    val releases = ReleaseNotesCatalog.releases
+    val upgraded = ReleaseNotesPolicy.observe(ReleaseNotesState("1.19.2", "1.19.2"),
+      "1.20.0+g1234567.b0995", true, releases.map { it.version },
+      releases.filter { it.recommendSystemRestart }.map { it.version })
+    assertEquals(listOf("1.20.0"), upgraded.pendingVersions)
+    assertEquals(listOf("1.20.0"), ReleaseNotesCatalog.initiallyExpandedVersions("1.20.0", upgrade = true))
+    assertTrue(releases.first { it.version == "1.20.0" }.recommendSystemRestart)
+    assertEquals("1.20.0", upgraded.restartReminderVersion)
+    val read = ReleaseNotesPolicy.markRead(ReleaseNotesPolicy.acknowledge(upgraded), setOf("1.20.0"))
+    assertTrue(read.unreadVersions.isEmpty())
+    assertEquals("1.20.0", read.restartReminderVersion)
+  }
+
   @Test fun release1192ShowsHotfixNotesWithoutRequiringANativeRestart() {
     val releases = ReleaseNotesCatalog.releases
     val upgraded = ReleaseNotesPolicy.observe(ReleaseNotesState("1.19.1", "1.19.1"),

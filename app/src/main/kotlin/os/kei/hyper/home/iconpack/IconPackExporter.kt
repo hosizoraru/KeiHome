@@ -347,7 +347,7 @@ internal class IconPackExporter(private val context: Context, private val limits
         }
         // Material fallback artwork is inset to 0.8375 so the full-canvas maskOutput() shape never
         // touches its corners; supply coloros-mask.png so ColorOsFallbackRenderer clips the inset rect.
-        val colorOsFallbackMask = mask?.takeIf { colorOs?.style == "material" }
+        val colorOsFallbackMask = mask?.takeIf { colorOs.style == "material" }
         fun encodePng(bitmap: Bitmap): ByteArray = try {
           ByteArrayOutputStream().also {
             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IconPackException("PNG encoding failed")

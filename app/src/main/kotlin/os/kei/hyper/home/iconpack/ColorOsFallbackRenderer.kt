@@ -382,7 +382,7 @@ internal class ColorOsFallbackRenderer(
             }
             is LayerDrawable -> for (i in 0 until layer.numberOfLayers) filter(layer.getDrawable(i))
             is DrawableWrapper -> layer.drawable?.let(::filter)
-            is DrawableContainer -> layer.current?.takeIf { it !== layer }?.let(::filter)
+            is DrawableContainer -> layer.current.takeIf { it !== layer }?.let(::filter)
             else -> if (!hasDeclaredTint(layer)) {
               filters += layer to layer.colorFilter
               layer.colorFilter = LightingColorFilter(0x00d6d6d6, 0)
@@ -573,7 +573,7 @@ internal class ColorOsFallbackRenderer(
       is AdaptiveIconDrawable -> listOfNotNull(drawable.background, drawable.foreground, drawable.monochrome)
       is LayerDrawable -> List(drawable.numberOfLayers) { drawable.getDrawable(it) }
       is DrawableWrapper -> listOfNotNull(drawable.drawable)
-      is DrawableContainer -> listOfNotNull(drawable.current?.takeIf { it !== drawable })
+      is DrawableContainer -> listOfNotNull(drawable.current.takeIf { it !== drawable })
       else -> emptyList()
     }
     for (child in children) visit(child, check, depth + 1, action)

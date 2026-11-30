@@ -1,4 +1,12 @@
 <resources>
+    <string name="release_notes_1_19_2_introduction">1.19.x 维护修复包：根治开启静态日夜图标后系统定期 DRM 巡检触发桌面与应用解锁重载的严重问题，全面加固主题壁纸导入桥接与多次生成后的自动应用链路，优化状态探测冷启动开销，并在图标包各子界面补齐统一的就绪与失败提示横幅。</string>
+    <string-array name="release_notes_1_19_2_changes">
+        <item>根治静态日夜图标触发解锁后桌面与应用重载，并修复预览 SELinux 拒绝\n将静态日夜预暂存副本、替换临时文件、导入暂存目录与预览导出文件全部迁出 /data/system/theme/ 至同挂载同标签的 /data/system/theme_magic/，彻底避免 HyperOS 定期 ThemeReceiver DRM 巡检误判并触发 resetDefault 导致下次解锁时桌面与前台应用重建；升级热重载后会自动清理旧版遗留在 /data/system/theme/ 中的暂存文件。同时兼容主题壁纸进程自有的 MLS 分类 SELinux 标签，消除 relabelto 拒绝导致的主副本预览失效与重启后日夜切换异常。</item>
+        <item>加固主题壁纸导入桥接、多次生成后自动应用与低开销状态探测\n将 ThemePCService 私有桥接钩子提至 PRIORITY_HIGHEST 并增加 fail-closed 诊断回传与动作前重绑重试，防止第三方主题模块冲突导致导入静默失败并消除混淆类名报错；加固自动应用窗口并避免常规状态探测与材质同步反复冷启动或绑定主题壁纸进程，显著加快状态刷新并修复连续生成后不再自动跳转应用的问题。</item>
+        <item>图标包各子界面补齐统一导入就绪与自动应用失败提示横幅\n在图标包主页、可用图标包列表、详情页与各专项图标包页面统一展示导入就绪检查及自动应用失败原因横幅，操作异常时清晰给出故障环节与排查引导，避免用户困惑。</item>
+    </string-array>
+    <string name="release_notes_1_19_2_footnote">本次修复包未改动系统桌面原生库（.so），覆盖安装后所有作用域均通过 API 102 自动热重载生效，且系统框架热重载时会自动清理旧版残留在 /data/system/theme/ 中的暂存文件，无需重启设备或重新生成图标包。</string>
+
     <string name="release_notes_1_19_1_introduction">1.19.0 维护修复包：修复 ColorOS 图标包下小米互传等非自适应图标裁剪与回退优先级异常，全作用域根治 API 102 热重载旧代残留与耗时过长问题，并将哔哩哔哩可选作用域改为按需申请与关闭自动移除。</string>
     <string-array name="release_notes_1_19_1_changes">
         <item>修复 ColorOS 图标包下小米互传等应用图标异常\n非自适应分层 Drawable 现先在固有视口内合成再统一缩放，消除偏心与裁切错位；修正 ColorOS 回退在 prefersAppIcon 规则下的优先级覆盖，并将生成清单升至 Schema 26 以自动提示受影响的图标包更新重算。</item>

@@ -70,4 +70,18 @@
     <string name="icon_pack_recheck">インポート状況を確認</string>
     <string name="icon_pack_native_update">インポート済みアイコンを更新</string>
     <string name="icon_pack_scope_needed">パックの適用には LSPosed でテーマの許可が必要です。新しく許可したテーマプロセスはモジュールを読み込む必要があり、許可だけでは読み込みを確認できません。</string>
+    <string name="icon_pack_import_blocked_badge">インポート不可</string>
+    <string name="icon_pack_import_checking_badge">状態を確認中</string>
+    <string name="icon_pack_import_checking_summary">インポートを有効にするため、システムモジュールとテーマの状態を確認しています。</string>
+    <string name="icon_pack_import_framework_disconnected">Xposed フレームワークに接続されていません。LSPosed で KeiHome を有効にして更新してからインポートまたは適用してください。</string>
+    <string name="icon_pack_import_framework_read_failed">Xposed スコープの状態を読み取れませんでした。更新して再試行してください。</string>
+    <string name="icon_pack_import_runtime_timed_out">システムモジュールの状態確認がタイムアウトしました。応答があるまでインポートは無効です。更新を押して再試行してください。</string>
+    <string name="icon_pack_import_runtime_read_failed">システムモジュールの状態を読み取れませんでした。更新を押して再試行してください。</string>
+    <string name="icon_pack_import_runtime_not_reported">システムモジュールからの応答がまだありません。LSPosed でシステムフレームワークが有効になっているか確認し、更新してください。</string>
+    <string name="icon_pack_import_version_mismatch">システムフレームワークに読み込まれているモジュール版がこのアプリと一致しません。ホットリロードまたは再起動後に再試行してください。</string>
+    <string name="icon_pack_auto_apply_failed_badge">自動適用が未完了</string>
+    <string name="icon_pack_auto_apply_auth_unavailable">テーマへのインポートは完了しましたが、自動適用の認可を取得できませんでした。下のボタンからテーマを開いて手動で適用してください。</string>
+    <string name="icon_pack_auto_apply_launch_failed">テーマへのインポートは完了しましたが、テーマ画面を自動で開けませんでした。下のボタンから手動で開いてください。</string>
+    <string name="icon_pack_auto_apply_cancelled">テーマへのインポートは完了しましたが、自動適用が完了しませんでした。下のボタンからテーマを開いて手動で適用してください。</string>
+    <string name="icon_pack_auto_apply_timed_out">テーマへのインポートは完了しましたが、自動適用の待機がタイムアウトしました。下のボタンからテーマを開いて確認または手動で適用してください。</string>
 </resources>

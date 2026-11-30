@@ -23,7 +23,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
-import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.data.SystemIconFallback
@@ -42,6 +41,8 @@ import os.kei.hyper.home.ui.components.OverlaySpinnerPreference
 import os.kei.hyper.home.ui.main.HomeViewModel
 import os.kei.hyper.home.ui.main.IconPackAppearancePreference
 import os.kei.hyper.home.ui.main.IconPackCard
+import os.kei.hyper.home.ui.main.IconPackImportFailureBanner
+import os.kei.hyper.home.ui.main.IconPackImportReadinessBanner
 import os.kei.hyper.home.ui.main.IconPacksUiState
 import os.kei.hyper.home.ui.main.LocalSearchError
 import os.kei.hyper.home.ui.main.LocalSearchProjection
@@ -51,6 +52,8 @@ import os.kei.hyper.home.ui.main.PackInfoCard
 import os.kei.hyper.home.ui.main.PageActionIcon
 import os.kei.hyper.home.ui.main.actionIcon
 import os.kei.hyper.home.ui.main.activeCatalogPackId
+import os.kei.hyper.home.ui.main.activeIconPackImportAlert
+import os.kei.hyper.home.ui.main.nativeIconImportReadiness
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -83,6 +86,33 @@ internal fun LazyListScope.appleMainSectionItems(
   enabled: Boolean,
   onRequestClearDownloads: () -> Unit,
 ) {
+  val generatedCard = packs.packs.firstOrNull { it.pack.id == "apple" }
+  val importAlert = activeIconPackImportAlert(packs)
+  if (generatedCard == null) {
+    item("import-status-top") {
+      val runtime by model.runtime.collectAsStateWithLifecycle()
+      val framework by model.framework.collectAsStateWithLifecycle()
+      val readiness = nativeIconImportReadiness(framework, runtime)
+      if (!readiness.isReady || importAlert.hasContent) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+          if (!readiness.isReady) {
+            IconPackImportReadinessBanner(model, framework, runtime)
+          }
+          if (importAlert.hasContent) {
+            IconPackImportFailureBanner(
+              state = packs,
+              result = importAlert.result,
+              errorText = importAlert.errorText,
+              autoApplyIssue = importAlert.autoApplyIssue,
+              manualThemeFallback = prefs.manualThemeFallback,
+              onRecheck = model::recheckNativeIconImport,
+              onDismiss = model::dismissIconPackImportFailure,
+            )
+          }
+        }
+      }
+    }
+  }
   if (state.retryAtMillis > 0) item("cooldown") {
     PackInfoCard(stringResource(R.string.apple_cooldown_summary, DateFormat.getTimeFormat(context).format(Date(state.retryAtMillis))))
   }
@@ -198,27 +228,42 @@ internal fun LazyListScope.appleMainSectionItems(
   if ((state.result?.stale ?: 0) > 0) item("stale") {
     PackInfoCard(stringResource(R.string.apple_stale_metadata))
   }
-  packs.packs.firstOrNull { it.pack.id == "apple" }?.let { card ->
+  generatedCard?.let { card ->
     item("generated-pack") {
       val runtime by model.runtime.collectAsStateWithLifecycle()
       val framework by model.framework.collectAsStateWithLifecycle()
-      val ready = framework.connected && framework.snapshot?.themesInScope == true &&
-        runtime.report?.moduleVersion == BuildConfig.VERSION_CODE.toLong() &&
-        !runtime.readFailed && !runtime.timedOut
+      val readiness = nativeIconImportReadiness(framework, runtime)
+      val ready = readiness.isReady
       val sourceId = prefs.systemIconFallback.sourceId(card.pack.id)
-      IconPackCard(
-        card = card,
-        previews = model.packPreviews,
-        appearance = prefs.iconPackAppearance,
-        nativeId = packs.nativeAssociations[sourceId],
-        current = card.pack.id == activeCatalogPackId(runtime.report?.iconTheme?.localId, packs),
-        importing = packs.nativeImporting == sourceId,
-        enabled = ready && enabled,
-        result = packs.nativeResult?.takeIf { it.sourceId == sourceId },
-        onImport = { model.importNativeIconPack(card.pack) },
-        onRecheck = model::recheckNativeIconImport,
-        manualThemeFallback = prefs.manualThemeFallback,
-      )
+      Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (!ready) {
+          IconPackImportReadinessBanner(model, framework, runtime)
+        }
+        if (importAlert.hasContent) {
+          IconPackImportFailureBanner(
+            state = packs,
+            result = importAlert.result,
+            errorText = importAlert.errorText,
+            autoApplyIssue = importAlert.autoApplyIssue,
+            manualThemeFallback = prefs.manualThemeFallback,
+            onRecheck = model::recheckNativeIconImport,
+            onDismiss = model::dismissIconPackImportFailure,
+          )
+        }
+        IconPackCard(
+          card = card,
+          previews = model.packPreviews,
+          appearance = prefs.iconPackAppearance,
+          nativeId = packs.nativeAssociations[sourceId],
+          current = card.pack.id == activeCatalogPackId(runtime.report?.iconTheme?.localId, packs),
+          importing = packs.nativeImporting == sourceId,
+          enabled = ready && enabled,
+          result = packs.nativeResult?.takeIf { it.sourceId == sourceId },
+          onImport = { model.importNativeIconPack(card.pack) },
+          onRecheck = model::recheckNativeIconImport,
+          manualThemeFallback = prefs.manualThemeFallback,
+        )
+      }
     }
   }
 }

@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.data.SystemIconFallback
@@ -117,8 +116,8 @@ internal fun IconPacksPage(
     expectedFingerprint = currentFingerprint,
   )
   val activeId = activeTheme?.localId
-  val importReady = framework.connected && framework.snapshot?.themesInScope == true &&
-    runtime.report?.moduleVersion == BuildConfig.VERSION_CODE.toLong() && !runtime.readFailed && !runtime.timedOut
+  val readiness = nativeIconImportReadiness(framework, runtime)
+  val importReady = readiness.isReady
   val activePackId = remember(activeId, state.nativeSources, state.nativeAssociations) {
     activeCatalogPackId(activeId, state)
   }
@@ -170,17 +169,19 @@ internal fun IconPacksPage(
           )
           SystemIconThemeCard(runtime, badges, activePack) { model.refresh(3) }
         }
-        val homeFailure = state.nativeResult?.takeIf {
-          (!it.imported || it.convertedReady == false) && !state.preparing &&
-            (it.pending || state.nativeImporting == null)
+        if (!readiness.isReady) {
+          item("home-import-readiness") {
+            IconPackImportReadinessBanner(model, framework, runtime)
+          }
         }
-        val homeError = state.error?.takeIf { it.isNotBlank() && !state.preparing }
-        if (homeFailure != null || homeError != null) {
+        val homeAlert = activeIconPackImportAlert(state)
+        if (homeAlert.hasContent) {
           item("home-import-alert") {
             IconPackImportFailureBanner(
               state = state,
-              result = homeFailure,
-              errorText = homeError,
+              result = homeAlert.result,
+              errorText = homeAlert.errorText,
+              autoApplyIssue = homeAlert.autoApplyIssue,
               manualThemeFallback = preferences.manualThemeFallback,
               onRecheck = model::recheckNativeIconImport,
               onDismiss = model::dismissIconPackImportFailure,
@@ -339,14 +340,20 @@ internal fun IconPacksPage(
                 Modifier.padding(top = 12.dp).testTag("packs.file-import.status"),
               )
             }
-            val listError = state.error?.takeIf { it.isNotBlank() && !state.preparing && !state.importing }
-            Os4AnimatedVisibility(listError != null) {
-              if (listError != null) {
+            val catalogAlert = if (state.importing) IconPackImportAlertState() else activeIconPackImportAlert(state)
+            if (!readiness.isReady) {
+              Box(Modifier.padding(top = 12.dp)) {
+                IconPackImportReadinessBanner(model, framework, runtime)
+              }
+            }
+            Os4AnimatedVisibility(catalogAlert.hasContent) {
+              if (catalogAlert.hasContent) {
                 Box(Modifier.padding(top = 12.dp)) {
                   IconPackImportFailureBanner(
                     state = state,
-                    result = null,
-                    errorText = listError,
+                    result = catalogAlert.result,
+                    errorText = catalogAlert.errorText,
+                    autoApplyIssue = catalogAlert.autoApplyIssue,
                     manualThemeFallback = preferences.manualThemeFallback,
                     onRecheck = model::recheckNativeIconImport,
                     onDismiss = model::dismissIconPackImportFailure,

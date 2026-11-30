@@ -246,9 +246,24 @@ private fun MonetOverview(model: HomeViewModel, monet: MonetUiState, framework: 
 private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runtime: RuntimeStatusUiState,
   preferences: AppPreferencesState, inspiration: Boolean, onOpenPacks: () -> Unit) {
   val packs by model.iconPacks.collectAsStateWithLifecycle()
-  val ready = framework.connected && framework.snapshot?.themesInScope == true &&
-    runtime.report?.moduleVersion == BuildConfig.VERSION_CODE.toLong()
+  val readiness = nativeIconImportReadiness(framework, runtime)
+  val ready = readiness.isReady
+  val importAlert = activeIconPackImportAlert(packs)
   val editable = packs.nativeImporting == null
+  if (!ready) {
+    IconPackImportReadinessBanner(model, framework, runtime)
+  }
+  if (importAlert.hasContent) {
+    IconPackImportFailureBanner(
+      state = packs,
+      result = importAlert.result,
+      errorText = importAlert.errorText,
+      autoApplyIssue = importAlert.autoApplyIssue,
+      manualThemeFallback = preferences.manualThemeFallback,
+      onRecheck = model::recheckNativeIconImport,
+      onDismiss = model::dismissIconPackImportFailure,
+    )
+  }
   Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
     Os4AnimatedVisibility(visible = inspiration, label = "monet-inspiration-appearance") {
       IconPackAppearanceControl(preferences.iconPackAppearance,
@@ -288,12 +303,8 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
         PackActionButton(stringResource(R.string.monet_artwork_update_pack),
           onClick = model::updateCurrentSystemFallback,
           modifier = Modifier.fillMaxWidth().testTag("monet.artwork.update"),
-          enabled = ready && !runtime.readFailed && !runtime.timedOut && !busy,
+          enabled = ready && !busy,
           primary = true, operation = PageActionIcon.UPDATE)
-        if (framework.snapshot?.themesInScope == false) {
-          Text(stringResource(R.string.icon_pack_scope_needed), style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceSecondary)
-        }
       } else {
         PackActionButton(stringResource(R.string.icon_pack_library), onClick = onOpenPacks,
           modifier = Modifier.fillMaxWidth().testTag("monet.artwork.library"),
@@ -303,19 +314,6 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
         Text(stringResource(R.string.pack_pending_apply_hint), style = MiuixTheme.textStyles.footnote1)
         NativeThemeLink(pending, autoApply = false, enabled = !busy)
       }
-      packs.nativeResult?.takeIf { it.sourceId == sourceId }?.let { result ->
-        if (result.imported && result.convertedReady == false) {
-          NativeThemeLink(result, autoApply = false, enabled = !busy,
-            manualFallback = preferences.manualThemeFallback)
-        } else if (!result.imported) {
-          Text(stringResource(result.failureLabel()), style = MiuixTheme.textStyles.footnote1,
-            color = if (result.pending) MiuixTheme.colorScheme.onSurfaceSecondary else MiuixTheme.colorScheme.error)
-          if (result.pending) PackInlineAction(stringResource(R.string.icon_pack_recheck),
-            onClick = model::recheckNativeIconImport)
-        }
-      }
-      packs.error?.takeIf { source != null }?.let { Text(it, style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.error) }
     }
   }
   Os4AnimatedVisibility(visible = inspiration, label = "monet-inspiration-install") {
@@ -325,7 +323,8 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
       it.pack.builtinKey == os.kei.hyper.home.data.ColorOsStyle.INSPIRATION.builtinKey(true)
     }
     val inspirationResult = packs.nativeResult?.takeIf {
-      !packs.preparing && (it.pending || !busy) && it.sourceId != sourceId
+      it.imported && it.convertedReady != false && !packs.preparing && !busy &&
+        importAlert.autoApplyIssue == null && it.sourceId != sourceId
     }?.takeIf {
       if (inspirationCard == null) it.sourceId.startsWith(inspirationPrefix)
       else it.sourceId == preferences.systemIconFallback.sourceId(
@@ -349,29 +348,9 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
             Text(stringResource(R.string.pack_local_unavailable), style = MiuixTheme.textStyles.footnote1,
               color = MiuixTheme.colorScheme.onSurfaceSecondary)
           }
-          if (source == null) {
-            packs.error?.takeIf { it.isNotBlank() }?.let { message ->
-              Text(message, modifier = Modifier.testTag("coloros.generation.error")
-                .semantics { liveRegion = LiveRegionMode.Polite }, style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.error)
-            }
-          }
           inspirationResult?.let { currentResult ->
-            if (currentResult.imported) {
-              NativeThemeLink(currentResult, preferences.autoApplyIconPack, enabled = !busy,
-                manualFallback = preferences.manualThemeFallback)
-            } else {
-              Text(stringResource(currentResult.failureLabel()), style = MiuixTheme.textStyles.footnote1,
-                color = if (currentResult.pending) MiuixTheme.colorScheme.onSurfaceSecondary else MiuixTheme.colorScheme.error)
-              val detail = currentResult.message?.trim()?.takeIf { it.isNotEmpty() }
-              if (detail != null && !currentResult.pending) {
-                Text(detail, style = MiuixTheme.textStyles.footnote2,
-                  color = MiuixTheme.colorScheme.onSurfaceSecondary, maxLines = 3,
-                  overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-              }
-              if (currentResult.pending) PackInlineAction(stringResource(R.string.icon_pack_recheck),
-                onClick = model::recheckNativeIconImport)
-            }
+            NativeThemeLink(currentResult, preferences.autoApplyIconPack, enabled = !busy,
+              manualFallback = preferences.manualThemeFallback)
           }
         }
       }

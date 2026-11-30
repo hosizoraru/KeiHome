@@ -70,4 +70,18 @@
     <string name="icon_pack_recheck">查询导入结果</string>
     <string name="icon_pack_native_update">更新导入的图标</string>
     <string name="icon_pack_scope_needed">应用图标包需要在 LSPosed 中授权主题壁纸。新授权的主题进程需加载模块，授权不代表已经加载。</string>
+    <string name="icon_pack_import_blocked_badge">暂不可导入</string>
+    <string name="icon_pack_import_checking_badge">正在检查状态</string>
+    <string name="icon_pack_import_checking_summary">正在确认系统模块与主题壁纸状态，就绪后可导入或应用。</string>
+    <string name="icon_pack_import_framework_disconnected">尚未连接到 Xposed 框架。请在 LSPosed 中启用 KeiHome 后刷新状态，再导入或应用图标包。</string>
+    <string name="icon_pack_import_framework_read_failed">暂时无法读取 Xposed 作用域状态，请刷新重试后再导入或应用。</string>
+    <string name="icon_pack_import_runtime_timed_out">系统模块状态查询超时，暂不可导入或应用。请点击刷新重试；若持续超时，请确认系统框架中模块正常运行。</string>
+    <string name="icon_pack_import_runtime_read_failed">无法读取系统模块状态，暂不可导入或应用，请点击刷新重试。</string>
+    <string name="icon_pack_import_runtime_not_reported">系统模块尚未上报运行状态。请确认 LSPosed 已勾选系统框架并生效，再点击刷新。</string>
+    <string name="icon_pack_import_version_mismatch">系统框架中加载的模块版本与当前 App 不一致，暂不可导入。请等待热重载完成或重启设备后再试。</string>
+    <string name="icon_pack_auto_apply_failed_badge">自动应用未完成</string>
+    <string name="icon_pack_auto_apply_auth_unavailable">图标包已导入主题壁纸，但自动应用授权不可用。可直接点击下方按钮跳转主题壁纸手动应用。</string>
+    <string name="icon_pack_auto_apply_launch_failed">图标包已导入主题壁纸，但未能自动拉起主题壁纸页面。请点击下方按钮手动打开应用。</string>
+    <string name="icon_pack_auto_apply_cancelled">图标包已导入主题壁纸，但自动应用未完成或已取消。请点击下方按钮打开主题壁纸手动应用。</string>
+    <string name="icon_pack_auto_apply_timed_out">图标包已导入主题壁纸，但等待自动应用超时。请点击下方按钮打开主题壁纸检查或手动应用。</string>
 </resources>

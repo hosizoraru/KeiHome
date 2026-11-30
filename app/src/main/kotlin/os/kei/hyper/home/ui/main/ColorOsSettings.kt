@@ -23,10 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.dp
@@ -49,6 +46,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun ColorOsSettings(model: HomeViewModel) {
   val preferences by model.preferences.state.collectAsStateWithLifecycle()
   val state by model.iconPacks.collectAsStateWithLifecycle()
+  val framework by model.framework.collectAsStateWithLifecycle()
+  val runtime by model.runtime.collectAsStateWithLifecycle()
+  val readiness = nativeIconImportReadiness(framework, runtime)
   val style = preferences.colorOsStyle.takeUnless { it.usesMonet } ?: ColorOsStyle.CLASSIC
   val art = preferences.colorOsArtPlus
   val key = style.builtinKey(art)
@@ -122,15 +122,26 @@ internal fun ColorOsSettings(model: HomeViewModel) {
         summary = stringResource(R.string.pack_art_summary), checked = preferences.colorOsArtPlus,
         enabled = !busy, onCheckedChange = model.preferences::setColorOsArtPlus)
     }
-    val errorMessage = state.error?.takeIf { it.isNotBlank() }
-    Os4AnimatedVisibility(errorMessage != null) {
-      errorMessage?.let { message ->
-        Text(message, modifier = Modifier.testTag("coloros.generation.error")
-          .semantics { liveRegion = LiveRegionMode.Polite }, style = MiuixTheme.textStyles.footnote1,
-          color = MiuixTheme.colorScheme.error)
+    if (!readiness.isReady) {
+      IconPackImportReadinessBanner(model, framework, runtime)
+    }
+    val importAlert = activeIconPackImportAlert(state)
+    Os4AnimatedVisibility(importAlert.hasContent) {
+      if (importAlert.hasContent) {
+        IconPackImportFailureBanner(
+          state = state,
+          result = importAlert.result,
+          errorText = importAlert.errorText,
+          autoApplyIssue = importAlert.autoApplyIssue,
+          manualThemeFallback = preferences.manualThemeFallback,
+          onRecheck = model::recheckNativeIconImport,
+          onDismiss = model::dismissIconPackImportFailure,
+        )
       }
     }
-    val result = state.nativeResult?.takeIf { !state.preparing && (it.pending || !busy) }?.takeIf {
+    val result = state.nativeResult?.takeIf {
+      it.imported && it.convertedReady != false && !state.preparing && !busy && importAlert.autoApplyIssue == null
+    }?.takeIf {
       if (card == null) {
         it.sourceId.startsWith(style.importSourceId("", preferences.iconPackAppearance))
       } else it.sourceId == card.pack.id.let { id ->
@@ -139,25 +150,9 @@ internal fun ColorOsSettings(model: HomeViewModel) {
     }
     Os4AnimatedVisibility(result != null) {
       result?.let { currentResult ->
-        Card(Modifier.fillMaxWidth().os4ContentSize(),
-          insideMargin = PaddingValues(if (currentResult.imported) 0.dp else 16.dp)) {
-          Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (currentResult.imported) {
-              NativeThemeLink(currentResult, preferences.autoApplyIconPack, enabled = !busy,
-                manualFallback = preferences.manualThemeFallback)
-            } else {
-              Text(stringResource(currentResult.failureLabel()),
-                color = if (currentResult.pending) MiuixTheme.colorScheme.onSurfaceSecondary else MiuixTheme.colorScheme.error)
-              val detail = currentResult.message?.trim()?.takeIf { it.isNotEmpty() }
-              if (detail != null && !currentResult.pending) {
-                Text(detail, style = MiuixTheme.textStyles.footnote2,
-                  color = MiuixTheme.colorScheme.onSurfaceSecondary, maxLines = 3,
-                  overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-              }
-              if (currentResult.pending) TextButton(stringResource(R.string.icon_pack_recheck),
-                onClick = model::recheckNativeIconImport)
-            }
-          }
+        Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
+          NativeThemeLink(currentResult, preferences.autoApplyIconPack, enabled = !busy,
+            manualFallback = preferences.manualThemeFallback)
         }
       }
     }

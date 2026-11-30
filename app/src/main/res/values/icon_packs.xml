@@ -70,4 +70,18 @@
     <string name="icon_pack_recheck">Check import status</string>
     <string name="icon_pack_native_update">Update imported icons</string>
     <string name="icon_pack_scope_needed">Applying packs needs Themes authorization in LSPosed. A newly authorized Themes process must load the module; authorization alone does not confirm loading.</string>
+    <string name="icon_pack_import_blocked_badge">Import unavailable</string>
+    <string name="icon_pack_import_checking_badge">Checking status</string>
+    <string name="icon_pack_import_checking_summary">Checking system module and Themes readiness before enabling import.</string>
+    <string name="icon_pack_import_framework_disconnected">Xposed framework is not connected. Enable KeiHome in LSPosed and refresh to import or apply icon packs.</string>
+    <string name="icon_pack_import_framework_read_failed">Could not read Xposed scope status. Refresh to retry before importing.</string>
+    <string name="icon_pack_import_runtime_timed_out">System module status check timed out. Import stays disabled until it responds; tap Refresh to retry.</string>
+    <string name="icon_pack_import_runtime_read_failed">Could not read system module status. Tap Refresh to retry before importing.</string>
+    <string name="icon_pack_import_runtime_not_reported">System module has not reported yet. Confirm system framework is enabled in LSPosed, then refresh.</string>
+    <string name="icon_pack_import_version_mismatch">The loaded system module version does not match this app build. Hot-reload or reboot before importing icon packs.</string>
+    <string name="icon_pack_auto_apply_failed_badge">Auto-apply incomplete</string>
+    <string name="icon_pack_auto_apply_auth_unavailable">Imported into Themes, but automatic apply authorization was unavailable. Open in Themes below to apply manually.</string>
+    <string name="icon_pack_auto_apply_launch_failed">Imported into Themes, but Themes could not be opened automatically. Try opening it manually below.</string>
+    <string name="icon_pack_auto_apply_cancelled">Imported into Themes, but automatic apply did not finish. Open in Themes below to apply manually.</string>
+    <string name="icon_pack_auto_apply_timed_out">Imported into Themes, but waiting for automatic apply timed out. Open in Themes below to check or apply manually.</string>
 </resources>

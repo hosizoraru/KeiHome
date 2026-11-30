@@ -121,14 +121,13 @@ internal fun ExtraIconsPage(model: HomeViewModel, modifier: Modifier, padding: P
     icon.label.contains(term, ignoreCase = true) || icon.packageName.contains(term, ignoreCase = true) ||
       names.getValue(icon).contains(term, ignoreCase = true)
   }
-  val extraFailure = packs.nativeResult?.takeIf {
-    (!it.imported || it.convertedReady == false) && !packs.preparing &&
-      (it.pending || packs.nativeImporting == null)
-  }
-  val extraError = packs.error?.takeIf { it.isNotBlank() && !packs.preparing }
+  val framework by model.framework.collectAsStateWithLifecycle()
+  val runtime by model.runtime.collectAsStateWithLifecycle()
+  val readiness = nativeIconImportReadiness(framework, runtime)
+  val extraAlert = activeIconPackImportAlert(packs)
   val listState = rememberLazyListState()
   val activePack = model.currentFallbackSource(
-    model.runtime.collectAsStateWithLifecycle().value.report?.iconTheme,
+    runtime.report?.iconTheme,
     packs,
     prefs.colorOsComponents,
   )
@@ -144,12 +143,18 @@ internal fun ExtraIconsPage(model: HomeViewModel, modifier: Modifier, padding: P
     contentPadding = padding,
     verticalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    if (extraFailure != null || extraError != null) {
+    if (!readiness.isReady) {
+      item(key = "readiness", contentType = "readiness") {
+        IconPackImportReadinessBanner(model, framework, runtime)
+      }
+    }
+    if (extraAlert.hasContent) {
       item(key = "failure", contentType = "failure") {
         IconPackImportFailureBanner(
           state = packs,
-          result = extraFailure,
-          errorText = extraError,
+          result = extraAlert.result,
+          errorText = extraAlert.errorText,
+          autoApplyIssue = extraAlert.autoApplyIssue,
           manualThemeFallback = prefs.manualThemeFallback,
           onRecheck = model::recheckNativeIconImport,
           onDismiss = model::dismissIconPackImportFailure,

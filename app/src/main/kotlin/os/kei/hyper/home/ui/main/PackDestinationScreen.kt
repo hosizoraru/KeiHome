@@ -215,18 +215,21 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
         ExtraIconsPage(model, contentModifier, padding)
       } else if (fallbackSettings) {
         val packState by model.iconPacks.collectAsStateWithLifecycle()
-        val failure = packState.nativeResult?.takeIf {
-          (!it.imported || it.convertedReady == false) && !packState.preparing &&
-            (it.pending || packState.nativeImporting == null)
-        }
-        val errorText = packState.error?.takeIf { it.isNotBlank() && !packState.preparing }
+        val framework by model.framework.collectAsStateWithLifecycle()
+        val runtime by model.runtime.collectAsStateWithLifecycle()
+        val readiness = nativeIconImportReadiness(framework, runtime)
+        val alert = activeIconPackImportAlert(packState)
         Column(contentModifier.verticalScroll(rememberScrollState(), overscrollEffect = null).padding(padding),
           verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          if (failure != null || errorText != null) {
+          if (!readiness.isReady) {
+            IconPackImportReadinessBanner(model, framework, runtime)
+          }
+          if (alert.hasContent) {
             IconPackImportFailureBanner(
               state = packState,
-              result = failure,
-              errorText = errorText,
+              result = alert.result,
+              errorText = alert.errorText,
+              autoApplyIssue = alert.autoApplyIssue,
               manualThemeFallback = prefs.manualThemeFallback,
               onRecheck = model::recheckNativeIconImport,
               onDismiss = model::dismissIconPackImportFailure,
@@ -237,7 +240,9 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
         }
       } else if (fallback) {
         val packState by model.iconPacks.collectAsStateWithLifecycle()
+        val framework by model.framework.collectAsStateWithLifecycle()
         val runtime by model.runtime.collectAsStateWithLifecycle()
+        val readiness = nativeIconImportReadiness(framework, runtime)
         val updateNeeded by model.iconPackUpdateNeeded.collectAsStateWithLifecycle()
         val currentFingerprint by model.currentPackBuildFingerprint.collectAsStateWithLifecycle()
         val customState by model.customIcons.state.collectAsStateWithLifecycle()
@@ -262,18 +267,18 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
           expectedBaseSourceId = activePack?.id,
           expectedFingerprint = currentFingerprint,
         ) != null
-        val failure = packState.nativeResult?.takeIf {
-          (!it.imported || it.convertedReady == false) && !packState.preparing &&
-            (it.pending || packState.nativeImporting == null)
-        }
-        val errorText = packState.error?.takeIf { it.isNotBlank() && !packState.preparing }
+        val alert = activeIconPackImportAlert(packState)
         Column(contentModifier.verticalScroll(rememberScrollState(), overscrollEffect = null).padding(padding),
           verticalArrangement = Arrangement.spacedBy(12.dp)) {
-          if (failure != null || errorText != null) {
+          if (!readiness.isReady) {
+            IconPackImportReadinessBanner(model, framework, runtime)
+          }
+          if (alert.hasContent) {
             IconPackImportFailureBanner(
               state = packState,
-              result = failure,
-              errorText = errorText,
+              result = alert.result,
+              errorText = alert.errorText,
+              autoApplyIssue = alert.autoApplyIssue,
               manualThemeFallback = prefs.manualThemeFallback,
               onRecheck = model::recheckNativeIconImport,
               onDismiss = model::dismissIconPackImportFailure,

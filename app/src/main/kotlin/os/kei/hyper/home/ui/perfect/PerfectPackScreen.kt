@@ -30,7 +30,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Date
-import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.SystemIconFallback
 import os.kei.hyper.home.iconpack.perfect.PerfectIconOptions
@@ -62,6 +61,8 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import os.kei.hyper.home.ui.main.HomeViewModel
 import os.kei.hyper.home.ui.main.IconPackCard
+import os.kei.hyper.home.ui.main.IconPackImportFailureBanner
+import os.kei.hyper.home.ui.main.IconPackImportReadinessBanner
 import os.kei.hyper.home.ui.main.MetadataPill
 import os.kei.hyper.home.ui.main.PackHelpAction
 import os.kei.hyper.home.ui.main.PageActionFab
@@ -70,6 +71,8 @@ import os.kei.hyper.home.ui.main.StatusOverviewCard
 import os.kei.hyper.home.ui.main.StatusTone
 import os.kei.hyper.home.ui.main.actionIcon
 import os.kei.hyper.home.ui.main.activeCatalogPackId
+import os.kei.hyper.home.ui.main.activeIconPackImportAlert
+import os.kei.hyper.home.ui.main.nativeIconImportReadiness
 
 @Composable
 internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenResources: () -> Unit,
@@ -231,6 +234,35 @@ internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenReso
           }
         }
       }
+      item("import-status-top") {
+        if (state.pack == null) {
+          val runtime by vm.runtime.collectAsStateWithLifecycle()
+          val framework by vm.framework.collectAsStateWithLifecycle()
+          val readiness = nativeIconImportReadiness(framework, runtime)
+          val importAlert = activeIconPackImportAlert(packs)
+          if (!readiness.isReady || importAlert.hasContent) {
+            Column(
+              Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+              verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+              if (!readiness.isReady) {
+                IconPackImportReadinessBanner(vm, framework, runtime)
+              }
+              if (importAlert.hasContent) {
+                IconPackImportFailureBanner(
+                  state = packs,
+                  result = importAlert.result,
+                  errorText = importAlert.errorText,
+                  autoApplyIssue = importAlert.autoApplyIssue,
+                  manualThemeFallback = prefs.manualThemeFallback,
+                  onRecheck = vm::recheckNativeIconImport,
+                  onDismiss = vm::dismissIconPackImportFailure,
+                )
+              }
+            }
+          }
+        }
+      }
       item("connection") {
         Card(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
           PerfectConnectionSettings(enabled = !busy, onSaved = { vm.perfectPacks.checkUpdates() })
@@ -248,11 +280,25 @@ internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenReso
         state.pack?.let { card ->
           val runtime by vm.runtime.collectAsStateWithLifecycle()
           val framework by vm.framework.collectAsStateWithLifecycle()
-          val ready = framework.connected && framework.snapshot?.themesInScope == true &&
-            runtime.report?.moduleVersion == BuildConfig.VERSION_CODE.toLong() &&
-            !runtime.readFailed && !runtime.timedOut
+          val readiness = nativeIconImportReadiness(framework, runtime)
+          val ready = readiness.isReady
+          val importAlert = activeIconPackImportAlert(packs)
           Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!ready) {
+              IconPackImportReadinessBanner(vm, framework, runtime)
+            }
+            if (importAlert.hasContent) {
+              IconPackImportFailureBanner(
+                state = packs,
+                result = importAlert.result,
+                errorText = importAlert.errorText,
+                autoApplyIssue = importAlert.autoApplyIssue,
+                manualThemeFallback = prefs.manualThemeFallback,
+                onRecheck = vm::recheckNativeIconImport,
+                onDismiss = vm::dismissIconPackImportFailure,
+              )
+            }
             val sourceId = prefs.systemIconFallback.sourceId(card.pack.id)
             val activeId = runtime.report?.iconTheme?.localId
             IconPackCard(card, vm.packPreviews, prefs.iconPackAppearance,

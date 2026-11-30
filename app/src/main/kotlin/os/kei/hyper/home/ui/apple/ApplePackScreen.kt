@@ -84,6 +84,7 @@ import os.kei.hyper.home.ui.main.PackHelpAction
 import os.kei.hyper.home.ui.main.PackInfoCard
 import os.kei.hyper.home.ui.main.PageActionFab
 import os.kei.hyper.home.ui.main.PageActionIcon
+import os.kei.hyper.home.ui.main.RefreshAction
 import os.kei.hyper.home.ui.main.SnapshotIdentity
 import os.kei.hyper.home.ui.main.actionIcon
 import os.kei.hyper.home.ui.main.rememberLocalSearch
@@ -385,6 +386,7 @@ internal fun ApplePackScreen(
                 else -> PackGuidancePage.APPLE_MAPPINGS
               },
             )
+            if (main) RefreshAction(model, 3)
             if (!main && !search) {
               AppleMappingFilterMenu(
                 mappingFilter, regionFilter, regions, matchedOnly,
@@ -572,13 +574,19 @@ internal fun ApplePackScreen(
           }
           state.error?.let { error ->
             item("error") {
-              PackInfoCard(stringResource(when (error) {
-                ApplePackError.LIMITED -> R.string.apple_error_limited
-                ApplePackError.EMPTY -> R.string.apple_error_empty
-                ApplePackError.NETWORK -> R.string.apple_error_network
-                ApplePackError.GENERATION -> R.string.apple_error_generation
-                ApplePackError.SIZE -> R.string.apple_error_size
-              }))
+              Card(Modifier.fillMaxWidth().testTag("apple.generation.error"), insideMargin = PaddingValues(16.dp)) {
+                top.yukonga.miuix.kmp.basic.Text(
+                  stringResource(when (error) {
+                    ApplePackError.LIMITED -> R.string.apple_error_limited
+                    ApplePackError.EMPTY -> R.string.apple_error_empty
+                    ApplePackError.NETWORK -> R.string.apple_error_network
+                    ApplePackError.GENERATION -> R.string.apple_error_generation
+                    ApplePackError.SIZE -> R.string.apple_error_size
+                  }),
+                  style = MiuixTheme.textStyles.footnote1,
+                  color = MiuixTheme.colorScheme.error,
+                )
+              }
             }
           }
         }

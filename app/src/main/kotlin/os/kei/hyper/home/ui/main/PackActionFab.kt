@@ -13,7 +13,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.R
 import os.kei.hyper.home.status.openNativeThemeDetail
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
@@ -56,8 +55,7 @@ internal fun PackActionFab(model: HomeViewModel, page: Int, section: String,
     exit = scaleOut(Os4Motion.stateSpring(), targetScale = 0.86f) + fadeOut(tween(140)),
     label = "pack-action-fab",
   ) {
-    val ready = framework.connected && framework.snapshot?.themesInScope == true &&
-      runtime.report?.moduleVersion == BuildConfig.VERSION_CODE.toLong() && !runtime.readFailed && !runtime.timedOut
+    val ready = nativeIconImportReadiness(framework, runtime).isReady
     val description = stringResource(if (busy && state.preparing) R.string.pack_action_preparing
       else if (busy) R.string.icon_pack_importing else if (pending != null) R.string.pack_apply_native else if (update)
       R.string.pack_action_update else R.string.pack_action_install)

@@ -1,0 +1,377 @@
+// SPDX-License-Identifier: Apache-2.0
+#include "icon_dimming_profile.h"
+#include "arm64_aot_analyzer.h"
+#include "arm64_dart_entry_index.h"
+
+namespace {
+using WordMask = kh::arm64::WordMask;
+
+constexpr WordMask kBuildDisableIcon[] = {
+    {0xa9bf79fdu, 0xffffffffu}, {0xaa0f03fdu, 0xffffffffu},
+    {0xd10061efu, 0xffffffffu}, {0xaa0203e0u, 0xffffffffu},
+    {0xf81f83a2u, 0xffffffffu}, {0xf9403f40u, 0xffffffffu},
+    {0xf9400000u, 0xffc003ffu}, {0xf9402370u, 0xffffffffu},
+    {0x6b10001fu, 0xffffffffu}, {0x54000081u, 0xffffffffu},
+    {0x91408362u, 0xffff83ffu}, {0xf9400042u, 0xfff803ffu},
+    {0x94000000u, 0xfc000000u}, {0xaa0003e1u, 0xffffffffu},
+    {0xf81f03a0u, 0xffffffffu}, {0x94000000u, 0xfc000000u},
+    {0xf85f03a0u, 0xffffffffu}, {0xb840b001u, 0xffffffffu},
+    {0x8b1c8021u, 0xffffffffu}, {0xf81e83a1u, 0xffffffffu},
+    {0x6b16003fu, 0xffffffffu}, {0x54000140u, 0xffffffffu},
+    {0xf85f83a0u, 0xffffffffu}, {0x94000000u, 0xfc000000u},
+    {0xf85e83a1u, 0xffffffffu}, {0xb800f001u, 0xffffffffu},
+    {0xf85f83a1u, 0xffffffffu}, {0xb800b001u, 0xffffffffu},
+    {0xaa1d03efu, 0xffffffffu}, {0xa8c179fdu, 0xffffffffu},
+    {0xd65f03c0u, 0xffffffffu}, {0xf85f83a1u, 0xffffffffu},
+    {0xaa0103e0u, 0xffffffffu}, {0xaa1d03efu, 0xffffffffu},
+    {0xa8c179fdu, 0xffffffffu}, {0xd65f03c0u, 0xffffffffu},
+};
+
+constexpr WordMask kWrapWithDisable[] = {
+    {0xa9bf79fdu, 0xffffffffu}, {0xaa0f03fdu, 0xffffffffu},
+    {0xd10041efu, 0xffffffffu}, {0xaa0203e0u, 0xffffffffu},
+    {0xf81f83a2u, 0xffffffffu}, {0xb842b022u, 0xffffffffu},
+    {0x8b1c8042u, 0xffffffffu}, {0xf9402370u, 0xffffffffu},
+    {0x6b10005fu, 0xffffffffu}, {0x54000300u, 0xffffffffu},
+    {0xb8477041u, 0xffffffffu}, {0x8b1c8021u, 0xffffffffu},
+    {0x36200081u, 0xffffffffu}, {0xaa1d03efu, 0xffffffffu},
+    {0xa8c179fdu, 0xffffffffu}, {0xd65f03c0u, 0xffffffffu},
+    {0xf9403f40u, 0xffffffffu}, {0xf9400000u, 0xffc003ffu},
+    {0xf9402370u, 0xffffffffu}, {0x6b10001fu, 0xffffffffu},
+    {0x54000081u, 0xffffffffu}, {0x91408362u, 0xffff83ffu},
+    {0xf9400042u, 0xfff803ffu}, {0x94000000u, 0xfc000000u},
+    {0xaa0003e1u, 0xffffffffu}, {0xf81f03a0u, 0xffffffffu},
+    {0x94000000u, 0xfc000000u}, {0xf85f03a1u, 0xffffffffu},
+    {0xf85f83a2u, 0xffffffffu}, {0x94000000u, 0xfc000000u},
+    {0xaa1d03efu, 0xffffffffu}, {0xa8c179fdu, 0xffffffffu},
+    {0xd65f03c0u, 0xffffffffu}, {0x91400769u, 0xfffc07ffu},
+    {0xf9400129u, 0xfff803ffu}, {0x94000000u, 0xfc000000u},
+};
+
+constexpr WordMask kAddDisableColor[] = {
+    {0xa9bf79fdu, 0xffffffffu}, {0xaa0f03fdu, 0xffffffffu},
+    {0xd10041efu, 0xffffffffu}, {0xaa0103e0u, 0xffffffffu},
+    {0xf81f83a1u, 0xffffffffu}, {0xb842b001u, 0xffffffffu},
+    {0x8b1c8021u, 0xffffffffu}, {0xf9402370u, 0xffffffffu},
+    {0x6b10003fu, 0xffffffffu}, {0x54000740u, 0xffffffffu},
+    {0xb8477022u, 0xffffffffu}, {0x8b1c8042u, 0xffffffffu},
+    {0x36200302u, 0xffffffffu}, {0xd2802871u, 0xfffffc7fu},
+    {0xb8716822u, 0xffffffffu}, {0x8b1c8042u, 0xffffffffu},
+    {0xaa0203e1u, 0xffffffffu}, {0x94000000u, 0xfc000000u},
+    {0xaa0003e2u, 0xffffffffu}, {0xf85f83a3u, 0xffffffffu},
+    {0xb842b060u, 0xffffffffu}, {0x8b1c8000u, 0xffffffffu},
+    {0xd2802871u, 0xfffffc7fu}, {0xb8716801u, 0xffffffffu},
+    {0x8b1c8021u, 0xffffffffu}, {0xf8473024u, 0xffffffffu},
+    {0x937f7880u, 0xffffffffu}, {0xeb80049fu, 0xffffffffu},
+    {0x54000060u, 0xffffffffu}, {0x94000000u, 0xfc000000u},
+    {0xf8007004u, 0xffffffffu}, {0xaa0203e1u, 0xffffffffu},
+    {0xaa0003e2u, 0xffffffffu}, {0x94000000u, 0xfc000000u},
+    {0x372003a0u, 0xffffffffu}, {0xf85f83a0u, 0xffffffffu},
+    {0xf9403f40u, 0xffffffffu}, {0xf9400000u, 0xffc003ffu},
+    {0xf9402370u, 0xffffffffu}, {0x6b10001fu, 0xffffffffu},
+    {0x54000081u, 0xffffffffu}, {0x91408362u, 0xffff83ffu},
+    {0xf9400042u, 0xfff803ffu}, {0x94000000u, 0xfc000000u},
+    {0xaa0003e1u, 0xffffffffu}, {0xf81f03a0u, 0xffffffffu},
+    {0x94000000u, 0xfc000000u}, {0xf85f83a0u, 0xffffffffu},
+    {0xb840b002u, 0xffffffffu}, {0x8b1c8042u, 0xffffffffu},
+    {0xf9402370u, 0xffffffffu}, {0x6b10005fu, 0xffffffffu},
+    {0x54000240u, 0xffffffffu}, {0xf85f03a1u, 0xffffffffu},
+    {0x94000000u, 0xfc000000u}, {0xf85f83a1u, 0xffffffffu},
+    {0xb800b020u, 0xffffffffu}, {0x385ff030u, 0xffffffffu},
+    {0x385ff011u, 0xffffffffu}, {0x8a500a30u, 0xffffffffu},
+    {0xea5c821fu, 0xffffffffu}, {0x54000040u, 0xffffffffu},
+    {0x94000000u, 0xfc000000u}, {0xaa1603e0u, 0xffffffffu},
+    {0xaa1d03efu, 0xffffffffu}, {0xa8c179fdu, 0xffffffffu},
+    {0xd65f03c0u, 0xffffffffu}, {0x91400769u, 0xfffc07ffu},
+    {0xf9400129u, 0xfff803ffu}, {0x94000000u, 0xfc000000u},
+    {0x91420369u, 0xffff83ffu}, {0xf9400129u, 0xfff803ffu},
+    {0x94000000u, 0xfc000000u},
+};
+
+constexpr WordMask kUpdateFilterHead[] = {
+    {0xa9bf79fdu, 0xffffffffu}, {0xaa0f03fdu, 0xffffffffu},
+    {0xd10181efu, 0xffffffffu}, {0xf81e83a1u, 0xffffffffu},
+    {0xf840f020u, 0xffffffffu}, {0xf100001fu, 0xffffffffu},
+    {0x540000edu, 0xffffffffu}, {0xd370bc02u, 0xffffffffu},
+    {0xf8417020u, 0xffffffffu}, {0xaa000043u, 0xffffffffu},
+    {0xaa0303e0u, 0xffffffffu}, {0x9100c2c2u, 0xffffffffu},
+    {0x1400000au, 0xffffffffu}, {0xf8417020u, 0xffffffffu},
+    {0xf100001fu, 0xffffffffu}, {0x540000adu, 0xffffffffu},
+};
+
+constexpr WordMask kUpdateFilterColorBranch[] = {
+    {0xfc1b83a2u, 0xffffffffu}, {0x94000000u, 0xfc000000u},
+    {0xaa0003e1u, 0xffffffffu}, {0x91403360u, 0xfffffbffu},
+    {0xf9400000u, 0xfff803ffu}, {0xf81f83a1u, 0xffffffffu},
+    {0xb8027020u, 0xffffffffu}, {0xfc5b83a0u, 0xffffffffu},
+    {0xfc007020u, 0xffffffffu}, {0x1e6e1000u, 0xffffffffu},
+    {0xfc00f020u, 0xffffffffu}, {0xfc017020u, 0xffffffffu},
+    {0xfc01f020u, 0xffffffffu}, {0x94000000u, 0xfc000000u},
+    {0xaa0003e1u, 0xffffffffu}, {0xf85f83a0u, 0xffffffffu},
+    {0xb8007020u, 0xffffffffu}, {0x91400360u, 0xffff83ffu},
+    {0xf9400000u, 0xfff803ffu}, {0xb800b020u, 0xffffffffu},
+    {0xd2800020u, 0xffffffffu}, {0xf8013020u, 0xffffffffu},
+    {0xaa0103e0u, 0xffffffffu}, {0x140000b9u, 0xffffffffu},
+    {0x1e6e1000u, 0xffffffffu}, {0xf840f001u, 0xffffffffu},
+};
+
+constexpr WordMask kFolderDisableSlice[] = {
+    {0x94000000u, 0xfc000000u}, {0x37200260u, 0xffffffffu},
+    {0xf85c03a0u, 0xffffffffu}, {0xf9403f40u, 0xffffffffu},
+    {0xf9400000u, 0xffc003ffu}, {0xf9402370u, 0xffffffffu},
+    {0x6b10001fu, 0xffffffffu}, {0x54000081u, 0xffffffffu},
+    {0x91408362u, 0xffff83ffu}, {0xf9400042u, 0xfff803ffu},
+    {0x94000000u, 0xfc000000u}, {0xaa0003e1u, 0xffffffffu},
+    {0xf81e03a0u, 0xffffffffu}, {0x94000000u, 0xfc000000u},
+    {0xf85c03a0u, 0xffffffffu}, {0xb842b002u, 0xfffebfffu},
+    {0x8b1c8042u, 0xffffffffu}, {0xf85e03a1u, 0xffffffffu},
+    {0x94000000u, 0xfc000000u}, {0x14000002u, 0xffffffffu},
+    {0xf85e83a0u, 0xffffffffu}, {0xaa0003e1u, 0xffffffffu},
+    {0xf85f83a0u, 0xffffffffu},
+};
+
+constexpr WordMask kBuildLayoutHead[] = {
+    {0xa9bf79fdu, 0xffffffffu}, {0xaa0f03fdu, 0xffffffffu},
+    {0xd100e1efu, 0xffffffffu}, {0xaa0103e0u, 0xffffffffu},
+    {0xf81f83a1u, 0xffffffffu}, {0xaa0203e1u, 0xffffffffu},
+    {0xf81f03a2u, 0xffffffffu}, {0xf81e83a3u, 0xffffffffu},
+    {0xd2800061u, 0xffffffffu}, {0x94000000u, 0xfc000000u},
+    {0xaa0003e2u, 0xffffffffu}, {0xf85f83a0u, 0xffffffffu},
+    {0xf81e03a2u, 0xffffffffu}, {0xb800f040u, 0xffffffffu},
+    {0xf85e83a1u, 0xffffffffu}, {0xb8013041u, 0xffffffffu},
+    {0xf85f03a3u, 0xffffffffu}, {0xb84a7061u, 0xffff7fffu},
+    {0x8b1c8021u, 0xffffffffu}, {0x37200321u, 0xffffffffu},
+    {0xb841b001u, 0xffffffffu}, {0x8b1c8021u, 0xffffffffu},
+    {0x36200261u, 0xffffffffu}, {0xaa0303e1u, 0xffffffffu},
+};
+
+constexpr WordMask kFontRefreshHead[] = {
+    {0xa9bf79fdu, 0xffffffffu}, {0xaa0f03fdu, 0xffffffffu},
+    {0xd103c1efu, 0xffffffffu}, {0xf9403f40u, 0xffffffffu},
+    {0xf9600000u, 0xfff003ffu}, {0xf9402370u, 0xffffffffu},
+    {0x6b10001fu, 0xffffffffu}, {0x54000081u, 0xffffffffu},
+    {0x91403362u, 0xffffb3ffu}, {0xf9400042u, 0xfff803ffu},
+    {0x94000000u, 0xfc000000u}, {0xaa0003e1u, 0xffffffffu},
+    {0x94000000u, 0xfc000000u}, {0x94000000u, 0xfc000000u},
+    {0xf9403f40u, 0xffffffffu}, {0xf9580000u, 0xfffc03ffu},
+    {0xf9402370u, 0xffffffffu}, {0x6b10001fu, 0xffffffffu},
+};
+
+constexpr WordMask kAllocStubTail[] = {
+    {0xd2800002u, 0xffe0001fu},
+    {0xf2a00002u, 0xffe0001fu},
+    {0x14000000u, 0xfc000000u},
+};
+
+constexpr WordMask kAllocatorBody[] = {
+    {0xd3482c44u, 0xffffffffu},
+    {0xd37cec84u, 0xffffffffu},
+    {0xa9461740u, 0xffffffffu},
+};
+
+bool Reject(const char** why, const char* text) {
+    if (why) *why = text;
+    return false;
+}
+
+uint32_t Word(const IconHighlightImage& im, size_t pc) {
+    return kh::arm64::ReadWord(im, pc);
+}
+
+size_t Call(const IconHighlightImage& im, size_t pc) {
+    return kh::arm64::DecodeBranch26(im, pc, true);
+}
+
+size_t Jump(const IconHighlightImage& im, size_t pc) {
+    return kh::arm64::DecodeBranch26(im, pc, false);
+}
+
+template <size_t N>
+bool Matches(const IconHighlightImage& im, size_t pc, const WordMask (&pattern)[N]) {
+    return kh::arm64::MatchWords(im, pc, pattern, N);
+}
+
+template <size_t N, typename Predicate>
+size_t FindWhere(const IndexedArm64Image& im, const WordMask (&pattern)[N], Predicate accepts) {
+    size_t found = 0;
+    bool ambiguous = false;
+    im.VisitCandidates(im.Covers(pattern, N), [&](size_t pc, uint32_t first) {
+        if ((first & pattern[0].mask) == pattern[0].word && Matches(im, pc, pattern) && accepts(pc)) {
+            if (found) {
+                ambiguous = true;
+                return false;
+            }
+            found = pc;
+        }
+        return true;
+    });
+    return ambiguous ? 0 : found;
+}
+
+uint64_t AllocationTag(const IconHighlightImage& im, size_t pc) {
+    if (!Matches(im, pc, kAllocStubTail)) return 0;
+    const size_t allocator = Jump(im, pc + 8);
+    if (!allocator || !Matches(im, allocator, kAllocatorBody)) return 0;
+    const uint32_t a = Word(im, pc);
+    const uint32_t b = Word(im, pc + 4);
+    return uint64_t{(a >> 5) & 0xffffu} | (uint64_t{(b >> 5) & 0xffffu} << 16u);
+}
+
+size_t ObjectSizeFromTag(uint64_t tag) {
+    return static_cast<size_t>(((tag >> 8u) & 0xfu) * 16u);
+}
+}  // namespace
+
+bool ResolveIconDimming(const IconHighlightImage& image,
+                        IconDimmingProfile* out,
+                        const char** rejection) {
+    if (rejection) *rejection = nullptr;
+    if (!out) return Reject(rejection, "missing icon dimming output");
+    *out = {};
+    if (!ValidateArm64DartImage(image)) return Reject(rejection, "invalid Dart image");
+
+    const IndexedArm64Image indexed(image);
+    const size_t build_disable = FindWhere(indexed, kBuildDisableIcon, [](size_t) { return true; });
+    if (!build_disable) return Reject(rejection, "missing or ambiguous buildDisableIcon");
+    const size_t set_state = Call(image, build_disable + 0x3cu);
+    const size_t alloc_widget = Call(image, build_disable + 0x5cu);
+    const uint64_t widget_tag = AllocationTag(image, alloc_widget);
+    if (!set_state || ObjectSizeFromTag(widget_tag) != 32u) {
+        return Reject(rejection, "invalid buildDisableIcon callees or widget tag");
+    }
+
+    const size_t update_filter = FindWhere(indexed, kUpdateFilterHead, [&](size_t at) {
+        return Matches(image, at + 0x15cu, kUpdateFilterColorBranch);
+    });
+    if (!update_filter) return Reject(rejection, "missing or ambiguous IconDisableFilter._updateFilter");
+    const size_t alloc_color = Call(image, update_filter + 0x160u);
+    const size_t alloc_filter = Call(image, update_filter + 0x190u);
+    const uint64_t color_tag = AllocationTag(image, alloc_color);
+    const uint64_t filter_tag = AllocationTag(image, alloc_filter);
+    const uint32_t color_space_pp = kh::arm64::DecodePoolPair(image, update_filter + 0x168u);
+    const uint32_t blend_mode_pp = kh::arm64::DecodePoolPair(image, update_filter + 0x1a0u);
+    if (ObjectSizeFromTag(color_tag) != 48u || ObjectSizeFromTag(filter_tag) != 32u ||
+            !color_space_pp || !blend_mode_pp) {
+        return Reject(rejection, "invalid Color/_ColorFilter allocation tags or pool offsets");
+    }
+
+    const size_t add_disable = FindWhere(indexed, kAddDisableColor, [&](size_t at) {
+        return Call(image, at + 0xb8u) == set_state && Call(image, at + 0xd8u) == build_disable;
+    });
+    if (!add_disable) return Reject(rejection, "missing or ambiguous ShortcutIconWidget._addDisableColor");
+    const size_t is_disable = Call(image, add_disable + 0x84u);
+    const size_t shortcut_branch_at = add_disable + 0x88u;
+    const uint32_t shortcut_branch_expected = Word(image, shortcut_branch_at);
+    int64_t shortcut_return_target = 0;
+    if (!is_disable ||
+            !kh::arm64::DecodeAnyBranchTarget(shortcut_branch_expected, shortcut_branch_at, &shortcut_return_target) ||
+            size_t(shortcut_return_target) != add_disable + 0xfcu) {
+        return Reject(rejection, "unexpected ShortcutIconWidget._addDisableColor branch layout");
+    }
+    const uint32_t store_this = Word(image, add_disable + 0xdcu);
+    const uint32_t store_icon = Word(image, add_disable + 0xe0u);
+    const int32_t shortcut_this_slot = kh::arm64::DecodeSignedImm9(store_this);
+    const int32_t shortcut_icon_field = kh::arm64::DecodeSignedImm9(store_icon);
+    if (shortcut_this_slot != -8 || shortcut_icon_field != 0xb) {
+        return Reject(rejection, "unexpected ShortcutIconWidget icon slot/field offsets");
+    }
+
+    const size_t wrap_disable = FindWhere(indexed, kWrapWithDisable, [&](size_t at) {
+        return Call(image, at + 0x68u) == set_state && Call(image, at + 0x74u) == build_disable;
+    });
+    if (!wrap_disable) return Reject(rejection, "missing or ambiguous BigShortcutIconWidget._wrapWithDisable");
+    const size_t big_return_at = wrap_disable + 0x34u;
+    const uint32_t big_return_expected = Word(image, big_return_at);
+    if (big_return_expected != 0xaa1d03efu) {
+        return Reject(rejection, "unexpected BigShortcutIconWidget return epilogue");
+    }
+
+    size_t folder_slice = 0;
+    bool folder_ambiguous = false;
+    for (size_t i = 0; i < image.range_count && !folder_ambiguous; ++i) {
+        const auto& r = image.ranges[i];
+        if (!r.executable || r.end <= r.begin) continue;
+        const size_t slice_bytes = sizeof(kFolderDisableSlice) / sizeof(WordMask) * 4u;
+        if (r.end - r.begin < slice_bytes) continue;
+        for (size_t pc = r.begin; pc <= r.end - slice_bytes; pc += 4) {
+            if (Word(image, pc + 4u) != 0x37200260u) continue;
+            if (Call(image, pc) != is_disable) continue;
+            if (!Matches(image, pc, kFolderDisableSlice)) continue;
+            if (Call(image, pc + 0x34u) != set_state ||
+                    Call(image, pc + 0x48u) != build_disable) continue;
+            if (folder_slice) {
+                folder_ambiguous = true;
+                break;
+            }
+            folder_slice = pc;
+        }
+    }
+    if (folder_ambiguous || !folder_slice) return Reject(rejection, "missing or ambiguous FolderPreviewIcon disable site");
+    const size_t folder_load_at = folder_slice + 0x50u;
+    const uint32_t folder_load_expected = Word(image, folder_load_at);
+    const int32_t folder_widget_slot = kh::arm64::DecodeSignedImm9(folder_load_expected);
+    int64_t folder_branch_target = 0;
+    if (!kh::arm64::DecodeAnyBranchTarget(Word(image, folder_slice + 0x04u), folder_slice + 0x04u, &folder_branch_target) ||
+            size_t(folder_branch_target) != folder_load_at ||
+            folder_widget_slot >= 0 || (folder_widget_slot & 7) != 0) {
+        return Reject(rejection, "unexpected FolderPreviewIcon non-disabled load instruction");
+    }
+
+    const size_t build_layout = FindWhere(indexed, kBuildLayoutHead, [&](size_t at) {
+        return Word(image, at + 0x144u) == 0xb8017003u && Word(image, at + 0x148u) == 0xf85d83a1u;
+    });
+    const uint32_t icon_id_pp = build_layout
+            ? kh::arm64::DecodePoolPair(image, build_layout + 0x13cu)
+            : 0u;
+    if (!build_layout || !icon_id_pp) {
+        return Reject(rejection, "missing ShortcutIconWidget._buildLayout icon GetBuilder id");
+    }
+
+    const size_t font_refresh = FindWhere(indexed, kFontRefreshHead, [&](size_t at) {
+        const size_t n1 = Call(image, at + 0x2d8u);
+        const size_t n2 = Call(image, at + 0x3ecu);
+        return n1 != 0 && n1 == n2;
+    });
+    auto valid_refresh_loop = [&](size_t base) {
+        return Word(image, base) == 0xf8417082u &&
+               Word(image, base + 0x04u) == 0xf1000c5fu &&
+               Word(image, base + 0x08u) == 0x5400036au &&
+               Word(image, base + 0x0cu) == 0xaa0503e0u &&
+               Word(image, base + 0x54u) == 0xaa0103e2u &&
+               Word(image, base + 0x58u) == 0xf85303a1u;
+    };
+    if (!font_refresh ||
+            !valid_refresh_loop(font_refresh + 0x27cu) ||
+            !valid_refresh_loop(font_refresh + 0x390u)) {
+        return Reject(rejection, "unexpected DeviceConfig icon refresh loop layout");
+    }
+
+    out->color_tag = color_tag;
+    out->filter_tag = filter_tag;
+    out->widget_tag = widget_tag;
+    out->color_space_pp = color_space_pp;
+    out->blend_mode_pp = blend_mode_pp;
+    out->shortcut_branch_at = shortcut_branch_at;
+    out->shortcut_disabled_resume = add_disable + 0x8cu;
+    out->shortcut_store_resume = add_disable + 0xdcu;
+    out->shortcut_return_resume = size_t(shortcut_return_target);
+    out->shortcut_branch_expected = shortcut_branch_expected;
+    out->shortcut_this_slot = shortcut_this_slot;
+    out->shortcut_icon_field = static_cast<uint32_t>(shortcut_icon_field);
+    out->big_return_at = big_return_at;
+    out->big_return_expected = big_return_expected;
+    out->folder_load_at = folder_load_at;
+    out->folder_load_expected = folder_load_expected;
+    out->folder_widget_slot = folder_widget_slot;
+    out->icon_id_pp = icon_id_pp;
+    out->refresh_loop1_at = font_refresh + 0x284u;
+    out->refresh_loop1_body = font_refresh + 0x288u;
+    out->refresh_loop1_notify = font_refresh + 0x2d0u;
+    out->refresh_loop1_exit = font_refresh + 0x2f0u;
+    out->refresh_loop2_at = font_refresh + 0x398u;
+    out->refresh_loop2_body = font_refresh + 0x39cu;
+    out->refresh_loop2_notify = font_refresh + 0x3e4u;
+    out->refresh_loop2_exit = font_refresh + 0x404u;
+    out->refresh_loop_expected = 0x5400036au;
+    return true;
+}

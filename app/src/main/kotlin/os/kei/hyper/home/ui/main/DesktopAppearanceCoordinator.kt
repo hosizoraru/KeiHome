@@ -60,6 +60,7 @@ internal class DesktopAppearanceCoordinator(
   val splashDarkStyle: StateFlow<SplashDarkStyleUiState> = _splashDarkStyle
 
   val launcherLabels = LauncherLabelSettings(scope) { framework.value.launcherLabelsInScope() }
+  val launcherIconDimming = LauncherIconDimmingSettings(scope) { framework.value.launcherLabelsInScope() }
   val navigationBackdrop = NavigationBackdropSettings(application, scope, {
     framework.value.connected && !framework.value.readFailed && framework.value.snapshot?.systemInScope == true
   }, onScopeChanged)
@@ -117,11 +118,16 @@ internal class DesktopAppearanceCoordinator(
     scope.launch { launcherLabels.read() }
   }
 
+  fun readLauncherIconDimmingSettings() {
+    scope.launch { launcherIconDimming.read() }
+  }
+
   suspend fun readDesktopSettings(section: DesktopSection?) {
     if (section == null || section == DesktopSection.APPEARANCE) {
       launcherLabels.read()
     }
     if (section == null || section == DesktopSection.DARK_MODE) {
+      launcherIconDimming.read()
       wallpaperDimming.read()
       wallpaperDimmingStrength.read()
       if (supportsLowBrightnessContrast()) lowBrightnessContrast.read()
@@ -149,6 +155,7 @@ internal class DesktopAppearanceCoordinator(
     DesktopSection.DARK_MODE -> wallpaperDimming.state.value.readFailed ||
       wallpaperDimmingStrength.state.value.failed ||
       lowBrightnessContrast.state.value.readFailed ||
+      launcherIconDimming.state.value.failed ||
       _splashAppearance.value.readFailed ||
       _splashDarkStyle.value.readFailed
     else -> homeScreenRuntime.readFailed || homeScreenRuntime.timedOut ||
@@ -336,6 +343,7 @@ internal class DesktopAppearanceCoordinator(
   fun reset() {
     _themeEffects.value = ThemeEffectsUiState()
     launcherLabels.reset()
+    launcherIconDimming.reset()
     navigationBackdrop.reset()
     dockGlass.reset()
     launcherGlass.reset()

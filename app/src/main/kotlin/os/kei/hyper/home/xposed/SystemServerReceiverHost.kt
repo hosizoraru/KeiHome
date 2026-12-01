@@ -169,6 +169,10 @@ internal class SystemServerReceiverHost(
       xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Launcher label mode acknowledged; notifying mounted titles")
       launcherControl.requestLauncherUpdate()
     },
+    onLauncherIconDimmingChanged = {
+      xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Launcher icon dimming acknowledged; notifying home screen")
+      launcherControl.requestLauncherUpdate()
+    },
     onDockGlassChanged = {
       xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Dock glass choice acknowledged; notifying native home screen")
       launcherControl.requestLauncherUpdate()

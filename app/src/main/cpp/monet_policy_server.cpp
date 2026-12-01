@@ -48,6 +48,10 @@ uint32_t kh_dock_glass_corner_style = kNativeDockGlassRecentsStyle;
 uint64_t kh_dock_glass_revision = 0u;
 uint64_t kh_dock_glass_notified = 0u;
 uint32_t kh_wallpaper_reconnect_installed = 0u;
+uint32_t kh_icon_dimming_installed = 0u;
+uint32_t kh_icon_dimming_enabled = 0u;
+uint32_t kh_icon_dimming_brightness = kNativeIconDimmingMaxBrightness;
+uint64_t kh_icon_dimming_alpha_bits = 0u;
 }
 
 namespace {
@@ -74,6 +78,7 @@ struct PolicyState {
     uint64_t labels_expires_at;
     uint64_t dock_glass_expires_at;
     uint64_t launcher_glass_expires_at;
+    uint64_t icon_dimming_expires_at;
 };
 
 struct RequestHeader {
@@ -109,7 +114,10 @@ uint32_t InstalledCapabilities() {
     const uint32_t wallpaper_reconnect =
         __atomic_load_n(&kh_wallpaper_reconnect_installed, __ATOMIC_ACQUIRE) == 1u
             ? kNativeWallpaperReconnectCapability : 0u;
-    return monet | materials | labels | dock | glass | wallpaper_reconnect;
+    const uint32_t icon_dimming =
+        __atomic_load_n(&kh_icon_dimming_installed, __ATOMIC_ACQUIRE) == 1u
+            ? kNativeIconDimmingCapability : 0u;
+    return monet | materials | labels | dock | glass | wallpaper_reconnect | icon_dimming;
 }
 
 uint32_t ReadLe32(const uint8_t* bytes) {
@@ -170,6 +178,13 @@ bool ValidateLauncherGlass(const RequestHeader& h) {
 }
 bool ValidateLauncherGlassPair(const RequestHeader& h) {
     return ValidLauncherGlassPolicy(h.foreground) && h.background == 0u && h.count == 0u;
+}
+bool ValidateIconDimming(const RequestHeader& h) {
+    return h.foreground <= 1u && h.count == 0u &&
+           (h.foreground == 0u
+                ? h.background <= kNativeIconDimmingMaxBrightness
+                : (h.background >= kNativeIconDimmingMinBrightness &&
+                   h.background <= kNativeIconDimmingMaxBrightness));
 }
 
 const CommandSpec* FindCommandSpec(uint32_t opcode);
@@ -304,6 +319,33 @@ void DisableLauncherLabels() { SetLauncherLabelMode(0u); }
 
 void DisableLauncherGlass() { RequestLauncherGlassStyle(kLauncherGlassSystem); }
 
+void SetIconDimming(uint32_t enabled, uint32_t brightness) {
+    const uint32_t effective_brightness =
+            enabled != 0u ? brightness : kNativeIconDimmingMaxBrightness;
+    const double alpha = effective_brightness < kNativeIconDimmingMaxBrightness
+            ? static_cast<double>(kNativeIconDimmingMaxBrightness - effective_brightness) /
+              static_cast<double>(kNativeIconDimmingMaxBrightness)
+            : 0.0;
+    uint64_t alpha_bits = 0u;
+    memcpy(&alpha_bits, &alpha, sizeof(alpha_bits));
+    __atomic_store_n(&kh_icon_dimming_alpha_bits, alpha_bits, __ATOMIC_RELEASE);
+    const uint32_t old_brightness = __atomic_exchange_n(
+            &kh_icon_dimming_brightness, effective_brightness, __ATOMIC_ACQ_REL);
+    const uint32_t old_enabled = __atomic_exchange_n(
+            &kh_icon_dimming_enabled, enabled != 0u ? 1u : 0u, __ATOMIC_ACQ_REL);
+    if (old_enabled != (enabled != 0u ? 1u : 0u) ||
+            (enabled != 0u && old_brightness != effective_brightness)) {
+        if (__atomic_load_n(&kh_launcher_labels_installed, __ATOMIC_ACQUIRE) == 1u) {
+            __atomic_fetch_add(&kh_launcher_label_revision, uint64_t{1}, __ATOMIC_ACQ_REL);
+        }
+        if (__atomic_load_n(&kh_dock_glass_installed, __ATOMIC_ACQUIRE) == 1u) {
+            __atomic_fetch_add(&kh_dock_glass_revision, uint64_t{1}, __ATOMIC_ACQ_REL);
+        }
+    }
+}
+
+void DisableIconDimming() { SetIconDimming(0u, kNativeIconDimmingMaxBrightness); }
+
 struct PolicyFeatureSlot {
     uint64_t PolicyState::* expires_at;
     const uint32_t* installed_flag;
@@ -315,6 +357,7 @@ constexpr PolicyFeatureSlot kPolicyFeatureSlots[] = {
     {&PolicyState::dock_glass_expires_at, &kh_dock_glass_installed, DisableDockGlass},
     {&PolicyState::labels_expires_at, &kh_launcher_labels_installed, DisableLauncherLabels},
     {&PolicyState::materials_expires_at, &kh_theme_materials_installed, DisableThemeMaterials},
+    {&PolicyState::icon_dimming_expires_at, &kh_icon_dimming_installed, DisableIconDimming},
 };
 
 void MaintainPolicy(PolicyState* state, uint64_t now) {
@@ -401,6 +444,13 @@ bool CommitLauncherGlassCommand(PolicyState* state, const RequestHeader& header,
     return true;
 }
 
+bool CommitIconDimmingCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
+    state->icon_dimming_expires_at = header.foreground != 0u
+            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetIconDimming(header.foreground, header.background);
+    return true;
+}
+
 constexpr CommandSpec kCommandSpecs[] = {
     {0u, kNativeMonetCapability, ValidateMonetDisable, nullptr},
     {1u, kNativeMonetCapability, ValidateMonetPublish, nullptr},
@@ -414,6 +464,8 @@ constexpr CommandSpec kCommandSpecs[] = {
      CommitLauncherGlassCommand},
     {kNativeLauncherGlassPairCommand, kNativeLauncherGlassPairCapability, ValidateLauncherGlassPair,
      CommitLauncherGlassCommand},
+    {kNativeIconDimmingCommand, kNativeIconDimmingCapability, ValidateIconDimming,
+     CommitIconDimmingCommand},
 };
 
 const CommandSpec* FindCommandSpec(uint32_t opcode) {

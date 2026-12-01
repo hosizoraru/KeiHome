@@ -1,7 +1,7 @@
 <resources>
     <string name="desktop_dark_mode_title">ダークモード設定</string>
     <string name="desktop_dark_mode_summary">ダークスタイル、壁紙、ステータスバーのコントラスト</string>
-    <string name="desktop_dark_mode_wallpaper_group">壁紙</string>
+    <string name="desktop_dark_mode_wallpaper_group">壁紙とホームアイコン</string>
     <string name="desktop_dark_mode_apps_and_statusbar_group">アプリとステータスバー</string>
     <string name="desktop_dark_mode_statusbar">ステータスバーの色反転</string>
     <string name="dark_mode_style_title">KeiHome のダークスタイル</string>
@@ -22,4 +22,15 @@
     <string name="dark_mode_low_contrast">低輝度時にコントラストを下げる</string>
     <string name="dark_mode_low_contrast_summary">システムがダークモードのとき、20 ニト未満で画面の表示を和らげます。</string>
     <string name="dark_mode_low_contrast_scope">コントラストを下げるにはシステムフレームワークのスコープを有効にしてください。</string>
+    <string name="launcher_icon_dimming_title">ダークモードでホームアイコンを暗くする</string>
+    <string name="launcher_icon_dimming_summary">アイコンパックを変更・再生成せず、システムダークモード中のみホームアイコンの輝度をリアルタイムに下げます。</string>
+    <string name="launcher_icon_dimming_scope">ホームアイコンをリアルタイムに減光するにはシステムフレームワークのスコープを有効にしてください。</string>
+    <string name="launcher_icon_dimming_unavailable">システムホームでリアルタイムアイコン減光のネイティブ機能が読み込まれていません。KeiHome 更新後にシステムホームを一度再起動してください。</string>
+    <string name="launcher_icon_dimming_help">システムホームのネイティブ描画経路を使い、ダークモード時のみホーム画面・Dock・閉じたフォルダのプレビュー・大型アイコン（動的アイコンを含む）をリアルタイムに減光します。ライトモードでは自動でオフになり、通知や設定など他の画面には影響しません。\n\nアイコンパックを変更・再生成しないため、純正・テーマストア・サードパーティ製パックのいずれでもスイッチや明るさスライダーの調整が即座に反映されます。</string>
+    <string name="launcher_icon_dimming_brightness_title">アイコンの明るさ</string>
+    <string name="launcher_icon_dimming_brightness_percent">%1$d%%</string>
+    <string name="launcher_icon_dimming_daytime_note">現在はライトモードです。ダークモードに切り替わると自動で適用されます。</string>
+    <string name="launcher_icon_dimming_pack_overlap_note">アイコンパック側のダークモード減光も有効です。併用すると二重に暗くなるため、用途に応じてどちらか一方の選択をおすすめします。</string>
+    <string name="launcher_icon_dimming_link_packs_title">アイコンパック設定へ移動</string>
+    <string name="launcher_icon_dimming_link_packs_summary">ダークアイコン未対応アプリだけをパック生成時に暗くしたい場合は、アイコンパック側の減光をご利用ください。</string>
 </resources>

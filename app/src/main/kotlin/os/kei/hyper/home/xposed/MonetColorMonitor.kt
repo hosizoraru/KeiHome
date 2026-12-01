@@ -35,6 +35,7 @@ internal class MonetColorMonitor(
   private val themePreferences: () -> SharedPreferences? = { null },
   private val onThemeMaterialsChanged: () -> Unit = {},
   private val onLauncherLabelsChanged: () -> Unit = {},
+  private val onLauncherIconDimmingChanged: () -> Unit = {},
   private val onDockGlassChanged: () -> Unit = {},
   private val onLauncherGlassChanged: () -> Unit = {},
   private val onPackageResourcesChanged: (String) -> Unit = {},
@@ -116,6 +117,7 @@ internal class MonetColorMonitor(
     private val materialListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
       if (key == null || key == ThemeEffectsPreferences.KEY ||
         key == os.kei.hyper.home.data.LauncherLabelPreferences.KEY ||
+        os.kei.hyper.home.data.LauncherIconDimmingPreferences.affects(key) ||
         os.kei.hyper.home.data.DockGlassPreferences.isPreferenceKey(key) ||
         key == os.kei.hyper.home.data.LauncherGlassPreferences.KEY ||
         key == os.kei.hyper.home.data.LauncherGlassPreferences.SEARCH_KEY) requestMaterials()
@@ -220,6 +222,12 @@ internal class MonetColorMonitor(
         try {
           if (synchronizer.synchronizeLauncherLabels(context, materialPreferences) { !closed } && !closed)
             onLauncherLabelsChanged()
+        } catch (failure: Exception) {
+          if (!closed) onFailure(failure)
+        }
+        try {
+          if (synchronizer.synchronizeIconDimming(context, materialPreferences) { !closed } && !closed)
+            onLauncherIconDimmingChanged()
         } catch (failure: Exception) {
           if (!closed) onFailure(failure)
         }
@@ -342,6 +350,18 @@ internal class MonetColorMonitor(
           context.registerReceiver(unlockReceiver, IntentFilter(Intent.ACTION_USER_UNLOCKED),
             null, handler, Context.RECEIVER_NOT_EXPORTED)
           registrations.own { context.unregisterReceiver(unlockReceiver) }
+        } catch (failure: Exception) { onFailure(failure) }
+        try {
+          val configurationReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+              if (!closed && intent.action == Intent.ACTION_CONFIGURATION_CHANGED) {
+                requestMaterials()
+              }
+            }
+          }
+          context.registerReceiver(configurationReceiver, IntentFilter(Intent.ACTION_CONFIGURATION_CHANGED),
+            null, handler, Context.RECEIVER_NOT_EXPORTED)
+          registrations.own { context.unregisterReceiver(configurationReceiver) }
         } catch (failure: Exception) { onFailure(failure) }
         try {
           val packageObserver = os.kei.hyper.home.data.PackageChangeObserver(context, handler) { name ->

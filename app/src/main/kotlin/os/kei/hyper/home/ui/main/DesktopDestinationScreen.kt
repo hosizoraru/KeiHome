@@ -119,6 +119,7 @@ private fun DarkModeSettingsContent(model: HomeViewModel, onOpenStatusBarTools: 
   DarkModeSettingsGroup(R.string.desktop_dark_mode_wallpaper_group) {
     WallpaperDimmingSettingsCard(model)
     WallpaperPresetSettingsCard(model)
+    LauncherIconDimmingSettingsCard(model)
   }
   DarkModeSettingsGroup(R.string.desktop_dark_mode_apps_and_statusbar_group) {
     DesktopIconSettings(model, DesktopFeature.SPLASH)

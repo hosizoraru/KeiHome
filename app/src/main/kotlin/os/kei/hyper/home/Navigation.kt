@@ -12,10 +12,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
@@ -67,6 +69,13 @@ import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.nav.transition.NavTransitions
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.NavigationItem
+
+internal class KeiHomeQuickNavigator(
+  val openDesktopDarkMode: () -> Unit = {},
+  val openIconPacks: () -> Unit = {},
+)
+
+internal val LocalKeiHomeQuickNav = staticCompositionLocalOf { KeiHomeQuickNavigator() }
 
 @Composable
 internal fun MainNavigation(
@@ -164,7 +173,22 @@ internal fun MainNavigation(
   val backdrop = rememberKeiHomeBlurBackdrop()
   val railEnabled = backStack.firstOrNull() == Main &&
     backStack.all { it is PackRoute || it is DesktopRoute || it is SettingsRoute || it == Main }
-  KeiHomeAdaptiveNavigation(
+  val quickNavigator = remember(tabNavigation, backStack, focus) {
+    KeiHomeQuickNavigator(
+      openDesktopDarkMode = {
+        focus.clearFocus(force = true)
+        val route = DesktopRoute(DesktopSection.DARK_MODE.route)
+        if (backStack.lastOrNull() != route) backStack.add(route)
+      },
+      openIconPacks = {
+        focus.clearFocus(force = true)
+        tabNavigation.jumpToPage(MainTab.PACKS.ordinal)
+        while (backStack.size > 1) back()
+      },
+    )
+  }
+  CompositionLocalProvider(LocalKeiHomeQuickNav provides quickNavigator) {
+    KeiHomeAdaptiveNavigation(
     items = navigation,
     selectedIndex = section.ordinal,
     onSelect = { index ->
@@ -254,6 +278,7 @@ internal fun MainNavigation(
           if (backStack.lastOrNull() == ReleaseNotesUpgradeRoute) back()
         })
       }
+    }
     }
   }
 }

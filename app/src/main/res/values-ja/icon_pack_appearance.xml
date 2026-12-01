@@ -9,7 +9,9 @@
     <string name="icon_pack_appearance_dim">夜間に暗くする</string>
     <string name="icon_pack_dark_dimming_title">ダークモードでアイコンを暗くする</string>
     <string name="icon_pack_dark_dimming_summary">ダークモード時にアイコンの輝度を下げ、パック未収録のアプリも対象に含めます。</string>
-    <string name="icon_pack_dark_dimming_help">ダークモード時に対象アイコンを 214/255 に減光し、ライトモード時は元のまま保ちます。ダーク素材のないアプリ（パック未収録のインストール済みアプリを含む）のみに適用するか、すべてのアイコンに適用するかを選べます。「元のアイコンを保持」したアプリとライブ動的アイコンは変更されません。次回の取り込み・更新から反映されます。</string>
+    <string name="icon_pack_dark_dimming_help">アイコンパック生成時に対象アイコンをダークモード用 214/255 へ静的に減光し、ライトモード時は元のまま保ちます。ダーク素材がないアプリ（未収録アプリを含む）のみを暗くしたい場合に適しており、「元のアイコンを保持」したアプリとライブ動的アイコンは変更されません。次回の取り込み・更新から反映されます。\n\nアイコンパックを変更・再生成せず、スライダーでホーム画面のアイコン明るさをリアルタイムに調整したい場合は「ホーム → ダークモード設定」のリアルタイム減光をご利用ください。</string>
+    <string name="icon_pack_dark_dimming_link_desktop_title">ホーム → ダークモード設定を開く</string>
+    <string name="icon_pack_dark_dimming_link_desktop_summary">アイコンパックを再生成せず、ダークモード連動でホームアイコンをリアルタイムに減光します。</string>
     <string name="icon_pack_dark_dimming_scope_title">減光の対象範囲</string>
     <string name="icon_pack_dark_dimming_scope_unadapted">ダークアイコン未対応のアプリのみ</string>
     <string name="icon_pack_dark_dimming_scope_unadapted_summary">ダーク素材があるアイコンはそのまま保ち、ライト専用アイコンと未収録アプリのみ夜間に暗くします。</string>

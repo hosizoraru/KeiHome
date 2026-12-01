@@ -218,6 +218,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   val splashAppearance: StateFlow<ThemeEffectsUiState> get() = desktopCoordinator.splashAppearance
   val splashDarkStyle: StateFlow<SplashDarkStyleUiState> get() = desktopCoordinator.splashDarkStyle
   val launcherLabels: LauncherLabelSettings get() = desktopCoordinator.launcherLabels
+  val launcherIconDimming: LauncherIconDimmingSettings get() = desktopCoordinator.launcherIconDimming
   val navigationBackdrop: NavigationBackdropSettings get() = desktopCoordinator.navigationBackdrop
   val dockGlass: DockGlassSettings get() = desktopCoordinator.dockGlass
   val launcherGlass: LauncherGlassSettings get() = desktopCoordinator.launcherGlass
@@ -231,6 +232,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   fun readDockGlassSettings() = desktopCoordinator.readDockGlassSettings()
   fun readLauncherGlassSettings() = desktopCoordinator.readLauncherGlassSettings()
   fun readLauncherLabelSettings() = desktopCoordinator.readLauncherLabelSettings()
+  fun readLauncherIconDimmingSettings() = desktopCoordinator.readLauncherIconDimmingSettings()
   fun setPreserveSystemMaterials(enabled: Boolean) = desktopCoordinator.setPreserveSystemMaterials(enabled)
   fun setSplashAppearance(enabled: Boolean) = desktopCoordinator.setSplashAppearance(enabled)
   fun setSplashDarkStyle(style: os.kei.hyper.home.data.SplashDarkStyle) = desktopCoordinator.setSplashDarkStyle(style)
@@ -501,7 +503,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         delay(5_000)
       }
     }
-    if (section != DesktopSection.ICONS && section != DesktopSection.DARK_MODE) {
+    if (section != DesktopSection.ICONS) {
       while (true) {
         refreshHomeScreenStatus()
         delay(5_000)
@@ -532,7 +534,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         if (page == 5) {
           readFramework()
           desktopCoordinator.readDesktopSettings(desktopSection)
-          if (desktopSection != DesktopSection.ICONS && desktopSection != DesktopSection.DARK_MODE) {
+          if (desktopSection != DesktopSection.ICONS) {
             refreshHomeScreenStatus()
           }
           val failed = framework.value.readFailed ||

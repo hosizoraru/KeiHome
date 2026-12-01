@@ -119,6 +119,7 @@ fun Os4InfoPopup(
     leadSummary = leadSummary,
     horizontalAlignment = horizontalAlignment,
     helpTag = helpTag,
+    links = emptyList(),
     onOpenChange = null,
   ) { state ->
     CompositionLocalProvider(LocalKeiHomeBackdrop provides backdrop) {
@@ -160,6 +161,7 @@ internal fun Os4TitleInfoButton(
   iconSize: Dp = 18.dp,
   presentation: Os4InfoPresentation = Os4InfoPresentation.Auto,
   helpTag: String? = null,
+  links: List<Os4ExplanationLink> = emptyList(),
   onOpenChange: ((Boolean) -> Unit)? = null,
 ) {
   val contentDescription = stringResource(R.string.preference_help_for, title)
@@ -177,6 +179,7 @@ internal fun Os4TitleInfoButton(
     leadSummary = leadSummary,
     horizontalAlignment = Alignment.Start,
     helpTag = helpTag,
+    links = links,
     onOpenChange = onOpenChange,
   ) { state ->
     IconButton(
@@ -220,6 +223,7 @@ internal fun Os4ExplainedTitleRow(
   infoIconSize: Dp = 18.dp,
   presentation: Os4InfoPresentation = Os4InfoPresentation.Auto,
   helpTag: String? = null,
+  links: List<Os4ExplanationLink> = emptyList(),
   onOpenChange: ((Boolean) -> Unit)? = null,
 ) {
   Row(
@@ -245,6 +249,7 @@ internal fun Os4ExplainedTitleRow(
       iconSize = infoIconSize,
       presentation = presentation,
       helpTag = helpTag,
+      links = links,
       onOpenChange = onOpenChange,
     )
   }
@@ -274,11 +279,13 @@ private fun Os4InfoTriggerCore(
   leadSummary: String?,
   horizontalAlignment: Alignment.Horizontal,
   helpTag: String?,
+  links: List<Os4ExplanationLink>,
   onOpenChange: ((Boolean) -> Unit)?,
   trigger: @Composable (Os4InfoTriggerState) -> Unit,
 ) {
-  val useSheet = remember(summary, presentation) {
-    shouldUseSheetForExplanation(summary, presentation)
+  val hasLinks = links.isNotEmpty()
+  val useSheet = remember(summary, presentation, hasLinks) {
+    shouldUseSheetForExplanation(summary, presentation, hasLinks = hasLinks)
   }
   val expandedStateLabel = stringResource(R.string.info_os4_expanded)
   val collapsedStateLabel = stringResource(R.string.info_os4_collapsed)
@@ -319,6 +326,7 @@ private fun Os4InfoTriggerCore(
         leadSummary = leadSummary,
         onDismiss = { showSheet = false },
         scrollState = sheetCardScroll,
+        links = links,
       )
     }
     return

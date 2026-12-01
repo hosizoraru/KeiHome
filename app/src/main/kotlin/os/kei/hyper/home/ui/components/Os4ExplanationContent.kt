@@ -16,6 +16,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +25,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
@@ -34,15 +36,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import os.kei.hyper.home.R
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
+import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+@Immutable
+internal data class Os4ExplanationLink(
+  val title: String,
+  val summary: String? = null,
+  val tag: String? = null,
+  val onClick: () -> Unit,
+)
 
 enum class Os4InfoPresentation {
   /** Morphing OS4 Glass popup for concise/medium tips; scrollable OS4 Glass sheet for long guides. */
@@ -99,10 +111,12 @@ internal fun explanationVisualUnits(text: String): Int {
 internal fun shouldUseSheetForExplanation(
   explanation: String,
   presentation: Os4InfoPresentation,
-): Boolean = when (presentation) {
-  Os4InfoPresentation.Popup -> false
-  Os4InfoPresentation.Sheet -> true
-  Os4InfoPresentation.Auto -> {
+  hasLinks: Boolean = false,
+): Boolean = when {
+  hasLinks -> true
+  presentation == Os4InfoPresentation.Popup -> false
+  presentation == Os4InfoPresentation.Sheet -> true
+  else -> {
     val normalized = explanation.replace("\r\n", "\n").trim()
     val explicitParagraphs = normalized.split(Regex("\\n\\s*\\n+"))
       .count { it.isNotBlank() }
@@ -367,6 +381,7 @@ internal fun Os4ExplanationSheetBody(
   dismissLabel: String = stringResource(R.string.pack_guidance_done),
   showDismissButton: Boolean = true,
   scrollState: ScrollState? = null,
+  links: List<Os4ExplanationLink> = emptyList(),
 ) {
   val items = remember(explanation) { parseOs4ExplanationItems(explanation) }
   Os4ExplanationSheetBody(
@@ -378,6 +393,7 @@ internal fun Os4ExplanationSheetBody(
     dismissLabel = dismissLabel,
     showDismissButton = showDismissButton,
     scrollState = scrollState,
+    links = links,
   )
 }
 
@@ -391,6 +407,7 @@ internal fun Os4ExplanationSheetBody(
   dismissLabel: String = stringResource(R.string.pack_guidance_done),
   showDismissButton: Boolean = true,
   scrollState: ScrollState? = null,
+  links: List<Os4ExplanationLink> = emptyList(),
 ) {
   val trimmedLead = leadSummary?.trim()?.takeIf { it.isNotEmpty() }
   val showLead = trimmedLead != null &&
@@ -447,6 +464,35 @@ internal fun Os4ExplanationSheetBody(
           leadingSlotWidth = if (showLead) leadingRailWidth else null,
           textAlpha = 0.88f,
         )
+      }
+    }
+    if (links.isNotEmpty()) {
+      GlassCard(
+        modifier = Modifier.fillMaxWidth(),
+        cornerRadius = 20.dp,
+        insideMargin = PaddingValues(0.dp),
+      ) {
+        Column(Modifier.fillMaxWidth()) {
+          links.forEachIndexed { index, link ->
+            if (index > 0) Os4InsetDivider(start = 16.dp)
+            val press = rememberOs4PressSource()
+            BasicComponent(
+              title = link.title,
+              summary = link.summary,
+              role = Role.Button,
+              onClick = {
+                onDismiss()
+                link.onClick()
+              },
+              interactionSource = press,
+              endActions = { Os4TrailingChevron() },
+              modifier = Modifier
+                .fillMaxWidth()
+                .then(if (link.tag != null) Modifier.testTag(link.tag) else Modifier)
+                .glassPress(press),
+            )
+          }
+        }
       }
     }
     if (showDismissButton) {

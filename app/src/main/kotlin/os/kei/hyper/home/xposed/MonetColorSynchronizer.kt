@@ -4,6 +4,7 @@ import os.kei.hyper.home.status.withIdentity
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.database.ContentObserver
 import android.os.CancellationSignal
 import android.os.OperationCanceledException
@@ -105,6 +106,7 @@ internal class MonetColorSynchronizer(
   private val launcherLabels = LauncherLabelLease()
   private val dockGlass = DockGlassLease()
   private val launcherGlass = LauncherGlassLease()
+  private val iconDimming = LauncherIconDimmingLease()
   private val appearancePrimary = AppearancePrimaryResolver(iconTheme, hasAppearanceVariants)
   private val themeIdentityCache = ActiveThemeIdentityCache(iconTheme)
 
@@ -152,6 +154,29 @@ internal class MonetColorSynchronizer(
       os.kei.hyper.home.data.LauncherLabelPreferences.read(preferences).nativeValue == mode }
     return launcherLabels.synchronize(mode, user, SystemClock::elapsedRealtime, current) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetLauncherLabels(mode), attempted)
+    }
+  }
+
+  fun synchronizeIconDimming(baseContext: Context, preferences: SharedPreferences?, mayWrite: () -> Boolean): Boolean {
+    if (!mayWrite() || Thread.currentThread().isInterrupted) return false
+    val user = currentUserId() ?: return false
+    val context = contextForUser(baseContext, user) ?: return false
+    fun computeEffective(): Pair<Boolean, Int> {
+      val choice = os.kei.hyper.home.data.LauncherIconDimmingPreferences.readChoice(preferences)
+      val darkMode = (baseContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+        Configuration.UI_MODE_NIGHT_YES
+      val active = choice.enabled && darkMode
+      val brightnessByte = if (active) choice.brightnessByte
+        else os.kei.hyper.home.data.LauncherIconDimmingPreferences.MAX_BRIGHTNESS_BYTE
+      return active to brightnessByte
+    }
+    val (active, brightnessByte) = computeEffective()
+    val current = {
+      mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
+        computeEffective() == (active to brightnessByte)
+    }
+    return iconDimming.synchronize(active, brightnessByte, user, SystemClock::elapsedRealtime, current) { attempted ->
+      native.executeForProcess(context, LauncherBridgeCommand.SetIconDimming(active, brightnessByte), attempted)
     }
   }
   private val materialIdentityGeneration = AtomicLong()
@@ -294,6 +319,10 @@ internal class MonetColorSynchronizer(
       greeting?.monetAvailable == true -> NativeRuntimeState.READY
       else -> NativeRuntimeState.UNAVAILABLE
     }
+    val iconDimmingAvailable = greeting != null &&
+      greeting.capabilities and NativeMonetProtocol.ICON_DIMMING_CAPABILITY != 0
+    val iconDimmingProcess = acknowledgementProcess.takeIf { iconDimmingAvailable }
+    val iconDimmingCheckedAt = SystemClock.elapsedRealtime()
     val report = RuntimeStatusReport(
       requestId = request.id, userId = request.userId,
       moduleVersion = BuildConfig.VERSION_CODE.toLong(), checkedAtElapsed = SystemClock.elapsedRealtime(),
@@ -310,6 +339,8 @@ internal class MonetColorSynchronizer(
       launcherCapabilities = greeting?.capabilities,
       launcherGlassStyle = glassPolicy?.and(3),
       launcherSearchGlassStyle = glassPolicy?.takeIf { searchGlassAvailable }?.ushr(2),
+      launcherIconDimmingActive = iconDimming.acknowledgedActive(iconDimmingProcess, request.userId, iconDimmingCheckedAt),
+      launcherIconDimmingBrightness = iconDimming.acknowledgedBrightness(iconDimmingProcess, request.userId, iconDimmingCheckedAt),
       iconTheme = if (request.includeIconTheme && activeUser == request.userId) {
         val primarySha256 = resolveAppearancePrimarySha256(context)
         val inventory = iconTheme.describe(primaryIdentity = primarySha256)

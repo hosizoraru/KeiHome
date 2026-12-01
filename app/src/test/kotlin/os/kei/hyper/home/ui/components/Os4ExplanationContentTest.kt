@@ -31,9 +31,12 @@ class Os4ExplanationContentTest {
     assertTrue(shouldUseSheetForExplanation(longSingleZh, Os4InfoPresentation.Auto))
     assertTrue(shouldUseSheetForExplanation(multiParagraphZh, Os4InfoPresentation.Auto))
 
-    // Explicit overrides always win.
+    // Explicit overrides always win when there are no links.
     assertFalse(shouldUseSheetForExplanation(multiParagraphZh, Os4InfoPresentation.Popup))
     assertTrue(shouldUseSheetForExplanation(shortZh, Os4InfoPresentation.Sheet))
+    // Interactive links always escalate to a bottom sheet so action rows fit cleanly.
+    assertTrue(shouldUseSheetForExplanation(shortZh, Os4InfoPresentation.Auto, hasLinks = true))
+    assertTrue(shouldUseSheetForExplanation(shortZh, Os4InfoPresentation.Popup, hasLinks = true))
   }
 
   @Test fun shortTwoSentenceTipsStayCohesiveWithoutOverBulleting() {

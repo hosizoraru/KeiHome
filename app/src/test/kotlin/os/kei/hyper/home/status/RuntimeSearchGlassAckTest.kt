@@ -22,13 +22,16 @@ class RuntimeSearchGlassAckTest {
       val report = ready.copy(launcherGlassStyle = dock.nativeValue,
         launcherSearchGlassStyle = choice.resolvedSearch.nativeValue)
       val fields = report.encode().split('|')
-      assertEquals(21, fields.size)
-      assertEquals("8", fields[0])
+      assertEquals(23, fields.size)
+      assertEquals("9", fields[0])
       assertEquals(ready.copy(launcherGlassStyle = dock.nativeValue).encode().split('|').subList(1, 20),
         fields.subList(1, 20))
       assertEquals(choice.resolvedSearch.nativeValue.toString(), fields[20])
+      assertEquals(listOf("-1", "-1"), fields.subList(21, 23))
       val decoded = requireNotNull(RuntimeStatusReport.decode(report.encode()))
       assertEquals(report, decoded)
+      val legacyEight = fields.take(21).toMutableList().apply { this[0] = "8" }.joinToString("|")
+      assertEquals(report, RuntimeStatusReport.decode(legacyEight))
       assertTrue(decoded.acknowledgesLauncherGlass(dock))
       assertTrue(decoded.acknowledgesSearchGlass(choice))
     }

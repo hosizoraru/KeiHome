@@ -951,6 +951,34 @@ class NativeMonetClientTest {
     assertEquals(BridgeChannel.LAUNCHER_GLASS, glass.channel)
     assertTrue(glass.allowDockOnlyGlassFallback)
     assertArrayEquals(NativeMonetProtocol.launcherGlassPairRequest(10), glass.encodeWireRequest())
+
+    val dimming = LauncherBridgeCommand.SetIconDimming(true, 204)
+    assertEquals(BridgeChannel.ICON_DIMMING, dimming.channel)
+    assertEquals(NativeMonetProtocol.ICON_DIMMING_CAPABILITY, dimming.readinessCapability)
+    assertArrayEquals(NativeMonetProtocol.iconDimmingRequest(true, 204), dimming.encodeWireRequest())
+  }
+
+  @Test fun iconDimmingCommandUsesCapability512AndExactHeaderWithoutPoisoningMonet() {
+    val onCmd = NativeMonetProtocol.iconDimmingRequest(true, 204)
+    assertEquals(24, onCmd.size)
+    assertArrayEquals(words(magic, 1, 11, 1, 204, 0), onCmd)
+    val offCmd = NativeMonetProtocol.iconDimmingRequest(false, 255)
+    assertArrayEquals(words(magic, 1, 11, 0, 255, 0), offCmd)
+    for (badByte in listOf(-1, 127, 256)) {
+      assertThrows(IllegalArgumentException::class.java) {
+        NativeMonetProtocol.iconDimmingRequest(true, badByte)
+      }
+    }
+    var writes = 0
+    assertFalse(exchange(ByteArrayInputStream(greeting(1) + ack()), ByteArrayOutputStream(),
+      request = onCmd, onWriteAttempt = { writes++ }))
+    assertEquals(0, writes)
+    val out = ByteArrayOutputStream()
+    assertTrue(NativeMonetProtocol.exchange(ByteArrayInputStream(greeting(513) + ack()),
+      out, targetUid, targetUid, onCmd, readinessCapability = NativeMonetProtocol.ICON_DIMMING_CAPABILITY,
+      onWriteAttempt = { writes++ }))
+    assertEquals(1, writes)
+    assertArrayEquals(onCmd, out.toByteArray())
   }
 
   private fun exchange(

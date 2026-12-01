@@ -1,7 +1,7 @@
 <resources>
     <string name="desktop_dark_mode_title">深色模式设置</string>
     <string name="desktop_dark_mode_summary">暗色风格、壁纸和状态栏对比度</string>
-    <string name="desktop_dark_mode_wallpaper_group">壁纸</string>
+    <string name="desktop_dark_mode_wallpaper_group">壁纸与桌面图标</string>
     <string name="desktop_dark_mode_apps_and_statusbar_group">应用与状态栏</string>
     <string name="desktop_dark_mode_statusbar">状态栏反色</string>
     <string name="dark_mode_style_title">KeiHome 暗色风格</string>
@@ -22,4 +22,15 @@
     <string name="dark_mode_low_contrast">低亮度时降低对比度</string>
     <string name="dark_mode_low_contrast_summary">系统处于深色模式且亮度低于 20 尼特时，柔化屏幕显示。</string>
     <string name="dark_mode_low_contrast_scope">启用系统框架作用域后即可降低对比度。</string>
+    <string name="launcher_icon_dimming_title">深色模式下调暗桌面图标</string>
+    <string name="launcher_icon_dimming_summary">不修改图标包或深色图标，仅在系统深色模式下实时降低系统桌面图标亮度。</string>
+    <string name="launcher_icon_dimming_scope">启用系统框架作用域后即可实时调暗桌面图标。</string>
+    <string name="launcher_icon_dimming_unavailable">当前系统桌面尚未加载实时图标调暗原生支持；若刚刚更新 KeiHome，请重启一次系统桌面。</string>
+    <string name="launcher_icon_dimming_help">通过系统桌面原生渲染链路在夜间实时按比例压暗桌面、Dock、文件夹预览与大图标（含动态图标）的亮度，浅色模式下自动失效，不影响分享面板、系统界面或设置等其他界面的图标展示。\n\n该功能不修改或重新生成任何图标包，对官方自带图标、主题商店图标包及第三方图标包均即时生效，拖动下方亮度滑块即可实时看到桌面图标变化。</string>
+    <string name="launcher_icon_dimming_brightness_title">图标亮度</string>
+    <string name="launcher_icon_dimming_brightness_percent">%1$d%%</string>
+    <string name="launcher_icon_dimming_daytime_note">当前处于浅色模式，系统切换到深色模式后会自动生效。</string>
+    <string name="launcher_icon_dimming_pack_overlap_note">检测到已开启图标包「深色模式下调暗图标」，同时开启将叠加压暗，建议按需二选一。</string>
+    <string name="launcher_icon_dimming_link_packs_title">前往图标包设置</string>
+    <string name="launcher_icon_dimming_link_packs_summary">如需“只压暗未适配深色图标的应用”且保留已有深色图标原样，可在图标包中按包生成烘焙调暗。</string>
 </resources>

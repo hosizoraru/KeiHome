@@ -19,7 +19,8 @@ internal object LauncherRuntimeCapabilities {
   const val GLASS_PAIR = 64
   const val DOCK_HORIZONTAL_PADDING = 128
   const val WALLPAPER_RECONNECT = 256
-  const val KNOWN = 511
+  const val ICON_DIMMING = 512
+  const val KNOWN = 1023
 
   fun isValid(bits: Int): Boolean = bits in 0..KNOWN && (bits and GLASS_PAIR == 0 || bits and GLASS != 0) &&
     (bits and DOCK_HORIZONTAL_PADDING == 0 || bits and (DOCK or DOCK_LAYOUT) == (DOCK or DOCK_LAYOUT))
@@ -62,6 +63,8 @@ internal data class RuntimeStatusReport(
   val launcherGlassStyle: Int? = null,
   val launcherCapabilities: Int? = null,
   val launcherSearchGlassStyle: Int? = null,
+  val launcherIconDimmingActive: Boolean? = null,
+  val launcherIconDimmingBrightness: Int? = null,
 ) {
   fun supportsLauncherCapability(capability: Int): Boolean? =
     launcherCapabilities?.takeIf {
@@ -88,22 +91,20 @@ internal data class RuntimeStatusReport(
       (choice.search != os.kei.hyper.home.data.SearchGlassStyle.FOLLOW_DOCK ||
         launcherGlassStyle == choice.dock.nativeValue)
 
+  fun acknowledgesIconDimming(active: Boolean, brightnessByte: Int): Boolean =
+    supportsLauncherCapability(LauncherRuntimeCapabilities.ICON_DIMMING) == true &&
+      launcherIconDimmingActive == active &&
+      (!active || launcherIconDimmingBrightness == brightnessByte)
+
   fun isFresh(now: Long): Boolean = now >= checkedAtElapsed && now - checkedAtElapsed <= FRESHNESS_MS
 
   fun matches(request: RuntimeStatusRequest, now: Long): Boolean = request.isPending(now) && requestId == request.id &&
     userId == request.userId && checkedAtElapsed >= request.startedAtElapsed && isFresh(now)
 
-  // Schema 8 has 21 pipe-delimited fields; schemas 1..7 retain their field positions.
-  // [16] carries raw Dock options, including the legacy default-geometry words 0 and 1.
-  // [17] wallpaper glass capability: "0"/"1"; [18] accepted material: "-1" unknown,
-  // "0" follow wallpaper, "1" light, "2" dark. Numeric fields stay wire compatible.
-  // [19] capability bits; [20] effective search material, with the same -1..2 encoding.
-  // [19] current process-authenticated capability bits; "0" means none, "-1" means unknown.
-  // Capability and ACK are independent of Monet readiness; neither is a painted-frame receipt.
-  // Fixed fields keep this small protocol usable in the host tests and in system_server.
-  // Only the diagnostic text needs escaping; request IDs are generated UUIDs.
+  // Schema 9 has 23 pipe-delimited fields; schemas 1..8 retain their field positions.
+  // [21] dark-mode icon dimming ACK (-1 unknown, 0 off, 1 active); [22] active brightness byte (-1 or 128..255).
   fun encode(): String = listOf(
-    "8", requestId, userId, moduleVersion, checkedAtElapsed, nativeState.name,
+    "9", requestId, userId, moduleVersion, checkedAtElapsed, nativeState.name,
     launcherPid ?: 0, launcherStartTicks ?: 0, refresh?.callbacks ?: -1,
     refresh?.completedAtMillis ?: 0,
     Base64.getEncoder().encodeToString(detail.orEmpty().take(400).toByteArray(Charsets.UTF_8)),
@@ -114,6 +115,8 @@ internal data class RuntimeStatusReport(
     if (launcherGlassAvailable) 1 else 0, launcherGlassStyle ?: -1,
     launcherCapabilities ?: -1,
     launcherSearchGlassStyle ?: -1,
+    launcherIconDimmingActive?.let { if (it) 1 else 0 } ?: -1,
+    launcherIconDimmingBrightness ?: -1,
   ).joinToString("|")
 
   companion object {
@@ -125,7 +128,7 @@ internal data class RuntimeStatusReport(
           (fields.size == 12 && fields[0] == "2") || (fields.size == 13 && fields[0] == "3") ||
           (fields.size == 16 && fields[0] == "4") || (fields.size == 17 && fields[0] == "5") ||
           (fields.size == 19 && fields[0] == "6") || (fields.size == 20 && fields[0] == "7") ||
-          (fields.size == 21 && fields[0] == "8"))) null else {
+          (fields.size == 21 && fields[0] == "8") || (fields.size == 23 && fields[0] == "9"))) null else {
         val state = NativeRuntimeState.valueOf(fields[5])
         val pid = fields[6].toInt().takeIf { it > 0 }
         val start = fields[7].toLong().takeIf { it > 0 }
@@ -149,6 +152,8 @@ internal data class RuntimeStatusReport(
           launcherGlassStyle = fields.getOrNull(18)?.toInt()?.takeIf { it in 0..2 },
           launcherCapabilities = fields.getOrNull(19)?.toInt()?.takeUnless { it == -1 },
           launcherSearchGlassStyle = fields.getOrNull(20)?.toInt()?.takeIf { it in 0..2 },
+          launcherIconDimmingActive = fields.getOrNull(21)?.toInt()?.takeIf { it in 0..1 }?.let { it == 1 },
+          launcherIconDimmingBrightness = fields.getOrNull(22)?.toInt()?.takeIf { it in 128..255 },
         ).takeIf {
           it.requestId.isNotBlank() && it.userId >= 0 && it.moduleVersion > 0 && it.checkedAtElapsed >= 0 &&
             (fields.getOrNull(11).isNullOrEmpty() || it.iconTheme != null) &&
@@ -166,6 +171,9 @@ internal data class RuntimeStatusReport(
             (fields.size < 21 || (fields[20].toInt() in -1..2 &&
               (it.launcherSearchGlassStyle == null || (it.launcherGlassAvailable &&
                 it.supportsLauncherCapability(LauncherRuntimeCapabilities.GLASS_PAIR) == true)))) &&
+            (fields.size < 23 || (fields[21].toInt() in -1..1 && fields[22].toInt().let { b ->
+              b == -1 || (b in 128..255 && it.launcherIconDimmingActive == true)
+            })) &&
             (state != NativeRuntimeState.READY || (pid != null && start != null))
         }
       }

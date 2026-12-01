@@ -7,31 +7,45 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RuntimeStatusReportTest {
-  @Test fun schemaEightAppendsSearchAckWithoutMovingOlderFields() {
+  @Test fun schemaNineAppendsIconDimmingWithoutMovingOlderFields() {
     for (style in listOf(null) + os.kei.hyper.home.data.LauncherGlassStyle.entries.map { it.nativeValue }) {
-      val report = ready.copy(launcherGlassAvailable = true, launcherGlassStyle = style)
+      val report = ready.copy(launcherGlassAvailable = true, launcherGlassStyle = style,
+        launcherIconDimmingActive = true, launcherIconDimmingBrightness = 204)
       val fields = report.encode().split('|')
-      assertEquals(21, fields.size)
-      assertEquals("8", fields[0])
+      assertEquals(23, fields.size)
+      assertEquals("9", fields[0])
       assertEquals(ready.encode().split('|').subList(1, 17), fields.subList(1, 17))
       assertEquals("1", fields[17])
       assertEquals((style ?: -1).toString(), fields[18])
       assertEquals("-1", fields[19])
       assertEquals("-1", fields[20])
+      assertEquals("1", fields[21])
+      assertEquals("204", fields[22])
       assertEquals(report, RuntimeStatusReport.decode(report.encode()))
     }
-    assertEquals(listOf("0", "-1", "-1", "-1"), ready.encode().split('|').takeLast(4))
-    for ((schema, size) in listOf("1" to 11, "2" to 12, "3" to 13, "4" to 16, "5" to 17, "6" to 19, "7" to 20)) {
+    assertEquals(listOf("0", "-1", "-1", "-1", "-1", "-1"), ready.encode().split('|').takeLast(6))
+    for ((schema, size) in listOf("1" to 11, "2" to 12, "3" to 13, "4" to 16, "5" to 17, "6" to 19, "7" to 20, "8" to 21)) {
       val old = ready.encode().split('|').take(size).toMutableList().apply { this[0] = schema }.joinToString("|")
       assertEquals(ready, RuntimeStatusReport.decode(old))
       assertFalse(RuntimeStatusReport.decode(old)!!.launcherGlassAvailable)
       assertNull(RuntimeStatusReport.decode(old)!!.launcherGlassStyle)
       assertNull(RuntimeStatusReport.decode(old)!!.launcherCapabilities)
       assertNull(RuntimeStatusReport.decode(old)!!.launcherSearchGlassStyle)
+      assertNull(RuntimeStatusReport.decode(old)!!.launcherIconDimmingActive)
+      assertNull(RuntimeStatusReport.decode(old)!!.launcherIconDimmingBrightness)
       assertNull(RuntimeStatusReport.decode(old)!!.supportsLauncherCapability(LauncherRuntimeCapabilities.DOCK))
       assertNull(RuntimeStatusReport.decode(old + "|0"))
       assertNull(RuntimeStatusReport.decode(old.substringBeforeLast('|')))
     }
+    assertNull(RuntimeStatusReport.decode(ready.copy(launcherIconDimmingActive = false,
+      launcherIconDimmingBrightness = 204).encode()))
+    assertNull(RuntimeStatusReport.decode(ready.copy(launcherIconDimmingActive = true,
+      launcherIconDimmingBrightness = 127).encode()))
+    val ack = ready.copy(launcherCapabilities = LauncherRuntimeCapabilities.ICON_DIMMING,
+      launcherIconDimmingActive = true, launcherIconDimmingBrightness = 204)
+    assertTrue(ack.acknowledgesIconDimming(true, 204))
+    assertFalse(ack.acknowledgesIconDimming(true, 200))
+    assertFalse(ack.acknowledgesIconDimming(false, 255))
   }
 
   @Test fun capabilitiesAllowZeroAndRequireKnownBitsAndAResidentLauncherIdentity() {
@@ -176,7 +190,7 @@ class RuntimeStatusReportTest {
     val report = ready.copy(dockGlassEnabled = true, dockGlassPid = 9000,
       dockGlassStartTicks = 123L, dockGlassCornerStyle = choice.options)
     assertEquals(report, RuntimeStatusReport.decode(report.encode()))
-    assertEquals("8", report.encode().substringBefore('|'))
+    assertEquals("9", report.encode().substringBefore('|'))
     assertTrue(report.acknowledgesDockGlass(choice))
     for (different in listOf(choice.copy(verticalPaddingDp = 32),
       choice.copy(verticalOffsetDp = 96), choice.copy(customRadiusDp = 24), choice.copy(horizontalPaddingDeltaDp = 24),

@@ -39,6 +39,7 @@ internal fun Os4ExplainedSwitchPreference(
   helpTag: String = "$tag.help",
   leadSummary: String? = summary,
   presentation: Os4InfoPresentation = Os4InfoPresentation.Auto,
+  links: List<Os4ExplanationLink> = emptyList(),
 ) {
   var infoOpen by remember { mutableStateOf(false) }
   val titleColor = BasicComponentDefaults.titleColor()
@@ -74,6 +75,7 @@ internal fun Os4ExplainedSwitchPreference(
       titleFontWeight = FontWeight.Medium,
       presentation = presentation,
       helpTag = helpTag,
+      links = links,
       onOpenChange = { infoOpen = it },
     )
     AnimatedContent(

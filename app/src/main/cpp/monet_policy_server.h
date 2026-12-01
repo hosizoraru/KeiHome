@@ -19,6 +19,7 @@ constexpr uint32_t kNativeLauncherGlassCapability = 16u;
 constexpr uint32_t kNativeLauncherGlassPairCapability = 64u;
 constexpr uint32_t kNativeDockHorizontalPaddingCapability = 128u;
 constexpr uint32_t kNativeWallpaperReconnectCapability = 256u;
+constexpr uint32_t kNativeIconDimmingCapability = 512u;
 constexpr uint32_t kNativeMonetMaxPackages = 512u;
 constexpr uint32_t kNativeMonetMaxPackageLength = 255u;
 constexpr uint32_t kNativeMonetIoTimeoutMs = 2000u;
@@ -29,6 +30,9 @@ constexpr uint32_t kNativeLauncherLabelsCommand = 3u;
 constexpr uint32_t kNativeDockGlassCommand = 8u;
 constexpr uint32_t kNativeLauncherGlassCommand = 9u;
 constexpr uint32_t kNativeLauncherGlassPairCommand = 10u;
+constexpr uint32_t kNativeIconDimmingCommand = 11u;
+constexpr uint32_t kNativeIconDimmingMinBrightness = 128u;
+constexpr uint32_t kNativeIconDimmingMaxBrightness = 255u;
 // Command 8 word 4: logical dp * 256; zero selects the native fallback.
 constexpr uint32_t kNativeDockGlassMaxCornerQ8 = 65536u;
 // Command 8 word 5 is a style, never a trailing package count.
@@ -96,6 +100,10 @@ extern uint64_t kh_dock_glass_notified;
 extern uint32_t kh_theme_materials_installed;
 extern uint32_t kh_theme_materials_enabled;
 extern uint32_t kh_wallpaper_reconnect_installed;
+extern uint32_t kh_icon_dimming_installed;
+extern uint32_t kh_icon_dimming_enabled;
+extern uint32_t kh_icon_dimming_brightness;
+extern uint64_t kh_icon_dimming_alpha_bits;
 }
 
 // Reader ABI, including the null-pointer path:

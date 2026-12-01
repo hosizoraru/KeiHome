@@ -1,7 +1,7 @@
 <resources>
     <string name="desktop_dark_mode_title">Dark mode settings</string>
     <string name="desktop_dark_mode_summary">Dark styles, wallpapers, and status bar contrast</string>
-    <string name="desktop_dark_mode_wallpaper_group">Wallpaper</string>
+    <string name="desktop_dark_mode_wallpaper_group">Wallpaper and desktop icons</string>
     <string name="desktop_dark_mode_apps_and_statusbar_group">Apps and status bar</string>
     <string name="desktop_dark_mode_statusbar">Status bar color inversion</string>
     <string name="dark_mode_style_title">KeiHome dark style</string>
@@ -22,4 +22,15 @@
     <string name="dark_mode_low_contrast">Reduce contrast at low brightness</string>
     <string name="dark_mode_low_contrast_summary">Soften the display below 20 nits while the system is in dark mode.</string>
     <string name="dark_mode_low_contrast_scope">Enable the System Framework scope to reduce contrast.</string>
+    <string name="launcher_icon_dimming_title">Dim desktop icons in dark mode</string>
+    <string name="launcher_icon_dimming_summary">Dim System Launcher icons in real time in dark mode without modifying or rebuilding icon packs.</string>
+    <string name="launcher_icon_dimming_scope">Enable the System Framework scope to dim desktop icons in real time.</string>
+    <string name="launcher_icon_dimming_unavailable">Native icon dimming support is not loaded in System Launcher yet. Restart System Launcher once after updating KeiHome.</string>
+    <string name="launcher_icon_dimming_help">Applies real-time proportional brightness dimming inside System Launcher only—covering home grid, Dock, closed folder previews, big icons, and dynamic icons—exclusively while system dark mode is active. Other surfaces such as SystemUI and Settings remain untouched.\n\nNo icon pack files are altered or rebuilt, so stock, Themes store, and third-party packs dim instantaneously as you toggle the switch or drag the brightness slider.</string>
+    <string name="launcher_icon_dimming_brightness_title">Icon brightness</string>
+    <string name="launcher_icon_dimming_brightness_percent">%1$d%%</string>
+    <string name="launcher_icon_dimming_daytime_note">Light mode is active; desktop icon dimming will apply automatically when dark mode turns on.</string>
+    <string name="launcher_icon_dimming_pack_overlap_note">Pack-level dark icon dimming is also enabled; keeping both on will stack both dimming passes.</string>
+    <string name="launcher_icon_dimming_link_packs_title">Go to Icon packs</string>
+    <string name="launcher_icon_dimming_link_packs_summary">Use pack-level dimming when importing/building if you want to dim only apps without dedicated dark artwork.</string>
 </resources>

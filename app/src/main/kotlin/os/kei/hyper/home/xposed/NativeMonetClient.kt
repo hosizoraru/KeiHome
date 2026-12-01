@@ -43,6 +43,7 @@ internal enum class BridgeChannel {
   LAUNCHER_LABELS,
   DOCK_GLASS,
   LAUNCHER_GLASS,
+  ICON_DIMMING,
 }
 
 /**
@@ -110,6 +111,14 @@ internal sealed class LauncherBridgeCommand(
     allowDockOnlyGlassFallback = true,
   ) {
     override fun encodeWireRequest(): ByteArray = NativeMonetProtocol.launcherGlassPairRequest(policy)
+  }
+
+  data class SetIconDimming(val enabled: Boolean, val brightnessByte: Int) : LauncherBridgeCommand(
+    channel = BridgeChannel.ICON_DIMMING,
+    readinessCapability = NativeMonetProtocol.ICON_DIMMING_CAPABILITY,
+  ) {
+    override fun encodeWireRequest(): ByteArray =
+      NativeMonetProtocol.iconDimmingRequest(enabled, brightnessByte)
   }
 }
 
@@ -514,12 +523,14 @@ internal object NativeMonetProtocol {
   const val DOCK_LAYOUT_CAPABILITY = 32
   const val LAUNCHER_GLASS_PAIR_CAPABILITY = 64
   private const val DOCK_HORIZONTAL_PADDING_CAPABILITY = LauncherRuntimeCapabilities.DOCK_HORIZONTAL_PADDING
+  const val ICON_DIMMING_CAPABILITY = LauncherRuntimeCapabilities.ICON_DIMMING
   private const val ENABLED = 1
   private const val THEME_MATERIALS = 2
   private const val LAUNCHER_LABELS = 3
   private const val DOCK_GLASS = 8
   private const val LAUNCHER_GLASS = 9
   private const val LAUNCHER_GLASS_PAIR = 10
+  private const val ICON_DIMMING = 11
   private const val MAX_ENTRIES = 512
   private const val MAX_ENTRY_BYTES = 255
 
@@ -570,6 +581,13 @@ internal object NativeMonetProtocol {
     return header(flags = LAUNCHER_GLASS_PAIR, foreground = policy, background = 0, count = 0).array()
   }
 
+  fun iconDimmingRequest(enabled: Boolean, brightnessByte: Int): ByteArray {
+    if (enabled) require(brightnessByte in 128..255)
+    else require(brightnessByte in 0..255)
+    return header(flags = ICON_DIMMING, foreground = if (enabled) 1 else 0,
+      background = brightnessByte, count = 0).array()
+  }
+
   fun validGlassPolicy(policy: Int): Boolean =
     policy in 0..10 && (policy and 3) <= 2 && (policy ushr 2) <= 2
 
@@ -613,7 +631,7 @@ internal object NativeMonetProtocol {
       return reject("native greeting capabilities invalid")
     }
     if (readinessCapability != MONET_CAPABILITY && readinessCapability != DOCK_GLASS_CAPABILITY &&
-      readinessCapability != LAUNCHER_GLASS_CAPABILITY)
+      readinessCapability != LAUNCHER_GLASS_CAPABILITY && readinessCapability != ICON_DIMMING_CAPABILITY)
       return reject("native readiness capability unsupported")
     var outgoing = request
     val requiredCapability = if (request == null) readinessCapability else {
@@ -644,6 +662,7 @@ internal object NativeMonetProtocol {
             LAUNCHER_GLASS_CAPABILITY
           } else LAUNCHER_GLASS_CAPABILITY or LAUNCHER_GLASS_PAIR_CAPABILITY
         }
+        ICON_DIMMING -> ICON_DIMMING_CAPABILITY
         else -> return reject("native request opcode unsupported")
       }
     }
@@ -658,6 +677,7 @@ internal object NativeMonetProtocol {
       else if (requiredCapability and DOCK_LAYOUT_CAPABILITY != 0) "native Dock layout capability unavailable"
       else if (requiredCapability == LAUNCHER_GLASS_CAPABILITY) "native launcher glass capability unavailable"
       else if (requiredCapability and LAUNCHER_GLASS_PAIR_CAPABILITY != 0) "native independent glass capability unavailable"
+      else if (requiredCapability == ICON_DIMMING_CAPABILITY) "native icon dimming capability unavailable"
       else "native theme materials capability unavailable")
     }
     val command = outgoing ?: return true

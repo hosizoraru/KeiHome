@@ -10,11 +10,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import os.kei.hyper.home.LocalKeiHomeQuickNav
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.DarkIconDimmingScope
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4ExplainedSwitchPreference
+import os.kei.hyper.home.ui.components.Os4ExplanationLink
 import os.kei.hyper.home.ui.components.Os4InsetDivider
 import os.kei.hyper.home.ui.components.OverlaySpinnerPreference
 import os.kei.hyper.home.ui.components.os4ContentSize
@@ -132,6 +134,19 @@ internal fun DarkIconDimmingControls(
   val scopeItems = remember(unadaptedLabel, allLabel) {
     listOf(unadaptedLabel, allLabel).map { DropdownItem(text = it) }
   }
+  val quickNav = LocalKeiHomeQuickNav.current
+  val desktopLinkTitle = stringResource(R.string.icon_pack_dark_dimming_link_desktop_title)
+  val desktopLinkSummary = stringResource(R.string.icon_pack_dark_dimming_link_desktop_summary)
+  val links = remember(quickNav, desktopLinkTitle, desktopLinkSummary) {
+    listOf(
+      Os4ExplanationLink(
+        title = desktopLinkTitle,
+        summary = desktopLinkSummary,
+        tag = "icon-packs.dark-dimming.link-desktop",
+        onClick = quickNav.openDesktopDarkMode,
+      ),
+    )
+  }
   Os4ExplainedSwitchPreference(
     title = stringResource(R.string.icon_pack_dark_dimming_title),
     summary = stringResource(R.string.icon_pack_dark_dimming_summary),
@@ -140,6 +155,7 @@ internal fun DarkIconDimmingControls(
     enabled = enabled,
     tag = "icon-packs.dark-dimming",
     onCheckedChange = onCheckedChange,
+    links = links,
   )
   Os4AnimatedVisibility(checked, label = "icon-pack-dark-dimming-scope") {
     Column {

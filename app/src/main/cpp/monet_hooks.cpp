@@ -6,6 +6,7 @@
 #include "monet_tint_profile.h"
 #include "selection_profile.h"
 #include "icon_highlight_hooks.h"
+#include "icon_dimming_hooks.h"
 #include "launcher_label_hooks.h"
 #include "launcher_glass_material_hooks.h"
 #include "dock_glass_hooks.h"
@@ -117,21 +118,22 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
     const bool monet = InstallMonetFeatureForVerifiedImage(verified);
     const bool dock = dock_ready && InstallPreparedDockGlass();
     const bool glass = glass_ready && InstallPreparedLauncherGlassMaterial();
+    const bool icon_dimming = InstallIconDimmingForVerifiedImage(verified);
     // Both attempts and their capability stores finish before any greeting.
     // Request admission uses the server's matching capability bit, so partial
     // Monet hooks cannot receive policy through a highlight-only endpoint.
     // A verified launcher with no admitted feature still needs to report its
     // zero capability mask. Command handlers independently reject absent hooks.
-    if (!(monet || highlight || labels || dock || glass)) {
+    if (!(monet || highlight || labels || dock || glass || icon_dimming)) {
         __android_log_print(ANDROID_LOG_INFO, "KeiHomeMonet",
                 "No native feature contract admitted; status-only transport requested");
     }
     if (!StartNativeMonetPolicyServer()) {
         __android_log_print(ANDROID_LOG_WARN, "KeiHomeMonet",
                 "Authenticated status transport unavailable "
-                "(Monet=%u highlight=%u labels=%u dock=%u glass=%u)",
+                "(Monet=%u highlight=%u labels=%u dock=%u glass=%u iconDimming=%u)",
                 monet ? 1u : 0u, highlight ? 1u : 0u, labels ? 1u : 0u,
-                dock ? 1u : 0u, glass ? 1u : 0u);
+                dock ? 1u : 0u, glass ? 1u : 0u, icon_dimming ? 1u : 0u);
     }
     return monet;
 }

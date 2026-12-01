@@ -118,6 +118,27 @@ internal fun desktopLabelStatus(
     report != null && report.launcherLabelMode == state.saved?.nativeValue)
 }
 
+internal fun desktopIconDimmingStatus(
+  state: LauncherIconDimmingUiState,
+  runtime: RuntimeStatusUiState,
+  inScope: Boolean,
+  isDarkMode: Boolean,
+  now: Long,
+  moduleVersion: Long,
+  scopeChecking: Boolean = false,
+): DesktopFeatureStatus {
+  desktopUnresolvedScopeStatus(scopeChecking, state.saving, state.failed, runtime)?.let { return it }
+  val report = desktopRuntimeReport(runtime, now, moduleVersion)
+  val supported = report?.supportsLauncherCapability(LauncherRuntimeCapabilities.ICON_DIMMING)
+  desktopPreferenceStatus(inScope, state.unavailable, state.saving, state.failed, state.saved != null, supported)
+    ?.let { return it }
+  val choice = state.saved
+  val expectedActive = choice != null && choice.enabled && isDarkMode
+  val expectedByte = if (expectedActive) choice.brightnessByte else 255
+  return desktopReceiverStatus(runtime, report, supported,
+    choice != null && report?.acknowledgesIconDimming(expectedActive, expectedByte) == true)
+}
+
 internal fun desktopGlassStatus(
   state: LauncherGlassUiState,
   runtime: RuntimeStatusUiState,

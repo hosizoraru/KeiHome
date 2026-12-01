@@ -114,6 +114,7 @@ bool InstallPreparedDockGlass() { return false; }
 bool PrepareLauncherGlassMaterialForVerifiedImage(const VerifiedDartImage&) { ++other_profile_calls; return false; }
 bool InstallPreparedLauncherGlassMaterial() { return false; }
 bool InstallLauncherLabelsForVerifiedImage(const VerifiedDartImage&) { ++other_profile_calls; return false; }
+bool InstallIconDimmingForVerifiedImage(const VerifiedDartImage&) { ++other_profile_calls; return false; }
 bool StartNativeMonetPolicyServer() {
     ++server_calls;
     last_capabilities = (kh_monet_installed == 1 ? 1u : 0u) |

@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: Apache-2.0
+#if !defined(__aarch64__)
+#error "The Dart icon dimming bridge is AArch64 only"
+#endif
+
+    .text
+    .p2align 4
+    .global kh_icon_dim_template
+    .hidden kh_icon_dim_template
+    .global kh_icon_dim_shortcut
+    .hidden kh_icon_dim_shortcut
+    .global kh_icon_dim_big
+    .hidden kh_icon_dim_big
+    .global kh_icon_dim_folder
+    .hidden kh_icon_dim_folder
+    .global kh_icon_dim_refresh_loop1
+    .hidden kh_icon_dim_refresh_loop1
+    .global kh_icon_dim_refresh_loop2
+    .hidden kh_icon_dim_refresh_loop2
+    .global kh_icon_dim_config
+    .hidden kh_icon_dim_config
+    .global kh_icon_dim_end
+    .hidden kh_icon_dim_end
+
+// Config layout (21 * 8 = 168 bytes at kh_icon_dim_config):
+//   0:  &kh_icon_dimming_enabled
+//   8:  &kh_icon_dimming_alpha_bits
+//   16: color_tag
+//   24: filter_tag
+//   32: widget_tag
+//   40: color_space_pp (ColorSpace.sRGB PP offset)
+//   48: blend_mode_pp (BlendMode.srcATop PP offset)
+//   56: shortcut_disabled_resume
+//   64: shortcut_store_resume
+//   72: shortcut_return_resume
+//   80: folder_resume
+//   88: shortcut_this_slot
+//   96: shortcut_icon_field
+//   104: folder_widget_slot
+//   112: icon_id_pp (ShortcutIconWidget._buildLayout icon GetBuilder id PP offset)
+//   120: refresh_loop1_body
+//   128: refresh_loop1_notify
+//   136: refresh_loop1_exit
+//   144: refresh_loop2_body
+//   152: refresh_loop2_notify
+//   160: refresh_loop2_exit
+
+// Input:  x0 = tagged child Widget pointer, x17 = &kh_icon_dim_config.
+// Effect: If dimming active and alpha > 0 and young-space TLAB has 112 bytes,
+//         allocates Color + _ColorFilter(BlendMode.srcATop) + ColorFiltered,
+//         sets x0 = tagged ColorFiltered and falls through.
+//         Otherwise branches to \skip preserving x0 (or skips without writing).
+// Clobbers: x9..x14, x16. Preserves x15, x21, x22, x26, x27, x28, x29, x30.
+    .macro KH_WRAP_DIM_ICON skip_label
+    tbz w0, #0, \skip_label
+    cmp w0, w22
+    b.eq \skip_label
+    ldr x16, [x27, #0x40]
+    cmp w0, w16
+    b.eq \skip_label
+
+    ldr x9, [x17, #0]
+    ldar w9, [x9]
+    cbz w9, \skip_label
+    ldr x10, [x17, #8]
+    ldar x10, [x10]
+    cbz x10, \skip_label
+
+    // Bump-allocate 112 bytes = 48 (Color) + 32 (_ColorFilter) + 32 (ColorFiltered).
+    ldp x11, x12, [x26, #0x60]
+    add x13, x11, #0x70
+    cmp x12, x13
+    b.ls \skip_label
+    str x13, [x26, #0x60]
+
+    // 1) Color (48B at x11, tagged x12 = x11 + 1):
+    //    a = alpha_bits (+8), r=0 (+16), g=0 (+24), b=0 (+32), colorSpace (+40), pad=null (+44)
+    ldr x14, [x17, #16]
+    str x14, [x11]
+    str x10, [x11, #8]
+    stp xzr, xzr, [x11, #16]
+    str xzr, [x11, #32]
+    ldr x16, [x17, #40]
+    ldr x14, [x27, x16]
+    str w14, [x11, #40]
+    str w22, [x11, #44]
+    add x12, x11, #1
+
+    // 2) _ColorFilter (32B at x11 + 0x30, tagged x13 = x11 + 0x31):
+    //    _color (+0x38), _blendMode (+0x3c), _matrix=null (+0x40), _type=1 (+0x44), pad (+0x4c)
+    ldr x14, [x17, #24]
+    str x14, [x11, #0x30]
+    str w12, [x11, #0x38]
+    ldr x16, [x17, #48]
+    ldr x14, [x27, x16]
+    str w14, [x11, #0x3c]
+    str w22, [x11, #0x40]
+    mov x14, #1
+    stur x14, [x11, #0x44]
+    str wzr, [x11, #0x4c]
+    add x13, x11, #0x31
+
+    // 3) ColorFiltered (32B at x11 + 0x50, tagged x0 = x11 + 0x51):
+    //    key=null (+0x58), child (+0x5c), colorFilter (+0x60), tail null (+0x64..+0x6f)
+    ldr x14, [x17, #32]
+    str x14, [x11, #0x50]
+    str w22, [x11, #0x58]
+    str w0, [x11, #0x5c]
+    str w13, [x11, #0x60]
+    stp w22, w22, [x11, #0x64]
+    str w22, [x11, #0x6c]
+    add x0, x11, #0x51
+    .endm
+
+kh_icon_dim_template:
+kh_icon_dim_shortcut:
+    hint #38
+    tbz w0, #4, .Lshortcut_disabled
+    adr x17, kh_icon_dim_config
+    ldr x10, [x17, #88]                 // shortcut_this_slot (-8)
+    ldr x9, [x29, x10]
+    ldr x11, [x17, #96]                 // shortcut_icon_field (0xb)
+    add x9, x9, x11
+    ldr w0, [x9]
+    add x0, x0, x28, lsl #32
+    KH_WRAP_DIM_ICON .Lshortcut_skip
+    ldr x16, [x17, #64]                 // shortcut_store_resume
+    br x16
+.Lshortcut_disabled:
+    adr x17, kh_icon_dim_config
+    ldr x16, [x17, #56]                 // shortcut_disabled_resume
+    br x16
+.Lshortcut_skip:
+    ldr x16, [x17, #72]                 // shortcut_return_resume
+    br x16
+
+    .p2align 2
+kh_icon_dim_big:
+    hint #38
+    adr x17, kh_icon_dim_config
+    KH_WRAP_DIM_ICON .Lbig_epilogue
+.Lbig_epilogue:
+    mov x15, x29
+    ldp x29, x30, [x15], #0x10
+    ret
+
+    .p2align 2
+kh_icon_dim_folder:
+    hint #38
+    adr x17, kh_icon_dim_config
+    ldr x10, [x17, #104]                // folder_widget_slot
+    ldr x0, [x29, x10]
+    KH_WRAP_DIM_ICON .Lfolder_resume
+.Lfolder_resume:
+    ldr x16, [x17, #80]                 // folder_resume
+    br x16
+
+    .macro KH_NOTIFY_EXTRA_ICON_ID body_off, notify_off, exit_off
+    hint #38
+    adr x17, kh_icon_dim_config
+    cmp x2, #3
+    b.lt 1f
+    b.gt 2f
+    mov x0, #4
+    stur x0, [x4, #0x17]
+    ldr x16, [x17, #112]                // icon_id_pp
+    ldr x1, [x27, x16]
+    ldr x16, [x17, #\notify_off]
+    br x16
+1:
+    ldr x16, [x17, #\body_off]
+    br x16
+2:
+    ldr x16, [x17, #\exit_off]
+    br x16
+    .endm
+
+    .p2align 2
+kh_icon_dim_refresh_loop1:
+    KH_NOTIFY_EXTRA_ICON_ID 120, 128, 136
+
+    .p2align 2
+kh_icon_dim_refresh_loop2:
+    KH_NOTIFY_EXTRA_ICON_ID 144, 152, 160
+
+    .p2align 3
+kh_icon_dim_config:
+    .zero 168
+kh_icon_dim_end:

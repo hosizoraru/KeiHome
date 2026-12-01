@@ -29,6 +29,14 @@
     <string name="extra_icons_style_title">补全风格</string>
     <string name="extra_icons_style_coloros_classic_art_plus">ColorOS · 经典 · ART+</string>
     <string name="extra_icons_style_coloros_classic_art_plus_summary">统一 #2F2F2F → #121212 深炭灰渐变底板与重绘前景，切换后需更新图标包。</string>
+    <string name="extra_icons_style_coloros_daylight_art_plus">ColorOS · 彩昼 · ART+</string>
+    <string name="extra_icons_style_coloros_daylight_art_plus_summary">鲜明荧光渐变底板搭配高光白透符号，切换后需更新图标包。</string>
+    <string name="extra_icons_style_coloros_night_shadow_art_plus">ColorOS · 夜影 · ART+</string>
+    <string name="extra_icons_style_coloros_night_shadow_art_plus_summary">统一 #0F0F0F 哑黑底板与纯白描边高饱和点缀，切换后需更新图标包。</string>
+    <string name="extra_icons_style_coloros_material_art_plus">ColorOS · 材料 · ART+</string>
+    <string name="extra_icons_style_coloros_material_art_plus_summary">立体折纸质感独立轮廓与柔光层次阴影，切换后需更新图标包。</string>
+    <string name="extra_icons_style_coloros_pebble_art_plus">ColorOS · 鹅卵石 · ART+</string>
+    <string name="extra_icons_style_coloros_pebble_art_plus_summary">柔和纯平哑光底色配圆润白线与半透副层，切换后需更新图标包。</string>
     <string name="extra_icons_style_classic_adaptive">应用原图自动合成</string>
     <string name="extra_icons_style_classic_adaptive_summary">从已安装应用原图提取前景并合成深色渐变底板（旧版动态方案）。</string>
     <string name="extra_icons_tab_all">全部</string>

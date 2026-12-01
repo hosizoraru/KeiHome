@@ -29,6 +29,14 @@
     <string name="extra_icons_style_title">補完スタイル</string>
     <string name="extra_icons_style_coloros_classic_art_plus">ColorOS · クラシック · ART+</string>
     <string name="extra_icons_style_coloros_classic_art_plus_summary">統一された #2F2F2F → #121212 台紙と再描画アイコンを使用します。切替後はパックを更新してください。</string>
+    <string name="extra_icons_style_coloros_daylight_art_plus">ColorOS · デイライト · ART+</string>
+    <string name="extra_icons_style_coloros_daylight_art_plus_summary">鮮やかな蛍光グラデーション台紙と発光ホワイト前景を使用します。切替後はパックを更新してください。</string>
+    <string name="extra_icons_style_coloros_night_shadow_art_plus">ColorOS · ナイトシャドウ · ART+</string>
+    <string name="extra_icons_style_coloros_night_shadow_art_plus_summary">統一された #0F0F0F マットブラック台紙と白線＋鮮明アクセントを使用します。切替後はパックを更新してください。</string>
+    <string name="extra_icons_style_coloros_material_art_plus">ColorOS · マテリアル · ART+</string>
+    <string name="extra_icons_style_coloros_material_art_plus_summary">立体的なペーパークラフト造形と柔らかな陰影のマテリアルアイコンを使用します。切替後はパックを更新してください。</string>
+    <string name="extra_icons_style_coloros_pebble_art_plus">ColorOS · ペブル · ART+</string>
+    <string name="extra_icons_style_coloros_pebble_art_plus_summary">フラットなマット色台紙に丸みのある白線と半透明レイヤーを組み合わせます。切替後はパックを更新してください。</string>
     <string name="extra_icons_style_classic_adaptive">元アイコン自動合成</string>
     <string name="extra_icons_style_classic_adaptive_summary">インストール済みアプリの前景からダーク台紙へ自動合成します（従来方式）。</string>
     <string name="extra_icons_tab_all">すべて</string>

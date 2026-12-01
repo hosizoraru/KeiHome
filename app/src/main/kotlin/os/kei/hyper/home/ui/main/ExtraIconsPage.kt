@@ -847,11 +847,19 @@ private data class ExtraCurrentArtwork(val bitmap: Bitmap?, val original: Boolea
 
 private fun extraIconStyleLabel(style: ExtraIconStyle): Int = when (style) {
   ExtraIconStyle.COLOR_OS_CLASSIC_ART_PLUS -> R.string.extra_icons_style_coloros_classic_art_plus
+  ExtraIconStyle.COLOR_OS_DAYLIGHT_ART_PLUS -> R.string.extra_icons_style_coloros_daylight_art_plus
+  ExtraIconStyle.COLOR_OS_NIGHT_SHADOW_ART_PLUS -> R.string.extra_icons_style_coloros_night_shadow_art_plus
+  ExtraIconStyle.COLOR_OS_MATERIAL_ART_PLUS -> R.string.extra_icons_style_coloros_material_art_plus
+  ExtraIconStyle.COLOR_OS_PEBBLE_ART_PLUS -> R.string.extra_icons_style_coloros_pebble_art_plus
   ExtraIconStyle.CLASSIC_ADAPTIVE -> R.string.extra_icons_style_classic_adaptive
 }
 
 private fun extraIconStyleSummary(style: ExtraIconStyle): Int = when (style) {
   ExtraIconStyle.COLOR_OS_CLASSIC_ART_PLUS -> R.string.extra_icons_style_coloros_classic_art_plus_summary
+  ExtraIconStyle.COLOR_OS_DAYLIGHT_ART_PLUS -> R.string.extra_icons_style_coloros_daylight_art_plus_summary
+  ExtraIconStyle.COLOR_OS_NIGHT_SHADOW_ART_PLUS -> R.string.extra_icons_style_coloros_night_shadow_art_plus_summary
+  ExtraIconStyle.COLOR_OS_MATERIAL_ART_PLUS -> R.string.extra_icons_style_coloros_material_art_plus_summary
+  ExtraIconStyle.COLOR_OS_PEBBLE_ART_PLUS -> R.string.extra_icons_style_coloros_pebble_art_plus_summary
   ExtraIconStyle.CLASSIC_ADAPTIVE -> R.string.extra_icons_style_classic_adaptive_summary
 }
 

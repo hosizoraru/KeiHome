@@ -18,6 +18,14 @@ internal enum class ExtraIconStyle(
 ) {
   /** Redesigned 24-icon dark pack matching official ColorOS Classic ART+ (#2F2F2F -> #121212). */
   COLOR_OS_CLASSIC_ART_PLUS("coloros_classic_art_plus", "extra-icons/coloros-classic-art-plus"),
+  /** Redesigned 24-icon pack matching official ColorOS Daylight ART+ gradients & white glyphs. */
+  COLOR_OS_DAYLIGHT_ART_PLUS("coloros_daylight_art_plus", "extra-icons/coloros-daylight-art-plus"),
+  /** Redesigned 24-icon pack matching official ColorOS Night Shadow ART+ (#0F0F0F & white monoline). */
+  COLOR_OS_NIGHT_SHADOW_ART_PLUS("coloros_nightshadow_art_plus", "extra-icons/coloros-nightshadow-art-plus"),
+  /** Redesigned 24-icon pack matching official ColorOS Material ART+ sculpted freeform icons. */
+  COLOR_OS_MATERIAL_ART_PLUS("coloros_material_art_plus", "extra-icons/coloros-material-art-plus"),
+  /** Redesigned 24-icon pack matching official ColorOS Pebble ART+ matte plates & rounded lines. */
+  COLOR_OS_PEBBLE_ART_PLUS("coloros_pebble_art_plus", "extra-icons/coloros-pebble-art-plus"),
   /** Legacy dynamic synthesis from the installed APK's foreground and a dark gradient plate. */
   CLASSIC_ADAPTIVE("classic_adaptive", null),
   ;

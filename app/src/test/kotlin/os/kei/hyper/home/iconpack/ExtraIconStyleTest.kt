@@ -14,21 +14,26 @@ import os.kei.hyper.home.ui.main.computeIconPackBuildFingerprint
 import os.kei.hyper.home.ui.main.iconPackNeedsUpdate
 
 class ExtraIconStyleTest {
-  @Test fun all24BundledColorOsClassicArtPlusWebpAssetsExistAndAreValid() {
+  @Test fun allBundledStyleWebpAssetsExistAndAreValid() {
     assertEquals(24, ExtraIcon.entries.size)
-    val dir = listOf(
-      File("app/src/main/assets/extra-icons/coloros-classic-art-plus"),
-      File("src/main/assets/extra-icons/coloros-classic-art-plus"),
-    ).first { it.isDirectory }
-    val seenNames = hashSetOf<String>()
-    for (icon in ExtraIcon.entries) {
-      assertTrue("Duplicate assetName ${icon.assetName}", seenNames.add(icon.assetName))
-      val file = File(dir, "${icon.assetName}.webp")
-      assertTrue("Missing asset for ${icon.name}: ${file.path}", file.isFile)
-      val bytes = file.readBytes()
-      assertTrue("Asset too small: ${file.name}", bytes.size > 512)
-      assertEquals("RIFF", String(bytes, 0, 4, Charsets.US_ASCII))
-      assertEquals("WEBP", String(bytes, 8, 4, Charsets.US_ASCII))
+    val bundledStyles = ExtraIconStyle.entries.filter { it.assetDir != null }
+    assertEquals(5, bundledStyles.size)
+    for (style in bundledStyles) {
+      val assetDir = requireNotNull(style.assetDir)
+      val dir = listOf(
+        File("app/src/main/assets/$assetDir"),
+        File("src/main/assets/$assetDir"),
+      ).firstOrNull { it.isDirectory } ?: error("Missing asset directory for $style: $assetDir")
+      val seenNames = hashSetOf<String>()
+      for (icon in ExtraIcon.entries) {
+        assertTrue("Duplicate assetName ${icon.assetName}", seenNames.add(icon.assetName))
+        val file = File(dir, "${icon.assetName}.webp")
+        assertTrue("Missing asset for ${style.name}/${icon.name}: ${file.path}", file.isFile)
+        val bytes = file.readBytes()
+        assertTrue("Asset too small: ${file.name}", bytes.size > 512)
+        assertEquals("RIFF", String(bytes, 0, 4, Charsets.US_ASCII))
+        assertEquals("WEBP", String(bytes, 8, 4, Charsets.US_ASCII))
+      }
     }
   }
 
@@ -91,11 +96,9 @@ class ExtraIconStyleTest {
       fp(emptySet(), ExtraIconStyle.COLOR_OS_CLASSIC_ART_PLUS),
       fp(emptySet(), ExtraIconStyle.CLASSIC_ADAPTIVE),
     )
-    // Non-empty extra icons -> switching style invalidates fingerprint.
-    assertNotEquals(
-      fp(setOf(ExtraIcon.SCENE.packageName), ExtraIconStyle.COLOR_OS_CLASSIC_ART_PLUS),
-      fp(setOf(ExtraIcon.SCENE.packageName), ExtraIconStyle.CLASSIC_ADAPTIVE),
-    )
+    // Non-empty extra icons -> every style yields a distinct fingerprint.
+    val fingerprints = ExtraIconStyle.entries.map { fp(setOf(ExtraIcon.SCENE.packageName), it) }.toSet()
+    assertEquals(ExtraIconStyle.entries.size, fingerprints.size)
 
     val pack = IconPackDescriptor(
       id = "installed:sample.pack",

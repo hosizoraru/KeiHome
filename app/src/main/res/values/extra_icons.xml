@@ -29,6 +29,14 @@
     <string name="extra_icons_style_title">Completion style</string>
     <string name="extra_icons_style_coloros_classic_art_plus">ColorOS · Classic · ART+</string>
     <string name="extra_icons_style_coloros_classic_art_plus_summary">Unified #2F2F2F → #121212 dark graphite plate with redesigned artwork. Update pack after switching.</string>
+    <string name="extra_icons_style_coloros_daylight_art_plus">ColorOS · Daylight · ART+</string>
+    <string name="extra_icons_style_coloros_daylight_art_plus_summary">Vibrant fluorescent gradient plates with luminous white glyphs. Update pack after switching.</string>
+    <string name="extra_icons_style_coloros_night_shadow_art_plus">ColorOS · Night Shadow · ART+</string>
+    <string name="extra_icons_style_coloros_night_shadow_art_plus_summary">Unified #0F0F0F matte obsidian plate with white monoline and vivid accents. Update pack after switching.</string>
+    <string name="extra_icons_style_coloros_material_art_plus">ColorOS · Material · ART+</string>
+    <string name="extra_icons_style_coloros_material_art_plus_summary">Sculpted freeform paper-craft Material shapes with soft depth shadows. Update pack after switching.</string>
+    <string name="extra_icons_style_coloros_pebble_art_plus">ColorOS · Pebble · ART+</string>
+    <string name="extra_icons_style_coloros_pebble_art_plus_summary">Flat matte vivid plates with rounded white lines and translucent layers. Update pack after switching.</string>
     <string name="extra_icons_style_classic_adaptive">Original icon synthesis</string>
     <string name="extra_icons_style_classic_adaptive_summary">Synthesizes dark plates from installed app foregrounds (legacy dynamic mode).</string>
     <string name="extra_icons_tab_all">All</string>

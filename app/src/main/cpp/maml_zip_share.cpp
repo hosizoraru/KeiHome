@@ -1,0 +1,224 @@
+// SPDX-License-Identifier: Apache-2.0
+#include "maml_zip_share.h"
+
+#include <pthread.h>
+#include <sched.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
+
+extern "C" {
+uint32_t kh_maml_zip_share_enabled = 1;
+}
+
+namespace {
+struct Entry {
+    MamlZipKey key;
+    void* shared; // ArcInner<Shared>*, holding one strong reference for the cache
+    uint64_t used;
+};
+
+pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+Entry entries[kMamlZipShareCapacity]{};
+size_t count = 0;
+uint64_t use_clock = 0;
+ZipArchiveOpen open_fn = nullptr;
+ZipSharedRelease release_fn = nullptr;
+ZipFileIdentity identity_fn = nullptr;
+uint32_t fork_handlers = 0;
+MamlZipShareStats stats{};
+
+void Count(uint64_t MamlZipShareStats::*field) {
+    __atomic_fetch_add(&(stats.*field), 1, __ATOMIC_RELAXED);
+}
+bool Same(const MamlZipKey& a, const MamlZipKey& b) {
+    return !memcmp(&a, &b, sizeof(a));
+}
+uint64_t* Strong(void* shared) { return static_cast<uint64_t*>(shared); }
+
+// Mirrors Arc::drop: Release decrement, Acquire fence before the final destructor.
+void Drop(void* shared) {
+    if (__atomic_fetch_sub(Strong(shared), 1, __ATOMIC_RELEASE) != 1) return;
+    __atomic_thread_fence(__ATOMIC_ACQUIRE);
+    __atomic_load_n(&release_fn, __ATOMIC_ACQUIRE)(shared);
+}
+ZipArchiveOpen Original() {
+    // The hook can be live a moment before the backend reports its original entry.
+    ZipArchiveOpen open;
+    while (!(open = __atomic_load_n(&open_fn, __ATOMIC_ACQUIRE))) sched_yield();
+    return open;
+}
+void Log(const char* event) {
+#ifdef __ANDROID__
+    const auto s = ReadMamlZipShareStats();
+    __android_log_print(ANDROID_LOG_INFO, "KeiHomeMamlShare",
+        "%s: hits=%llu misses=%llu bypassed=%llu inserted=%llu evicted=%llu raced=%llu", event,
+        (unsigned long long)s.hits, (unsigned long long)s.misses, (unsigned long long)s.bypassed,
+        (unsigned long long)s.inserted, (unsigned long long)s.evicted, (unsigned long long)s.raced);
+#else
+    (void)event;
+#endif
+}
+// A forked child inherits a consistent table and an unlocked mutex.
+void BeforeFork() { pthread_mutex_lock(&lock); }
+void AfterFork() { pthread_mutex_unlock(&lock); }
+}
+
+void ConfigureMamlZipShare(ZipSharedRelease release, ZipFileIdentity identity) {
+    __atomic_store_n(&release_fn, release, __ATOMIC_RELEASE);
+    __atomic_store_n(&identity_fn, identity, __ATOMIC_RELEASE);
+    uint32_t expected = 0;
+    if (__atomic_compare_exchange_n(&fork_handlers, &expected, uint32_t{1}, false,
+            __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        pthread_atfork(BeforeFork, AfterFork, AfterFork);
+}
+
+void PublishMamlZipShareOpen(ZipArchiveOpen open) {
+    __atomic_store_n(&open_fn, open, __ATOMIC_RELEASE);
+}
+
+void MamlZipShareOpen(void* result, void* reader) {
+    const ZipArchiveOpen open = Original();
+    const ZipFileIdentity identity = __atomic_load_n(&identity_fn, __ATOMIC_ACQUIRE);
+    auto* in = static_cast<uint8_t*>(reader);
+    auto* out = static_cast<uint8_t*>(result);
+    int fd;
+    memcpy(&fd, in + kZipReaderFd, sizeof(fd));
+    MamlZipKey key{};
+    if (!__atomic_load_n(&kh_maml_zip_share_enabled, __ATOMIC_RELAXED) || !identity ||
+            !__atomic_load_n(&release_fn, __ATOMIC_ACQUIRE) || !identity(fd, &key)) {
+        Count(&MamlZipShareStats::bypassed);
+        open(result, reader);
+        return;
+    }
+
+    void* shared = nullptr;
+    pthread_mutex_lock(&lock);
+    for (size_t i = 0; i < count; ++i) {
+        if (!Same(entries[i].key, key)) continue;
+        shared = entries[i].shared;
+        // The cache's own reference keeps the count above zero while the lock is held.
+        __atomic_fetch_add(Strong(shared), 1, __ATOMIC_RELAXED);
+        entries[i].used = ++use_clock;
+        break;
+    }
+    pthread_mutex_unlock(&lock);
+    if (shared) {
+        // Ok(ZipArchive { reader, shared }): the reader moves in, untouched and unread.
+        memcpy(out, in, kZipReaderBytes);
+        memcpy(out + kZipArchiveShared, &shared, sizeof(shared));
+        if (__atomic_add_fetch(&stats.hits, 1, __ATOMIC_RELAXED) % 256 == 1) Log("shared");
+        return;
+    }
+
+    Count(&MamlZipShareStats::misses);
+    open(result, reader);
+    uint64_t ok;
+    memcpy(&ok, out, sizeof(ok));
+    if (!ok) return; // Err(ZipError)
+    // The file must not have changed while its directory was parsed.
+    int parsed_fd;
+    memcpy(&parsed_fd, out + kZipReaderFd, sizeof(parsed_fd));
+    MamlZipKey after{};
+    if (parsed_fd != fd || !identity(fd, &after) || !Same(after, key)) return;
+    memcpy(&shared, out + kZipArchiveShared, sizeof(shared));
+    __atomic_fetch_add(Strong(shared), 1, __ATOMIC_RELAXED);
+
+    void* dropped[kMamlZipShareCapacity + 1];
+    size_t drops = 0;
+    bool raced = false;
+    pthread_mutex_lock(&lock);
+    for (size_t i = 0; i < count; ++i) raced = raced || Same(entries[i].key, key);
+    if (raced) {
+        dropped[drops++] = shared;
+    } else {
+        // A replaced theme file keeps its path; its old directory is no longer shared.
+        for (size_t i = 0; i < count;) {
+            if (entries[i].key.path_hash != key.path_hash) { ++i; continue; }
+            dropped[drops++] = entries[i].shared;
+            entries[i] = entries[--count];
+        }
+        if (count == kMamlZipShareCapacity) {
+            size_t oldest = 0;
+            for (size_t i = 1; i < count; ++i)
+                if (entries[i].used < entries[oldest].used) oldest = i;
+            dropped[drops++] = entries[oldest].shared;
+            entries[oldest] = entries[--count];
+        }
+        entries[count++] = {key, shared, ++use_clock};
+    }
+    pthread_mutex_unlock(&lock);
+    if (raced) Count(&MamlZipShareStats::raced);
+    else {
+        Count(&MamlZipShareStats::inserted);
+        __atomic_fetch_add(&stats.evicted, drops, __ATOMIC_RELAXED);
+        Log("inserted");
+    }
+    for (size_t i = 0; i < drops; ++i) Drop(dropped[i]);
+}
+
+MamlZipShareStats ReadMamlZipShareStats() {
+    MamlZipShareStats s;
+    s.hits = __atomic_load_n(&stats.hits, __ATOMIC_RELAXED);
+    s.misses = __atomic_load_n(&stats.misses, __ATOMIC_RELAXED);
+    s.bypassed = __atomic_load_n(&stats.bypassed, __ATOMIC_RELAXED);
+    s.inserted = __atomic_load_n(&stats.inserted, __ATOMIC_RELAXED);
+    s.evicted = __atomic_load_n(&stats.evicted, __ATOMIC_RELAXED);
+    s.raced = __atomic_load_n(&stats.raced, __ATOMIC_RELAXED);
+    return s;
+}
+
+bool MamlThemeArchiveIdentity(int fd, MamlZipKey* key) {
+    if (fd < 0 || !key) return false;
+    char link[32];
+    snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
+    char path[256];
+    const ssize_t length = readlink(link, path, sizeof(path) - 1);
+    if (length <= 0 || length >= ssize_t(sizeof(path) - 1)) return false;
+    path[length] = 0;
+    static const char* const roots[] = {
+        "/data/system/theme/", "/product/media/theme/", "/system/media/theme/",
+    };
+    bool theme = false;
+    for (const char* root : roots) theme = theme || !strncmp(path, root, strlen(root));
+    struct stat st;
+    if (!theme || fstat(fd, &st) || !S_ISREG(st.st_mode)) return false;
+    uint64_t hash = 1469598103934665603ull;
+    for (ssize_t i = 0; i < length; ++i) hash = (hash ^ uint8_t(path[i])) * 1099511628211ull;
+    *key = {};
+    key->device = uint64_t(st.st_dev);
+    key->inode = uint64_t(st.st_ino);
+    key->size = uint64_t(st.st_size);
+#ifdef __APPLE__
+    key->modified_sec = st.st_mtimespec.tv_sec;
+    key->modified_nsec = st.st_mtimespec.tv_nsec;
+    key->changed_sec = st.st_ctimespec.tv_sec;
+    key->changed_nsec = st.st_ctimespec.tv_nsec;
+#else
+    key->modified_sec = st.st_mtim.tv_sec;
+    key->modified_nsec = st.st_mtim.tv_nsec;
+    key->changed_sec = st.st_ctim.tv_sec;
+    key->changed_nsec = st.st_ctim.tv_nsec;
+#endif
+    key->path_hash = hash;
+    return true;
+}
+
+#ifndef __ANDROID__
+void ResetMamlZipShareForTest() {
+    pthread_mutex_lock(&lock);
+    for (size_t i = 0; i < count; ++i) Drop(entries[i].shared);
+    count = 0;
+    use_clock = 0;
+    pthread_mutex_unlock(&lock);
+    __atomic_store_n(&open_fn, nullptr, __ATOMIC_RELEASE);
+    __atomic_store_n(&release_fn, nullptr, __ATOMIC_RELEASE);
+    __atomic_store_n(&identity_fn, nullptr, __ATOMIC_RELEASE);
+    __atomic_store_n(&kh_maml_zip_share_enabled, uint32_t{1}, __ATOMIC_RELAXED);
+    stats = {};
+}
+#endif

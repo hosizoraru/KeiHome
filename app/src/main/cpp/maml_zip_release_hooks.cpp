@@ -2,6 +2,8 @@
 #include "maml_zip_release_hooks.h"
 #include "maml_zip_release_profile.h"
 #include "deferred_zip_release.h"
+#include "maml_zip_share.h"
+#include "maml_zip_share_profile.h"
 #include "lsposed_hook_backend.h"
 
 #include <android/log.h>
@@ -57,6 +59,30 @@ bool IsLauncherUi() {
     const size_t n = strlen(name);
     return n > 3 && !strcmp(name + n - 3, ".ui");
 }
+// release_root is the authenticated drop_slow when the release resolver matched, or 0
+// to take it from the Option<ZipArchive> drop glue on SDKs that resolver does not know.
+void InstallShare(const IconHighlightImage& image, uintptr_t release_root) {
+    MamlZipShareTargets share{};
+    const char* why = nullptr;
+    if (!ResolveMamlZipShare(image, release_root, &share, &why)) {
+        __android_log_print(ANDROID_LOG_INFO, "KeiHomeMamlShare",
+                           "per-view ZIP directories retained: %s", why);
+        return;
+    }
+    // Evicted directories go through the (possibly deferred) authenticated release.
+    ConfigureMamlZipShare(reinterpret_cast<ZipSharedRelease>(share.release), MamlThemeArchiveIdentity);
+    void* open = nullptr;
+    if (InstallInlineHook(reinterpret_cast<void*>(share.open),
+            reinterpret_cast<void*>(MamlZipShareOpen), &open) != kHookSuccess) {
+        __android_log_print(ANDROID_LOG_WARN, "KeiHomeMamlShare",
+                           "ZIP archive constructor hook unavailable");
+        return;
+    }
+    PublishMamlZipShareOpen(reinterpret_cast<ZipArchiveOpen>(open));
+    __android_log_print(ANDROID_LOG_INFO, "KeiHomeMamlShare",
+                       "shared theme ZIP directory installed, call_sites=%zu, capacity=%zu",
+                       share.call_sites, kMamlZipShareCapacity);
+}
 void Release(void* allocation) {
     // The native MAML finish/destroy sequence stays synchronous. Only final ZIP
     // entry metadata destruction moves; there are no Dart/GPU objects here.
@@ -79,6 +105,7 @@ void InstallMamlZipRelease() {
         __atomic_store_n(&installed, uint32_t{3}, __ATOMIC_RELEASE);
         __android_log_print(ANDROID_LOG_INFO, "KeiHomeMamlRelease",
                            "native cleanup retained: %s", why);
+        if (loaded.matches == 1) InstallShare(loaded.image, 0);
         return;
     }
     if (InstallInlineHook(reinterpret_cast<void*>(target),
@@ -87,8 +114,10 @@ void InstallMamlZipRelease() {
         __atomic_store_n(&installed, uint32_t{3}, __ATOMIC_RELEASE);
         __android_log_print(ANDROID_LOG_WARN, "KeiHomeMamlRelease",
                            "ZIP metadata release hook unavailable");
+        InstallShare(loaded.image, target);
         return;
     }
+    InstallShare(loaded.image, target);
     __atomic_store_n(&installed, uint32_t{2}, __ATOMIC_RELEASE);
     __android_log_print(ANDROID_LOG_INFO, "KeiHomeMamlRelease",
                        "bounded ZIP metadata cleanup installed, capacity=64");

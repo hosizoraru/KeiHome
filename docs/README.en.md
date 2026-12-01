@@ -21,11 +21,40 @@
 
 [Download Stable](https://github.com/hosizoraru/KeiHome/releases/latest) · [Release Notes](https://github.com/hosizoraru/KeiHome/releases) · [Telegram Updates](https://t.me/VoyagerMIUIUpdate) · [Report an Issue](https://github.com/hosizoraru/KeiHome/issues)
 
+<br />
+
+[Screenshots](#screenshots) · [Features](#key-features) · [Pack Matrix](#icon-pack-matrix) · [Architecture](#architecture) · [Install](#install-activate--upgrade) · [FAQ](#faq) · [Build & Docs](#local-build--documentation)
+
 </div>
 
 ---
 
 KeiHome is built with **Kotlin, Jetpack Compose, MIUIX (OS4 Glass)**, and **libxposed API 102 + ARM64 native hooks**, uniting icon pack generation and mapping, system-wide Monet dynamic theming, real-time launcher dark-mode dimming, Dock customization, and gesture bar aesthetics into a single HyperOS 4 glass control center.
+
+## Screenshots
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <img src="screenshots/status.webp" width="200" alt="Status overview" /><br />
+      <sub><b>Status Dashboard</b><br />Runtime state, launcher hooks & environment</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="screenshots/icon-packs.webp" width="200" alt="Icon Packs hub" /><br />
+      <sub><b>Icon Packs Hub</b><br />Active pack stats, tools & one-tap update</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="screenshots/extra-icons.webp" width="200" alt="KeiHome Extra Icons" /><br />
+      <sub><b>KeiHome Extra Icons</b><br />5 ColorOS ART+ styles & OS4 segmented tabs</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="screenshots/dark-mode.webp" width="200" alt="Dark mode settings" /><br />
+      <sub><b>Dark Mode Settings</b><br />Live desktop icon dimming & 5 OLED splash presets</sub>
+    </td>
+  </tr>
+</table>
+</div>
 
 ## Key Features
 
@@ -51,7 +80,29 @@ KeiHome is built with **Kotlin, Jetpack Compose, MIUIX (OS4 Glass)**, and **libx
 - **MIUIX OS4 Glass & adaptive chrome**: Continuous smooth corners, progressive-blur headers, quick-jump cards inside explanation sheets, Phone/Pad responsive rails, and independently calibrated Light/Dark semantic contrast. [MIUIX OS4 / Glass](miuix/README.md)
 - **API 102 hot-reload architecture**: Supports `autoHotReload` for instant Java updates and cold-start `SECRET_CODE` jumps straight to LSPosed Manager and Logs.
 
----
+## Icon Pack Matrix
+
+| Icon Source | Day / Night | Monet | Pack-Level Dark Dimming | Live Desktop Dimming | Dynamic / MAML | Packaging & Source |
+| --- | :---: | :---: | :---: | :---: | :---: | --- |
+| **HyperOS Built-in** (Default / Classic / Boundless) | System native | Native / Fallback | ✓ | ✓ | ✓ | Read directly from system theme archives |
+| **ColorOS** (Classic / Daylight / Night Shadow / Material / Pebble) | Static / Dynamic | ✓ | ✓ | ✓ | ✓ (tight-bounds crop) | Built-in pack + optional 5 ART+ styles |
+| **Perfect Icons Project** | ✓ | ✓ | ✓ | ✓ | Static export / Native | Direct GitHub Git incremental sync & parallel render |
+| **Apple Icon Pack** | Light / Dark / Mono | ✓ | ✓ | ✓ | Static export / Native | Hybrid batch fetcher + iOS 26 Liquid Glass & Mono |
+| **APK / MTZ / ZIP Import** | Follow / Static | ✓ | ✓ | ✓ | Per pack / Layered | Single-pass streaming framing & parallel validation |
+
+## Architecture
+
+KeiHome separates the settings/pack studio UI from runtime state coordination and minimal host hooks backed by signed contracts and time-bounded leases:
+
+```mermaid
+flowchart LR
+  UI["KeiHome App\nJetpack Compose · MIUIX OS4"] -->|"Prefs / CLI / SecretCode"| SS["system_server\nAPI 102 Coordinator & Leases"]
+  UI -->|"Single-pass MTZ / Export"| TM["Themes\ncom.android.thememanager"]
+  SS -->|"45s Leases / Bitmap / Refresh"| HOME["System Launcher com.miui.home\nARM64 libapp.so Native Hooks"]
+  SS -->|"Night Sync / Splash / Glass Bar"| SYSUI["System UI\ncom.android.systemui"]
+  SS -->|"Cross-Surface Icon Sync"| OTHER["Settings · Share Sheet · Security"]
+  SS -.->|"Optional · On-Demand Grant"| BILI["Bilibili\ntv.danmaku.bili"]
+```
 
 ## Requirements & Scopes
 
@@ -79,8 +130,6 @@ KeiHome declares static scopes in `META-INF/xposed/scope.list` and guides author
 
 </details>
 
----
-
 ## Install, Activate & Upgrade
 
 1. Download and install the latest signed APK from [GitHub Releases](https://github.com/hosizoraru/KeiHome/releases/latest).
@@ -92,7 +141,43 @@ KeiHome declares static scopes in `META-INF/xposed/scope.list` and guides author
 > - **Upgrading an existing install**: KeiHome uses **Xposed API 102 automatic hot reload**. When release notes state that no native launcher library (`.so`) changed, all scopes update in place without restarting anything. When a release updates `.so`, simply force-stop and reopen **System Launcher (`com.miui.home`)** once to load the updated native payload—a full phone reboot is rarely needed.
 > - **Setup wizard**: You can reopen the onboarding guide anytime from **Settings → Release notes**.
 
----
+## FAQ
+
+<details>
+<summary><b>1. What is the difference between live desktop icon dimming and pack-level dark dimming?</b></summary>
+
+- **Live desktop icon dimming** (**Desktop → Dark mode settings**): Leaves every icon pack untouched and affects **only System Launcher** (grid, Dock, folders, big & dynamic icons) while system dark mode is active, with a live `50%–95%` brightness slider.
+- **Pack-level dark dimming** (**Icon Packs → pack settings**): Statically bakes `214/255` brightness into generated/exported packs for dark mode (keeping daylight intact) and can target only apps without dedicated dark icons—taking effect across Notifications, Settings, and Share sheets too. Both explanation sheets provide one-tap quick-jump links to each other.
+
+</details>
+
+<details>
+<summary><b>2. Do I need to reboot my phone after an in-place upgrade?</b></summary>
+
+Usually **no**. Java hooks reload automatically via LSPosed API 102. Only releases that modify the native library (`.so`) loaded by `com.miui.home` ask you to force-stop and reopen **System Launcher** once—KeiHome highlights this directly on the Status tab with a shortcut to Launcher app info.
+
+</details>
+
+<details>
+<summary><b>3. Why do a few notification, Share sheet, or Settings icons stay unmodified?</b></summary>
+
+Cross-surface hooks verify host signatures, resource contracts, and build profiles before adapting an icon. Unsupported builds, ambiguous profiles, protected dynamic icons, or apps added to **Preserved icons** cleanly fall back to their native artwork.
+
+</details>
+
+<details>
+<summary><b>4. Why is `tv.danmaku.bili` in `scope.list` if onboarding does not request it?</b></summary>
+
+`tv.danmaku.bili` is an **optional on-demand scope** used only by **Immersive gesture bar → Bilibili adaptation**. KeiHome requests it only when you opt in and automatically revokes it via `removeScope` when disabled, preventing a background-frozen app from delaying API 102 hot reloads.
+
+</details>
+
+<details>
+<summary><b>5. Why does a ColorOS pack prompt for an update after a KeiHome upgrade?</b></summary>
+
+When packing or rendering rules gain fixes—such as Manifest Schema 27 preventing white/gray double-framing on pre-shaped rounded/squircle icons—KeiHome compares installed packs against the current schema and surfaces an **Update** action. Your custom mappings and preserved apps stay intact.
+
+</details>
 
 ## Local Build & Documentation
 
@@ -119,8 +204,6 @@ python3 scripts/checks.py i18n --run  # Audit en / zh-CN / ja localization resou
 | Rendering & UI standards | [Icon rendering contracts](icon-rendering-contracts.md) · [MIUIX OS4 / Glass](miuix/README.md) · [Static scopes](static-scope.md) |
 | Contributing & i18n | [Contributing guide](../CONTRIBUTING.md) · [Localization guide](localization.md) |
 
----
-
 ## Reporting Issues
 
 When opening an [Issue](https://github.com/hosizoraru/KeiHome/issues), please include:
@@ -129,10 +212,25 @@ When opening an [Issue](https://github.com/hosizoraru/KeiHome/issues), please in
 - **Reproduction**: Clear steps to reproduce along with screenshots or screen recordings
 - **Logs**: Attach **LSPosed logs** for launcher, icon-pack, or SystemUI issues, and **app logs** for issues within KeiHome’s own UI
 
----
-
 ## Acknowledgements & License
 
 - KeiHome source code is licensed under the [Apache License 2.0](../LICENSE). Third-party libraries, icons, and artwork retain their respective licenses; see [NOTICE](../NOTICE) and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
 - Thanks to [MIUIX](https://github.com/compose-miuix-ui/miuix), the [Perfect Icons Completion Project](https://github.com/pzcn/Perfect-Icons-Completion-Project), [libxposed](https://github.com/libxposed), and upstream contributors.
 - Special thanks to [@jizizr](https://github.com/jizizr) for ongoing contributions ([PR #1](https://github.com/hosizoraru/KeiHome/pull/1) static day/night icon swap & batched launcher refresh, [PR #2](https://github.com/hosizoraru/KeiHome/pull/2) notification icon sync after static swap, [PR #3](https://github.com/hosizoraru/KeiHome/pull/3) automatic scheduled dark-mode notification icon refresh).
+
+<a href="https://github.com/hosizoraru/KeiHome/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=hosizoraru/KeiHome" alt="Contributors" />
+</a>
+
+<details>
+<summary><b>Star History</b></summary>
+
+<a href="https://www.star-history.com/#hosizoraru/KeiHome&Date">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=hosizoraru/KeiHome&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=hosizoraru/KeiHome&type=Date" />
+   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=hosizoraru/KeiHome&type=Date" />
+ </picture>
+</a>
+
+</details>

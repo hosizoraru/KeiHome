@@ -21,11 +21,40 @@
 
 [下载稳定版](https://github.com/hosizoraru/KeiHome/releases/latest) · [历史更新日志](https://github.com/hosizoraru/KeiHome/releases) · [Telegram 更新频道](https://t.me/VoyagerMIUIUpdate) · [问题反馈](https://github.com/hosizoraru/KeiHome/issues)
 
+<br />
+
+[界面预览](#界面预览) · [核心特性](#核心特性) · [方案对比](#图标方案能力一览) · [架构原理](#架构原理) · [安装与启用](#安装与启用) · [常见问题](#常见问题) · [构建与文档](#本地构建与文档)
+
 </div>
 
 ---
 
-KeiHome 基于 **Kotlin + Jetpack Compose + MIUIX (OS4 Glass)** 与 **libxposed API 102 + ARM64 原生钩子** 构建，将图标包生成与映射、全界面 Monet 取色、系统桌面深色模式调光、Dock 与手势栏美学统一收敛到一个遵循 HyperOS 4 柔光玻璃交互规范的控制台内。
+KeiHome 基于 **Kotlin + Jetpack Compose + MIUIX (OS4 Glass)** 与 **libxposed API 102 + ARM64 原生钩子** 构建，将图标包生成与映射、全界面 Monet 取色、系统桌面深色模式实时压暗、Dock 与手势栏美学统一收敛到一个遵循 HyperOS 4 柔光玻璃交互规范的控制台内。
+
+## 界面预览
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center" width="25%">
+      <img src="screenshots/status.webp" width="200" alt="状态总览" /><br />
+      <sub><b>状态总览</b><br />运行时、桌面原生链路与环境信息</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="screenshots/icon-packs.webp" width="200" alt="图标包管理" /><br />
+      <sub><b>图标包中心</b><br />当前主包统计、方案管理与一键更新</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="screenshots/extra-icons.webp" width="200" alt="KeiHome 额外补全" /><br />
+      <sub><b>KeiHome 额外补全</b><br />5 套 ColorOS ART+ 与分段筛选排序</sub>
+    </td>
+    <td align="center" width="25%">
+      <img src="screenshots/dark-mode.webp" width="200" alt="深色模式设置" /><br />
+      <sub><b>深色模式设置</b><br />桌面实时压暗与 5 档 OLED 启动遮罩</sub>
+    </td>
+  </tr>
+</table>
+</div>
 
 ## 核心特性
 
@@ -51,7 +80,29 @@ KeiHome 基于 **Kotlin + Jetpack Compose + MIUIX (OS4 Glass)** 与 **libxposed 
 - **MIUIX OS4 Glass 与双形态自适应**：采用连续平滑圆角、渐进模糊顶栏、`GlassBottomSheet` 说明面板快捷直达跳转，全面适配紧凑手机竖屏与大屏／折叠屏布局，并针对浅／深双主题独立校准对比度。[MIUIX OS4 / Glass](miuix/README.md)
 - **现代 Xposed 运行时**：原生接入 `libxposed` API 102 与 `autoHotReload`，Java 层更新热重载生效，支持直接冷启动唤起 LSPosed 管理器与日志界面。
 
----
+## 图标方案能力一览
+
+| 方案类型 | 日夜切换 | Monet 取色 | 图标包内夜间调暗 | 桌面实时压暗 | 动态 / MAML 图标 | 来源与构建方式 |
+| --- | :---: | :---: | :---: | :---: | :---: | --- |
+| **HyperOS 内置**（默认 / 经典 / 无界） | 系统原生 | 原生 / 补全 | ✓ | ✓ | ✓ | 运行时直读系统内置主题归档 |
+| **ColorOS**（经典 / 彩昼 / 夜影 / 材料 / 鹅卵石） | 静态 / 动态 | ✓ | ✓ | ✓ | ✓（含几何防缩印裁切） | 内置资源 + 5 套 ART+ 补全（可选） |
+| **完美图标补全计划** | ✓ | ✓ | ✓ | ✓ | 静态导出 / 原生保留 | GitHub Git 直连增量同步与并行衍生 |
+| **Apple 图标包** | 浅 / 深 / Mono | ✓ | ✓ | ✓ | 静态导出 / 原生保留 | 混合批量拉图 + iOS 26 液态玻璃 / 单色 |
+| **APK / MTZ / ZIP 导入** | 跟随 / 静态切换 | ✓ | ✓ | ✓ | 按原包 / 分层合成 | 单遍流式打包与多线程校验 |
+
+## 架构原理
+
+KeiHome 采用「前后端分离 + 租约同步 + 原生合约验证」架构：配置端只负责生成清单与持久化偏好，真正的跨进程状态同步与宿主渲染分别由 `system_server` 与各宿主内的精简钩子闭环承载：
+
+```mermaid
+flowchart LR
+  UI["KeiHome App\nJetpack Compose · MIUIX OS4"] -->|"Preferences / CLI / SecretCode"| SS["system_server\nAPI 102 协调器与租约中心"]
+  UI -->|"单遍 MTZ 打包 / 导出"| TM["主题壁纸\ncom.android.thememanager"]
+  SS -->|"45s 租约 / 状态位图 / 外观通知"| HOME["系统桌面 com.miui.home\nARM64 libapp.so 原生钩子"]
+  SS -->|"夜间通知刷新 / 启动遮罩 / 柔光手势条"| SYSUI["系统界面\ncom.android.systemui"]
+  SS -->|"跨进程图标同步"| OTHER["设置 · 分享面板 · 安全中心"]
+  SS -.->|"可选 · 仅开启时按需申请"| BILI["哔哩哔哩\ntv.danmaku.bili"]
+```
 
 ## 环境要求与作用域
 
@@ -79,9 +130,7 @@ KeiHome 在 `META-INF/xposed/scope.list` 中声明了静态作用域并支持在
 
 </details>
 
----
-
-## 安装、启用与升级
+## 安装与启用
 
 1. 前往 [GitHub Releases](https://github.com/hosizoraru/KeiHome/releases/latest) 下载最新已签名 APK 并安装。
 2. 在 **LSPosed 管理器**中启用 KeiHome，并在初次打开 KeiHome 后按**使用向导**一键授权所需作用域。
@@ -92,9 +141,45 @@ KeiHome 在 `META-INF/xposed/scope.list` 中声明了静态作用域并支持在
 > - **日常覆盖升级**：KeiHome 支持 **Xposed API 102 自动热重载**。若更新日志提示**未改动桌面原生库（`.so`）**，所有作用域均会热重载生效，无需重启；若更新说明注明**改动了桌面原生库**，覆盖安装后只需在应用详情中结束并重新打开一次「系统桌面（`com.miui.home`）」即可加载新版 `.so`，通常无需整机重启。
 > - **重看引导**：随时可在「设置 → 更新日志」顶部入口重新打开首次使用向导。
 
----
+## 常见问题
 
-## 本地构建与项目文档
+<details>
+<summary><b>1. 「桌面深色模式实时调暗」和「图标包深色模式下调暗图标」有什么区别？</b></summary>
+
+- **桌面深色模式实时调暗**（入口：`桌面 → 深色模式设置`）：不改动任何图标包，也不修改应用自带深色图标以外的其他界面，只在**系统深色模式**且**系统桌面（含 Dock 与文件夹）**内实时压暗，拖动 `50%–95%` 滑块即可立竿见影。
+- **图标包按包调暗**（入口：`图标包 → 各方案设置`）：在生成或导出图标包阶段静态烘焙 `214/255` 亮度（浅色保持原样），支持「只压暗未适配深色图标的应用（保留已有深色图标的原样）」，可在通知中心、设置、分享面板等跨界面生效。两者在说明弹窗中均已提供一键互相跳转。
+
+</details>
+
+<details>
+<summary><b>2. 覆盖更新 KeiHome 后需要重启手机吗？</b></summary>
+
+绝大多数维护更新**不需要重启整机**。Java 层钩子通过 LSPosed API 102 自动热重载即时更新；只有当该版本更新了 `com.miui.home` 载入的原生库（`.so`）时，才需要结束并重启一次「系统桌面」加载新 `.so`（模块会主动弹出引导提示并支持直达系统桌面应用详情）。
+
+</details>
+
+<details>
+<summary><b>3. 为什么状态栏通知、系统分享或设置里极少数图标仍保持系统原样？</b></summary>
+
+KeiHome 的跨宿主 Hook 基于签名、资源契约与运行时版本特征进行精确校验，当遇到不支持的宿主进程版本、语义歧义条目、动态实时图标或被用户加入了「保持原图标」列表的应用时，会安全回退为原生图标以确保系统稳定性。
+
+</details>
+
+<details>
+<summary><b>4. 为什么作用域列表里有 `tv.danmaku.bili`，但首次向导没有一起勾选？</b></summary>
+
+`tv.danmaku.bili` 是为「沉浸式手势导航栏 → 哔哩哔哩专属适配」保留的**按需可选作用域**。只有你在界面手动开启该开关并点击申请时，KeiHome 才会向 LSPosed 请求授权；关闭开关后会自动通过 `removeScope` 移除，避免未使用的进程在冻结状态下拖慢热重载通知。
+
+</details>
+
+<details>
+<summary><b>5. 升级版本后为什么 ColorOS 图标包卡片会提示「更新」？</b></summary>
+
+当图标包生成管线或渲染契约有重要修复（例如 Schema 27 修复自带圆角／超椭圆底板图标的双重白框缩印问题，或新增补全规则）时，KeiHome 会比对已生成包的清单 Schema 版本并提示更新。点击一次「更新」并重新应用即可获得修复效果，原有映射与自定义保留设置不会丢失。
+
+</details>
+
+## 本地构建与文档
 
 KeiHome 使用 **JDK 21**、**Python 3**、**Gradle 9.9.3** 与 Android NDK / CMake 构建 Kotlin + C++/ARM64 汇编产物。请通过 `ANDROID_HOME` 或根目录 `local.properties` 中的 `sdk.dir` 指定包含以下组件的 Android SDK（详情见 [应用构建说明](../app/README.md)）：
 
@@ -119,8 +204,6 @@ python3 scripts/checks.py i18n --run  # 运行中/英/日三语资源与格式�
 | 渲染契约与 UI 规范 | [图标渲染契约](icon-rendering-contracts.md) · [MIUIX OS4 / Glass 指南](miuix/README.md) · [静态作用域说明](static-scope.md) |
 | 参与贡献与翻译 | [贡献指南](../CONTRIBUTING.md) · [本地化规范](localization.md) |
 
----
-
 ## 问题反馈
 
 提交 [Issue](https://github.com/hosizoraru/KeiHome/issues) 前请尽量附带以下信息，以便快速定位：
@@ -129,10 +212,25 @@ python3 scripts/checks.py i18n --run  # 运行中/英/日三语资源与格式�
 - **复现说明**：触发步骤及效果／异常截图或录屏
 - **日志附件**：图标、桌面或系统界面等模块问题请附 **LSPosed 日志**；KeiHome 本体界面问题请附 **应用日志**
 
----
-
 ## 致谢与开源许可
 
 - 本项目源代码基于 [Apache License 2.0](../LICENSE) 开源；第三方库、图标与视觉素材均保留各自原有许可协议，详见 [项目声明](../NOTICE) 与 [第三方许可声明](../THIRD_PARTY_NOTICES.md)。
 - 感谢 [MIUIX](https://github.com/compose-miuix-ui/miuix)、[完美图标补全计划](https://github.com/pzcn/Perfect-Icons-Completion-Project)、[libxposed](https://github.com/libxposed) 等优秀开源上游项目对本项目的支持。
 - 特别感谢 [@jizizr](https://github.com/jizizr) 对 KeiHome 的持续代码贡献（[PR #1](https://github.com/hosizoraru/KeiHome/pull/1) 静态日夜图标切换与桌面批量刷新、[PR #2](https://github.com/hosizoraru/KeiHome/pull/2) 静态切换后通知图标同步、[PR #3](https://github.com/hosizoraru/KeiHome/pull/3) 定时／自动深浅色切换通知刷新）。
+
+<a href="https://github.com/hosizoraru/KeiHome/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=hosizoraru/KeiHome" alt="Contributors" />
+</a>
+
+<details>
+<summary><b>Star History</b></summary>
+
+<a href="https://www.star-history.com/#hosizoraru/KeiHome&Date">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=hosizoraru/KeiHome&type=Date&theme=dark" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=hosizoraru/KeiHome&type=Date" />
+   <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=hosizoraru/KeiHome&type=Date" />
+ </picture>
+</a>
+
+</details>

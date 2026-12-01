@@ -46,7 +46,7 @@ KeiHome は **Kotlin + Jetpack Compose + MIUIX (OS4 Glass)** と **libxposed API
     </td>
     <td align="center" width="25%">
       <img src="screenshots/extra-icons.webp" width="200" alt="KeiHome 追加アイコン" /><br />
-      <sub><b>KeiHome 追加アイコン</b><br />ColorOS ART+ 5 スタイル＆分段タブ</sub>
+      <sub><b>KeiHome 追加アイコン</b><br />ColorOS ART+ 5 スタイル · <a href="extra-icons/README.ja.md">ギャラリー →</a></sub>
     </td>
     <td align="center" width="25%">
       <img src="screenshots/dark-mode.webp" width="200" alt="ダークモード設定" /><br />
@@ -61,7 +61,7 @@ KeiHome は **Kotlin + Jetpack Compose + MIUIX (OS4 Glass)** と **libxposed API
 ### アイコンパック生成・補完・詳細マッピング
 
 - **多彩なアイコンソースに対応**：端末内蔵の HyperOS 標準スタイル（デフォルト／クラシック／無界をシステムアーカイブから直接読み込み）、ColorOS スタイル（**クラシック・デイライト・ナイトシャドウ・マテリアル・ペブル**および **ART+** 収録・幾何学的プレート検出による二重枠縮小防止）、GitHub Git 直接同期による [Perfect Icons 補完プロジェクト](https://github.com/pzcn/Perfect-Icons-Completion-Project)、**Apple アイコンパック**（ライト／ダーク／iOS 26 Mono リキッドガラス＆モノクローム）、さらにローカルの **APK / MTZ / ZIP** パック取り込みに対応。[アイコンのカスタマイズ](icon-customization.md) · [Perfect Icons の連携](perfect-icons.md)
-- **KeiHome 追加アイコンと 5 種の ColorOS ART+ スタイル**：クラシック・デイライト・ナイトシャドウ・マテリアル・ペブルの **5 スタイル × 24 枚の再描画ダークアイコン**（元アイコン自動合成も維持）を搭載。「すべて／有効／無効」の固定タブ、導入・上書きフィルター、多機能ソート、一括操作メニュー、未導入アプリのプレビューに対応しています。
+- **KeiHome 追加アイコンと 5 種の ColorOS ART+ スタイル**：クラシック・デイライト・ナイトシャドウ・マテリアル・ペブルの **5 スタイル × 24 枚の再描画ダークアイコン**（元アイコン自動合成も維持）を搭載。「すべて／有効／無効」の固定タブ、導入・上書きフィルター、多機能ソート、一括操作メニュー、未導入アプリのプレビューに対応しています。[全 5 スタイルギャラリーを見る](extra-icons/README.ja.md)
 - **アプリ別詳細コントロールと高密度「アプリ」一覧**：ライト／ダーク／Monet ライト／Monet ダークの 4 形態比較プレビュー、アプリ単位の**元アイコン保持**、カスタム割り当て（静止画レイヤー背景／前景対応）、サードパーティ別パッケージ保護、固定昼夜アイコン切替、パック別の独立した**ダークモード時アイコン減光**（ダークアイコン未対応アプリのみ／すべて）を提供します。
 
 ### Monet 動的配色と全画面同期
@@ -201,7 +201,7 @@ python3 scripts/checks.py i18n --run  # en / zh-CN / ja リソース・フォー
 | 構成とビルド | [プロジェクト構成](project-structure.md) · [アプリモジュール](../app/README.md) · [ビルドロジック](../build-logic/README.md) |
 | バージョン管理・CI | [バージョンと署名規約](versioning.md) · [GitHub Actions CI](ci.md) |
 | テスト・スクリプト | [テストガイド](testing.md) · [ローカルスクリプト](../scripts/README.md) |
-| 描画仕様・UI | [アイコン描画仕様](icon-rendering-contracts.md) · [MIUIX OS4 / Glass](miuix/README.md) · [静的スコープ仕様](static-scope.md) |
+| 描画仕様・ギャラリー | [追加アイコンギャラリー (5 スタイル)](extra-icons/README.ja.md) · [アイコン描画仕様](icon-rendering-contracts.md) · [MIUIX OS4 / Glass](miuix/README.md) · [静的スコープ仕様](static-scope.md) |
 | コントリビューション | [貢献ガイド](../CONTRIBUTING.md) · [翻訳ガイド](localization.md) |
 
 ## 問題報告

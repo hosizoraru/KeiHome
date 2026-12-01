@@ -46,7 +46,7 @@ KeiHome is built with **Kotlin, Jetpack Compose, MIUIX (OS4 Glass)**, and **libx
     </td>
     <td align="center" width="25%">
       <img src="screenshots/extra-icons.webp" width="200" alt="KeiHome Extra Icons" /><br />
-      <sub><b>KeiHome Extra Icons</b><br />5 ColorOS ART+ styles & OS4 segmented tabs</sub>
+      <sub><b>KeiHome Extra Icons</b><br />5 ColorOS ART+ styles · <a href="extra-icons/README.en.md">View Gallery →</a></sub>
     </td>
     <td align="center" width="25%">
       <img src="screenshots/dark-mode.webp" width="200" alt="Dark mode settings" /><br />
@@ -61,7 +61,7 @@ KeiHome is built with **Kotlin, Jetpack Compose, MIUIX (OS4 Glass)**, and **libx
 ### Icon Packs, Completion & Per-App Mapping
 
 - **Rich icon sources**: Use built-in HyperOS themes (Default / Classic / Boundless read directly from system archives at runtime), ColorOS styles (**Classic, Daylight, Night Shadow, Material, Pebble** + **ART+** redraws with geometric pre-shaped plate detection to avoid double-framing), direct GitHub Git sync with the [Perfect Icons Completion Project](https://github.com/pzcn/Perfect-Icons-Completion-Project), **Apple icon packs** (Light, Dark, and iOS 26 Mono Liquid Glass & Monochrome), or local **APK / MTZ / ZIP** icon packs. [Icon customization](icon-customization.md) · [Perfect Icons integration](perfect-icons.md)
-- **KeiHome Extra Icons & 5 ColorOS ART+ styles**: Includes **5 ColorOS ART+ completion styles × 24 redesigned dark icons** (Classic, Daylight, Night Shadow, Material, Pebble, plus Original icon synthesis), backed by OS4 All/Enabled/Disabled segmented tabs, install/override filters, multi-mode sorting, batch menus, and previews even for uninstalled apps.
+- **KeiHome Extra Icons & 5 ColorOS ART+ styles**: Includes **5 ColorOS ART+ completion styles × 24 redesigned dark icons** (Classic, Daylight, Night Shadow, Material, Pebble, plus Original icon synthesis), backed by OS4 All/Enabled/Disabled segmented tabs, install/override filters, multi-mode sorting, batch menus, and previews even for uninstalled apps. [Browse all 5 style galleries](extra-icons/README.en.md)
 - **High-density Apps browser & fine control**: Inspect 4-state live artwork (Light, Dark, Monet Light, Monet Dark), preserve original icons per app, customize mappings (including static foreground/background layers), shield third-party package aliases, swap static day/night packs, and toggle independent **dark-mode icon dimming** per pack with selectable scope (only apps without dark icons vs. all eligible icons).
 
 ### Monet Dynamic Color & Cross-Surface Sync
@@ -201,7 +201,7 @@ python3 scripts/checks.py i18n --run  # Audit en / zh-CN / ja localization resou
 | Project layout & build | [Project structure](project-structure.md) · [App module](../app/README.md) · [Build logic](../build-logic/README.md) |
 | Versioning & CI | [Versioning & release signing](versioning.md) · [GitHub Actions CI](ci.md) |
 | Testing & tooling | [Testing guide](testing.md) · [Local scripts](../scripts/README.md) |
-| Rendering & UI standards | [Icon rendering contracts](icon-rendering-contracts.md) · [MIUIX OS4 / Glass](miuix/README.md) · [Static scopes](static-scope.md) |
+| Rendering & icon galleries | [Extra Icons Gallery (5 ART+ styles)](extra-icons/README.en.md) · [Icon rendering contracts](icon-rendering-contracts.md) · [MIUIX OS4 / Glass](miuix/README.md) · [Static scopes](static-scope.md) |
 | Contributing & i18n | [Contributing guide](../CONTRIBUTING.md) · [Localization guide](localization.md) |
 
 ## Reporting Issues

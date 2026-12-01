@@ -46,7 +46,7 @@ KeiHome 基于 **Kotlin + Jetpack Compose + MIUIX (OS4 Glass)** 与 **libxposed 
     </td>
     <td align="center" width="25%">
       <img src="screenshots/extra-icons.webp" width="200" alt="KeiHome 额外补全" /><br />
-      <sub><b>KeiHome 额外补全</b><br />5 套 ColorOS ART+ 与分段筛选排序</sub>
+      <sub><b>KeiHome 额外补全</b><br />5 套 ColorOS ART+ · <a href="extra-icons/README.md">查看全部图鉴 →</a></sub>
     </td>
     <td align="center" width="25%">
       <img src="screenshots/dark-mode.webp" width="200" alt="深色模式设置" /><br />
@@ -61,7 +61,7 @@ KeiHome 基于 **Kotlin + Jetpack Compose + MIUIX (OS4 Glass)** 与 **libxposed 
 ### 图标包生成、补全与精细映射
 
 - **多元图标生态接入**：支持内置 HyperOS 方案（默认／经典／无界，运行时直读系统内置归档）与 ColorOS 方案（**经典、彩昼、夜影、材料、鹅卵石**及 **ART+** 重绘，带几何底板识别与紧致包围盒裁剪），同时支持从 **GitHub Git 直连**同步[完美图标补全计划](https://github.com/pzcn/Perfect-Icons-Completion-Project)、获取 **Apple 图标方案**（浅色／深色／iOS 26 Mono 液态玻璃与单色），以及导入本地 **APK / MTZ / ZIP** 图标包。[图标定制文档](icon-customization.md) · [完美图标接入](perfect-icons.md)
-- **KeiHome 额外补全与 5 套 ART+ 重绘风格**：内置 ColorOS 经典、彩昼、夜影、材料、鹅卵石 **5 套 × 24 枚重绘深色图标**（并支持原图自动合成），配备「全部／已开启／未开启」分段切换、安装／覆盖筛选、多模式排序、批量操作菜单与未安装应用预览。
+- **KeiHome 额外补全与 5 套 ART+ 重绘风格**：内置 ColorOS 经典、彩昼、夜影、材料、鹅卵石 **5 套 × 24 枚重绘深色图标**（并支持原图自动合成），配备「全部／已开启／未开启」分段切换、安装／覆盖筛选、多模式排序、批量操作菜单与未安装应用预览。[查看全部 5 套风格图鉴](extra-icons/README.md)
 - **逐应用精细控制与高密度「应用」面板**：一屏四态（浅色／深色／Monet 浅／Monet 深）实时对比展台，支持逐应用**保留原图标**、自定义映射（含静态分层背景／前景）、别名防串扰保护以及静态日夜图标包切换；在全部图标包页面提供独立的**深色模式下调暗图标**开关与生效范围（仅未适配深色图标／全部图标）。
 
 ### Monet 动态取色与跨界面同步
@@ -201,7 +201,7 @@ python3 scripts/checks.py i18n --run  # 运行中/英/日三语资源与格式�
 | 架构与目录职责 | [项目结构](project-structure.md) · [应用模块说明](../app/README.md) · [构建逻辑 `build-logic`](../build-logic/README.md) |
 | 版本规范与发布签名 | [版本与签名说明](versioning.md) · [GitHub Actions 工作流](ci.md) |
 | 验证与工具脚本 | [测试指南](testing.md) · [维护脚本目录](../scripts/README.md) |
-| 渲染契约与 UI 规范 | [图标渲染契约](icon-rendering-contracts.md) · [MIUIX OS4 / Glass 指南](miuix/README.md) · [静态作用域说明](static-scope.md) |
+| 渲染契约与图标图鉴 | [额外补全图鉴（5 套 ART+）](extra-icons/README.md) · [图标渲染契约](icon-rendering-contracts.md) · [MIUIX OS4 / Glass 指南](miuix/README.md) · [静态作用域说明](static-scope.md) |
 | 参与贡献与翻译 | [贡献指南](../CONTRIBUTING.md) · [本地化规范](localization.md) |
 
 ## 问题反馈

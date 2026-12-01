@@ -16,9 +16,10 @@ the PR workflow once a pull request is open.
 
 ## Documentation changes
 
-Both workflows first check whether a push or PR changes only Markdown under
-`docs/` or one of the top-level and directory guides listed in the
-[CI classifier](../scripts/ci-build-required.py). For those runs, GitHub
+Both workflows first check whether a push or PR changes only Markdown or static
+documentation images (`.md`, `.png`, `.webp`, `.svg`, `.jpg`, `.jpeg`, `.gif`,
+`.avif`) under `docs/`, or one of the top-level and directory guides listed in
+the [CI classifier](../scripts/ci-build-required.py). For those runs, GitHub
 reports the existing required jobs as skipped and the workflow exits without
 installing the Android toolchain, running tests, or producing APK artifacts.
 The PR comparison uses the proposed merge commit and its base parent, so a

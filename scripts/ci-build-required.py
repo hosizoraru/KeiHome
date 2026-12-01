@@ -18,9 +18,22 @@ DOCS_ONLY_FILES = {
 }
 
 
+DOCS_ONLY_EXTENSIONS = {
+    ".md",
+    ".png",
+    ".webp",
+    ".svg",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".avif",
+}
+
+
 def is_documentation(path: str) -> bool:
     return path in DOCS_ONLY_FILES or (
-        path.startswith("docs/") and PurePosixPath(path).suffix == ".md"
+        path.startswith("docs/")
+        and PurePosixPath(path).suffix.lower() in DOCS_ONLY_EXTENSIONS
     )
 
 

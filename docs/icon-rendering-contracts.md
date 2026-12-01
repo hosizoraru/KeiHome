@@ -83,6 +83,14 @@ live binding and uses the complete closure from `NativeDayNightIcon.entries`.
 Explicit native night files retain their normal precedence when indexing a
 source pack. Neither rule strips descriptors from authored resource closures.
 
+`LayerProgramIdleRate` is the only publication rewrite of authored layer
+programs. It keeps every authored element and attribute except the root
+`frameRate`. It moves a continuous root rate into `FrameRateCommand`s on the
+lifecycle triggers, so the back-home animation keeps its frames and an idle
+desktop does not. It applies only to the closed, trigger-driven programs it
+recognizes; any other program is published unchanged. See the
+[Perfect HyperOS4 lag report](perfect-hyperos4-mtz-lag-20261202.md#frame-rate-normalization).
+
 ## Refresh derived state without replacing user choices
 
 A regenerated main pack does not replace durable custom snapshots. Snapshot

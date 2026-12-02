@@ -195,6 +195,24 @@ $view
         "<AnimationCommand target=\"p1\" command=\"play(1600,1600)\"/>", "").toByteArray(),
       "reversed keyframe range" to String(keyframes()).replace("play(0,1600)", "play(1600,0)").toByteArray(),
       "nonliteral keyframe range" to String(keyframes()).replace("play(0,1600)", "play(0,#end)").toByteArray(),
+      "transition sharing a trigger with pause" to folme(body = lifecycle.replace(
+        "action=\"back_home_start\"", "action=\"back_home_start,pause\"")),
+      "transition sharing a trigger with init" to folme(body = lifecycle.replace(
+        "action=\"back_home_finish\"", "action=\"init,back_home_finish\"")),
+      "second finish trigger" to folme(body = lifecycle.replace("</ExternalCommands>",
+        "  <Trigger action=\"back_home_finish\">\n    <FolmeCommand target=\"wj\" states=\"'state_end'\" " +
+          "command=\"setTo\" config=\"'state_config'\"/>\n  </Trigger>\n</ExternalCommands>")),
+      "second start trigger" to folme(body = lifecycle.replace("</ExternalCommands>",
+        "  <Trigger action=\"back_home_start\">\n    <FolmeCommand target=\"wj\" states=\"'state_init'\" " +
+          "command=\"setTo\" config=\"'state_config'\"/>\n  </Trigger>\n</ExternalCommands>")),
+      "delayed Folme command" to folme(body = lifecycle.replace(
+        "command=\"fromTo\" config=\"'state_config'\"", "command=\"fromTo\" config=\"'state_config'\" delay=\"900\"")),
+      "conditional keyframe command" to String(keyframes()).replace(
+        "command=\"play(0,1600)\"", "command=\"play(0,1600)\" condition=\"1\"").toByteArray(),
+      "looping keyframe track" to String(keyframes()).replace("<PositionAnimation>",
+        "<PositionAnimation loop=\"true\">").toByteArray(),
+      "eased keyframe item" to String(keyframes()).replace("<Item value=\"255\" time=\"250\"/>",
+        "<Item value=\"255\" time=\"250\" easeType=\"BounceEaseOut\"/>").toByteArray(),
       "malformed XML" to "<Icon frameRate=\"60\">".toByteArray(),
       "document type" to ("<!DOCTYPE Icon>" + String(folme()).substringAfter("?>")).toByteArray(),
     )

@@ -41,10 +41,10 @@ GROUPS = {
         "NativeDefaultAliasCompletionTest",)),
     "native-default-aliases-device": ("device", "Real package-manager proof and isolated native alias exports", (
         "os.kei.hyper.home.iconpack.NativeDefaultAliasCompletionDeviceTest",)),
-    "native-artwork-import": ("jvm", "Raster headers, archive bounds, Perfect resources and local native admission", (
+    "native-artwork-import": ("jvm", "Raster headers, archive bounds, Perfect resources, idle layer rates and local native admission", (
         "IconPackArchiveTest", "PerfectIconFormatTest", "PerfectLayeredIconTest",
         "LocalNativeIconValidatorTest", "LocalLayerTimeVisualValidatorTest", "LocalLottieIconValidatorTest",
-        "ConvertedIconArchiveTest")),
+        "ConvertedIconArchiveTest", "LayerProgramIdleRateTest")),
     "native-artwork-import-device": ("device", "Local publication, mixed image previews and native layer rendering", (
         "os.kei.hyper.home.iconpack.PerfectPublicationDeviceTest",
         "os.kei.hyper.home.iconpack.ArchiveLayerRendererTest",

@@ -24,11 +24,12 @@ import kotlin.math.max
  * - every other lifecycle trigger, and a `pause` trigger, set 0 immediately.
  *
  * Only closed programs whose motion is spring `FolmeCommand`s or bounded keyframe `play(a,b)`
- * commands started by `back_home_finish` are rewritten. Anything else, including time-driven,
+ * commands started by `back_home_finish` are rewritten. Each `back_home_*` action has one trigger
+ * of its own, and commands and keyframe tracks carry only the attributes that bound their timing. Anything else, including time-driven,
  * Lottie, function or rate-controlled programs, is returned unchanged (`null`).
  */
 internal object LayerProgramIdleRate {
-  const val REVISION = "layer-idle-rate-1"
+  const val REVISION = "layer-idle-rate-2"
   const val MAX_BYTES = 64 * 1024
   /** Extra frames after the slowest finish motion has settled. */
   internal const val SETTLE_MARGIN_MS = 250
@@ -45,6 +46,11 @@ internal object LayerProgramIdleRate {
   private val timeReference = Regex("#(?:time_sys|time|second|minute|hour12|hour24|date|month|year|day_of_week)\\b")
   private val stateList = Regex("'[A-Za-z_][A-Za-z0-9_]*'(?:, *'[A-Za-z_][A-Za-z0-9_]*')*")
   private val keyframePlay = Regex("play\\((0|[1-9][0-9]{0,4}),(0|[1-9][0-9]{0,4})\\)")
+  /** Every attribute a command or keyframe track may carry; delays, loops or conditions are not bounded here. */
+  private val folmeCommandAttrs = setOf("target", "states", "command", "config")
+  private val animationCommandAttrs = setOf("target", "command")
+  private val keyframeItemAttrs = setOf("time", "x", "y", "value")
+  private val transitions = setOf("back_home_start", "back_home_finish")
 
   fun isProgramPath(path: String): Boolean = programPath.matches(path)
 
@@ -154,10 +160,14 @@ internal object LayerProgramIdleRate {
           val name = node.attrs["name"] ?: return false
           springs[name] = springSettle(node.attrs["ease"]) ?: return false
         }
+        "FolmeCommand" -> if (!folmeCommandAttrs.containsAll(node.attrs.keys)) return false
+        "AnimationCommand" -> if (node.attrs.keys != animationCommandAttrs) return false
         "PositionAnimation", "AlphaAnimation" -> {
-          if (parent?.tag != "Image") return false
+          if (parent?.tag != "Image" || node.attrs.isNotEmpty()) return false
           keyframeImages += parent.attrs["name"] ?: return false
         }
+        "Item" -> if ((parent?.tag == "PositionAnimation" || parent?.tag == "AlphaAnimation") &&
+          !keyframeItemAttrs.containsAll(node.attrs.keys)) return false
       }
       return node.children.all { visit(it, node) }
     }
@@ -166,11 +176,16 @@ internal object LayerProgramIdleRate {
     if (triggers.isEmpty()) return null
 
     val initialized = hashSetOf<String>()
+    val transitionTriggers = hashSetOf<String>()
     val motion = linkedMapOf<Node, Int>()
     for (trigger in triggers) {
       if (trigger.tag != "Trigger" || trigger.attrs.keys != setOf("action")) return null
       val actions = trigger.attrs.getValue("action").split(',')
       if (!actions.all { it in lifecycle }) return null
+      // A transition trigger raises the rate, so it must not also fire on a persistent view, and
+      // each transition owns one trigger: a second finish would lower the rate under the first.
+      val transition = actions.filter { it in transitions }
+      if (transition.isNotEmpty() && (actions.size != 1 || !transitionTriggers.add(transition.single()))) return null
       if (trigger.children.isEmpty()) return null
       var longest = 0
       for (command in trigger.children) {

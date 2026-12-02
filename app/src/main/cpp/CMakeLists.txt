@@ -45,6 +45,8 @@ add_library(keihome_hyos_lsp SHARED
     selection_profile.cpp
     monet_selection_bridge.S
     deferred_zip_release.cpp
+    bg_thread_priority.cpp
+    bg_thread_priority_hooks.cpp
     maml_zip_release_profile.cpp
     maml_zip_release_hooks.cpp
     maml_zip_share.cpp

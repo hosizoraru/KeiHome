@@ -10,6 +10,7 @@
 #include <string.h>
 
 #if defined(__ANDROID__)
+#include "bg_thread_priority_hooks.h"
 #include "monet_image_recovery.h"
 #include "maml_zip_release_hooks.h"
 #include <android/binder_ibinder.h>
@@ -56,6 +57,8 @@ uint32_t kh_maml_zip_share_installed = 0u;
 uint32_t kh_maml_zip_share_enabled = 0u;
 uint32_t kh_maml_zip_release_installed = 0u;
 uint32_t kh_maml_zip_release_enabled = 0u;
+uint32_t kh_bg_thread_priority_installed = 0u;
+uint32_t kh_bg_thread_priority_enabled = 0u;
 }
 
 namespace {
@@ -85,6 +88,7 @@ struct PolicyState {
     uint64_t icon_dimming_expires_at;
     uint64_t maml_zip_share_expires_at;
     uint64_t maml_zip_release_expires_at;
+    uint64_t bg_thread_priority_expires_at;
 };
 
 struct RequestHeader {
@@ -129,8 +133,11 @@ uint32_t InstalledCapabilities() {
     const uint32_t maml_zip_release =
         __atomic_load_n(&kh_maml_zip_release_installed, __ATOMIC_ACQUIRE) == 1u
             ? kNativeMamlZipReleaseCapability : 0u;
+    const uint32_t bg_thread_priority =
+        __atomic_load_n(&kh_bg_thread_priority_installed, __ATOMIC_ACQUIRE) == 1u
+            ? kNativeBgThreadPriorityCapability : 0u;
     return monet | materials | labels | dock | glass | wallpaper_reconnect |
-            icon_dimming | maml_zip_share | maml_zip_release;
+            icon_dimming | maml_zip_share | maml_zip_release | bg_thread_priority;
 }
 
 uint32_t ReadLe32(const uint8_t* bytes) {
@@ -367,6 +374,14 @@ void DisableMamlZipRelease() {
     __atomic_store_n(&kh_maml_zip_release_enabled, uint32_t{0}, __ATOMIC_RELEASE);
 }
 
+void DisableBgThreadPriority() {
+#if defined(__ANDROID__)
+    SetBgThreadPriorityEnabled(false);
+#else
+    __atomic_store_n(&kh_bg_thread_priority_enabled, uint32_t{0}, __ATOMIC_RELEASE);
+#endif
+}
+
 struct PolicyFeatureSlot {
     uint64_t PolicyState::* expires_at;
     const uint32_t* installed_flag;
@@ -381,6 +396,7 @@ constexpr PolicyFeatureSlot kPolicyFeatureSlots[] = {
     {&PolicyState::icon_dimming_expires_at, &kh_icon_dimming_installed, DisableIconDimming},
     {&PolicyState::maml_zip_share_expires_at, &kh_maml_zip_share_installed, DisableMamlZipShare},
     {&PolicyState::maml_zip_release_expires_at, &kh_maml_zip_release_installed, DisableMamlZipRelease},
+    {&PolicyState::bg_thread_priority_expires_at, &kh_bg_thread_priority_installed, DisableBgThreadPriority},
 };
 
 void MaintainPolicy(PolicyState* state, uint64_t now) {
@@ -495,6 +511,19 @@ bool CommitMamlZipReleaseCommand(PolicyState* state, const RequestHeader& header
     return true;
 }
 
+bool CommitBgThreadPriorityCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
+    const bool enabled = header.foreground == 1u;
+    state->bg_thread_priority_expires_at = enabled
+            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+#if defined(__ANDROID__)
+    SetBgThreadPriorityEnabled(enabled);
+#else
+    __atomic_store_n(&kh_bg_thread_priority_enabled, enabled ? uint32_t{1} : uint32_t{0},
+                     __ATOMIC_RELEASE);
+#endif
+    return true;
+}
+
 constexpr CommandSpec kCommandSpecs[] = {
     {0u, kNativeMonetCapability, ValidateMonetDisable, nullptr},
     {1u, kNativeMonetCapability, ValidateMonetPublish, nullptr},
@@ -514,6 +543,8 @@ constexpr CommandSpec kCommandSpecs[] = {
      CommitMamlZipShareCommand},
     {kNativeMamlZipReleaseCommand, kNativeMamlZipReleaseCapability, ValidateThemeMaterials,
      CommitMamlZipReleaseCommand},
+    {kNativeBgThreadPriorityCommand, kNativeBgThreadPriorityCapability, ValidateThemeMaterials,
+     CommitBgThreadPriorityCommand},
 };
 
 const CommandSpec* FindCommandSpec(uint32_t opcode) {
@@ -782,6 +813,7 @@ void* PolicyWorker(void* data) {
             // This worker exists only after launcher specialization. Starting
             // ZIP cleanup here avoids thread/TLS setup on a Dart UI release.
             PrepareMamlZipReleaseWorker();
+            PrepareBgThreadPriorityOwner();
 #endif
             const uint64_t now = NowNs();
             if (now == 0u) break;

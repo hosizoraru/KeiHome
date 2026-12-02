@@ -22,6 +22,7 @@ constexpr uint32_t kNativeWallpaperReconnectCapability = 256u;
 constexpr uint32_t kNativeIconDimmingCapability = 512u;
 constexpr uint32_t kNativeMamlZipShareCapability = 1024u;
 constexpr uint32_t kNativeMamlZipReleaseCapability = 2048u;
+constexpr uint32_t kNativeBgThreadPriorityCapability = 4096u;
 constexpr uint32_t kNativeMonetMaxPackages = 512u;
 constexpr uint32_t kNativeMonetMaxPackageLength = 255u;
 constexpr uint32_t kNativeMonetIoTimeoutMs = 2000u;
@@ -35,6 +36,7 @@ constexpr uint32_t kNativeLauncherGlassPairCommand = 10u;
 constexpr uint32_t kNativeIconDimmingCommand = 11u;
 constexpr uint32_t kNativeMamlZipShareCommand = 12u;
 constexpr uint32_t kNativeMamlZipReleaseCommand = 13u;
+constexpr uint32_t kNativeBgThreadPriorityCommand = 14u;
 constexpr uint32_t kNativeIconDimmingMinBrightness = 128u;
 constexpr uint32_t kNativeIconDimmingMaxBrightness = 255u;
 // Command 8 word 4: logical dp * 256; zero selects the native fallback.
@@ -112,6 +114,8 @@ extern uint32_t kh_maml_zip_share_installed;
 extern uint32_t kh_maml_zip_share_enabled;
 extern uint32_t kh_maml_zip_release_installed;
 extern uint32_t kh_maml_zip_release_enabled;
+extern uint32_t kh_bg_thread_priority_installed;
+extern uint32_t kh_bg_thread_priority_enabled;
 }
 
 // Reader ABI, including the null-pointer path:

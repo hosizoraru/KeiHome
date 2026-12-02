@@ -7,6 +7,7 @@
 
 #include "lsposed_hook_backend.h"
 #include "native_api.h"
+#include "bg_thread_priority_hooks.h"
 #include "maml_zip_release_hooks.h"
 #include "monet_hooks.h"
 #include "wallpaper_reconnect_hooks.h"
@@ -130,6 +131,7 @@ void BackfillLoadedLibraries() {
     BackfillLoadedLibrary(kDartLibraryName);
     BackfillLoadedLibrary("librust_maml_sdk.so");
     InstallWallpaperReconnect();
+    InstallBgThreadPriority();
 }
 
 void OnLsposedLibraryLoaded(const char* name, void* handle) {
@@ -140,10 +142,16 @@ void HandleLoadedLibrary(const char* name, void* handle, bool fresh_load) {
     if (name == nullptr || handle == nullptr || !IsLauncherHookProcess()) return;
     if (EndsWith(name, "librust_maml_sdk.so")) {
         if (!IsTabletLauncherDevice()) InstallMamlZipRelease();
+        InstallBgThreadPriority();
         return;
     }
     if (EndsWith(name, "libapp_launcher.so")) {
         InstallWallpaperReconnect();
+        InstallBgThreadPriority();
+        return;
+    }
+    if (EndsWith(name, "libresources_frb.so")) {
+        InstallBgThreadPriority();
         return;
     }
     if (EndsWith(name, kHyperRuntimeName)) {
@@ -152,6 +160,7 @@ void HandleLoadedLibrary(const char* name, void* handle, bool fresh_load) {
     }
     if (EndsWith(name, kDartLibraryName)) {
         InstallWallpaperReconnect();
+        InstallBgThreadPriority();
         if (IsTabletLauncherDevice()) {
             // Diagnostic-only admission is safe even for an already running
             // Pad isolate. It neither probes nor patches its Dart factories.

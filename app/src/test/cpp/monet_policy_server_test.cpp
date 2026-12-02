@@ -1254,8 +1254,10 @@ int main() {
         __atomic_store_n(&kh_launcher_glass_installed, 1u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_maml_zip_share_installed, 1u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_maml_zip_release_installed, 1u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_bg_thread_priority_installed, 1u, __ATOMIC_RELEASE);
         assert((InstalledCapabilities() & kNativeMamlZipShareCapability) != 0u);
         assert((InstalledCapabilities() & kNativeMamlZipReleaseCapability) != 0u);
+        assert((InstalledCapabilities() & kNativeBgThreadPriorityCapability) != 0u);
         PolicyState teardown{};
         assert(ApplyRequest(&teardown, Request(kNativeLauncherLabelsCommand, 2u, 0u, {}), 10u));
         assert(ApplyRequest(&teardown, Request(kNativeThemeMaterialsCommand, 1u, 0u, {}), 10u));
@@ -1263,18 +1265,23 @@ int main() {
         assert(ApplyRequest(&teardown, Request(kNativeLauncherGlassCommand, 2u, 0u, {}), 10u));
         assert(ApplyRequest(&teardown, Request(kNativeMamlZipShareCommand, 1u, 0u, {}), 10u));
         assert(ApplyRequest(&teardown, Request(kNativeMamlZipReleaseCommand, 1u, 0u, {}), 10u));
+        assert(ApplyRequest(&teardown, Request(kNativeBgThreadPriorityCommand, 1u, 0u, {}), 10u));
         assert(!ApplyRequest(&teardown, Request(kNativeMamlZipShareCommand, 2u, 0u, {}), 10u));
         assert(!ApplyRequest(&teardown, Request(kNativeMamlZipReleaseCommand, 1u, 1u, {}), 10u));
+        assert(!ApplyRequest(&teardown, Request(kNativeBgThreadPriorityCommand, 2u, 0u, {}), 10u));
         assert(kh_launcher_label_mode == 2u);
         assert(kh_theme_materials_enabled == 1u);
         assert(kh_dock_glass_enabled == 1u);
         assert(kh_maml_zip_share_enabled == 1u);
         assert(kh_maml_zip_release_enabled == 1u);
+        assert(kh_bg_thread_priority_enabled == 1u);
         MaintainPolicy(&teardown, 10u + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs);
         assert(kh_maml_zip_share_enabled == 0u);
         assert(kh_maml_zip_release_enabled == 0u);
+        assert(kh_bg_thread_priority_enabled == 0u);
         assert(ApplyRequest(&teardown, Request(kNativeMamlZipShareCommand, 1u, 0u, {}), 20u));
         assert(ApplyRequest(&teardown, Request(kNativeMamlZipReleaseCommand, 1u, 0u, {}), 20u));
+        assert(ApplyRequest(&teardown, Request(kNativeBgThreadPriorityCommand, 1u, 0u, {}), 20u));
         for (const auto& slot : kPolicyFeatureSlots) {
             slot.revoke();
             teardown.*(slot.expires_at) = 0u;
@@ -1284,13 +1291,17 @@ int main() {
         assert(kh_dock_glass_enabled == 0u);
         assert(kh_maml_zip_share_enabled == 0u);
         assert(kh_maml_zip_release_enabled == 0u);
+        assert(kh_bg_thread_priority_enabled == 0u);
         assert(teardown.labels_expires_at == 0u && teardown.materials_expires_at == 0u &&
                teardown.dock_glass_expires_at == 0u && teardown.launcher_glass_expires_at == 0u &&
-               teardown.maml_zip_share_expires_at == 0u && teardown.maml_zip_release_expires_at == 0u);
+               teardown.maml_zip_share_expires_at == 0u && teardown.maml_zip_release_expires_at == 0u &&
+               teardown.bg_thread_priority_expires_at == 0u);
         __atomic_store_n(&kh_maml_zip_share_installed, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_maml_zip_release_installed, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_bg_thread_priority_installed, 0u, __ATOMIC_RELEASE);
         assert(!ApplyRequest(&teardown, Request(kNativeMamlZipShareCommand, 1u, 0u, {}), 30u));
         assert(!ApplyRequest(&teardown, Request(kNativeMamlZipReleaseCommand, 1u, 0u, {}), 30u));
+        assert(!ApplyRequest(&teardown, Request(kNativeBgThreadPriorityCommand, 1u, 0u, {}), 30u));
     }
     TestConcurrentReaders();
     puts("monet identity, capabilities, command isolation, leases and reader lifetime tests passed");

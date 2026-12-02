@@ -178,8 +178,13 @@ unchanged. The rewrite does the following:
 - Every other trigger sets 0 immediately.
 - A `pause` trigger also sets 0 immediately.
 
+A program is also left unchanged when a `back_home_*` action shares its trigger
+with another action or has a second trigger, or when a command, keyframe track
+or keyframe `Item` carries an attribute outside the ones that bound its timing
+(`delay`, `condition`, `loop` or easing, for example).
+
 All added commands are `FrameRateCommand`s, which local admission already
-accepts. The build source gains `layer-idle-rate-1`, so applied MTZ, native ZIP
+accepts. The build source gains `layer-idle-rate-2`, so applied MTZ, native ZIP
 and generated Perfect archives report an update.
 
 ### Home lifecycle that decides the design

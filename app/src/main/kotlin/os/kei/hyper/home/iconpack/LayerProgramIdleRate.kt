@@ -166,7 +166,8 @@ internal object LayerProgramIdleRate {
           if (parent?.tag != "Image" || node.attrs.isNotEmpty()) return false
           keyframeImages += parent.attrs["name"] ?: return false
         }
-        "Item" -> if ((parent?.tag == "PositionAnimation" || parent?.tag == "AlphaAnimation") &&
+        // Keyframes only: an Item elsewhere would belong to an element this check does not know.
+        "Item" -> if ((parent?.tag != "PositionAnimation" && parent?.tag != "AlphaAnimation") ||
           !keyframeItemAttrs.containsAll(node.attrs.keys)) return false
       }
       return node.children.all { visit(it, node) }

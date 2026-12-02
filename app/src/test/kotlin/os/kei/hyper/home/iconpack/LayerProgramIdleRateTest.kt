@@ -213,6 +213,8 @@ $view
         "<PositionAnimation loop=\"true\">").toByteArray(),
       "eased keyframe item" to String(keyframes()).replace("<Item value=\"255\" time=\"250\"/>",
         "<Item value=\"255\" time=\"250\" easeType=\"BounceEaseOut\"/>").toByteArray(),
+      "item outside a keyframe track" to String(keyframes()).replace("<Group name=\"fg\">",
+        "<Group name=\"fg\"><Item value=\"1\"/>").toByteArray(),
       "malformed XML" to "<Icon frameRate=\"60\">".toByteArray(),
       "document type" to ("<!DOCTYPE Icon>" + String(folme()).substringAfter("?>")).toByteArray(),
     )

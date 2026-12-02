@@ -17,4 +17,7 @@
     <string name="release_notes_ui_read_all">すべて既読にする</string>
     <string name="release_notes_ui_mark_read">既読にする</string>
     <string name="release_notes_ui_no_unread">未読の更新履歴はありません。</string>
+    <string name="release_notes_ui_restart_notice">ネイティブ更新・再起動の案内</string>
+    <string name="release_notes_ui_update_notice">更新メモ</string>
+    <string name="release_notes_ui_change_count">%1$d 件の更新</string>
 </resources>

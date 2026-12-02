@@ -28,9 +28,10 @@ internal data class ReleaseNotesInline(
   val url: String? = null,
 )
 
-/** No shared parser/cache: the expanded composable owns the returned document. */
+private val markdownParser: Parser = Parser.builder().build()
+
 internal fun parseReleaseNotesMarkdown(markdown: String): List<ReleaseNotesBlock> =
-  markdownBlocks(Parser.builder().build().parse(markdown))
+  markdownBlocks(markdownParser.parse(markdown))
 
 private fun Node.children(): Sequence<Node> =
   generateSequence(firstChild) { it.next }

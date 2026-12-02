@@ -17,4 +17,7 @@
     <string name="release_notes_ui_read_all">Mark all as read</string>
     <string name="release_notes_ui_mark_read">Mark as read</string>
     <string name="release_notes_ui_no_unread">No unread release notes.</string>
+    <string name="release_notes_ui_restart_notice">Native update &amp; restart note</string>
+    <string name="release_notes_ui_update_notice">Update note</string>
+    <string name="release_notes_ui_change_count">%1$d updates</string>
 </resources>

@@ -1,7 +1,5 @@
 package os.kei.hyper.home.ui.main
 
-import os.kei.hyper.home.ui.components.Os4TrailingChevron
-
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -37,48 +35,59 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import os.kei.hyper.home.ui.components.keiHomeTopBarScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.flow.distinctUntilChanged
 import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.ReleaseNote
 import os.kei.hyper.home.data.ReleaseNotesCatalog
 import os.kei.hyper.home.data.ReleaseVersion
 import os.kei.hyper.home.ui.components.BlurredBar
+import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
+import os.kei.hyper.home.ui.components.KeiHomeScaffold as Scaffold
+import os.kei.hyper.home.ui.components.KeiHomeTopAppBar as TopAppBar
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4BadgePalette
 import os.kei.hyper.home.ui.components.Os4DisclosureContent
 import os.kei.hyper.home.ui.components.Os4DisclosureHeader
 import os.kei.hyper.home.ui.components.Os4IconBadge
 import os.kei.hyper.home.ui.components.Os4Motion
+import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.Os4ViewTabs
-import os.kei.hyper.home.ui.components.os4ContentSize
+import os.kei.hyper.home.ui.components.keiHomeTopBarScroll
+import os.kei.hyper.home.ui.components.os4InsetSurfaceColor
+import os.kei.hyper.home.ui.components.os4ReadableAccent
+import os.kei.hyper.home.ui.components.os4SubtleBorderColor
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
 import os.kei.hyper.home.ui.components.rememberOs4PressSource
-import top.yukonga.miuix.kmp.glass.glassPress
-import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
-import os.kei.hyper.home.ui.components.KeiHomeScaffold as Scaffold
-import os.kei.hyper.home.ui.components.KeiHomeTopAppBar as TopAppBar
+import os.kei.hyper.home.ui.components.toCachedImageVector
+import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
@@ -87,9 +96,8 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Info
@@ -97,7 +105,12 @@ import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.SelectAll
 import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
 import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
+import top.yukonga.miuix.kmp.squircle.squircleBackground
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+private val StringListSaver = listSaver<List<String>, String>(save = { it }, restore = { it })
 
 @OptIn(ExperimentalScrollBarApi::class)
 @Composable
@@ -113,35 +126,48 @@ internal fun ReleaseNotesScreen(
 ) {
   val parsedCurrent = remember(currentVersion) { ReleaseVersion.parse(currentVersion) }
   val releases = remember(parsedCurrent) {
-    ReleaseNotesCatalog.releases.filter { release ->
-      val version = ReleaseVersion.parse(release.version)
-      parsedCurrent != null && version != null && version <= parsedCurrent
+    ReleaseNotesCatalog.releases.mapNotNull { release ->
+      val parsed = ReleaseVersion.parse(release.version)
+      if (parsedCurrent != null && parsed != null && parsed <= parsedCurrent) release to (parsed == parsedCurrent)
+      else null
     }
   }
-  var openedVersions by rememberSaveable(
-    currentVersion,
-    onContinue != null,
-    stateSaver = listSaver<List<String>, String>(save = { it }, restore = { it }),
-  ) { mutableStateOf(ReleaseNotesCatalog.initiallyExpandedVersions(currentVersion, upgrade = onContinue != null)) }
-  var viewedVersions by rememberSaveable { mutableStateOf(openedVersions) }
+  val isUpgrade = onContinue != null
+  var openedVersions by rememberSaveable(currentVersion, isUpgrade, stateSaver = StringListSaver) {
+    mutableStateOf(ReleaseNotesCatalog.initiallyExpandedVersions(currentVersion, upgrade = isUpgrade))
+  }
+  var viewedVersions by rememberSaveable(currentVersion, isUpgrade, stateSaver = StringListSaver) {
+    mutableStateOf(openedVersions)
+  }
   var unreadOnly by rememberSaveable { mutableStateOf(false) }
   val leave = { onReadVersions(viewedVersions.toSet()); onBack() }
   LaunchedEffect(viewedVersions) { onViewedVersionsChanged(viewedVersions.toSet()) }
-  val unreadCount = releases.count { it.version in unreadVersions }
+  val unreadCount = remember(releases, unreadVersions) {
+    releases.count { (release, _) -> release.version in unreadVersions }
+  }
   var actionHeight by remember { mutableIntStateOf(0) }
-  val actionClearance = if (onContinue != null) {
+  val actionClearance = if (isUpgrade) {
     maxOf(100.dp, with(LocalDensity.current) { actionHeight.toDp() } + 24.dp)
   } else 24.dp
   val allScroll = rememberScrollState()
   val unreadScroll = rememberScrollState()
-  val behavior = MiuixScrollBehavior()
-  LaunchedEffect(unreadOnly) {
-    val active = if (unreadOnly) unreadScroll else allScroll
-    if (active.value == 0) {
-      behavior.state.heightOffset = 0f
-      behavior.state.contentOffset = 0f
-      behavior.state.overscrollOffset = 0f
-    }
+  val allBehavior = MiuixScrollBehavior()
+  val unreadBehavior = MiuixScrollBehavior()
+  val activeScroll = if (unreadOnly) unreadScroll else allScroll
+  val activeBehavior = if (unreadOnly) unreadBehavior else allBehavior
+  LaunchedEffect(activeScroll, activeBehavior) {
+    snapshotFlow { activeScroll.value == 0 && !activeScroll.canScrollForward }
+      .distinctUntilChanged()
+      .collect { nonScrollable ->
+        if (nonScrollable) {
+          activeBehavior.state.heightOffset = 0f
+          activeBehavior.state.contentOffset = 0f
+          activeBehavior.state.overscrollOffset = 0f
+        }
+      }
+  }
+  val activeScrollable by remember(activeScroll) {
+    derivedStateOf { activeScroll.canScrollForward || activeScroll.canScrollBackward }
   }
   val backdrop = rememberKeiHomeBlurBackdrop()
   val surface = MiuixTheme.colorScheme.surface
@@ -154,32 +180,46 @@ internal fun ReleaseNotesScreen(
           title = stringResource(R.string.release_notes_ui_title),
           modifier = Modifier.testTag("release-notes.topbar"),
           color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
-          scrollBehavior = behavior,
+          scrollBehavior = activeBehavior,
           navigationIcon = {
-            IconButton(onClick = leave, minHeight = 48.dp, minWidth = 48.dp,
-              modifier = Modifier.testTag("release-notes.back")) {
-              Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
+            IconButton(
+              onClick = leave,
+              modifier = Modifier.testTag("release-notes.back"),
+            ) {
+              Icon(
+                rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp),
+                stringResource(R.string.pack_back),
+              )
             }
           },
           actions = {
             Os4AnimatedVisibility(
-              visible = onContinue == null && unreadCount > 0,
+              visible = !isUpgrade && unreadCount > 0,
               enter = scaleIn(Os4Motion.stateSpring(), initialScale = 0.85f) + fadeIn(tween(160)),
               exit = scaleOut(Os4Motion.stateSpring(), targetScale = 0.85f) + fadeOut(tween(120)),
               label = "release-notes-read-all",
             ) {
-              IconButton(onClick = { onReadVersions(releases.map { it.version }.toSet()) },
-                modifier = Modifier.testTag("release-notes.read-all")) {
-                Icon(rememberSymbolPainter(MiuixIcons.Symbol.SelectAll, defaultSize = 28.dp), stringResource(R.string.release_notes_ui_read_all))
+              IconButton(
+                onClick = { onReadVersions(releases.map { (release, _) -> release.version }.toSet()) },
+                modifier = Modifier.testTag("release-notes.read-all"),
+              ) {
+                Icon(
+                  rememberSymbolPainter(MiuixIcons.Symbol.SelectAll, defaultSize = 28.dp),
+                  stringResource(R.string.release_notes_ui_read_all),
+                )
               }
             }
           },
           bottomContent = {
-            Os4ViewTabs(items = listOf(
-              stringResource(R.string.browser_view_count, stringResource(R.string.release_notes_ui_all), releases.size),
-              stringResource(R.string.browser_view_count, stringResource(R.string.release_notes_ui_unread), unreadCount)),
-              selectedIndex = if (unreadOnly) 1 else 0, onSelect = { unreadOnly = it == 1 },
-              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).testTag("release-notes.views"))
+            Os4ViewTabs(
+              items = listOf(
+                stringResource(R.string.browser_view_count, stringResource(R.string.release_notes_ui_all), releases.size),
+                stringResource(R.string.browser_view_count, stringResource(R.string.release_notes_ui_unread), unreadCount),
+              ),
+              selectedIndex = if (unreadOnly) 1 else 0,
+              onSelect = { unreadOnly = it == 1 },
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).testTag("release-notes.views"),
+            )
           },
         )
       }
@@ -199,95 +239,128 @@ internal fun ReleaseNotesScreen(
   ) { insets ->
     val topPadding = insets.calculateTopPadding() + 12.dp
     val bottomPadding = insets.calculateBottomPadding() + actionClearance + 12.dp
-    Box(
-      Modifier.fillMaxSize()
-        .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
-      contentAlignment = Alignment.TopCenter,
-    ) {
-      Crossfade(targetState = unreadOnly to if (unreadOnly) unreadVersions else emptySet(),
-        animationSpec = tween(180), label = "release-notes.views") { (onlyUnread, viewUnread) ->
-        val visible = releases.filter { !onlyUnread || it.version in viewUnread }
-        val viewScroll = if (onlyUnread) unreadScroll else allScroll
-        val scrollable by remember(viewScroll) {
-          derivedStateOf { viewScroll.canScrollForward || viewScroll.canScrollBackward }
-        }
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-          Column(
-            Modifier.widthIn(max = 840.dp).fillMaxSize()
-              .testTag("release-notes.content")
-              .drawWithCache {
-                val fadeHeight = if (onContinue == null) 0f else (actionClearance + 24.dp).toPx().coerceAtMost(size.height)
-                val start = size.height - fadeHeight
-                val fade = Brush.verticalGradient(listOf(surface.copy(alpha = 0f), surface.copy(alpha = .6f), surface),
-                  startY = start, endY = size.height)
-                onDrawWithContent {
-                  drawContent()
-                  if (fadeHeight > 0f) drawRect(fade, topLeft = Offset(0f, start), size = Size(size.width, fadeHeight))
+    Box(Modifier.fillMaxSize()) {
+      Box(
+        Modifier.fillMaxSize()
+          .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
+        contentAlignment = Alignment.TopCenter,
+      ) {
+        // Key Crossfade only on tab switch so marking a single item read does not flash the entire screen.
+        Crossfade(
+          targetState = unreadOnly,
+          animationSpec = tween(180),
+          label = "release-notes.views",
+        ) { onlyUnread ->
+          val visible = remember(releases, onlyUnread, unreadVersions) {
+            if (onlyUnread) releases.filter { (release, _) -> release.version in unreadVersions }
+            else releases
+          }
+          val viewScroll = if (onlyUnread) unreadScroll else allScroll
+          val viewBehavior = if (onlyUnread) unreadBehavior else allBehavior
+          Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+              Modifier.widthIn(max = 840.dp).fillMaxSize()
+                .testTag("release-notes.content")
+                .keiHomeTopBarScroll(viewBehavior)
+                .verticalScroll(viewScroll, overscrollEffect = null)
+                .padding(
+                  start = 16.dp,
+                  end = 16.dp,
+                  top = topPadding,
+                  bottom = bottomPadding,
+                ),
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              if (onOpenGuide != null && !onlyUnread) {
+                ReleaseNotesGuideCard(onOpenGuide = onOpenGuide)
+              }
+              visible.forEach { (release, isCurrent) ->
+                key(release.version) {
+                  val expanded = release.version in openedVersions
+                  val highlighted = release.version in unreadVersions
+                  ReleaseNotesCard(
+                    release = release,
+                    current = isCurrent,
+                    expanded = expanded,
+                    highlighted = highlighted,
+                    onRead = { onReadVersions(setOf(release.version)) },
+                    onToggle = {
+                      openedVersions = if (release.version in openedVersions) {
+                        openedVersions - release.version
+                      } else {
+                        viewedVersions = (viewedVersions + release.version).distinct()
+                        openedVersions + release.version
+                      }
+                    },
+                  )
                 }
               }
-              .keiHomeTopBarScroll(behavior)
-              .verticalScroll(viewScroll, overscrollEffect = null)
-              .padding(
-                start = 16.dp, end = 16.dp,
-                top = topPadding,
-                bottom = bottomPadding,
-              ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-          ) {
-            if (onOpenGuide != null) {
-              val guidePress = rememberOs4PressSource()
-              Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-                BasicComponent(title = stringResource(R.string.setup_title),
-                  summary = stringResource(R.string.setup_replay_summary), onClick = onOpenGuide,
-                  interactionSource = guidePress,
-                  startAction = { Os4IconBadge(MiuixIcons.Symbol.UsageHelp.toCachedImageVector(), Os4BadgePalette.Blue) },
-                  endActions = {
-                    Os4TrailingChevron()
-                  },
-                  modifier = Modifier.glassPress(guidePress).testTag("release-notes.guide"))
+              if (visible.isEmpty()) {
+                ReleaseNotesEmptyCard(onlyUnread = onlyUnread)
               }
+              Spacer(Modifier.fillMaxWidth().height(1.dp).testTag("release-notes.end"))
             }
-            visible.forEach { release ->
-              key(release.version) {
-                ReleaseNotesCard(
-                  release = release,
-                  current = parsedCurrent != null && ReleaseVersion.parse(release.version) == parsedCurrent,
-                  expanded = release.version in openedVersions,
-                  highlighted = release.version in unreadVersions,
-                  onRead = { onReadVersions(setOf(release.version)) },
-                  onToggle = {
-                    openedVersions = if (release.version in openedVersions) {
-                      openedVersions - release.version
-                    } else {
-                      viewedVersions = (viewedVersions + release.version).distinct()
-                      openedVersions + release.version
-                    }
-                  },
-                )
-              }
-            }
-            if (visible.isEmpty()) {
-              ReleaseNotesEmptyCard(onlyUnread = onlyUnread)
-            }
-            Spacer(Modifier.fillMaxWidth().height(1.dp).testTag("release-notes.end"))
-          }
-          if (scrollable) {
-            VerticalScrollBar(
-              adapter = rememberScrollBarAdapter(viewScroll),
-              modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().testTag("release-notes.scrollbar"),
-              trackPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
-              topAppBarScrollBehavior = behavior,
-            )
           }
         }
+      }
+      if (isUpgrade) {
+        Box(
+          Modifier.fillMaxSize().drawWithCache {
+            val fadeHeight = (actionClearance + 24.dp).toPx().coerceAtMost(size.height)
+            val start = size.height - fadeHeight
+            val fade = Brush.verticalGradient(
+              listOf(surface.copy(alpha = 0f), surface.copy(alpha = 0.6f), surface),
+              startY = start,
+              endY = size.height,
+            )
+            onDrawBehind {
+              if (fadeHeight > 0f) drawRect(fade, topLeft = Offset(0f, start), size = Size(size.width, fadeHeight))
+            }
+          },
+        )
+      }
+      if (activeScrollable) {
+        VerticalScrollBar(
+          adapter = rememberScrollBarAdapter(activeScroll),
+          modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().testTag("release-notes.scrollbar"),
+          trackPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
+          topAppBarScrollBehavior = activeBehavior,
+        )
       }
     }
   }
 }
 
 @Composable
+private fun ReleaseNotesGuideCard(onOpenGuide: () -> Unit) {
+  val guidePress = rememberOs4PressSource()
+  Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+    BasicComponent(
+      title = stringResource(R.string.setup_title),
+      summary = stringResource(R.string.setup_replay_summary),
+      onClick = onOpenGuide,
+      interactionSource = guidePress,
+      insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+      startAction = {
+        Os4IconBadge(
+          icon = MiuixIcons.Symbol.UsageHelp.toCachedImageVector(),
+          tint = Os4BadgePalette.Blue,
+          size = 30.dp,
+          cornerRadius = 9.dp,
+          iconSize = 16.dp,
+        )
+      },
+      endActions = { Os4TrailingChevron() },
+      modifier = Modifier.glassPress(guidePress).testTag("release-notes.guide"),
+    )
+  }
+}
+
+@Composable
 private fun ReleaseNotesEmptyCard(onlyUnread: Boolean) {
-  val accent = if (onlyUnread) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceSecondary
+  val dark = LocalKeiHomeDarkTheme.current
+  val accent = if (onlyUnread) os4ReadableAccent(MiuixTheme.colorScheme.primary, dark)
+  else MiuixTheme.colorScheme.onSurfaceSecondary
   Card(Modifier.fillMaxWidth().testTag("release-notes.empty"), insideMargin = PaddingValues(0.dp)) {
     Column(
       Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 28.dp),
@@ -295,7 +368,7 @@ private fun ReleaseNotesEmptyCard(onlyUnread: Boolean) {
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Box(
-        Modifier.size(44.dp).clip(CircleShape).background(accent.copy(alpha = 0.12f)),
+        Modifier.size(44.dp).clip(CircleShape).background(accent.copy(alpha = if (dark) 0.18f else 0.12f)),
         contentAlignment = Alignment.Center,
       ) {
         Icon(
@@ -324,6 +397,8 @@ private fun ReleaseNotesCard(
   onToggle: () -> Unit,
   onRead: () -> Unit,
 ) {
+  val dark = LocalKeiHomeDarkTheme.current
+  val readablePrimary = os4ReadableAccent(MiuixTheme.colorScheme.primary, dark)
   val date = remember(release.committedAt) {
     release.committedAt?.let { timestamp ->
       runCatching {
@@ -333,8 +408,26 @@ private fun ReleaseNotesCard(
     }
   }
   val intro = if (release.introduction == 0) "" else stringResource(release.introduction)
-  Card(Modifier.fillMaxWidth().os4ContentSize().testTag("release-notes.release.${release.version}"),
-    insideMargin = PaddingValues(0.dp)) {
+  val fallbackPreview = if (intro.isBlank() && release.changes != 0) {
+    stringArrayResource(release.changes).firstOrNull()?.substringBefore('\n').orEmpty()
+  } else ""
+  val collapsedPreview = intro.ifBlank { fallbackPreview }
+  val emphasizedCard = highlighted || current
+  Card(
+    modifier = Modifier
+      .fillMaxWidth()
+      .testTag("release-notes.release.${release.version}")
+      .then(
+        if (emphasizedCard) {
+          Modifier.squircleBorder(
+            width = 0.75.dp,
+            color = readablePrimary.copy(alpha = if (dark) 0.30f else 0.24f),
+            cornerRadius = CardDefaults.CornerRadius,
+          )
+        } else Modifier,
+      ),
+    insideMargin = PaddingValues(0.dp),
+  ) {
     Os4DisclosureHeader(
       title = release.version,
       summary = null,
@@ -350,28 +443,44 @@ private fun ReleaseNotesCard(
       modifier = Modifier.testTag("release-notes.toggle.${release.version}").semantics { heading() },
       titleContent = {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-          FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-            Text(release.version, style = MiuixTheme.textStyles.headline1,
-              modifier = Modifier.testTag("release-notes.version.${release.version}"))
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              release.version,
+              style = MiuixTheme.textStyles.headline1,
+              fontWeight = FontWeight.SemiBold,
+              modifier = Modifier.testTag("release-notes.version.${release.version}"),
+            )
             if (release.committedAt != null) {
-              MetadataPill(date ?: stringResource(R.string.release_notes_ui_date_unavailable),
+              MetadataPill(
+                date ?: stringResource(R.string.release_notes_ui_date_unavailable),
                 MiuixTheme.colorScheme.onSurfaceSecondary,
-                Modifier.testTag("release-notes.date.${release.version}"))
+                Modifier.testTag("release-notes.date.${release.version}"),
+                compact = true,
+              )
             }
             if (current) {
-              MetadataPill(stringResource(R.string.release_notes_ui_current),
-                if (highlighted) MiuixTheme.colorScheme.onSurfaceSecondary else MiuixTheme.colorScheme.primary,
-                Modifier.testTag("release-notes.current.${release.version}"))
+              MetadataPill(
+                stringResource(R.string.release_notes_ui_current),
+                if (highlighted) Os4BadgePalette.Blue else readablePrimary,
+                Modifier.testTag("release-notes.current.${release.version}"),
+                compact = true,
+              )
             }
             if (highlighted) {
-              MetadataPill(stringResource(R.string.release_notes_ui_unread),
-                MiuixTheme.colorScheme.primary)
+              MetadataPill(
+                stringResource(R.string.release_notes_ui_unread),
+                readablePrimary,
+                compact = true,
+              )
             }
           }
-          Os4AnimatedVisibility(!expanded && intro.isNotBlank()) {
+          Os4AnimatedVisibility(!expanded && collapsedPreview.isNotBlank()) {
             Text(
-              text = intro,
+              text = collapsedPreview,
               style = MiuixTheme.textStyles.body2,
               color = MiuixTheme.colorScheme.onSurfaceSecondary,
               maxLines = 2,
@@ -385,9 +494,9 @@ private fun ReleaseNotesCard(
     Os4DisclosureContent(expanded) {
       HorizontalDivider(
         Modifier.padding(horizontal = 16.dp),
-        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+        color = os4SubtleBorderColor(alphaLight = 0.09f, alphaDark = 0.10f),
       )
-      ReleaseNotesBody(release, hasFooterAction = highlighted)
+      ReleaseNotesBody(release = release, intro = intro, hasFooterAction = highlighted)
       Os4AnimatedVisibility(highlighted) {
         Row(
           Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
@@ -405,27 +514,121 @@ private fun ReleaseNotesCard(
 }
 
 @Composable
-private fun ReleaseNotesBody(release: ReleaseNote, hasFooterAction: Boolean) {
-  val intro = if (release.introduction == 0) "" else stringResource(release.introduction)
+private fun ReleaseNotesBody(
+  release: ReleaseNote,
+  intro: String,
+  hasFooterAction: Boolean,
+) {
   val changes = if (release.changes == 0) emptyList() else stringArrayResource(release.changes).toList()
   val footnote = if (release.footnote == 0) "" else stringResource(release.footnote)
-  val markdown = remember(intro, changes, footnote) {
+  val changesMarkdown = remember(changes) {
     buildString {
-      if (intro.isNotBlank()) append(intro).append("\n\n")
       changes.forEachIndexed { index, change ->
         val title = change.substringBefore('\n')
         val body = change.substringAfter('\n', "")
         val item = if (body.isBlank()) change else "**$title**\n\n$body"
         append("${index + 1}. ").append(item.replace("\n", "\n    ")).append("\n\n")
       }
-      if (footnote.isNotBlank()) append("> ").append(footnote.replace("\n", "\n> "))
     }.trim()
   }
-  Box(
+  Column(
     Modifier.fillMaxWidth()
-      .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = if (hasFooterAction) 10.dp else 14.dp)
+      .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = if (hasFooterAction) 10.dp else 16.dp)
       .testTag("release-notes.body.${release.version}"),
+    verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    ReleaseNotesMarkdown(markdown)
+    if (intro.isNotBlank()) {
+      ReleaseNotesMarkdown(intro)
+    }
+    if (changes.isNotEmpty()) {
+      if (intro.isNotBlank()) {
+        Row(
+          Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          MetadataPill(
+            label = stringResource(R.string.release_notes_ui_change_count, changes.size),
+            color = MiuixTheme.colorScheme.onSurfaceSecondary,
+            compact = true,
+          )
+          HorizontalDivider(
+            Modifier.weight(1f),
+            color = os4SubtleBorderColor(alphaLight = 0.08f, alphaDark = 0.09f),
+          )
+        }
+      }
+      ReleaseNotesMarkdown(changesMarkdown)
+    }
+    if (footnote.isNotBlank()) {
+      ReleaseNotesFootnoteCallout(
+        footnote = footnote,
+        recommendSystemRestart = release.recommendSystemRestart,
+      )
+    }
+  }
+}
+
+@Composable
+private fun ReleaseNotesFootnoteCallout(
+  footnote: String,
+  recommendSystemRestart: Boolean,
+) {
+  val dark = LocalKeiHomeDarkTheme.current
+  val accent = if (recommendSystemRestart) Os4BadgePalette.Warning
+  else os4ReadableAccent(MiuixTheme.colorScheme.primary, dark)
+  val fill = if (recommendSystemRestart) {
+    accent.copy(alpha = if (dark) 0.13f else 0.09f)
+  } else {
+    os4InsetSurfaceColor()
+  }
+  val borderColor = if (recommendSystemRestart) {
+    accent.copy(alpha = if (dark) 0.24f else 0.22f)
+  } else {
+    os4SubtleBorderColor(alphaLight = 0.08f, alphaDark = 0.10f)
+  }
+  val label = stringResource(
+    if (recommendSystemRestart) R.string.release_notes_ui_restart_notice
+    else R.string.release_notes_ui_update_notice,
+  )
+  Column(
+    modifier = Modifier
+      .fillMaxWidth()
+      .squircleBackground(fill, 12.dp)
+      .squircleBorder(0.5.dp, borderColor, 12.dp)
+      .drawBehind {
+        val stripeWidth = 3.dp.toPx()
+        val hInset = 10.dp.toPx()
+        val vInset = 10.dp.toPx()
+        val barHeight = (size.height - vInset * 2f).coerceAtLeast(0f)
+        val x = if (layoutDirection == LayoutDirection.Rtl) size.width - hInset - stripeWidth else hInset
+        drawRoundRect(
+          color = accent.copy(alpha = if (dark) 0.85f else 0.78f),
+          topLeft = Offset(x, vInset),
+          size = Size(stripeWidth, barHeight),
+          cornerRadius = CornerRadius(stripeWidth / 2f, stripeWidth / 2f),
+        )
+      }
+      .padding(start = 22.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
+  ) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+      Icon(
+        imageVector = MiuixIcons.Symbol.Info.toCachedImageVector(),
+        contentDescription = null,
+        modifier = Modifier.size(14.dp),
+        tint = accent,
+      )
+      Text(
+        text = label,
+        style = MiuixTheme.textStyles.footnote1,
+        fontWeight = FontWeight.SemiBold,
+        color = accent,
+      )
+    }
+    ReleaseNotesMarkdown(footnote, muted = true)
   }
 }

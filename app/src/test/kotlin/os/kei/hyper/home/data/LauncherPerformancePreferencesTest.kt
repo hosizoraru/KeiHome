@@ -18,6 +18,7 @@ import os.kei.hyper.home.status.RuntimeStatusReport
 import os.kei.hyper.home.status.RuntimeStatusUiState
 import os.kei.hyper.home.ui.main.DesktopFeatureStatus
 import os.kei.hyper.home.ui.main.LauncherPerformanceUiState
+import os.kei.hyper.home.ui.main.desktopBgThreadPriorityStatus
 import os.kei.hyper.home.ui.main.desktopMamlZipReleaseStatus
 import os.kei.hyper.home.ui.main.desktopMamlZipShareStatus
 import os.kei.hyper.home.ui.main.launcherNeedsRestartAfterUpdate
@@ -35,13 +36,14 @@ class LauncherPerformancePreferencesTest {
     val choice = LauncherPerformancePreferences.readChoice(null)
     assertFalse(choice.mamlZipShare)
     assertFalse(choice.mamlZipRelease)
+    assertFalse(choice.bgThreadPriority)
     assertFalse(AppPreferencesState().dynamicIconIdleRate)
   }
 
   @Test
-  fun runtimeStatusSchema10RoundTripAndAcknowledgements() {
+  fun runtimeStatusSchema11RoundTripAndAcknowledgements() {
     val report = RuntimeStatusReport(
-      requestId = "req-10",
+      requestId = "req-11",
       userId = 0,
       moduleVersion = 120001010L,
       checkedAtElapsed = 5_000L,
@@ -51,15 +53,19 @@ class LauncherPerformancePreferencesTest {
       launcherCapabilities = LauncherRuntimeCapabilities.KNOWN,
       launcherMamlZipShareEnabled = true,
       launcherMamlZipReleaseEnabled = false,
+      launcherBgThreadPriorityEnabled = true,
     )
     val decoded = RuntimeStatusReport.decode(report.encode())
     assertNotNull(decoded)
     assertEquals(true, decoded!!.launcherMamlZipShareEnabled)
     assertEquals(false, decoded.launcherMamlZipReleaseEnabled)
+    assertEquals(true, decoded.launcherBgThreadPriorityEnabled)
     assertTrue(decoded.acknowledgesMamlZipShare(true))
     assertFalse(decoded.acknowledgesMamlZipShare(false))
     assertTrue(decoded.acknowledgesMamlZipRelease(false))
     assertFalse(decoded.acknowledgesMamlZipRelease(true))
+    assertTrue(decoded.acknowledgesBgThreadPriority(true))
+    assertFalse(decoded.acknowledgesBgThreadPriority(false))
   }
 
   @Test
@@ -132,6 +138,40 @@ class LauncherPerformancePreferencesTest {
       DesktopFeatureStatus.OUT_OF_SCOPE,
       desktopMamlZipShareStatus(LauncherPerformanceUiState(saved = saved), runtime, inScope = false, now = 2_000L, moduleVersion = 100L),
     )
+    val bgReport = report.copy(launcherBgThreadPriorityEnabled = true)
+    val bgSaved = LauncherPerformanceChoice(bgThreadPriority = true)
+    assertEquals(
+      DesktopFeatureStatus.ACCEPTED,
+      desktopBgThreadPriorityStatus(
+        LauncherPerformanceUiState(saved = bgSaved),
+        RuntimeStatusUiState(report = bgReport),
+        inScope = true,
+        now = 2_000L,
+        moduleVersion = 100L,
+      ),
+    )
+    val bgUnsupported = RuntimeStatusUiState(
+      report = bgReport.copy(
+        launcherCapabilities = LauncherRuntimeCapabilities.KNOWN and
+          LauncherRuntimeCapabilities.BG_THREAD_PRIORITY.inv(),
+      ),
+    )
+    assertEquals(
+      DesktopFeatureStatus.RESTART_REQUIRED,
+      desktopBgThreadPriorityStatus(
+        LauncherPerformanceUiState(saved = bgSaved),
+        bgUnsupported,
+        inScope = true,
+        now = 2_000L,
+        moduleVersion = 100L,
+        launcherNeedsRestart = true,
+      ),
+    )
+    val wire = NativeMonetProtocol.bgThreadPriorityRequest(true)
+    val words = ByteBuffer.wrap(wire).order(ByteOrder.LITTLE_ENDIAN)
+    assertEquals(14, words.getInt(2 * Int.SIZE_BYTES))
+    assertEquals(1, words.getInt(3 * Int.SIZE_BYTES))
+    assertEquals(BridgeChannel.BG_THREAD_PRIORITY, LauncherBridgeCommand.SetBgThreadPriority(true).channel)
   }
 
   @Test

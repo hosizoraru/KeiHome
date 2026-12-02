@@ -242,6 +242,11 @@ internal class MonetColorMonitor(
         } catch (failure: Exception) {
           if (!closed) onFailure(failure)
         }
+        try {
+          synchronizer.synchronizeBgThreadPriority(context, materialPreferences) { !closed }
+        } catch (failure: Exception) {
+          if (!closed) onFailure(failure)
+        }
         if (synchronizer.synchronizeThemeMaterials(context, materialPreferences) { !closed } && !closed) {
           onThemeMaterialsChanged()
         }

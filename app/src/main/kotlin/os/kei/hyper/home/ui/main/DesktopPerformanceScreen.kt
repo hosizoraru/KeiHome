@@ -101,6 +101,7 @@ internal fun DesktopPerformanceContent(model: HomeViewModel) {
   val report = desktopRuntimeReport(runtime, now, version)
   val shareSupported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.MAML_ZIP_SHARE)
   val releaseSupported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.MAML_ZIP_RELEASE)
+  val bgPrioritySupported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.BG_THREAD_PRIORITY)
   val launcherNeedsRestart = launcherNeedsRestartAfterUpdate(
     launcherStartTicks = report?.launcherStartTicks,
     ticksPerSecond = ticksPerSecond,
@@ -122,9 +123,16 @@ internal fun DesktopPerformanceContent(model: HomeViewModel) {
     effectiveChoice.mamlZipRelease,
     refreshes[5],
   )
+  val bgPriorityStatus = rememberDesktopOperationStatus(
+    if (framework.readFailed) DesktopFeatureStatus.READ_FAILED
+    else desktopBgThreadPriorityStatus(state, runtime, inScope, now, version, scopeChecking, launcherNeedsRestart),
+    effectiveChoice.bgThreadPriority,
+    refreshes[5],
+  )
   val needsRestartPrompt =
     shareStatus == DesktopFeatureStatus.RESTART_REQUIRED ||
-      releaseStatus == DesktopFeatureStatus.RESTART_REQUIRED
+      releaseStatus == DesktopFeatureStatus.RESTART_REQUIRED ||
+      bgPriorityStatus == DesktopFeatureStatus.RESTART_REQUIRED
 
   var showDiagnostics by remember { mutableStateOf(false) }
   var diagnosticsTab by remember { mutableIntStateOf(0) }
@@ -136,9 +144,11 @@ internal fun DesktopPerformanceContent(model: HomeViewModel) {
   DesktopPerformanceStatusCard(
     shareEnabled = effectiveChoice.mamlZipShare,
     releaseEnabled = effectiveChoice.mamlZipRelease,
+    bgPriorityEnabled = effectiveChoice.bgThreadPriority,
     idleRateEnabled = appPreferences.dynamicIconIdleRate,
     shareStatus = shareStatus,
     releaseStatus = releaseStatus,
+    bgPriorityStatus = bgPriorityStatus,
     needsRestart = needsRestartPrompt,
     onOpenDiagnostics = { openDiagnostics(0) },
     onRefresh = { model.refresh(5, DesktopSection.PERFORMANCE) },
@@ -157,8 +167,10 @@ internal fun DesktopPerformanceContent(model: HomeViewModel) {
       readFailed = framework.readFailed,
       shareSupported = shareSupported,
       releaseSupported = releaseSupported,
+      bgPrioritySupported = bgPrioritySupported,
       shareStatus = shareStatus,
       releaseStatus = releaseStatus,
+      bgPriorityStatus = bgPriorityStatus,
       onSave = model.launcherPerformance::save,
       onRetry = {
         state.pending?.let(model.launcherPerformance::save)
@@ -207,8 +219,10 @@ internal fun DesktopPerformanceContent(model: HomeViewModel) {
     launcherPid = report?.launcherPid,
     shareStatus = shareStatus,
     releaseStatus = releaseStatus,
+    bgPriorityStatus = bgPriorityStatus,
     shareEnabled = effectiveChoice.mamlZipShare,
     releaseEnabled = effectiveChoice.mamlZipRelease,
+    bgPriorityEnabled = effectiveChoice.bgThreadPriority,
     idleRateEnabled = appPreferences.dynamicIconIdleRate,
     needsRestart = needsRestartPrompt,
     onOpenLauncherSettings = { openLauncherAppInfo(context) },
@@ -276,14 +290,16 @@ private fun LauncherRestartNoticeCard(onOpenLauncherSettings: () -> Unit) {
 private fun DesktopPerformanceStatusCard(
   shareEnabled: Boolean,
   releaseEnabled: Boolean,
+  bgPriorityEnabled: Boolean,
   idleRateEnabled: Boolean,
   shareStatus: DesktopFeatureStatus,
   releaseStatus: DesktopFeatureStatus,
+  bgPriorityStatus: DesktopFeatureStatus,
   needsRestart: Boolean,
   onOpenDiagnostics: () -> Unit,
   onRefresh: () -> Unit,
 ) {
-  val nativeStatuses = listOf(shareStatus, releaseStatus)
+  val nativeStatuses = listOf(shareStatus, releaseStatus, bgPriorityStatus)
   val hasError = nativeStatuses.any {
     it == DesktopFeatureStatus.ERROR ||
       it == DesktopFeatureStatus.READ_FAILED ||
@@ -297,12 +313,14 @@ private fun DesktopPerformanceStatusCard(
   }
   val shareUsable = shareStatus != DesktopFeatureStatus.UNAVAILABLE && shareStatus != DesktopFeatureStatus.RESTART_REQUIRED
   val releaseUsable = releaseStatus != DesktopFeatureStatus.UNAVAILABLE && releaseStatus != DesktopFeatureStatus.RESTART_REQUIRED
+  val bgPriorityUsable = bgPriorityStatus != DesktopFeatureStatus.UNAVAILABLE && bgPriorityStatus != DesktopFeatureStatus.RESTART_REQUIRED
   val enabledCount = listOf(
     shareEnabled && shareUsable,
     releaseEnabled && releaseUsable,
+    bgPriorityEnabled && bgPriorityUsable,
     idleRateEnabled,
   ).count { it }
-  val totalAvailable = listOf(shareUsable, releaseUsable, true).count { it }
+  val totalAvailable = listOf(shareUsable, releaseUsable, bgPriorityUsable, true).count { it }
 
   val tone = when {
     hasError -> StatusTone.ERROR
@@ -360,6 +378,15 @@ private fun DesktopPerformanceStatusCard(
         Modifier.testTag("desktop.performance.release.status"),
       )
       MetadataPill(
+        desktopStatusBadge(
+          stringResource(R.string.desktop_perf_pill_bg_prio),
+          if (bgPriorityEnabled) onText else offText,
+          bgPriorityStatus,
+        ),
+        desktopPillColor(bgPriorityStatus),
+        Modifier.testTag("desktop.performance.bg-priority.status"),
+      )
+      MetadataPill(
         stringResource(
           R.string.desktop_status_badge,
           stringResource(R.string.desktop_perf_pill_idle),
@@ -387,8 +414,10 @@ private fun LauncherMamlPerformanceCard(
   readFailed: Boolean,
   shareSupported: Boolean?,
   releaseSupported: Boolean?,
+  bgPrioritySupported: Boolean?,
   shareStatus: DesktopFeatureStatus,
   releaseStatus: DesktopFeatureStatus,
+  bgPriorityStatus: DesktopFeatureStatus,
   onSave: (LauncherPerformanceChoice) -> Unit,
   onRetry: () -> Unit,
 ) {
@@ -406,6 +435,14 @@ private fun LauncherMamlPerformanceCard(
     unavailable = state.unavailable,
     hasSaved = state.saved != null,
     supported = releaseSupported,
+    scopeChecking = scopeChecking,
+  )
+  val bgPriorityEnabled = desktopControlEnabled(
+    inScope = inScope,
+    saving = state.saving,
+    unavailable = state.unavailable,
+    hasSaved = state.saved != null,
+    supported = bgPrioritySupported,
     scopeChecking = scopeChecking,
   )
 
@@ -448,6 +485,25 @@ private fun LauncherMamlPerformanceCard(
         onCheckedChange = { checked -> onSave(effectiveChoice.copy(mamlZipRelease = checked)) },
       )
       DesktopSettingProgress(releaseStatus, tag = "desktop.performance.maml-release.progress")
+      Os4InsetDivider(start = 16.dp)
+      Os4ExplainedSwitchPreference(
+        title = stringResource(R.string.desktop_perf_bg_prio_title),
+        summary = when {
+          readFailed -> stringResource(R.string.theme_effects_read_failed)
+          scopeChecking -> stringResource(R.string.scope_loading)
+          !inScope -> stringResource(R.string.desktop_perf_maml_share_scope)
+          bgPriorityStatus == DesktopFeatureStatus.RESTART_REQUIRED ->
+            stringResource(R.string.desktop_perf_bg_prio_restart)
+          bgPrioritySupported == false -> stringResource(R.string.desktop_perf_bg_prio_unavailable)
+          else -> stringResource(R.string.desktop_perf_bg_prio_summary)
+        },
+        explanation = stringResource(R.string.desktop_perf_bg_prio_help),
+        checked = effectiveChoice.bgThreadPriority,
+        enabled = bgPriorityEnabled,
+        tag = "desktop.performance.bg-priority",
+        onCheckedChange = { checked -> onSave(effectiveChoice.copy(bgThreadPriority = checked)) },
+      )
+      DesktopSettingProgress(bgPriorityStatus, tag = "desktop.performance.bg-priority.progress")
       Os4AnimatedVisibility(visible = state.failed && inScope, label = "launcher-perf-retry") {
         Column {
           Os4InsetDivider(start = 16.dp)
@@ -532,8 +588,10 @@ private fun DesktopPerformanceDiagnosticsSheet(
   launcherPid: Int?,
   shareStatus: DesktopFeatureStatus,
   releaseStatus: DesktopFeatureStatus,
+  bgPriorityStatus: DesktopFeatureStatus,
   shareEnabled: Boolean,
   releaseEnabled: Boolean,
+  bgPriorityEnabled: Boolean,
   idleRateEnabled: Boolean,
   needsRestart: Boolean,
   onOpenLauncherSettings: () -> Unit,
@@ -597,6 +655,14 @@ private fun DesktopPerformanceDiagnosticsSheet(
               effect = R.string.desktop_perf_issue_release_effect,
               pillText = nativeIssuePillText(releaseStatus, releaseEnabled),
               pillColor = nativeIssuePillColor(releaseStatus, releaseEnabled),
+            )
+            PerformanceIssueCard(
+              title = R.string.desktop_perf_issue_bg_prio_title,
+              problem = R.string.desktop_perf_issue_bg_prio_problem,
+              toggle = R.string.desktop_perf_issue_bg_prio_toggle,
+              effect = R.string.desktop_perf_issue_bg_prio_effect,
+              pillText = nativeIssuePillText(bgPriorityStatus, bgPriorityEnabled),
+              pillColor = nativeIssuePillColor(bgPriorityStatus, bgPriorityEnabled),
             )
             PerformanceIssueCard(
               title = R.string.desktop_perf_issue_idle_title,
@@ -690,6 +756,14 @@ private fun DesktopPerformanceDiagnosticsSheet(
                     text = stringResource(
                       R.string.desktop_perf_sheet_cap_release,
                       hookCapabilityText(releaseStatus),
+                    ),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                  )
+                  Text(
+                    text = stringResource(
+                      R.string.desktop_perf_sheet_cap_bg_prio,
+                      hookCapabilityText(bgPriorityStatus),
                     ),
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurfaceSecondary,

@@ -46,6 +46,7 @@ internal enum class BridgeChannel {
   ICON_DIMMING,
   MAML_ZIP_SHARE,
   MAML_ZIP_RELEASE,
+  BG_THREAD_PRIORITY,
 }
 
 /**
@@ -137,6 +138,14 @@ internal sealed class LauncherBridgeCommand(
   ) {
     override fun encodeWireRequest(): ByteArray =
       NativeMonetProtocol.mamlZipReleaseRequest(enabled)
+  }
+
+  data class SetBgThreadPriority(val enabled: Boolean) : LauncherBridgeCommand(
+    channel = BridgeChannel.BG_THREAD_PRIORITY,
+    readinessCapability = NativeMonetProtocol.BG_THREAD_PRIORITY_CAPABILITY,
+  ) {
+    override fun encodeWireRequest(): ByteArray =
+      NativeMonetProtocol.bgThreadPriorityRequest(enabled)
   }
 }
 
@@ -544,6 +553,7 @@ internal object NativeMonetProtocol {
   const val ICON_DIMMING_CAPABILITY = LauncherRuntimeCapabilities.ICON_DIMMING
   const val MAML_ZIP_SHARE_CAPABILITY = LauncherRuntimeCapabilities.MAML_ZIP_SHARE
   const val MAML_ZIP_RELEASE_CAPABILITY = LauncherRuntimeCapabilities.MAML_ZIP_RELEASE
+  const val BG_THREAD_PRIORITY_CAPABILITY = LauncherRuntimeCapabilities.BG_THREAD_PRIORITY
   private const val ENABLED = 1
   private const val THEME_MATERIALS = 2
   private const val LAUNCHER_LABELS = 3
@@ -553,6 +563,7 @@ internal object NativeMonetProtocol {
   private const val ICON_DIMMING = 11
   private const val MAML_ZIP_SHARE = 12
   private const val MAML_ZIP_RELEASE = 13
+  private const val BG_THREAD_PRIORITY = 14
   private const val MAX_ENTRIES = 512
   private const val MAX_ENTRY_BYTES = 255
 
@@ -616,6 +627,9 @@ internal object NativeMonetProtocol {
   fun mamlZipReleaseRequest(enabled: Boolean): ByteArray =
     header(flags = MAML_ZIP_RELEASE, foreground = if (enabled) 1 else 0, background = 0, count = 0).array()
 
+  fun bgThreadPriorityRequest(enabled: Boolean): ByteArray =
+    header(flags = BG_THREAD_PRIORITY, foreground = if (enabled) 1 else 0, background = 0, count = 0).array()
+
   fun validGlassPolicy(policy: Int): Boolean =
     policy in 0..10 && (policy and 3) <= 2 && (policy ushr 2) <= 2
 
@@ -660,7 +674,8 @@ internal object NativeMonetProtocol {
     }
     if (readinessCapability != MONET_CAPABILITY && readinessCapability != DOCK_GLASS_CAPABILITY &&
       readinessCapability != LAUNCHER_GLASS_CAPABILITY && readinessCapability != ICON_DIMMING_CAPABILITY &&
-      readinessCapability != MAML_ZIP_SHARE_CAPABILITY && readinessCapability != MAML_ZIP_RELEASE_CAPABILITY)
+      readinessCapability != MAML_ZIP_SHARE_CAPABILITY && readinessCapability != MAML_ZIP_RELEASE_CAPABILITY &&
+      readinessCapability != BG_THREAD_PRIORITY_CAPABILITY)
       return reject("native readiness capability unsupported")
     var outgoing = request
     val requiredCapability = if (request == null) readinessCapability else {
@@ -694,6 +709,7 @@ internal object NativeMonetProtocol {
         ICON_DIMMING -> ICON_DIMMING_CAPABILITY
         MAML_ZIP_SHARE -> MAML_ZIP_SHARE_CAPABILITY
         MAML_ZIP_RELEASE -> MAML_ZIP_RELEASE_CAPABILITY
+        BG_THREAD_PRIORITY -> BG_THREAD_PRIORITY_CAPABILITY
         else -> return reject("native request opcode unsupported")
       }
     }
@@ -711,6 +727,7 @@ internal object NativeMonetProtocol {
       else if (requiredCapability == ICON_DIMMING_CAPABILITY) "native icon dimming capability unavailable"
       else if (requiredCapability == MAML_ZIP_SHARE_CAPABILITY) "native MAML ZIP share capability unavailable"
       else if (requiredCapability == MAML_ZIP_RELEASE_CAPABILITY) "native MAML ZIP release capability unavailable"
+      else if (requiredCapability == BG_THREAD_PRIORITY_CAPABILITY) "native background thread priority capability unavailable"
       else "native theme materials capability unavailable")
     }
     val command = outgoing ?: return true

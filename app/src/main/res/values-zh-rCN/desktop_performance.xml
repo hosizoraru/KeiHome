@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="desktop_performance_title">桌面性能</string>
-    <string name="desktop_performance_summary">动态图标目录共享、异步释放与降帧</string>
+    <string name="desktop_performance_summary">动态图标共享、异步释放、后台优先级与降帧</string>
 
-    <string name="desktop_perf_status_idle_title">发现 3 项可优化桌面开销</string>
+    <string name="desktop_perf_status_idle_title">发现 4 项可优化桌面开销</string>
     <string name="desktop_perf_status_partial_title">桌面性能优化已部分开启</string>
     <string name="desktop_perf_status_all_title">已开启全部桌面性能优化</string>
     <string name="desktop_perf_status_restart_title">请重启系统桌面以加载新模块</string>
     <string name="desktop_perf_status_checking_title">正在检查桌面性能状态</string>
     <string name="desktop_perf_status_error_title">桌面性能状态读取失败</string>
 
-    <string name="desktop_perf_status_idle_summary">动态图标存在重复解析 ZIP、主线程释放与静止空转开销 · 点此查看瓶颈与开关对照</string>
+    <string name="desktop_perf_status_idle_summary">桌面存在 MAML 重复解析、同步释放、后台线程 -20 抢核与静止空转 · 点此查看诊断</string>
     <string name="desktop_perf_status_active_summary">已开启 %1$d/%2$d 项可选优化，内置热路径已自动生效 · 点此查看诊断详情</string>
-    <string name="desktop_perf_status_restart_summary">系统桌面仍在运行更新前的旧版原生模块，重启桌面后即可启用动态图标优化开关</string>
+    <string name="desktop_perf_status_restart_summary">系统桌面仍在运行更新前的旧版原生模块，重启桌面后即可启用全部实时引擎开关</string>
     <string name="desktop_perf_status_checking_summary">正在读取系统桌面能力与优化开关同步状态…</string>
     <string name="desktop_perf_status_error_summary">无法读取当前桌面性能状态，请刷新或检查 LSPosed 作用域，也可点此查看说明</string>
     <string name="desktop_perf_status_open_action">查看桌面性能诊断与开关对照</string>
@@ -25,12 +25,13 @@
 
     <string name="desktop_perf_pill_share">共享目录</string>
     <string name="desktop_perf_pill_release">异步释放</string>
+    <string name="desktop_perf_pill_bg_prio">线程优先级</string>
     <string name="desktop_perf_pill_idle">静止降帧</string>
     <string name="desktop_perf_pill_builtin">内置优化 · 已启用</string>
     <string name="desktop_perf_pill_on">已开启</string>
     <string name="desktop_perf_pill_off">已关闭</string>
 
-    <string name="desktop_perf_group_native">动态图标引擎（实时生效）</string>
+    <string name="desktop_perf_group_native">桌面引擎实时优化</string>
     <string name="desktop_perf_group_pack">图标包发布优化</string>
     <string name="desktop_perf_group_diagnostics">诊断与内置优化</string>
 
@@ -47,13 +48,19 @@
     <string name="desktop_perf_maml_release_unavailable">当前系统桌面版本或平板形态暂不支持此项</string>
     <string name="desktop_perf_maml_release_help">原生 HyperOS 4 桌面在主渲染线程（1.ui）销毁 MAML 动态图标视图时，会同步释放大块 ZIP 目录元数据，关闭文件夹、快速翻页或切换主题时容易阻塞帧渲染导致掉帧。\n\n开启后，KeiHome 会将有界的目录元数据释放交给低优先级后台线程处理（队列满时安全回退同步释放），减少 1.ui 主线程卡顿；关闭后立即恢复同步释放。</string>
 
+    <string name="desktop_perf_bg_prio_title">规范后台线程池优先级</string>
+    <string name="desktop_perf_bg_prio_summary">将误设 -20 的 5 组后台重线程池降回标准优先级（nice 0）</string>
+    <string name="desktop_perf_bg_prio_restart">重启系统桌面加载新版模块后即可开启</string>
+    <string name="desktop_perf_bg_prio_unavailable">当前系统桌面未检测到目标后台线程池 Hook</string>
+    <string name="desktop_perf_bg_prio_help">HyperOS 4 桌面的 librust_maml_sdk.so、libapp_launcher.so 与 libresources_frb.so 会将 5 组后台重线程池（maml-init-runti、maml-async-runt、maml-image-asyn、app-frb-pool、theme-frb-*，实机 20+ 线程）硬编码为最高优先级 nice -20，在冷启动或打开文件夹时与主渲染线程 1.ui / 1.raster 1:1 争抢大核。\n\n开启后，KeiHome 按严格白名单仅将上述 5 组后台池降至标准优先级 nice 0（与桌面自身 1.io / launcher-loader 一致），绝不改动 1.ui、1.raster、IplrVk 与 rt-launcher-mai；关闭后立即恢复原优先级。</string>
+
     <string name="desktop_perf_idle_rate_title">动态图标静止降帧</string>
     <string name="desktop_perf_idle_rate_summary">返回桌面静止后自动降至 0 帧，降低持续渲染功耗</string>
     <string name="desktop_perf_idle_rate_help">部分触发式 MAML 动态图标（layer_animating_icons 与 fancy_icons）在返回桌面动效结束后仍保持 60 帧空转重绘，持续消耗桌面 GPU/CPU 资源。\n\n开启后，生成或重新应用图标包时会自动规范化符合条件的触发式脚本：仅在返回桌面动效期间保留原帧率，静止后降至 0 帧等待下次触发。切换此开关后，重新生成或应用图标包即可生效。</string>
     <string name="desktop_perf_idle_rate_apply_note">将在下次生成或重新应用图标包时生效</string>
 
     <string name="desktop_perf_entry_bottlenecks_title">桌面瓶颈与开关对照</string>
-    <string name="desktop_perf_entry_bottlenecks_summary">查看 3 项系统桌面性能问题与开启后的改善</string>
+    <string name="desktop_perf_entry_bottlenecks_summary">查看 4 项系统桌面性能问题与开启后的改善</string>
     <string name="desktop_perf_entry_builtin_title">内置热路径与默认关闭说明</string>
     <string name="desktop_perf_entry_builtin_summary">C++ 与 Xposed 核心优化已自动生效，本页开关默认关闭</string>
 
@@ -72,6 +79,7 @@
     <string name="desktop_perf_sheet_launcher_pid">系统桌面 PID：%1$s</string>
     <string name="desktop_perf_sheet_cap_share">共享 ZIP 目录 Hook：%1$s</string>
     <string name="desktop_perf_sheet_cap_release">异步元数据释放 Hook：%1$s</string>
+    <string name="desktop_perf_sheet_cap_bg_prio">后台线程优先级 Hook：%1$s</string>
     <string name="desktop_perf_sheet_cap_supported">已就绪</string>
     <string name="desktop_perf_sheet_cap_restart">需重启系统桌面</string>
     <string name="desktop_perf_sheet_cap_unsupported">当前版本不可用</string>
@@ -87,6 +95,11 @@
     <string name="desktop_perf_issue_release_toggle">对应开关：异步释放 MAML 目录元数据</string>
     <string name="desktop_perf_issue_release_effect">开启后优化：将有界的元数据清理移交后台低优先级线程，降低 1.ui 渲染阻塞。</string>
 
+    <string name="desktop_perf_issue_bg_prio_title">后台重线程池硬编码 nice -20 抢核</string>
+    <string name="desktop_perf_issue_bg_prio_problem">桌面问题：MAML 与 FRB 等 5 组后台重线程池（20+ 线程）被硬编码为最高优先级 nice -20，在加载突发期与 1.ui / 1.raster 争抢同一大核调度权重。</string>
+    <string name="desktop_perf_issue_bg_prio_toggle">对应开关：规范后台线程池优先级</string>
+    <string name="desktop_perf_issue_bg_prio_effect">开启后优化：严格白名单降至 nice 0，让 1.ui 与 1.raster 独占最高渲染优先级，同时保持后台任务不饥饿。</string>
+
     <string name="desktop_perf_issue_idle_title">动态图标静止后持续高帧重绘</string>
     <string name="desktop_perf_issue_idle_problem">桌面问题：部分触发式动态图标在返回桌面静止后仍持续以高帧率（如 60 fps）渲染，增加持续负载与功耗。</string>
     <string name="desktop_perf_issue_idle_toggle">对应开关：动态图标静止降帧</string>
@@ -94,4 +107,5 @@
 
     <string name="runtime_cap_maml_share">MAML 目录共享</string>
     <string name="runtime_cap_maml_release">MAML 异步释放</string>
+    <string name="runtime_cap_bg_thread_priority">后台线程优先级治理</string>
 </resources>

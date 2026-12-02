@@ -70,6 +70,11 @@
 kh_monet_selection_bridge:
     bti jc
     kh_save
+    // Fast-exit before acquiring the reader pin when no policy is published.
+    // Non-null pointers are always re-loaded with LDAR after pinning.
+    adrp x9, kh_monet_policy
+    ldr x9, [x9, :lo12:kh_monet_policy]
+    cbz x9, .Lkh_original
     adrp x16, kh_monet_readers
     add x16, x16, :lo12:kh_monet_readers
 .Lkh_enter:
@@ -129,7 +134,16 @@ kh_monet_selection_bridge:
     cbz w10, .Lkh_reject
     cmp w10, #KH_SELECTION_MAX_LENGTH
     b.hi .Lkh_reject
+    cbnz x8, .Lkh_next          // already matched; still validate later row lengths
     cmp x10, x14
+    b.ne .Lkh_next
+    // Reject distinct package tails before scanning shared "com." prefixes.
+    sub x11, x14, #1
+    add x10, x1, x11
+    ldrb w0, [x10, #15]
+    add x10, x13, x11
+    ldrb w2, [x10, #4]
+    cmp w0, w2
     b.ne .Lkh_next
     mov x11, #0
 .Lkh_byte:
@@ -171,6 +185,7 @@ kh_monet_selection_bridge:
     clrex                       // no acquisition, so no release
 .Lkh_original:
     kh_restore
+.Lkh_tail:
     // x16 is killed before its first read by the proved original/stub path.
     // x30 and the original Dart frame/root lifetime are unchanged.
     adrp x16, kh_selection_original

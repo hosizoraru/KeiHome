@@ -36,6 +36,9 @@ pthread_mutex_t g_code_patch_mutex = PTHREAD_MUTEX_INITIALIZER;
 volatile uint32_t g_protected_page_lock = 0u;
 uintptr_t g_protected_pages[kMaxProtectedPages]{};
 size_t g_protected_page_count = 0u;
+uintptr_t g_protected_min_page = UINTPTR_MAX;
+uintptr_t g_protected_max_page = 0u;
+uint64_t g_madvise_preserve_hits = 0u;
 
 struct Segment {
     uintptr_t begin;
@@ -110,6 +113,14 @@ bool AddProtectedPage(uintptr_t address) {
         return false;
     }
     g_protected_pages[count] = page;
+    const uintptr_t current_min = __atomic_load_n(&g_protected_min_page, __ATOMIC_RELAXED);
+    if (page < current_min) {
+        __atomic_store_n(&g_protected_min_page, page, __ATOMIC_RELAXED);
+    }
+    const uintptr_t current_max = __atomic_load_n(&g_protected_max_page, __ATOMIC_RELAXED);
+    if (page > current_max) {
+        __atomic_store_n(&g_protected_max_page, page, __ATOMIC_RELAXED);
+    }
     __atomic_store_n(&g_protected_page_count, count + 1u, __ATOMIC_RELEASE);
     __atomic_store_n(&g_protected_page_lock, uint32_t{0}, __ATOMIC_RELEASE);
     return true;
@@ -129,11 +140,26 @@ int GuardedMadviseWith(MadviseFn original, void* address, size_t length,
     if (advice != MADV_DONTNEED || length == 0u) {
         return original(address, length, advice);
     }
+    const size_t page_size = PageSize();
     const uintptr_t begin = reinterpret_cast<uintptr_t>(address);
-    if (begin % PageSize() != 0u || length > UINTPTR_MAX - begin) {
+    const bool misaligned = (page_size & (page_size - 1u)) == 0u
+            ? (begin & (page_size - 1u)) != 0u
+            : (begin % page_size) != 0u;
+    if (misaligned || length > UINTPTR_MAX - begin) {
         return original(address, length, advice);
     }
     const uintptr_t end = begin + length;
+    const size_t initial_count = __atomic_load_n(&g_protected_page_count,
+                                                 __ATOMIC_ACQUIRE);
+    if (initial_count == 0u) {
+        return original(address, length, advice);
+    }
+    const uintptr_t min_page = __atomic_load_n(&g_protected_min_page, __ATOMIC_RELAXED);
+    const uintptr_t max_page = __atomic_load_n(&g_protected_max_page, __ATOMIC_RELAXED);
+    // `begin` is page-aligned, so `begin > max_page` implies `begin >= max_page + page_size`.
+    if (end <= min_page || begin > max_page) {
+        return original(address, length, advice);
+    }
     uintptr_t cursor = begin;
     bool protected_page_found = false;
     while (cursor < end) {
@@ -152,11 +178,11 @@ int GuardedMadviseWith(MadviseFn original, void* address, size_t length,
                          advice) != 0) {
             return -1;
         }
-        if (next_page > UINTPTR_MAX - PageSize()) {
+        if (next_page > UINTPTR_MAX - page_size) {
             errno = EINVAL;
             return -1;
         }
-        cursor = next_page + PageSize();
+        cursor = next_page + page_size;
         if (cursor > end) cursor = end;
         protected_page_found = true;
     }
@@ -165,9 +191,14 @@ int GuardedMadviseWith(MadviseFn original, void* address, size_t length,
             original(reinterpret_cast<void*>(cursor), end - cursor, advice) != 0) {
         return -1;
     }
-    __android_log_print(ANDROID_LOG_DEBUG, kLogTag,
-                        "preserved hook page in MADV_DONTNEED range %p-%p",
-                        address, reinterpret_cast<void*>(end));
+    const uint64_t hit = __atomic_add_fetch(&g_madvise_preserve_hits, uint64_t{1},
+                                            __ATOMIC_RELAXED);
+    if (hit <= 4u || (hit & 255u) == 0u) {
+        __android_log_print(ANDROID_LOG_DEBUG, kLogTag,
+                            "preserved hook page in MADV_DONTNEED range %p-%p (hits=%llu)",
+                            address, reinterpret_cast<void*>(end),
+                            static_cast<unsigned long long>(hit));
+    }
     return 0;
 }
 

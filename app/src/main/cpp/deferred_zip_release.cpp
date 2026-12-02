@@ -46,9 +46,9 @@ struct Slot {
     Item item{};
 };
 Slot slots[kCapacity];
-std::atomic<size_t> tail{0};
-std::atomic<size_t> pending{0};
-size_t head = 0; // Only the consumer accesses head after startup.
+alignas(64) std::atomic<size_t> tail{0};
+alignas(64) std::atomic<size_t> pending{0};
+alignas(64) size_t head = 0; // Only the consumer accesses head after startup.
 std::atomic<int> started{0};
 pthread_t worker{};
 pthread_mutex_t startup_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -299,8 +299,11 @@ bool TryDeferZipMetadata(void* allocation, ZipMetadataRelease release) {
     }
     const size_t depth = pending.fetch_add(1, std::memory_order_relaxed) + 1;
     __atomic_add_fetch(&kh_zip_release_queued, uint64_t{1}, __ATOMIC_RELAXED);
-    // Clang's atomic max avoids a producer-side compare/exchange retry loop.
-    __atomic_fetch_max(&kh_zip_release_peak, static_cast<uint64_t>(depth), __ATOMIC_RELAXED);
+    // Avoid an atomic RMW on every enqueue when backlog stays below the high-water mark.
+    if (static_cast<uint64_t>(depth) >
+            __atomic_load_n(&kh_zip_release_peak, __ATOMIC_RELAXED)) {
+        __atomic_fetch_max(&kh_zip_release_peak, static_cast<uint64_t>(depth), __ATOMIC_RELAXED);
+    }
 #ifndef __ANDROID__
     if (hooks && hooks->after_reserve) hooks->after_reserve(position);
 #endif

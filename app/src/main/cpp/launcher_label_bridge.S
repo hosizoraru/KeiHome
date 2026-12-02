@@ -323,6 +323,11 @@ kh_label_page_replay:
     .zero 44                     // original initialization, before ANY extra GC
     // Stack's original raw reference stores assume a fresh/remembered result.
     // Complete them before the visibility call, preserving that VM guarantee.
+    // TickerMode page throttling is only needed for marquee mode (mode == 1).
+    ldr x12, [x17]
+    ldar w12, [x12]
+    cmp w12, #1
+    b.ne .Lpage_resume
     ldp x11, x12, [x26, #0x60]
     add x13, x11, #0x20
     cmp x12, x13

@@ -235,10 +235,10 @@ kh_monet_filter_equals_bridge:
 kh_monet_enabled_equals_bridge:
     hint #38
     // Object.== is shared by unrelated Dart code. Reject other callers with
-    // one saved scratch register and no flag/policy/heap work on that hot path.
+    // one saved scratch register and zero acquire barriers on immutable targets.
     str x16, [x15, #-16]!
-    KH_GLOBAL x16, kh_monet_enabled_equals_caller
-    ldar x16, [x16]
+    adrp x16, kh_monet_enabled_equals_caller
+    ldr x16, [x16, :lo12:kh_monet_enabled_equals_caller]
     eor x16, x16, x30
     cbnz x16, .Lenabled_unrelated
     ldr x16, [x15], #16
@@ -310,8 +310,8 @@ kh_monet_enabled_equals_bridge:
 .Lenabled_unrelated:
     add x15, x15, #16
 .Lenabled_tail:
-    KH_GLOBAL x16, kh_monet_enabled_equals_original
-    ldar x16, [x16]
+    adrp x16, kh_monet_enabled_equals_original
+    ldr x16, [x16, :lo12:kh_monet_enabled_equals_original]
     br x16
     .size kh_monet_enabled_equals_bridge, .-kh_monet_enabled_equals_bridge
 

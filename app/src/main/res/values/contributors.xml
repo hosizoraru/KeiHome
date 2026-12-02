@@ -1,21 +1,24 @@
 <resources>
     <string name="about_contributors_title">Contributor acknowledgments</string>
-    <string name="about_contributors_hero_title">Thank you to everyone building KeiHome</string>
-    <string name="about_contributors_hero_summary">Every merged pull request, device investigation, and fix is permanently credited here and highlighted in the corresponding Release Notes and GitHub Release.</string>
+    <string name="about_contributors_hero_title">Thanks for building KeiHome</string>
+    <string name="about_contributors_hero_summary">We permanently credit contributors here for merged pull requests, device investigations, and fixes.</string>
     <string name="about_contributors_count_badge">%1$d contributions</string>
-    <string name="about_contributors_jizizr_thanks">Deep HyperOS runtime diagnostics and key fixes for day/night icon switching and notification center artwork.</string>
-    <string name="about_contributors_jizizr_pr3_badge">PR #3 · Fix</string>
+    <string name="about_contributors_pr_badge">PR #%1$d · %2$s</string>
+    <string name="about_contributors_kind_perf">Perf</string>
+    <string name="about_contributors_kind_fix">Fix</string>
+    <string name="about_contributors_kind_feature">Feature</string>
+    <string name="about_contributors_jizizr_thanks">Thanks for digging into HyperOS runtime behavior, fixing day/night icon switching and notification icons, and optimizing dynamic icons and MAML ZIP handling on HyperOS 4.</string>
+    <string name="about_contributors_jizizr_pr4_title">Reduced launcher overhead from dynamic icons</string>
+    <string name="about_contributors_jizizr_pr4_detail">Throttled eligible dynamic icon layer programs to 0 fps at rest and shared the Rust MAML ZIP central directory across launcher icon views. With large dynamic icon packs, these changes sharply reduce launcher RSS, stalls when creating MAML views, and idle frame rendering.</string>
     <string name="about_contributors_jizizr_pr3_title">Fixed notification icons staying stale after automatic light/dark transitions</string>
     <string name="about_contributors_jizizr_pr3_detail">Diagnosed via real-device MiuiSystemUI decompilation that HyperOS skips super.onConfigurationChanged so ComponentCallbacks never fire, fixed automatic sunrise/sunset and scheduled dark-mode icon updates in CrossSurfaceIconCache, and contributed regression coverage and device verification.</string>
-    <string name="about_contributors_jizizr_pr2_badge">PR #2 · Fix</string>
     <string name="about_contributors_jizizr_pr2_title">Fixed status bar and notification center icons not updating after static light/dark swaps</string>
     <string name="about_contributors_jizizr_pr2_detail">Identified stale ThemeResources archive handles and AppIconsManager bitmap caches in SystemUI after static light/dark swaps, adding main-thread native cache refreshes and status-bar bitmap adoption so notifications stay in sync.</string>
-    <string name="about_contributors_jizizr_pr1_badge">PR #1 · Feature</string>
     <string name="about_contributors_jizizr_pr1_title">Optional static light/dark icons and batched launcher icon refresh</string>
     <string name="about_contributors_jizizr_pr1_detail">Contributed automatic light/dark swapping for static icon packs together with batched HyperOS Home icon refreshes, avoiding MAML selector transition frame drops for ordinary icons while lowering refresh overhead.</string>
     <string name="about_contributors_open_profile">Open GitHub profile</string>
     <string name="about_contributors_open_contribution">View this contribution on GitHub</string>
     <string name="about_contributors_join_title">Contribute via Pull Request</string>
-    <string name="about_contributors_join_summary">Bug fixes, new HyperOS app adaptations, and localization improvements are always welcome. Merged PRs are credited in detail here and mentioned in GitHub Releases.</string>
+    <string name="about_contributors_join_summary">We welcome pull requests for bug fixes, new HyperOS app adaptations, and localization improvements.</string>
     <string name="about_contributors_join_action">Open GitHub Pull Requests</string>
 </resources>

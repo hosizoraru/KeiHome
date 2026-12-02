@@ -1,21 +1,24 @@
 <resources>
     <string name="about_contributors_title">贡献者致谢</string>
     <string name="about_contributors_hero_title">感谢每一位共建 KeiHome 的贡献者</string>
-    <string name="about_contributors_hero_summary">每一份被合并的代码、实机排查记录与修复建议都会永久署名在此，并在对应版本的更新日志与 GitHub Release 中公开致谢。</string>
+    <string name="about_contributors_hero_summary">所有已合并 PR、实机排查与修复均在此永久署名。</string>
     <string name="about_contributors_count_badge">%1$d 项贡献</string>
-    <string name="about_contributors_jizizr_thanks">深度排查 HyperOS 底层链路，持续贡献深浅色图标切换与通知中心适配修复。</string>
-    <string name="about_contributors_jizizr_pr3_badge">PR #3 · 修复</string>
+    <string name="about_contributors_pr_badge">PR #%1$d · %2$s</string>
+    <string name="about_contributors_kind_perf">性能</string>
+    <string name="about_contributors_kind_fix">修复</string>
+    <string name="about_contributors_kind_feature">特性</string>
+    <string name="about_contributors_jizizr_thanks">感谢深入排查 HyperOS 运行时问题，修复深浅色图标切换和通知图标，并优化 HyperOS 4 的动态图标和 MAML ZIP 性能。</string>
+    <string name="about_contributors_jizizr_pr4_title">降低动态图标的桌面开销</string>
+    <string name="about_contributors_jizizr_pr4_detail">让符合条件的动态图标图层程序在静止时降至 0 fps，并让桌面图标视图共享 Rust MAML 的 ZIP 中央目录。应用大型动态图标包时，显著降低桌面常驻内存（RSS），减少 MAML 视图创建卡顿和空闲时的帧渲染。</string>
     <string name="about_contributors_jizizr_pr3_title">修复自动深浅色切换后通知图标停留在旧样式</string>
     <string name="about_contributors_jizizr_pr3_detail">通过反编译实机 MiuiSystemUI 精准定位 HyperOS 未转发 super.onConfigurationChanged 导致 ComponentCallbacks 失效的根因，修复定时／日出日落自动切换深浅色后通知中心图标卡在启动样式的问题，并补充回归测试与实机验证。</string>
-    <string name="about_contributors_jizizr_pr2_badge">PR #2 · 修复</string>
     <string name="about_contributors_jizizr_pr2_title">修复静态明暗图标切换后通知栏与通知中心图标不更新</string>
     <string name="about_contributors_jizizr_pr2_detail">定位静态明暗图标切换后 SystemUI 仍持有旧主题归档与 AppIconsManager 位图缓存的问题，在主线程刷新原生主题资源与缓存并接管状态栏旧图，使通知栏和通知中心同步刷新。</string>
-    <string name="about_contributors_jizizr_pr1_badge">PR #1 · 特性</string>
     <string name="about_contributors_jizizr_pr1_title">可选的静态明暗图标与桌面图标批量刷新</string>
     <string name="about_contributors_jizizr_pr1_detail">贡献静态图标的浅色／深色双版本自动替换机制与系统桌面批量刷新链路，避免普通图标因 MAML 选择器导致启动和返回桌面掉帧，显著提升流畅度。</string>
     <string name="about_contributors_open_profile">打开 GitHub 个人主页</string>
     <string name="about_contributors_open_contribution">在 GitHub 查看此项贡献</string>
     <string name="about_contributors_join_title">欢迎提交 Pull Request</string>
-    <string name="about_contributors_join_summary">无论是问题修复、新版系统应用适配还是多语言优化，合并后的 PR 都会在此页详细记录贡献内容并在 Release 发布时署名致谢。</string>
+    <string name="about_contributors_join_summary">欢迎通过 PR 提交问题修复、新的 HyperOS 应用适配和本地化改进。</string>
     <string name="about_contributors_join_action">前往 GitHub Pull Requests</string>
 </resources>

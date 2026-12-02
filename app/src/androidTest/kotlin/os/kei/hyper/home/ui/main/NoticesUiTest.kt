@@ -142,6 +142,24 @@ class NoticesUiTest {
     rule.onNodeWithText(context.getString(R.string.about_contributors_jizizr_thanks)).assertExists()
     rule.onNodeWithTag("contributors.jizizr").assertIsDisplayed().performClick()
     rule.runOnIdle { assertEquals(listOf("https://github.com/jizizr"), openedSources) }
+    rule.onNodeWithTag("contributors.jizizr.pr4").performScrollTo().performClick()
+    rule.runOnIdle {
+      assertEquals(
+        listOf("https://github.com/jizizr", "https://github.com/hosizoraru/KeiHome/pull/4"),
+        openedSources,
+      )
+    }
+    rule.onNodeWithTag("contributors.join").performScrollTo().performClick()
+    rule.runOnIdle {
+      assertEquals(
+        listOf(
+          "https://github.com/jizizr",
+          "https://github.com/hosizoraru/KeiHome/pull/4",
+          "https://github.com/hosizoraru/KeiHome/pulls",
+        ),
+        openedSources,
+      )
+    }
     rule.onNodeWithTag("contributors.back").performClick()
     rule.onNodeWithTag("about.contributors").assertExists()
   }

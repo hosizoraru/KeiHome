@@ -31,6 +31,7 @@ import top.yukonga.miuix.kmp.icon.symbol.DisplayBrightness
 import top.yukonga.miuix.kmp.icon.symbol.FullScreen
 import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
 import top.yukonga.miuix.kmp.icon.symbol.Item
+import top.yukonga.miuix.kmp.icon.symbol.Rocket
 import top.yukonga.miuix.kmp.icon.symbol.Wallpaper
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -48,6 +49,7 @@ internal fun DesktopPage(model: HomeViewModel, onOpenSection: (String) -> Unit) 
           DesktopSection.APPEARANCE -> MiuixIcons.Symbol.Wallpaper.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Purple
           DesktopSection.DARK_MODE -> MiuixIcons.Symbol.DisplayBrightness.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Indigo
           DesktopSection.ICONS -> MiuixIcons.Symbol.Item.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Pink
+          DesktopSection.PERFORMANCE -> MiuixIcons.Symbol.Rocket.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Orange
           DesktopSection.NAVIGATION -> MiuixIcons.Symbol.FullScreen.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Teal
           else -> actionIcon(PageActionIcon.PACKS) to MiuixTheme.colorScheme.primary
         }
@@ -169,7 +171,7 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
 }
 
 @Composable
-private fun desktopPillColor(status: DesktopFeatureStatus) = when (status) {
+internal fun desktopPillColor(status: DesktopFeatureStatus) = when (status) {
   DesktopFeatureStatus.ACCEPTED -> desktopStatusColor(StatusTone.READY)
   DesktopFeatureStatus.ERROR, DesktopFeatureStatus.READ_FAILED, DesktopFeatureStatus.TIMED_OUT -> MiuixTheme.colorScheme.error
   DesktopFeatureStatus.UNAVAILABLE -> MiuixTheme.colorScheme.onSurfaceSecondary
@@ -178,7 +180,7 @@ private fun desktopPillColor(status: DesktopFeatureStatus) = when (status) {
 }
 
 @Composable
-private fun desktopStatusBadge(title: String, value: String, status: DesktopFeatureStatus,
+internal fun desktopStatusBadge(title: String, value: String, status: DesktopFeatureStatus,
   unavailableMessage: Int = R.string.desktop_status_unavailable): String {
   val label = if (status == DesktopFeatureStatus.ACCEPTED) value else stringResource(when (status) {
     DesktopFeatureStatus.OUT_OF_SCOPE -> R.string.desktop_status_not_ready

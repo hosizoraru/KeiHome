@@ -107,6 +107,8 @@ internal class MonetColorSynchronizer(
   private val dockGlass = DockGlassLease()
   private val launcherGlass = LauncherGlassLease()
   private val iconDimming = LauncherIconDimmingLease()
+  private val mamlZipShare = LauncherPerformanceToggleLease()
+  private val mamlZipRelease = LauncherPerformanceToggleLease()
   private val appearancePrimary = AppearancePrimaryResolver(iconTheme, hasAppearanceVariants)
   private val themeIdentityCache = ActiveThemeIdentityCache(iconTheme)
 
@@ -177,6 +179,34 @@ internal class MonetColorSynchronizer(
     }
     return iconDimming.synchronize(active, brightnessByte, user, SystemClock::elapsedRealtime, current) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetIconDimming(active, brightnessByte), attempted)
+    }
+  }
+
+  fun synchronizeMamlZipShare(baseContext: Context, preferences: SharedPreferences?, mayWrite: () -> Boolean): Boolean {
+    if (!mayWrite() || Thread.currentThread().isInterrupted) return false
+    val user = currentUserId() ?: return false
+    val context = contextForUser(baseContext, user) ?: return false
+    val enabled = os.kei.hyper.home.data.LauncherPerformancePreferences.readChoice(preferences).mamlZipShare
+    val current = {
+      mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
+        os.kei.hyper.home.data.LauncherPerformancePreferences.readChoice(preferences).mamlZipShare == enabled
+    }
+    return mamlZipShare.synchronize(enabled, user, SystemClock::elapsedRealtime, current) { attempted ->
+      native.executeForProcess(context, LauncherBridgeCommand.SetMamlZipShare(enabled), attempted)
+    }
+  }
+
+  fun synchronizeMamlZipRelease(baseContext: Context, preferences: SharedPreferences?, mayWrite: () -> Boolean): Boolean {
+    if (!mayWrite() || Thread.currentThread().isInterrupted) return false
+    val user = currentUserId() ?: return false
+    val context = contextForUser(baseContext, user) ?: return false
+    val enabled = os.kei.hyper.home.data.LauncherPerformancePreferences.readChoice(preferences).mamlZipRelease
+    val current = {
+      mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
+        os.kei.hyper.home.data.LauncherPerformancePreferences.readChoice(preferences).mamlZipRelease == enabled
+    }
+    return mamlZipRelease.synchronize(enabled, user, SystemClock::elapsedRealtime, current) { attempted ->
+      native.executeForProcess(context, LauncherBridgeCommand.SetMamlZipRelease(enabled), attempted)
     }
   }
   private val materialIdentityGeneration = AtomicLong()
@@ -323,6 +353,11 @@ internal class MonetColorSynchronizer(
       greeting.capabilities and NativeMonetProtocol.ICON_DIMMING_CAPABILITY != 0
     val iconDimmingProcess = acknowledgementProcess.takeIf { iconDimmingAvailable }
     val iconDimmingCheckedAt = SystemClock.elapsedRealtime()
+    val mamlZipShareAvailable = greeting != null &&
+      greeting.capabilities and NativeMonetProtocol.MAML_ZIP_SHARE_CAPABILITY != 0
+    val mamlZipReleaseAvailable = greeting != null &&
+      greeting.capabilities and NativeMonetProtocol.MAML_ZIP_RELEASE_CAPABILITY != 0
+    val perfCheckedAt = SystemClock.elapsedRealtime()
     val report = RuntimeStatusReport(
       requestId = request.id, userId = request.userId,
       moduleVersion = BuildConfig.VERSION_CODE.toLong(), checkedAtElapsed = SystemClock.elapsedRealtime(),
@@ -341,6 +376,12 @@ internal class MonetColorSynchronizer(
       launcherSearchGlassStyle = glassPolicy?.takeIf { searchGlassAvailable }?.ushr(2),
       launcherIconDimmingActive = iconDimming.acknowledgedActive(iconDimmingProcess, request.userId, iconDimmingCheckedAt),
       launcherIconDimmingBrightness = iconDimming.acknowledgedBrightness(iconDimmingProcess, request.userId, iconDimmingCheckedAt),
+      launcherMamlZipShareEnabled = mamlZipShare.acknowledgedEnabled(
+        acknowledgementProcess.takeIf { mamlZipShareAvailable }, request.userId, perfCheckedAt,
+      ),
+      launcherMamlZipReleaseEnabled = mamlZipRelease.acknowledgedEnabled(
+        acknowledgementProcess.takeIf { mamlZipReleaseAvailable }, request.userId, perfCheckedAt,
+      ),
       iconTheme = if (request.includeIconTheme && activeUser == request.userId) {
         val primarySha256 = resolveAppearancePrimarySha256(context)
         val inventory = iconTheme.describe(primaryIdentity = primarySha256)

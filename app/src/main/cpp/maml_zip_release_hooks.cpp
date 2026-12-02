@@ -4,6 +4,7 @@
 #include "deferred_zip_release.h"
 #include "maml_zip_share.h"
 #include "maml_zip_share_profile.h"
+#include "monet_policy_server.h"
 #include "lsposed_hook_backend.h"
 
 #include <android/log.h>
@@ -12,12 +13,6 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
-
-extern "C" {
-// Private diagnostic gate permits paired profiling in one authenticated native
-// process. No app-facing setting or unprivileged transport can write it.
-uint32_t kh_maml_zip_release_enabled = 1;
-}
 
 namespace {
 ZipMetadataRelease original = nullptr;
@@ -54,12 +49,21 @@ int FindImage(dl_phdr_info* info, size_t, void* opaque) {
 bool IsLauncherUi() {
     // Only the process-authenticated policy worker can prepare this owner.
     // Inherited spawner/other-app hooks keep synchronous cleanup.
-    if (__atomic_load_n(&specialized_launcher_pid, __ATOMIC_ACQUIRE) != getpid())
+    const pid_t pid = getpid();
+    if (__atomic_load_n(&specialized_launcher_pid, __ATOMIC_ACQUIRE) != pid)
         return false;
+    thread_local pid_t cached_pid = 0;
+    thread_local bool cached_ui = false;
+    if (cached_pid == pid) return cached_ui;
     char name[16]{};
     if (pthread_getname_np(pthread_self(), name, sizeof(name))) return false;
     const size_t n = strlen(name);
-    return n > 3 && !strcmp(name + n - 3, ".ui");
+    const bool is_ui = n > 3 && !strcmp(name + n - 3, ".ui");
+    if (n > 0) {
+        cached_pid = pid;
+        cached_ui = is_ui;
+    }
+    return is_ui;
 }
 // Hooks inherited from hyos_spawner run in every child it forks; only Home shares
 // directories. A negative answer is not cached: argv[0] may still be renamed.
@@ -79,6 +83,9 @@ bool HomeProcess() {
 bool HomeThemeArchive(int fd, MamlZipKey* key) {
     return HomeProcess() && MamlThemeArchiveIdentity(fd, key);
 }
+bool HomeThemeArchiveFastStat(int fd, MamlZipKey* key) {
+    return HomeProcess() && MamlThemeArchiveStatKey(fd, key);
+}
 // Resolves against unpatched code: the release hook rewrites drop_slow's frame, which
 // ResolveMamlZipShare authenticates. release_root is the release resolver's drop_slow,
 // or 0 to take it from the Option<ZipArchive> drop glue on SDKs that resolver does not know.
@@ -92,7 +99,7 @@ bool ResolveShare(const IconHighlightImage& image, uintptr_t release_root, MamlZ
 void InstallShare(const MamlZipShareTargets& share) {
     // Evicted directories go through the (possibly deferred) authenticated release.
     ConfigureMamlZipShare(reinterpret_cast<ZipSharedRelease>(share.release), HomeThemeArchive,
-                          share.layout);
+                          share.layout, HomeThemeArchiveFastStat);
     void* open = nullptr;
     if (InstallInlineHook(reinterpret_cast<void*>(share.open),
             reinterpret_cast<void*>(MamlZipShareOpen), &open) != kHookSuccess) {
@@ -105,6 +112,7 @@ void InstallShare(const MamlZipShareTargets& share) {
         return;
     }
     PublishMamlZipShareOpen(reinterpret_cast<ZipArchiveOpen>(open));
+    __atomic_store_n(&kh_maml_zip_share_installed, uint32_t{1}, __ATOMIC_RELEASE);
     __android_log_print(ANDROID_LOG_INFO, "KeiHomeMamlShare",
                        "shared theme ZIP directory installed, call_sites=%zu, capacity=%zu, layout=%u",
                        share.call_sites, kMamlZipShareCapacity, static_cast<unsigned>(share.layout));
@@ -149,6 +157,7 @@ void InstallMamlZipRelease() {
     }
     if (shared) InstallShare(share);
     __atomic_store_n(&installed, uint32_t{2}, __ATOMIC_RELEASE);
+    __atomic_store_n(&kh_maml_zip_release_installed, uint32_t{1}, __ATOMIC_RELEASE);
     __android_log_print(ANDROID_LOG_INFO, "KeiHomeMamlRelease",
                        "bounded ZIP metadata cleanup installed, capacity=64");
 }
@@ -156,6 +165,14 @@ void InstallMamlZipRelease() {
 void PrepareMamlZipReleaseWorker() {
     if (__atomic_load_n(&installed, __ATOMIC_ACQUIRE) == 2) {
         __atomic_store_n(&specialized_launcher_pid, getpid(), __ATOMIC_RELEASE);
-        StartDeferredZipRelease();
+        if (__atomic_load_n(&kh_maml_zip_release_enabled, __ATOMIC_ACQUIRE) != 0u) {
+            StartDeferredZipRelease();
+        }
     }
+}
+
+bool EnsureMamlZipReleaseWorkerStarted() {
+    if (__atomic_load_n(&installed, __ATOMIC_ACQUIRE) != 2) return false;
+    __atomic_store_n(&specialized_launcher_pid, getpid(), __ATOMIC_RELEASE);
+    return StartDeferredZipRelease();
 }

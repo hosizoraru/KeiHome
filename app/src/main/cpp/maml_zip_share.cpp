@@ -11,9 +11,11 @@
 #include <android/log.h>
 #endif
 
+#ifndef __ANDROID__
 extern "C" {
 uint32_t kh_maml_zip_share_enabled = 1;
 }
+#endif
 
 namespace {
 struct Entry {
@@ -29,6 +31,7 @@ uint64_t use_clock = 0;
 ZipArchiveOpen open_fn = nullptr;
 ZipSharedRelease release_fn = nullptr;
 ZipFileIdentity identity_fn = nullptr;
+ZipFileIdentity fast_stat_fn = nullptr;
 uint8_t archive_layout = static_cast<uint8_t>(MamlZipLayout::kReaderFirst);
 uint32_t fork_handlers = 0;
 MamlZipShareStats stats{};
@@ -38,6 +41,11 @@ void Count(uint64_t MamlZipShareStats::*field) {
 }
 bool Same(const MamlZipKey& a, const MamlZipKey& b) {
     return !memcmp(&a, &b, sizeof(a));
+}
+bool SameStat(const MamlZipKey& a, const MamlZipKey& b) {
+    return a.device == b.device && a.inode == b.inode && a.size == b.size &&
+            a.modified_sec == b.modified_sec && a.modified_nsec == b.modified_nsec &&
+            a.changed_sec == b.changed_sec && a.changed_nsec == b.changed_nsec;
 }
 uint64_t* Strong(void* shared) { return static_cast<uint64_t*>(shared); }
 
@@ -70,10 +78,11 @@ void AfterFork() { pthread_mutex_unlock(&lock); }
 }
 
 void ConfigureMamlZipShare(ZipSharedRelease release, ZipFileIdentity identity,
-                           MamlZipLayout layout) {
+                           MamlZipLayout layout, ZipFileIdentity fast_stat) {
     __atomic_store_n(&archive_layout, static_cast<uint8_t>(layout), __ATOMIC_RELEASE);
     __atomic_store_n(&release_fn, release, __ATOMIC_RELEASE);
     __atomic_store_n(&identity_fn, identity, __ATOMIC_RELEASE);
+    __atomic_store_n(&fast_stat_fn, fast_stat, __ATOMIC_RELEASE);
     uint32_t expected = 0;
     if (__atomic_compare_exchange_n(&fork_handlers, &expected, uint32_t{1}, false,
             __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
@@ -87,34 +96,56 @@ void PublishMamlZipShareOpen(ZipArchiveOpen open) {
 void MamlZipShareOpen(void* result, void* reader) {
     const ZipArchiveOpen open = Original();
     const ZipFileIdentity identity = __atomic_load_n(&identity_fn, __ATOMIC_ACQUIRE);
+    const ZipFileIdentity fast_stat = __atomic_load_n(&fast_stat_fn, __ATOMIC_ACQUIRE);
     const auto layout = static_cast<MamlZipLayout>(
             __atomic_load_n(&archive_layout, __ATOMIC_ACQUIRE));
     auto* in = static_cast<uint8_t*>(reader);
     auto* out = static_cast<uint8_t*>(result);
     int fd;
     memcpy(&fd, in + kZipReaderFd, sizeof(fd));
-    MamlZipKey key{};
     const bool invalid_niche = layout == MamlZipLayout::kSharedFirst &&
             in[kZipSharedFirstReaderBool] > 1;
     if (!__atomic_load_n(&kh_maml_zip_share_enabled, __ATOMIC_RELAXED) || !identity ||
-            !__atomic_load_n(&release_fn, __ATOMIC_ACQUIRE) || invalid_niche ||
-            !identity(fd, &key)) {
+            !__atomic_load_n(&release_fn, __ATOMIC_ACQUIRE) || invalid_niche) {
         Count(&MamlZipShareStats::bypassed);
         open(result, reader);
         return;
     }
 
     void* shared = nullptr;
-    pthread_mutex_lock(&lock);
-    for (size_t i = 0; i < count; ++i) {
-        if (!Same(entries[i].key, key)) continue;
-        shared = entries[i].shared;
-        // The cache's own reference keeps the count above zero while the lock is held.
-        __atomic_fetch_add(Strong(shared), 1, __ATOMIC_RELAXED);
-        entries[i].used = ++use_clock;
-        break;
+    if (fast_stat) {
+        MamlZipKey stat_key{};
+        if (fast_stat(fd, &stat_key)) {
+            pthread_mutex_lock(&lock);
+            for (size_t i = 0; i < count; ++i) {
+                if (!SameStat(entries[i].key, stat_key)) continue;
+                shared = entries[i].shared;
+                __atomic_fetch_add(Strong(shared), 1, __ATOMIC_RELAXED);
+                entries[i].used = ++use_clock;
+                break;
+            }
+            pthread_mutex_unlock(&lock);
+        }
     }
-    pthread_mutex_unlock(&lock);
+
+    MamlZipKey key{};
+    if (!shared) {
+        if (!identity(fd, &key)) {
+            Count(&MamlZipShareStats::bypassed);
+            open(result, reader);
+            return;
+        }
+        pthread_mutex_lock(&lock);
+        for (size_t i = 0; i < count; ++i) {
+            if (!Same(entries[i].key, key)) continue;
+            shared = entries[i].shared;
+            // The cache's own reference keeps the count above zero while the lock is held.
+            __atomic_fetch_add(Strong(shared), 1, __ATOMIC_RELAXED);
+            entries[i].used = ++use_clock;
+            break;
+        }
+        pthread_mutex_unlock(&lock);
+    }
     if (shared) {
         // Ok(ZipArchive): the reader moves in, untouched and unread.
         if (layout == MamlZipLayout::kSharedFirst) {
@@ -192,6 +223,28 @@ MamlZipShareStats ReadMamlZipShareStats() {
     return s;
 }
 
+bool MamlThemeArchiveStatKey(int fd, MamlZipKey* key) {
+    if (fd < 0 || !key) return false;
+    struct stat st;
+    if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_nlink == 0) return false;
+    *key = {};
+    key->device = uint64_t(st.st_dev);
+    key->inode = uint64_t(st.st_ino);
+    key->size = uint64_t(st.st_size);
+#ifdef __APPLE__
+    key->modified_sec = st.st_mtimespec.tv_sec;
+    key->modified_nsec = st.st_mtimespec.tv_nsec;
+    key->changed_sec = st.st_ctimespec.tv_sec;
+    key->changed_nsec = st.st_ctimespec.tv_nsec;
+#else
+    key->modified_sec = st.st_mtim.tv_sec;
+    key->modified_nsec = st.st_mtim.tv_nsec;
+    key->changed_sec = st.st_ctim.tv_sec;
+    key->changed_nsec = st.st_ctim.tv_nsec;
+#endif
+    return true;
+}
+
 bool MamlThemeArchiveIdentity(int fd, MamlZipKey* key) {
     if (fd < 0 || !key) return false;
     char link[32];
@@ -210,25 +263,9 @@ bool MamlThemeArchiveIdentity(int fd, MamlZipKey* key) {
     static const char kDeleted[] = " (deleted)";
     const size_t suffix = sizeof(kDeleted) - 1;
     if (size_t(length) >= suffix && !memcmp(path + length - suffix, kDeleted, suffix)) return false;
-    struct stat st;
-    if (!theme || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_nlink == 0) return false;
+    if (!theme || !MamlThemeArchiveStatKey(fd, key)) return false;
     uint64_t hash = 1469598103934665603ull;
     for (ssize_t i = 0; i < length; ++i) hash = (hash ^ uint8_t(path[i])) * 1099511628211ull;
-    *key = {};
-    key->device = uint64_t(st.st_dev);
-    key->inode = uint64_t(st.st_ino);
-    key->size = uint64_t(st.st_size);
-#ifdef __APPLE__
-    key->modified_sec = st.st_mtimespec.tv_sec;
-    key->modified_nsec = st.st_mtimespec.tv_nsec;
-    key->changed_sec = st.st_ctimespec.tv_sec;
-    key->changed_nsec = st.st_ctimespec.tv_nsec;
-#else
-    key->modified_sec = st.st_mtim.tv_sec;
-    key->modified_nsec = st.st_mtim.tv_nsec;
-    key->changed_sec = st.st_ctim.tv_sec;
-    key->changed_nsec = st.st_ctim.tv_nsec;
-#endif
     key->path_hash = hash;
     return true;
 }
@@ -243,6 +280,7 @@ void ResetMamlZipShareForTest() {
     __atomic_store_n(&open_fn, nullptr, __ATOMIC_RELEASE);
     __atomic_store_n(&release_fn, nullptr, __ATOMIC_RELEASE);
     __atomic_store_n(&identity_fn, nullptr, __ATOMIC_RELEASE);
+    __atomic_store_n(&fast_stat_fn, nullptr, __ATOMIC_RELEASE);
     __atomic_store_n(&archive_layout, static_cast<uint8_t>(MamlZipLayout::kReaderFirst), __ATOMIC_RELEASE);
     __atomic_store_n(&kh_maml_zip_share_enabled, uint32_t{1}, __ATOMIC_RELAXED);
     stats = {};

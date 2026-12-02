@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desktop_performance_title">Home screen performance</string>
+    <string name="desktop_performance_summary">Dynamic icon archive sharing, async cleanup and idle throttling</string>
+
+    <string name="desktop_perf_status_idle_title">Home screen optimizations available</string>
+    <string name="desktop_perf_status_partial_title">Performance optimizations partially active</string>
+    <string name="desktop_perf_status_all_title">All performance optimizations active</string>
+    <string name="desktop_perf_status_checking_title">Checking home screen performance</string>
+    <string name="desktop_perf_status_error_title">Performance status unavailable</string>
+
+    <string name="desktop_perf_status_idle_summary">HyperOS 4 Launcher reparses MAML theme archives per icon, frees archive metadata on the UI thread, and keeps some dynamic icons rendering while idle. Tap to see bottlenecks and matching toggles.</string>
+    <string name="desktop_perf_status_active_summary">%1$d of %2$d optional optimizations enabled; KeiHome built-in hot-path optimizations are active automatically. Tap to inspect bottlenecks and matching toggles.</string>
+    <string name="desktop_perf_status_checking_summary">Reading launcher capabilities and optimization sync state…</string>
+    <string name="desktop_perf_status_error_summary">Unable to read launcher performance state. Refresh or check LSPosed scope, or tap to review optimization details.</string>
+    <string name="desktop_perf_status_open_action">View launcher performance bottlenecks and toggle guide</string>
+
+    <string name="desktop_perf_pill_share">ZIP index</string>
+    <string name="desktop_perf_pill_release">Async cleanup</string>
+    <string name="desktop_perf_pill_idle">Idle throttle</string>
+    <string name="desktop_perf_pill_builtin">Built-in hot paths · Active</string>
+    <string name="desktop_perf_pill_on">On</string>
+    <string name="desktop_perf_pill_off">Off</string>
+
+    <string name="desktop_perf_group_native">Dynamic icon engine (live)</string>
+    <string name="desktop_perf_group_pack">Icon pack publication</string>
+
+    <string name="desktop_perf_maml_share_title">Share MAML theme ZIP directory</string>
+    <string name="desktop_perf_maml_share_summary">Reuse one parsed theme archive index across dynamic icons</string>
+    <string name="desktop_perf_maml_share_unavailable">Not supported by this launcher build or tablet layout</string>
+    <string name="desktop_perf_maml_share_scope">Enable System Framework and Home screen in LSPosed scope to use this option</string>
+    <string name="desktop_perf_maml_share_help">Stock HyperOS 4 Launcher opens /data/system/theme/icons separately for each MAML dynamic icon and reparses thousands of ZIP central-directory entries, adding cold-start and page-switch overhead especially on mid-range SoCs.\n\nWhen enabled, KeiHome shares one read-only parsed ZIP directory across dynamic icons from the same unchanged theme archive, reducing repeated parsing and memory churn. Turning it off immediately restores stock per-view parsing.</string>
+
+    <string name="desktop_perf_maml_release_title">Async MAML archive metadata cleanup</string>
+    <string name="desktop_perf_maml_release_summary">Move ZIP directory destruction off the launcher UI thread</string>
+    <string name="desktop_perf_maml_release_unavailable">Not supported by this launcher build or tablet layout</string>
+    <string name="desktop_perf_maml_release_help">When HyperOS 4 Launcher destroys MAML dynamic icon views on its main rendering thread (1.ui), synchronously freeing large ZIP directory metadata can stall frames when closing folders, scrolling pages, or switching themes.\n\nWhen enabled, KeiHome hands bounded ZIP metadata destruction to a low-priority background worker thread (falling back synchronously if the bounded queue fills), keeping 1.ui responsive. Turning it off immediately restores synchronous cleanup.</string>
+
+    <string name="desktop_perf_idle_rate_title">Throttle idle dynamic icon frame rate</string>
+    <string name="desktop_perf_idle_rate_summary">Pause trigger-driven dynamic icons at 0 fps when the home screen is idle</string>
+    <string name="desktop_perf_idle_rate_help">Many trigger-driven MAML dynamic icons (layer_animating_icons and fancy_icons) stay at 60 fps even after the back-home animation finishes, continuously redrawing on an idle desktop.\n\nWhen enabled, KeiHome normalizes eligible trigger-driven icon programs during icon pack generation so they keep their authored frame rate during return-to-home transitions and drop to 0 fps at rest. Regenerate or re-apply your icon pack after changing this setting.</string>
+    <string name="desktop_perf_idle_rate_apply_note">Takes effect the next time you generate or re-apply an icon pack.</string>
+
+    <string name="desktop_perf_footer_note">All toggles on this page default to off for conservative compatibility and can be enabled individually. KeiHome’s own native C++ and Xposed hot-path optimizations are always active.</string>
+
+    <string name="desktop_perf_sheet_title">Launcher bottlenecks &amp; toggle guide</string>
+    <string name="desktop_perf_sheet_summary">Current home screen performance issues, which toggle addresses each one, and what improves after enabling it.</string>
+    <string name="desktop_perf_sheet_issues_heading">Known launcher bottlenecks</string>
+    <string name="desktop_perf_sheet_builtin_heading">Built-in KeiHome hot-path optimizations</string>
+    <string name="desktop_perf_sheet_builtin_body">Automatically active with no toggle required: O(1) madvise guard fast-reject, zero-atomic Monet disabled fast-exit, reduced Object.== barriers, fstat-only MAML cache hits, thread-local UI checks, O(1) SystemUI icon bindings, inline hook guards, cached gesture-handle glass checks, and file-metadata SHA-256 caching.</string>
+    <string name="desktop_perf_sheet_runtime_heading">Current launcher compatibility</string>
+    <string name="desktop_perf_sheet_launcher_version">Launcher build: %1$s</string>
+    <string name="desktop_perf_sheet_cap_share">Shared ZIP directory hook: %1$s</string>
+    <string name="desktop_perf_sheet_cap_release">Async metadata cleanup hook: %1$s</string>
+    <string name="desktop_perf_sheet_cap_supported">Supported</string>
+    <string name="desktop_perf_sheet_cap_unsupported">Unavailable on this build</string>
+    <string name="desktop_perf_sheet_cap_unknown">Waiting for launcher status</string>
+
+    <string name="desktop_perf_issue_share_title">Per-icon theme ZIP directory reparsing</string>
+    <string name="desktop_perf_issue_share_problem">Problem: Each MAML dynamic icon opens and parses the entire theme archive central directory independently, spiking CPU and memory churn during launcher cold boot and page switches.</string>
+    <string name="desktop_perf_issue_share_toggle">Matching toggle: Share MAML theme ZIP directory</string>
+    <string name="desktop_perf_issue_share_effect">After enabling: Icons reading the same unchanged theme archive share one parsed directory index, cutting repeated parsing latency and memory spikes.</string>
+
+    <string name="desktop_perf_issue_release_title">UI-thread blocking on MAML directory release</string>
+    <string name="desktop_perf_issue_release_problem">Problem: Destroying MAML views frees large ZIP directory metadata synchronously on the launcher UI thread (1.ui), risking frame drops when closing folders or switching pages.</string>
+    <string name="desktop_perf_issue_release_toggle">Matching toggle: Async MAML archive metadata cleanup</string>
+    <string name="desktop_perf_issue_release_effect">After enabling: Moves bounded metadata cleanup to a dedicated low-priority background thread so 1.ui frames are not stalled.</string>
+
+    <string name="desktop_perf_issue_idle_title">Continuous idle redrawing in dynamic icons</string>
+    <string name="desktop_perf_issue_idle_problem">Problem: Trigger-driven MAML layer programs keep running at high frame rates (such as 60 fps) even when the home screen is stationary.</string>
+    <string name="desktop_perf_issue_idle_toggle">Matching toggle: Throttle idle dynamic icon frame rate</string>
+    <string name="desktop_perf_issue_idle_effect">After enabling: Keeps the original frame rate during return-to-home animations and drops to 0 fps at rest once the icon pack is regenerated or re-applied.</string>
+
+    <string name="runtime_cap_maml_share">MAML ZIP sharing</string>
+    <string name="runtime_cap_maml_release">MAML async cleanup</string>
+</resources>

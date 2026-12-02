@@ -28,6 +28,7 @@ internal data class IconGenerationManifest(
     if (schemaVersion >= EXTRA_ICON_STYLE_SCHEMA) ExtraIconStyle.DEFAULT else ExtraIconStyle.CLASSIC_ADAPTIVE,
   val darkIconDimming: Boolean = false,
   val darkIconDimmingScope: DarkIconDimmingScope = DarkIconDimmingScope.UNADAPTED_ONLY,
+  val dynamicIconIdleRate: Boolean = false,
 ) {
   fun encode(): ByteArray {
     require(schemaVersion in 1..CURRENT_SCHEMA && (schemaVersion != 1 || !installedOnly) &&
@@ -49,6 +50,7 @@ internal data class IconGenerationManifest(
       extraIconPackages == ExtraIcons.normalize(extraIconPackages))
     require(schemaVersion >= EXTRA_ICON_STYLE_SCHEMA || extraIconStyle == ExtraIconStyle.CLASSIC_ADAPTIVE)
     require(schemaVersion >= DARK_ICON_DIMMING_SCHEMA || !darkIconDimming)
+    require(schemaVersion >= DYNAMIC_ICON_IDLE_RATE_SCHEMA || !dynamicIconIdleRate)
     val darkDimToken = when {
       !darkIconDimming -> "off"
       darkIconDimmingScope == DarkIconDimmingScope.ALL -> "all"
@@ -56,6 +58,7 @@ internal data class IconGenerationManifest(
     }
     return (listOf("KeiHomeIconGeneration$schemaVersion") +
     listOfNotNull(customIconIdentity?.let { "custom\t$it" }) +
+    (if (schemaVersion >= DYNAMIC_ICON_IDLE_RATE_SCHEMA) listOf("idle-rate\t${if (dynamicIconIdleRate) "on" else "off"}") else emptyList()) +
     (if (schemaVersion >= EXTRA_ICON_STYLE_SCHEMA) listOf("extra-style\t${extraIconStyle.storageValue}") else emptyList()) +
     (if (schemaVersion >= DARK_ICON_DIMMING_SCHEMA) listOf("dark-dim\t$darkDimToken") else emptyList()) +
     (if (schemaVersion >= 11) listOf("monet-fallback\t${if (monetUnadaptedIcons) "on" else "off"}") else emptyList()) +
@@ -75,7 +78,8 @@ internal data class IconGenerationManifest(
   }
 
   companion object {
-    const val CURRENT_SCHEMA = 28
+    const val CURRENT_SCHEMA = 29
+    const val DYNAMIC_ICON_IDLE_RATE_SCHEMA = 29
     const val EXTRA_ICON_STYLE_SCHEMA = 28
     const val DARK_ICON_DIMMING_SCHEMA = 27
     const val COLOR_OS_PLATE_FALLBACK_SCHEMA = 27
@@ -118,6 +122,7 @@ internal data class IconGenerationManifest(
         "KeiHomeIconGeneration26" -> 26
         "KeiHomeIconGeneration27" -> 27
         "KeiHomeIconGeneration28" -> 28
+        "KeiHomeIconGeneration29" -> 29
         else -> error("Unknown generation schema")
       }
       require(lines.last().isEmpty() && lines.size <= maxLines(schema))
@@ -134,10 +139,15 @@ internal data class IconGenerationManifest(
       var monetInset: Boolean? = null
       var darkDim: Pair<Boolean, DarkIconDimmingScope>? = null
       var extraStyle: ExtraIconStyle? = null
+      var idleRate: Boolean? = null
       fun target(value: String) = IconPackComponent.parse(value)?.flattened == value
       lines.drop(1).dropLast(1).forEach { line ->
         val row = line.split('\t')
         when (row.first()) {
+          "idle-rate" -> {
+            require(schema >= DYNAMIC_ICON_IDLE_RATE_SCHEMA && row.size == 2 && idleRate == null && row[1] in setOf("on", "off"))
+            idleRate = row[1] == "on"
+          }
           "extra-style" -> {
             require(schema >= EXTRA_ICON_STYLE_SCHEMA && row.size == 2 && extraStyle == null)
             extraStyle = ExtraIconStyle.entries.firstOrNull { it.storageValue == row[1] }
@@ -208,6 +218,7 @@ internal data class IconGenerationManifest(
       require(schema < 15 || monetInset != null)
       require(schema < DARK_ICON_DIMMING_SCHEMA || darkDim != null)
       require(schema < EXTRA_ICON_STYLE_SCHEMA || extraStyle != null)
+      require(schema < DYNAMIC_ICON_IDLE_RATE_SCHEMA || idleRate != null)
       return IconGenerationManifest(
         colorOsPackages = packages,
         considered = targets,
@@ -226,12 +237,14 @@ internal data class IconGenerationManifest(
         extraIconStyle = extraStyle ?: ExtraIconStyle.CLASSIC_ADAPTIVE,
         darkIconDimming = darkDim?.first == true,
         darkIconDimmingScope = darkDim?.second ?: DarkIconDimmingScope.UNADAPTED_ONLY,
+        dynamicIconIdleRate = idleRate == true,
       ).also {
         require(it.encode().contentEquals(bytes)) { "Noncanonical generation decisions" }
       }
     }
     // Active components can add one row per previously considered target.
-    private fun maxLines(schema: Int) = if (schema >= EXTRA_ICON_STYLE_SCHEMA) 60015 + ExtraIcon.entries.size
+    private fun maxLines(schema: Int) = if (schema >= DYNAMIC_ICON_IDLE_RATE_SCHEMA) 60016 + ExtraIcon.entries.size
+      else if (schema >= EXTRA_ICON_STYLE_SCHEMA) 60015 + ExtraIcon.entries.size
       else if (schema >= DARK_ICON_DIMMING_SCHEMA) 60014 + ExtraIcon.entries.size
       else if (schema >= 17) 60013 + ExtraIcon.entries.size
       else if (schema >= 15) 60013 else if (schema >= 10) 60012 else if (schema >= 6) 60005 else 30005

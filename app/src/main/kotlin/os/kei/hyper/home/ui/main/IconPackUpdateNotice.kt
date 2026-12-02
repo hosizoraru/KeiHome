@@ -50,6 +50,7 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
   darkIconDimming: Boolean = false,
   darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope =
     os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
+  dynamicIconIdleRate: Boolean = false,
   canComplete: (IconPackComponent) -> Boolean = { true }): Boolean {
   val pack = BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores)
   val previousMappings = source.generation?.recommendedMappings ?: RecommendedIconMappings()
@@ -59,6 +60,7 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
   if (source.generation?.extraIconPackages.orEmpty() != extraIconPackages) return true
   if ((source.generation?.darkIconDimming ?: false) != darkIconDimming) return true
   if (darkIconDimming && source.generation?.darkIconDimmingScope != darkIconDimmingScope) return true
+  if ((source.generation?.dynamicIconIdleRate ?: false) != dynamicIconIdleRate) return true
   if ((source.generation?.monetUnadaptedIcons ?: false) != monetUnadaptedIcons) return true
   if ((source.generation?.monetFullBleedIconPadding ?: false) !=
     monetFullBleedIconPadding) return true

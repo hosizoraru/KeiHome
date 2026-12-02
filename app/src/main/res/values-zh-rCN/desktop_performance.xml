@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desktop_performance_title">桌面性能</string>
+    <string name="desktop_performance_summary">动态图标目录共享、异步释放与降帧</string>
+
+    <string name="desktop_perf_status_idle_title">检测到桌面可优化项</string>
+    <string name="desktop_perf_status_partial_title">桌面性能优化已部分开启</string>
+    <string name="desktop_perf_status_all_title">桌面性能优化已全部开启</string>
+    <string name="desktop_perf_status_checking_title">正在检查桌面性能状态</string>
+    <string name="desktop_perf_status_error_title">桌面性能状态读取失败</string>
+
+    <string name="desktop_perf_status_idle_summary">HyperOS 4 系统桌面存在每个动态图标重复解析主题 ZIP 目录、主渲染线程同步释放目录元数据以及部分动态图标静止空转高帧的问题。点此查看具体瓶颈与对应开关。</string>
+    <string name="desktop_perf_status_active_summary">已开启 %1$d/%2$d 项可选优化；KeiHome 内置 C++/Xposed 热路径优化已自动生效。点此查看桌面瓶颈与开关对照。</string>
+    <string name="desktop_perf_status_checking_summary">正在读取系统桌面能力与优化开关同步状态…</string>
+    <string name="desktop_perf_status_error_summary">无法读取当前桌面性能状态，请刷新或检查 LSPosed 作用域，也可点此查看优化说明。</string>
+    <string name="desktop_perf_status_open_action">查看桌面性能瓶颈与开关对照</string>
+
+    <string name="desktop_perf_pill_share">共享目录</string>
+    <string name="desktop_perf_pill_release">异步释放</string>
+    <string name="desktop_perf_pill_idle">静止降帧</string>
+    <string name="desktop_perf_pill_builtin">内置热路径 · 已启用</string>
+    <string name="desktop_perf_pill_on">已开启</string>
+    <string name="desktop_perf_pill_off">已关闭</string>
+
+    <string name="desktop_perf_group_native">动态图标引擎（实时生效）</string>
+    <string name="desktop_perf_group_pack">图标包发布优化</string>
+
+    <string name="desktop_perf_maml_share_title">共享 MAML 主题 ZIP 目录</string>
+    <string name="desktop_perf_maml_share_summary">多个动态图标复用同一份已解析的主题包目录索引</string>
+    <string name="desktop_perf_maml_share_unavailable">当前系统桌面版本或平板形态暂不支持此项</string>
+    <string name="desktop_perf_maml_share_scope">请在 LSPosed 中勾选「系统框架」与「系统桌面」作用域后使用</string>
+    <string name="desktop_perf_maml_share_help">原生 HyperOS 4 桌面为每个 MAML 动态图标单独打开 /data/system/theme/icons 并完整解析数千条 ZIP 中央目录，在中端及前代处理器上容易放大冷启与翻页时的 CPU 与内存抖动。\n\n开启后，读取同一未变更主题包的动态图标会共享一份只读 ZIP 目录索引，显著减少重复解析耗时与内存峰值；关闭后立即恢复系统原生逐视图解析。</string>
+
+    <string name="desktop_perf_maml_release_title">异步释放 MAML 目录元数据</string>
+    <string name="desktop_perf_maml_release_summary">将动态图标 ZIP 目录销毁移出桌面主渲染线程</string>
+    <string name="desktop_perf_maml_release_unavailable">当前系统桌面版本或平板形态暂不支持此项</string>
+    <string name="desktop_perf_maml_release_help">原生 HyperOS 4 桌面在主渲染线程（1.ui）销毁 MAML 动态图标视图时，会同步释放大块 ZIP 目录元数据，关闭文件夹、快速翻页或切换主题时容易阻塞帧渲染导致掉帧。\n\n开启后，KeiHome 会将有界的目录元数据释放交给低优先级后台线程处理（队列满时安全回退同步释放），减少 1.ui 主线程卡顿；关闭后立即恢复同步释放。</string>
+
+    <string name="desktop_perf_idle_rate_title">动态图标静止降帧</string>
+    <string name="desktop_perf_idle_rate_summary">触发式动态图标返回桌面静止后自动降至 0 帧</string>
+    <string name="desktop_perf_idle_rate_help">部分触发式 MAML 动态图标（layer_animating_icons 与 fancy_icons）在返回桌面动效结束后仍保持 60 帧空转重绘，持续消耗桌面 GPU/CPU 资源。\n\n开启后，生成或重新应用图标包时会自动规范化符合条件的触发式脚本：仅在返回桌面动效期间保留原帧率，静止后降至 0 帧等待下次触发。切换此开关后，重新生成或应用图标包即可生效。</string>
+    <string name="desktop_perf_idle_rate_apply_note">将在下次生成或重新应用图标包时生效。</string>
+
+    <string name="desktop_perf_footer_note">本页优化开关均默认关闭以保持保守兼容，可按需逐项开启。KeiHome 自身的原生 C++ 与 Xposed 热路径优化已内置并始终自动生效。</string>
+
+    <string name="desktop_perf_sheet_title">桌面性能瓶颈与开关对照</string>
+    <string name="desktop_perf_sheet_summary">列出当前系统桌面存在的主要性能问题、对应的优化开关，以及开启后的预期改善。</string>
+    <string name="desktop_perf_sheet_issues_heading">当前桌面性能问题</string>
+    <string name="desktop_perf_sheet_builtin_heading">KeiHome 内置热路径优化（自动生效）</string>
+    <string name="desktop_perf_sheet_builtin_body">以下优化已默认内置，无需手动开关：madvise 保护页 O(1) 快速放行、Monet 关闭态零原子快退、降低 Object.== 内存屏障、MAML 缓存命中免 readlink 与线程本地判定、SystemUI 图标 O(1) 弱引用绑定、内联防重入守卫、手势条玻璃能力缓存以及主题包文件元数据 SHA-256 缓存。</string>
+    <string name="desktop_perf_sheet_runtime_heading">当前桌面运行兼容</string>
+    <string name="desktop_perf_sheet_launcher_version">系统桌面版本：%1$s</string>
+    <string name="desktop_perf_sheet_cap_share">共享 ZIP 目录 Hook：%1$s</string>
+    <string name="desktop_perf_sheet_cap_release">异步元数据释放 Hook：%1$s</string>
+    <string name="desktop_perf_sheet_cap_supported">已支持</string>
+    <string name="desktop_perf_sheet_cap_unsupported">当前版本不可用</string>
+    <string name="desktop_perf_sheet_cap_unknown">等待桌面回报</string>
+
+    <string name="desktop_perf_issue_share_title">多图标重复解析主题 ZIP 目录</string>
+    <string name="desktop_perf_issue_share_problem">桌面问题：每个 MAML 动态图标都会独立打开并解析整份主题包的 ZIP 中央目录，导致冷启动与翻页时重复 I/O 与内存峰值偏高。</string>
+    <string name="desktop_perf_issue_share_toggle">对应开关：共享 MAML 主题 ZIP 目录</string>
+    <string name="desktop_perf_issue_share_effect">开启后优化：同主题多个动态图标共享已解析目录索引，缩短加载耗时并减少内存抖动。</string>
+
+    <string name="desktop_perf_issue_release_title">主渲染线程同步释放目录元数据</string>
+    <string name="desktop_perf_issue_release_problem">桌面问题：销毁动态图标视图时在桌面主渲染线程（1.ui）同步释放大块 ZIP 目录元数据，易在切页或关闭文件夹时引起掉帧。</string>
+    <string name="desktop_perf_issue_release_toggle">对应开关：异步释放 MAML 目录元数据</string>
+    <string name="desktop_perf_issue_release_effect">开启后优化：将有界的元数据清理移交后台低优先级线程，降低 1.ui 渲染阻塞。</string>
+
+    <string name="desktop_perf_issue_idle_title">动态图标静止后持续高帧重绘</string>
+    <string name="desktop_perf_issue_idle_problem">桌面问题：部分触发式动态图标在返回桌面静止后仍持续以高帧率（如 60 fps）渲染，增加持续负载与功耗。</string>
+    <string name="desktop_perf_issue_idle_toggle">对应开关：动态图标静止降帧</string>
+    <string name="desktop_perf_issue_idle_effect">开启后优化：重新生成或应用图标包后，仅在返回桌面动效期间保持原帧率，静止后自动降至 0 帧。</string>
+
+    <string name="runtime_cap_maml_share">MAML 目录共享</string>
+    <string name="runtime_cap_maml_release">MAML 异步释放</string>
+</resources>

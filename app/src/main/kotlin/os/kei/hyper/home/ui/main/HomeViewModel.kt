@@ -219,6 +219,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   val splashDarkStyle: StateFlow<SplashDarkStyleUiState> get() = desktopCoordinator.splashDarkStyle
   val launcherLabels: LauncherLabelSettings get() = desktopCoordinator.launcherLabels
   val launcherIconDimming: LauncherIconDimmingSettings get() = desktopCoordinator.launcherIconDimming
+  val launcherPerformance: LauncherPerformanceSettings get() = desktopCoordinator.launcherPerformance
   val navigationBackdrop: NavigationBackdropSettings get() = desktopCoordinator.navigationBackdrop
   val dockGlass: DockGlassSettings get() = desktopCoordinator.dockGlass
   val launcherGlass: LauncherGlassSettings get() = desktopCoordinator.launcherGlass
@@ -233,6 +234,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   fun readLauncherGlassSettings() = desktopCoordinator.readLauncherGlassSettings()
   fun readLauncherLabelSettings() = desktopCoordinator.readLauncherLabelSettings()
   fun readLauncherIconDimmingSettings() = desktopCoordinator.readLauncherIconDimmingSettings()
+  fun readLauncherPerformanceSettings() = desktopCoordinator.readLauncherPerformanceSettings()
   fun setPreserveSystemMaterials(enabled: Boolean) = desktopCoordinator.setPreserveSystemMaterials(enabled)
   fun setSplashAppearance(enabled: Boolean) = desktopCoordinator.setSplashAppearance(enabled)
   fun setSplashDarkStyle(style: os.kei.hyper.home.data.SplashDarkStyle) = desktopCoordinator.setSplashDarkStyle(style)

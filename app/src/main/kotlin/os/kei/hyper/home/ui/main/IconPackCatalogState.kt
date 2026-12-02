@@ -111,6 +111,7 @@ internal fun computeIconPackBuildFingerprint(
     os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
   extraIconStyle: os.kei.hyper.home.iconpack.ExtraIconStyle =
     os.kei.hyper.home.iconpack.ExtraIconStyle.DEFAULT,
+  dynamicIconIdleRate: Boolean = false,
 ): String {
   val payload = buildString {
     append("base=").append(SystemIconFallback.baseSourceId(baseSourceId)).append('\n')
@@ -134,6 +135,9 @@ internal fun computeIconPackBuildFingerprint(
     append("static=").append(staticAppearanceIcons)
     if (darkIconDimming) {
       append('\n').append("darkDim=").append(darkIconDimmingScope.name)
+    }
+    if (dynamicIconIdleRate) {
+      append('\n').append("idleRate=").append(os.kei.hyper.home.iconpack.LayerProgramIdleRate.REVISION)
     }
   }
   return java.security.MessageDigest.getInstance("SHA-256")

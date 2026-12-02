@@ -82,6 +82,7 @@ internal object IconPackHandoffs {
     monetUnadaptedIcons: Boolean = false,
     monetFullBleedIconPadding: Boolean = false,
     darkIconDimming: DarkIconDimmingConfig = DarkIconDimmingConfig.OFF,
+    dynamicIconIdleRate: Boolean = false,
     onProgress: (ColorOsGenerationProgress) -> Unit = {}): IconPackHandoff {
     val sources = if (pack.colorOsProfile != null) ColorOsFallbackRenderer.Sources(context) else null
     fun progress(stage: ColorOsGenerationStage): (Int, Int, String) -> Unit = { done, total, name ->
@@ -415,6 +416,7 @@ internal object IconPackHandoffs {
                 monetFullBleedIconPadding = monetFullBleedIconPadding,
                 darkIconDimming = effectiveDimming.enabled,
                 darkIconDimmingScope = effectiveDimming.scope,
+                dynamicIconIdleRate = dynamicIconIdleRate,
               )
               caller.ensureActive()
               onProgress(ColorOsGenerationProgress(ColorOsGenerationStage.STAMPING))
@@ -691,14 +693,16 @@ internal object IconPackHandoffs {
               }
               monetMs = (System.nanoTime() - monetStartNs) / 1_000_000L
 
-              // Stage 6: Trigger-driven layer programs keep their source frame rate only for the
-              // back-home animation, so an idle desktop stops rendering continuously.
-              for (path in overlay.paths().filter(os.kei.hyper.home.iconpack.LayerProgramIdleRate::isProgramPath)) {
-                val program = overlay.read(path, os.kei.hyper.home.iconpack.LayerProgramIdleRate.MAX_BYTES) {
-                  caller.ensureActive()
-                } ?: continue
-                os.kei.hyper.home.iconpack.LayerProgramIdleRate.normalize(program) { caller.ensureActive() }
-                  ?.let { overlay.putInMemory(path, it) }
+              // Stage 6: Opt-in trigger-driven layer program idle frame-rate throttling keeps the
+              // source frame rate during back-home animations so an idle desktop stops redrawing.
+              if (dynamicIconIdleRate) {
+                for (path in overlay.paths().filter(os.kei.hyper.home.iconpack.LayerProgramIdleRate::isProgramPath)) {
+                  val program = overlay.read(path, os.kei.hyper.home.iconpack.LayerProgramIdleRate.MAX_BYTES) {
+                    caller.ensureActive()
+                  } ?: continue
+                  os.kei.hyper.home.iconpack.LayerProgramIdleRate.normalize(program) { caller.ensureActive() }
+                    ?.let { overlay.putInMemory(path, it) }
+                }
               }
 
               val mappingSnapshot = mappingProvenance.snapshot().let { raw ->

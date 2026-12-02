@@ -20,7 +20,9 @@ internal object LauncherRuntimeCapabilities {
   const val DOCK_HORIZONTAL_PADDING = 128
   const val WALLPAPER_RECONNECT = 256
   const val ICON_DIMMING = 512
-  const val KNOWN = 1023
+  const val MAML_ZIP_SHARE = 1024
+  const val MAML_ZIP_RELEASE = 2048
+  const val KNOWN = 4095
 
   fun isValid(bits: Int): Boolean = bits in 0..KNOWN && (bits and GLASS_PAIR == 0 || bits and GLASS != 0) &&
     (bits and DOCK_HORIZONTAL_PADDING == 0 || bits and (DOCK or DOCK_LAYOUT) == (DOCK or DOCK_LAYOUT))
@@ -65,6 +67,8 @@ internal data class RuntimeStatusReport(
   val launcherSearchGlassStyle: Int? = null,
   val launcherIconDimmingActive: Boolean? = null,
   val launcherIconDimmingBrightness: Int? = null,
+  val launcherMamlZipShareEnabled: Boolean? = null,
+  val launcherMamlZipReleaseEnabled: Boolean? = null,
 ) {
   fun supportsLauncherCapability(capability: Int): Boolean? =
     launcherCapabilities?.takeIf {
@@ -96,15 +100,25 @@ internal data class RuntimeStatusReport(
       launcherIconDimmingActive == active &&
       (!active || launcherIconDimmingBrightness == brightnessByte)
 
+  fun acknowledgesMamlZipShare(enabled: Boolean?): Boolean =
+    enabled != null &&
+      supportsLauncherCapability(LauncherRuntimeCapabilities.MAML_ZIP_SHARE) == true &&
+      launcherMamlZipShareEnabled == enabled
+
+  fun acknowledgesMamlZipRelease(enabled: Boolean?): Boolean =
+    enabled != null &&
+      supportsLauncherCapability(LauncherRuntimeCapabilities.MAML_ZIP_RELEASE) == true &&
+      launcherMamlZipReleaseEnabled == enabled
+
   fun isFresh(now: Long): Boolean = now >= checkedAtElapsed && now - checkedAtElapsed <= FRESHNESS_MS
 
   fun matches(request: RuntimeStatusRequest, now: Long): Boolean = request.isPending(now) && requestId == request.id &&
     userId == request.userId && checkedAtElapsed >= request.startedAtElapsed && isFresh(now)
 
-  // Schema 9 has 23 pipe-delimited fields; schemas 1..8 retain their field positions.
-  // [21] dark-mode icon dimming ACK (-1 unknown, 0 off, 1 active); [22] active brightness byte (-1 or 128..255).
+  // Schema 10 has 25 pipe-delimited fields; schemas 1..9 retain their field positions.
+  // [23] MAML shared ZIP ACK (-1 unknown, 0 off, 1 on); [24] MAML deferred release ACK (-1/0/1).
   fun encode(): String = listOf(
-    "9", requestId, userId, moduleVersion, checkedAtElapsed, nativeState.name,
+    "10", requestId, userId, moduleVersion, checkedAtElapsed, nativeState.name,
     launcherPid ?: 0, launcherStartTicks ?: 0, refresh?.callbacks ?: -1,
     refresh?.completedAtMillis ?: 0,
     Base64.getEncoder().encodeToString(detail.orEmpty().take(400).toByteArray(Charsets.UTF_8)),
@@ -117,6 +131,8 @@ internal data class RuntimeStatusReport(
     launcherSearchGlassStyle ?: -1,
     launcherIconDimmingActive?.let { if (it) 1 else 0 } ?: -1,
     launcherIconDimmingBrightness ?: -1,
+    launcherMamlZipShareEnabled?.let { if (it) 1 else 0 } ?: -1,
+    launcherMamlZipReleaseEnabled?.let { if (it) 1 else 0 } ?: -1,
   ).joinToString("|")
 
   companion object {
@@ -128,7 +144,8 @@ internal data class RuntimeStatusReport(
           (fields.size == 12 && fields[0] == "2") || (fields.size == 13 && fields[0] == "3") ||
           (fields.size == 16 && fields[0] == "4") || (fields.size == 17 && fields[0] == "5") ||
           (fields.size == 19 && fields[0] == "6") || (fields.size == 20 && fields[0] == "7") ||
-          (fields.size == 21 && fields[0] == "8") || (fields.size == 23 && fields[0] == "9"))) null else {
+          (fields.size == 21 && fields[0] == "8") || (fields.size == 23 && fields[0] == "9") ||
+          (fields.size == 25 && fields[0] == "10"))) null else {
         val state = NativeRuntimeState.valueOf(fields[5])
         val pid = fields[6].toInt().takeIf { it > 0 }
         val start = fields[7].toLong().takeIf { it > 0 }
@@ -154,6 +171,8 @@ internal data class RuntimeStatusReport(
           launcherSearchGlassStyle = fields.getOrNull(20)?.toInt()?.takeIf { it in 0..2 },
           launcherIconDimmingActive = fields.getOrNull(21)?.toInt()?.takeIf { it in 0..1 }?.let { it == 1 },
           launcherIconDimmingBrightness = fields.getOrNull(22)?.toInt()?.takeIf { it in 128..255 },
+          launcherMamlZipShareEnabled = fields.getOrNull(23)?.toInt()?.takeIf { it in 0..1 }?.let { it == 1 },
+          launcherMamlZipReleaseEnabled = fields.getOrNull(24)?.toInt()?.takeIf { it in 0..1 }?.let { it == 1 },
         ).takeIf {
           it.requestId.isNotBlank() && it.userId >= 0 && it.moduleVersion > 0 && it.checkedAtElapsed >= 0 &&
             (fields.getOrNull(11).isNullOrEmpty() || it.iconTheme != null) &&
@@ -174,6 +193,7 @@ internal data class RuntimeStatusReport(
             (fields.size < 23 || (fields[21].toInt() in -1..1 && fields[22].toInt().let { b ->
               b == -1 || (b in 128..255 && it.launcherIconDimmingActive == true)
             })) &&
+            (fields.size < 25 || (fields[23].toInt() in -1..1 && fields[24].toInt() in -1..1)) &&
             (state != NativeRuntimeState.READY || (pid != null && start != null))
         }
       }

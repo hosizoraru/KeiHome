@@ -55,6 +55,7 @@ internal data class CompletionProbePrefs(
     os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
   val extraIconStyle: os.kei.hyper.home.iconpack.ExtraIconStyle =
     os.kei.hyper.home.iconpack.ExtraIconStyle.DEFAULT,
+  val dynamicIconIdleRate: Boolean = false,
 ) {
   companion object {
     fun from(state: AppPreferencesState): CompletionProbePrefs = CompletionProbePrefs(
@@ -72,6 +73,7 @@ internal data class CompletionProbePrefs(
       darkIconDimming = state.darkIconDimming,
       darkIconDimmingScope = state.darkIconDimmingScope,
       extraIconStyle = state.extraIconStyle,
+      dynamicIconIdleRate = state.dynamicIconIdleRate,
     )
   }
 }
@@ -110,6 +112,7 @@ internal data class BuildFingerprintBase(
     os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
   val extraIconStyle: os.kei.hyper.home.iconpack.ExtraIconStyle =
     os.kei.hyper.home.iconpack.ExtraIconStyle.DEFAULT,
+  val dynamicIconIdleRate: Boolean = false,
 ) {
   fun fingerprintFor(appearance: AppearanceFingerprintPrefs): String = computeIconPackBuildFingerprint(
     baseSourceId = baseSourceId,
@@ -131,6 +134,7 @@ internal data class BuildFingerprintBase(
     darkIconDimming = darkIconDimming,
     darkIconDimmingScope = darkIconDimmingScope,
     extraIconStyle = extraIconStyle,
+    dynamicIconIdleRate = dynamicIconIdleRate,
   )
 }
 
@@ -474,6 +478,7 @@ internal class CompletionProbeCoordinator(
         darkIconDimming = prefs.darkIconDimming,
         darkIconDimmingScope = prefs.darkIconDimmingScope,
         extraIconStyle = prefs.extraIconStyle,
+        dynamicIconIdleRate = prefs.dynamicIconIdleRate,
       )
 
       val update = if (apkSourceUpdated) {
@@ -505,6 +510,7 @@ internal class CompletionProbeCoordinator(
             extraIconStyle = prefs.extraIconStyle,
             darkIconDimming = prefs.darkIconDimming,
             darkIconDimmingScope = prefs.darkIconDimmingScope,
+            dynamicIconIdleRate = prefs.dynamicIconIdleRate,
           ) { component ->
             val session = lazySession ?: backend.openSession(
               pack = pack,
@@ -553,6 +559,7 @@ internal class CompletionProbeCoordinator(
       darkIconDimming = selected.darkIconDimming,
       darkIconDimmingScope = selected.darkIconDimmingScope,
       extraIconStyle = selected.extraIconStyle,
+      dynamicIconIdleRate = selected.dynamicIconIdleRate,
     )
   }
 }

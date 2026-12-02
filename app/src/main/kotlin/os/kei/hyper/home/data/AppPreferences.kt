@@ -95,6 +95,7 @@ internal data class AppPreferencesState(
   val iconPackAppearance: IconPackAppearance = IconPackAppearance.SYSTEM,
   val darkIconDimming: Boolean = false,
   val darkIconDimmingScope: DarkIconDimmingScope = DarkIconDimmingScope.UNADAPTED_ONLY,
+  val dynamicIconIdleRate: Boolean = false,
   /** Follow the system with fixed light/dark copies instead of per-icon MAML selectors. */
   val staticAppearanceIcons: Boolean = false,
   val systemIconFallback: SystemIconFallback = SystemIconFallback.DEFAULT,
@@ -202,6 +203,7 @@ internal class AppPreferences internal constructor(
     darkIconDimming = if (legacyDimMigration) true else preferences.getBoolean(Keys.DARK_ICON_DIMMING, false),
     darkIconDimmingScope = if (legacyDimMigration) DarkIconDimmingScope.ALL
       else readEnum(Keys.DARK_ICON_DIMMING_SCOPE, DarkIconDimmingScope.UNADAPTED_ONLY),
+    dynamicIconIdleRate = preferences.getBoolean(Keys.DYNAMIC_ICON_IDLE_RATE, false),
     staticAppearanceIcons = preferences.getBoolean(Keys.ICON_PACK_STATIC_APPEARANCE, false),
     systemIconFallback = preferences.getString(Keys.SYSTEM_ICON_FALLBACK, null)?.let { name ->
       runCatching { SystemIconFallback.valueOf(name) }.getOrNull()
@@ -365,6 +367,8 @@ internal class AppPreferences internal constructor(
     updateBoolean(Keys.DARK_ICON_DIMMING, value) { copy(darkIconDimming = it) }
   fun setDarkIconDimmingScope(value: DarkIconDimmingScope) =
     updateEnum(Keys.DARK_ICON_DIMMING_SCOPE, value) { copy(darkIconDimmingScope = it) }
+  fun setDynamicIconIdleRate(value: Boolean) =
+    updateBoolean(Keys.DYNAMIC_ICON_IDLE_RATE, value) { copy(dynamicIconIdleRate = it) }
   fun setStaticAppearanceIcons(value: Boolean) =
     updateBoolean(Keys.ICON_PACK_STATIC_APPEARANCE, value) { copy(staticAppearanceIcons = it) }
 
@@ -448,6 +452,7 @@ internal class AppPreferences internal constructor(
     const val ICON_PACK_APPEARANCE = "icon_pack_appearance"
     const val DARK_ICON_DIMMING = "dark_icon_dimming"
     const val DARK_ICON_DIMMING_SCOPE = "dark_icon_dimming_scope"
+    const val DYNAMIC_ICON_IDLE_RATE = "dynamic_icon_idle_rate"
     const val ICON_PACK_STATIC_APPEARANCE = "icon_pack_static_appearance"
     const val SYSTEM_ICON_FALLBACK = "system_icon_fallback"
     const val NATIVE_SYSTEM_ICON_FALLBACK = "native_system_icon_fallback"

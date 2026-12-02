@@ -52,6 +52,10 @@ uint32_t kh_icon_dimming_installed = 0u;
 uint32_t kh_icon_dimming_enabled = 0u;
 uint32_t kh_icon_dimming_brightness = kNativeIconDimmingMaxBrightness;
 uint64_t kh_icon_dimming_alpha_bits = 0u;
+uint32_t kh_maml_zip_share_installed = 0u;
+uint32_t kh_maml_zip_share_enabled = 0u;
+uint32_t kh_maml_zip_release_installed = 0u;
+uint32_t kh_maml_zip_release_enabled = 0u;
 }
 
 namespace {
@@ -79,6 +83,8 @@ struct PolicyState {
     uint64_t dock_glass_expires_at;
     uint64_t launcher_glass_expires_at;
     uint64_t icon_dimming_expires_at;
+    uint64_t maml_zip_share_expires_at;
+    uint64_t maml_zip_release_expires_at;
 };
 
 struct RequestHeader {
@@ -117,7 +123,14 @@ uint32_t InstalledCapabilities() {
     const uint32_t icon_dimming =
         __atomic_load_n(&kh_icon_dimming_installed, __ATOMIC_ACQUIRE) == 1u
             ? kNativeIconDimmingCapability : 0u;
-    return monet | materials | labels | dock | glass | wallpaper_reconnect | icon_dimming;
+    const uint32_t maml_zip_share =
+        __atomic_load_n(&kh_maml_zip_share_installed, __ATOMIC_ACQUIRE) == 1u
+            ? kNativeMamlZipShareCapability : 0u;
+    const uint32_t maml_zip_release =
+        __atomic_load_n(&kh_maml_zip_release_installed, __ATOMIC_ACQUIRE) == 1u
+            ? kNativeMamlZipReleaseCapability : 0u;
+    return monet | materials | labels | dock | glass | wallpaper_reconnect |
+            icon_dimming | maml_zip_share | maml_zip_release;
 }
 
 uint32_t ReadLe32(const uint8_t* bytes) {
@@ -346,6 +359,14 @@ void SetIconDimming(uint32_t enabled, uint32_t brightness) {
 
 void DisableIconDimming() { SetIconDimming(0u, kNativeIconDimmingMaxBrightness); }
 
+void DisableMamlZipShare() {
+    __atomic_store_n(&kh_maml_zip_share_enabled, uint32_t{0}, __ATOMIC_RELEASE);
+}
+
+void DisableMamlZipRelease() {
+    __atomic_store_n(&kh_maml_zip_release_enabled, uint32_t{0}, __ATOMIC_RELEASE);
+}
+
 struct PolicyFeatureSlot {
     uint64_t PolicyState::* expires_at;
     const uint32_t* installed_flag;
@@ -358,6 +379,8 @@ constexpr PolicyFeatureSlot kPolicyFeatureSlots[] = {
     {&PolicyState::labels_expires_at, &kh_launcher_labels_installed, DisableLauncherLabels},
     {&PolicyState::materials_expires_at, &kh_theme_materials_installed, DisableThemeMaterials},
     {&PolicyState::icon_dimming_expires_at, &kh_icon_dimming_installed, DisableIconDimming},
+    {&PolicyState::maml_zip_share_expires_at, &kh_maml_zip_share_installed, DisableMamlZipShare},
+    {&PolicyState::maml_zip_release_expires_at, &kh_maml_zip_release_installed, DisableMamlZipRelease},
 };
 
 void MaintainPolicy(PolicyState* state, uint64_t now) {
@@ -451,6 +474,27 @@ bool CommitIconDimmingCommand(PolicyState* state, const RequestHeader& header, u
     return true;
 }
 
+bool CommitMamlZipShareCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
+    const bool enabled = header.foreground == 1u;
+    state->maml_zip_share_expires_at = enabled
+            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    __atomic_store_n(&kh_maml_zip_share_enabled, enabled ? uint32_t{1} : uint32_t{0},
+                     __ATOMIC_RELEASE);
+    return true;
+}
+
+bool CommitMamlZipReleaseCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
+    const bool enabled = header.foreground == 1u;
+#if defined(__ANDROID__)
+    if (enabled && !EnsureMamlZipReleaseWorkerStarted()) return false;
+#endif
+    state->maml_zip_release_expires_at = enabled
+            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    __atomic_store_n(&kh_maml_zip_release_enabled, enabled ? uint32_t{1} : uint32_t{0},
+                     __ATOMIC_RELEASE);
+    return true;
+}
+
 constexpr CommandSpec kCommandSpecs[] = {
     {0u, kNativeMonetCapability, ValidateMonetDisable, nullptr},
     {1u, kNativeMonetCapability, ValidateMonetPublish, nullptr},
@@ -466,6 +510,10 @@ constexpr CommandSpec kCommandSpecs[] = {
      CommitLauncherGlassCommand},
     {kNativeIconDimmingCommand, kNativeIconDimmingCapability, ValidateIconDimming,
      CommitIconDimmingCommand},
+    {kNativeMamlZipShareCommand, kNativeMamlZipShareCapability, ValidateThemeMaterials,
+     CommitMamlZipShareCommand},
+    {kNativeMamlZipReleaseCommand, kNativeMamlZipReleaseCapability, ValidateThemeMaterials,
+     CommitMamlZipReleaseCommand},
 };
 
 const CommandSpec* FindCommandSpec(uint32_t opcode) {

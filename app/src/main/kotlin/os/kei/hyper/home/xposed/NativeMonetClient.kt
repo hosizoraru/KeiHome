@@ -44,6 +44,8 @@ internal enum class BridgeChannel {
   DOCK_GLASS,
   LAUNCHER_GLASS,
   ICON_DIMMING,
+  MAML_ZIP_SHARE,
+  MAML_ZIP_RELEASE,
 }
 
 /**
@@ -119,6 +121,22 @@ internal sealed class LauncherBridgeCommand(
   ) {
     override fun encodeWireRequest(): ByteArray =
       NativeMonetProtocol.iconDimmingRequest(enabled, brightnessByte)
+  }
+
+  data class SetMamlZipShare(val enabled: Boolean) : LauncherBridgeCommand(
+    channel = BridgeChannel.MAML_ZIP_SHARE,
+    readinessCapability = NativeMonetProtocol.MAML_ZIP_SHARE_CAPABILITY,
+  ) {
+    override fun encodeWireRequest(): ByteArray =
+      NativeMonetProtocol.mamlZipShareRequest(enabled)
+  }
+
+  data class SetMamlZipRelease(val enabled: Boolean) : LauncherBridgeCommand(
+    channel = BridgeChannel.MAML_ZIP_RELEASE,
+    readinessCapability = NativeMonetProtocol.MAML_ZIP_RELEASE_CAPABILITY,
+  ) {
+    override fun encodeWireRequest(): ByteArray =
+      NativeMonetProtocol.mamlZipReleaseRequest(enabled)
   }
 }
 
@@ -524,6 +542,8 @@ internal object NativeMonetProtocol {
   const val LAUNCHER_GLASS_PAIR_CAPABILITY = 64
   private const val DOCK_HORIZONTAL_PADDING_CAPABILITY = LauncherRuntimeCapabilities.DOCK_HORIZONTAL_PADDING
   const val ICON_DIMMING_CAPABILITY = LauncherRuntimeCapabilities.ICON_DIMMING
+  const val MAML_ZIP_SHARE_CAPABILITY = LauncherRuntimeCapabilities.MAML_ZIP_SHARE
+  const val MAML_ZIP_RELEASE_CAPABILITY = LauncherRuntimeCapabilities.MAML_ZIP_RELEASE
   private const val ENABLED = 1
   private const val THEME_MATERIALS = 2
   private const val LAUNCHER_LABELS = 3
@@ -531,6 +551,8 @@ internal object NativeMonetProtocol {
   private const val LAUNCHER_GLASS = 9
   private const val LAUNCHER_GLASS_PAIR = 10
   private const val ICON_DIMMING = 11
+  private const val MAML_ZIP_SHARE = 12
+  private const val MAML_ZIP_RELEASE = 13
   private const val MAX_ENTRIES = 512
   private const val MAX_ENTRY_BYTES = 255
 
@@ -588,6 +610,12 @@ internal object NativeMonetProtocol {
       background = brightnessByte, count = 0).array()
   }
 
+  fun mamlZipShareRequest(enabled: Boolean): ByteArray =
+    header(flags = MAML_ZIP_SHARE, foreground = if (enabled) 1 else 0, background = 0, count = 0).array()
+
+  fun mamlZipReleaseRequest(enabled: Boolean): ByteArray =
+    header(flags = MAML_ZIP_RELEASE, foreground = if (enabled) 1 else 0, background = 0, count = 0).array()
+
   fun validGlassPolicy(policy: Int): Boolean =
     policy in 0..10 && (policy and 3) <= 2 && (policy ushr 2) <= 2
 
@@ -631,7 +659,8 @@ internal object NativeMonetProtocol {
       return reject("native greeting capabilities invalid")
     }
     if (readinessCapability != MONET_CAPABILITY && readinessCapability != DOCK_GLASS_CAPABILITY &&
-      readinessCapability != LAUNCHER_GLASS_CAPABILITY && readinessCapability != ICON_DIMMING_CAPABILITY)
+      readinessCapability != LAUNCHER_GLASS_CAPABILITY && readinessCapability != ICON_DIMMING_CAPABILITY &&
+      readinessCapability != MAML_ZIP_SHARE_CAPABILITY && readinessCapability != MAML_ZIP_RELEASE_CAPABILITY)
       return reject("native readiness capability unsupported")
     var outgoing = request
     val requiredCapability = if (request == null) readinessCapability else {
@@ -663,6 +692,8 @@ internal object NativeMonetProtocol {
           } else LAUNCHER_GLASS_CAPABILITY or LAUNCHER_GLASS_PAIR_CAPABILITY
         }
         ICON_DIMMING -> ICON_DIMMING_CAPABILITY
+        MAML_ZIP_SHARE -> MAML_ZIP_SHARE_CAPABILITY
+        MAML_ZIP_RELEASE -> MAML_ZIP_RELEASE_CAPABILITY
         else -> return reject("native request opcode unsupported")
       }
     }
@@ -678,6 +709,8 @@ internal object NativeMonetProtocol {
       else if (requiredCapability == LAUNCHER_GLASS_CAPABILITY) "native launcher glass capability unavailable"
       else if (requiredCapability and LAUNCHER_GLASS_PAIR_CAPABILITY != 0) "native independent glass capability unavailable"
       else if (requiredCapability == ICON_DIMMING_CAPABILITY) "native icon dimming capability unavailable"
+      else if (requiredCapability == MAML_ZIP_SHARE_CAPABILITY) "native MAML ZIP share capability unavailable"
+      else if (requiredCapability == MAML_ZIP_RELEASE_CAPABILITY) "native MAML ZIP release capability unavailable"
       else "native theme materials capability unavailable")
     }
     val command = outgoing ?: return true

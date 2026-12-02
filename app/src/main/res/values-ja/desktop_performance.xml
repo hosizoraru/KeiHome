@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desktop_performance_title">ホーム画面のパフォーマンス</string>
+    <string name="desktop_performance_summary">動的アイコンのZIP共有、非同期解放、静止時フレーム制限</string>
+
+    <string name="desktop_perf_status_idle_title">ホーム画面の最適化が利用可能</string>
+    <string name="desktop_perf_status_partial_title">パフォーマンス最適化を一部有効化中</string>
+    <string name="desktop_perf_status_all_title">すべてのパフォーマンス最適化が有効</string>
+    <string name="desktop_perf_status_checking_title">パフォーマンス状態を確認中</string>
+    <string name="desktop_perf_status_error_title">パフォーマンス状態を取得できません</string>
+
+    <string name="desktop_perf_status_idle_summary">HyperOS 4 ランチャーでは、動的アイコンごとの ZIP 目録再解析、UI スレッドでの同期解放、静止時の高フレーム描画が負荷になります。タップして課題と対応スイッチを確認できます。</string>
+    <string name="desktop_perf_status_active_summary">任意の最適化を %1$d/%2$d 件有効化中。KeiHome 内蔵のホットパス最適化は自動で有効です。タップして詳細を確認できます。</string>
+    <string name="desktop_perf_status_checking_summary">ランチャー機能と同期状態を読み込んでいます…</string>
+    <string name="desktop_perf_status_error_summary">ランチャーのパフォーマンス状態を読み取れませんでした。更新または LSPosed スコープを確認してください。</string>
+    <string name="desktop_perf_status_open_action">ホーム画面の課題とスイッチ対応表を表示</string>
+
+    <string name="desktop_perf_pill_share">ZIP 共有</string>
+    <string name="desktop_perf_pill_release">非同期解放</string>
+    <string name="desktop_perf_pill_idle">静止時降幀</string>
+    <string name="desktop_perf_pill_builtin">内蔵最適化 · 有効</string>
+    <string name="desktop_perf_pill_on">オン</string>
+    <string name="desktop_perf_pill_off">オフ</string>
+
+    <string name="desktop_perf_group_native">動的アイコンエンジン（即時反映）</string>
+    <string name="desktop_perf_group_pack">アイコンパック生成時の最適化</string>
+
+    <string name="desktop_perf_maml_share_title">MAML テーマ ZIP 目録を共有</string>
+    <string name="desktop_perf_maml_share_summary">複数の動的アイコンで解析済みテーマ目録を再利用します</string>
+    <string name="desktop_perf_maml_share_unavailable">このランチャー版またはタブレット構成では利用できません</string>
+    <string name="desktop_perf_maml_share_scope">LSPosed のスコープでシステムフレームワークとホーム画面を有効にしてください</string>
+    <string name="desktop_perf_maml_share_help">標準の HyperOS 4 ランチャーは MAML 動的アイコンごとに /data/system/theme/icons を個別に開き、数千件の ZIP 中央目録を毎回解析するため、起動やページ切替時の負荷が大きくなります。\n\n有効にすると、同一の未変更テーマに対して解析済み目録を共有し、重複解析とメモリ変動を抑えます。オフにすると即座に標準動作へ戻ります。</string>
+
+    <string name="desktop_perf_maml_release_title">MAML 目録メタデータを非同期解放</string>
+    <string name="desktop_perf_maml_release_summary">ZIP 目録の破棄をランチャー UI スレッドから分離します</string>
+    <string name="desktop_perf_maml_release_unavailable">このランチャー版またはタブレット構成では利用できません</string>
+    <string name="desktop_perf_maml_release_help">標準の HyperOS 4 ランチャーは描画スレッド（1.ui）上で MAML ビュー破棄時に大きな ZIP 目録を同期解放するため、フォルダ終了やページ移動時にフレーム落ちしやすくなります。\n\n有効にすると、有界キュー経由で低優先度のバックグラウンドスレッドへ解放処理を移し、1.ui の停滞を防ぎます。オフにすると即座に同期解放へ戻ります。</string>
+
+    <string name="desktop_perf_idle_rate_title">動的アイコンの静止時フレーム制限</string>
+    <string name="desktop_perf_idle_rate_summary">ホーム画面静止時にトリガー式動的アイコンを 0 fps に抑えます</string>
+    <string name="desktop_perf_idle_rate_help">一部のトリガー式 MAML 動的アイコン（layer_animating_icons / fancy_icons）はホーム復帰アニメーション後も 60 fps で再描画を続けます。\n\n有効にすると、アイコンパックの生成・再適用時に対象プログラムを正規化し、復帰アニメーション中のみ元のフレームレートを保ち静止時は 0 fps で待機します。</string>
+    <string name="desktop_perf_idle_rate_apply_note">次回のアイコンパック生成または再適用から反映されます。</string>
+
+    <string name="desktop_perf_footer_note">互換性重視のため、この画面のスイッチはすべて既定でオフです。KeiHome 本体の C++ / Xposed ホットパス最適化は常に自動で有効です。</string>
+
+    <string name="desktop_perf_sheet_title">ホーム画面の課題とスイッチ対応表</string>
+    <string name="desktop_perf_sheet_summary">現在のホーム画面にあるパフォーマンス課題、対応するスイッチ、および有効化後の改善内容です。</string>
+    <string name="desktop_perf_sheet_issues_heading">確認されているホーム画面の課題</string>
+    <string name="desktop_perf_sheet_builtin_heading">KeiHome 内蔵ホットパス最適化（自動有効）</string>
+    <string name="desktop_perf_sheet_builtin_body">手動設定不要で常時有効です：madvise 保護ページの O(1) 高速除外、Monet 無効時のゼロアトミック早期終了、Object.== バリア削減、fstat のみの MAML キャッシュヒット、スレッドローカル UI 判定、SystemUI アイコンの O(1) バインド、インラインフックガード、ジェスチャーバー判定キャッシュ、テーマ SHA-256 メタデータキャッシュ。</string>
+    <string name="desktop_perf_sheet_runtime_heading">現在のランチャー互換性</string>
+    <string name="desktop_perf_sheet_launcher_version">ランチャー版: %1$s</string>
+    <string name="desktop_perf_sheet_cap_share">ZIP 目録共有フック: %1$s</string>
+    <string name="desktop_perf_sheet_cap_release">非同期メタデータ解放フック: %1$s</string>
+    <string name="desktop_perf_sheet_cap_supported">対応済み</string>
+    <string name="desktop_perf_sheet_cap_unsupported">このバージョンでは非対応</string>
+    <string name="desktop_perf_sheet_cap_unknown">ランチャー応答待ち</string>
+
+    <string name="desktop_perf_issue_share_title">アイコンごとのテーマ ZIP 目録再解析</string>
+    <string name="desktop_perf_issue_share_problem">課題: 各 MAML 動的アイコンがテーマの ZIP 中央目録を個別に解析し、起動時やページ切替時の CPU・メモリ負荷が高くなります。</string>
+    <string name="desktop_perf_issue_share_toggle">対応スイッチ: MAML テーマ ZIP 目録を共有</string>
+    <string name="desktop_perf_issue_share_effect">有効化後の効果: 同一テーマの解析済み目録を共有し、読み込み時間とメモリ変動を削減します。</string>
+
+    <string name="desktop_perf_issue_release_title">UI スレッドでの目録メタデータ同期解放</string>
+    <string name="desktop_perf_issue_release_problem">課題: MAML ビュー破棄時に 1.ui スレッドで大きな ZIP 目録を同期解放するため、操作時のカクつきにつながります。</string>
+    <string name="desktop_perf_issue_release_toggle">対応スイッチ: MAML 目録メタデータを非同期解放</string>
+    <string name="desktop_perf_issue_release_effect">有効化後の効果: 有界な解放処理をバックグラウンドスレッドへ移し、UI 描画の停滞を抑えます。</string>
+
+    <string name="desktop_perf_issue_idle_title">動的アイコンの静止時高フレーム描画</string>
+    <string name="desktop_perf_issue_idle_problem">課題: トリガー式動的アイコンが静止後も高フレームレート（60 fps 等）で描画を続け、負荷と電力消費が増えます。</string>
+    <string name="desktop_perf_issue_idle_toggle">対応スイッチ: 動的アイコンの静止時フレーム制限</string>
+    <string name="desktop_perf_issue_idle_effect">有効化後の効果: パック再生成・再適用後、復帰アニメ中のみ原フレームレートを維持し静止時は 0 fps に落とします。</string>
+
+    <string name="runtime_cap_maml_share">MAML ZIP 共有</string>
+    <string name="runtime_cap_maml_release">MAML 非同期解放</string>
+</resources>

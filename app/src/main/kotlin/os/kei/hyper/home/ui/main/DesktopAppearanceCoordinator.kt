@@ -61,6 +61,7 @@ internal class DesktopAppearanceCoordinator(
 
   val launcherLabels = LauncherLabelSettings(scope) { framework.value.launcherLabelsInScope() }
   val launcherIconDimming = LauncherIconDimmingSettings(scope) { framework.value.launcherLabelsInScope() }
+  val launcherPerformance = LauncherPerformanceSettings(scope) { framework.value.launcherLabelsInScope() }
   val navigationBackdrop = NavigationBackdropSettings(application, scope, {
     framework.value.connected && !framework.value.readFailed && framework.value.snapshot?.systemInScope == true
   }, onScopeChanged)
@@ -122,6 +123,10 @@ internal class DesktopAppearanceCoordinator(
     scope.launch { launcherIconDimming.read() }
   }
 
+  fun readLauncherPerformanceSettings() {
+    scope.launch { launcherPerformance.read() }
+  }
+
   suspend fun readDesktopSettings(section: DesktopSection?) {
     if (section == null || section == DesktopSection.APPEARANCE) {
       launcherLabels.read()
@@ -131,6 +136,9 @@ internal class DesktopAppearanceCoordinator(
       wallpaperDimming.read()
       wallpaperDimmingStrength.read()
       if (supportsLowBrightnessContrast()) lowBrightnessContrast.read()
+    }
+    if (section == null || section == DesktopSection.PERFORMANCE) {
+      launcherPerformance.read()
     }
     if (section == null || section == DesktopSection.APPEARANCE || section == DesktopSection.DOCK) {
       launcherGlass.read()
@@ -162,6 +170,7 @@ internal class DesktopAppearanceCoordinator(
       when (desktopSection) {
         DesktopSection.DOCK -> dockGlass.state.value.failed || launcherGlass.state.value.failed
         DesktopSection.APPEARANCE -> launcherLabels.state.value.failed || launcherGlass.state.value.failed
+        DesktopSection.PERFORMANCE -> launcherPerformance.state.value.failed
         DesktopSection.DARK_MODE -> false
         else -> false
       }
@@ -344,6 +353,7 @@ internal class DesktopAppearanceCoordinator(
     _themeEffects.value = ThemeEffectsUiState()
     launcherLabels.reset()
     launcherIconDimming.reset()
+    launcherPerformance.reset()
     navigationBackdrop.reset()
     dockGlass.reset()
     launcherGlass.reset()

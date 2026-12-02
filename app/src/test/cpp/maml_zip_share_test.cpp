@@ -223,6 +223,36 @@ size_t RunSuite(MamlZipLayout layout) {
     ResetMamlZipShareForTest();
     assert(released == parses);
     checks += 3;
+
+    // Fast-stat hit path skips full identity() (readlink) on already-authenticated entries.
+    Setup(layout);
+    static std::atomic<int> full_identity_calls{0};
+    full_identity_calls = 0;
+    auto counted_identity = [](int fd, MamlZipKey* out) -> bool {
+        full_identity_calls.fetch_add(1);
+        return Identity(fd, out);
+    };
+    auto fast_stat = [](int fd, MamlZipKey* out) -> bool {
+        MamlZipKey full{};
+        if (!Identity(fd, &full)) return false;
+        full.path_hash = 0;
+        *out = full;
+        return true;
+    };
+    ConfigureMamlZipShare(Release, counted_identity, layout, fast_stat);
+    PublishMamlZipShareOpen(Open);
+    files[20] = Key(77, 777);
+    View first = Make(20);
+    assert(full_identity_calls == 2); // miss + post-parse verify
+    for (int i = 0; i < 5; ++i) {
+        View hit = Make(20);
+        assert(hit.arc() == first.arc());
+        Drop(hit);
+    }
+    assert(full_identity_calls == 2 && ReadMamlZipShareStats().hits == 5);
+    Drop(first);
+    ResetMamlZipShareForTest();
+    checks += 2;
     return checks;
 }
 }

@@ -139,6 +139,40 @@ internal fun desktopIconDimmingStatus(
     choice != null && report?.acknowledgesIconDimming(expectedActive, expectedByte) == true)
 }
 
+internal fun desktopMamlZipShareStatus(
+  state: LauncherPerformanceUiState,
+  runtime: RuntimeStatusUiState,
+  inScope: Boolean,
+  now: Long,
+  moduleVersion: Long,
+  scopeChecking: Boolean = false,
+): DesktopFeatureStatus {
+  desktopUnresolvedScopeStatus(scopeChecking, state.saving, state.failed, runtime)?.let { return it }
+  val report = desktopRuntimeReport(runtime, now, moduleVersion)
+  val supported = report?.supportsLauncherCapability(LauncherRuntimeCapabilities.MAML_ZIP_SHARE)
+  desktopPreferenceStatus(inScope, state.unavailable, state.saving, state.failed, state.saved != null, supported)
+    ?.let { return it }
+  return desktopReceiverStatus(runtime, report, supported,
+    report?.acknowledgesMamlZipShare(state.saved?.mamlZipShare) == true)
+}
+
+internal fun desktopMamlZipReleaseStatus(
+  state: LauncherPerformanceUiState,
+  runtime: RuntimeStatusUiState,
+  inScope: Boolean,
+  now: Long,
+  moduleVersion: Long,
+  scopeChecking: Boolean = false,
+): DesktopFeatureStatus {
+  desktopUnresolvedScopeStatus(scopeChecking, state.saving, state.failed, runtime)?.let { return it }
+  val report = desktopRuntimeReport(runtime, now, moduleVersion)
+  val supported = report?.supportsLauncherCapability(LauncherRuntimeCapabilities.MAML_ZIP_RELEASE)
+  desktopPreferenceStatus(inScope, state.unavailable, state.saving, state.failed, state.saved != null, supported)
+    ?.let { return it }
+  return desktopReceiverStatus(runtime, report, supported,
+    report?.acknowledgesMamlZipRelease(state.saved?.mamlZipRelease) == true)
+}
+
 internal fun desktopGlassStatus(
   state: LauncherGlassUiState,
   runtime: RuntimeStatusUiState,

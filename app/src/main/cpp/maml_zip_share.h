@@ -54,8 +54,10 @@ extern uint32_t kh_maml_zip_share_enabled;
 
 // Configure before the constructor hook can run. `open` may be published later through
 // PublishMamlZipShareOpen once the hook backend returns the original entry.
+// Optional `fast_stat` skips readlink on already-authenticated cache hits via fstat.
 void ConfigureMamlZipShare(ZipSharedRelease release, ZipFileIdentity identity,
-                           MamlZipLayout layout = MamlZipLayout::kReaderFirst);
+                           MamlZipLayout layout = MamlZipLayout::kReaderFirst,
+                           ZipFileIdentity fast_stat = nullptr);
 void PublishMamlZipShareOpen(ZipArchiveOpen open);
 // Replacement for the constructor.
 void MamlZipShareOpen(void* result, void* reader);
@@ -63,6 +65,9 @@ MamlZipShareStats ReadMamlZipShareStats();
 // Theme archives under the HyperOS theme roots, identified by fstat and path. An unlinked
 // (replaced) file is never shared.
 bool MamlThemeArchiveIdentity(int fd, MamlZipKey* key);
+// Populates only the fstat fields (path_hash = 0) for hit-only lookup against entries
+// already authenticated by MamlThemeArchiveIdentity.
+bool MamlThemeArchiveStatKey(int fd, MamlZipKey* key);
 
 #ifndef __ANDROID__
 void ResetMamlZipShareForTest();

@@ -194,6 +194,8 @@ internal fun launcherCapabilityLabelResIds(bits: Int): List<Int> = buildList {
   if (bits and os.kei.hyper.home.status.LauncherRuntimeCapabilities.LABELS != 0) add(R.string.runtime_cap_labels)
   if (bits and os.kei.hyper.home.status.LauncherRuntimeCapabilities.DOCK != 0) add(R.string.runtime_cap_dock)
   if (bits and os.kei.hyper.home.status.LauncherRuntimeCapabilities.GLASS != 0) add(R.string.runtime_cap_glass)
+  if (bits and os.kei.hyper.home.status.LauncherRuntimeCapabilities.MAML_ZIP_SHARE != 0) add(R.string.runtime_cap_maml_share)
+  if (bits and os.kei.hyper.home.status.LauncherRuntimeCapabilities.MAML_ZIP_RELEASE != 0) add(R.string.runtime_cap_maml_release)
 }
 
 /** A future or invalid timestamp cannot establish how recently a palette was applied. */

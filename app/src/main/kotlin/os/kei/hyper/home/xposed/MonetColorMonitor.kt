@@ -118,6 +118,7 @@ internal class MonetColorMonitor(
       if (key == null || key == ThemeEffectsPreferences.KEY ||
         key == os.kei.hyper.home.data.LauncherLabelPreferences.KEY ||
         os.kei.hyper.home.data.LauncherIconDimmingPreferences.affects(key) ||
+        os.kei.hyper.home.data.LauncherPerformancePreferences.affects(key) ||
         os.kei.hyper.home.data.DockGlassPreferences.isPreferenceKey(key) ||
         key == os.kei.hyper.home.data.LauncherGlassPreferences.KEY ||
         key == os.kei.hyper.home.data.LauncherGlassPreferences.SEARCH_KEY) requestMaterials()
@@ -228,6 +229,16 @@ internal class MonetColorMonitor(
         try {
           if (synchronizer.synchronizeIconDimming(context, materialPreferences) { !closed } && !closed)
             onLauncherIconDimmingChanged()
+        } catch (failure: Exception) {
+          if (!closed) onFailure(failure)
+        }
+        try {
+          synchronizer.synchronizeMamlZipShare(context, materialPreferences) { !closed }
+        } catch (failure: Exception) {
+          if (!closed) onFailure(failure)
+        }
+        try {
+          synchronizer.synchronizeMamlZipRelease(context, materialPreferences) { !closed }
         } catch (failure: Exception) {
           if (!closed) onFailure(failure)
         }

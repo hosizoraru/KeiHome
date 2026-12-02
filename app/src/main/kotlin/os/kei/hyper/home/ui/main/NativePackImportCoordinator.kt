@@ -395,7 +395,9 @@ internal class NativePackImportCoordinator(
           selected.completeSystemIconConfig, selected.recommendedIconMappings,
           monetUnadaptedIcons = selected.monetUnadaptedIcons,
           monetFullBleedIconPadding = selected.monetFullBleedIconPadding,
-          darkIconDimming = selected.darkIconDimmingConfig, onProgress = progress::update,
+          darkIconDimming = selected.darkIconDimmingConfig,
+          dynamicIconIdleRate = selected.dynamicIconIdleRate,
+          onProgress = progress::update,
         )
         caller.ensureActive()
         val preparedFp = computePreparedFingerprint(original.id, appearance, selected)

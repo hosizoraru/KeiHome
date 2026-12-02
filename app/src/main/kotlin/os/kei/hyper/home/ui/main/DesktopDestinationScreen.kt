@@ -90,7 +90,9 @@ internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSect
           start = 16.dp, end = 16.dp, top = insets.calculateTopPadding() + 4.dp,
           bottom = insets.calculateBottomPadding() + 24.dp)),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (section != DesktopSection.DARK_MODE) DesktopStatusCard(model, section)
+        if (section != DesktopSection.DARK_MODE && section != DesktopSection.PERFORMANCE) {
+          DesktopStatusCard(model, section)
+        }
         section.features.forEach { feature ->
           when (feature) {
             DesktopFeature.DOCK_MATERIAL -> LauncherGlassSettingsCard(model)
@@ -102,6 +104,9 @@ internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSect
         }
         if (section == DesktopSection.DARK_MODE) {
           DarkModeSettingsContent(model, onOpenStatusBarTools = { onOpenNavigationPage(DesktopSection.TOOLS.route) })
+        }
+        if (section == DesktopSection.PERFORMANCE) {
+          DesktopPerformanceContent(model)
         }
       }
     }

@@ -35,6 +35,7 @@ import os.kei.hyper.home.iconpack.OriginalAppIcons
 import os.kei.hyper.home.iconpack.TelegramChannelIcons
 import os.kei.hyper.home.iconpack.nativeLauncherActivityName
 import os.kei.hyper.home.iconpack.ImageArchiveZip
+import os.kei.hyper.home.iconpack.MamlNonAsciiPathVerifier
 import os.kei.hyper.home.iconpack.MtzEnvelopeWriter
 import os.kei.hyper.home.iconpack.RawIconArchive
 import os.kei.hyper.home.iconpack.IconPackLimits
@@ -693,18 +694,6 @@ internal object IconPackHandoffs {
               }
               monetMs = (System.nanoTime() - monetStartNs) / 1_000_000L
 
-              // Stage 6: Opt-in trigger-driven layer program idle frame-rate throttling keeps the
-              // source frame rate during back-home animations so an idle desktop stops redrawing.
-              if (dynamicIconIdleRate) {
-                for (path in overlay.paths().filter(os.kei.hyper.home.iconpack.LayerProgramIdleRate::isProgramPath)) {
-                  val program = overlay.read(path, os.kei.hyper.home.iconpack.LayerProgramIdleRate.MAX_BYTES) {
-                    caller.ensureActive()
-                  } ?: continue
-                  os.kei.hyper.home.iconpack.LayerProgramIdleRate.normalize(program) { caller.ensureActive() }
-                    ?.let { overlay.putInMemory(path, it) }
-                }
-              }
-
               val mappingSnapshot = mappingProvenance.snapshot().let { raw ->
                 if (customExclusions == null) raw
                 else raw.copy(
@@ -721,6 +710,31 @@ internal object IconPackHandoffs {
                 )
               } else {
                 overlay.exclude(os.kei.hyper.home.iconpack.MappingProvenance.PATH)
+              }
+
+              // Stage 6: Opt-in trigger-driven layer program idle frame-rate throttling keeps the
+              // source frame rate during back-home animations so an idle desktop stops redrawing.
+              if (dynamicIconIdleRate) {
+                for (path in overlay.paths().filter(os.kei.hyper.home.iconpack.LayerProgramIdleRate::isProgramPath)) {
+                  val program = overlay.read(path, os.kei.hyper.home.iconpack.LayerProgramIdleRate.MAX_BYTES) {
+                    caller.ensureActive()
+                  } ?: continue
+                  os.kei.hyper.home.iconpack.LayerProgramIdleRate.normalize(program) { caller.ensureActive() }
+                    ?.let { overlay.putInMemory(path, it) }
+                }
+              }
+              val limits = repository.archiveLimits
+              val mamlPaths = MamlNonAsciiPathVerifier.verifyAndRepair(
+                overlay,
+                maxEntryBytes = limits.maxEntryBytes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                limits = limits,
+                check = { caller.ensureActive() },
+              )
+              if (mamlPaths.aliasedCount > 0 || mamlPaths.unresolved.isNotEmpty()) {
+                android.util.Log.i(
+                  "KeiHomePackImport",
+                  "MAML paths aliased=${mamlPaths.aliasedCount} unresolvedSample=${mamlPaths.unresolved.size}",
+                )
               }
               overlay
             }

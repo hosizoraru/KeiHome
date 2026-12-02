@@ -10,6 +10,7 @@ import android.os.Parcel
 import android.os.Trace
 import android.util.Log
 import io.github.libxposed.api.XposedInterface
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Installs all `system_server` hooks into a shared [HookGroup]:
@@ -230,9 +231,11 @@ internal class LauncherActivityConfigHook(
   }
 
   @Volatile private var wallpaperDimSignal: Handler? = null
+  private val wallpaperDimPending = AtomicBoolean(false)
 
   fun cancelPendingSignals() {
     wallpaperDimSignal?.removeCallbacksAndMessages(null)
+    wallpaperDimPending.set(false)
   }
 
   private fun installWallpaperDimHooks(
@@ -250,6 +253,7 @@ internal class LauncherActivityConfigHook(
         Boolean::class.javaPrimitiveType,
       )
       val wallpaperContext = wallpaper.getDeclaredField("mContext").apply { isAccessible = true }
+      wallpaperDimPending.set(false)
       val signal = Handler(Looper.getMainLooper()).also { wallpaperDimSignal = it }
       val guard = SystemUiHookGuard { logFailure("wallpaper dim change notification unavailable", it) }
       hooks.installOrReplace(
@@ -258,9 +262,10 @@ internal class LauncherActivityConfigHook(
         XposedInterface.Hooker { chain ->
           lifecycle.trackHook {
             val result = chain.proceed()
-            if (!lifecycle.retiring && !lifecycle.retired) {
+            if (!lifecycle.retiring && !lifecycle.retired && wallpaperDimPending.compareAndSet(false, true)) {
               val service = chain.thisObject
-              signal.post {
+              val posted = signal.post {
+                wallpaperDimPending.set(false)
                 if (lifecycle.retiring || lifecycle.retired) return@post
                 guard.run(Unit) {
                   val context = wallpaperContext.get(service) as Context
@@ -270,6 +275,7 @@ internal class LauncherActivityConfigHook(
                   )
                 }
               }
+              if (!posted) wallpaperDimPending.set(false)
             }
             result
           }

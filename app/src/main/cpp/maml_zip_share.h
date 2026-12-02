@@ -59,6 +59,7 @@ void ConfigureMamlZipShare(ZipSharedRelease release, ZipFileIdentity identity,
                            MamlZipLayout layout = MamlZipLayout::kReaderFirst,
                            ZipFileIdentity fast_stat = nullptr);
 void PublishMamlZipShareOpen(ZipArchiveOpen open);
+void ClearMamlZipShareCache();
 // Replacement for the constructor.
 void MamlZipShareOpen(void* result, void* reader);
 MamlZipShareStats ReadMamlZipShareStats();

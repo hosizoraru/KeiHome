@@ -78,16 +78,32 @@ internal class SurfaceAppearanceObserver(
   private var configurationKey = configurationKey(context.resources.configuration)
   private var appearanceConfiguration = Configuration(context.resources.configuration)
 
-  private val registry = SurfaceObserverRegistry { stage, failure ->
+  private fun registry() = SurfaceObserverRegistry { stage, failure ->
     Log.w(TAG, "Appearance observer step '$stage' failed; fallback retained", failure)
+  }
+
+  private val registry = registry()
+  private val tickRegistry = registry()
+  private val timeTickReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+      if (isActive() && intent.action == Intent.ACTION_TIME_TICK) onTimeTick()
+    }
+  }
+
+  fun setTimeTickEnabled(enabled: Boolean, handler: Handler) {
+    if (!enabled) {
+      tickRegistry.unregisterAll {}
+    } else if (refreshOnMinute && tickRegistry.activeCount == 0) {
+      tickRegistry.register("unregister minute tick receiver", isActive) {
+        context.registerReceiver(timeTickReceiver, IntentFilter(Intent.ACTION_TIME_TICK), null, handler,
+          Context.RECEIVER_NOT_EXPORTED)
+        return@register { context.unregisterReceiver(timeTickReceiver) }
+      }
+    }
   }
 
   private val receiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-      if (intent.action == Intent.ACTION_TIME_TICK) {
-        onTimeTick()
-        return
-      }
       if (isActive()) {
         if (intent.action == CrossSurfaceIconEvents.PALETTE_CHANGED) onPaletteChanged()
         else onAppearanceChanged()
@@ -183,7 +199,6 @@ internal class SurfaceAppearanceObserver(
       context.registerReceiver(receiver, IntentFilter().apply {
         addAction(Intent.ACTION_CONFIGURATION_CHANGED)
         addAction(Intent.ACTION_DATE_CHANGED)
-        if (refreshOnMinute) addAction(Intent.ACTION_TIME_TICK)
         addAction(Intent.ACTION_TIME_CHANGED)
         addAction(Intent.ACTION_TIMEZONE_CHANGED)
         addAction("com.miui.home.ACTION_HD_ICON_UPDATE")
@@ -209,7 +224,8 @@ internal class SurfaceAppearanceObserver(
 
   fun unregisterAll(onStage: (String) -> Unit): Boolean {
     sharedStore?.detachObserverDriver()
-    return registry.unregisterAll(onStage)
+    val tickReleased = tickRegistry.unregisterAll(onStage)
+    return registry.unregisterAll(onStage) && tickReleased
   }
 
   private companion object {

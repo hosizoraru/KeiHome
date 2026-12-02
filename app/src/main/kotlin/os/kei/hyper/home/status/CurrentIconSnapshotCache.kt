@@ -2,6 +2,9 @@ package os.kei.hyper.home.status
 
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.attribute.BasicFileAttributes
+import java.time.Instant
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import os.kei.hyper.home.iconpack.IconPackLimits
@@ -17,7 +20,15 @@ internal class CurrentIconSnapshotCache(
   }
 
   fun exists(key: String): Boolean = synchronized(lock) {
-    marker(key).isFile && validArchive(file(key))
+    val archive = file(key)
+    val readyMarker = marker(key)
+    if (!readyMarker.isFile || !archive.isFile) return@synchronized false
+    val stamp = stamp(archive, readyMarker)
+    if (stamp != null && stamp == verified) return@synchronized true
+    if (!validArchive(archive)) return@synchronized false
+    val confirmed = stamp(archive, readyMarker)
+    if (stamp != null && stamp == confirmed) verified = confirmed
+    true
   }
 
   /** Fast reader check that confirms the snapshot is currently marked ready before opening it. */
@@ -28,26 +39,59 @@ internal class CurrentIconSnapshotCache(
 
   fun <T> openWriter(key: String, open: (File) -> T): T = synchronized(lock) {
     val archive = file(key)
+    forget(archive)
     remove(marker(key))
     open(archive)
   }
 
   fun ready(key: String): Boolean = synchronized(lock) {
     val archive = file(key)
-    val marker = marker(key)
+    val readyMarker = marker(key)
     val temporary = File(directory, "$key.ready.tmp")
     try {
-      remove(marker)
+      forget(archive)
+      remove(readyMarker)
+      val before = archiveAttributes(archive)
       if (!validArchive(archive)) return@synchronized false
       cleanup(key)
       temporary.writeText("ready")
-      if (!temporary.renameTo(marker)) throw IOException("Could not publish snapshot marker")
+      if (!temporary.renameTo(readyMarker)) throw IOException("Could not publish snapshot marker")
+      val after = archiveAttributes(archive)
+      if (before != null && before == after) {
+        verified = stamp(archive, readyMarker)
+      }
       true
     } catch (_: Exception) {
       false
     } finally {
       temporary.delete()
     }
+  }
+
+  private data class ArchiveAttrs(val fileKey: Any?, val size: Long, val modified: Instant)
+  private data class Stamp(
+    val archive: File,
+    val archiveAttrs: ArchiveAttrs,
+    val markerModified: Instant,
+    val limits: IconPackLimits,
+  )
+
+  private fun archiveAttributes(file: File): ArchiveAttrs? = try {
+    val attrs = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
+    if (!attrs.isRegularFile) null
+    else ArchiveAttrs(attrs.fileKey(), attrs.size(), attrs.lastModifiedTime().toInstant())
+  } catch (_: Exception) {
+    null
+  }
+
+  private fun stamp(archive: File, readyMarker: File): Stamp? {
+    val archiveAttrs = archiveAttributes(archive) ?: return null
+    val markerAttrs = archiveAttributes(readyMarker) ?: return null
+    return Stamp(archive, archiveAttrs, markerAttrs.modified, limits)
+  }
+
+  private fun forget(archive: File) {
+    if (verified?.archive == archive) verified = null
   }
 
   private fun marker(key: String): File {
@@ -119,6 +163,7 @@ internal class CurrentIconSnapshotCache(
   companion object {
     private val KEY = Regex("[a-f0-9]{64}")
     // Provider calls may arrive on different binder threads and create separate helper instances.
+    private var verified: Stamp? = null
     private val lock = Any()
   }
 }

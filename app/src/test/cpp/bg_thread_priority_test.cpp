@@ -2,6 +2,9 @@
 #include "../../main/cpp/bg_thread_priority.h"
 
 #include <assert.h>
+#include <errno.h>
+#include <future>
+#include <thread>
 #include <stdio.h>
 #include <string.h>
 #include <vector>
@@ -143,6 +146,7 @@ void TestInterceptAndRestoreLifecycle() {
     assert(ctrl.ReadStats().clamped_calls == 0u);
 
     // 2) Live enable scan demotes ONLY the 5 allowlisted negative-nice threads.
+    ctrl.Enable();
     assert(ctrl.DemoteExistingTasks(kFakeOps) == 5u);
     assert(FindTask(101)->nice == -20);
     assert(FindTask(102)->nice == -20);
@@ -198,10 +202,90 @@ void TestInterceptAndRestoreLifecycle() {
     puts("bg_thread_priority: intercept, scan, TID-reuse guard, and restore passed");
 }
 
+void TestCapacityAndRollback() {
+    BgThreadPriorityController ctrl = BG_THREAD_PRIORITY_CONTROLLER_INIT;
+    ctrl.Enable();
+    g_tasks.clear();
+    for (size_t i = 0; i <= kBgThreadMaxTracked; ++i) {
+        g_tasks.push_back({static_cast<pid_t>(i + 1), "theme-frb", -8});
+    }
+    auto fail = [](int, id_t, int prio) {
+        assert(prio == kBgThreadTargetNice);
+        errno = EAGAIN;
+        return -1;
+    };
+    assert(ctrl.InterceptSetPriority(true, kFakeOps, fail, PRIO_PROCESS, 65, -18) == -1);
+    assert(errno == EAGAIN && ctrl.ReadStats().tracked_count == 0);
+    auto failing_ops = kFakeOps;
+    failing_ops.set_nice = [](pid_t, int) { return false; };
+    assert(ctrl.DemoteExistingTasks(failing_ops) == 0);
+    assert(ctrl.ReadStats().tracked_count == 0);
+
+    assert(ctrl.DemoteExistingTasks(kFakeOps) == kBgThreadMaxTracked);
+    assert(FindTask(65)->nice == -8);
+    assert(ctrl.InterceptSetPriority(true, kFakeOps, FakeOriginalSetPriority,
+                                     PRIO_PROCESS, 65, -17) == 0);
+    assert(g_last_orig_prio == -17 && FindTask(65)->nice == -17);
+    assert(ctrl.InterceptSetPriority(true, kFakeOps, FakeOriginalSetPriority,
+                                     PRIO_PROCESS, 1, -12) == 0);
+    assert(g_last_orig_prio == kBgThreadTargetNice);
+    assert(ctrl.InterceptSetPriority(true, kFakeOps, fail, PRIO_PROCESS, 1, -20) == -1);
+    assert(ctrl.RestoreTrackedTasks(failing_ops) == 0);
+    assert(ctrl.ReadStats().tracked_count == kBgThreadMaxTracked);
+    assert(ctrl.RestoreTrackedTasks(kFakeOps) == kBgThreadMaxTracked);
+    assert(FindTask(1)->nice == -12 && FindTask(65)->nice == -17);
+    puts("bg_thread_priority: capacity, failed mutations, and restore retry passed");
+}
+
+std::promise<void> mutation_entered;
+std::promise<void> resume_mutation;
+
+int PausedOriginal(int which, id_t who, int prio) {
+    mutation_entered.set_value();
+    resume_mutation.get_future().wait();
+    return FakeOriginalSetPriority(which, who, prio);
+}
+
+void TestDisableDuringMutation(bool sweep) {
+    BgThreadPriorityController ctrl = BG_THREAD_PRIORITY_CONTROLLER_INIT;
+    ctrl.Enable();
+    g_tasks = {{77, "theme-frb", -14}};
+    mutation_entered = {};
+    resume_mutation = {};
+    auto entered = mutation_entered.get_future();
+    auto ops = kFakeOps;
+    ops.set_nice = [](pid_t tid, int nice_value) {
+        if (nice_value == kBgThreadTargetNice) {
+            return PausedOriginal(PRIO_PROCESS, tid, nice_value) == 0;
+        }
+        return FakeSetNice(tid, nice_value);
+    };
+    std::thread worker([&] {
+        if (sweep) assert(ctrl.DemoteExistingTasks(ops) == 1);
+        else assert(ctrl.InterceptSetPriority(true, ops, PausedOriginal,
+                                              PRIO_PROCESS, 77, -18) == 0);
+    });
+    entered.wait();
+    assert(ctrl.ReadStats().tracked_count == 1);
+    ctrl.RestoreTrackedTasks(ops);
+    resume_mutation.set_value();
+    worker.join();
+    assert(FindTask(77)->nice == (sweep ? -14 : -18));
+    assert(ctrl.ReadStats().tracked_count == 0);
+    assert(ctrl.ReadStats().restored_scans == 1);
+    // Simulate a hook that sampled the enabled flag just before disable.
+    assert(ctrl.InterceptSetPriority(true, ops, FakeOriginalSetPriority,
+                                     PRIO_PROCESS, 77, -11) == 0);
+    assert(FindTask(77)->nice == -11);
+}
+
 }  // namespace
 
 int main() {
     TestAllowlistStrictness();
     TestInterceptAndRestoreLifecycle();
+    TestCapacityAndRollback();
+    TestDisableDuringMutation(false);
+    TestDisableDuringMutation(true);
     return 0;
 }

@@ -344,8 +344,9 @@ internal class MonetColorSynchronizer(
     val probeDock = activeUser == request.userId &&
       dockGlass.hasAcknowledgement(request.userId, SystemClock.elapsedRealtime()) &&
       isCurrent()
-    val dockAvailable = probeDock && native.isDockGlassAvailable(context)
-    if (probeDock) identities.observe(native.lastGreeting)
+    val dockAvailable = probeDock && (identities.greeting?.let {
+      it.capabilities and NativeMonetProtocol.DOCK_GLASS_CAPABILITY != 0
+    } ?: native.isDockGlassAvailable(context).also { identities.observe(native.lastGreeting) })
     // Select every ACK after the last probe, including authenticated capability rejections.
     val greeting = identities.greeting
     val process = identities.process

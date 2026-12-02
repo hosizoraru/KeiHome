@@ -49,6 +49,24 @@ class CurrentIconSnapshotCacheTest {
     assertFalse(File(dir, "$first.ready").exists())
   }
 
+  @Test fun existsReusesVerifiedStampAcrossHelpersAndRevalidatesOnChange() = inCache { dir, cache ->
+    val archive = cache.file(first)
+    zip(archive)
+    assertTrue(cache.ready(first))
+    val stamp = Files.getLastModifiedTime(archive.toPath())
+    // Keep file key, size, and nanosecond mtime identical to distinguish a metadata hit from a second ZIP scan.
+    archive.writeBytes(ByteArray(archive.length().toInt()))
+    Files.setLastModifiedTime(archive.toPath(), stamp)
+    val reader = CurrentIconSnapshotCache(dir)
+    assertTrue(reader.exists(first))
+    Files.setLastModifiedTime(archive.toPath(), java.nio.file.attribute.FileTime.fromMillis(stamp.toMillis() + 2_000))
+    assertFalse(reader.exists(first))
+    zip(archive)
+    assertTrue(reader.exists(first))
+    RandomAccessFile(archive, "rw").use { it.setLength(it.length() / 2) }
+    assertFalse(reader.exists(first))
+  }
+
   @Test fun markerRemovalFailurePreventsWriterFromOpening() = inCache { dir, cache ->
     zip(cache.file(first))
     val original = cache.file(first).readBytes()

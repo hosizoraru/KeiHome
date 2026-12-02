@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
+import android.os.SystemClock
 import android.os.Process
 import android.provider.Settings
 import android.util.Log
@@ -74,11 +75,41 @@ internal class CrossSurfaceIconCache(
   private val wanted = LinkedHashMap<Key, Unit>(16, 0.75f, true)
   private val pending = linkedSetOf<Key>()
   private val misses = hashSetOf<Key>()
-  private val dynamicMinutes = hashMapOf<Key, Long>()
+  private val retries = SurfaceIconRetries<Key>()
+  private val retryDue = Runnable {
+    synchronized(lock) {
+      if (!active) return@Runnable
+      retries.takeDue(SystemClock.uptimeMillis()).forEach(::enqueueLocked)
+      scheduleRetryLocked()
+    }
+  }
+  private val dynamicMinutes = DynamicIconMinutes<Key>(::queueTickUpdateLocked)
+
+  private fun queueTickUpdateLocked() {
+    if (active && refreshOnMinute) {
+      handler.removeCallbacks(updateTickReceiver)
+      // Debounce unregister slightly so minute rollover or reload does not thrash AMS register/unregister.
+      if (dynamicMinutes.hasIcons) handler.post(updateTickReceiver)
+      else handler.postDelayed(updateTickReceiver, TICK_UNREGISTER_DEBOUNCE_MS)
+    }
+  }
+
+  private val updateTickReceiver = Runnable {
+    val needed = synchronized(lock) { active && dynamicMinutes.hasIcons }
+    observers.setTimeTickEnabled(needed, handler)
+  }
+
+  private fun scheduleRetryLocked() {
+    handler.removeCallbacks(retryDue)
+    retries.nextDeadline?.let { handler.postAtTime(retryDue, it) }
+  }
   private val weatherTemperature = WeatherIconTemperature()
   private val cache = object : LruCache<Key, Bitmap>(
     maxEntries * SurfaceIconSnapshotRenderer.SIZE * SurfaceIconSnapshotRenderer.SIZE * 4,
   ) {
+    override fun entryRemoved(evicted: Boolean, key: Key, oldValue: Bitmap, newValue: Bitmap?) {
+      if (newValue == null) dynamicMinutes.update(key, null)
+    }
     override fun sizeOf(key: Key, value: Bitmap) = value.allocationByteCount
   }
   private var stamp: ThemeFileStamp? = null
@@ -104,7 +135,7 @@ internal class CrossSurfaceIconCache(
     onPaletteChanged = ::paletteChanged,
     onTimeTick = {
       synchronized(lock) {
-        if (active && dynamicMinutes.keys.any { it in wanted }) scheduleReadyLocked()
+        if (active && dynamicMinutes.hasIcons) scheduleReadyLocked()
       }
     },
     onLowMemory = {
@@ -173,7 +204,7 @@ internal class CrossSurfaceIconCache(
         if (minute != System.currentTimeMillis() / 60_000L) cache.remove(key)
       }
       cache.get(key)?.let { return it }
-      if (key in misses || key in pending) return null
+      if (key in misses || key in pending || retries.waiting(key)) return null
       enqueueLocked(key)
     }
     return null
@@ -182,7 +213,7 @@ internal class CrossSurfaceIconCache(
   fun isActive(): Boolean = active && !stopping
 
   fun isSettled(): Boolean = synchronized(lock) {
-    active && !stopping && !appearanceRefreshQueued && pending.isEmpty()
+    active && !stopping && !appearanceRefreshQueued && pending.isEmpty() && !retries.hasRetries
   }
 
   private fun retainWantedLocked(packageName: String, activity: String?): Key {
@@ -195,7 +226,7 @@ internal class CrossSurfaceIconCache(
       keys.remove(oldest)
       pending.remove(oldest)
       misses.remove(oldest)
-      dynamicMinutes.remove(oldest)
+      retries.remove(oldest)
       cache.remove(oldest)
     }
     return key
@@ -244,7 +275,8 @@ internal class CrossSurfaceIconCache(
     cache.evictAll()
     pending.clear()
     misses.clear()
-    dynamicMinutes.clear()
+    retries.clear()
+    handler.removeCallbacks(retryDue)
     notifyReady?.let { handler.removeCallbacks(it) }
     notifyReady = null
   }
@@ -410,6 +442,17 @@ internal class CrossSurfaceIconCache(
         warned = true
         Log.w(TAG, "Themed snapshot unavailable; retaining native app icon", failure)
       }
+      return synchronized(lock) {
+        if (!active || generation != revision.get() || key !in wanted) return@synchronized false
+        pending -= key
+        if (retries.failed(key, SystemClock.uptimeMillis())) {
+          scheduleRetryLocked()
+          false
+        } else {
+          misses += key
+          notifyOnMiss
+        }
+      }
     }
     return publish(key, generation, bitmap, dynamic, now)
   }
@@ -429,8 +472,7 @@ internal class CrossSurfaceIconCache(
         result.lease.zip
       }
       is ProcessThemeArchive.AcquireResult.Unavailable -> {
-        result.failure?.let { throw it }
-        null
+        throw result.failure ?: java.io.IOException("Theme archive temporarily unavailable")
       }
       is ProcessThemeArchive.AcquireResult.Missing -> null
     }
@@ -443,13 +485,14 @@ internal class CrossSurfaceIconCache(
         return@synchronized false
       }
       pending -= key
+      retries.remove(key)
       if (bitmap != null) {
         misses.remove(key)
+        dynamicMinutes.update(key, if (dynamic) now / 60_000L else null)
         cache.put(key, bitmap)
       } else {
         misses += key
       }
-      if (dynamic && bitmap != null) dynamicMinutes[key] = now / 60_000L else dynamicMinutes.remove(key)
       bitmap != null || notifyOnMiss
     }
 
@@ -572,5 +615,6 @@ internal class CrossSurfaceIconCache(
   private companion object {
     const val TAG = "KeiHomeSurfaceIcons"
     const val STOP_TIMEOUT_MS = 5_000L
+    const val TICK_UNREGISTER_DEBOUNCE_MS = 2_000L
   }
 }

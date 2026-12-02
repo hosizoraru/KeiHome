@@ -180,6 +180,29 @@ size_t RunSuite(MamlZipLayout layout) {
     Drop(fresh); Drop(again);
     checks += 2;
 
+    // The next cache miss crosses a disable and re-enable inside the constructor.
+    Setup(layout);
+    files[10] = Key(1, 100);
+    files[11] = Key(2, 200);
+    View retained = Make(10);
+    PublishMamlZipShareOpen([](void* result, void* reader) {
+        kh_maml_zip_share_enabled = 0;
+        ClearMamlZipShareCache();
+        kh_maml_zip_share_enabled = 1;
+        Open(result, reader);
+    });
+    View stale = Make(11);
+    assert(Strong(retained) == 1 && Strong(stale) == 1 && released == 0);
+    PublishMamlZipShareOpen(Open);
+    View reopened = Make(11);
+    assert(reopened.arc() != stale.arc() && parses == 3);
+    Drop(reopened);
+    ClearMamlZipShareCache();
+    assert(released == 1);
+    Drop(stale); Drop(retained);
+    assert(released == 3);
+    checks += 4;
+
     // Capacity: least recently used entry goes first.
     Setup(layout);
     std::vector<View> views;

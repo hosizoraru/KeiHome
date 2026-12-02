@@ -37,7 +37,8 @@ struct BgThreadPriorityStats {
 struct BgThreadTrackedEntry {
     pid_t tid;
     int orig_nice;
-    bool active;
+    bool committed;
+    bool busy;
 };
 
 // Pure allowlist predicate for HyperOS 4 launcher heavy background worker pools
@@ -54,7 +55,11 @@ struct BgThreadPriorityController {
     uint64_t demoted_scans;
     uint64_t restored_scans;
 
-    void ResetForTest();
+    pthread_cond_t idle;
+    uint64_t generation;
+    bool active;
+
+    void Enable();
 
     int InterceptSetPriority(bool enabled, const BgThreadPriorityOps& ops,
                              BgSetPriorityFn original, int which, id_t who,
@@ -65,9 +70,12 @@ struct BgThreadPriorityController {
     BgThreadPriorityStats ReadStats();
 
 private:
-    void RecordLocked(pid_t tid, int orig_nice);
+    BgThreadTrackedEntry* Reserve(pid_t tid, uint64_t* epoch);
+    void Finish(BgThreadTrackedEntry* entry, uint64_t epoch, int nice_value,
+                bool success, bool intercepted, const BgThreadPriorityOps& ops);
+    bool Restore(BgThreadTrackedEntry* entry, const BgThreadPriorityOps& ops);
     static void VisitDemoteTask(pid_t tid, void* ctx);
 };
 
 #define BG_THREAD_PRIORITY_CONTROLLER_INIT \
-    { PTHREAD_MUTEX_INITIALIZER, {}, 0u, 0u, 0u }
+    { PTHREAD_MUTEX_INITIALIZER, {}, 0u, 0u, 0u, PTHREAD_COND_INITIALIZER, 0u, false }

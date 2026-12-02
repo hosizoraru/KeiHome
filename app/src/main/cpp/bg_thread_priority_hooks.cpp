@@ -124,46 +124,40 @@ constexpr BgSetPriorityFn kSlotHandlers[kTargetCount] = {
 };
 
 struct LibraryMatch {
-    const char* target;
+    bool pending;
     void* base;
     size_t count;
 };
 
 int FindLibraryBase(dl_phdr_info* info, size_t, void* opaque) {
-    auto* match = static_cast<LibraryMatch*>(opaque);
+    auto* matches = static_cast<LibraryMatch*>(opaque);
     const char* path = info->dlpi_name;
     if (path == nullptr) return 0;
     const char* slash = strrchr(path, '/');
     const char* base_name = slash != nullptr ? slash + 1 : path;
-    if (strcmp(base_name, match->target) != 0) return 0;
-    ++match->count;
-    if (match->count == 1u) {
-        match->base = reinterpret_cast<void*>(info->dlpi_addr);
+    for (size_t i = 0; i < kTargetCount; ++i) {
+        auto& match = matches[i];
+        if (match.pending && strcmp(base_name, kTargetLibraries[i]) == 0) {
+            ++match.count;
+            match.base = reinterpret_cast<void*>(info->dlpi_addr);
+        }
     }
     return 0;
 }
 
-void TryInstallSlot(size_t slot) {
+bool TryInstallSlot(size_t slot, const LibraryMatch& match) {
+    if (!match.count) return false;
     uint32_t expected = 0u;
     if (!__atomic_compare_exchange_n(&g_slot_state[slot], &expected, uint32_t{1},
-                                     false, __ATOMIC_ACQ_REL,
-                                     __ATOMIC_ACQUIRE)) {
-        return;
-    }
-
-    LibraryMatch match{kTargetLibraries[slot], nullptr, 0u};
-    dl_iterate_phdr(FindLibraryBase, &match);
-    if (match.count == 0u) {
-        // Library not loaded yet; leave pending for subsequent library-load callback.
-        __atomic_store_n(&g_slot_state[slot], uint32_t{0}, __ATOMIC_RELEASE);
-        return;
+                                     false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+        return false;
     }
     if (match.count != 1u || match.base == nullptr) {
         __atomic_store_n(&g_slot_state[slot], uint32_t{3}, __ATOMIC_RELEASE);
         __android_log_print(ANDROID_LOG_WARN, kLogTag,
                             "%s skipped: ambiguous load count=%zu",
                             kTargetLibraries[slot], match.count);
-        return;
+        return false;
     }
 
     if (InstallPltHook(match.base, "setpriority",
@@ -175,7 +169,7 @@ void TryInstallSlot(size_t slot) {
         __android_log_print(ANDROID_LOG_WARN, kLogTag,
                             "%s setpriority PLT hook unavailable",
                             kTargetLibraries[slot]);
-        return;
+        return false;
     }
     __atomic_store_n(&g_slot_state[slot], uint32_t{2}, __ATOMIC_RELEASE);
     __atomic_store_n(&kh_bg_thread_priority_installed, uint32_t{1},
@@ -184,23 +178,29 @@ void TryInstallSlot(size_t slot) {
                         "setpriority PLT hook installed for %s (target_nice=%d)",
                         kTargetLibraries[slot], kBgThreadTargetNice);
 
-    // If governance is already active in com.miui.home, sweep newly spawned threads.
-    if (__atomic_load_n(&kh_bg_thread_priority_enabled, __ATOMIC_ACQUIRE) == 1u &&
-            IsAuthorizedLauncherProcess()) {
-        const size_t demoted = g_controller.DemoteExistingTasks(kAndroidOps);
-        if (demoted > 0u) {
-            __android_log_print(ANDROID_LOG_INFO, kLogTag,
-                                "post-load sweep after %s: demoted=%zu",
-                                kTargetLibraries[slot], demoted);
-        }
+    return true;
+}
+
+bool InstallPendingSlots() {
+    LibraryMatch matches[kTargetCount]{};
+    bool pending = false;
+    for (size_t i = 0; i < kTargetCount; ++i) {
+        matches[i].pending = __atomic_load_n(&g_slot_state[i], __ATOMIC_ACQUIRE) == 0;
+        pending |= matches[i].pending;
     }
+    if (!pending) return false;
+    dl_iterate_phdr(FindLibraryBase, matches);
+    bool installed = false;
+    for (size_t i = 0; i < kTargetCount; ++i) installed |= TryInstallSlot(i, matches[i]);
+    return installed;
 }
 
 }  // namespace
 
 void InstallBgThreadPriority() {
-    for (size_t i = 0u; i < kTargetCount; ++i) {
-        TryInstallSlot(i);
+    if (InstallPendingSlots() && IsAuthorizedLauncherProcess() &&
+            __atomic_load_n(&kh_bg_thread_priority_enabled, __ATOMIC_ACQUIRE)) {
+        g_controller.DemoteExistingTasks(kAndroidOps);
     }
 }
 
@@ -218,7 +218,8 @@ void SetBgThreadPriorityEnabled(bool enabled) {
 
     if (enabled) {
         __atomic_store_n(&g_authorized_launcher_pid, getpid(), __ATOMIC_RELEASE);
-        InstallBgThreadPriority();
+        g_controller.Enable();
+        InstallPendingSlots();
         const size_t demoted = g_controller.DemoteExistingTasks(kAndroidOps);
         const auto stats = g_controller.ReadStats();
         __android_log_print(

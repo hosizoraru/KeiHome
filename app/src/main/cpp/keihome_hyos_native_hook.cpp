@@ -32,14 +32,6 @@ using NativeOnModuleLoaded = void (*)(const char*, void*);
 volatile uint32_t g_hook_state = 0u;
 uint32_t g_existing_snapshot = 0u;
 
-bool EndsWith(const char* value, const char* suffix) {
-    if (value == nullptr || suffix == nullptr) return false;
-    const size_t value_length = strlen(value);
-    const size_t suffix_length = strlen(suffix);
-    return value_length >= suffix_length &&
-           strcmp(value + value_length - suffix_length, suffix) == 0;
-}
-
 bool StringsEqual(const char* value, const char* expected) {
     return value != nullptr && expected != nullptr && strcmp(value, expected) == 0;
 }
@@ -139,28 +131,23 @@ void OnLsposedLibraryLoaded(const char* name, void* handle) {
 }
 
 void HandleLoadedLibrary(const char* name, void* handle, bool fresh_load) {
-    if (name == nullptr || handle == nullptr || !IsLauncherHookProcess()) return;
-    if (EndsWith(name, "librust_maml_sdk.so")) {
-        if (!IsTabletLauncherDevice()) InstallMamlZipRelease();
-        InstallBgThreadPriority();
-        return;
-    }
-    if (EndsWith(name, "libapp_launcher.so")) {
-        InstallWallpaperReconnect();
-        InstallBgThreadPriority();
-        return;
-    }
-    if (EndsWith(name, "libresources_frb.so")) {
-        InstallBgThreadPriority();
-        return;
-    }
-    if (EndsWith(name, kHyperRuntimeName)) {
-        EnsureLsposedMadviseGuard(name);
-        return;
-    }
-    if (EndsWith(name, kDartLibraryName)) {
-        InstallWallpaperReconnect();
-        InstallBgThreadPriority();
+    if (name == nullptr || handle == nullptr) return;
+    const char* slash = strrchr(name, '/');
+    const char* basename = slash ? slash + 1 : name;
+    const bool maml = StringsEqual(basename, "librust_maml_sdk.so");
+    const bool launcher = StringsEqual(basename, "libapp_launcher.so");
+    const bool resources = StringsEqual(basename, "libresources_frb.so");
+    const bool runtime = StringsEqual(basename, kHyperRuntimeName);
+    const bool dart = StringsEqual(basename, kDartLibraryName);
+    if (!(maml || launcher || resources || runtime || dart)) return;
+    if (!IsLauncherHookProcess()) return;
+
+    // BackfillLoadedLibraries already batches the priority hooks after dispatch.
+    if (fresh_load && (maml || launcher || resources || dart)) InstallBgThreadPriority();
+    if (maml && !IsTabletLauncherDevice()) InstallMamlZipRelease();
+    if (launcher || dart) InstallWallpaperReconnect();
+    if (runtime) EnsureLsposedMadviseGuard(name);
+    if (dart) {
         if (IsTabletLauncherDevice()) {
             // Diagnostic-only admission is safe even for an already running
             // Pad isolate. It neither probes nor patches its Dart factories.

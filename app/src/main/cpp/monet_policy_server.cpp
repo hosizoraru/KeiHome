@@ -13,6 +13,7 @@
 #include "bg_thread_priority_hooks.h"
 #include "monet_image_recovery.h"
 #include "maml_zip_release_hooks.h"
+#include "maml_zip_share.h"
 #include <android/binder_ibinder.h>
 #include <android/binder_parcel.h>
 #include <dlfcn.h>
@@ -386,7 +387,10 @@ void SetIconDimming(uint32_t enabled, uint32_t brightness) {
 void DisableIconDimming() { SetIconDimming(0u, kNativeIconDimmingMaxBrightness); }
 
 void DisableMamlZipShare() {
-    __atomic_store_n(&kh_maml_zip_share_enabled, uint32_t{0}, __ATOMIC_RELEASE);
+    if (!__atomic_exchange_n(&kh_maml_zip_share_enabled, uint32_t{0}, __ATOMIC_ACQ_REL)) return;
+#if defined(__ANDROID__)
+    ClearMamlZipShareCache();
+#endif
 }
 
 void DisableMamlZipRelease() {
@@ -515,8 +519,8 @@ bool CommitMamlZipShareCommand(PolicyState* state, const RequestHeader& header, 
     const bool enabled = header.foreground == 1u;
     state->maml_zip_share_expires_at = enabled
             ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
-    __atomic_store_n(&kh_maml_zip_share_enabled, enabled ? uint32_t{1} : uint32_t{0},
-                     __ATOMIC_RELEASE);
+    if (enabled) __atomic_store_n(&kh_maml_zip_share_enabled, uint32_t{1}, __ATOMIC_RELEASE);
+    else DisableMamlZipShare();
     return true;
 }
 

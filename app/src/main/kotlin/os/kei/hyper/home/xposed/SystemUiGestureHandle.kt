@@ -181,12 +181,15 @@ internal class SystemUiGestureHandleController(
       if (closed || view.id != handleId || view.display?.displayId != Display.DEFAULT_DISPLAY) {
         chain.proceed()
       } else {
+        val activeHide = hideOnLauncherActive
+        val tint = color
+        val isPlain = plainHandle?.get() === view
+        if (!activeHide && !glassOn && tint == null && !isPlain) return@Hooker chain.proceed()
         val imeVisible = view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
-        if (hideOnLauncherActive && !imeVisible) {
+        if (activeHide && !imeVisible) {
           return@Hooker null
         }
-        val tint = color
-        val plain = plainHandle?.get() === view && !imeVisible
+        val plain = isPlain && !imeVisible
         if (!glassOn && tint == null && !plain) {
           chain.proceed()
         } else {

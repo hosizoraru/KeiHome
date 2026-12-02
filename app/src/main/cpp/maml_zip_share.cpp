@@ -27,6 +27,7 @@ struct Entry {
 pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 Entry entries[kMamlZipShareCapacity]{};
 size_t count = 0;
+uint64_t generation = 0;
 uint64_t use_clock = 0;
 ZipArchiveOpen open_fn = nullptr;
 ZipSharedRelease release_fn = nullptr;
@@ -93,6 +94,21 @@ void PublishMamlZipShareOpen(ZipArchiveOpen open) {
     __atomic_store_n(&open_fn, open, __ATOMIC_RELEASE);
 }
 
+void ClearMamlZipShareCache() {
+    void* detached[kMamlZipShareCapacity];
+    pthread_mutex_lock(&lock);
+    ++generation;
+    const size_t detached_count = count;
+    for (size_t i = 0; i < count; ++i) {
+        detached[i] = entries[i].shared;
+        entries[i] = {};
+    }
+    count = 0;
+    use_clock = 0;
+    pthread_mutex_unlock(&lock);
+    for (size_t i = 0; i < detached_count; ++i) Drop(detached[i]);
+}
+
 void MamlZipShareOpen(void* result, void* reader) {
     const ZipArchiveOpen open = Original();
     const ZipFileIdentity identity = __atomic_load_n(&identity_fn, __ATOMIC_ACQUIRE);
@@ -128,6 +144,7 @@ void MamlZipShareOpen(void* result, void* reader) {
         }
     }
 
+    uint64_t parse_generation = 0;
     MamlZipKey key{};
     if (!shared) {
         if (!identity(fd, &key)) {
@@ -136,6 +153,13 @@ void MamlZipShareOpen(void* result, void* reader) {
             return;
         }
         pthread_mutex_lock(&lock);
+        if (!__atomic_load_n(&kh_maml_zip_share_enabled, __ATOMIC_ACQUIRE)) {
+            pthread_mutex_unlock(&lock);
+            Count(&MamlZipShareStats::bypassed);
+            open(result, reader);
+            return;
+        }
+        parse_generation = generation;
         for (size_t i = 0; i < count; ++i) {
             if (!Same(entries[i].key, key)) continue;
             shared = entries[i].shared;
@@ -177,12 +201,17 @@ void MamlZipShareOpen(void* result, void* reader) {
     MamlZipKey after{};
     if (parsed_fd != fd || !identity(fd, &after) || !Same(after, key)) return;
     if (!shared) return;
-    __atomic_fetch_add(Strong(shared), 1, __ATOMIC_RELAXED);
 
     void* dropped[kMamlZipShareCapacity + 1];
     size_t drops = 0;
     bool raced = false;
     pthread_mutex_lock(&lock);
+    if (parse_generation != generation ||
+            !__atomic_load_n(&kh_maml_zip_share_enabled, __ATOMIC_ACQUIRE)) {
+        pthread_mutex_unlock(&lock);
+        return;
+    }
+    __atomic_fetch_add(Strong(shared), 1, __ATOMIC_RELAXED);
     for (size_t i = 0; i < count; ++i) raced = raced || Same(entries[i].key, key);
     if (raced) {
         dropped[drops++] = shared;
@@ -272,11 +301,7 @@ bool MamlThemeArchiveIdentity(int fd, MamlZipKey* key) {
 
 #ifndef __ANDROID__
 void ResetMamlZipShareForTest() {
-    pthread_mutex_lock(&lock);
-    for (size_t i = 0; i < count; ++i) Drop(entries[i].shared);
-    count = 0;
-    use_clock = 0;
-    pthread_mutex_unlock(&lock);
+    ClearMamlZipShareCache();
     __atomic_store_n(&open_fn, nullptr, __ATOMIC_RELEASE);
     __atomic_store_n(&release_fn, nullptr, __ATOMIC_RELEASE);
     __atomic_store_n(&identity_fn, nullptr, __ATOMIC_RELEASE);

@@ -16,6 +16,11 @@ import android.provider.Settings
 import android.os.OperationCanceledException
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicBoolean
+import os.kei.hyper.home.data.DockGlassPreferences
+import os.kei.hyper.home.data.LauncherGlassPreferences
+import os.kei.hyper.home.data.LauncherIconDimmingPreferences
+import os.kei.hyper.home.data.LauncherLabelPreferences
+import os.kei.hyper.home.data.LauncherPerformancePreferences
 import os.kei.hyper.home.data.MonetAction
 import os.kei.hyper.home.data.ThemeEffectsPreferences
 import os.kei.hyper.home.status.IconRefreshReceipt
@@ -70,6 +75,8 @@ internal class MonetColorMonitor(
   fun awaitStopped(deadlineNanos: Long): Boolean = lifecycle.awaitStopped(deadlineNanos) &&
     synchronizer.awaitStopped(deadlineNanos)
 
+  private enum class Material { BG_PRIORITY, ZIP_SHARE, ZIP_RELEASE, GLASS, DOCK, LABELS, DIMMING, THEME }
+
   private inner class Watch(private val context: Context) : MonitorWorker {
     // In system_server, service calls can hold AMS/Settings locks on this thread.
     // Background nice would also deprioritize the owner while UI callers wait.
@@ -83,12 +90,21 @@ internal class MonetColorMonitor(
     override val cleanupComplete: Boolean get() = closed && registrations.complete
     private var cleanupQueued = false
     private val displayExecutor = RetiringDisplayListenerExecutor { handler.post(it) }
+    private var lastCornerQ8: Int? = null
     private val displayListener = object : DisplayManager.DisplayListener {
       override fun onDisplayAdded(displayId: Int) = Unit
       override fun onDisplayRemoved(displayId: Int) = Unit
       override fun onDisplayChanged(displayId: Int) {
-        if (!closed && displayId == Display.DEFAULT_DISPLAY &&
-          os.kei.hyper.home.data.DockGlassPreferences.read(materialPreferences)) requestMaterials()
+        if (closed || displayId != Display.DEFAULT_DISPLAY) return
+        if (!DockGlassPreferences.read(materialPreferences)) {
+          lastCornerQ8 = null
+          return
+        }
+        val corner = DockScreenCorners.readQ8(context)
+        if (corner != lastCornerQ8) {
+          lastCornerQ8 = corner
+          requestMaterials(Material.DOCK)
+        }
       }
     }
     private var retryDelay = 1_000L
@@ -115,13 +131,19 @@ internal class MonetColorMonitor(
       requestStatus()
     }
     private val materialListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-      if (key == null || key == ThemeEffectsPreferences.KEY ||
-        key == os.kei.hyper.home.data.LauncherLabelPreferences.KEY ||
-        os.kei.hyper.home.data.LauncherIconDimmingPreferences.affects(key) ||
-        os.kei.hyper.home.data.LauncherPerformancePreferences.affects(key) ||
-        os.kei.hyper.home.data.DockGlassPreferences.isPreferenceKey(key) ||
-        key == os.kei.hyper.home.data.LauncherGlassPreferences.KEY ||
-        key == os.kei.hyper.home.data.LauncherGlassPreferences.SEARCH_KEY) requestMaterials()
+      val channel = when {
+        key == null -> null
+        key == ThemeEffectsPreferences.KEY -> Material.THEME
+        key == LauncherPerformancePreferences.KEY_BG_THREAD_PRIORITY -> Material.BG_PRIORITY
+        key == LauncherPerformancePreferences.KEY_MAML_ZIP_SHARE -> Material.ZIP_SHARE
+        key == LauncherPerformancePreferences.KEY_MAML_ZIP_RELEASE -> Material.ZIP_RELEASE
+        key == LauncherLabelPreferences.KEY -> Material.LABELS
+        LauncherIconDimmingPreferences.affects(key) -> Material.DIMMING
+        DockGlassPreferences.isPreferenceKey(key) -> Material.DOCK
+        key == LauncherGlassPreferences.KEY || key == LauncherGlassPreferences.SEARCH_KEY -> Material.GLASS
+        else -> return@OnSharedPreferenceChangeListener
+      }
+      if (!closed) handler.post { requestMaterials(channel) }
     }
     private val wallpaperDirty = AtomicBoolean(true)
     private val wallpaperListener = WallpaperManager.OnColorsChangedListener { _, _ ->
@@ -185,73 +207,54 @@ internal class MonetColorMonitor(
       }
     }
 
-    private val retryMaterials = Runnable { requestMaterials() }
+    // All mutations, including preference notifications, are serialized on the monitor handler.
+    private val dirtyMaterials = java.util.EnumSet.noneOf(Material::class.java)
 
-    private fun requestMaterials() {
+    private fun requestMaterials(channel: Material? = null) {
       if (closed) return
-      handler.removeCallbacks(retryMaterials)
+      if (channel == null) dirtyMaterials.addAll(Material.entries) else dirtyMaterials.add(channel)
       handler.removeCallbacks(synchronizeMaterials)
       handler.post(synchronizeMaterials)
     }
 
-    private val synchronizeMaterials = Runnable {
+    private val synchronizeMaterials = Runnable { syncDirtyMaterials() }
+
+    private fun syncDirtyMaterials() {
       val canRun = synchronized(this@Watch) {
-        if (closed || monitorStopped) return@Runnable
+        if (closed || monitorStopped) return
         synchronizer.start()
       }
       if (!canRun) {
         if (!closed) {
-          handler.removeCallbacks(retryMaterials)
-          handler.postDelayed(retryMaterials, 1_000L)
+          handler.removeCallbacks(synchronizeMaterials)
+          handler.postDelayed(synchronizeMaterials, 1_000L)
         }
-        return@Runnable
+        return
       }
-      try {
-        connectMaterialPreferences()
+      connectMaterialPreferences()
+      val channels = dirtyMaterials.clone()
+      dirtyMaterials.clear()
+      for (channel in Material.entries) {
+        if (channel !in channels) continue
         try {
-          synchronizer.synchronizeBgThreadPriority(context, materialPreferences) { !closed }
+          when (channel) {
+            Material.BG_PRIORITY -> synchronizer.synchronizeBgThreadPriority(context, materialPreferences) { !closed }
+            Material.ZIP_SHARE -> synchronizer.synchronizeMamlZipShare(context, materialPreferences) { !closed }
+            Material.ZIP_RELEASE -> synchronizer.synchronizeMamlZipRelease(context, materialPreferences) { !closed }
+            Material.GLASS -> if (synchronizer.synchronizeLauncherGlass(context, materialPreferences) { !closed } && !closed)
+              onLauncherGlassChanged()
+            Material.DOCK -> if (synchronizer.synchronizeDockGlass(context, materialPreferences) { !closed } && !closed)
+              onDockGlassChanged()
+            Material.LABELS -> if (synchronizer.synchronizeLauncherLabels(context, materialPreferences) { !closed } && !closed)
+              onLauncherLabelsChanged()
+            Material.DIMMING -> if (synchronizer.synchronizeIconDimming(context, materialPreferences) { !closed } && !closed)
+              onLauncherIconDimmingChanged()
+            Material.THEME -> if (synchronizer.synchronizeThemeMaterials(context, materialPreferences) { !closed } && !closed)
+              onThemeMaterialsChanged()
+          }
         } catch (failure: Exception) {
           if (!closed) onFailure(failure)
         }
-        try {
-          synchronizer.synchronizeMamlZipShare(context, materialPreferences) { !closed }
-        } catch (failure: Exception) {
-          if (!closed) onFailure(failure)
-        }
-        try {
-          synchronizer.synchronizeMamlZipRelease(context, materialPreferences) { !closed }
-        } catch (failure: Exception) {
-          if (!closed) onFailure(failure)
-        }
-        try {
-          if (synchronizer.synchronizeLauncherGlass(context, materialPreferences) { !closed } && !closed)
-            onLauncherGlassChanged()
-        } catch (failure: Exception) {
-          if (!closed) onFailure(failure)
-        }
-        try {
-          if (synchronizer.synchronizeDockGlass(context, materialPreferences) { !closed } && !closed)
-            onDockGlassChanged()
-        } catch (failure: Exception) {
-          if (!closed) onFailure(failure)
-        }
-        try {
-          if (synchronizer.synchronizeLauncherLabels(context, materialPreferences) { !closed } && !closed)
-            onLauncherLabelsChanged()
-        } catch (failure: Exception) {
-          if (!closed) onFailure(failure)
-        }
-        try {
-          if (synchronizer.synchronizeIconDimming(context, materialPreferences) { !closed } && !closed)
-            onLauncherIconDimmingChanged()
-        } catch (failure: Exception) {
-          if (!closed) onFailure(failure)
-        }
-        if (synchronizer.synchronizeThemeMaterials(context, materialPreferences) { !closed } && !closed) {
-          onThemeMaterialsChanged()
-        }
-      } catch (failure: Exception) {
-        if (!closed) onFailure(failure)
       }
     }
 
@@ -317,7 +320,8 @@ internal class MonetColorMonitor(
           // Renew the independent opt-in before any Monet-OFF/manual/no-palette early return.
           // A rejected optional opcode does not change normal Monet retry/publication state.
           handler.removeCallbacks(synchronizeMaterials)
-          synchronizeMaterials.run()
+          dirtyMaterials.addAll(Material.entries)
+          syncDirtyMaterials()
           val result = synchronizer.synchronize(
             context, observer, actionPreferences, wallpaperDirty.getAndSet(false),
           ) { !closed }
@@ -412,6 +416,7 @@ internal class MonetColorMonitor(
             // after quit, even when the delegate's listener generation was cancelled.
             // A failed registration reply must not discard possible framework ownership.
             registrations.own { it.unregisterDisplayListener(displayListener) }
+            lastCornerQ8 = DockScreenCorners.readQ8(context)
             it.registerDisplayListener(
               displayExecutor,
               DisplayManager.EVENT_TYPE_DISPLAY_ADDED or DisplayManager.EVENT_TYPE_DISPLAY_CHANGED or

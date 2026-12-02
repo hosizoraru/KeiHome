@@ -67,6 +67,8 @@ internal class SplashIconFallbackRuntime(
     val make = drawer.getDeclaredMethod("makeSplashScreenContentView", Context::class.java,
       info, Int::class.javaPrimitiveType, java.util.function.Consumer::class.java)
     replace(make, "$PREFIX.request", XposedInterface.Hooker { chain ->
+      if (!enabled.get() && (chain.getArg(0) as? Context)?.packageName != BuildConfig.APPLICATION_ID &&
+        current.get() == null) return@Hooker chain.proceed()
       if (!lifecycle.enter()) chain.proceed() else try {
         val request = guard.run<Request?>(null) {
           val context = chain.getArg(0) as Context
@@ -85,6 +87,7 @@ internal class SplashIconFallbackRuntime(
     })
     val read = drawer.getDeclaredMethod("getWindowAttrs", Context::class.java, attrs)
     replace(read, "$PREFIX.attributes", XposedInterface.Hooker { chain ->
+      if (current.get() == null) return@Hooker chain.proceed()
       val original = chain.proceed()
       if (lifecycle.enter()) try {
         guard.run(Unit) { current.get()?.attrs = chain.getArg(1) }

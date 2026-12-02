@@ -16,6 +16,25 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class RawIconArchiveTest {
+  @Test fun distinctAliasSourcesShareOneDestinationSortedBatch() {
+    val aliases = linkedMapOf("c" to "one", "a" to "two", "b" to "three")
+    assertEquals(listOf(listOf("a" to "two", "b" to "three", "c" to "one")), RawIconArchive.aliasBatches(aliases))
+  }
+
+  @Test fun repeatedAliasSourcesUseFirstAvailableBatch() {
+    val aliases = linkedMapOf("f" to "z", "e" to "x", "d" to "y", "c" to "x", "b" to "y", "a" to "x")
+    assertEquals(listOf(listOf("a" to "x", "b" to "y", "f" to "z"), listOf("c" to "x", "d" to "y"),
+      listOf("e" to "x")), RawIconArchive.aliasBatches(aliases))
+  }
+
+  @Test fun largeAliasSetUsesOneBatchPerSourceOccurrence() {
+    val aliases = (0 until 100_000).associate { it.toString().padStart(6, '0') to (it % 25_000).toString() }
+    val batches = RawIconArchive.aliasBatches(aliases)
+    assertEquals(4, batches.size)
+    assertEquals(aliases.entries.map { it.toPair() }, batches.flatten())
+    assertTrue(batches.all { it.size == 25_000 })
+  }
+
   @Test fun diskStagedEntriesReplaceResourcesWithoutRetainingPayloads() {
     val directory = java.nio.file.Files.createTempDirectory("icon-spool-test").toFile()
     try {

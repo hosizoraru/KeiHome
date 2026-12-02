@@ -198,23 +198,7 @@ internal object RawIconArchive {
           check()
           raw.select(name, name, ZipSource.COMPRESSION_NO_CHANGE, 0)
         }
-        // Group raw aliases into minimal ZipSource batches so a source entry can be both
-        // kept under its original name and aliased to one or more destination names cleanly.
-        val aliasBatches = mutableListOf<MutableList<Pair<String, String>>>()
-        if (resolvedAliases.isNotEmpty()) {
-          val sortedAliases = resolvedAliases.entries.sortedBy { it.key }
-          for ((dest, src) in sortedAliases) {
-            var placed = false
-            for (batch in aliasBatches) {
-              if (batch.none { it.second == src }) {
-                batch += dest to src
-                placed = true
-                break
-              }
-            }
-            if (!placed) aliasBatches += mutableListOf(dest to src)
-          }
-        }
+        val aliasBatches = aliasBatches(resolvedAliases)
         ZipArchive(target).use { archive ->
           checkpoint(forceStat = true)
           onProgress?.invoke(0, total)
@@ -263,6 +247,19 @@ internal object RawIconArchive {
       }
       throw failure
     }
+  }
+
+  internal fun aliasBatches(aliases: Map<String, String>): List<List<Pair<String, String>>> {
+    val batches = mutableListOf<MutableList<Pair<String, String>>>()
+    val nextBatchBySource = HashMap<String, Int>()
+    for ((dest, src) in aliases.entries.sortedBy { it.key }) {
+      // Earlier occurrences occupy every preceding batch, exactly as in first-fit order.
+      val index = nextBatchBySource[src] ?: 0
+      if (index == batches.size) batches.add(mutableListOf())
+      batches[index] += dest to src
+      nextBatchBySource[src] = index + 1
+    }
+    return batches
   }
 
   private data class Metadata(

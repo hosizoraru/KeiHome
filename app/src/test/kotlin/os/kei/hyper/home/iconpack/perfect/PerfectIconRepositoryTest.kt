@@ -676,6 +676,48 @@ class PerfectIconRepositoryTest {
     }
   }
 
+  @Test fun warmSnapshotReusesValidatedStylesAndObservesRewriteCorruptionAndDeletion() = runBlocking {
+    val fixture = Fixture(temporary.newFolder())
+    val repo = fixture.repo
+    fixture.sync(repo)
+    val initial = requireNotNull(repo.catalog())
+    assertSame(initial.styles, repo.localStatus().catalog?.styles)
+    val file = File(fixture.root, "catalog.json")
+    val originalTime = file.lastModified()
+    val original = file.readText()
+    val updated = original.replace(initial.revision, "2".repeat(40))
+    assertEquals(original.length, updated.length)
+    file.writeText(updated)
+    assertTrue(file.setLastModified(originalTime + 2_000))
+    assertEquals("2".repeat(40), repo.catalog()?.revision)
+    file.writeText("{")
+    assertNull(repo.catalog())
+    file.writeText(original)
+    assertEquals(initial, repo.catalog())
+    assertTrue(file.delete())
+    assertNull(repo.catalog())
+    assertEquals(1, fixture.backend.fetches)
+  }
+
+  @Test fun dynamicNightReservationsShareCapacityAndOversizedGroupsRunAlone() = runBlocking {
+    withTimeout(5_000) {
+      val budget = DynamicNightByteBudget(10)
+      val first = budget.acquire(4)
+      val second = budget.acquire(6)
+      val oversized = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { budget.acquire(11) }
+      assertFalse(oversized.isCompleted)
+      budget.release(first)
+      kotlinx.coroutines.yield()
+      assertFalse(oversized.isCompleted)
+      budget.release(second)
+      val exclusive = oversized.await()
+      val small = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { budget.acquire(1) }
+      assertFalse(small.isCompleted)
+      budget.release(exclusive)
+      budget.release(small.await())
+    }
+  }
+
   @Test fun localCatalogAndMissingSnapshotGenerationNeverUseNetwork() = runBlocking {
     val f = Fixture(temporary.newFolder())
     assertNull(f.repo.catalog())

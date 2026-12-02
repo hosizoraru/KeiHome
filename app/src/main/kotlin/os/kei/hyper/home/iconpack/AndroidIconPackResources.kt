@@ -57,20 +57,25 @@ internal class AndroidIconPackResources(
 
   fun index(info: PackageInfo, file: File? = null, check: () -> Unit = {}): AndroidIconPackIndex? {
     val app = info.applicationInfo ?: throw IconPackException("APK has no application resources")
-    val parsed = mutableMapOf<String, IconAppFilter?>()
+    val parsed = mutableMapOf<String, IconAppFilter>()
     fun open(dark: Boolean) = if (file == null) installed(app, dark) else archive(file, dark, info)
-    fun read(dark: Boolean): Pair<IconAppFilter?, String?> = open(dark).use { session ->
-      val filter = filter(session, dark, parsed, check)
+    check()
+    val xmlId: Int
+    val rawId: Int
+    val (light, label) = open(false).use { session ->
+      val resources = session.resources
+      xmlId = resources.getIdentifier("appfilter", "xml", session.packageName)
+      rawId = if (xmlId == 0) resources.getIdentifier("appfilter", "raw", session.packageName) else 0
+      val light = filter(session, false, xmlId, rawId, parsed, check)
+      // Resource IDs span configurations. With neither ID, the only candidate is the shared asset.
+      if (light == null && xmlId == 0 && rawId == 0) return null
       val label = app.nonLocalizedLabel?.toString() ?: app.labelRes.takeIf { it != 0 }?.let {
-        runCatching { session.resources.getText(it).toString() }.getOrNull()
+        runCatching { resources.getText(it).toString() }.getOrNull()
       }
-      filter to label
+      light to label
     }
     check()
-    val (light, label) = read(false)
-    check()
-    val (dark, _) = read(true)
-    if (light == null && dark == null) return null
+    val dark = open(true).use { filter(it, true, xmlId, rawId, parsed, check) }
     val keys = light?.mappings.orEmpty().keys + dark?.mappings.orEmpty().keys
     if (keys.isEmpty()) throw IconPackException("Appfilter contains no supported component mappings")
     return AndroidIconPackIndex(info.packageName, label?.take(256) ?: info.packageName,
@@ -81,21 +86,22 @@ internal class AndroidIconPackResources(
       }, light?.notices.orEmpty() + dark?.notices.orEmpty(), light?.directives.orEmpty() + dark?.directives.orEmpty())
   }
 
-  private fun filter(session: Session, dark: Boolean, parsed: MutableMap<String, IconAppFilter?>,
+  private fun filter(session: Session, dark: Boolean, xmlId: Int, rawId: Int,
+    parsed: MutableMap<String, IconAppFilter>,
     check: () -> Unit): IconAppFilter? {
     val resources = session.resources
     val mode = if (dark) IconNightMode.DARK else IconNightMode.LIGHT
-    val xmlId = resources.getIdentifier("appfilter", "xml", session.packageName)
-    fun key(id: Int, type: String): String {
+    fun key(id: Int, type: String): String? {
       val value = android.util.TypedValue()
-      resources.getValue(id, value, true)
+      try { resources.getValue(id, value, true) }
+      catch (_: Resources.NotFoundException) { return null } // e.g. an xml-night-only resource
       return "$type:${value.assetCookie}:${value.string}"
     }
     fun cached(path: String) = parsed[path]?.let { filter ->
       filter.copy(directives = filter.directives.map { it.copy(mode = mode) })
     }
     if (xmlId != 0) {
-      val path = key(xmlId, "xml")
+      val path = key(xmlId, "xml") ?: return null
       if (path in parsed) return cached(path)
       resources.getXml(xmlId).use { parser ->
         val collector = AppFilterParser.Collector(limits, mode)
@@ -130,14 +136,13 @@ internal class AndroidIconPackResources(
         return collector.finish().also { parsed[path] = it }
       }
     }
-    val rawId = resources.getIdentifier("appfilter", "raw", session.packageName)
-    val path = if (rawId != 0) key(rawId, "raw") else "asset:appfilter.xml"
+    val path = if (rawId != 0) (key(rawId, "raw") ?: return null) else "asset:appfilter.xml"
     if (path in parsed) return cached(path)
     val input = if (rawId != 0) resources.openRawResource(rawId) else {
       // Listing the merged asset root scans every archive, including large OEM packages.
       // A direct lookup is sufficient for the only legacy asset name we support.
       try { resources.assets.open("appfilter.xml") }
-      catch (_: java.io.FileNotFoundException) { parsed[path] = null; return null }
+      catch (_: java.io.FileNotFoundException) { return null }
     }
     val bytes = input.use {
       val output = ByteArrayOutputStream()

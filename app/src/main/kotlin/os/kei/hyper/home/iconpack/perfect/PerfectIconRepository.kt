@@ -24,6 +24,10 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +48,22 @@ import os.kei.hyper.home.data.measureDiskCache
 import os.kei.hyper.home.iconpack.NativeAdaptiveIconMask
 import os.kei.hyper.home.iconpack.GeneratedIconPng
 import os.kei.hyper.home.iconpack.NativeDayNightIcon
+
+/** An oversized reservation occupies the whole budget until its ZIP entries have been consumed. */
+internal class DynamicNightByteBudget(private val limit: Long) {
+  init { require(limit > 0) }
+  private val available = MutableStateFlow(limit)
+
+  suspend fun acquire(estimate: Long): Long {
+    val bytes = estimate.coerceIn(1, limit)
+    while (true) {
+      val free = available.first { it >= bytes }
+      if (available.compareAndSet(free, free - bytes)) return bytes
+    }
+  }
+
+  fun release(bytes: Long) { available.update { it + bytes } }
+}
 
 /** Bounds compressed bytes too, including ZIP headers and the final central directory. */
 internal class PerfectIconOutputLimit(
@@ -125,6 +145,7 @@ class PerfectIconRepository internal constructor(
   private val renderedDir get() = File(root, "rendered-static-night")
   private val customStaticDir get() = File(root, "custom-static")
   // Cache metadata from the atomic source pointer, not decoded bitmaps or open ZIP handles.
+  private var snapshotCache: Pair<LocalFileStamp, Snapshot>? = null
   private var fallbackIndex: FallbackIndex? = null
   private var styleSizeCache: Pair<String, Map<String, PerfectIconStyleDetails>>? = null
   private val syncHistory = PerfectSyncHistory(settings::read, settings::write, now)
@@ -476,7 +497,7 @@ class PerfectIconRepository internal constructor(
   /** Metadata/object headers only. Full payload hashes are checked on acquisition and reads. */
   internal suspend fun localStatus(): PerfectLocalStatus = withContext(ioDispatcher) {
     mutex.withLock {
-      val snapshot = localSnapshot()
+      val snapshot = localSnapshot(reuseCached = true)
       if (snapshot == null && isLegacyV2Catalog()) return@withLock PerfectLocalStatus(PerfectLocalHealth.MISSING)
       val knownHash = settings.read("knownSourceHash")
       val corruptHash = settings.read("corruptSourceHash")
@@ -507,6 +528,7 @@ class PerfectIconRepository internal constructor(
           PerfectLocalStatus(PerfectLocalHealth.READY, checked.catalog)
         }
         referenced -> {
+          snapshotCache = null
           val timestamp = settings.read("localCorruptAt")?.toLongOrNull()?.takeIf { it > 0 }
             ?: now().coerceAtLeast(1).also { settings.write("localCorruptAt", it.toString()) }
           PerfectLocalStatus(PerfectLocalHealth.CORRUPT, corruptAtMillis = timestamp)
@@ -523,7 +545,7 @@ class PerfectIconRepository internal constructor(
     progress: (PerfectIconProgress) -> Unit = {},
   ): PerfectIconCatalog? = withContext(ioDispatcher) {
     mutex.withLock {
-      val old = localSnapshot()
+      val old = localSnapshot(reuseCached = !refresh)
       if (!refresh) return@withLock old?.catalog
       // A rejected local cooldown is not a new network attempt.
       if (retryAtMillis() > now()) throw PerfectIconCooldownException(retryAtMillis())
@@ -833,6 +855,7 @@ class PerfectIconRepository internal constructor(
   private suspend fun deleteResourcesLocked(): Long = withContext(NonCancellable) {
     val before = resourceDirectories().sumOf { measureDiskCache(it).total } + snapshotFile.length()
     require(!snapshotFile.exists() || snapshotFile.delete()) { "Cannot remove Perfect Icons source index" }
+    snapshotCache = null
     fallbackIndex = null
     localHealthProbe.invalidate()
     settings.write("knownSourceHash", "")
@@ -879,6 +902,7 @@ class PerfectIconRepository internal constructor(
         val encoded = snapshot.json().toString().toByteArray(Charsets.UTF_8)
         require(encoded.size <= MAX_META)
         atomic(snapshotFile, encoded) { coroutine.ensureActive() }
+        snapshotCache = null
         published = true
         fallbackIndex = null
         localHealthProbe.invalidate()
@@ -964,8 +988,16 @@ class PerfectIconRepository internal constructor(
         true, sizes)
     }
 
-  private fun localSnapshot(): Snapshot? = runCatching {
-    if (!snapshotFile.isFile || snapshotFile.length() > MAX_META) return null
+  private fun localSnapshot(reuseCached: Boolean = false): Snapshot? = runCatching {
+    val stamp = localFileStamp(snapshotFile)
+    require(stamp.size <= MAX_META)
+    val snapshot = snapshotCache?.takeIf { reuseCached && it.first == stamp }?.second ?: parseSnapshot()
+    require(sourceExists(snapshot))
+    if (snapshotCache?.second !== snapshot) snapshotCache = stamp to snapshot
+    snapshot
+  }.onFailure { snapshotCache = null }.getOrNull()
+
+  private fun parseSnapshot(): Snapshot {
     val json = JSONObject(snapshotFile.readText(Charsets.UTF_8))
     require(json.getInt("version") == 3)
     val revision = json.getString("revision")
@@ -997,18 +1029,18 @@ class PerfectIconRepository internal constructor(
         val crc = entry.getLong(3).also { require(it in 0..0xffffffffL) }
         PerfectIconSourceEntry(path, sha, size, crc)
       },
-      available,
+      Collections.unmodifiableList(available),
       json.getLong("updatedAt").also { require(it >= 0) },
       json.getLong("downloadedAt").also { require(it >= 0) },
       json.getInt("count").also { require(it in 0..limits.entries) },
-      json.optBoolean("upToDate", false), store, downloaded,
+      json.optBoolean("upToDate", false), store, Collections.unmodifiableList(downloaded),
       json.optLong("remoteCommittedAt", 0).also { require(it >= 0) },
       json.optString("remoteSubject", "").take(1024),
       json.optLong("transferredBytes", 0).also { require(it >= 0) })
     require(snapshot.entries.sumOf { it.size } <= limits.expanded)
-    require(snapshot.archiveBytes in 0..limits.compressed && sourceExists(snapshot))
-    snapshot
-  }.getOrNull()
+    require(snapshot.archiveBytes in 0..limits.compressed)
+    return snapshot
+  }
 
   private fun sourceExists(snapshot: Snapshot): Boolean = git.exists(snapshot.gitStore)
 
@@ -1083,6 +1115,7 @@ class PerfectIconRepository internal constructor(
       val encoded = snapshot.json().toString().toByteArray(Charsets.UTF_8)
       require(encoded.size <= MAX_META) { "Perfect Icons source index exceeds its size limit" }
       atomic(snapshotFile, encoded) { coroutine.ensureActive() }
+      snapshotCache = null
       published = true
       fallbackIndex = null
       // The pointer is durable. Housekeeping must not turn this successful publication into a failed sync.
@@ -1426,35 +1459,41 @@ class PerfectIconRepository internal constructor(
             }
             // Bounded chunked parallel dynamic-night rendering -> deterministic sorted ZIP writes.
             if (dynamicNight) {
-              for (batch in plan.dynamicGroups.entries.toList().chunked(workers)) {
-                coroutine.ensureActive()
-                val outputs = coroutineScope {
-                  batch.map { (name, dynamicGroup) ->
-                    async(computeDispatcher) {
-                      renderPermits.withPermit {
-                        val workerCtx = currentCoroutineContext()
-                        val check = { workerCtx.ensureActive() }
-                        check()
-                        name to renderDynamicGroup(dynamicGroup.resources, check, read, renderLocks)
+              val budget = DynamicNightByteBudget(DYNAMIC_NIGHT_SHARED_BUDGET_BYTES)
+              for (batch in plan.dynamicGroups.entries.asSequence().chunked(workers)) coroutineScope {
+                var previous: Deferred<Unit>? = null
+                for ((name, group) in batch) {
+                  coroutineContext.ensureActive()
+                  val sourceBytes = group.resources.values.sumOf { it.size }
+                  // Allow for both originals and converted textures, including larger re-encoded assets.
+                  val convertedEstimate = minOf(sourceBytes * 2, DYNAMIC_NIGHT_GROUP_BYTES)
+                  val reserved = budget.acquire(sourceBytes + convertedEstimate)
+                  val predecessor = previous
+                  previous = async(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
+                    try {
+                      val outputGroup = withContext(computeDispatcher) {
+                        val worker = currentCoroutineContext()
+                        renderDynamicGroup(group.resources, { worker.ensureActive() }, read, renderLocks)
                       }
-                    }
-                  }.awaitAll()
-                }
-                for ((name, outputGroup) in outputs) {
-                  val prefix = "layer_animating_icons/$name/"
-                  when (outputGroup) {
-                    DynamicGroupOutput.Original -> {
-                      plan.dynamicGroups.getValue(name).resources.forEach { (path, blob) ->
-                        entry("$prefix$path", read(blob))
+                      // Admission and publication follow plan order. Keep the reservation while waiting.
+                      predecessor?.await()
+                      val prefix = "layer_animating_icons/$name/"
+                      when (outputGroup) {
+                        DynamicGroupOutput.Original -> group.resources.forEach { (path, blob) ->
+                          entry("$prefix$path", read(blob))
+                        }
+                        is DynamicGroupOutput.Derived -> {
+                          outputGroup.live.forEach { (path, bytes) -> entry("$prefix$path", bytes) }
+                          outputGroup.night.forEach { (path, bytes) -> entry("nightmode/$prefix$path", bytes) }
+                          derivedDynamicCount++
+                        }
                       }
-                    }
-                    is DynamicGroupOutput.Derived -> {
-                      outputGroup.live.forEach { (path, bytes) -> entry("$prefix$path", bytes) }
-                      outputGroup.night.forEach { (path, bytes) -> entry("nightmode/$prefix$path", bytes) }
-                      derivedDynamicCount++
+                    } finally {
+                      budget.release(reserved)
                     }
                   }
                 }
+                previous?.await()
               }
             }
             zip.finish()
@@ -1508,7 +1547,7 @@ class PerfectIconRepository internal constructor(
       val bytes = dynamicNightTexture(group.files.getValue(path), path in group.bgAssets,
         check, read, renderLocks) ?: break
       renderedBytes += bytes.size
-      if (renderedBytes > 32L * 1024 * 1024) break
+      if (renderedBytes > DYNAMIC_NIGHT_GROUP_BYTES) break
       converted[path] = bytes
     }
     if (converted.size != group.bgAssets.size + group.foreground.size) return DynamicGroupOutput.Original
@@ -1528,7 +1567,7 @@ class PerfectIconRepository internal constructor(
       converted[path] = bytes
     }
     // Publish the whole closure or none, never a mixture of night and missing day assets.
-    if (converted.keys != group.nightPaths || renderedBytes > 32L * 1024 * 1024) {
+    if (converted.keys != group.nightPaths || renderedBytes > DYNAMIC_NIGHT_GROUP_BYTES) {
       return DynamicGroupOutput.Original
     }
     val originals = group.files.mapValues { (_, blob) -> read(blob) }
@@ -1671,6 +1710,8 @@ class PerfectIconRepository internal constructor(
   }
 
   companion object {
+    private const val DYNAMIC_NIGHT_GROUP_BYTES = 32L * 1024 * 1024
+    private const val DYNAMIC_NIGHT_SHARED_BUDGET_BYTES = 48L * 1024 * 1024
     const val LAYER_CONTRACT = "keihome-perfect-layers-6"
     private const val COOLDOWN_SOURCE = PerfectGitNetworkOptions.UPSTREAM
     private const val MAX_PREVIEW_BYTES = 32L * 1024 * 1024

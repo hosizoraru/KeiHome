@@ -291,6 +291,10 @@ internal object IconPackHandoffs {
                 }
               }
             }
+            light.archive.delete()
+            if (sourceAppearance == IconPackAppearance.SYSTEM) {
+              dark.delete()
+            }
           }
         }
       }
@@ -754,6 +758,7 @@ internal object IconPackHandoffs {
             )
             rawWriteMs = (System.nanoTime() - rawWriteStartNs) / 1_000_000L
           }
+          merged?.delete()
           onProgress(ColorOsGenerationProgress(ColorOsGenerationStage.PACKAGING))
           val mtzStartNs = System.nanoTime()
           val title = xml(pack.displayName)

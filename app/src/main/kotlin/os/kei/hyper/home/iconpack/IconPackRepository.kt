@@ -19,6 +19,38 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+internal data class InstalledPackageVersion(val packageName: String, val version: Long, val updated: Long)
+
+internal class InstalledIconPackCache<T : Any> {
+  private data class Pack<T>(val version: InstalledPackageVersion, val configuration: String, val value: T)
+  private val packs = mutableMapOf<String, Pack<T>>()
+  private val absent = mutableMapOf<String, InstalledPackageVersion>()
+
+  fun getOrLoad(version: InstalledPackageVersion, configuration: String, load: () -> T?): T? {
+    val name = version.packageName
+    synchronized(this) {
+      if (absent[name] == version) return null
+      packs[name]?.let { if (it.version == version && it.configuration == configuration) return it.value }
+    }
+    val value = load()
+    synchronized(this) {
+      if (value == null) {
+        packs.remove(name)
+        absent[name] = version
+      } else {
+        absent.remove(name)
+        packs[name] = Pack(version, configuration, value)
+      }
+    }
+    return value
+  }
+
+  @Synchronized fun retainPackages(names: Set<String>) {
+    packs.keys.retainAll(names)
+    absent.keys.retainAll(names)
+  }
+}
+
 /** App-process catalog only. The native bridge owns loaded-theme observations and apply.
  * No root paths, all-packages permission, package installation, or persistent URI grant. */
 internal class IconPackRepository(
@@ -34,13 +66,12 @@ internal class IconPackRepository(
   private val builtins = BuiltinIconPackStore(application.assets, limits)
   private val android = AndroidIconPackResources(application, limits)
   private val importedCache = mutableMapOf<String, IconPackDescriptor>()
-  private data class InstalledKey(val packageName: String, val version: Long, val updated: Long, val configuration: String)
   private data class InstalledPack(val index: AndroidIconPackIndex, val description: IconPackDescription)
-  private val installedCache = mutableMapOf<InstalledKey, InstalledPack?>()
+  private val installedCache = InstalledIconPackCache<InstalledPack>()
   private var builtinCache: IconPackScanResult? = null
   private val builtinMutex = Mutex()
 
-  fun invalidateInstalled() = synchronized(installedCache) { installedCache.clear() }
+  fun invalidateInstalled() = installedCache.retainPackages(emptySet())
 
   suspend fun listBuiltins(): IconPackScanResult = withContext(worker) {
     val mappings = RecommendedIconMappings.snapshot(application)
@@ -91,16 +122,10 @@ internal class IconPackRepository(
       caller.ensureActive()
       try {
         val info = pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0))
-        val key = InstalledKey(pkg, info.longVersionCode, info.lastUpdateTime, configuration)
-        val cached = synchronized(installedCache) { installedCache.containsKey(key) to installedCache[key] }
-        val pack = if (cached.first) cached.second else {
+        val version = InstalledPackageVersion(pkg, info.longVersionCode, info.lastUpdateTime)
+        val pack = installedCache.getOrLoad(version, configuration) {
           android.index(info, check = { caller.ensureActive() })?.let { index ->
             InstalledPack(index, apkDescription(info, check = { caller.ensureActive() }))
-          }.also { value ->
-            synchronized(installedCache) {
-              installedCache.keys.removeAll { it.packageName == pkg }
-              installedCache[key] = value
-            }
           }
         }
         if (pack == null) continue
@@ -111,7 +136,7 @@ internal class IconPackRepository(
       } catch (cancelled: CancellationException) { throw cancelled
       } catch (failure: Exception) { failures += IconPackFailure(pkg, failure.message ?: "Icon pack cannot be read") }
     }
-    synchronized(installedCache) { installedCache.keys.removeAll { it.packageName !in candidates } }
+    installedCache.retainPackages(candidates)
     if (candidates.size > 2000) failures += IconPackFailure("installed", "Installed-package scan limit exceeded")
     IconPackScanResult(packs.sortedBy { it.displayName.lowercase() }, failures, visibilityLimited = true)
   }

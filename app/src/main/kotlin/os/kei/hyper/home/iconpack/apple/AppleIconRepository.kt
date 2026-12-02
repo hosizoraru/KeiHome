@@ -47,6 +47,25 @@ internal data class AppleArtworkPreview(val app: AppleAppMatch, val light: File,
   val limited: Boolean = false)
 internal class ApplePackSizeException : IOException("Apple pack exceeds 300 MiB")
 
+/** Accessed under the repository's publicationLock. Readers must treat the JSON tree as read-only. */
+internal class ApplePublicationCache(private val file: File, private val parse: (File) -> JSONObject?) {
+  private var length = -1L
+  private var modified = 0L
+  private var value: JSONObject? = null
+
+  fun invalidate() { value = null }
+
+  fun read(): JSONObject? {
+    val size = file.length()
+    val time = file.lastModified()
+    if (size == length && time == modified) value?.let { return it }
+    length = size
+    modified = time
+    value = if (size > 0) parse(file) else null
+    return value
+  }
+}
+
 /** Download cache is evictable; the published immutable pack and user mappings are not. */
 internal class AppleIconRepository(context: Context, private val client: AppleIconClient = AppleIconClient(),
   directory: File = File(context.noBackupFilesDir, "apple-icons"), namespace: String = "apple_icons") {
@@ -61,6 +80,8 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
   private val mutex = Mutex()
   private val matchingMutex = Mutex()
   private val publicationLock = Any()
+  private val publicationCache = ApplePublicationCache(publication, ::readJson)
+  private val cacheWrites = AtomicInteger()
   private val fileLocks = ConcurrentHashMap<String, Any>()
   private val archives = IconPackArchive()
   private val dynamicArtwork = AppleDynamicArtwork(context)
@@ -312,6 +333,7 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
       }
       writeJson(file, JSONObject().put("time", System.currentTimeMillis())
         .put("apps", JSONArray(result.map { it.json() })))
+      pruneImages(emptySet())
       result
     }
   }
@@ -326,12 +348,13 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
 
   suspend fun preview(app: AppleAppMatch, options: AppleIconOptions, refresh: Boolean = false): AppleArtworkPreview = mutex.withLock {
     withContext(Dispatchers.IO) {
+      val writesBefore = cacheWrites.get()
       val effective = options.forApp(app)
       val pair = (if (AppleDynamicArtwork.kind(app, effective) != null) dynamicPair(app, effective) else null)
         ?: (if (!refresh && !app.id.startsWith("system_")) previousPair(app, effective, readPublication()) else null)
         ?: checkNotNull(pair(app, effective, refresh, forceImages = refresh))
       if (refresh) settings.putBoolean("updated.${app.artworkId(effective)}", true)
-      pruneImages(listOfNotNull(pair.light, pair.dark).toSet())
+      if (cacheWrites.get() != writesBefore) pruneImages(listOfNotNull(pair.light, pair.dark).toSet())
       AppleArtworkPreview(app, pair.light, pair.dark, isLimitedMetadata(app, effective))
     }
   }
@@ -340,11 +363,12 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
   suspend fun cachedPreview(app: AppleAppMatch, options: AppleIconOptions): AppleArtworkPreview? = mutex.withLock {
     withContext(Dispatchers.IO) {
       try {
+        val writesBefore = cacheWrites.get()
         val effective = options.forApp(app)
         val pair = (if (AppleDynamicArtwork.kind(app, effective) != null) dynamicPair(app, effective) else null)
           ?: previousPair(app, effective, readPublication())
           ?: pair(app, effective, refresh = false, cacheOnly = true) ?: return@withContext null
-        pruneImages(listOfNotNull(pair.light, pair.dark).toSet())
+        if (cacheWrites.get() != writesBefore) pruneImages(listOfNotNull(pair.light, pair.dark).toSet())
         AppleArtworkPreview(app, pair.light, pair.dark, isLimitedMetadata(app, effective))
       } catch (cancelled: CancellationException) { throw cancelled
       } catch (_: Exception) { null }
@@ -566,6 +590,7 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
       }
       // Replace only after every output is validated; interruption leaves the last pack usable.
       synchronized(publicationLock) {
+        publicationCache.invalidate()
         writeJson(publication, identity.put("digest", digest)
           .put("createdAt", if (previous?.optString("digest") == digest) previous.optLong("createdAt") else System.currentTimeMillis()))
       }
@@ -614,6 +639,7 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
       if (art.limited && old != null && !old.optBoolean("limited")) return
       writeJsonLocked(file, JSONObject().put("template", art.template).put("time", art.checkedAt)
         .put("fallback", art.fallback).put("limited", art.limited).put("catalogVersion", 2))
+      cacheWrites.incrementAndGet()
     }
   }
 
@@ -825,6 +851,7 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
         try {
           temp.writeBytes(bytes)
           check(temp.renameTo(file) || file.isFile) { "Cannot cache Apple image" }
+          cacheWrites.incrementAndGet()
         } finally { temp.delete() }
       }
     }
@@ -951,27 +978,32 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
 
   private fun writeJson(file: File, value: JSONObject) {
     synchronized(fileLock(file)) { writeJsonLocked(file, value) }
+    if (file.parentFile == metadata) cacheWrites.incrementAndGet()
   }
 
   private fun pruneImages(pinned: Set<File>) {
     val files = images.listFiles().orEmpty().filter { it.isFile }
     var size = files.sumOf { it.length() }
-    for (file in files.filterNot { it in pinned }.sortedBy { it.lastModified() }) {
-      if (size <= AppleIconPolicy.MAX_CACHE_BYTES) break
-      val length = file.length()
-      if (file.delete()) size -= length
+    if (size > AppleIconPolicy.MAX_CACHE_BYTES) {
+      for (file in files.filterNot { it in pinned }.sortedBy { it.lastModified() }) {
+        if (size <= AppleIconPolicy.MAX_CACHE_BYTES) break
+        val length = file.length()
+        if (file.delete()) size -= length
+      }
     }
     val records = metadata.listFiles().orEmpty().filter { it.isFile }
     var bytes = records.sumOf { it.length() }
     var count = records.size
-    for (file in records.sortedBy { it.lastModified() }) {
-      if (bytes <= 16L * 1024 * 1024 && count <= 10_000) break
-      val length = file.length()
-      if (file.delete()) { bytes -= length; count-- }
+    if (bytes > 16L * 1024 * 1024 || count > 10_000) {
+      for (file in records.sortedBy { it.lastModified() }) {
+        if (bytes <= 16L * 1024 * 1024 && count <= 10_000) break
+        val length = file.length()
+        if (file.delete()) { bytes -= length; count-- }
+      }
     }
   }
 
-  private fun readPublication(): JSONObject? = synchronized(publicationLock) { readJson(publication) }
+  private fun readPublication(): JSONObject? = synchronized(publicationLock) { publicationCache.read() }
 
   companion object {
     private const val MAX_CONCURRENT_ARTWORK = 6

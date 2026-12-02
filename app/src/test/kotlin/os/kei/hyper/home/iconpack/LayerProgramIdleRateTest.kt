@@ -94,6 +94,24 @@ $view
     ), rateCommandsByTrigger(elements))
   }
 
+  @Test fun resumeTriggersKeepTheirCommandsWithoutLoweringTheRate() {
+    val finish = LayerProgramIdleRate.springSettleMs(0.6, 0.75) + LayerProgramIdleRate.SETTLE_MARGIN_MS
+    for (action in listOf("resume", "init,resume")) {
+      val source = folme(body = lifecycle.replace("action=\"init,present,back_home_cancel\"", "action=\"$action\""))
+      val output = normalized(source)
+      val rewritten = elements(output)
+      assertEquals("0", rewritten.first().attrs["frameRate"])
+      assertEquals(elements(source).filter { it.tag == "FolmeCommand" }, rewritten.filter { it.tag == "FolmeCommand" })
+      assertEquals(action, mapOf(
+        action to emptyList(),
+        "back_home_start" to listOf(rate("120")),
+        "back_home_finish" to listOf(rate("120"), rate("0", "$finish")),
+        "pause" to listOf(rate("0")),
+      ), rateCommandsByTrigger(rewritten))
+      LocalNativeIconValidator.validate(archive(output))
+    }
+  }
+
   @Test fun anAuthoredPauseTriggerLowersTheRateWithoutASecondPauseTrigger() {
     val pause = "<Trigger action=\"pause\"><FolmeCommand target=\"wj\" states=\"'state_end'\" " +
       "command=\"setTo\" config=\"'state_config'\"/></Trigger>\n</ExternalCommands>"
@@ -160,16 +178,24 @@ $view
       "noncanonical rate" to folme(rate = "060"),
       "rate above the display" to folme(rate = "121"),
       "computed rate" to folme(rate = "#second"),
+      "time expression on the root" to String(folme()).replace("width=\"324\"", "width=\"324+#second\"").toByteArray(),
       "missing rate" to String(folme()).replace(" frameRate=\"120\"", "").toByteArray(),
       "unknown updater" to folme(extraRoot = " useVariableUpdater=\"Battery\""),
       "partly unknown updater" to folme(extraRoot = " useVariableUpdater=\"DateTime.Minute,Battery\""),
       "duration ease" to folme(ease = "6,500"),
       "unbounded spring" to folme(ease = "-2,0,1"),
+      "overflowing tiny-damping spring" to folme(ease = "-2,1e-9,1"),
+      "over-budget spring" to folme(ease = "-2,0.01,1"),
       "long spring" to folme(ease = "-2,0.5,11"),
       "spring with extra values" to folme(ease = "-2,0.6,0.75,1"),
       "authored rate command" to folme(body = lifecycle.replace("</Trigger>\n  <Trigger action=\"back_home_start\">",
         "<FrameRateCommand rate=\"0\"/></Trigger>\n  <Trigger action=\"back_home_start\">")),
       "Folme callback" to String(folme()).replace("fromSpeed=\"0\"", "fromSpeed=\"0\" onComplete=\"done\"").toByteArray(),
+      "delayed Folme config" to String(folme()).replace("fromSpeed=\"0\"", "fromSpeed=\"0\" delay=\"500\"").toByteArray(),
+      "unknown Folme config attribute" to String(folme()).replace("fromSpeed=\"0\"",
+        "fromSpeed=\"0\" unknown=\"1\"").toByteArray(),
+      "duplicate Folme config name" to folme(view =
+        """<FolmeConfig name="state_config" property="rotation,x" ease="-2,0.6,0.4" fromSpeed="0"/>""" + "\n" + defaultView),
       "animation without config" to folme(body = lifecycle.replace(
         "command=\"fromTo\" config=\"'state_config'\"", "command=\"fromTo\"")),
       "unknown config" to folme(body = lifecycle.replace(
@@ -194,11 +220,16 @@ $view
       "uncommanded keyframes" to String(keyframes()).replace(
         "<AnimationCommand target=\"p1\" command=\"play(1600,1600)\"/>", "").toByteArray(),
       "reversed keyframe range" to String(keyframes()).replace("play(0,1600)", "play(1600,0)").toByteArray(),
+      "over-budget keyframe range" to String(keyframes()).replace("play(0,1600)", "play(0,60000)").toByteArray(),
       "nonliteral keyframe range" to String(keyframes()).replace("play(0,1600)", "play(0,#end)").toByteArray(),
       "transition sharing a trigger with pause" to folme(body = lifecycle.replace(
         "action=\"back_home_start\"", "action=\"back_home_start,pause\"")),
       "transition sharing a trigger with init" to folme(body = lifecycle.replace(
         "action=\"back_home_finish\"", "action=\"init,back_home_finish\"")),
+      "resume sharing a trigger with pause" to folme(body = lifecycle.replace(
+        "action=\"init,present,back_home_cancel\"", "action=\"resume,pause\"")),
+      "resume sharing a trigger with back_home_cancel" to folme(body = lifecycle.replace(
+        "action=\"init,present,back_home_cancel\"", "action=\"resume,back_home_cancel\"")),
       "second finish trigger" to folme(body = lifecycle.replace("</ExternalCommands>",
         "  <Trigger action=\"back_home_finish\">\n    <FolmeCommand target=\"wj\" states=\"'state_end'\" " +
           "command=\"setTo\" config=\"'state_config'\"/>\n  </Trigger>\n</ExternalCommands>")),

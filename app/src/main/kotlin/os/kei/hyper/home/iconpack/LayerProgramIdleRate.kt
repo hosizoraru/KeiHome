@@ -18,22 +18,25 @@ import kotlin.math.max
  * rate slot per program (last write wins) and a later command does not cancel an earlier delayed
  * one, so only the finish trigger schedules the lowering:
  *
- * - root `frameRate` becomes 0;
- * - `back_home_start` raises the source rate;
- * - `back_home_finish` raises it and lowers it once its motion has settled;
- * - every other lifecycle trigger, and a `pause` trigger, set 0 immediately.
+ * - root `frameRate` becomes 0.
+ * - `back_home_start` raises the source rate.
+ * - `back_home_finish` raises it and lowers it once its motion has settled.
+ * - `resume` can arrive alongside `back_home_finish` and keeps its authored commands.
+ * - Remaining lifecycle triggers set 0 immediately, with a `pause` trigger added if needed.
  *
  * Only closed programs whose motion is spring `FolmeCommand`s or bounded keyframe `play(a,b)`
- * commands started by `back_home_finish` are rewritten. Each `back_home_*` action has one trigger
- * of its own, and commands and keyframe tracks carry only the attributes that bound their timing. Anything else, including time-driven,
- * Lottie, function or rate-controlled programs, is returned unchanged (`null`).
+ * commands started by `back_home_finish` are rewritten. `back_home_start` and `back_home_finish`
+ * each use a dedicated trigger. Folme configs, commands and keyframe tracks carry only attributes
+ * that keep their timing bounded. Time-driven, Lottie, function and rate-controlled programs are returned
+ * unchanged (`null`).
  */
 internal object LayerProgramIdleRate {
-  const val REVISION = "layer-idle-rate-2"
+  const val REVISION = "layer-idle-rate-3"
   const val MAX_BYTES = 64 * 1024
   /** Extra frames after the slowest finish motion has settled. */
   internal const val SETTLE_MARGIN_MS = 250
   private const val MAX_WINDOW_MS = 30_000
+  private const val MAX_MOTION_MS = MAX_WINDOW_MS - SETTLE_MARGIN_MS
 
   private val limits = IconPackLimits(maxXmlBytes = MAX_BYTES, maxMappings = 1024)
   private val programPath = Regex("(?:nightmode/)?layer_animating_icons/[^/]+/[0-9]+/fancy/manifest\\.xml")
@@ -46,7 +49,8 @@ internal object LayerProgramIdleRate {
   private val timeReference = Regex("#(?:time_sys|time|second|minute|hour12|hour24|date|month|year|day_of_week)\\b")
   private val stateList = Regex("'[A-Za-z_][A-Za-z0-9_]*'(?:, *'[A-Za-z_][A-Za-z0-9_]*')*")
   private val keyframePlay = Regex("play\\((0|[1-9][0-9]{0,4}),(0|[1-9][0-9]{0,4})\\)")
-  /** Every attribute a command or keyframe track may carry; delays, loops or conditions are not bounded here. */
+  /** Attributes allowed on Folme configs, commands and keyframe items with bounded timing. */
+  private val folmeConfigAttrs = setOf("name", "property", "ease", "fromSpeed")
   private val folmeCommandAttrs = setOf("target", "states", "command", "config")
   private val animationCommandAttrs = setOf("target", "command")
   private val keyframeItemAttrs = setOf("time", "x", "y", "value")
@@ -84,11 +88,11 @@ internal object LayerProgramIdleRate {
           when {
             "back_home_finish" in actions -> {
               children += rateCommand(rate)
-              val window = minOf(MAX_WINDOW_MS, motion.getValue(trigger) + SETTLE_MARGIN_MS)
+              val window = motion.getValue(trigger) + SETTLE_MARGIN_MS
               children += rateCommand(0, window)
             }
             "back_home_start" in actions -> children += rateCommand(rate)
-            else -> children += rateCommand(0)
+            "resume" !in actions -> children += rateCommand(0)
           }
         }
       }
@@ -139,6 +143,7 @@ internal object LayerProgramIdleRate {
    * `back_home_finish`, or its duration cannot be bounded.
    */
   private fun motionByTrigger(root: Node): Map<Node, Int>? {
+    if (root.attrs.values.any { timeReference.containsMatchIn(it) }) return null
     val springs = hashMapOf<String, Int>()
     val keyframeImages = hashSetOf<String>()
     var external: Node? = null
@@ -156,9 +161,10 @@ internal object LayerProgramIdleRate {
       if (node.attrs.values.any { timeReference.containsMatchIn(it) }) return false
       when (node.tag) {
         "FolmeConfig" -> {
-          if (node.attrs.keys.any { it in setOf("onBegin", "onUpdate", "onComplete") }) return false
+          if (!folmeConfigAttrs.containsAll(node.attrs.keys)) return false
           val name = node.attrs["name"] ?: return false
-          springs[name] = springSettle(node.attrs["ease"]) ?: return false
+          val settle = springSettle(node.attrs["ease"]) ?: return false
+          if (springs.put(name, settle) != null) return false
         }
         "FolmeCommand" -> if (!folmeCommandAttrs.containsAll(node.attrs.keys)) return false
         "AnimationCommand" -> if (node.attrs.keys != animationCommandAttrs) return false
@@ -183,6 +189,7 @@ internal object LayerProgramIdleRate {
       if (trigger.tag != "Trigger" || trigger.attrs.keys != setOf("action")) return null
       val actions = trigger.attrs.getValue("action").split(',')
       if (!actions.all { it in lifecycle }) return null
+      if ("resume" in actions && ("pause" in actions || "back_home_cancel" in actions)) return null
       // A transition trigger raises the rate, so it must not also fire on a persistent view, and
       // each transition owns one trigger: a second finish would lower the rate under the first.
       val transition = actions.filter { it in transitions }
@@ -205,7 +212,7 @@ internal object LayerProgramIdleRate {
             val range = keyframePlay.matchEntire(command.attrs["command"].orEmpty()) ?: return null
             val start = range.groupValues[1].toInt()
             val end = range.groupValues[2].toInt()
-            if (end < start) return null
+            if (end < start || end - start > MAX_MOTION_MS) return null
             if ("init" in actions) initialized += target
             end - start
           }
@@ -215,6 +222,7 @@ internal object LayerProgramIdleRate {
       }
       // Only the finish trigger keeps frames after it returns; motion elsewhere would stall.
       if (longest > 0 && "back_home_finish" !in actions) return null
+      if (longest > MAX_MOTION_MS) return null
       motion[trigger] = longest
     }
     if (motion.values.none { it > 0 }) return null
@@ -230,7 +238,10 @@ internal object LayerProgramIdleRate {
     val response = values[2]
     if (!damping.isFinite() || !response.isFinite() || damping <= 0.0 || damping > 4.0 ||
       response <= 0.0 || response > 10.0) return null
-    return springSettleMs(damping, response)
+    val periods = max(1.05, 4.6 / (2 * PI * damping))
+    val settle = ceil(response * 1000 * periods - 1e-6)
+    if (!settle.isFinite() || settle > MAX_MOTION_MS.toDouble()) return null
+    return settle.toInt()
   }
 
   private fun StringBuilder.write(node: Node, depth: Int) {

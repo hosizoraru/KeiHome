@@ -47,9 +47,9 @@ Compose Android 项目规划和实施 OS4 UI 使用。重点是材质、采样�
 
 ## 2. 版本、模块与源码核对
 
-2026-11-29 的迁移使用 `0.9.5-a0d90ac8-SNAPSHOT` 和 AndroidX Compose `1.13.0`。
+2026-12-03 的迁移使用 `0.9.5-66f39e7e-SNAPSHOT`、AndroidX Compose `1.13.1` 与 Kotlin `2.5.0`。
 以[当前版本目录](../gradle/libs.versions.toml)为准。
-构件、调用链和验证范围见 [a0d90ac8 迁移记录](miuix/snapshots/miuix-snapshot-a0d90ac8.md) 与 [e636bd6c 迁移记录](miuix/snapshots/miuix-snapshot-e636bd6c.md)。
+构件、调用链和验证范围见 [66f39e7e 迁移记录](miuix/snapshots/miuix-snapshot-66f39e7e.md) 与 [a0d90ac8 迁移记录](miuix/snapshots/miuix-snapshot-a0d90ac8.md)。
 
 Glass 输入通过 `TextFieldState`
 编辑 Monet 色值、缓存预算、连接设置和日志自定义时长。共用搜索控件继续管理查询、
@@ -653,6 +653,11 @@ nested scroll 不足以禁用下拉。后台加载时还需关闭内层 spring �
 
 ## 14. 版本记录与依据
 
+- [66f39e7e 迁移](miuix/snapshots/miuix-snapshot-66f39e7e.md)记录裁剪纹理原点与采样边界对齐
+  （`backdropTextureOrigin`、`backdropInputTextureSize` 与自定义液态玻璃折射/色散边界钳制）、
+  `tabsBackdrop` 预抬高 `padding`、主题化 `MiuixIndication` 默认值集中化以及 Kotlin `2.5.0` / Compose `1.13.1` 同步。
+- [a0d90ac8 迁移](miuix/snapshots/miuix-snapshot-a0d90ac8.md)记录全量迁移至纯 Kotlin 可变符号
+  `miuix-icons-symbol`、`GlassIconButton` 按压反馈、顶栏渐进模糊裁剪、4096 px 离屏分块与 MediaTek 恢复。
 - [e636bd6c 迁移](miuix/snapshots/miuix-snapshot-e636bd6c.md)记录单遍 `LayerBackdrop(backgroundColor = ...)`、
   `KeiHomeBackdropPipeline.requiresOffscreenCompositing = false`、弹窗安全区与预测返回回弹以及依赖同步升级。
 - [bc1024d7 迁移](miuix/snapshots/miuix-snapshot-bc1024d7.md)记录渐进模糊线性斜率与 `bottomContent` 锚定、

@@ -262,6 +262,8 @@ internal fun IosLiquidGlassNavigationBar(
                                 backdrop = backdrop,
                                 shape = { pillShape },
                                 effects = {
+                                    // Raise padding before blur() so its sampling clamp matches lens() on the first pass.
+                                    padding = maxOf(padding, 24.dp.toPx())
                                     vibrancy()
                                     blur(4.dp.toPx(), 4.dp.toPx())
                                     lens(refractionHeight = 24.dp.toPx(), refractionAmount = 24.dp.toPx())

@@ -165,6 +165,8 @@ program only when its picture can change solely through lifecycle triggers:
   variable;
 - motion is limited to spring `FolmeCommand`s (`-2,damping,response`) and keyframe
   `play(a,b)` commands, and only `back_home_finish` starts motion;
+- each `FolmeConfig` has a unique name and uses only `name`, `property`, `ease`
+  and `fromSpeed`, so delays, callbacks and unknown attributes are excluded;
 - every keyframe track is commanded at `init`.
 
 Time-driven, Lottie, function, binder and rate-controlled programs are left
@@ -175,16 +177,22 @@ unchanged. The rewrite does the following:
 - `back_home_finish` raises the source rate, then lowers it once the motion has
   settled, plus 250 ms. Settling is taken as the spring decaying to 1%
   (`response × max(1.05, 4.6 / (2π·damping))`) or the keyframe range.
-- Every other trigger sets 0 immediately.
-- A `pause` trigger also sets 0 immediately.
+- Triggers containing `resume` keep their authored commands without a rate
+  write. `resume` can arrive alongside `back_home_finish`, and a later
+  `rate="0"` write would cut the animation short.
+- The remaining triggers set 0 immediately. The rewrite adds a `pause` trigger
+  if the program has none.
 
-A program is also left unchanged when a `back_home_*` action shares its trigger
-with another action or has a second trigger, or when a command, keyframe track
-or keyframe `Item` carries an attribute outside the ones that bound its timing
-(`delay`, `condition`, `loop` or easing, for example).
+A program is also left unchanged when `back_home_start` or `back_home_finish`
+shares a trigger with another action or appears in a second trigger, when
+`resume` shares a trigger with `pause` or `back_home_cancel`, when motion
+exceeds the 30 s window budget (including the 250 ms settle margin), or when a
+command, keyframe track or keyframe `Item` carries an attribute outside the
+ones that bound its timing (`delay`, `condition`, `loop` or easing, for
+example).
 
 All added commands are `FrameRateCommand`s, which local admission already
-accepts. The build source gains `layer-idle-rate-2`, so applied MTZ, native ZIP
+accepts. The build source gains `layer-idle-rate-3`, so applied MTZ, native ZIP
 and generated Perfect archives report an update.
 
 ### Home lifecycle that decides the design
@@ -260,16 +268,29 @@ between clones of an archive. Every reader keeps its own descriptor and buffer.
 
 - **Resolution.**
   [maml_zip_share_profile.cpp](../app/src/main/cpp/maml_zip_share_profile.cpp)
-  never matches the 755-instruction constructor body. It accepts a call site
-  only when all of the following hold:
-  - `BufReader::with_capacity(0x10000)` builds the 0x30-byte reader, with its
-    fd at `+0x28`;
-  - `new(x0 = result, x1 = that reader)` is followed by `ldr x8, [result]` and
-    `cbz` on `Err`;
-  - the Ok path drops `Option<ZipArchive>`, whose glue decrements the
-    `Arc<Shared>` at `+0x30` atomically and tail-calls `drop_slow`;
-  - every site names the same constructor and the same `drop_slow`, both
-    starting with an ordinary frame.
+  never matches the 755-instruction constructor body. It authenticates two
+  strictly bounded Rust `ZipArchive<BufReader<File>>` layouts (and fails closed
+  on any other shape):
+  - **`kReaderFirst`** (`BufReader` at `+0x00`, `Arc<Shared>` at `+0x30`):
+    - `BufReader::with_capacity(0x10000)` zeroes pos/filled/cap as three `u64`s
+      with `fd` at `+0x28`;
+    - `new(x0 = result, x1 = reader)` is followed by `ldr x8, [result]` and
+      `cbz` on `Err`;
+    - the fall-through Ok path drops `Option<ZipArchive>`, whose glue
+      atomically decrements `Arc<Shared>` at `+0x30` and tail-calls `drop_slow`.
+  - **`kSharedFirst`** (`Arc<Shared>` at `+0x00`, `BufReader` at `+0x08`, used
+    by Xiaomi 17 Pro `pandora` `OS4.0.8.0` and older outlined builds):
+    - `BufReader::with_capacity(0x10000)` zeroes pos/cap plus a `bool` byte at
+      `+0x20` and `fd` at `+0x28`;
+    - `new(x0 = result, x1 = reader)` is followed by `ldrb w8, [result+0x28]`,
+      `cmp w8, #2`, and `b.ne ok_pc`;
+    - the Ok path drops `Option<ZipArchive>`, whose glue verifies the same
+      niche byte `2` at `+0x28`, drops `BufReader` at `+0x08` (inline or via an
+      exact 3-word outlined helper), atomically decrements `Arc<Shared>` at
+      `+0x00`, and tail-calls `drop_slow` (inline or via an exact 3-word load
+      helper).
+  - Every matching site must name the same constructor, `drop_slow`, and
+    layout, with both targets starting with an ordinary frame.
 - **Release root.** When `ResolveMamlZipRelease` matches, its `drop_slow` must
   be the drop glue's tail call. On an SDK that resolver does not know, the drop
   glue's `drop_slow` is used as-is: the cache drops its reference exactly as
@@ -320,17 +341,18 @@ HyperOS 4 AVD images.
 
 | SDK | SHA-256 | rustc commit | Release resolver | Share resolver |
 | --- | --- | --- | --- | --- |
-| Xiaomi 15 `dada` OS4.0.5.0.XOCCNXM | `7b545965…` | `ded5c06c` | matched | constructor `0x51b4d4`, 2 sites |
-| HyperOS 4 AVD r6.2 (also the main AVD image) | `a428c566…` | `ded5c06c` | matched | constructor `0x51bac8`, 2 sites |
-| Standalone copy, 11.4 MB with `.symtab` | `9a483d6c…` | `ded5c06c` | not matched | constructor `0x4ced08`, 2 sites, root from drop glue |
-| HyperOS 4 AVD r2 | `98380636…` | `ac68faa2` | not matched | rejected |
+| Xiaomi 15 `dada` OS4.0.5.0.XOCCNXM | `7b545965…` | `ded5c06c` | matched | constructor `0x51b4d4`, 2 sites (`reader-first`) |
+| HyperOS 4 AVD r6.2 (also the main AVD image) | `a428c566…` | `ded5c06c` | matched | constructor `0x51bac8`, 2 sites (`reader-first`) |
+| Standalone copy, 11.4 MB with `.symtab` | `9a483d6c…` | `ded5c06c` | not matched | constructor `0x4ced08`, 2 sites (`reader-first`), root from drop glue |
+| Xiaomi 17 Pro `pandora` OS4.0.8.0.XBLCNXM | `82f65d03…` | — | matched | constructor `0x4fce8c`, 2 sites (`shared-first`) |
+| HyperOS 4 AVD r2 | `98380636…` | `ac68faa2` | not matched | `shared-first` layout (unretested locally; requires exact drop-glue & helper match) |
 
-The r2 build comes from an older toolchain with machine outlining. Its
-`ZipArchive` puts `Arc<Shared>` at `+0` and the reader at `+8`. `Err` is the
-niche value 2 in the reader's byte at `+0x28`, and the drop glue calls outlined
-helpers. Supporting it would need a second layout and outlined-helper
-authentication from one sample, so it stays fail-closed. Those views keep
-per-view directories, and Home behaves as it does without KeiHome.
+Physical Xiaomi 17 Pro (`pandora`, `OS4.0.8.0.XBLCNXM`) ships the same
+`kSharedFirst` layout with machine-outlined drop helpers (`Arc<Shared>` at `+0`,
+`BufReader` at `+8`, `Err`/`None` niche byte `2` at `+0x28`). Authenticating
+that second layout and its exact 3-word outlined helpers extends sharing to
+Xiaomi 17 Pro while staying fail-closed on unknown layouts and non-MAML widget
+SDKs (`libnative_widget_sdk.so`).
 
 ### Home versions
 

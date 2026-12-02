@@ -10,9 +10,23 @@
 // between clones of an archive; every reader keeps its own file descriptor and buffer.
 
 // Layout authenticated by ResolveMamlZipShare.
+enum class MamlZipLayout : uint8_t {
+    // ZipArchive { reader: BufReader<File> (+0x00), shared: Arc<Shared> (+0x30) };
+    // Result::Err / Option::None uses null-pointer niche at +0x00.
+    kReaderFirst = 0,
+    // ZipArchive { shared: Arc<Shared> (+0x00), reader: BufReader<File> (+0x08) };
+    // Result::Err / Option::None uses bool niche value 2 at +0x28 (reader + 0x20).
+    kSharedFirst = 1,
+};
+
 inline constexpr size_t kZipReaderBytes = 0x30;
 inline constexpr size_t kZipReaderFd = 0x28;
 inline constexpr size_t kZipArchiveShared = 0x30;
+inline constexpr size_t kZipSharedFirstShared = 0x00;
+inline constexpr size_t kZipSharedFirstReader = 0x08;
+inline constexpr size_t kZipSharedFirstReaderBool = 0x20;
+inline constexpr size_t kZipSharedFirstErrTagOffset = kZipSharedFirstReader + kZipSharedFirstReaderBool;
+inline constexpr uint8_t kZipSharedFirstErrTag = 2;
 inline constexpr size_t kZipArchiveBytes = 0x38;
 inline constexpr size_t kMamlZipShareCapacity = 4;
 
@@ -40,7 +54,8 @@ extern uint32_t kh_maml_zip_share_enabled;
 
 // Configure before the constructor hook can run. `open` may be published later through
 // PublishMamlZipShareOpen once the hook backend returns the original entry.
-void ConfigureMamlZipShare(ZipSharedRelease release, ZipFileIdentity identity);
+void ConfigureMamlZipShare(ZipSharedRelease release, ZipFileIdentity identity,
+                           MamlZipLayout layout = MamlZipLayout::kReaderFirst);
 void PublishMamlZipShareOpen(ZipArchiveOpen open);
 // Replacement for the constructor.
 void MamlZipShareOpen(void* result, void* reader);

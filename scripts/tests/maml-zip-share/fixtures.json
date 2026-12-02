@@ -1,10 +1,10 @@
 {
   "framework_sdks": [
-    ".artifacts/inputs/framework/maml/dada-OS4.0.5/librust_maml_sdk.so",
-    ".artifacts/inputs/framework/maml/avd-hyperos4-r6.2/librust_maml_sdk.so",
-    ".artifacts/inputs/framework/maml/standalone-9a483d6c/librust_maml_sdk.so"
+    ".artifacts/inputs/framework/librust_maml_sdk.so",
+    ".artifacts/inputs/framework/maml/pandora-20261106/librust_maml_sdk.so"
   ],
   "rejected_sdks": [
-    ".artifacts/inputs/framework/maml/avd-hyperos4-r2/librust_maml_sdk.so"
+    ".artifacts/inputs/launchers/8607/libnative_widget_sdk.so",
+    ".artifacts/inputs/launchers/9263/libnative_widget_sdk.so"
   ]
 }

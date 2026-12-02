@@ -29,6 +29,7 @@ uint64_t use_clock = 0;
 ZipArchiveOpen open_fn = nullptr;
 ZipSharedRelease release_fn = nullptr;
 ZipFileIdentity identity_fn = nullptr;
+uint8_t archive_layout = static_cast<uint8_t>(MamlZipLayout::kReaderFirst);
 uint32_t fork_handlers = 0;
 MamlZipShareStats stats{};
 
@@ -68,7 +69,9 @@ void BeforeFork() { pthread_mutex_lock(&lock); }
 void AfterFork() { pthread_mutex_unlock(&lock); }
 }
 
-void ConfigureMamlZipShare(ZipSharedRelease release, ZipFileIdentity identity) {
+void ConfigureMamlZipShare(ZipSharedRelease release, ZipFileIdentity identity,
+                           MamlZipLayout layout) {
+    __atomic_store_n(&archive_layout, static_cast<uint8_t>(layout), __ATOMIC_RELEASE);
     __atomic_store_n(&release_fn, release, __ATOMIC_RELEASE);
     __atomic_store_n(&identity_fn, identity, __ATOMIC_RELEASE);
     uint32_t expected = 0;
@@ -84,13 +87,18 @@ void PublishMamlZipShareOpen(ZipArchiveOpen open) {
 void MamlZipShareOpen(void* result, void* reader) {
     const ZipArchiveOpen open = Original();
     const ZipFileIdentity identity = __atomic_load_n(&identity_fn, __ATOMIC_ACQUIRE);
+    const auto layout = static_cast<MamlZipLayout>(
+            __atomic_load_n(&archive_layout, __ATOMIC_ACQUIRE));
     auto* in = static_cast<uint8_t*>(reader);
     auto* out = static_cast<uint8_t*>(result);
     int fd;
     memcpy(&fd, in + kZipReaderFd, sizeof(fd));
     MamlZipKey key{};
+    const bool invalid_niche = layout == MamlZipLayout::kSharedFirst &&
+            in[kZipSharedFirstReaderBool] > 1;
     if (!__atomic_load_n(&kh_maml_zip_share_enabled, __ATOMIC_RELAXED) || !identity ||
-            !__atomic_load_n(&release_fn, __ATOMIC_ACQUIRE) || !identity(fd, &key)) {
+            !__atomic_load_n(&release_fn, __ATOMIC_ACQUIRE) || invalid_niche ||
+            !identity(fd, &key)) {
         Count(&MamlZipShareStats::bypassed);
         open(result, reader);
         return;
@@ -108,24 +116,35 @@ void MamlZipShareOpen(void* result, void* reader) {
     }
     pthread_mutex_unlock(&lock);
     if (shared) {
-        // Ok(ZipArchive { reader, shared }): the reader moves in, untouched and unread.
-        memcpy(out, in, kZipReaderBytes);
-        memcpy(out + kZipArchiveShared, &shared, sizeof(shared));
+        // Ok(ZipArchive): the reader moves in, untouched and unread.
+        if (layout == MamlZipLayout::kSharedFirst) {
+            memcpy(out + kZipSharedFirstShared, &shared, sizeof(shared));
+            memcpy(out + kZipSharedFirstReader, in, kZipReaderBytes);
+        } else {
+            memcpy(out, in, kZipReaderBytes);
+            memcpy(out + kZipArchiveShared, &shared, sizeof(shared));
+        }
         if (__atomic_add_fetch(&stats.hits, 1, __ATOMIC_RELAXED) % 256 == 1) Log("shared");
         return;
     }
 
     Count(&MamlZipShareStats::misses);
     open(result, reader);
-    uint64_t ok;
-    memcpy(&ok, out, sizeof(ok));
-    if (!ok) return; // Err(ZipError)
-    // The file must not have changed while its directory was parsed.
     int parsed_fd;
-    memcpy(&parsed_fd, out + kZipReaderFd, sizeof(parsed_fd));
+    if (layout == MamlZipLayout::kSharedFirst) {
+        if (out[kZipSharedFirstErrTagOffset] == kZipSharedFirstErrTag) return; // Err(ZipError)
+        memcpy(&parsed_fd, out + kZipSharedFirstReader + kZipReaderFd, sizeof(parsed_fd));
+        memcpy(&shared, out + kZipSharedFirstShared, sizeof(shared));
+    } else {
+        uint64_t ok;
+        memcpy(&ok, out, sizeof(ok));
+        if (!ok) return; // Err(ZipError)
+        memcpy(&parsed_fd, out + kZipReaderFd, sizeof(parsed_fd));
+        memcpy(&shared, out + kZipArchiveShared, sizeof(shared));
+    }
+    // The file must not have changed while its directory was parsed.
     MamlZipKey after{};
     if (parsed_fd != fd || !identity(fd, &after) || !Same(after, key)) return;
-    memcpy(&shared, out + kZipArchiveShared, sizeof(shared));
     if (!shared) return;
     __atomic_fetch_add(Strong(shared), 1, __ATOMIC_RELAXED);
 
@@ -224,6 +243,7 @@ void ResetMamlZipShareForTest() {
     __atomic_store_n(&open_fn, nullptr, __ATOMIC_RELEASE);
     __atomic_store_n(&release_fn, nullptr, __ATOMIC_RELEASE);
     __atomic_store_n(&identity_fn, nullptr, __ATOMIC_RELEASE);
+    __atomic_store_n(&archive_layout, static_cast<uint8_t>(MamlZipLayout::kReaderFirst), __ATOMIC_RELEASE);
     __atomic_store_n(&kh_maml_zip_share_enabled, uint32_t{1}, __ATOMIC_RELAXED);
     stats = {};
 }

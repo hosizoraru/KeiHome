@@ -91,7 +91,8 @@ bool ResolveShare(const IconHighlightImage& image, uintptr_t release_root, MamlZ
 }
 void InstallShare(const MamlZipShareTargets& share) {
     // Evicted directories go through the (possibly deferred) authenticated release.
-    ConfigureMamlZipShare(reinterpret_cast<ZipSharedRelease>(share.release), HomeThemeArchive);
+    ConfigureMamlZipShare(reinterpret_cast<ZipSharedRelease>(share.release), HomeThemeArchive,
+                          share.layout);
     void* open = nullptr;
     if (InstallInlineHook(reinterpret_cast<void*>(share.open),
             reinterpret_cast<void*>(MamlZipShareOpen), &open) != kHookSuccess) {
@@ -105,8 +106,8 @@ void InstallShare(const MamlZipShareTargets& share) {
     }
     PublishMamlZipShareOpen(reinterpret_cast<ZipArchiveOpen>(open));
     __android_log_print(ANDROID_LOG_INFO, "KeiHomeMamlShare",
-                       "shared theme ZIP directory installed, call_sites=%zu, capacity=%zu",
-                       share.call_sites, kMamlZipShareCapacity);
+                       "shared theme ZIP directory installed, call_sites=%zu, capacity=%zu, layout=%u",
+                       share.call_sites, kMamlZipShareCapacity, static_cast<unsigned>(share.layout));
 }
 void Release(void* allocation) {
     // The native MAML finish/destroy sequence stays synchronous. Only final ZIP

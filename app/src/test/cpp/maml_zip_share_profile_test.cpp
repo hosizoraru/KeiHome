@@ -32,6 +32,11 @@ size_t Target(const std::vector<uint8_t>& bytes, size_t at) {
     const int32_t delta = static_cast<int32_t>(Read(bytes, at) << 6) >> 4;
     return size_t(int64_t(at) + delta);
 }
+size_t CondTarget(const std::vector<uint8_t>& bytes, size_t at) {
+    const uint32_t imm = (Read(bytes, at) >> 5) & 0x7ffffu;
+    const int64_t delta = (int64_t(imm) - ((imm & (1u << 18)) ? (int64_t{1} << 19) : 0)) * 4;
+    return size_t(int64_t(at) + delta);
+}
 uint32_t Redirect(uint32_t original, size_t at, size_t target) {
     const int64_t delta = int64_t(target) - int64_t(at);
     return (original & 0xfc000000u) | (uint32_t(delta / 4) & 0x03ffffffu);
@@ -104,6 +109,7 @@ int main(int argc, char** argv) {
     const char* why = nullptr;
     const bool release_known = ResolveMamlZipRelease(view, &release, &why);
     if (release_known) assert(release == reinterpret_cast<uintptr_t>(mapped.data()) + root);
+    MamlZipLayout detected_layout = MamlZipLayout::kReaderFirst;
     for (const size_t given : {root, kDerive}) {
         MamlZipShareTargets out{};
         if (!Resolve(mapped, given, &out, &why)) {
@@ -112,23 +118,62 @@ int main(int argc, char** argv) {
         assert(out.open == reinterpret_cast<uintptr_t>(mapped.data()) + open);
         assert(out.release == reinterpret_cast<uintptr_t>(mapped.data()) + root);
         assert(out.call_sites == sites.size());
+        detected_layout = out.layout;
         checks += 2;
     }
 
     const size_t with_capacity = Target(mapped, sites[0] + 8);
-    const size_t drop = Target(mapped, sites[0] + 36);
     assert(Target(mapped, sites[0] + 20) == open);
     RejectWith("wrong release root", root + 4, [](std::vector<uint8_t>&) {});
     RejectWith("release root outside image", mapped.size() + 64, [](std::vector<uint8_t>&) {});
     Reject("reader fd moved", root, [&](std::vector<uint8_t>& m) { Write(m, with_capacity + 40, 0xb9002e93); });
     Reject("reader buffer zeroed differently", root, [&](std::vector<uint8_t>& m) { Write(m, with_capacity + 36, 0xd503201f); });
-    Reject("Arc moved in drop glue", root, [&](std::vector<uint8_t>& m) { Write(m, drop + 28, 0xf9401e68); });
-    Reject("drop glue releases elsewhere", root, [&](std::vector<uint8_t>& m) {
-        Write(m, drop + 68, Redirect(Read(m, drop + 68), drop + 68, root + 8)); });
-    // A derived root that is no frame entry is not a drop_slow.
-    RejectWith("drop glue releases into a non-frame", kDerive, [&](std::vector<uint8_t>& m) {
-        Write(m, drop + 68, Redirect(Read(m, drop + 68), drop + 68, root + 4)); });
-    Reject("non-atomic strong decrement", root, [&](std::vector<uint8_t>& m) { Write(m, drop + 32, 0xf9400109); });
+    if (detected_layout == MamlZipLayout::kReaderFirst) {
+        const size_t drop = Target(mapped, sites[0] + 36);
+        Reject("Arc moved in drop glue", root, [&](std::vector<uint8_t>& m) { Write(m, drop + 28, 0xf9401e68); });
+        Reject("drop glue releases elsewhere", root, [&](std::vector<uint8_t>& m) {
+            Write(m, drop + 68, Redirect(Read(m, drop + 68), drop + 68, root + 8)); });
+        RejectWith("drop glue releases into a non-frame", kDerive, [&](std::vector<uint8_t>& m) {
+            Write(m, drop + 68, Redirect(Read(m, drop + 68), drop + 68, root + 4)); });
+        Reject("non-atomic strong decrement", root, [&](std::vector<uint8_t>& m) { Write(m, drop + 32, 0xf9400109); });
+        Reject("all Err tests changed", root, [&](std::vector<uint8_t>& m) {
+            for (const size_t site : sites) Write(m, site + 28, 0xb5000108); });
+        Reject("all Ok paths return before drop", root, [&](std::vector<uint8_t>& m) {
+            for (const size_t site : sites) Write(m, site + 32, 0xd65f03c0); });
+    } else {
+        const size_t ok_pc = CondTarget(mapped, sites[0] + 32);
+        size_t drop = 0;
+        for (size_t i = 0; i < 4 && !drop; ++i) {
+            if ((Read(mapped, ok_pc + 4 * i) & 0xfc000000u) == 0x94000000u)
+                drop = Target(mapped, ok_pc + 4 * i);
+        }
+        assert(drop != 0);
+        const bool prep_outlined = (Read(mapped, drop + 24) & 0xfc000000u) == 0x94000000u;
+        const size_t arc_load = drop + (prep_outlined ? 32 : 36);
+        const size_t after_dmb = arc_load + 28;
+        const bool load_outlined = (Read(mapped, after_dmb) & 0xfc000000u) == 0x94000000u;
+        const size_t release_jump = after_dmb + (load_outlined ? 8 : 12);
+        Reject("Arc moved in drop glue", root, [&](std::vector<uint8_t>& m) { Write(m, arc_load, 0xf9400668); });
+        Reject("drop glue releases elsewhere", root, [&](std::vector<uint8_t>& m) {
+            Write(m, release_jump, Redirect(Read(m, release_jump), release_jump, root + 8)); });
+        RejectWith("drop glue releases into a non-frame", kDerive, [&](std::vector<uint8_t>& m) {
+            Write(m, release_jump, Redirect(Read(m, release_jump), release_jump, root + 4)); });
+        Reject("non-atomic strong decrement", root, [&](std::vector<uint8_t>& m) { Write(m, arc_load + 4, 0xf9400109); });
+        if (prep_outlined) {
+            const size_t helper = Target(mapped, drop + 24);
+            Reject("prep helper reader offset changed", root, [&](std::vector<uint8_t>& m) {
+                Write(m, helper + 4, 0x91004000); });
+        }
+        if (load_outlined) {
+            const size_t helper = Target(mapped, after_dmb);
+            Reject("load helper Arc offset changed", root, [&](std::vector<uint8_t>& m) {
+                Write(m, helper, 0xf9400660); });
+        }
+        Reject("all Err tag checks changed", root, [&](std::vector<uint8_t>& m) {
+            for (const size_t site : sites) Write(m, site + 28, 0x71000d1f); });
+        Reject("all Ok paths return before drop", root, [&](std::vector<uint8_t>& m) {
+            for (const size_t site : sites) Write(m, CondTarget(m, site + 32), 0xd65f03c0); });
+    }
     // An inline hook rewrites drop_slow's frame, so the share resolver must read the image
     // before InstallMamlZipRelease patches the release root it was given.
     Reject("release root already patched by an inline hook", root, [&](std::vector<uint8_t>& m) {
@@ -136,8 +181,6 @@ int main(int argc, char** argv) {
     Reject("constructor is not a frame", root, [&](std::vector<uint8_t>& m) { Write(m, open, 0xd503201f); });
     Reject("all capacities changed", root, [&](std::vector<uint8_t>& m) {
         for (const size_t site : sites) Write(m, site + 4, 0x52a00041); });
-    Reject("all Err tests changed", root, [&](std::vector<uint8_t>& m) {
-        for (const size_t site : sites) Write(m, site + 28, 0xb5000108); });
     Reject("all results overlap readers", root, [&](std::vector<uint8_t>& m) {
         for (const size_t site : sites) Write(m, site + 12, (Read(m, site + 12) & ~(0xfffu << 10)) |
             (((Read(m, site) >> 10) & 0xfffu) + 8) << 10); });
@@ -155,11 +198,14 @@ int main(int argc, char** argv) {
         for (const size_t given : {root, kDerive}) {
             MamlZipShareTargets one{};
             assert(Resolve(copy, given, &one, &why) &&
-                   one.open == reinterpret_cast<uintptr_t>(copy.data()) + open && one.call_sites == 1);
+                   one.open == reinterpret_cast<uintptr_t>(copy.data()) + open &&
+                   one.layout == detected_layout && one.call_sites == 1);
             ++checks;
         }
     }
-    printf("maml-zip-share: %zu checks, constructor=%#zx, call_sites=%zu, release_resolver=%s\n",
-           checks, open, sites.size(), release_known ? "matched" : "unknown");
+    printf("maml-zip-share: %zu checks, constructor=%#zx, call_sites=%zu, layout=%s, release_resolver=%s\n",
+           checks, open, sites.size(),
+           detected_layout == MamlZipLayout::kSharedFirst ? "shared-first" : "reader-first",
+           release_known ? "matched" : "unknown");
     return 0;
 }

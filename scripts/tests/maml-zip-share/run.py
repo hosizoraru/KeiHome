@@ -54,7 +54,7 @@ def call_sites(path, constructor):
         kind, flags, offset, vaddr, _, filesz = struct.unpack_from("<IIQQQQ", data, phoff + i * 56)
         if kind != 1 or not flags & 1:
             continue
-        for at in range(0, filesz - 4, 4):
+        for at in range(0, filesz - 3, 4):
             word, = struct.unpack_from("<I", data, offset + at)
             if word & 0xfc000000 != 0x94000000:
                 continue

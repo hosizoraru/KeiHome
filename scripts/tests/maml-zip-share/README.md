@@ -26,22 +26,23 @@ symbols. It finds every `bl` to the constructor in the mapped code and runs
   the release root, the constructor frame, the result/reader slots and an
   ambiguous site, in both modes.
 
-SDKs under `rejected_sdks` use another `ZipArchive` layout and must fail closed
+SDKs under `rejected_sdks` (such as launcher `libnative_widget_sdk.so` copies
+or any SDK with an unrecognized `ZipArchive` layout) must fail closed
 (`--reject`).
 
 It then runs the ownership test (`maml_zip_share_test`) under ASan+UBSan and
-TSan. The test covers:
+TSan for both `kReaderFirst` and `kSharedFirst` layouts. The test covers:
 
-- a hit, a miss and a bypass;
+- a hit, a miss, invalid `kSharedFirst` niche-byte bypass, and a regular bypass;
 - `Err` pass-through and a file replaced at the same path;
 - LRU capacity and a file changed during parsing;
 - 16,000 concurrent opens with exactly-once release.
 
-Fixtures (`.artifacts/inputs` is not tracked):
+Default fixtures in `fixtures.json` match KeiHome's standard `.artifacts/inputs`
+layout (untracked):
 
-- `dada-OS4.0.5`: pulled from the Xiaomi 15 (OS4.0.5.0.XOCCNXM, `7b545965…`);
-- `avd-hyperos4-r6.2`: `system_ext` of the HyperOS 4 AVD r6.2 image (`a428c566…`);
-- `standalone-9a483d6c`: a standalone copy that the release resolver does not know;
-- `avd-hyperos4-r2` (rejected): the HyperOS 4 AVD r2 image (`98380636…`).
+- `.artifacts/inputs/framework/librust_maml_sdk.so` (`a428c566…`, HyperOS 4 AVD r6.2, `reader-first`);
+- `.artifacts/inputs/framework/maml/pandora-20261106/librust_maml_sdk.so` (`82f65d03…`, physical Xiaomi 17 Pro OS4.0.8.0, `shared-first`);
+- `.artifacts/inputs/launchers/{8607,9263}/libnative_widget_sdk.so` (negative launcher widget SDKs, rejected).
 
 See [SDK coverage](../../../docs/perfect-hyperos4-mtz-lag-20261202.md#sdk-coverage).

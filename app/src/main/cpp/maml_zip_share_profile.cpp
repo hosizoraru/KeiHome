@@ -83,7 +83,7 @@ size_t Site(const IconHighlightImage& im, size_t pc, size_t* release) {
     if (!open || (load & 0xffc003ffu) != 0xf94003e8u ||
             long(((load >> 10) & 0xfffu) * 8) != result ||
             (Word(im, pc + 28) & 0xff00001fu) != 0xb4000008u) return 0;
-    // The Ok path drops the previous Option<ZipArchive> within the next three words.
+    // The Ok path drops the previous Option<ZipArchive> within the next four words.
     size_t root = 0;
     for (size_t i = 8; i < 12 && !root; ++i) {
         const size_t at = pc + 4 * i;

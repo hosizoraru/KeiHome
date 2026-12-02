@@ -69,6 +69,8 @@ def main():
     parser.add_argument("--inventory", type=Path, default=HERE / "fixtures.json")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cxx", default=os.environ.get("CXX", "clang++"))
+    parser.add_argument("--ownership-only", action="store_true",
+                        help="skip the SDK fixtures (.artifacts/inputs) and run only the ownership tests")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     cpp = ROOT / "app/src/main/cpp"
@@ -79,7 +81,7 @@ def main():
                              str(cpp / "maml_zip_share_profile.cpp"), str(cpp / "maml_zip_release_profile.cpp"),
                              str(cpp / "icon_highlight_profile.cpp"), "-o", str(resolver)], check=True)
     results = []
-    inventory = json.loads(args.inventory.read_text())
+    inventory = {} if args.ownership_only else json.loads(args.inventory.read_text())
     for name in inventory.get("rejected_sdks", []):
         path = ROOT / name
         run = subprocess.run([str(resolver), str(path), "--reject"], check=True, capture_output=True, text=True)
@@ -87,7 +89,7 @@ def main():
                "host_test": run.stdout.strip()}
         results.append(row)
         print(json.dumps(row), flush=True)
-    for name in inventory["framework_sdks"]:
+    for name in inventory.get("framework_sdks", []):
         path = ROOT / name
         table = symbols(path)
         roots = [rva for sym, rva in table.items()

@@ -126,6 +126,7 @@ void MamlZipShareOpen(void* result, void* reader) {
     MamlZipKey after{};
     if (parsed_fd != fd || !identity(fd, &after) || !Same(after, key)) return;
     memcpy(&shared, out + kZipArchiveShared, sizeof(shared));
+    if (!shared) return;
     __atomic_fetch_add(Strong(shared), 1, __ATOMIC_RELAXED);
 
     void* dropped[kMamlZipShareCapacity + 1];
@@ -185,8 +186,13 @@ bool MamlThemeArchiveIdentity(int fd, MamlZipKey* key) {
     };
     bool theme = false;
     for (const char* root : roots) theme = theme || !strncmp(path, root, strlen(root));
+    // An unlinked file (a theme replaced by rename) reads as "<path> (deleted)": its key
+    // would never match the path again, so the same-path eviction could not retire it.
+    static const char kDeleted[] = " (deleted)";
+    const size_t suffix = sizeof(kDeleted) - 1;
+    if (size_t(length) >= suffix && !memcmp(path + length - suffix, kDeleted, suffix)) return false;
     struct stat st;
-    if (!theme || fstat(fd, &st) || !S_ISREG(st.st_mode)) return false;
+    if (!theme || fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_nlink == 0) return false;
     uint64_t hash = 1469598103934665603ull;
     for (ssize_t i = 0; i < length; ++i) hash = (hash ^ uint8_t(path[i])) * 1099511628211ull;
     *key = {};

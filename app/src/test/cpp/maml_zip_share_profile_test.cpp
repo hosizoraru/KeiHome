@@ -129,6 +129,10 @@ int main(int argc, char** argv) {
     RejectWith("drop glue releases into a non-frame", kDerive, [&](std::vector<uint8_t>& m) {
         Write(m, drop + 68, Redirect(Read(m, drop + 68), drop + 68, root + 4)); });
     Reject("non-atomic strong decrement", root, [&](std::vector<uint8_t>& m) { Write(m, drop + 32, 0xf9400109); });
+    // An inline hook rewrites drop_slow's frame, so the share resolver must read the image
+    // before InstallMamlZipRelease patches the release root it was given.
+    Reject("release root already patched by an inline hook", root, [&](std::vector<uint8_t>& m) {
+        Write(m, root, 0x58000051); Write(m, root + 4, 0xd61f0220); });
     Reject("constructor is not a frame", root, [&](std::vector<uint8_t>& m) { Write(m, open, 0xd503201f); });
     Reject("all capacities changed", root, [&](std::vector<uint8_t>& m) {
         for (const size_t site : sites) Write(m, site + 4, 0x52a00041); });

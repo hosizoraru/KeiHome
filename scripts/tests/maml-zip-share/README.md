@@ -6,6 +6,9 @@ Run from the repository root (Android NDK required for `llvm-objcopy`/`llvm-nm`)
 python3 scripts/tests/maml-zip-share/run.py --output .artifacts/research/maml-zip-share
 ```
 
+`--ownership-only` skips the SDK fixtures and runs only the ownership tests
+below, so it needs no private inputs.
+
 For each framework `librust_maml_sdk.so` in `fixtures.json`, the runner takes
 `Arc<zip::read::zip_archive::Shared>::drop_slow` and
 `ZipArchive<BufReader<File>>::new` from the independent `.gnu_debugdata`
@@ -17,6 +20,8 @@ symbols. It finds every `bl` to the constructor in the mapped code and runs
 - requires `ResolveMamlZipShare`, both with that root and with the root derived
   from the drop glue, to name the constructor and `drop_slow` and to count every
   call site;
+- rejects a release root whose entry an inline hook already rewrote, which is
+  why `InstallMamlZipRelease` resolves both hooks before patching either;
 - rejects mutations of the reader layout, the `Option<ZipArchive>` drop glue,
   the release root, the constructor frame, the result/reader slots and an
   ambiguous site, in both modes.

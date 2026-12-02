@@ -45,7 +45,8 @@ void PublishMamlZipShareOpen(ZipArchiveOpen open);
 // Replacement for the constructor.
 void MamlZipShareOpen(void* result, void* reader);
 MamlZipShareStats ReadMamlZipShareStats();
-// Theme archives under the HyperOS theme roots, identified by fstat and path.
+// Theme archives under the HyperOS theme roots, identified by fstat and path. An unlinked
+// (replaced) file is never shared.
 bool MamlThemeArchiveIdentity(int fd, MamlZipKey* key);
 
 #ifndef __ANDROID__

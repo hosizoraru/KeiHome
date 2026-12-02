@@ -2,11 +2,14 @@
 #include "maml_zip_release_hooks.h"
 #include "maml_zip_release_profile.h"
 #include "deferred_zip_release.h"
+#include "maml_zip_share.h"
+#include "maml_zip_share_profile.h"
 #include "lsposed_hook_backend.h"
 
 #include <android/log.h>
 #include <link.h>
 #include <pthread.h>
+#include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -20,6 +23,7 @@ namespace {
 ZipMetadataRelease original = nullptr;
 uint32_t installed = 0;
 pid_t specialized_launcher_pid = 0;
+pid_t home_pid = 0;
 struct Image {
     IconHighlightRange ranges[16]{};
     IconHighlightImage image{};
@@ -57,6 +61,53 @@ bool IsLauncherUi() {
     const size_t n = strlen(name);
     return n > 3 && !strcmp(name + n - 3, ".ui");
 }
+// Hooks inherited from hyos_spawner run in every child it forks; only Home shares
+// directories. A negative answer is not cached: argv[0] may still be renamed.
+bool HomeProcess() {
+    const pid_t pid = getpid();
+    if (__atomic_load_n(&home_pid, __ATOMIC_ACQUIRE) == pid) return true;
+    static const char kHome[] = "com.miui.home";
+    char name[sizeof(kHome)]{};
+    FILE* file = fopen("/proc/self/cmdline", "re");
+    if (!file) return false;
+    const size_t length = fread(name, 1, sizeof(name), file);
+    fclose(file);
+    if (length != sizeof(name) || memcmp(name, kHome, sizeof(name))) return false;
+    __atomic_store_n(&home_pid, pid, __ATOMIC_RELEASE);
+    return true;
+}
+bool HomeThemeArchive(int fd, MamlZipKey* key) {
+    return HomeProcess() && MamlThemeArchiveIdentity(fd, key);
+}
+// Resolves against unpatched code: the release hook rewrites drop_slow's frame, which
+// ResolveMamlZipShare authenticates. release_root is the release resolver's drop_slow,
+// or 0 to take it from the Option<ZipArchive> drop glue on SDKs that resolver does not know.
+bool ResolveShare(const IconHighlightImage& image, uintptr_t release_root, MamlZipShareTargets* share) {
+    const char* why = nullptr;
+    if (ResolveMamlZipShare(image, release_root, share, &why)) return true;
+    __android_log_print(ANDROID_LOG_INFO, "KeiHomeMamlShare",
+                       "per-view ZIP directories retained: %s", why);
+    return false;
+}
+void InstallShare(const MamlZipShareTargets& share) {
+    // Evicted directories go through the (possibly deferred) authenticated release.
+    ConfigureMamlZipShare(reinterpret_cast<ZipSharedRelease>(share.release), HomeThemeArchive);
+    void* open = nullptr;
+    if (InstallInlineHook(reinterpret_cast<void*>(share.open),
+            reinterpret_cast<void*>(MamlZipShareOpen), &open) != kHookSuccess) {
+        // The backend leaves the constructor unpatched (or unhooks it) on failure. A view
+        // that entered the replacement meanwhile waits for an original entry; give it the
+        // restored constructor so it never spins.
+        PublishMamlZipShareOpen(reinterpret_cast<ZipArchiveOpen>(share.open));
+        __android_log_print(ANDROID_LOG_WARN, "KeiHomeMamlShare",
+                           "ZIP archive constructor hook unavailable");
+        return;
+    }
+    PublishMamlZipShareOpen(reinterpret_cast<ZipArchiveOpen>(open));
+    __android_log_print(ANDROID_LOG_INFO, "KeiHomeMamlShare",
+                       "shared theme ZIP directory installed, call_sites=%zu, capacity=%zu",
+                       share.call_sites, kMamlZipShareCapacity);
+}
 void Release(void* allocation) {
     // The native MAML finish/destroy sequence stays synchronous. Only final ZIP
     // entry metadata destruction moves; there are no Dart/GPU objects here.
@@ -79,16 +130,23 @@ void InstallMamlZipRelease() {
         __atomic_store_n(&installed, uint32_t{3}, __ATOMIC_RELEASE);
         __android_log_print(ANDROID_LOG_INFO, "KeiHomeMamlRelease",
                            "native cleanup retained: %s", why);
+        MamlZipShareTargets share{};
+        if (loaded.matches == 1 && ResolveShare(loaded.image, 0, &share)) InstallShare(share);
         return;
     }
+    // Both resolvers read the image before either hook patches it.
+    MamlZipShareTargets share{};
+    const bool shared = ResolveShare(loaded.image, target, &share);
     if (InstallInlineHook(reinterpret_cast<void*>(target),
             reinterpret_cast<void*>(Release), reinterpret_cast<void**>(&original))
             != kHookSuccess) {
         __atomic_store_n(&installed, uint32_t{3}, __ATOMIC_RELEASE);
         __android_log_print(ANDROID_LOG_WARN, "KeiHomeMamlRelease",
                            "ZIP metadata release hook unavailable");
+        if (shared) InstallShare(share);
         return;
     }
+    if (shared) InstallShare(share);
     __atomic_store_n(&installed, uint32_t{2}, __ATOMIC_RELEASE);
     __android_log_print(ANDROID_LOG_INFO, "KeiHomeMamlRelease",
                        "bounded ZIP metadata cleanup installed, capacity=64");

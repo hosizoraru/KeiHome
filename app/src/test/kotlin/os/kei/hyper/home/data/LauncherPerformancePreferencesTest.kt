@@ -20,6 +20,7 @@ import os.kei.hyper.home.ui.main.DesktopFeatureStatus
 import os.kei.hyper.home.ui.main.LauncherPerformanceUiState
 import os.kei.hyper.home.ui.main.desktopMamlZipReleaseStatus
 import os.kei.hyper.home.ui.main.desktopMamlZipShareStatus
+import os.kei.hyper.home.ui.main.launcherNeedsRestartAfterUpdate
 import os.kei.hyper.home.xposed.BridgeChannel
 import os.kei.hyper.home.xposed.ConvertedIconDigestCache
 import os.kei.hyper.home.xposed.ConvertedIconFileStamp
@@ -106,8 +107,65 @@ class LauncherPerformancePreferencesTest {
       desktopMamlZipReleaseStatus(LauncherPerformanceUiState(saved = saved), unsupportedRuntime, inScope = true, now = 2_000L, moduleVersion = 100L),
     )
     assertEquals(
+      DesktopFeatureStatus.RESTART_REQUIRED,
+      desktopMamlZipShareStatus(
+        LauncherPerformanceUiState(saved = saved),
+        unsupportedRuntime,
+        inScope = true,
+        now = 2_000L,
+        moduleVersion = 100L,
+        launcherNeedsRestart = true,
+      ),
+    )
+    assertEquals(
+      DesktopFeatureStatus.RESTART_REQUIRED,
+      desktopMamlZipReleaseStatus(
+        LauncherPerformanceUiState(saved = saved),
+        unsupportedRuntime,
+        inScope = true,
+        now = 2_000L,
+        moduleVersion = 100L,
+        launcherNeedsRestart = true,
+      ),
+    )
+    assertEquals(
       DesktopFeatureStatus.OUT_OF_SCOPE,
       desktopMamlZipShareStatus(LauncherPerformanceUiState(saved = saved), runtime, inScope = false, now = 2_000L, moduleVersion = 100L),
+    )
+  }
+
+  @Test
+  fun launcherRestartDetectionComparesProcessStartAgainstApkUpdate() {
+    // Boot at wall=1_000_000, nowElapsed=500_000 -> nowWall=1_500_000.
+    // Launcher started at 100s after boot (10_000 ticks @ 100Hz) -> wall=1_100_000.
+    // Module updated at wall=1_400_000 -> launcher predates update -> restart required.
+    assertTrue(
+      launcherNeedsRestartAfterUpdate(
+        launcherStartTicks = 10_000L,
+        ticksPerSecond = 100L,
+        moduleLastUpdateTimeMs = 1_400_000L,
+        nowWallMs = 1_500_000L,
+        nowElapsedMs = 500_000L,
+      ),
+    )
+    // Launcher restarted at 450s after boot (45_000 ticks) -> wall=1_450_000 > 1_400_000 -> up to date.
+    assertFalse(
+      launcherNeedsRestartAfterUpdate(
+        launcherStartTicks = 45_000L,
+        ticksPerSecond = 100L,
+        moduleLastUpdateTimeMs = 1_400_000L,
+        nowWallMs = 1_500_000L,
+        nowElapsedMs = 500_000L,
+      ),
+    )
+    assertFalse(
+      launcherNeedsRestartAfterUpdate(
+        launcherStartTicks = null,
+        ticksPerSecond = 100L,
+        moduleLastUpdateTimeMs = 1_400_000L,
+        nowWallMs = 1_500_000L,
+        nowElapsedMs = 500_000L,
+      ),
     )
   }
 

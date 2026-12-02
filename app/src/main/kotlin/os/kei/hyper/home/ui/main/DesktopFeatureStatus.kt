@@ -8,8 +8,27 @@ import os.kei.hyper.home.status.RuntimeStatusReport
 import os.kei.hyper.home.status.RuntimeStatusUiState
 
 internal enum class DesktopFeatureStatus {
-  OUT_OF_SCOPE, LOADING, SAVING, ERROR, UNAVAILABLE, UNKNOWN, CHECKING, READ_FAILED, TIMED_OUT,
+  OUT_OF_SCOPE, LOADING, SAVING, ERROR, UNAVAILABLE, RESTART_REQUIRED, UNKNOWN, CHECKING, READ_FAILED, TIMED_OUT,
   LAYOUT_UNAVAILABLE, HORIZONTAL_PADDING_UNAVAILABLE, PENDING, ACCEPTED,
+}
+
+/**
+ * Returns true when the running `com.miui.home` process started before the installed KeiHome APK
+ * was last updated, so its native `.so` still reflects an older build until the launcher restarts.
+ */
+internal fun launcherNeedsRestartAfterUpdate(
+  launcherStartTicks: Long?,
+  ticksPerSecond: Long,
+  moduleLastUpdateTimeMs: Long,
+  nowWallMs: Long,
+  nowElapsedMs: Long,
+): Boolean {
+  if (launcherStartTicks == null || launcherStartTicks <= 0L || ticksPerSecond <= 0L ||
+    moduleLastUpdateTimeMs <= 0L || nowElapsedMs <= 0L) return false
+  val launcherElapsedMs = launcherStartTicks * 1_000L / ticksPerSecond
+  val bootWallMs = nowWallMs - nowElapsedMs
+  val launcherStartedWallMs = bootWallMs + launcherElapsedMs
+  return launcherStartedWallMs + 2_000L < moduleLastUpdateTimeMs
 }
 
 internal fun FrameworkUiState.desktopScopeChecking(): Boolean =
@@ -146,10 +165,12 @@ internal fun desktopMamlZipShareStatus(
   now: Long,
   moduleVersion: Long,
   scopeChecking: Boolean = false,
+  launcherNeedsRestart: Boolean = false,
 ): DesktopFeatureStatus {
   desktopUnresolvedScopeStatus(scopeChecking, state.saving, state.failed, runtime)?.let { return it }
   val report = desktopRuntimeReport(runtime, now, moduleVersion)
   val supported = report?.supportsLauncherCapability(LauncherRuntimeCapabilities.MAML_ZIP_SHARE)
+  if (inScope && supported == false && launcherNeedsRestart) return DesktopFeatureStatus.RESTART_REQUIRED
   desktopPreferenceStatus(inScope, state.unavailable, state.saving, state.failed, state.saved != null, supported)
     ?.let { return it }
   return desktopReceiverStatus(runtime, report, supported,
@@ -163,10 +184,12 @@ internal fun desktopMamlZipReleaseStatus(
   now: Long,
   moduleVersion: Long,
   scopeChecking: Boolean = false,
+  launcherNeedsRestart: Boolean = false,
 ): DesktopFeatureStatus {
   desktopUnresolvedScopeStatus(scopeChecking, state.saving, state.failed, runtime)?.let { return it }
   val report = desktopRuntimeReport(runtime, now, moduleVersion)
   val supported = report?.supportsLauncherCapability(LauncherRuntimeCapabilities.MAML_ZIP_RELEASE)
+  if (inScope && supported == false && launcherNeedsRestart) return DesktopFeatureStatus.RESTART_REQUIRED
   desktopPreferenceStatus(inScope, state.unavailable, state.saving, state.failed, state.saved != null, supported)
     ?.let { return it }
   return desktopReceiverStatus(runtime, report, supported,

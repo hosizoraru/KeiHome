@@ -188,6 +188,7 @@ internal fun desktopStatusBadge(title: String, value: String, status: DesktopFea
     DesktopFeatureStatus.SAVING -> R.string.theme_effects_saving
     DesktopFeatureStatus.ERROR -> R.string.desktop_status_error
     DesktopFeatureStatus.UNAVAILABLE -> unavailableMessage
+    DesktopFeatureStatus.RESTART_REQUIRED -> R.string.desktop_perf_status_restart_pill
     DesktopFeatureStatus.UNKNOWN -> R.string.desktop_status_unknown
     DesktopFeatureStatus.CHECKING -> R.string.desktop_status_checking
     DesktopFeatureStatus.READ_FAILED -> R.string.desktop_status_read_failed

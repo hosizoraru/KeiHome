@@ -1,58 +1,79 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="desktop_performance_title">Home screen performance</string>
-    <string name="desktop_performance_summary">Dynamic icon archive sharing, async cleanup and idle throttling</string>
+    <string name="desktop_performance_summary">Dynamic icon archive sharing, async cleanup and throttling</string>
 
-    <string name="desktop_perf_status_idle_title">Home screen optimizations available</string>
+    <string name="desktop_perf_status_idle_title">3 home screen optimizations available</string>
     <string name="desktop_perf_status_partial_title">Performance optimizations partially active</string>
     <string name="desktop_perf_status_all_title">All performance optimizations active</string>
+    <string name="desktop_perf_status_restart_title">Restart Home screen to load update</string>
     <string name="desktop_perf_status_checking_title">Checking home screen performance</string>
     <string name="desktop_perf_status_error_title">Performance status unavailable</string>
 
-    <string name="desktop_perf_status_idle_summary">HyperOS 4 Launcher reparses MAML theme archives per icon, frees archive metadata on the UI thread, and keeps some dynamic icons rendering while idle. Tap to see bottlenecks and matching toggles.</string>
-    <string name="desktop_perf_status_active_summary">%1$d of %2$d optional optimizations enabled; KeiHome built-in hot-path optimizations are active automatically. Tap to inspect bottlenecks and matching toggles.</string>
+    <string name="desktop_perf_status_idle_summary">Dynamic icons add repeated ZIP parsing, UI-thread cleanup, and idle redraws. Tap to compare bottlenecks and toggles.</string>
+    <string name="desktop_perf_status_active_summary">%1$d of %2$d optional optimizations active; built-in hot paths are enabled automatically. Tap for diagnostics.</string>
+    <string name="desktop_perf_status_restart_summary">Home screen is still running an older native module. Restart it to unlock the new dynamic-icon toggles.</string>
     <string name="desktop_perf_status_checking_summary">Reading launcher capabilities and optimization sync state…</string>
-    <string name="desktop_perf_status_error_summary">Unable to read launcher performance state. Refresh or check LSPosed scope, or tap to review optimization details.</string>
-    <string name="desktop_perf_status_open_action">View launcher performance bottlenecks and toggle guide</string>
+    <string name="desktop_perf_status_error_summary">Unable to read launcher performance state. Refresh or check LSPosed scope, or tap for details.</string>
+    <string name="desktop_perf_status_open_action">View launcher performance diagnostics and toggle guide</string>
+    <string name="desktop_perf_status_restart_pill">Restart launcher</string>
+
+    <string name="desktop_perf_restart_card_title">Home screen restart needed</string>
+    <string name="desktop_perf_restart_card_body">KeiHome was updated after Home screen started, so the launcher still holds the previous native library. Restart Home screen once to enable the live engine toggles below.</string>
+    <string name="desktop_perf_restart_card_action">Open Home screen app info</string>
+    <string name="desktop_perf_restart_card_action_summary">Force stop Home screen in system settings to reload safely</string>
 
     <string name="desktop_perf_pill_share">ZIP index</string>
     <string name="desktop_perf_pill_release">Async cleanup</string>
     <string name="desktop_perf_pill_idle">Idle throttle</string>
-    <string name="desktop_perf_pill_builtin">Built-in hot paths · Active</string>
+    <string name="desktop_perf_pill_builtin">Built-in · Active</string>
     <string name="desktop_perf_pill_on">On</string>
     <string name="desktop_perf_pill_off">Off</string>
 
     <string name="desktop_perf_group_native">Dynamic icon engine (live)</string>
     <string name="desktop_perf_group_pack">Icon pack publication</string>
+    <string name="desktop_perf_group_diagnostics">Diagnostics &amp; built-in optimizations</string>
 
     <string name="desktop_perf_maml_share_title">Share MAML theme ZIP directory</string>
-    <string name="desktop_perf_maml_share_summary">Reuse one parsed theme archive index across dynamic icons</string>
+    <string name="desktop_perf_maml_share_summary">Reuse one theme archive index across dynamic icons</string>
+    <string name="desktop_perf_maml_share_restart">Restart Home screen to load the updated native module</string>
     <string name="desktop_perf_maml_share_unavailable">Not supported by this launcher build or tablet layout</string>
-    <string name="desktop_perf_maml_share_scope">Enable System Framework and Home screen in LSPosed scope to use this option</string>
+    <string name="desktop_perf_maml_share_scope">Enable System Framework and Home screen in LSPosed scope</string>
     <string name="desktop_perf_maml_share_help">Stock HyperOS 4 Launcher opens /data/system/theme/icons separately for each MAML dynamic icon and reparses thousands of ZIP central-directory entries, adding cold-start and page-switch overhead especially on mid-range SoCs.\n\nWhen enabled, KeiHome shares one read-only parsed ZIP directory across dynamic icons from the same unchanged theme archive, reducing repeated parsing and memory churn. Turning it off immediately restores stock per-view parsing.</string>
 
     <string name="desktop_perf_maml_release_title">Async MAML archive metadata cleanup</string>
-    <string name="desktop_perf_maml_release_summary">Move ZIP directory destruction off the launcher UI thread</string>
+    <string name="desktop_perf_maml_release_summary">Move ZIP directory destruction off the UI thread</string>
+    <string name="desktop_perf_maml_release_restart">Restart Home screen to load the updated native module</string>
     <string name="desktop_perf_maml_release_unavailable">Not supported by this launcher build or tablet layout</string>
     <string name="desktop_perf_maml_release_help">When HyperOS 4 Launcher destroys MAML dynamic icon views on its main rendering thread (1.ui), synchronously freeing large ZIP directory metadata can stall frames when closing folders, scrolling pages, or switching themes.\n\nWhen enabled, KeiHome hands bounded ZIP metadata destruction to a low-priority background worker thread (falling back synchronously if the bounded queue fills), keeping 1.ui responsive. Turning it off immediately restores synchronous cleanup.</string>
 
     <string name="desktop_perf_idle_rate_title">Throttle idle dynamic icon frame rate</string>
-    <string name="desktop_perf_idle_rate_summary">Pause trigger-driven dynamic icons at 0 fps when the home screen is idle</string>
+    <string name="desktop_perf_idle_rate_summary">Drop trigger-driven dynamic icons to 0 fps at rest</string>
     <string name="desktop_perf_idle_rate_help">Many trigger-driven MAML dynamic icons (layer_animating_icons and fancy_icons) stay at 60 fps even after the back-home animation finishes, continuously redrawing on an idle desktop.\n\nWhen enabled, KeiHome normalizes eligible trigger-driven icon programs during icon pack generation so they keep their authored frame rate during return-to-home transitions and drop to 0 fps at rest. Regenerate or re-apply your icon pack after changing this setting.</string>
     <string name="desktop_perf_idle_rate_apply_note">Takes effect the next time you generate or re-apply an icon pack.</string>
 
-    <string name="desktop_perf_footer_note">All toggles on this page default to off for conservative compatibility and can be enabled individually. KeiHome’s own native C++ and Xposed hot-path optimizations are always active.</string>
+    <string name="desktop_perf_entry_bottlenecks_title">Launcher bottlenecks &amp; toggle guide</string>
+    <string name="desktop_perf_entry_bottlenecks_summary">See 3 home screen issues and what each toggle improves</string>
+    <string name="desktop_perf_entry_builtin_title">Built-in hot paths &amp; default-off policy</string>
+    <string name="desktop_perf_entry_builtin_summary">C++ &amp; Xposed optimizations stay active; page toggles default off</string>
 
-    <string name="desktop_perf_sheet_title">Launcher bottlenecks &amp; toggle guide</string>
-    <string name="desktop_perf_sheet_summary">Current home screen performance issues, which toggle addresses each one, and what improves after enabling it.</string>
-    <string name="desktop_perf_sheet_issues_heading">Known launcher bottlenecks</string>
+    <string name="desktop_perf_sheet_title">Performance diagnostics</string>
+    <string name="desktop_perf_sheet_tab_issues">Bottlenecks</string>
+    <string name="desktop_perf_sheet_tab_builtin">Built-in &amp; Status</string>
+    <string name="desktop_perf_sheet_done">Done</string>
+
     <string name="desktop_perf_sheet_builtin_heading">Built-in KeiHome hot-path optimizations</string>
-    <string name="desktop_perf_sheet_builtin_body">Automatically active with no toggle required: O(1) madvise guard fast-reject, zero-atomic Monet disabled fast-exit, reduced Object.== barriers, fstat-only MAML cache hits, thread-local UI checks, O(1) SystemUI icon bindings, inline hook guards, cached gesture-handle glass checks, and file-metadata SHA-256 caching.</string>
-    <string name="desktop_perf_sheet_runtime_heading">Current launcher compatibility</string>
+    <string name="desktop_perf_sheet_builtin_lead">Active automatically with no extra toggle required:</string>
+    <string name="desktop_perf_sheet_builtin_points">O(1) madvise hook-page bounding-box fast-reject and throttled logging.\nZero-atomic Monet disabled fast-exit and reduced Object.== acquire barriers.\nfstat-only MAML cache hits and thread-local launcher UI checks.\nO(1) SystemUI icon bindings, inline hook guards, cached gesture-handle glass checks, and lstat SHA-256 theme caching.</string>
+    <string name="desktop_perf_sheet_default_policy">All toggles on this page default to off for conservative compatibility across launcher builds and can be enabled individually.</string>
+
+    <string name="desktop_perf_sheet_runtime_heading">Current launcher runtime</string>
     <string name="desktop_perf_sheet_launcher_version">Launcher build: %1$s</string>
+    <string name="desktop_perf_sheet_launcher_pid">Launcher PID: %1$s</string>
     <string name="desktop_perf_sheet_cap_share">Shared ZIP directory hook: %1$s</string>
     <string name="desktop_perf_sheet_cap_release">Async metadata cleanup hook: %1$s</string>
     <string name="desktop_perf_sheet_cap_supported">Supported</string>
+    <string name="desktop_perf_sheet_cap_restart">Restart launcher needed</string>
     <string name="desktop_perf_sheet_cap_unsupported">Unavailable on this build</string>
     <string name="desktop_perf_sheet_cap_unknown">Waiting for launcher status</string>
 

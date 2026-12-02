@@ -44,6 +44,7 @@ void Check(bool success, const char* name) {
 }
 void Reset() {
     g_install_state = 0; // Test cases represent independent process lifetimes.
+    g_shared_discovery_attempted = 0;
     kh_monet_installed = kh_theme_materials_installed = kh_theme_materials_enabled = 0;
     hook_calls = server_calls = last_capabilities = fail_hook = 0;
     anchors = hash_ok = tint_ok = selection_ok = publication_ok = true;
@@ -109,12 +110,41 @@ bool InstallIconHighlightForVerifiedImage(const VerifiedDartImage&) {
     return highlight_ok;
 }
 bool IsTabletLauncherDevice() { return tablet; }
-bool PrepareDockGlassForVerifiedImage(const VerifiedDartImage&) { ++other_profile_calls; return false; }
+bool ResolveLauncherLabelState(const IconHighlightImage&, LauncherLabelProfile*, const char** why,
+        const Arm64DartEntryIndex*) {
+    if (why) *why = "stubbed in readiness test";
+    return false;
+}
+bool ResolveDockGlassRefresh(const IconHighlightImage&, const LauncherLabelProfile&,
+        DockGlassRefreshProfile*, const char** why) {
+    if (why) *why = "stubbed in readiness test";
+    return false;
+}
+bool ResolveIconDimming(const IconHighlightImage&, IconDimmingProfile*, const char** why,
+        const Arm64DartEntryIndex*) {
+    if (why) *why = "stubbed in readiness test";
+    return false;
+}
+bool PrepareDockGlassForVerifiedImage(const VerifiedDartImage&, const Arm64DartEntryIndex*,
+        const LauncherLabelProfile*, const DockGlassRefreshProfile*) {
+    ++other_profile_calls;
+    return false;
+}
 bool InstallPreparedDockGlass() { return false; }
-bool PrepareLauncherGlassMaterialForVerifiedImage(const VerifiedDartImage&) { ++other_profile_calls; return false; }
+bool PrepareLauncherGlassMaterialForVerifiedImage(const VerifiedDartImage&, const Arm64DartEntryIndex*,
+        const LauncherLabelProfile*, const DockGlassRefreshProfile*) {
+    ++other_profile_calls;
+    return false;
+}
 bool InstallPreparedLauncherGlassMaterial() { return false; }
-bool InstallLauncherLabelsForVerifiedImage(const VerifiedDartImage&) { ++other_profile_calls; return false; }
-bool InstallIconDimmingForVerifiedImage(const VerifiedDartImage&) { ++other_profile_calls; return false; }
+bool InstallLauncherLabelsForVerifiedImage(const VerifiedDartImage&, const Arm64DartEntryIndex*) {
+    ++other_profile_calls;
+    return false;
+}
+bool InstallIconDimmingForVerifiedImage(const VerifiedDartImage&, const IconDimmingProfile*) {
+    ++other_profile_calls;
+    return false;
+}
 bool StartNativeMonetPolicyServer() {
     ++server_calls;
     last_capabilities = (kh_monet_installed == 1 ? 1u : 0u) |

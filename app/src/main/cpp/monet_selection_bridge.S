@@ -75,6 +75,11 @@ kh_monet_selection_bridge:
     adrp x9, kh_monet_policy
     ldr x9, [x9, :lo12:kh_monet_policy]
     cbz x9, .Lkh_original
+    // Process-lifetime hint: policy storage itself requires a reader pin.
+    adrp x17, kh_selection_policy_disabled
+    add x17, x17, :lo12:kh_selection_policy_disabled
+    ldar w17, [x17]
+    cbnz w17, .Lkh_original
     adrp x16, kh_monet_readers
     add x16, x16, :lo12:kh_monet_readers
 .Lkh_enter:
@@ -134,7 +139,6 @@ kh_monet_selection_bridge:
     cbz w10, .Lkh_reject
     cmp w10, #KH_SELECTION_MAX_LENGTH
     b.hi .Lkh_reject
-    cbnz x8, .Lkh_next          // already matched; still validate later row lengths
     cmp x10, x14
     b.ne .Lkh_next
     // Reject distinct package tails before scanning shared "com." prefixes.
@@ -156,7 +160,18 @@ kh_monet_selection_bridge:
     add x11, x11, #1
     cmp x11, x14
     b.lo .Lkh_byte
-    mov x8, #1                  // validate later row lengths before accepting
+    mov x8, #1
+    // An invalid length anywhere vetoes even an earlier exact match. The
+    // matched path reads only remaining headers, never another name byte.
+.Lkh_matched_tail:
+    subs w12, w12, #1
+    b.eq .Lkh_leave
+    add x13, x13, #KH_SELECTION_ENTRY_STRIDE
+    ldr w10, [x13]
+    cbz w10, .Lkh_reject
+    cmp w10, #KH_SELECTION_MAX_LENGTH
+    b.hi .Lkh_reject
+    b .Lkh_matched_tail
 .Lkh_next:
     add x13, x13, #KH_SELECTION_ENTRY_STRIDE
     subs w12, w12, #1
@@ -193,6 +208,13 @@ kh_monet_selection_bridge:
     ldar x16, [x16]
     br x16
     .size kh_monet_selection_bridge, .-kh_monet_selection_bridge
+
+    .data
+    .p2align 2
+    .global kh_selection_policy_disabled
+    .hidden kh_selection_policy_disabled
+kh_selection_policy_disabled:
+    .word 0
 
     .section .note.gnu.property, "a"
     .p2align 3

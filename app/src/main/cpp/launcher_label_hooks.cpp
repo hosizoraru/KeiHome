@@ -44,14 +44,15 @@ void Detour(uintptr_t bridge, uint32_t words[4]) {
 }
 } // namespace
 
-bool InstallLauncherLabelsForVerifiedImage(const VerifiedDartImage& loaded) {
+bool InstallLauncherLabelsForVerifiedImage(const VerifiedDartImage& loaded,
+        const Arm64DartEntryIndex* index) {
     uint32_t expected = 0;
     if (!__atomic_compare_exchange_n(&installed, &expected, 1u, false,
             __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return expected == 2;
     if (!loaded.valid) return Reject("missing live image");
     const IconHighlightImage image = loaded.HighlightView();
     LauncherLabelProfile p{}; const char* why = nullptr;
-    if (!ResolveLauncherLabels(image, &p, &why)) return Reject(why ? why : "incomplete image");
+    if (!ResolveLauncherLabels(image, &p, &why, index)) return Reject(why ? why : "incomplete image");
     const long queried = sysconf(_SC_PAGESIZE);
     const size_t bytes = size_t(kh_label_end - kh_label_template);
     const size_t config = size_t(kh_label_config - kh_label_template);

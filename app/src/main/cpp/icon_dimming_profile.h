@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-#include "icon_highlight_profile.h"
+#include "arm64_dart_entry_index.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -40,4 +40,4 @@ struct IconDimmingProfile {
 // verifies linked call targets, object allocation tags, and pool offsets.
 bool ResolveIconDimming(const IconHighlightImage& image,
                         IconDimmingProfile* out,
-                        const char** rejection = nullptr);
+                        const char** rejection = nullptr, const Arm64DartEntryIndex* index = nullptr);

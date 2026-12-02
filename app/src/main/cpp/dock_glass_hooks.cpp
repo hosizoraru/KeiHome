@@ -29,14 +29,19 @@ uint32_t Jump(uintptr_t from,uintptr_t to,bool link) {
     return (link?0x94000000u:0x14000000u)|(uint32_t(delta/4)&0x3ffffffu);
 }
 } // namespace
-bool PrepareDockGlassForVerifiedImage(const VerifiedDartImage& verified) {
+bool PrepareDockGlassForVerifiedImage(const VerifiedDartImage& verified,
+        const Arm64DartEntryIndex* index, const LauncherLabelProfile* pristine_labels,
+        const DockGlassRefreshProfile* pristine_refresh) {
     uint32_t expected=0;
     if(!__atomic_compare_exchange_n(&phase,&expected,1u,false,__ATOMIC_ACQ_REL,__ATOMIC_ACQUIRE))return expected>=2;
     if(!verified.valid)return Reject("missing live image");
     loaded=verified;
-    const IconHighlightImage image=loaded.HighlightView();
+    const IconHighlightImage image=verified.HighlightView();
     const char* why=nullptr;
-    if(!ResolveDockGlass(image,&profile,&why)||!ResolveDockGlassRefresh(image,profile.labels,&refresh,&why))
+    if (!ResolveDockGlass(image, &profile, &why, index, pristine_labels))
+        return Reject(why ? why : "incomplete image");
+    if (pristine_refresh) refresh = *pristine_refresh;
+    else if (!ResolveDockGlassRefresh(image, profile.labels, &refresh, &why))
         return Reject(why?why:"incomplete image");
     __atomic_store_n(&phase,2u,__ATOMIC_RELEASE);return true;
 }

@@ -35,17 +35,20 @@ bool IsLauncherGlassInstalled() {
     return __atomic_load_n(&gPhase, __ATOMIC_ACQUIRE) == 3u &&
             __atomic_load_n(&kh_launcher_glass_installed, __ATOMIC_ACQUIRE) == 1u;
 }
-bool PrepareLauncherGlassMaterialForVerifiedImage(const VerifiedDartImage& verified) {
+bool PrepareLauncherGlassMaterialForVerifiedImage(const VerifiedDartImage& verified,
+        const Arm64DartEntryIndex* index, const LauncherLabelProfile* pristine_labels,
+        const DockGlassRefreshProfile* pristine_refresh) {
     uint32_t expected = 0;
     if (!__atomic_compare_exchange_n(&gPhase, &expected, 1u, false,
             __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return expected == 2u || expected == 3u;
     if (!verified.valid) return Reject("Dart instructions identity");
     gImage = verified;
-    const IconHighlightImage image = gImage.HighlightView();
+    const IconHighlightImage image = verified.HighlightView();
     LauncherLabelProfile labels{};
     const char* why = nullptr;
-    if (!ResolveLauncherLabelState(image, &labels, &why) ||
-            !ResolveLauncherGlassMaterial(image, labels, &gProfile, &why))
+    if (pristine_labels) labels = *pristine_labels;
+    else if (!ResolveLauncherLabelState(image, &labels, &why, index)) return Reject(why);
+    if (!ResolveLauncherGlassMaterial(image, labels, &gProfile, &why, pristine_refresh))
         return Reject(why);
     if (!ResolveLauncherGlassSearchCapsule(image, gProfile, &gExtra, &why))
         return Reject(why);

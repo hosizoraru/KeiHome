@@ -1794,13 +1794,14 @@ bool StackMaps(const Reader& r, LauncherGlassMaterialProfile* p) {
 
 bool ResolveLauncherGlassMaterial(const IconHighlightImage& image,
         const LauncherLabelProfile& labels, LauncherGlassMaterialProfile* out,
-        const char** why) {
+        const char** why, const DockGlassRefreshProfile* pristine_refresh) {
     if (why) *why = nullptr;
     if (!out) return Reject(why, "missing material profile output");
     memset(out, 0, sizeof(*out));
     if (!ValidateArm64DartImage(image)) return Reject(why, "invalid material AOT image");
     LauncherGlassMaterialProfile p{};
-    if (!ResolveDockGlassRefresh(image, labels, &p.rx, why)) return false;
+    if (pristine_refresh) p.rx = *pristine_refresh;
+    else if (!ResolveDockGlassRefresh(image, labels, &p.rx, why)) return false;
     p.rxSubjectField = p.rx.rx_subject_field;
     p.rxValueField = labels.rx_value_field;
     p.observerSlot = p.rx.observer_slot;

@@ -51,7 +51,7 @@ uint32_t AllocationTag(const IconHighlightImage& im, size_t pc) {
             !Matches(im, size_t(generic), kLabelParameterizedAllocator))) return 0;
     return (a >> 5 & 65535) | (b >> 5 & 65535) << 16;
 }
-bool NoInteriorBranch(const IconHighlightImage& im, size_t at) {
+bool NoInteriorBranches(const IconHighlightImage& im, const size_t* starts, size_t count) {
     for (size_t i = 0; i < im.range_count; ++i) {
         const auto& r = im.ranges[i]; if (!r.executable) continue;
         for (size_t pc = r.begin; pc + 4 <= r.end; pc += 4) {
@@ -62,7 +62,9 @@ bool NoInteriorBranch(const IconHighlightImage& im, size_t at) {
             } else if ((w & 0x7e000000u) == 0x36000000u) { n = w >> 5 & 0x3fff; bits = 14; }
             if (!bits) continue;
             const int64_t to = int64_t(pc) + (n - (n & (int64_t{1} << (bits-1)) ? int64_t{1} << bits : 0)) * 4;
-            if (to > int64_t(at) && to < int64_t(at + 16)) return false;
+            for (size_t j = 0; j < count; ++j) {
+                if (to > int64_t(starts[j]) && to < int64_t(starts[j] + 16)) return false;
+            }
         }
     }
     return true;
@@ -178,23 +180,24 @@ bool ResolveLabelState(const IndexedArm64Image& im, LauncherLabelProfile& p, con
 } // namespace
 
 bool ResolveLauncherLabelState(const IconHighlightImage& source, LauncherLabelProfile* out,
-                               const char** why) {
+                               const char** why, const Arm64DartEntryIndex* index) {
     if (why) *why = nullptr;
     if (!out) return Reject(why, "missing label output");
     *out = {};
     if (!ValidateArm64DartImage(source)) return Reject(why, "invalid label image");
     LauncherLabelProfile p{};
-    if (!ResolveLabelState(IndexedArm64Image(source), p, why)) return false;
+    if (!ResolveLabelState(ResolverEntryIndex(source, index).image(), p, why)) return false;
     *out = p;
     return true;
 }
 
-bool ResolveLauncherLabels(const IconHighlightImage& source, LauncherLabelProfile* out, const char** why) {
+bool ResolveLauncherLabels(const IconHighlightImage& source, LauncherLabelProfile* out, const char** why, const Arm64DartEntryIndex* index) {
     if (why) *why = nullptr;
     if (!out) return Reject(why, "missing label output");
     *out = {};
     if (!ValidateArm64DartImage(source)) return Reject(why, "invalid label image");
-    const IndexedArm64Image im(source);
+    const ResolverEntryIndex entries(source, index);
+    const auto& im = entries.image();
     LauncherLabelProfile p{};
     if (!ResolveLabelState(im, p, why)) return false;
     p.builder = Find(im, kLabelBuilder);
@@ -247,7 +250,7 @@ bool ResolveLauncherLabels(const IconHighlightImage& source, LauncherLabelProfil
     if (p.cell_root_slot != -8 || p.cell_controller_field != 0xb || !p.cell_screen_field ||
             Word(im, p.cell_call + 48) != 0xaa1d03efu ||
             Word(im, p.cell_call + 52) != 0xa8c179fdu ||
-            Word(im, p.cell_call + 56) != 0xd65f03c0u || !NoInteriorBranch(im, p.cell_call))
+            Word(im, p.cell_call + 56) != 0xd65f03c0u)
         return Reject(why, "page visibility root ABI changed");
     const uint32_t ticker_cid = (Word(im, ticker_type + 0x38) >> 5) & 65535;
     for (size_t r = 0; r < im.range_count; ++r) {
@@ -293,7 +296,7 @@ bool ResolveLauncherLabels(const IconHighlightImage& source, LauncherLabelProfil
         if ((Word(im, pc) & 0xffe00fffu) != 0xf84003a0u ||
                 Word(im, pc+4) != 0xaa1d03efu || Word(im, pc+8) != 0xa8c179fdu ||
                 Word(im, pc+12) != 0xd65f03c0u || Call(im, pc-4) != drag_ctor) continue;
-        if (factory_count == 2 || !NoInteriorBranch(im, pc)) return Reject(why, "ambiguous drag factory returns");
+        if (factory_count == 2) return Reject(why, "ambiguous drag factory returns");
         const int32_t slot = Field(Word(im, pc));
         if (factory_count && slot != p.factory_root) return Reject(why, "drag factory root mismatch");
         p.factory_root = slot; p.factory_post[factory_count] = pc;
@@ -316,7 +319,7 @@ bool ResolveLauncherLabels(const IconHighlightImage& source, LauncherLabelProfil
                 Word(im, pc+4) != 0xb840b020u || Word(im, pc+8) != 0x8b1c8000u ||
                 Word(im, pc+12) != 0xaa1d03efu || Word(im, pc+16) != 0xa8c179fdu ||
                 Word(im, pc+20) != 0xd65f03c0u) continue;
-        if (p.cache_post || !Call(im, pc-4) || !NoInteriorBranch(im, pc))
+        if (p.cache_post || !Call(im, pc-4))
             return Reject(why, "ambiguous cached shortcut return");
         p.cache_post = pc; p.cache_root = Field(Word(im, pc));
         memcpy(p.cache_expected, im.base + pc, sizeof(p.cache_expected));
@@ -432,9 +435,11 @@ bool ResolveLauncherLabels(const IconHighlightImage& source, LauncherLabelProfil
         for (size_t j = 0; j < i; ++j) if (slots[i] == slots[j]) return Reject(why, "aliased label roots");
     }
     const uint32_t config_field = inline_lines ? 0x2f : 0x2b;
+    const size_t patch_starts[] = {p.cell_call, p.factory_post[0], p.factory_post[1],
+            p.cache_post, p.allocation_call + 4, p.lines_tail};
     if (!p.grid_slot || p.config_rx_field != config_field || p.rx_value_field != 0x13 ||
             !p.ltr_slot || p.width_field != 0x2b || !p.source_width_field ||
-            !NoInteriorBranch(im, p.allocation_call + 4) || !NoInteriorBranch(im, p.lines_tail))
+            !NoInteriorBranches(im, patch_starts, sizeof(patch_starts) / sizeof(*patch_starts)))
         return Reject(why, "unsupported label fields/patch ingress");
     p.after_text_init = max_lines;
     for (size_t at = p.builder + 0x300; at < p.builder + 0x600; at += 4) {

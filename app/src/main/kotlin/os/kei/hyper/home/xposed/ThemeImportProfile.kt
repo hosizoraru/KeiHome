@@ -1,7 +1,6 @@
 package os.kei.hyper.home.xposed
 
 import android.content.pm.ApplicationInfo
-import android.os.Process
 import java.io.File
 import java.io.FileOutputStream
 import java.lang.reflect.Method
@@ -21,6 +20,8 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
 
   companion object {
     private const val PREFIX = "com.android.thememanager."
+    private const val IDENTITY_PREFIX = "theme-import-roles-v2:"
+    private val DEX_ENTRY = Regex("classes(?:[0-9]+)?\\.dex")
     private val roles = setOf("rights", "downloadRights", "apply", "detailReady", "validate", "parent", "inner", "registry",
       "iconContext", "controllerManager", "lookup", "appContext")
 
@@ -29,23 +30,70 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
       val directory = File(info.dataDir, "code_cache/keihome-theme-profile")
       directory.mkdirs()
       check(directory.isDirectory) { "Cannot create Themes profile cache directory" }
-      val apk = File(info.sourceDir)
-      val dexStamp = ZipFile(apk).use { zip -> zip.entries().asSequence()
-        .filter { it.name.matches(Regex("classes(?:[0-9]+)?\\.dex")) || it.name == "AndroidManifest.xml" }
-        .sortedBy { it.name }.joinToString { "${it.name}:${it.size}:${it.crc}" } }
-      require(dexStamp.isNotEmpty())
-      val identity = "theme-import-roles-v2:${apk.canonicalPath}:$dexStamp"
-      val key = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray()).joinToString("") { "%02x".format(it) }
-      val cacheFile = File(directory, "$key.json")
-      val cached = runCatching {
-        require(cacheFile.isFile && cacheFile.length() in 1..32768)
-        val root = JSONObject(cacheFile.inputStream().use { it.readNBytes(32769).toString(Charsets.UTF_8) })
-        require(root.getString("identity") == identity)
-        val data = root.getJSONObject("roles")
-        require(data.keys().asSequence().toSet() == roles)
-        roles.associateWith { data.getString(it) }
+      val started = System.nanoTime()
+      return resolveInstalled(loader, File(info.sourceDir), directory).also {
+        android.util.Log.i("KeiHomeThemeProfile", "Loaded ${roles.size} method roles in ${(System.nanoTime() - started) / 1_000_000}ms")
+      }
+    }
+
+    internal fun resolveInstalled(loader: ClassLoader, apk: File, directory: File,
+      stamp: (File) -> String = ::dexStamp,
+      inspectRoles: (String, File) -> Map<String, String> = ::inspect): ThemeImportProfile {
+      val path = apk.canonicalPath
+      val length = apk.length()
+      val modified = apk.lastModified()
+      val index = File(directory, "fast-identity-v1.json")
+      val fast = runCatching {
+        val record = readCache(index)
+        require(length > 0 && modified > 0 && record.getString("canonicalPath") == path &&
+          record.getLong("apkLength") == length && record.getLong("apkLastModified") == modified)
+        val identity = record.getString("identity")
+        require(identity.startsWith("$IDENTITY_PREFIX$path:"))
+        val key = cacheKey(identity)
+        require(record.getString("cacheKey") == key)
+        restore(directory, key, identity, loader)
       }.getOrNull()
-      fun reflect(descriptors: Map<String, String>): ThemeImportProfile = ThemeImportProfile(descriptors.mapValues { (_, value) ->
+      if (fast != null) return fast
+
+      val identity = "$IDENTITY_PREFIX$path:${stamp(apk)}"
+      val key = cacheKey(identity)
+      val profile = restore(directory, key, identity, loader) ?: run {
+        val proof = inspectRoles(apk.path, directory)
+        val resolved = reflect(loader, proof)
+        val data = JSONObject().put("identity", identity).put("roles", JSONObject(proof))
+        writeCacheAtomically(File(directory, "$key.json"), data)
+        resolved
+      }
+      val record = JSONObject().put("canonicalPath", path).put("apkLength", length)
+        .put("apkLastModified", modified).put("cacheKey", key).put("identity", identity)
+      writeCacheAtomically(index, record)
+      return profile
+    }
+
+    private fun dexStamp(apk: File): String = ZipFile(apk).use { zip ->
+      zip.entries().asSequence().filter { DEX_ENTRY.matches(it.name) || it.name == "AndroidManifest.xml" }
+        .sortedBy { it.name }.joinToString { "${it.name}:${it.size}:${it.crc}" }.also { require(it.isNotEmpty()) }
+    }
+
+    private fun cacheKey(identity: String) = MessageDigest.getInstance("SHA-256")
+      .digest(identity.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    private fun readCache(file: File): JSONObject {
+      require(file.isFile && file.length() in 1..32768)
+      val bytes = file.inputStream().use { it.readNBytes(32769) }
+      require(bytes.size <= 32768)
+      return JSONObject(bytes.toString(Charsets.UTF_8))
+    }
+
+    private fun restore(directory: File, key: String, identity: String, loader: ClassLoader) = runCatching {
+      val root = readCache(File(directory, "$key.json"))
+      require(root.getString("identity") == identity)
+      val data = root.getJSONObject("roles")
+      require(data.keys().asSequence().toSet() == roles)
+      reflect(loader, roles.associateWith { data.getString(it) })
+    }.getOrNull()
+
+    private fun reflect(loader: ClassLoader, descriptors: Map<String, String>): ThemeImportProfile = ThemeImportProfile(descriptors.mapValues { (_, value) ->
         val signature = DexMethod(value)
         val owner = Class.forName(signature.className, false, loader)
         fun type(name: String): Class<*> = when (name) {
@@ -59,25 +107,13 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
           it.isAccessible = true
         }
       })
-      if (cached != null) runCatching { reflect(cached) }.getOrNull()?.let {
-        android.util.Log.i("KeiHomeThemeProfile", "Restored ${roles.size} installed-APK method roles")
-        return it
-      }
-      val started = System.nanoTime()
-      val proof = inspect(info.sourceDir, directory)
-      val profile = reflect(proof)
-      val bytes = JSONObject().put("identity", identity).put("roles", JSONObject(proof)).toString().toByteArray()
-      writeCacheAtomically(directory, cacheFile, key, bytes)
-      android.util.Log.i("KeiHomeThemeProfile", "Resolved ${proof.size} method roles in ${(System.nanoTime() - started) / 1_000_000}ms")
-      return profile
-    }
 
     /** Multi-process safe cache write; cache I/O failure never discards a verified in-memory profile. */
-    private fun writeCacheAtomically(directory: File, target: File, key: String, bytes: ByteArray) {
-      val tmp = File(directory, "$key.${Process.myPid()}.${UUID.randomUUID()}.tmp")
+    private fun writeCacheAtomically(target: File, data: JSONObject) {
+      val tmp = File(target.parentFile, "${target.name}.${UUID.randomUUID()}.tmp")
       try {
         FileOutputStream(tmp).use { stream ->
-          stream.write(bytes)
+          stream.write(data.toString().toByteArray())
           stream.fd.sync()
         }
         if (!tmp.renameTo(target)) {

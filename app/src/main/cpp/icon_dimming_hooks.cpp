@@ -54,7 +54,8 @@ void* AllocateNear(const uintptr_t (&sites)[N], size_t size) {
 }
 }  // namespace
 
-bool InstallIconDimmingForVerifiedImage(const VerifiedDartImage& loaded) {
+bool InstallIconDimmingForVerifiedImage(const VerifiedDartImage& loaded,
+        const IconDimmingProfile* pristine) {
     uint32_t expected = 0;
     if (!__atomic_compare_exchange_n(&g_install_state, &expected, 1u, false,
             __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
@@ -64,7 +65,8 @@ bool InstallIconDimmingForVerifiedImage(const VerifiedDartImage& loaded) {
     const IconHighlightImage image = loaded.HighlightView();
     IconDimmingProfile p{};
     const char* why = nullptr;
-    if (!ResolveIconDimming(image, &p, &why)) return Reject(why ? why : "incomplete image");
+    if (pristine) p = *pristine;
+    else if (!ResolveIconDimming(image, &p, &why)) return Reject(why ? why : "incomplete image");
 
     const long page = sysconf(_SC_PAGESIZE);
     const size_t bytes = size_t(kh_icon_dim_end - kh_icon_dim_template);

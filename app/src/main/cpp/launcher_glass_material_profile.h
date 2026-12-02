@@ -68,7 +68,7 @@ struct LauncherGlassMaterialProfile {
 // All addresses in the result are relative to image.base.
 bool ResolveLauncherGlassMaterial(const IconHighlightImage& image,
         const LauncherLabelProfile& labels, LauncherGlassMaterialProfile* out,
-        const char** rejection = nullptr);
+        const char** rejection = nullptr, const DockGlassRefreshProfile* pristine_refresh = nullptr);
 
 enum LauncherGlassMaterialChooseKind : uint32_t {
     // FolderBlurUtils' light/press layer, not the separate resting folder blur.

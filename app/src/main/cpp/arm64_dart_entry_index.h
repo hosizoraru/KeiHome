@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-// One validated image, one resolver invocation. Never retain this across code
+// One validated image, one unmodified discovery phase. Never retain this across code
 // patches or reuse it for final publication revalidation.
 class IndexedArm64Image : public IconHighlightImage {
 public:
@@ -98,4 +98,21 @@ private:
         entries_ = nullptr;
         count_ = 0;
     }
+};
+
+using Arm64DartEntryIndex = IndexedArm64Image;
+
+// A foreign index cannot prove uniqueness in this image. Build a local index
+// in that case, and retain the full-scan fallback on saturation or OOM.
+class ResolverEntryIndex {
+public:
+    ResolverEntryIndex(const IconHighlightImage& image, const Arm64DartEntryIndex* shared)
+        : shared_(shared && shared->base == image.base && shared->size == image.size &&
+                  shared->ranges == image.ranges && shared->range_count == image.range_count
+                      ? shared : nullptr),
+          local_(image, shared_ ? 0 : IndexedArm64Image::kMaxEntries) {}
+    const IndexedArm64Image& image() const { return shared_ ? *shared_ : local_; }
+private:
+    const Arm64DartEntryIndex* shared_;
+    IndexedArm64Image local_;
 };

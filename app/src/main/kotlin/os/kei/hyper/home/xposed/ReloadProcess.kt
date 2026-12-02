@@ -6,6 +6,8 @@ internal fun ownsReloadableJava(process: String, uid: Int): Boolean =
   when (process.substringBefore(':')) {
     "system", "system_server" -> uid == android.os.Process.SYSTEM_UID && ':' !in process
     HyperOsShareProfile.PACKAGE, SystemUiThemeCompatibilityRuntime.PACKAGE_NAME,
+    // The import service, detail activity and validation callbacks have no verified
+    // common process assignment across supported Themes builds. Admit secondary hosts too.
     ThemeIconImportRuntime.PACKAGE_NAME -> true
     else -> HostAppIconRuntime.supports(process) || process == BILIBILI_PACKAGE
   }

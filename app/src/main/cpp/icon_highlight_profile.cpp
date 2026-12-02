@@ -76,9 +76,35 @@ bool Matches(const IconHighlightImage& image, size_t pc,
 }
 int32_t Field(uint32_t word) { return kh::arm64::DecodeSignedImm9(word); }
 uint32_t Slot(uint32_t word) { return kh::arm64::DecodeScaledUimm12x8(word); }
+struct RoleCandidate {
+    const PatternWord* words;
+    size_t count;
+    size_t pc = 0;
+};
+
 template<size_t N>
-size_t Find(const IconHighlightImage& image, const PatternWord (&pattern)[N],
-            uint32_t writer_field = 0) {
+RoleCandidate Role(const PatternWord (&words)[N]) { return {words, N}; }
+
+bool FindIndependentRoles(const IconHighlightImage& image, RoleCandidate (&roles)[4]) {
+    for (size_t i = 0; i < image.range_count; ++i) {
+        const auto& range = image.ranges[i];
+        if (!range.executable) continue;
+        for (size_t pc = range.begin; pc + 4 <= range.end; pc += 4) {
+            const uint32_t first = Word(image, pc);
+            for (auto& role : roles) {
+                if (first != role.words[0].word || role.count * 4 > range.end - pc ||
+                        !Matches(image, pc, role.words, role.count)) continue;
+                if (role.pc) return false;
+                role.pc = pc;
+            }
+        }
+    }
+    return roles[0].pc && roles[1].pc && roles[2].pc && roles[3].pc;
+}
+
+template<size_t N>
+size_t FindWriter(const IconHighlightImage& image, const PatternWord (&pattern)[N],
+            uint32_t writer_field) {
     size_t found = 0;
     for (size_t i = 0; i < image.range_count; ++i) {
         const auto& r = image.ranges[i];
@@ -86,9 +112,9 @@ size_t Find(const IconHighlightImage& image, const PatternWord (&pattern)[N],
         for (size_t pc = r.begin; pc <= r.end - N * 4; pc += 4) {
             if (Word(image, pc) != pattern[0].word ||
                     !Matches(image, pc, pattern, N)) continue;
-            if (writer_field && (Field(Word(image, pc + 0x9c)) != int32_t(writer_field) ||
+            if (Field(Word(image, pc + 0x9c)) != int32_t(writer_field) ||
                     Field(Word(image, pc + 0xac)) != int32_t(writer_field) ||
-                    Field(Word(image, pc + 0xc0)) != int32_t(writer_field))) continue;
+                    Field(Word(image, pc + 0xc0)) != int32_t(writer_field)) continue;
             if (found) return 0;
             found = pc;
         }
@@ -139,13 +165,13 @@ bool ResolveIconHighlight(const IconHighlightImage& image, IconHighlightProfile*
     if (!out) return Reject(rejection, "missing highlight output");
     *out = {};
     if (!ValidateImage(image)) return Reject(rejection, "invalid/incomplete highlight ELF ranges");
-    const size_t h = Find(image, kHighlight), d = Find(image, kDisabled),
-                 s = Find(image, kSupported), c = Find(image, kStroke);
-    if (!h || !d || !s || !c) return Reject(rejection, "ambiguous highlight instruction roles");
+    RoleCandidate roles[] = {Role(kHighlight), Role(kDisabled), Role(kSupported), Role(kStroke)};
+    if (!FindIndependentRoles(image, roles)) return Reject(rejection, "ambiguous highlight instruction roles");
+    const size_t h = roles[0].pc, d = roles[1].pc, s = roles[2].pc, c = roles[3].pc;
     const int32_t field = Field(Word(image, h + 0x5c)), os = Field(Word(image, s + 0x60));
     if (field < 7 || (field & 3) != 3 || os < 7 || (os & 3) != 3 || field == os)
         return Reject(rejection, "invalid highlight field layout");
-    const size_t w = Find(image, kWriter, uint32_t(field));
+    const size_t w = FindWriter(image, kWriter, uint32_t(field));
     if (!w || Call(image, h + 0x0c) != d || Call(image, d + 8) != s ||
             Call(image, c + 0x2c) != h)
         return Reject(rejection, "highlight guard/writer/consumer graph changed");

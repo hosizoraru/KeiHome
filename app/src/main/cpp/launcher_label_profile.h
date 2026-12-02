@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
-#include "icon_highlight_profile.h"
+#include "arm64_dart_entry_index.h"
 
 struct LauncherLabelProfile {
     size_t builder, lines, config, value, measure, marquee_constructor;
@@ -33,7 +33,7 @@ struct LauncherLabelProfile {
 // Symbols/debugdata are test oracles only. Resolution reads executable code,
 // follows calls and derives table slots, object tags and caller stack slots.
 bool ResolveLauncherLabels(const IconHighlightImage& image, LauncherLabelProfile* out,
-                           const char** rejection = nullptr);
+                           const char** rejection = nullptr, const Arm64DartEntryIndex* index = nullptr);
 // Dock and material refresh consume only the shared reactive configuration.
 bool ResolveLauncherLabelState(const IconHighlightImage& image, LauncherLabelProfile* out,
-                               const char** rejection = nullptr);
+                               const char** rejection = nullptr, const Arm64DartEntryIndex* index = nullptr);

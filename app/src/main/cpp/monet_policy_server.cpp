@@ -33,6 +33,11 @@
 extern "C" {
 NativeMonetPolicy* kh_monet_policy = nullptr;
 uint32_t kh_monet_readers = 0u;
+#if defined(__ANDROID__)
+extern uint32_t kh_selection_policy_disabled;
+#else
+uint32_t kh_selection_policy_disabled = 0u;
+#endif
 uint32_t kh_monet_tint_ever_enabled = 0u;
 uint64_t kh_monet_selection_revision = 0u;
 uint64_t kh_monet_selection_notified = 0u;
@@ -303,9 +308,12 @@ void PublishPolicy(PolicyState* state, PolicyAllocation* next) {
         // it: retained layers may outlive withdrawal and API-102 Java reloads.
         __atomic_store_n(&kh_monet_tint_ever_enabled, uint32_t{1}, __ATOMIC_RELEASE);
     }
+    const bool selection_disabled = next == nullptr || (next->policy.flags & 1u) == 0;
+    if (!selection_disabled) __atomic_store_n(&kh_selection_policy_disabled, 0u, __ATOMIC_RELEASE);
     NativeMonetPolicy* old = __atomic_exchange_n(
             &kh_monet_policy, next != nullptr ? &next->policy : nullptr,
             __ATOMIC_SEQ_CST);
+    if (selection_disabled) __atomic_store_n(&kh_selection_policy_disabled, 1u, __ATOMIC_RELEASE);
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
     const uint32_t before = old != nullptr && old->flags == 1u ? old->count : 0u;
     const uint32_t after = next != nullptr && next->policy.flags == 1u ? next->policy.count : 0u;

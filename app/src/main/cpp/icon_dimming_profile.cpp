@@ -224,13 +224,14 @@ size_t ObjectSizeFromTag(uint64_t tag) {
 
 bool ResolveIconDimming(const IconHighlightImage& image,
                         IconDimmingProfile* out,
-                        const char** rejection) {
+                        const char** rejection, const Arm64DartEntryIndex* index) {
     if (rejection) *rejection = nullptr;
     if (!out) return Reject(rejection, "missing icon dimming output");
     *out = {};
     if (!ValidateArm64DartImage(image)) return Reject(rejection, "invalid Dart image");
 
-    const IndexedArm64Image indexed(image);
+    const ResolverEntryIndex entries(image, index);
+    const auto& indexed = entries.image();
     const size_t build_disable = FindWhere(indexed, kBuildDisableIcon, [](size_t) { return true; });
     if (!build_disable) return Reject(rejection, "missing or ambiguous buildDisableIcon");
     const size_t set_state = Call(image, build_disable + 0x3cu);

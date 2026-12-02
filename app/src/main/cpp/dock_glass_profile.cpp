@@ -693,10 +693,12 @@ bool dock_glass_profile_detail::ResolveRootListSave(const IconHighlightImage& im
     *save=found;
     return true;
 }
-bool ResolveDockGlass(const IconHighlightImage& source,DockGlassProfile* out,const char** why) {
+bool ResolveDockGlass(const IconHighlightImage& source,DockGlassProfile* out,const char** why,
+                      const Arm64DartEntryIndex* index, const LauncherLabelProfile* pristine_labels) {
     if(why)*why=nullptr;if(!out)return Fail(why,"missing Dock output");*out={};
     if(!ValidateArm64DartImage(source))return Fail(why,"invalid Dock image");
-    const IndexedArm64Image im(source);
+    const ResolverEntryIndex entries(source, index);
+    const auto& im = entries.image();
     DockGlassProfile p{};
     const size_t bottom_margin=Find(im,kDockBottomMargin);
     if(!bottom_margin)return Fail(why,"native Dock bottom margin missing/ambiguous");
@@ -709,7 +711,8 @@ bool ResolveDockGlass(const IconHighlightImage& source,DockGlassProfile* out,con
             p.bottom_margin_return=at;
         }
     if(!p.bottom_margin_return)return Fail(why,"native Dock margin return missing");
-    if(!ResolveLauncherLabelState(im,&p.labels,why))return false;
+    if (pristine_labels) p.labels = *pristine_labels;
+    else if(!ResolveLauncherLabelState(im,&p.labels,why,&im))return false;
     p.phone=Find(im,kDockPhone);
     p.background=0;
     const size_t outer=Find(im,kDockOuter),width=Find(im,kDockCellWidth), max=Find(im,kDockMaxCount);

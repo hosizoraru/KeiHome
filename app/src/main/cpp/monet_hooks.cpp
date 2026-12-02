@@ -10,6 +10,7 @@
 #include "launcher_label_hooks.h"
 #include "launcher_glass_material_hooks.h"
 #include "dock_glass_hooks.h"
+#include "dock_glass_refresh.h"
 #include "launcher_form_factor.h"
 #include "verified_elf_image.h"
 #if defined(KH_MONET_IMAGE_TRACE)
@@ -100,6 +101,8 @@ static bool InstallMonetFeatureForVerifiedImage(const VerifiedDartImage& image) 
     return true;
 }
 
+std::atomic<int> g_shared_discovery_attempted{0};
+
 bool InstallMonetHooksAtLibraryLoad(void* handle) {
     if (IsTabletLauncherDevice()) {
         // Current detours authenticate phone factories only. Until a Pad
@@ -111,14 +114,39 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
     }
     VerifiedDartImage verified{};
     BuildVerifiedDartImage(handle, &verified, /*compute_sha256=*/true);
-    const bool glass_ready = PrepareLauncherGlassMaterialForVerifiedImage(verified);
-    const bool dock_ready = PrepareDockGlassForVerifiedImage(verified);
-    const bool labels = InstallLauncherLabelsForVerifiedImage(verified);
+    bool glass_ready = false, dock_ready = false, labels = false;
+    IconDimmingProfile dimming{};
+    bool dimming_ready = false;
+    const bool first_discovery =
+            verified.valid && g_shared_discovery_attempted.exchange(1, std::memory_order_acq_rel) == 0;
+    if (first_discovery) {
+        const auto image = verified.HighlightView();
+        const Arm64DartEntryIndex index(image);
+        LauncherLabelProfile state{};
+        DockGlassRefreshProfile refresh{};
+        const char* why = nullptr;
+        if (ResolveLauncherLabelState(image, &state, &why, &index) &&
+                ResolveDockGlassRefresh(image, state, &refresh, &why)) {
+            glass_ready = PrepareLauncherGlassMaterialForVerifiedImage(verified, &index, &state, &refresh);
+            dock_ready = PrepareDockGlassForVerifiedImage(verified, &index, &state, &refresh);
+        } else {
+            __android_log_print(ANDROID_LOG_WARN, "KeiHomeGlass", "Shared Dock/material proof: %s",
+                    why ? why : "incomplete image");
+        }
+        dimming_ready = ResolveIconDimming(image, &dimming, &why, &index);
+        labels = InstallLauncherLabelsForVerifiedImage(verified, &index);
+    } else if (verified.valid) {
+        // Idempotent retry after patches were already installed: avoid rescanning patched code
+        // and let each feature's atomic state machine report its settled readiness directly.
+        glass_ready = PrepareLauncherGlassMaterialForVerifiedImage(verified);
+        dock_ready = PrepareDockGlassForVerifiedImage(verified);
+        labels = InstallLauncherLabelsForVerifiedImage(verified);
+    }
     const bool highlight = InstallIconHighlightForVerifiedImage(verified);
     const bool monet = InstallMonetFeatureForVerifiedImage(verified);
     const bool dock = dock_ready && InstallPreparedDockGlass();
     const bool glass = glass_ready && InstallPreparedLauncherGlassMaterial();
-    const bool icon_dimming = InstallIconDimmingForVerifiedImage(verified);
+    const bool icon_dimming = InstallIconDimmingForVerifiedImage(verified, dimming_ready ? &dimming : nullptr);
     // Both attempts and their capability stores finish before any greeting.
     // Request admission uses the server's matching capability bit, so partial
     // Monet hooks cannot receive policy through a highlight-only endpoint.

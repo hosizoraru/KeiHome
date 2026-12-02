@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Standalone host test TU: include the implementation to exercise its private
 // streaming parser and reclamation without exporting a test API or bypassing
-// peer authentication. No socket is opened by these tests.
+// peer authentication. Socket framing tests use a local socketpair.
 // Run with: bash scripts/tests/test-monet-policy-server.sh
 #include "../../main/cpp/monet_policy_server.cpp"
 
@@ -78,14 +78,14 @@ bool Decode(const Bytes& bytes, NativeMonetPolicy* policy) {
     }, policy);
 }
 
-bool ApplyRequest(PolicyState* state, const Bytes& bytes, uint64_t now) {
+bool ApplyRequest(PolicyState* state, const Bytes& bytes, uint64_t now, NativeMonetPolicy* scratch = nullptr) {
     size_t offset = 0u;
     return ReadAndCommitRequest(state, [&](void* target, size_t length) {
         if (length > bytes.size() - offset) return false;
         memcpy(target, bytes.data() + offset, length);
         offset += length;
         return true;
-    }, [=] { return now; });
+    }, [=] { return now; }, scratch);
 }
 
 PolicyAllocation* Policy(uint32_t color, uint32_t count = 1u) {
@@ -259,6 +259,79 @@ void TestTintEnableHistory() {
     assert(CommitPolicy(&replacement, AllocatePolicy(), 13u));
     Clear(&replacement);
     assert(history() == 1u);
+}
+
+void TestKeepaliveUnderRetirementPressure() {
+    PolicyState state{};
+    PolicyAllocation* scratch = AllocatePolicy();
+    assert(scratch != nullptr);
+    auto apply = [&](const Bytes& frame, uint64_t now) {
+        return ApplyRequest(&state, frame, now, &scratch->policy);
+    };
+    const uint32_t fg = 0xff112233u, bg = 0xff445566u;
+    const Bytes keepalive = Request(1u, fg, bg, {"com.app"});
+    assert(apply(keepalive, 1u));
+    const auto* expiration = state.expiration;
+    assert(AcquireNativeMonetPolicy() != nullptr);
+    for (uint32_t i = 1; i < kMaxRetiredPolicies; ++i) {
+        assert(apply(Request(1u, fg + i, bg + i, {"com.longer.name"}), 1u + i));
+        assert(state.expiration == expiration && expiration->policy.flags == 1u);
+        assert(expiration->policy.foreground == fg + i && expiration->policy.background == bg + i);
+        assert(expiration->policy.count == 0u);
+    }
+    assert(apply(keepalive, 10u));
+    assert(state.retired_count == kMaxRetiredPolicies);
+    const auto* published = kh_monet_policy;
+    const auto* retired = state.retired;
+    // A previous longer name can leave irrelevant bytes beyond the terminator.
+    scratch->policy.entries[0].name[20] = 'X';
+    assert(apply(keepalive, 20u));
+    assert(kh_monet_policy == published && state.retired == retired);
+    assert(state.expiration == expiration && state.retired_count == kMaxRetiredPolicies);
+    assert(state.expires_at == 20u + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs);
+    assert(!apply(Request(1u, fg, bg, {"com.alt"}), 30u));
+    ReleaseNativeMonetPolicy();
+    MaintainPolicy(&state, state.expires_at);
+    assert(kh_monet_policy == &expiration->policy && kh_monet_policy->count == 0u);
+    for (const Bytes& frame : {Request(1u, fg, bg, {}), Request(0u, 0u, 0u, {})}) {
+        assert(apply(frame, 100u));
+        const auto* pinned = AcquireNativeMonetPolicy();
+        assert(apply(frame, 200u));
+        assert(kh_monet_policy == pinned && state.retired_count == 0u);
+        assert(state.expiration == nullptr && state.expires_at == 0u);
+        ReleaseNativeMonetPolicy();
+    }
+    free(scratch);
+    Clear(&state);
+}
+
+void TestBufferedSocketFrames() {
+    const Bytes first = Request(1u, 0xff112233u, 0xff445566u,
+            std::vector<std::string>(20u, std::string(250u, 'a')));
+    const Bytes second = Request(0u, 0u, 0u, {});
+    PolicyState state{};
+    for (size_t prefix : {1u, 3u}) {
+        int pair[2];
+        assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+        BufferedSocketReader reader(pair[0], &state);
+        const uint64_t deadline = NowNs() + uint64_t{kNativeMonetIoTimeoutMs} * kNanosecondsPerMs;
+        assert(Transfer(pair[1], first.data(), prefix, deadline, &state));
+        assert(reader.EnsureBuffered(deadline)); // Force a short initial refill.
+        Bytes remaining(first.begin() + prefix, first.end());
+        remaining.insert(remaining.end(), second.begin(), second.end());
+        assert(Transfer(pair[1], remaining.data(), remaining.size(), deadline, &state));
+        assert(shutdown(pair[1], SHUT_WR) == 0);
+        auto read = [&](void* dest, size_t len) { return reader.ReadExactly(dest, len, deadline); };
+        auto now = [] { return NowNs(); };
+        assert(ReadAndCommitRequest(&state, read, now));
+        assert(kh_monet_policy->count == 20u && reader.HasBuffered());
+        assert(ReadAndCommitRequest(&state, read, now));
+        assert(kh_monet_policy->flags == 0u && !reader.HasBuffered());
+        assert(!reader.EnsureBuffered(deadline));
+        close(pair[0]);
+        close(pair[1]);
+    }
+    Clear(&state);
 }
 
 void TestLeaseAndRetirement() {
@@ -1191,12 +1264,16 @@ int main() {
     assert(!StartNativeMonetPolicyServer());  // This host is not com.miui.home.
     assert(__atomic_load_n(&kh_monet_policy, __ATOMIC_ACQUIRE) == nullptr);
     assert(InstalledCapabilities() == 0u);
+    assert(GreetingCapabilities() == 0u);
     assert(kh_dock_glass_corner_style == 1u); // New-process default is Recents.
     TestPeerIdentityPredicate();
     TestIdleWithoutServiceStaysNull();
     TestWireAndLimits();
     __atomic_store_n(&kh_monet_installed, 1u, __ATOMIC_RELEASE);
     TestTintEnableHistory();
+    assert(GreetingCapabilities() == (kNativeMonetCapability | kNativePersistentChannelCapability));
+    TestKeepaliveUnderRetirementPressure();
+    TestBufferedSocketFrames();
     TestLeaseAndRetirement();
     TestBoundedRetirementStillExpires();
     TestSelectionNotificationRevisions();

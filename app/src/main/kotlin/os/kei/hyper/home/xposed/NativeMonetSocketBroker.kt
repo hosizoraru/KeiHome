@@ -117,14 +117,16 @@ internal object NativeMonetSocketBroker {
         require(NativeMonetLauncherIdentity.resolve(owner.context, false) == target) { "foreground user changed" }
         val previous = synchronized(lock) { current }
         // poll(2), like all descriptor/identity operations, is outside both broker/lifecycle locks.
-        val previousDead = previous?.let { !it.borrowed && it.peerClosed() } ?: false
+        // An idle parked persistent lease whose peer already closed (e.g. after deep sleep) is dead
+        // and must be replaced immediately instead of returning STATUS_BUSY and triggering backoff.
+        val previousDead = previous?.let { (!it.borrowed || it.isIdle()) && it.peerClosed() } ?: false
         val ticket = Any()
         val admission = synchronized(lock) {
           when {
             !matchesOwner(owner) -> STATUS_INACTIVE
             allocating != null || owned.size >= MAX_OWNED_CHANNELS || current !== previous -> STATUS_BUSY
             previous != null && previous.target == target && previous.process == process &&
-              !previous.closed && (previous.borrowed || (!previousDead && System.nanoTime() < previous.expiresAt)) -> STATUS_BUSY
+              !previous.closed && !previousDead && (previous.borrowed || System.nanoTime() < previous.expiresAt) -> STATUS_BUSY
             else -> { allocating = ticket; current = null; 0 }
           }
         }
@@ -339,6 +341,8 @@ internal object NativeMonetSocketBroker {
     }
 
     internal fun cancelExpiry() { expiry?.cancel(false) }
+
+    internal fun isIdle(): Boolean = synchronized(fdLock) { activeIo == 0 && !closing.get() && !fdClosed }
 
     internal fun beginIo(): Boolean = synchronized(fdLock) {
       if (closing.get() || fdClosed) false

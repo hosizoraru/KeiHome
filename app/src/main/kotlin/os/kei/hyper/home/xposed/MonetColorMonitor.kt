@@ -209,6 +209,21 @@ internal class MonetColorMonitor(
       try {
         connectMaterialPreferences()
         try {
+          synchronizer.synchronizeBgThreadPriority(context, materialPreferences) { !closed }
+        } catch (failure: Exception) {
+          if (!closed) onFailure(failure)
+        }
+        try {
+          synchronizer.synchronizeMamlZipShare(context, materialPreferences) { !closed }
+        } catch (failure: Exception) {
+          if (!closed) onFailure(failure)
+        }
+        try {
+          synchronizer.synchronizeMamlZipRelease(context, materialPreferences) { !closed }
+        } catch (failure: Exception) {
+          if (!closed) onFailure(failure)
+        }
+        try {
           if (synchronizer.synchronizeLauncherGlass(context, materialPreferences) { !closed } && !closed)
             onLauncherGlassChanged()
         } catch (failure: Exception) {
@@ -229,21 +244,6 @@ internal class MonetColorMonitor(
         try {
           if (synchronizer.synchronizeIconDimming(context, materialPreferences) { !closed } && !closed)
             onLauncherIconDimmingChanged()
-        } catch (failure: Exception) {
-          if (!closed) onFailure(failure)
-        }
-        try {
-          synchronizer.synchronizeMamlZipShare(context, materialPreferences) { !closed }
-        } catch (failure: Exception) {
-          if (!closed) onFailure(failure)
-        }
-        try {
-          synchronizer.synchronizeMamlZipRelease(context, materialPreferences) { !closed }
-        } catch (failure: Exception) {
-          if (!closed) onFailure(failure)
-        }
-        try {
-          synchronizer.synchronizeBgThreadPriority(context, materialPreferences) { !closed }
         } catch (failure: Exception) {
           if (!closed) onFailure(failure)
         }

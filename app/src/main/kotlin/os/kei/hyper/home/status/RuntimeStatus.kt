@@ -23,7 +23,8 @@ internal object LauncherRuntimeCapabilities {
   const val MAML_ZIP_SHARE = 1024
   const val MAML_ZIP_RELEASE = 2048
   const val BG_THREAD_PRIORITY = 4096
-  const val KNOWN = 8191
+  const val PERSISTENT_CHANNEL = 8192
+  const val KNOWN = 16383
 
   fun isValid(bits: Int): Boolean = bits in 0..KNOWN && (bits and GLASS_PAIR == 0 || bits and GLASS != 0) &&
     (bits and DOCK_HORIZONTAL_PADDING == 0 || bits and (DOCK or DOCK_LAYOUT) == (DOCK or DOCK_LAYOUT))

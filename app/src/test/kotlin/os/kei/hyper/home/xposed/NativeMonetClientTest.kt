@@ -981,6 +981,70 @@ class NativeMonetClientTest {
     assertArrayEquals(onCmd, out.toByteArray())
   }
 
+  @Test
+  fun establishedChannelConsumesExactlyOneAckPerRequest() {
+    val capabilities = 1 or NativeMonetProtocol.BG_THREAD_PRIORITY_CAPABILITY or
+      NativeMonetProtocol.PERSISTENT_CHANNEL_CAPABILITY
+    val input = ByteArrayInputStream(greeting(capabilities) + ack() + ack() + ack())
+    val output = ByteArrayOutputStream()
+    val publish = request()
+    val priority = NativeMonetProtocol.bgThreadPriorityRequest(true)
+    var writes = 0
+    var authenticated = 0
+    assertTrue(NativeMonetProtocol.exchange(input, output, targetUid, targetUid, publish,
+      onGreeting = { authenticated = it }, onWriteAttempt = { writes++ }))
+    assertEquals(capabilities, authenticated)
+    for (frame in listOf(priority, publish)) {
+      assertTrue(NativeMonetProtocol.exchangeOnEstablished(input, output, authenticated, frame,
+        onWriteAttempt = { writes++ }))
+    }
+    assertEquals(3, writes)
+    assertEquals(0, input.available())
+    assertArrayEquals(publish + priority + publish, output.toByteArray())
+  }
+
+  @Test
+  fun establishedChannelGatesOpcodeAndDowngradesGlassPairOnlyWhenAllowed() {
+    val dockOnly = NativeMonetProtocol.PERSISTENT_CHANNEL_CAPABILITY or NativeMonetProtocol.LAUNCHER_GLASS_CAPABILITY
+    val pair = NativeMonetProtocol.launcherGlassPairRequest(6)
+    val input = ByteArrayInputStream(ack())
+    val output = ByteArrayOutputStream()
+    for ((bits, frame) in listOf(dockOnly to pair, dockOnly to request(),
+      (dockOnly or 16384) to pair, dockOnly to words(magic, 1, 100, 0, 0, 0))) {
+      assertFalse(NativeMonetProtocol.exchangeOnEstablished(input, output, bits, frame,
+        onWriteAttempt = { error("unexpected write") }))
+    }
+    assertEquals(0, output.size())
+    assertEquals(12, input.available())
+    assertTrue(NativeMonetProtocol.exchangeOnEstablished(input, output, dockOnly, pair,
+      allowDockOnlyGlass = true))
+    assertArrayEquals(NativeMonetProtocol.launcherGlassRequest(2), output.toByteArray())
+  }
+
+  @Test
+  fun establishedChannelChecksTargetBeforeWriteAndAfterAck() {
+    for (allowedChecks in 0..1) {
+      var checks = 0
+      var writes = 0
+      val input = ByteArrayInputStream(ack())
+      assertFalse(NativeMonetProtocol.exchangeOnEstablished(input, ByteArrayOutputStream(), 8193, request(),
+        isCurrentTarget = { ++checks <= allowedChecks }, onWriteAttempt = { writes++ }))
+      assertEquals(allowedChecks + 1, checks)
+      assertEquals(allowedChecks, writes)
+      assertEquals(if (writes == 0) 12 else 0, input.available())
+    }
+  }
+
+  @Test
+  fun establishedChannelDistinguishesRejectionFromTruncatedAck() {
+    assertFalse(NativeMonetProtocol.exchangeOnEstablished(ByteArrayInputStream(words(magic, 1, 1)),
+      ByteArrayOutputStream(), 8193, request()))
+    assertThrows(EOFException::class.java) {
+      NativeMonetProtocol.exchangeOnEstablished(ByteArrayInputStream(ack().copyOf(11)),
+        ByteArrayOutputStream(), 8193, request())
+    }
+  }
+
   private fun exchange(
     input: InputStream,
     output: ByteArrayOutputStream,

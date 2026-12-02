@@ -18,7 +18,7 @@
 #include <dlfcn.h>
 #endif
 
-#if defined(__linux__)
+#if defined(__linux__) || defined(__APPLE__)
 #include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -138,6 +138,11 @@ uint32_t InstalledCapabilities() {
             ? kNativeBgThreadPriorityCapability : 0u;
     return monet | materials | labels | dock | glass | wallpaper_reconnect |
             icon_dimming | maml_zip_share | maml_zip_release | bg_thread_priority;
+}
+
+uint32_t GreetingCapabilities() {
+    const uint32_t installed = InstalledCapabilities();
+    return installed == 0u ? 0u : installed | kNativePersistentChannelCapability;
 }
 
 uint32_t ReadLe32(const uint8_t* bytes) {
@@ -263,6 +268,21 @@ PolicyAllocation* AllocatePolicy() {
     return static_cast<PolicyAllocation*>(calloc(1u, sizeof(PolicyAllocation)));
 }
 
+bool EntriesEqual(const NativeMonetPolicy* a, const NativeMonetPolicy* b) {
+    if (a->count != b->count) return false;
+    for (uint32_t i = 0; i < a->count; ++i) {
+        const auto& left = a->entries[i];
+        const auto& right = b->entries[i];
+        if (left.len != right.len || memcmp(left.name, right.name, left.len) != 0) return false;
+    }
+    return true;
+}
+
+bool PolicyEqual(const NativeMonetPolicy* a, const NativeMonetPolicy* b) {
+    return a->flags == b->flags && a->foreground == b->foreground &&
+            a->background == b->background && EntriesEqual(a, b);
+}
+
 // Called only by the worker. The exchange + full fence pairs with the reader's
 // increment + full fence. A reader that could have obtained an old pointer must
 // be counted before we observe zero. New readers can only acquire the successor.
@@ -288,8 +308,7 @@ void PublishPolicy(PolicyState* state, PolicyAllocation* next) {
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
     const uint32_t before = old != nullptr && old->flags == 1u ? old->count : 0u;
     const uint32_t after = next != nullptr && next->policy.flags == 1u ? next->policy.count : 0u;
-    if (before != after || (before != 0u && memcmp(old->entries, next->policy.entries,
-            before * sizeof(NativeMonetPolicyEntry)) != 0)) {
+    if (before != after || (before != 0u && !EntriesEqual(old, &next->policy))) {
         // The Dart equality bridge consumes only this primitive generation.
         // Original Rx/stream code owns recomputation of all live icon controllers.
         __atomic_fetch_add(&kh_monet_selection_revision, uint64_t{1}, __ATOMIC_RELEASE);
@@ -431,13 +450,15 @@ bool CommitPolicy(PolicyState* state, PolicyAllocation* next, uint64_t now) {
     if (state->retired_count >= kMaxRetiredPolicies) return false;
     PolicyAllocation* expiration = nullptr;
     if (next->policy.flags == 1u && next->policy.count != 0u) {
-        expiration = AllocatePolicy();
+        expiration = state->expiration != nullptr ? state->expiration : AllocatePolicy();
         if (expiration == nullptr) return false;
         expiration->policy.flags = next->policy.flags;
         expiration->policy.foreground = next->policy.foreground;
         expiration->policy.background = next->policy.background;
+        expiration->policy.count = 0u;
+    } else {
+        free(state->expiration);  // This allocation has never been published.
     }
-    free(state->expiration);  // This allocation has never been published.
     state->expiration = expiration;
     state->expires_at = expiration != nullptr
             ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
@@ -556,8 +577,8 @@ const CommandSpec* FindCommandSpec(uint32_t opcode) {
 
 // Decode/dispatch is shared with host tests. Material commands allocate no policy
 // and cannot reach CommitPolicy/PublishPolicy, including on missing capability.
-template <typename Reader, typename Clock>
-bool ReadAndCommitRequest(PolicyState* state, Reader read_exactly, Clock now_before_deadline) {
+template <typename Reader, typename Clock, typename Scratch>
+bool DispatchRequest(PolicyState* state, Reader read_exactly, Clock now_before_deadline, Scratch get_scratch) {
     RequestHeader header{};
     if (!ReadRequestHeader(read_exactly, &header)) return false;
     const CommandSpec* spec = FindCommandSpec(header.flags);
@@ -570,13 +591,50 @@ bool ReadAndCommitRequest(PolicyState* state, Reader read_exactly, Clock now_bef
         return spec->commit(state, header, now);
     }
     if ((InstalledCapabilities() & spec->capability) == 0u) return false;
+    NativeMonetPolicy* decoded = get_scratch();
+    if (!ReadPolicyBody(read_exactly, header, decoded)) return false;
+    const uint64_t now = now_before_deadline();
+    if (now == 0u) return false;
+    MaintainPolicy(state, now);
+    if (__atomic_load_n(&kh_monet_installed, __ATOMIC_ACQUIRE) != 1u) return false;
+    const NativeMonetPolicy* current = __atomic_load_n(&kh_monet_policy, __ATOMIC_RELAXED);
+    if (current != nullptr && PolicyEqual(current, decoded)) {
+        if (decoded->flags == 1u && decoded->count != 0u) {
+            if (state->expiration != nullptr) {
+                state->expires_at = now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs;
+                return true;
+            }
+        } else if (state->expiration == nullptr && state->expires_at == 0u) {
+            return true;
+        }
+    }
     PolicyAllocation* next = AllocatePolicy();
     if (next == nullptr) return false;
-    const bool decoded = ReadPolicyBody(read_exactly, header, &next->policy);
-    const uint64_t now = now_before_deadline();
-    if (decoded && now != 0u && CommitPolicy(state, next, now)) return true;
+    next->policy.flags = decoded->flags;
+    next->policy.foreground = decoded->foreground;
+    next->policy.background = decoded->background;
+    next->policy.count = decoded->count;
+    for (uint32_t i = 0u; i < decoded->count; ++i) {
+        const uint32_t len = decoded->entries[i].len;
+        next->policy.entries[i].len = len;
+        memcpy(next->policy.entries[i].name, decoded->entries[i].name, len + 1u);
+    }
+    if (CommitPolicy(state, next, now)) return true;
     free(next);
     return false;
+}
+
+template <typename Reader, typename Clock>
+bool ReadAndCommitRequest(PolicyState* state, Reader read_exactly, Clock now_before_deadline,
+                          NativeMonetPolicy* scratch = nullptr) {
+    PolicyAllocation* temporary = nullptr;
+    const bool accepted = DispatchRequest(state, read_exactly, now_before_deadline, [&] {
+        if (scratch != nullptr) return scratch;
+        temporary = AllocatePolicy();
+        return temporary != nullptr ? &temporary->policy : nullptr;
+    });
+    free(temporary);
+    return accepted;
 }
 
 uint64_t NextMaintenanceWake(const PolicyState* state, uint64_t deadline) {
@@ -602,6 +660,7 @@ pid_t g_server_pid = 0;
 
 struct ServerState {
     PolicyState policies;
+    NativeMonetPolicy* decode_scratch;
     pid_t pid;
     uid_t uid;
 };
@@ -685,14 +744,6 @@ bool IsLauncherProcess() {
             memcmp(name, kLauncherProcess, sizeof(name)) == 0;
 }
 
-uint64_t NowNs() {
-    timespec now{};
-    // Include device suspend in lease age; Android supplies CLOCK_BOOTTIME.
-    if (clock_gettime(CLOCK_BOOTTIME, &now) != 0) return 0u;
-    return static_cast<uint64_t>(now.tv_sec) * 1000000000u +
-            static_cast<uint64_t>(now.tv_nsec);
-}
-
 bool AuthenticatePeer(int fd) {
     ucred credentials{};
     socklen_t length = sizeof(credentials);
@@ -704,6 +755,22 @@ bool AuthenticatePeer(int fd) {
     length = sizeof(context);
     if (getsockopt(fd, SOL_SOCKET, SO_PEERSEC, context, &length) != 0) return false;
     return IsSystemServerPeer(credentials.uid, context, length);
+}
+
+#endif  // defined(__linux__)
+
+#if defined(__linux__) || defined(__APPLE__)
+uint64_t NowNs() {
+    timespec now{};
+    // Include device suspend in lease age; Android supplies CLOCK_BOOTTIME.
+#if defined(__linux__)
+    constexpr auto clock = CLOCK_BOOTTIME;
+#else
+    constexpr auto clock = CLOCK_MONOTONIC;
+#endif
+    if (clock_gettime(clock, &now) != 0) return 0u;
+    return static_cast<uint64_t>(now.tv_sec) * 1000000000u +
+            static_cast<uint64_t>(now.tv_nsec);
 }
 
 enum class WaitResult { Ready, Timeout, Failed };
@@ -740,28 +807,80 @@ WaitResult WaitForFd(int fd, short events, uint64_t deadline,
     }
 }
 
-bool Transfer(int fd, uint8_t* bytes, size_t length, bool writing,
-              uint64_t deadline, PolicyState* policies) {
-    size_t done = 0u;
-    while (done < length) {
-        if (WaitForFd(fd, writing ? POLLOUT : POLLIN, deadline, policies) !=
-                WaitResult::Ready) return false;
-        // A ready fd after descheduling must not extend the absolute deadline.
-        const uint64_t now = NowNs();
-        if (now == 0u || now >= deadline) return false;
-        MaintainPolicy(policies, now);
-        const ssize_t result = writing
-                ? send(fd, bytes + done, length - done, MSG_NOSIGNAL | MSG_DONTWAIT)
-                : recv(fd, bytes + done, length - done, MSG_DONTWAIT);
-        if (result < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
-            continue;
-        }
-        if (result <= 0) return false;
-        done += static_cast<size_t>(result);
-    }
+bool BeforeIoDeadline(uint64_t deadline, PolicyState* policies) {
+    const uint64_t now = NowNs();
+    if (now == 0u || now >= deadline) return false;
+    MaintainPolicy(policies, now);
     return true;
 }
 
+class BufferedSocketReader {
+public:
+    BufferedSocketReader(int fd, PolicyState* policies) : fd_(fd), policies_(policies) {}
+
+    bool HasBuffered() const { return offset_ < size_; }
+
+    bool EnsureBuffered(uint64_t deadline) {
+        while (!HasBuffered()) {
+            if (!BeforeIoDeadline(deadline, policies_)) return false;
+            const ssize_t n = recv(fd_, buffer_, sizeof(buffer_), MSG_DONTWAIT);
+            if (n < 0 && errno == EINTR) continue;
+            if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+                if (WaitForFd(fd_, POLLIN, deadline, policies_) != WaitResult::Ready) return false;
+                continue;
+            }
+            if (n <= 0) return false;
+            size_ = static_cast<size_t>(n);
+            offset_ = 0u;
+        }
+        return true;
+    }
+
+    bool ReadExactly(void* output, size_t length, uint64_t deadline) {
+        auto* bytes = static_cast<uint8_t*>(output);
+        while (length != 0u) {
+            if (!EnsureBuffered(deadline)) return false;
+            const size_t available = size_ - offset_;
+            const size_t copied = length < available ? length : available;
+            memcpy(bytes, buffer_ + offset_, copied);
+            bytes += copied;
+            offset_ += copied;
+            length -= copied;
+        }
+        return true;
+    }
+
+private:
+    int fd_;
+    PolicyState* policies_;
+    uint8_t buffer_[4096];
+    size_t offset_ = 0u;
+    size_t size_ = 0u;
+};
+
+bool Transfer(int fd, const uint8_t* bytes, size_t length, uint64_t deadline, PolicyState* policies) {
+#if defined(MSG_NOSIGNAL)
+    constexpr int kSendFlags = MSG_NOSIGNAL | MSG_DONTWAIT;
+#else
+    constexpr int kSendFlags = MSG_DONTWAIT;
+#endif
+    while (length != 0u) {
+        if (!BeforeIoDeadline(deadline, policies)) return false;
+        const ssize_t n = send(fd, bytes, length, kSendFlags);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            if (WaitForFd(fd, POLLOUT, deadline, policies) != WaitResult::Ready) return false;
+            continue;
+        }
+        if (n <= 0) return false;
+        bytes += n;
+        length -= static_cast<size_t>(n);
+    }
+    return true;
+}
+#endif
+
+#if defined(__linux__)
 void HandleConnection(ServerState* server, int fd, uint64_t accepted_at) {
     if (!AuthenticatePeer(fd)) return;
     const timeval timeout{1, 0};
@@ -771,37 +890,45 @@ void HandleConnection(ServerState* server, int fd, uint64_t accepted_at) {
     }
     const uint64_t greeting_deadline = accepted_at +
             uint64_t{kNativeMonetIoTimeoutMs} * kNanosecondsPerMs;
+    const uint32_t advertised_capabilities = GreetingCapabilities();
     uint8_t greeting[16];
     WriteLe32(greeting, kNativeMonetMagic);
     WriteLe32(greeting + 4u, kNativeMonetProtocolVersion);
     WriteLe32(greeting + 8u, server->uid);
-    WriteLe32(greeting + 12u, InstalledCapabilities());
-    if (!Transfer(fd, greeting, sizeof(greeting), true, greeting_deadline, &server->policies)) {
+    WriteLe32(greeting + 12u, advertised_capabilities);
+    if (!Transfer(fd, greeting, sizeof(greeting), greeting_deadline, &server->policies)) {
         return;
     }
-    // A single pending pair sleeps until the monitor's next exchange. Policy
-    // maintenance still expires deny lists on time; no connection polling is
-    // required while idle. Once the first byte arrives the full request + ACK
-    // has one absolute two-second budget, including fragmented reads.
-    if (WaitForFd(fd, POLLIN, accepted_at + uint64_t{20000u} * kNanosecondsPerMs,
-                  &server->policies) != WaitResult::Ready) return;
-    const uint64_t deadline = NowNs() +
-            uint64_t{kNativeMonetIoTimeoutMs} * kNanosecondsPerMs;
-    const bool accepted = ReadAndCommitRequest(&server->policies,
-            [&](void* bytes, size_t length) {
-                return Transfer(fd, static_cast<uint8_t*>(bytes), length, false,
-                                deadline, &server->policies);
-            }, [&] {
-                const uint64_t now = NowNs();
-                return now < deadline ? now : uint64_t{0};
-            });
-    uint8_t ack[12];
-    WriteLe32(ack, kNativeMonetMagic);
-    WriteLe32(ack + 4u, kNativeMonetProtocolVersion);
-    WriteLe32(ack + 8u, accepted ? 0u : 1u);
-    // Timeout/disconnect may prevent delivery; it never rolls back a committed
-    // command. Repeating the authenticated policy or material command is idempotent.
-    Transfer(fd, ack, sizeof(ack), true, deadline, &server->policies);
+    BufferedSocketReader reader(fd, &server->policies);
+    for (;;) {
+        const uint64_t idle_start = NowNs();
+        if (idle_start == 0u) return;
+        if (!reader.HasBuffered() && WaitForFd(fd, POLLIN, idle_start + 60000u * kNanosecondsPerMs,
+                &server->policies) != WaitResult::Ready) return;
+        const uint64_t request_start = NowNs();
+        if (request_start == 0u) return;
+        const uint64_t deadline = request_start + uint64_t{kNativeMonetIoTimeoutMs} * kNanosecondsPerMs;
+        if (!reader.EnsureBuffered(deadline)) return;  // EOF between requests is a clean disconnect.
+        const bool accepted = DispatchRequest(&server->policies,
+                [&](void* bytes, size_t length) { return reader.ReadExactly(bytes, length, deadline); },
+                [&] {
+                    const uint64_t now = NowNs();
+                    return now < deadline ? now : uint64_t{0};
+                }, [&] {
+                    if (server->decode_scratch == nullptr) {
+                        server->decode_scratch = static_cast<NativeMonetPolicy*>(calloc(1u, sizeof(NativeMonetPolicy)));
+                    }
+                    return server->decode_scratch;
+                });
+        uint8_t ack[12];
+        WriteLe32(ack, kNativeMonetMagic);
+        WriteLe32(ack + 4u, kNativeMonetProtocolVersion);
+        WriteLe32(ack + 8u, accepted ? 0u : 1u);
+        if (!Transfer(fd, ack, sizeof(ack), deadline, &server->policies) || !accepted) return;
+        // Close after ACK if a lazy library (e.g. librust_maml_sdk) installed new hooks so the
+        // next connection advertises the updated capability bitmask immediately.
+        if (GreetingCapabilities() != advertised_capabilities) return;
+    }
 }
 
 void* PolicyWorker(void* data) {
@@ -839,6 +966,7 @@ void* PolicyWorker(void* data) {
             close(connection);  // Only the worker owns accepted descriptors.
         }
     }
+    free(server->decode_scratch);
     free(server->policies.expiration);
     server->policies.expiration = nullptr;
     for (const auto& slot : kPolicyFeatureSlots) {

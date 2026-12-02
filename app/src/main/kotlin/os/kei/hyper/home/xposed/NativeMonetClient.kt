@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.LocalSocket
 import android.os.Process
 import java.io.EOFException
+import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
 import java.io.OutputStream
@@ -150,6 +151,12 @@ internal sealed class LauncherBridgeCommand(
 }
 
 internal class NativeMonetClient {
+  private data class PersistentSession(val lease: NativeMonetSocketBroker.Lease, val greeting: NativeMonetGreeting)
+
+  private val lifecycleLock = Any()
+  private val sessionLock = Any()
+  private var persistentSession: PersistentSession? = null
+  private var clientStopped = false
   private val worker = NativeMonetWorker()
   private val acknowledgedByChannel =
     java.util.concurrent.atomic.AtomicReferenceArray<NativeMonetProcessIdentity?>(BridgeChannel.entries.size)
@@ -193,10 +200,26 @@ internal class NativeMonetClient {
     acknowledgedByChannel.get(channel.ordinal)
 
   /** Initial construction is ready; reopening after stop requires actual worker retirement. */
-  fun start(): Boolean = worker.start()
+  fun start(): Boolean = synchronized(lifecycleLock) {
+    if (!worker.start()) return false
+    synchronized(sessionLock) { clientStopped = false }
+    true
+  }
 
   /** Cancel queued/in-flight exchanges and close their sockets; interruption alone is insufficient. */
-  fun stop() = worker.stop()
+  fun stop() = synchronized(lifecycleLock) {
+    val parked = synchronized(sessionLock) {
+      clientStopped = true
+      persistentSession.also { persistentSession = null }
+    }
+    parked?.let { NativeMonetSocketBroker.release(it.lease) }
+    worker.stop()
+    detachSession()?.let { NativeMonetSocketBroker.release(it.lease) }
+  }
+
+  private fun detachSession(): PersistentSession? = synchronized(sessionLock) {
+    persistentSession.also { persistentSession = null }
+  }
 
   /** Uses the monitor's absolute System.nanoTime deadline, without extending its budget. */
   fun awaitStopped(deadlineNanos: Long): Boolean = worker.awaitStopped(deadlineNanos)
@@ -307,7 +330,6 @@ internal class NativeMonetClient {
       private set
     val connected = CountDownLatch(1)
     private val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(EXCHANGE_BUDGET_MS)
-    private val lock = Any()
     @Volatile private var cancelled = false
     private var lease: NativeMonetSocketBroker.Lease? = null
     @Volatile var failure: String? = null
@@ -321,66 +343,112 @@ internal class NativeMonetClient {
 
     fun exchange(): Boolean = try {
       checkActive()
-      val target = NativeMonetLauncherIdentity.resolve(context)
-      stage = "native Binder endpoint"
-      val acquired = NativeMonetSocketBroker.take(target, minOf(deadline,
-        System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(CONNECT_BUDGET_MS)))
-      acquired.use {
-        synchronized(lock) {
-          checkActive()
-          lease = acquired
-        }
-        checkActive()
-        if (!acquired.beginIo()) {
-          failure = "broker lease closed before I/O"
-          return@use false
-        }
-        val connection = acquired.socket
-        try {
-          connected.countDown()
-          stage = "broker peer identity"
-          checkActive()
-          val peer = connection.peerCredentials
-          if (peer.uid != Process.SYSTEM_UID || peer.pid != Process.myPid() || acquired.target != target) {
-            failure = "broker peer rejected: socketpair creator or registered launcher mismatch"
-            return@use false
-          }
-          stage = "native greeting/policy ACK"
-          val accepted = NativeMonetProtocol.exchange(
-            input = connection.inputStream,
-            output = connection.outputStream,
-            targetUid = target.uid,
-            // This is the authenticated Binder registrant, NOT SO_PEERCRED's creator UID.
-            peerUid = acquired.target.uid,
-            request = request,
-            readinessCapability = command.readinessCapability,
-            allowDockOnlyGlass = command.allowDockOnlyGlassFallback,
-            beforeIo = { prepareIo(connection) },
-            isCurrentTarget = { acquired.isCurrent(context) },
-            onFailure = { failure = it },
-            onGreeting = { capabilities -> greeting = NativeMonetGreeting(acquired.process, capabilities) },
-            onWriteAttempt = {
-              synchronized(lock) {
-                checkActive()
-                writeAttempted = true
-              }
-            },
-          )
-          if (!accepted) return@use false
-          checkActive()
-          process = acquired.process
-          true
-        } finally {
-          acquired.endIo()
-          NativeMonetSocketBroker.release(acquired)
-        }
-      }
+      exchangeWithLauncher()
     } catch (error: Exception) {
       failure = nativeMonetFailure(stage, error)
       false
     } finally {
       connected.countDown()
       cancel()
+    }
+
+    private fun exchangeWithLauncher(): Boolean {
+      if (command.isProbeOnly) detachSession()?.let { NativeMonetSocketBroker.release(it.lease) }
+      val target = NativeMonetLauncherIdentity.resolve(context)
+      val parked = detachSession()
+      if (parked != null) {
+        if (parked.lease.target == target && !parked.lease.closed && !parked.lease.peerClosed()) {
+          try {
+            return exchangeOnLease(parked.lease, target, parked)
+          } catch (_: IOException) {
+            // A lost ACK can follow a commit. All commands set idempotent policy state.
+            checkActive()
+            greeting = null
+          }
+        } else {
+          NativeMonetSocketBroker.release(parked.lease)
+        }
+      }
+      stage = "native Binder endpoint"
+      val acquired = NativeMonetSocketBroker.take(target, minOf(deadline,
+        System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(CONNECT_BUDGET_MS)))
+      return exchangeOnLease(acquired, target, null)
+    }
+
+    private fun exchangeOnLease(
+      acquired: NativeMonetSocketBroker.Lease,
+      target: NativeMonetLauncherIdentity,
+      parked: PersistentSession?,
+    ): Boolean {
+      var activeIo = false
+      var keep: PersistentSession? = null
+      try {
+        synchronized(sessionLock) {
+          checkActive()
+          lease = acquired
+        }
+        if (!acquired.beginIo()) throw IOException("broker lease closed before I/O")
+        activeIo = true
+        connected.countDown()
+        val connection = acquired.socket
+        val beforeIo = { prepareIo(connection) }
+        val isCurrent = { acquired.isCurrent(context) }
+        val onFailure = { reason: String -> failure = reason }
+        val accepted = if (parked == null) {
+          stage = "broker peer identity"
+          val peer = connection.peerCredentials
+          if (peer.uid != Process.SYSTEM_UID || peer.pid != Process.myPid() || acquired.target != target) {
+            failure = "broker peer rejected: socketpair creator or registered launcher mismatch"
+            return false
+          }
+          stage = "native greeting/policy ACK"
+          NativeMonetProtocol.exchange(connection.inputStream, connection.outputStream, target.uid,
+            acquired.target.uid, request, beforeIo, isCurrent, onFailure, ::markWriteAttempt,
+            command.readinessCapability, { greeting = NativeMonetGreeting(acquired.process, it) },
+            command.allowDockOnlyGlassFallback)
+        } else {
+          stage = "native policy ACK"
+          greeting = parked.greeting
+          NativeMonetProtocol.exchangeOnEstablished(connection.inputStream, connection.outputStream,
+            parked.greeting.capabilities, requireNotNull(request), beforeIo, isCurrent, onFailure,
+            ::markWriteAttempt, allowDockOnlyGlass = command.allowDockOnlyGlassFallback)
+        }
+        val authenticated = greeting
+        if (!accepted) {
+          // A client-side capability rejection wrote zero bytes; keep a healthy persistent
+          // connection parked so unsupported optional features do not thrash reconnects.
+          if (parked != null && !writeAttempted &&
+            authenticated != null &&
+            authenticated.capabilities and NativeMonetProtocol.PERSISTENT_CHANNEL_CAPABILITY != 0 &&
+            !acquired.closed && isCurrent()
+          ) {
+            keep = parked
+          }
+          return false
+        }
+        checkActive()
+        process = acquired.process
+        val confirmed = requireNotNull(authenticated)
+        if (!command.isProbeOnly && confirmed.capabilities and NativeMonetProtocol.PERSISTENT_CHANNEL_CAPABILITY != 0) {
+          keep = parked ?: PersistentSession(acquired, confirmed)
+        }
+        return true
+      } finally {
+        if (activeIo) acquired.endIo()
+        val released = synchronized(sessionLock) {
+          lease = null
+          if (keep != null && !clientStopped && !cancelled && !acquired.closed) {
+            persistentSession = keep
+            false
+          } else true
+        }
+        if (released) NativeMonetSocketBroker.release(acquired)
+      }
+    }
+
+    private fun markWriteAttempt() = synchronized(sessionLock) {
+      checkActive()
+      writeAttempted = true
     }
 
     private fun checkActive() {
@@ -398,7 +466,7 @@ internal class NativeMonetClient {
 
     fun cancel() {
       connected.countDown()
-      val connection = synchronized(lock) {
+      val connection = synchronized(sessionLock) {
         // Freeze writeAttempted before the caller reports it; a cancelled worker cannot mark it later.
         cancelled = true
         lease.also { lease = null }
@@ -554,6 +622,7 @@ internal object NativeMonetProtocol {
   const val MAML_ZIP_SHARE_CAPABILITY = LauncherRuntimeCapabilities.MAML_ZIP_SHARE
   const val MAML_ZIP_RELEASE_CAPABILITY = LauncherRuntimeCapabilities.MAML_ZIP_RELEASE
   const val BG_THREAD_PRIORITY_CAPABILITY = LauncherRuntimeCapabilities.BG_THREAD_PRIORITY
+  const val PERSISTENT_CHANNEL_CAPABILITY = LauncherRuntimeCapabilities.PERSISTENT_CHANNEL
   private const val ENABLED = 1
   private const val THEME_MATERIALS = 2
   private const val LAUNCHER_LABELS = 3
@@ -668,7 +737,24 @@ internal object NativeMonetProtocol {
     if (greeting[0] != MAGIC) return reject("native greeting magic mismatch")
     if (greeting[1] != VERSION) return reject("native greeting protocol mismatch")
     if (greeting[2] != targetUid) return reject("native greeting launcher UID mismatch")
-    val capabilities = greeting[3]
+    return exchangeOnEstablished(input, output, greeting[3], request, beforeIo, isCurrentTarget,
+      onFailure, onWriteAttempt, readinessCapability, onGreeting, allowDockOnlyGlass)
+  }
+
+  fun exchangeOnEstablished(
+    input: InputStream,
+    output: OutputStream,
+    capabilities: Int,
+    request: ByteArray?,
+    beforeIo: () -> Unit = {},
+    isCurrentTarget: () -> Boolean = { true },
+    onFailure: (String) -> Unit = {},
+    onWriteAttempt: () -> Unit = {},
+    readinessCapability: Int = MONET_CAPABILITY,
+    onGreeting: (Int) -> Unit = {},
+    allowDockOnlyGlass: Boolean = false,
+  ): Boolean {
+    fun reject(reason: String): Boolean { onFailure(reason); return false }
     if (!LauncherRuntimeCapabilities.isValid(capabilities)) {
       return reject("native greeting capabilities invalid")
     }

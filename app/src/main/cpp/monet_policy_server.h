@@ -23,6 +23,7 @@ constexpr uint32_t kNativeIconDimmingCapability = 512u;
 constexpr uint32_t kNativeMamlZipShareCapability = 1024u;
 constexpr uint32_t kNativeMamlZipReleaseCapability = 2048u;
 constexpr uint32_t kNativeBgThreadPriorityCapability = 4096u;
+constexpr uint32_t kNativePersistentChannelCapability = 8192u;
 constexpr uint32_t kNativeMonetMaxPackages = 512u;
 constexpr uint32_t kNativeMonetMaxPackageLength = 255u;
 constexpr uint32_t kNativeMonetIoTimeoutMs = 2000u;
@@ -148,7 +149,7 @@ inline void ReleaseNativeMonetPolicy() {
 // before transferring it. There is no listening socket or SELinux policy edit.
 // Only a pair created by uid 1000 AND SELinux context u:r:system_server:s0 is
 // accepted here. Closing the Java owner reconnects to the new hot-reload owner.
-// One greeting/request/ACK per connection, all uint32 words little-endian:
+// One greeting, then request/ACK pairs (capability 8192). All words are uint32 LE:
 //   greeting: magic, protocolVersion, getuid(), capabilities
 //             bits: 1=Monet, 2=highlight, 4=labels, 8=Dock, 16=glass style,
 //                   32=Dock layout, 64=independent Dock/search glass

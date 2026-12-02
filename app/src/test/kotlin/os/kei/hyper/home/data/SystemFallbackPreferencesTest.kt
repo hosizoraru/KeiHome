@@ -193,6 +193,24 @@ class SystemFallbackPreferencesTest {
     assertFalse(store.open().state.value.rememberMenuSelections)
   }
 
+  @Test fun lazyFallbackLoaderDefersScanUntilPreloadAndReconcilesUnavailableChoiceWithoutWriting() {
+    val store = Store(mutableMapOf("system_icon_fallback" to SystemIconFallback.CLASSIC.name))
+    var loaderCalls = 0
+    val preferences = store.openLazy {
+      loaderCalls++
+      listOf(SystemIconFallback.DEFAULT)
+    }
+    assertEquals(0, loaderCalls)
+    assertEquals(SystemIconFallback.CLASSIC, preferences.state.value.systemIconFallback)
+    preferences.preloadSystemIconFallbacks()
+    assertEquals(1, loaderCalls)
+    assertEquals(SystemIconFallback.DEFAULT, preferences.state.value.systemIconFallback)
+    assertEquals(SystemIconFallback.CLASSIC.name, store.values["system_icon_fallback"])
+    // Second preload is a no-op because the lazy result is cached.
+    preferences.preloadSystemIconFallbacks()
+    assertEquals(1, loaderCalls)
+  }
+
   private class Store(val values: MutableMap<String, Any> = mutableMapOf()) {
     private val preferences = Proxy.newProxyInstance(
       SharedPreferences::class.java.classLoader, arrayOf(SharedPreferences::class.java),
@@ -208,6 +226,9 @@ class SystemFallbackPreferencesTest {
 
     fun open(bundled: List<SystemIconFallback> = SystemIconFallback.entries) =
       AppPreferences(preferences, bundled)
+
+    fun openLazy(loader: () -> List<SystemIconFallback>) =
+      AppPreferences(preferences, loader)
 
     private fun editor(): SharedPreferences.Editor {
       val pending = mutableMapOf<String, Any?>()

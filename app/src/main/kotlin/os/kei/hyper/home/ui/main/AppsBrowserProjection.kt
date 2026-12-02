@@ -47,7 +47,7 @@ internal fun rememberAppsInspectionState(sourceRevision: String?, display: AppsB
     focused,
     show && focused != null,
     open = {
-      if (!display.loading) {
+      if (display.hasSnapshot) {
         selectedKey = it.key
         show = true
       }

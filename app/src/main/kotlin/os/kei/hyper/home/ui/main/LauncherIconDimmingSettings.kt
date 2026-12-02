@@ -6,7 +6,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import os.kei.hyper.home.data.LauncherIconDimmingChoice
@@ -23,16 +22,19 @@ internal data class LauncherIconDimmingUiState(
 )
 
 internal class LauncherIconDimmingSettings(
-  private val scope: CoroutineScope,
+  scope: CoroutineScope,
   private val inScope: () -> Boolean,
+  private val onSaved: () -> Unit = {},
 ) {
+  constructor(scope: CoroutineScope, inScope: () -> Boolean) : this(scope, inScope, {})
+
   val state: StateFlow<LauncherIconDimmingUiState>
     field = MutableStateFlow(LauncherIconDimmingUiState())
   private val mutex = Mutex()
-  private var queuedChoice: LauncherIconDimmingChoice? = null
+  private val saves = DesktopSettingSaveQueue<LauncherIconDimmingChoice>(scope, mutex, inScope)
 
   fun reset() {
-    queuedChoice = null
+    saves.reset()
     state.value = LauncherIconDimmingUiState()
   }
 
@@ -42,47 +44,32 @@ internal class LauncherIconDimmingSettings(
     try {
       val choice = LauncherIconDimmingPreferences.read(service)
       if (FrameworkConnection.service.value === service) {
-        state.value = LauncherIconDimmingUiState(saved = choice)
+        state.update { if (it.saving) it else LauncherIconDimmingUiState(saved = choice) }
       }
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (_: UnsupportedOperationException) {
-      if (FrameworkConnection.service.value === service) state.update { it.copy(unavailable = true) }
+      if (FrameworkConnection.service.value === service) state.update { if (it.saving) it else it.copy(unavailable = true) }
     } catch (_: Exception) {
-      if (FrameworkConnection.service.value === service) state.update { it.copy(failed = true) }
+      if (FrameworkConnection.service.value === service) state.update { if (it.saving) it else it.copy(failed = true) }
     }
   }
 
   fun save(choice: LauncherIconDimmingChoice) {
     val normalized = choice.copy(brightnessPercent = choice.normalizedPercent)
-    val service = FrameworkConnection.service.value ?: return
-    if (!inScope() || state.value.unavailable) return
-    queuedChoice = normalized
-    val alreadySaving = state.value.saving
-    state.update { it.copy(pending = normalized, saving = true, failed = false) }
-    if (alreadySaving) return
-    scope.launch {
-      mutex.withLock {
-        try {
-          while (true) {
-            val target = queuedChoice ?: break
-            queuedChoice = null
-            if (FrameworkConnection.service.value !== service || !inScope()) break
-            LauncherIconDimmingPreferences.save(service, target)
-            if (FrameworkConnection.service.value === service && queuedChoice == null) {
-              state.value = LauncherIconDimmingUiState(saved = target)
-            }
-          }
-        } catch (cancelled: CancellationException) {
-          throw cancelled
-        } catch (_: UnsupportedOperationException) {
-          if (FrameworkConnection.service.value === service) state.update { it.copy(unavailable = true) }
-        } catch (_: Exception) {
-          if (FrameworkConnection.service.value === service) state.update { it.copy(failed = true) }
-        } finally {
-          queuedChoice = null
-          if (FrameworkConnection.service.value === service) state.update { it.copy(saving = false) }
-        }
+    if (state.value.unavailable) return
+    saves.enqueue(
+      normalized,
+      onQueued = { state.update { it.copy(pending = normalized, saving = true, failed = false) } },
+      onFailed = { failure -> state.update {
+        if (failure is UnsupportedOperationException) it.copy(unavailable = true) else it.copy(failed = true)
+      } },
+      onFinished = { state.update { it.copy(saving = false) } },
+    ) { service, target, batch ->
+      LauncherIconDimmingPreferences.save(service, target)
+      if (batch.isCurrent()) {
+        state.update { it.copy(saved = target, pending = batch.queuedChoice, failed = false) }
+        onSaved()
       }
     }
   }

@@ -6,7 +6,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import os.kei.hyper.home.data.LauncherLabelMode
@@ -22,42 +21,49 @@ internal data class LauncherLabelUiState(
   val unavailable: Boolean = false,
 )
 
-internal class LauncherLabelSettings(private val scope: CoroutineScope, private val inScope: () -> Boolean) {
+internal class LauncherLabelSettings(
+  scope: CoroutineScope,
+  private val inScope: () -> Boolean,
+  private val onSaved: () -> Unit = {},
+) {
+  constructor(scope: CoroutineScope, inScope: () -> Boolean) : this(scope, inScope, {})
+
   val state: StateFlow<LauncherLabelUiState>
     field = MutableStateFlow(LauncherLabelUiState())
   private val mutex = Mutex()
-  fun reset() { state.value = LauncherLabelUiState() }
+  private val saves = DesktopSettingSaveQueue<LauncherLabelMode>(scope, mutex, inScope)
+
+  fun reset() {
+    saves.reset()
+    state.value = LauncherLabelUiState()
+  }
 
   suspend fun read() = mutex.withLock {
     val service = FrameworkConnection.service.value ?: return@withLock
     if (!inScope() || state.value.saving || state.value.pending != null) return@withLock
     try {
       val choice = LauncherLabelPreferences.read(service)
-      if (FrameworkConnection.service.value === service) state.value = LauncherLabelUiState(saved = choice)
+      if (FrameworkConnection.service.value === service) state.update { if (it.saving) it else LauncherLabelUiState(saved = choice) }
     } catch (cancelled: CancellationException) { throw cancelled }
     catch (_: UnsupportedOperationException) {
-      if (FrameworkConnection.service.value === service) state.update { it.copy(unavailable = true) }
+      if (FrameworkConnection.service.value === service) state.update { if (it.saving) it else it.copy(unavailable = true) }
     } catch (_: Exception) {
-      if (FrameworkConnection.service.value === service) state.update { it.copy(failed = true) }
+      if (FrameworkConnection.service.value === service) state.update { if (it.saving) it else it.copy(failed = true) }
     }
   }
 
   fun save(mode: LauncherLabelMode) {
-    val service = FrameworkConnection.service.value ?: return
-    if (!inScope() || state.value.saving || state.value.unavailable) return
-    state.update { it.copy(pending = mode, saving = true, failed = false) }
-    scope.launch {
-      mutex.withLock {
-        try {
-          if (FrameworkConnection.service.value !== service || !inScope()) return@withLock
-          LauncherLabelPreferences.save(service, mode)
-          if (FrameworkConnection.service.value === service) state.value = LauncherLabelUiState(saved = mode)
-        } catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) {
-          if (FrameworkConnection.service.value === service) state.update { it.copy(failed = true) }
-        } finally {
-          if (FrameworkConnection.service.value === service) state.update { it.copy(saving = false) }
-        }
+    if (state.value.unavailable) return
+    saves.enqueue(
+      mode,
+      onQueued = { state.update { it.copy(pending = mode, saving = true, failed = false) } },
+      onFailed = { _ -> state.update { it.copy(failed = true) } },
+      onFinished = { state.update { it.copy(saving = false) } },
+    ) { service, target, batch ->
+      LauncherLabelPreferences.save(service, target)
+      if (batch.isCurrent()) {
+        state.update { it.copy(saved = target, pending = batch.queuedChoice, failed = false) }
+        onSaved()
       }
     }
   }

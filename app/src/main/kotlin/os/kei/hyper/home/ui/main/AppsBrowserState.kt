@@ -3,6 +3,7 @@ package os.kei.hyper.home.ui.main
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -13,6 +14,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 
 internal class AppsBrowserUi(
@@ -51,12 +53,18 @@ internal fun rememberAppsRefreshContent(browser: AppsBrowserUi, busy: Boolean): 
 internal fun rememberAppsBrowserState(model: HomeViewModel, enabled: Boolean): AppsBrowserUi {
   var started by remember { mutableStateOf(false) }
   LaunchedEffect(enabled) { if (enabled) started = true }
-  val scan by model.apps.collectAsStateWithLifecycle()
+  val appsFlow = remember(model, started) {
+    if (started) model.apps else flowOf(AppsUiState())
+  }
+  val scan by appsFlow.collectAsStateWithLifecycle(initialValue = AppsUiState())
   val sourceFlow = remember(model, started) {
-    if (started) model.browserSource else kotlinx.coroutines.flow.flowOf<IconBrowserSource?>(null)
+    if (started) model.browserSource else flowOf<IconBrowserSource?>(null)
   }
   val source by sourceFlow.collectAsStateWithLifecycle(initialValue = null)
-  val options by model.browserOptions.collectAsStateWithLifecycle()
+  val optionsFlow = remember(model, started) {
+    if (started) model.browserOptions else flowOf(model.browserOptions.value)
+  }
+  val options by optionsFlow.collectAsStateWithLifecycle(initialValue = model.browserOptions.value)
   var query by rememberSaveable { mutableStateOf("") }
   val capabilities = scan.capabilities
   val currentSource = source

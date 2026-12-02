@@ -6,7 +6,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import os.kei.hyper.home.data.LauncherPerformanceChoice
@@ -23,16 +22,19 @@ internal data class LauncherPerformanceUiState(
 )
 
 internal class LauncherPerformanceSettings(
-  private val scope: CoroutineScope,
+  scope: CoroutineScope,
   private val inScope: () -> Boolean,
+  private val onSaved: () -> Unit = {},
 ) {
+  constructor(scope: CoroutineScope, inScope: () -> Boolean) : this(scope, inScope, {})
+
   val state: StateFlow<LauncherPerformanceUiState>
     field = MutableStateFlow(LauncherPerformanceUiState())
   private val mutex = Mutex()
-  private var queuedChoice: LauncherPerformanceChoice? = null
+  private val saves = DesktopSettingSaveQueue<LauncherPerformanceChoice>(scope, mutex, inScope)
 
   fun reset() {
-    queuedChoice = null
+    saves.reset()
     state.value = LauncherPerformanceUiState()
   }
 
@@ -42,46 +44,31 @@ internal class LauncherPerformanceSettings(
     try {
       val choice = LauncherPerformancePreferences.read(service)
       if (FrameworkConnection.service.value === service) {
-        state.value = LauncherPerformanceUiState(saved = choice)
+        state.update { if (it.saving) it else LauncherPerformanceUiState(saved = choice) }
       }
     } catch (cancelled: CancellationException) {
       throw cancelled
     } catch (_: UnsupportedOperationException) {
-      if (FrameworkConnection.service.value === service) state.update { it.copy(unavailable = true) }
+      if (FrameworkConnection.service.value === service) state.update { if (it.saving) it else it.copy(unavailable = true) }
     } catch (_: Exception) {
-      if (FrameworkConnection.service.value === service) state.update { it.copy(failed = true) }
+      if (FrameworkConnection.service.value === service) state.update { if (it.saving) it else it.copy(failed = true) }
     }
   }
 
   fun save(choice: LauncherPerformanceChoice) {
-    val service = FrameworkConnection.service.value ?: return
-    if (!inScope() || state.value.unavailable) return
-    queuedChoice = choice
-    val alreadySaving = state.value.saving
-    state.update { it.copy(pending = choice, saving = true, failed = false) }
-    if (alreadySaving) return
-    scope.launch {
-      mutex.withLock {
-        try {
-          while (true) {
-            val target = queuedChoice ?: break
-            queuedChoice = null
-            if (FrameworkConnection.service.value !== service || !inScope()) break
-            LauncherPerformancePreferences.save(service, target)
-            if (FrameworkConnection.service.value === service && queuedChoice == null) {
-              state.value = LauncherPerformanceUiState(saved = target)
-            }
-          }
-        } catch (cancelled: CancellationException) {
-          throw cancelled
-        } catch (_: UnsupportedOperationException) {
-          if (FrameworkConnection.service.value === service) state.update { it.copy(unavailable = true) }
-        } catch (_: Exception) {
-          if (FrameworkConnection.service.value === service) state.update { it.copy(failed = true) }
-        } finally {
-          queuedChoice = null
-          if (FrameworkConnection.service.value === service) state.update { it.copy(saving = false) }
-        }
+    if (state.value.unavailable) return
+    saves.enqueue(
+      choice,
+      onQueued = { state.update { it.copy(pending = choice, saving = true, failed = false) } },
+      onFailed = { failure -> state.update {
+        if (failure is UnsupportedOperationException) it.copy(unavailable = true) else it.copy(failed = true)
+      } },
+      onFinished = { state.update { it.copy(saving = false) } },
+    ) { service, target, batch ->
+      LauncherPerformancePreferences.save(service, target)
+      if (batch.isCurrent()) {
+        state.update { it.copy(saved = target, pending = batch.queuedChoice, failed = false) }
+        onSaved()
       }
     }
   }

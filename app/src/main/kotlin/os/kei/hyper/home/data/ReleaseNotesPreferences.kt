@@ -11,12 +11,19 @@ internal class ReleaseNotesPreferences(
   context: Context,
   id: String = "release_notes_v1",
   versionName: String = BuildConfig.VERSION_NAME,
-  updatedInstallation: Boolean = isUpdatedInstallation(context),
+  updatedInstallation: Boolean? = null,
   publishedVersions: List<String> = ReleaseNotesCatalog.releases.map { it.version },
   allowLegacyUpgrade: Boolean = true,
   restartVersions: List<String> = ReleaseNotesCatalog.releases.filter { it.recommendSystemRestart }.map { it.version },
-  installationTime: Long = firstInstallTime(context),
+  installationTime: Long? = null,
 ) {
+  private val packageInfo = if (updatedInstallation == null || installationTime == null) runCatching {
+    context.packageManager.getPackageInfo(context.packageName, 0)
+  }.getOrNull() else null
+  private val firstInstallTime = installationTime ?: packageInfo?.firstInstallTime ?: 0L
+  private val updated = updatedInstallation ?: (packageInfo?.let {
+    it.firstInstallTime > 0 && it.lastUpdateTime > it.firstInstallTime
+  } == true)
   private val storage = AppLocalStorage.open(context, id)
   private val previous = decode(storage.decodeString(KEY)).let { snapshot ->
     runCatching {
@@ -29,9 +36,9 @@ internal class ReleaseNotesPreferences(
     }.getOrDefault(snapshot)
   }
   private val oldInstallationTime = storage.decodeLong(INSTALL_KEY, 0L)
-  private val restoredInstallation = oldInstallationTime > 0 && installationTime > 0 && oldInstallationTime != installationTime
+  private val restoredInstallation = oldInstallationTime > 0 && firstInstallTime > 0 && oldInstallationTime != firstInstallTime
   private val progress = MutableStateFlow(ReleaseNotesPolicy.observe(
-    previous, versionName, updatedInstallation && !restoredInstallation &&
+    previous, versionName, updated && !restoredInstallation &&
       (allowLegacyUpgrade || ReleaseVersion.parse(previous.observedVersion) != null), publishedVersions, restartVersions,
     initialUnreadVersions = ReleaseNotesCatalog.initiallyExpandedVersions(versionName, upgrade = true),
     newInstallation = restoredInstallation,
@@ -39,8 +46,9 @@ internal class ReleaseNotesPreferences(
   val state = progress.asStateFlow()
 
   init {
-    if (installationTime > 0 && installationTime != oldInstallationTime) check(storage.encode(INSTALL_KEY, installationTime))
-    persist(progress.value, installationTime > 0 && installationTime != oldInstallationTime)
+    val installationChanged = firstInstallTime > 0 && firstInstallTime != oldInstallationTime
+    if (installationChanged) check(storage.encode(INSTALL_KEY, firstInstallTime))
+    persist(progress.value, installationChanged)
   }
 
   fun markRead(versions: Set<String>) {
@@ -89,15 +97,6 @@ internal class ReleaseNotesPreferences(
       instance ?: ReleaseNotesPreferences(context.applicationContext,
         allowLegacyUpgrade = hasCompletedSetup).also { instance = it }
     }
-
-    private fun isUpdatedInstallation(context: Context): Boolean = runCatching {
-      val info = context.packageManager.getPackageInfo(context.packageName, 0)
-      info.firstInstallTime > 0 && info.lastUpdateTime > info.firstInstallTime
-    }.getOrDefault(false)
-
-    private fun firstInstallTime(context: Context): Long = runCatching {
-      context.packageManager.getPackageInfo(context.packageName, 0).firstInstallTime
-    }.getOrDefault(0L)
 
     private fun decode(text: String?): ReleaseNotesState = runCatching {
       val json = JSONObject(text ?: return ReleaseNotesState())

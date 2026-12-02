@@ -40,7 +40,7 @@ internal class DesktopAppearanceCoordinator(
   application: Application,
   private val scope: CoroutineScope,
   private val framework: StateFlow<FrameworkUiState>,
-  private val runtimeMutex: Mutex,
+  private val onSaved: () -> Unit = {},
   private val onScopeChanged: suspend () -> Unit = {},
 ) {
   private val themeEffectsMutex = Mutex()
@@ -59,14 +59,16 @@ internal class DesktopAppearanceCoordinator(
   private val _splashDarkStyle = MutableStateFlow(SplashDarkStyleUiState())
   val splashDarkStyle: StateFlow<SplashDarkStyleUiState> = _splashDarkStyle
 
-  val launcherLabels = LauncherLabelSettings(scope) { framework.value.launcherLabelsInScope() }
-  val launcherIconDimming = LauncherIconDimmingSettings(scope) { framework.value.launcherLabelsInScope() }
-  val launcherPerformance = LauncherPerformanceSettings(scope) { framework.value.launcherLabelsInScope() }
+  val launcherLabels = LauncherLabelSettings(scope, { framework.value.launcherLabelsInScope() }, onSaved)
+  val launcherIconDimming =
+    LauncherIconDimmingSettings(scope, { framework.value.launcherLabelsInScope() }, onSaved)
+  val launcherPerformance =
+    LauncherPerformanceSettings(scope, { framework.value.launcherLabelsInScope() }, onSaved)
   val navigationBackdrop = NavigationBackdropSettings(application, scope, {
     framework.value.connected && !framework.value.readFailed && framework.value.snapshot?.systemInScope == true
   }, onScopeChanged)
-  val dockGlass = DockGlassSettings(scope) { framework.value.dockGlassInScope() }
-  val launcherGlass = LauncherGlassSettings(scope) { framework.value.launcherGlassInScope() }
+  val dockGlass = DockGlassSettings(scope, { framework.value.dockGlassInScope() }, onSaved)
+  val launcherGlass = LauncherGlassSettings(scope, { framework.value.launcherGlassInScope() }, onSaved)
   val splashIcons = RemoteBooleanSettings(
     scope, SplashAppearancePreferences::readIcons, SplashAppearancePreferences::saveIcons,
   ) { framework.value.splashAppearanceInScope() }
@@ -88,13 +90,11 @@ internal class DesktopAppearanceCoordinator(
     _desktopAppearance.update { it.copy(checking = true, failed = false) }
     scope.launch {
       try {
-        val report = runtimeMutex.withLock {
-          FrameworkConnection.service.value?.let {
-            RuntimeStatusProtocol.queryDesktopAppearance(
-              it,
-              if (refresh) DesktopAppearanceAction.REFRESH else DesktopAppearanceAction.INSPECT,
-            )
-          }
+        val report = FrameworkConnection.service.value?.let {
+          RuntimeStatusProtocol.queryDesktopAppearance(
+            it,
+            if (refresh) DesktopAppearanceAction.REFRESH else DesktopAppearanceAction.INSPECT,
+          )
         }
         _desktopAppearance.update { DesktopAppearanceUiState(report, failed = report == null) }
       } catch (cancelled: CancellationException) {

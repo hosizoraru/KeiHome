@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
@@ -127,11 +128,14 @@ internal fun IosLiquidGlassNavigationBar(
 
     val indicatorSpecular = if (isDark) iosIndicatorSpecularDark else iosIndicatorSpecularLight
     // Read .value only inside highlight lambdas (draw phase), never in composition.
-    val baseHighlight = if (isBlurActive && barState.interactionEnabled) {
-        rememberGravityRotatedHighlight(indicatorSpecular, extraDegrees = -45f)
+    val gravityAngle = if (isBlurActive && barState.interactionEnabled) {
+        rememberQuantizedGravityAngle()
+    } else null
+    val baseHighlight = if (gravityAngle != null) {
+        rememberGravityRotatedHighlight(indicatorSpecular, extraDegrees = -45f, gravityAngle = gravityAngle)
     } else remember(indicatorSpecular) { derivedStateOf { indicatorSpecular } }
-    val pillHighlight = if (isBlurActive && barState.interactionEnabled) {
-        rememberGravityRotatedHighlight(indicatorSpecular, extraDegrees = 90f)
+    val pillHighlight = if (gravityAngle != null) {
+        rememberGravityRotatedHighlight(indicatorSpecular, extraDegrees = 90f, gravityAngle = gravityAngle)
     } else remember(indicatorSpecular) { derivedStateOf { indicatorSpecular } }
 
     val combinedBackdrop = backdrop?.let { rememberCombinedBackdrop(it, tabsBackdrop) }

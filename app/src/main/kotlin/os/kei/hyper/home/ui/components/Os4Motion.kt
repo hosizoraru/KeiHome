@@ -19,15 +19,21 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -37,7 +43,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import os.kei.hyper.home.R
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -94,6 +104,54 @@ internal fun Os4AnimatedVisibility(
 /** Smooth container height reflow aligned with MIUIX sheet/card Folme physics. */
 internal fun Modifier.os4ContentSize(): Modifier = animateContentSize(Os4Motion.sizeSpring())
 
+/**
+ * Ref-counted shared shimmer clock provided at the theme root.
+ * Runs zero frames when no placeholders are mounted, and drives all visible placeholders in
+ * lockstep via draw-phase [graphicsLayer] reads without per-frame recomposition.
+ */
+internal class Os4ShimmerClock(private val scope: CoroutineScope) {
+  val phase = mutableFloatStateOf(0f)
+  private var activeCount = 0
+  private var job: Job? = null
+
+  fun acquire() {
+    activeCount++
+    if (activeCount == 1) start()
+  }
+
+  fun release() {
+    if (activeCount <= 0) return
+    activeCount--
+    if (activeCount == 0) {
+      job?.cancel()
+      job = null
+      phase.floatValue = 0f
+    }
+  }
+
+  private fun start() {
+    job?.cancel()
+    job = scope.launch {
+      val halfPeriodNanos = 900_000_000L
+      val fullPeriodNanos = halfPeriodNanos * 2L
+      val origin = withFrameNanos { it }
+      while (isActive) {
+        val elapsed = (withFrameNanos { it } - origin).coerceAtLeast(0L)
+        val cycle = (elapsed % fullPeriodNanos).toFloat() / halfPeriodNanos.toFloat()
+        phase.floatValue = if (cycle <= 1f) cycle else 2f - cycle
+      }
+    }
+  }
+}
+
+internal val LocalOs4ShimmerClock = staticCompositionLocalOf<Os4ShimmerClock?> { null }
+
+@Composable
+internal fun rememberOs4ShimmerClock(): Os4ShimmerClock {
+  val scope = rememberCoroutineScope()
+  return remember(scope) { Os4ShimmerClock(scope) }
+}
+
 /** Subtle theme-aware pulsing squircle placeholder for async artwork and card skeletons. */
 @Composable
 internal fun Os4ShimmerPlaceholder(
@@ -101,14 +159,35 @@ internal fun Os4ShimmerPlaceholder(
   cornerRadius: Dp = 10.dp,
 ) {
   val dark = os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme.current
-  val transition = rememberInfiniteTransition(label = "os4-shimmer")
-  val alpha by transition.animateFloat(
-    initialValue = if (dark) 0.055f else 0.06f,
-    targetValue = if (dark) 0.135f else 0.115f,
-    animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-    label = "os4-shimmer-alpha",
+  val minAlpha = if (dark) 0.055f else 0.06f
+  val maxAlpha = if (dark) 0.135f else 0.115f
+  val sharedClock = LocalOs4ShimmerClock.current
+  val alphaState = if (sharedClock != null) {
+    DisposableEffect(sharedClock) {
+      sharedClock.acquire()
+      onDispose { sharedClock.release() }
+    }
+    null
+  } else {
+    val transition = rememberInfiniteTransition(label = "os4-shimmer")
+    transition.animateFloat(
+      initialValue = minAlpha,
+      targetValue = maxAlpha,
+      animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+      label = "os4-shimmer-alpha",
+    )
+  }
+  Box(
+    modifier
+      .graphicsLayer {
+        alpha = if (sharedClock != null) {
+          minAlpha + (maxAlpha - minAlpha) * sharedClock.phase.floatValue
+        } else {
+          alphaState!!.value
+        }
+      }
+      .squircleBackground(MiuixTheme.colorScheme.onSurface, cornerRadius),
   )
-  Box(modifier.squircleBackground(MiuixTheme.colorScheme.onSurface.copy(alpha = alpha), cornerRadius))
 }
 
 /** Top-bar refresh icon button with smooth Crossfade between refresh glyph and busy indicator. */

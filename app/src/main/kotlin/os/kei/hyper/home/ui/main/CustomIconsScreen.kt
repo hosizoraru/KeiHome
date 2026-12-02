@@ -2,7 +2,9 @@ package os.kei.hyper.home.ui.main
 
 import android.os.Handler
 import android.os.Looper
-import androidx.activity.compose.BackHandler
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -149,7 +151,11 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
       else -> onBack()
     }
   }
-  BackHandler(enabled = !root) { back() }
+  NavigationBackHandler(
+    rememberNavigationEventState(NavigationEventInfo.None),
+    isBackEnabled = !root,
+    onBackCompleted = ::back,
+  )
   var lastHandledSaved by rememberSaveable { mutableLongStateOf(state.saved) }
   LaunchedEffect(state.saved) {
     if (state.saved > lastHandledSaved) {
@@ -193,21 +199,6 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
     value = previewScope to index
   }
   val choices = sourceChoices.second.takeIf { sourceChoices.first == previewScope }.orEmpty()
-  val availableApps = remember(SnapshotIdentity(state.apps), SnapshotIdentity(state.selections),
-    SnapshotIdentity(preservedPackages), state.showHidden, rootQuery) {
-    val retained = preservedPackages + state.selections.map { it.packageName }
-    state.apps.filter {
-      (state.showHidden || !it.hiddenByDefault || it.packageName in retained) &&
-        (it.label.contains(rootQuery, true) || it.packageName.contains(rootQuery, true))
-    }
-  }
-  val savedPackages = remember(SnapshotIdentity(state.selections)) { state.selections.mapTo(hashSetOf()) { it.packageName } }
-  val newApps = remember(SnapshotIdentity(availableApps), SnapshotIdentity(savedPackages)) {
-    availableApps.filter { it.packageName !in savedPackages }
-  }
-  val apps = remember(SnapshotIdentity(newApps), appOrigin) {
-    newApps.filter { customIconMatchesOrigin(it.systemApp, appOrigin) }
-  }
   val localizedSourceTitles = remember(catalogIdentity, styleLabels) {
     catalog.packs.associate { card ->
       val p = card.pack
@@ -217,12 +208,36 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
       p.id to localized
     }
   }
-  val searchedSaved = remember(SnapshotIdentity(state.selections), rootQuery, localizedSourceTitles) {
-    state.selections.filter { item ->
-      item.appLabel.contains(rootQuery, true) || item.packageName.contains(rootQuery, true) ||
-        item.sourceTitle.contains(rootQuery, true) ||
-        localizedSourceTitles[item.sourceId]?.contains(rootQuery, true) == true
+  val savedPackages = remember(SnapshotIdentity(state.selections)) { state.selections.mapTo(hashSetOf()) { it.packageName } }
+  val rootSearchScope = remember(
+    SnapshotIdentity(state.apps),
+    SnapshotIdentity(state.selections),
+    SnapshotIdentity(preservedPackages),
+    SnapshotIdentity(state.origins),
+    localizedSourceTitles,
+    state.showHidden,
+  ) { Any() }
+  val rootSearch = rememberLocalSearch(rootSearchScope, rootQuery, enabled = root) { request ->
+    val ctx = currentCoroutineContext()
+    val retained = preservedPackages + state.selections.map { it.packageName }
+    val matchingNewApps = state.apps.filter {
+      ctx.ensureActive()
+      it.packageName !in savedPackages &&
+        (state.showHidden || !it.hiddenByDefault || it.packageName in retained) &&
+        (it.label.contains(request.query, true) || it.packageName.contains(request.query, true))
     }
+    val matchingSaved = state.selections.filter { item ->
+      ctx.ensureActive()
+      item.appLabel.contains(request.query, true) || item.packageName.contains(request.query, true) ||
+        item.sourceTitle.contains(request.query, true) ||
+        localizedSourceTitles[item.sourceId]?.contains(request.query, true) == true
+    }
+    matchingNewApps to matchingSaved
+  }
+  val newApps = rootSearch.value?.first.orEmpty()
+  val searchedSaved = rootSearch.value?.second.orEmpty()
+  val apps = remember(SnapshotIdentity(newApps), appOrigin) {
+    newApps.filter { customIconMatchesOrigin(it.systemApp, appOrigin) }
   }
   val savedRows = remember(SnapshotIdentity(searchedSaved), SnapshotIdentity(state.origins), appOrigin) {
     searchedSaved.filter { customIconMatchesOrigin(state.origins[it.packageName], appOrigin) }

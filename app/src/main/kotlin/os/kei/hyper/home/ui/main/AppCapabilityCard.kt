@@ -87,7 +87,10 @@ internal fun AppCapabilityCard(
   onInspect: () -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val previews by produceState<AppIconPreviews?>(null, app, generation, configuration, source?.revision) {
+  val initialPreview = remember(app, generation, configuration, source?.revision) {
+    if (model != null && browser != null) peekBrowserPreview(model, browser, source) else repository.peek(app)
+  }
+  val previews by produceState<AppIconPreviews?>(initialPreview, app, generation, configuration, source?.revision) {
     value = if (model != null && browser != null) browserPreview(model, browser, source) else repository.load(app)
   }
   val loading = previews == null

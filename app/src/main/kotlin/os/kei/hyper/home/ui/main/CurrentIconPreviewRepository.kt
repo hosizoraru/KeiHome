@@ -50,6 +50,18 @@ internal class CurrentIconPreviewRepository(
       listOfNotNull(value.light, value.dark, value.lightMonochrome, value.darkMonochrome,
         value.backgroundMask).distinct().sumOf { it.allocationByteCount })
   }
+  private val peekIndex = LruCache<PeekKey, java.lang.ref.WeakReference<AppIconPreviews>>(128)
+
+  fun peek(
+    source: IconBrowserSource,
+    entry: IconPackEntry,
+    packageName: String? = null,
+    userSerial: Long = -1L,
+  ): AppIconPreviews? = synchronized(lock) {
+    val config = application.resources.configuration
+    val configKey = ConfigKey(config.densityDpi, config.layoutDirection, config.locales.toLanguageTags())
+    peekIndex.get(PeekKey(source.revision, source.pack.id, entry.key, configKey, packageName, userSerial))?.get()
+  }
 
   suspend fun loadOriginal(source: IconBrowserSource?, app: InstalledIconCapability,
     originals: IconPreviewRepository): AppIconPreviews {
@@ -148,7 +160,15 @@ internal class CurrentIconPreviewRepository(
           caller.ensureActive()
           val result = AppIconPreviews(day, night, mono, mono, backgroundMask = background,
             maskPathData = mask?.pathData)
-          synchronized(lock) { if (epoch == generation) cache.put(key, result) }
+          synchronized(lock) {
+            if (epoch == generation) {
+              cache.put(key, result)
+              peekIndex.put(
+                PeekKey(source.revision, source.pack.id, entry.key, configKey, packageName, userSerial),
+                java.lang.ref.WeakReference(result),
+              )
+            }
+          }
           result
         }
       }
@@ -170,7 +190,7 @@ internal class CurrentIconPreviewRepository(
 
   fun sizeBytes(): Int = synchronized(lock) { cache.size() }
   fun clear() {
-    synchronized(lock) { generation++; cache.evictAll() }
+    synchronized(lock) { generation++; cache.evictAll(); peekIndex.evictAll() }
     synchronized(maskLock) { masks.evictAll() }
     archivePool.clear()
   }
@@ -180,9 +200,20 @@ internal class CurrentIconPreviewRepository(
     cache.snapshot().keys.filter { key ->
       key.packageName != null && targets.any { it.matches(key.packageName, key.userSerial) }
     }.forEach(cache::remove)
+    peekIndex.snapshot().keys.filter { key ->
+      key.packageName != null && targets.any { it.matches(key.packageName, key.userSerial) }
+    }.forEach(peekIndex::remove)
   }
 
   private data class ConfigKey(val densityDpi: Int, val layoutDirection: Int, val locales: String)
+  private data class PeekKey(
+    val revision: String,
+    val pack: String,
+    val entry: String,
+    val configuration: ConfigKey,
+    val packageName: String?,
+    val userSerial: Long,
+  )
   private data class Key(val revision: String, val pack: String, val entry: String,
     val path: String, val bytes: Long, val modified: Long, val configuration: ConfigKey,
     val packageName: String? = null, val userSerial: Long = -1L)

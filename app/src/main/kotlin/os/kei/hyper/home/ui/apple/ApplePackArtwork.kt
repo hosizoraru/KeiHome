@@ -52,14 +52,19 @@ internal fun AppleArtworkThumb(
 ) {
   val sizePx = with(LocalDensity.current) { size.roundToPx() }
   val cacheKey = "${file.path}:$sizePx:${maskPolicy?.identity}"
-  val cached = remember(cacheKey) { ApplePreviewImages.cache.get(cacheKey) }
+  val cached = remember(cacheKey) { ApplePreviewImages.cache.get(cacheKey)?.bitmap }
   val image by produceState<ImageBitmap?>(cached, cacheKey) {
     if (maskPolicy == null) {
       value = null
       return@produceState
     }
-    value = withContext(Dispatchers.IO) {
-      ApplePreviewImages.cache.get(cacheKey)?.let { return@withContext it }
+    value = withContext(ApplePreviewImages.decodeDispatcher) {
+      val epoch = ApplePreviewImages.currentGeneration()
+      val mtime = file.lastModified()
+      val length = file.length()
+      ApplePreviewImages.cache.get(cacheKey)
+        ?.takeIf { it.lastModified == mtime && it.length == length }
+        ?.let { return@withContext it.bitmap }
       val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
       BitmapFactory.decodeFile(file.path, bounds)
       var sample = 1
@@ -70,7 +75,9 @@ internal fun AppleArtworkThumb(
       ) ?: return@withContext null
       val clipped = IconMaskPolicy.clip(bitmap, maskPolicy.resolve(null))
       if (clipped !== bitmap) bitmap.recycle()
-      clipped.asImageBitmap().also { ApplePreviewImages.cache.put(cacheKey, it) }
+      clipped.asImageBitmap().also {
+        ApplePreviewImages.putIfCurrent(epoch, cacheKey, ApplePreviewImages.Entry(mtime, length, it))
+      }
     }
   }
   Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -108,8 +115,29 @@ internal fun AppleBatchProgressCard(state: ApplePackUiState, onCancel: () -> Uni
   }
 }
 
-private object ApplePreviewImages {
-  val cache = object : LruCache<String, ImageBitmap>(8 * 1024 * 1024) {
-    override fun sizeOf(key: String, value: ImageBitmap): Int = value.width * value.height * 4
+internal object ApplePreviewImages {
+  internal class Entry(val lastModified: Long, val length: Long, val bitmap: ImageBitmap)
+
+  @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+  val decodeDispatcher = Dispatchers.IO.limitedParallelism(2)
+
+  private val lock = Any()
+  private var generation = 0L
+
+  val cache = object : LruCache<String, Entry>(8 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: Entry): Int = value.bitmap.width * value.bitmap.height * 4
   }
+
+  fun currentGeneration(): Long = synchronized(lock) { generation }
+
+  fun putIfCurrent(epoch: Long, key: String, entry: Entry) = synchronized(lock) {
+    if (epoch == generation) cache.put(key, entry)
+  }
+
+  fun clear() = synchronized(lock) {
+    generation++
+    cache.evictAll()
+  }
+
+  fun sizeBytes(): Long = synchronized(lock) { cache.size().toLong() }
 }

@@ -81,8 +81,8 @@ internal fun rememberQuantizedGravityAngle(): State<Float> {
 internal fun rememberGravityRotatedHighlight(
     base: EdgeStroke,
     extraDegrees: Float,
+    gravityAngle: State<Float> = rememberQuantizedGravityAngle(),
 ): State<EdgeStroke> {
-    val gravityAngle = rememberQuantizedGravityAngle()
     return remember(gravityAngle, base, extraDegrees) {
         derivedStateOf {
             val rad = gravityAngle.value + (extraDegrees * PI / 180.0).toFloat()

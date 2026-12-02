@@ -136,11 +136,13 @@ fun KeiHomeTheme(content: @Composable () -> Unit) {
       }
     }
   }
+  val shimmerClock = os.kei.hyper.home.ui.components.rememberOs4ShimmerClock()
   CompositionLocalProvider(
     LocalKeiHomeDarkTheme provides dark,
     LocalDensity provides appDensity,
     LocalSquircleEnabled provides squircleShapes,
     LocalKeiHomeScrollEndHaptic provides scrollEndHaptic,
+    os.kei.hyper.home.ui.components.LocalOs4ShimmerClock provides shimmerClock,
   ) {
     MiuixTheme(controller = controller) {
       val colors = if (dark) MiuixTheme.colorScheme.withDarkStyle(darkStyle) else MiuixTheme.colorScheme

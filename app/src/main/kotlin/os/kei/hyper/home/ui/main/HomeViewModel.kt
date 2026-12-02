@@ -1,6 +1,7 @@
 package os.kei.hyper.home.ui.main
 
 import android.app.Application
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
@@ -26,7 +27,7 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
+import os.kei.hyper.home.BuildConfig
 import kotlinx.coroutines.withContext
 import os.kei.hyper.home.data.AppPreferences
 import os.kei.hyper.home.data.IconPackAppearance
@@ -177,11 +178,11 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   val refreshResults: StateFlow<Map<Int, PageRefreshResult>>
     field = MutableStateFlow(emptyMap())
 
-  private val runtimeMutex = Mutex()
+  private var homeScreenConfirmation: Job? = null
   private var previewCacheRevision = 0L
   private val packRepository = IconPackRepository(application)
   private val perfectRepository = PerfectIconRepository(application)
-  private val appleRepository = AppleIconRepository(application)
+  private val appleRepository by lazy { AppleIconRepository(application) }
   private val nativeIconAdaptations = NativeIconAdaptations(application)
 
   val packPreviews = IconPackPreviewRepository(application)
@@ -210,7 +211,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     application = application,
     scope = viewModelScope,
     framework = framework,
-    runtimeMutex = runtimeMutex,
+    onSaved = ::scheduleHomeScreenConfirmation,
     onScopeChanged = { readFramework() },
   )
   val desktopAppearance: StateFlow<DesktopAppearanceUiState> get() = desktopCoordinator.desktopAppearance
@@ -240,7 +241,50 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   fun setSplashDarkStyle(style: os.kei.hyper.home.data.SplashDarkStyle) = desktopCoordinator.setSplashDarkStyle(style)
   suspend fun refreshHomeScreenStatus() { readRuntimeStatus(includeIconTheme = false, force = true) }
 
-  private var visiblePage: Int? = null
+  private fun scheduleHomeScreenConfirmation() {
+    homeScreenConfirmation?.cancel()
+    homeScreenConfirmation = viewModelScope.launch {
+      delay(150L)
+      refreshHomeScreenStatus()
+      for (retryDelay in longArrayOf(400L, 1_000L)) {
+        if (!desktopConfirmationPending()) break
+        delay(retryDelay)
+        refreshHomeScreenStatus()
+      }
+    }
+  }
+
+  private fun desktopConfirmationPending(): Boolean {
+    if (FrameworkConnection.service.value == null) return false
+    val scope = framework.value
+    val runtime = homeScreenRuntime.value
+    val now = SystemClock.elapsedRealtime()
+    val version = BuildConfig.VERSION_CODE.toLong()
+    val dark = getApplication<Application>().resources.configuration.uiMode and
+      Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    val glass = desktopCoordinator.launcherGlass.state.value
+    val performance = desktopCoordinator.launcherPerformance.state.value
+    val launcherInScope = scope.launcherLabelsInScope()
+    val glassInScope = scope.launcherGlassInScope()
+    return listOf(
+      desktopDockStatus(desktopCoordinator.dockGlass.state.value, runtime, scope.dockGlassInScope(), now, version),
+      desktopGlassStatus(glass, runtime, glassInScope, now, version),
+      desktopSearchGlassStatus(glass, runtime, glassInScope, now, version),
+      desktopLabelStatus(desktopCoordinator.launcherLabels.state.value, runtime, launcherInScope, now, version),
+      desktopIconDimmingStatus(
+        desktopCoordinator.launcherIconDimming.state.value, runtime, launcherInScope, dark, now, version,
+      ),
+      desktopMamlZipShareStatus(performance, runtime, launcherInScope, now, version),
+      desktopMamlZipReleaseStatus(performance, runtime, launcherInScope, now, version),
+      desktopBgThreadPriorityStatus(performance, runtime, launcherInScope, now, version),
+    ).any {
+      it == DesktopFeatureStatus.PENDING || it == DesktopFeatureStatus.UNKNOWN ||
+        it == DesktopFeatureStatus.TIMED_OUT || it == DesktopFeatureStatus.READ_FAILED
+    }
+  }
+
+  private val pageObservations = LinkedHashMap<Long, Int>()
+  private val visiblePage: Int? get() = pageObservations.values.lastOrNull()
   private var pageObservation = 0L
 
   private val packImportCoordinator: NativePackImportCoordinator = NativePackImportCoordinator(
@@ -249,7 +293,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     preferences = preferences,
     packRepository = packRepository,
     packPreviews = packPreviews,
-    appleRepository = appleRepository,
+    appleRepository = { appleRepository },
     applePacks = { applePacks },
     runtime = runtime,
     launcherIconTargets = ::launcherIconTargets,
@@ -262,10 +306,12 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   val iconPacks: StateFlow<IconPacksUiState> get() = packImportCoordinator.iconPacks
   internal val importedPackRevision: StateFlow<Int> get() = packImportCoordinator.importedPackRevision
 
-  val applePacks: ApplePackController = ApplePackController(
-    viewModelScope, appleRepository,
-    keepLatestGeneratedPacks = { preferences.state.value.keepLatestGeneratedPacks },
-  ) { packImportCoordinator.markDirtyAndRefresh() }
+  val applePacks: ApplePackController by lazy {
+    ApplePackController(
+      viewModelScope, appleRepository,
+      keepLatestGeneratedPacks = { preferences.state.value.keepLatestGeneratedPacks },
+    ) { packImportCoordinator.markDirtyAndRefresh() }
+  }
 
   internal val perfectPacks = PerfectPackController(
     application, viewModelScope, perfectRepository, packRepository,
@@ -348,6 +394,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   private var browserSourceRequest = 0L
 
   init {
+    viewModelScope.launch(Dispatchers.IO) { preferences.preloadSystemIconFallbacks() }
     viewModelScope.launch { initialActivation.preload() }
     viewModelScope.launch {
       deviceEnvironment.value = withContext(Dispatchers.IO) { loadAboutDeviceDetails(application) }
@@ -449,15 +496,15 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   /** Called only while the activity is STARTED; switching pages cancels its old polling jobs. */
   suspend fun observePage(page: Int, localeTags: String): Unit = coroutineScope {
     val observation = ++pageObservation
-    visiblePage = page
-    launch { packImportCoordinator.observeNativeImportReceipts() }
-    appsCoordinator.setLocaleAndScanIfVisible(localeTags, scanNow = page in 0..1)
-    if (page in 2..3 && packImportCoordinator.iconPacksDirty) launch { packImportCoordinator.readIconPacks() }
+    pageObservations[observation] = page
     try {
+      launch { packImportCoordinator.observeNativeImportReceipts() }
+      appsCoordinator.setLocaleAndScanIfVisible(localeTags, scanNow = page in 0..1)
+      if (page in 2..3 && packImportCoordinator.iconPacksDirty) launch { packImportCoordinator.readIconPacks() }
       if (page == 4) launch {
         readFramework()
         desktopCoordinator.readSplashAppearance()
-        while (true) { desktopCoordinator.readThemeEffects(); delay(5_000) }
+        while (true) { desktopCoordinator.readThemeEffects(); delay(30_000L) }
       }
       if (page == 5) launch { observeDesktopStatus(DesktopSection.OVERVIEW) }
       if (page in 0..3) launch {
@@ -474,7 +521,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
       }
       awaitCancellation()
     } finally {
-      if (pageObservation == observation) visiblePage = null
+      pageObservations.remove(observation)
     }
   }
 
@@ -501,14 +548,14 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     launch {
       while (true) {
         readFramework()
-        desktopCoordinator.readDesktopSettings(section)
-        delay(5_000)
+        if (section != DesktopSection.OVERVIEW) desktopCoordinator.readDesktopSettings(section)
+        delay(30_000L)
       }
     }
     if (section != DesktopSection.ICONS) {
       while (true) {
         refreshHomeScreenStatus()
-        delay(5_000)
+        delay(30_000L)
       }
     } else awaitCancellation()
   }
@@ -596,6 +643,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     previews.clear()
     packPreviews.clear()
     currentPreviews.clear()
+    os.kei.hyper.home.ui.apple.ApplePreviewImages.clear()
     perfectPacks.clearCustomStaticPreviews()
     appsCoordinator.bumpPreviewGeneration()
   }
@@ -605,6 +653,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
 
   internal fun previewCacheBytes(): Long =
     previews.sizeBytes().toLong() + packPreviews.sizeBytes() + currentPreviews.sizeBytes() +
+      os.kei.hyper.home.ui.apple.ApplePreviewImages.sizeBytes() +
       perfectPacks.customStaticPreviews.sizeBytes()
 
   fun importIconPack(uri: Uri) = packImportCoordinator.importIconPack(uri)
@@ -842,6 +891,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     appsCoordinator.close()
     packPreviews.clear()
     currentPreviews.clear()
+    os.kei.hyper.home.ui.apple.ApplePreviewImages.clear()
     perfectPacks.clearCustomStaticPreviews()
   }
 }

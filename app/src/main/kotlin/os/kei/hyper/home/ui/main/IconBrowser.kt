@@ -366,6 +366,22 @@ internal fun inferUncoveredMonetNames(
 internal fun isDevelopmentPackage(packageName: String): Boolean =
   packageName.contains(".test", ignoreCase = true) || packageName.contains(".baselineprofile", ignoreCase = true)
 
+internal fun peekBrowserPreview(
+  model: HomeViewModel,
+  row: IconBrowserRow,
+  source: IconBrowserSource?,
+): AppIconPreviews? =
+  if (source == null || row.entry == null) {
+    if (row.installed) model.previews.peek(row.app) else null
+  } else {
+    model.currentPreviews.peek(
+      source,
+      row.entry,
+      packageName = row.app.packageName.takeIf { row.installed },
+      userSerial = row.app.userId,
+    )
+  }
+
 internal suspend fun browserPreview(model: HomeViewModel, row: IconBrowserRow,
   source: IconBrowserSource?): AppIconPreviews = loadPreviewOrEmpty(
   onFailure = { android.util.Log.w("KeiHomeBrowser", "Icon preview is temporarily unavailable", it) },

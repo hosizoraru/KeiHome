@@ -25,12 +25,20 @@ internal data class LauncherGlassUiState(
   val pendingSearch: SearchGlassStyle? = null,
 )
 
-internal class LauncherGlassSettings(private val scope: CoroutineScope, private val inScope: () -> Boolean) {
+internal class LauncherGlassSettings(
+  private val scope: CoroutineScope,
+  private val inScope: () -> Boolean,
+  private val onSaved: () -> Unit = {},
+) {
+  constructor(scope: CoroutineScope, inScope: () -> Boolean) : this(scope, inScope, {})
+
   val state: StateFlow<LauncherGlassUiState>
     field = MutableStateFlow(LauncherGlassUiState())
   private val mutex = Mutex()
 
-  fun reset() { state.value = LauncherGlassUiState() }
+  fun reset() {
+    state.value = LauncherGlassUiState()
+  }
 
   suspend fun read() = mutex.withLock {
     val service = FrameworkConnection.service.value ?: return@withLock
@@ -60,15 +68,16 @@ internal class LauncherGlassSettings(private val scope: CoroutineScope, private 
 
   private fun saveChange(style: LauncherGlassStyle? = null, search: SearchGlassStyle? = null) {
     val service = FrameworkConnection.service.value ?: return
-    while (true) {
-      val current = state.value
-      if (!inScope() || current.saving || current.unavailable) return
-      if (state.compareAndSet(current, current.copy(
-        pending = style ?: current.pending,
-        pendingSearch = search ?: current.pendingSearch,
-        saving = true, failed = false,
-      ))) break
-    }
+    if (!inScope()) return
+    val current = state.value
+    if (current.saving || current.unavailable) return
+    val next = current.copy(
+      pending = style ?: current.pending,
+      pendingSearch = search ?: current.pendingSearch,
+      saving = true,
+      failed = false,
+    )
+    if (!state.compareAndSet(current, next)) return
     scope.launch {
       mutex.withLock {
         try {
@@ -76,15 +85,22 @@ internal class LauncherGlassSettings(private val scope: CoroutineScope, private 
           if (style != null) LauncherGlassPreferences.save(service, style)
           else LauncherGlassPreferences.saveSearch(service, requireNotNull(search))
           val choice = LauncherGlassPreferences.readChoice(service)
-          if (FrameworkConnection.service.value === service && inScope())
-            state.value = LauncherGlassUiState(saved = choice.dock, savedSearch = choice.search, saving = true)
+          if (FrameworkConnection.service.value === service) {
+            state.value = LauncherGlassUiState(saved = choice.dock, savedSearch = choice.search)
+            onSaved()
+          }
         } catch (cancelled: CancellationException) { throw cancelled }
         catch (_: UnsupportedOperationException) {
           if (FrameworkConnection.service.value === service) state.update { it.copy(unavailable = true) }
         } catch (_: Exception) {
           if (FrameworkConnection.service.value === service) state.update { it.copy(failed = true) }
         } finally {
-          if (FrameworkConnection.service.value === service) state.update { it.copy(saving = false) }
+          if (FrameworkConnection.service.value === service) {
+            state.update {
+              if (!inScope()) it.copy(saving = false, pending = null, pendingSearch = null)
+              else it.copy(saving = false)
+            }
+          }
         }
       }
     }

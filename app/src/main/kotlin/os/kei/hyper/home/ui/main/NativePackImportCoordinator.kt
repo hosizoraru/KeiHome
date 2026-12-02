@@ -69,7 +69,7 @@ internal class NativePackImportCoordinator(
   private val preferences: AppPreferences,
   private val packRepository: IconPackRepository,
   private val packPreviews: IconPackPreviewRepository,
-  private val appleRepository: AppleIconRepository,
+  private val appleRepository: () -> AppleIconRepository,
   private val applePacks: () -> ApplePackController,
   private val runtime: StateFlow<RuntimeStatusUiState>,
   private val launcherIconTargets: suspend () -> List<IconPackComponent>,
@@ -612,7 +612,7 @@ internal class NativePackImportCoordinator(
         "builtin" to { packRepository.listBuiltins() },
         "installed" to { packRepository.listInstalled() },
         "imported" to { packRepository.listImported() },
-        "apple" to { IconPackScanResult(listOfNotNull(appleRepository.descriptor()), emptyList()) },
+        "apple" to { IconPackScanResult(listOfNotNull(appleRepository().descriptor()), emptyList()) },
       )
       val loaders = allLoaders.filterKeys { it in activeFamilies }
       coroutineScope {

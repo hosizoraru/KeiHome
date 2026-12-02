@@ -3,6 +3,8 @@
 
 package os.kei.hyper.home.ui.components.about
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -11,6 +13,7 @@ import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -95,14 +98,33 @@ private class BgEffectNode(
     DrawModifierNode {
 
     private var animationJob: Job? = null
+    private var visibilityJob: Job? = null
     private var animTime: Float = 0f
     private var startOffset: Float = 0f
+    private val shouldPlayState = mutableStateOf(effectBackground && playing)
+    private val alphaState = mutableStateOf(alpha)
 
     override fun onAttach() {
-        if (playing) startAnimation()
+        shouldPlayState.value = effectBackground && playing
+        alphaState.value = alpha
+        visibilityJob?.cancel()
+        visibilityJob = coroutineScope.launch {
+            snapshotFlow { shouldPlayState.value && alphaState.value() > 0f }
+                .distinctUntilChanged()
+                .collect { active ->
+                    if (active) {
+                        if (animationJob == null) startAnimation()
+                    } else {
+                        animationJob?.cancel()
+                        animationJob = null
+                    }
+                }
+        }
     }
 
     override fun onDetach() {
+        visibilityJob?.cancel()
+        visibilityJob = null
         animationJob?.cancel()
         animationJob = null
     }
@@ -126,18 +148,11 @@ private class BgEffectNode(
         this.surface = surface
         this.effectBackground = effectBackground
         this.isFullSize = isFullSize
+        this.playing = playing
         this.colorStage = colorStage
         this.alpha = alpha
-
-        if (this.playing != playing) {
-            this.playing = playing
-            if (playing) {
-                startAnimation()
-            } else {
-                animationJob?.cancel()
-                animationJob = null
-            }
-        }
+        alphaState.value = alpha
+        shouldPlayState.value = effectBackground && playing
         invalidateDraw()
     }
 
@@ -145,7 +160,7 @@ private class BgEffectNode(
         animationJob?.cancel()
         startOffset = animTime
         animationJob = coroutineScope.launch {
-            val minDeltaNanos = 1_000_000_000L / 60L
+            val minDeltaNanos = 1_000_000_000L / 30L
             val origin = withFrameNanos { it }
             var lastEmit = origin
             while (isActive) {
@@ -162,12 +177,6 @@ private class BgEffectNode(
         drawRect(surface)
         if (effectBackground) {
             val alphaValue = alpha()
-            if (alphaValue <= 0f) {
-                animationJob?.cancel()
-                animationJob = null
-            } else if (playing && animationJob == null) {
-                startAnimation()
-            }
             if (alphaValue > 0f) {
                 val drawHeight = if (isFullSize) size.height * 0.8f else size.height * 0.5f
 

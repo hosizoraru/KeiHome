@@ -26,7 +26,7 @@ import java.io.File
 internal class NativeAdaptiveIconMask private constructor(
   val sourcePath: String,
   val pathData: String,
-  private val normalized: Path,
+  private val copyNormalizedPath: () -> Path,
 ) {
   fun pathFor(drawable: Drawable): Path? {
     if (drawable !is AdaptiveIconDrawable || !isRectangle(drawable.iconMask, drawable.bounds)) return null
@@ -38,7 +38,26 @@ internal class NativeAdaptiveIconMask private constructor(
       setScale(bounds.width() / VIEWPORT, bounds.height() / VIEWPORT)
       postTranslate(bounds.left.toFloat(), bounds.top.toFloat())
     }
-    return Path(normalized).apply { transform(matrix) }
+    return copyNormalizedPath().apply { transform(matrix) }
+  }
+
+  internal class Factory(private val validate: (String) -> () -> Path) {
+    private val lock = Any()
+    private val cache = LinkedHashMap<String, () -> Path>(8, 0.75f, true)
+
+    fun fromPathData(sourcePath: String, pathData: String): NativeAdaptiveIconMask {
+      require(pathData.length in 1..4096)
+      val cached = synchronized(lock) { cache[pathData] }
+      val copyPath = cached ?: validate(pathData).let { validated ->
+        synchronized(lock) {
+          cache[pathData] ?: validated.also {
+            cache[pathData] = it
+            if (cache.size > 8) cache.remove(cache.keys.first())
+          }
+        }
+      }
+      return NativeAdaptiveIconMask(sourcePath, pathData) { synchronized(lock) { copyPath() } }
+    }
   }
 
   companion object {
@@ -47,6 +66,7 @@ internal class NativeAdaptiveIconMask private constructor(
     private const val VIEWPORT = 100f
     private const val CONFIG = "transform_config.xml"
     private val source = File("/product/media/theme/default/icons")
+    private val factory = Factory(::validatePath)
 
     fun load(): NativeAdaptiveIconMask? = try {
       val bytes = IconPackArchive.readEntry(source, CONFIG, 16 * 1024)
@@ -63,8 +83,10 @@ internal class NativeAdaptiveIconMask private constructor(
       fromPathData(source.path, pathData)
     } catch (_: Exception) { null }
 
-    fun fromPathData(sourcePath: String, pathData: String): NativeAdaptiveIconMask {
-      require(pathData.length in 1..4096)
+    fun fromPathData(sourcePath: String, pathData: String): NativeAdaptiveIconMask =
+      factory.fromPathData(sourcePath, pathData)
+
+    private fun validatePath(pathData: String): () -> Path {
       val path = PathParser().parsePathString(pathData).toPath().asAndroidPath()
       val bounds = RectF().also(path::computeBounds)
       // Arc conversion can land a few floating-point steps beyond an exact viewport edge.
@@ -75,7 +97,7 @@ internal class NativeAdaptiveIconMask private constructor(
         "Icon mask bounds $bounds must fit the 100-unit viewport"
       }
       require(Region().setPath(path, Region(0, 0, 100, 100))) { "Icon mask has no filled area" }
-      return NativeAdaptiveIconMask(sourcePath, pathData, Path(path))
+      return { Path(path) }
     }
 
     /** isRect proves the contour itself; equal bounding boxes or sparse samples are insufficient. */

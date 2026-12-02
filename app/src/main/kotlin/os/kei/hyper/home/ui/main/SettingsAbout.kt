@@ -124,16 +124,19 @@ internal fun AboutScreen(model: HomeViewModel, onBack: () -> Unit, onOpenNotices
   val contentScrolled by remember {
     derivedStateOf { aboutScroll.canScrollBackward }
   }
+  val deviceEnvironment by model.deviceEnvironment.collectAsStateWithLifecycle()
   val titleAlpha = animateFloatAsState(if (titleVisible) 1f else 0f, tween(200), label = "About title")
   val barBgAlpha = animateFloatAsState(if (heroCollapsed) 1f else 0f, tween(200), label = "About bar bg")
   LaunchedEffect(focusEnvironment) {
     if (focusEnvironment) {
-      snapshotFlow { aboutScroll.maxValue }.first { it != Int.MAX_VALUE }
-      // The detail card is the final content; scrolling to the bottom keeps every row visible.
-      delay(400)
+      snapshotFlow { deviceEnvironment != null && aboutScroll.maxValue != Int.MAX_VALUE }
+        .first { it }
+      androidx.compose.runtime.withFrameNanos { }
       aboutScroll.animateScrollTo(aboutScroll.maxValue)
-      delay(250)
-      aboutScroll.animateScrollTo(aboutScroll.maxValue)
+      // If os4ContentSize() finishes expanding after the first scroll, settle to the final bottom.
+      if (aboutScroll.value < aboutScroll.maxValue) {
+        aboutScroll.animateScrollTo(aboutScroll.maxValue)
+      }
     }
   }
   LaunchedEffect(model, lifecycle) {
@@ -188,7 +191,7 @@ internal fun AboutScreen(model: HomeViewModel, onBack: () -> Unit, onOpenNotices
           AboutLinks(showSource = true, showNotices = true, onOpenNotices = onOpenNotices,
             onOpenContributors = onOpenContributors, onBackground = true)
           Spacer(Modifier.height(12.dp))
-          AboutDetails()
+          AboutDetails(deviceEnvironment)
           Spacer(Modifier.height(if (focusEnvironment) 96.dp else 32.dp))
         }
       }
@@ -359,11 +362,8 @@ internal fun AboutLinks(showSource: Boolean, showNotices: Boolean, onOpenNotices
 }
 
 @Composable
-private fun AboutDetails() {
-  val context = LocalContext.current
-  val details by produceState(AboutDeviceDetails(Build.MODEL, null, null, null), context) {
-    value = withContext(Dispatchers.IO) { loadAboutDeviceDetails(context) }
-  }
+private fun AboutDetails(deviceEnvironment: AboutDeviceDetails? = null) {
+  val details = deviceEnvironment ?: AboutDeviceDetails(Build.MODEL, null, null, null)
   GlassCard(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
     BasicComponent(title = stringResource(R.string.polish_about_device), endActions = {
       Column(horizontalAlignment = Alignment.End) {

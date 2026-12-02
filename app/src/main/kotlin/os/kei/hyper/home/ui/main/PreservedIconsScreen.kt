@@ -50,6 +50,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import java.text.Collator
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.collect
@@ -240,7 +242,6 @@ internal fun PreservedIconsPage(
   var sort by rememberSaveable { mutableIntStateOf(0) }
   var reverse by rememberSaveable { mutableStateOf(false) }
   val localeTag = androidx.compose.ui.text.intl.Locale.current.toLanguageTag()
-  val collator = remember(localeTag) { Collator.getInstance(Locale.forLanguageTag(localeTag)) }
   val appsIdentity = SnapshotIdentity(apps)
   val appsByPackage = remember(appsIdentity) { apps.associateBy { it.packageName } }
   val packages = remember(appsIdentity, SnapshotIdentity(preserved), SnapshotIdentity(configuredPackages), allApps, showHidden) {
@@ -250,11 +251,17 @@ internal fun PreservedIconsPage(
     else apps.filter { it.packageName in preserved }.map { it.packageName } +
       (preserved - appsByPackage.keys).sorted()
   }
-  val filtered = remember(SnapshotIdentity(packages), SnapshotIdentity(appsByPackage), query, origin, sort, reverse, collator) {
-    val search = query.trim()
+  val filterScope = remember(SnapshotIdentity(packages), SnapshotIdentity(appsByPackage), localeTag) { Any() }
+  val filterOptions = remember(origin, sort, reverse) { Triple(origin, sort, reverse) }
+  val filteredSearch = rememberLocalSearch(filterScope, query, filterOptions) { request ->
+    val ctx = currentCoroutineContext()
+    val localCollator = Collator.getInstance(Locale.forLanguageTag(localeTag))
+    val search = request.query.trim()
+    val (selectedOrigin, selectedSort, selectedReverse) = filterOptions
     packages.filter { pkg ->
+      ctx.ensureActive()
       val app = appsByPackage[pkg]
-      val matchesOrigin = app == null || when (origin) {
+      val matchesOrigin = app == null || when (selectedOrigin) {
         1 -> !app.systemApp
         2 -> app.systemApp
         else -> true
@@ -262,6 +269,7 @@ internal fun PreservedIconsPage(
       matchesOrigin && (search.isEmpty() || pkg.contains(search, ignoreCase = true) ||
         app?.label?.contains(search, ignoreCase = true) == true)
     }.sortedWith { left, right ->
+      ctx.ensureActive()
       val a = appsByPackage[left]
       val b = appsByPackage[right]
       // Missing saved packages stay reachable at the end in either direction.
@@ -269,20 +277,21 @@ internal fun PreservedIconsPage(
         a == null && b != null -> 1
         a != null && b == null -> -1
         else -> {
-          val order = when (sort) {
+          val order = when (selectedSort) {
             1 -> left.compareTo(right)
             2 -> (b?.updatedAt ?: 0L).compareTo(a?.updatedAt ?: 0L)
             3 -> (b?.installedAt ?: 0L).compareTo(a?.installedAt ?: 0L)
-            else -> collator.compare(a?.label ?: left, b?.label ?: right)
+            else -> localCollator.compare(a?.label ?: left, b?.label ?: right)
           }
           val tied = order.takeIf { it != 0 }
-            ?: collator.compare(a?.label ?: left, b?.label ?: right).takeIf { it != 0 }
+            ?: localCollator.compare(a?.label ?: left, b?.label ?: right).takeIf { it != 0 }
             ?: left.compareTo(right)
-          if (reverse) -tied.compareTo(0) else tied.compareTo(0)
+          if (selectedReverse) -tied.compareTo(0) else tied.compareTo(0)
         }
       }
     }
   }
+  val filtered = filteredSearch.value.orEmpty()
   val list = rememberLazyListState()
   LaunchedEffect(list) {
     // Typing keeps the current viewport; explicit scope/order changes reset it.
@@ -350,7 +359,7 @@ internal fun PreservedIconsPage(
           }
         }
       }
-      if (filtered.isEmpty() && !loading && !failed) item("empty", contentType = "empty") {
+      if (filteredSearch.value != null && filtered.isEmpty() && !loading && !failed) item("empty", contentType = "empty") {
         Card(Modifier.fillMaxWidth().animateItem(fadeInSpec = tween(180), fadeOutSpec = tween(120), placementSpec = null),
           insideMargin = PaddingValues(24.dp)) {
           Column(

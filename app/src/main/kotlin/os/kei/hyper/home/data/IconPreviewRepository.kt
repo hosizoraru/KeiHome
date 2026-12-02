@@ -63,6 +63,30 @@ internal class IconPreviewRepository(
       value.previews.let { listOf(it.light, it.dark, it.lightMonochrome, it.darkMonochrome) }
         .sumOf { it?.allocationByteCount ?: 0 }
   }
+  private data class PeekKey(
+    val packageName: String,
+    val userSerial: Long,
+    val componentName: String?,
+    val sizePx: Int,
+    val densityDpi: Int,
+    val layoutDirection: Int,
+    val locales: String,
+    val maskPath: String?,
+  )
+
+  private val peekIndex = LruCache<PeekKey, java.lang.ref.WeakReference<AppIconPreviews>>(128)
+
+  fun peek(app: InstalledIconCapability, sizePx: Int = 128,
+    colorMask: NativeAdaptiveIconMask? = null): AppIconPreviews? = synchronized(lock) {
+    val cfg = hostResources.configuration
+    val maskPath = (colorMask ?: OriginalIconShape.mask)?.pathData
+    peekIndex.get(
+      PeekKey(
+        app.packageName, app.userId, app.componentName, sizePx,
+        cfg.densityDpi, cfg.layoutDirection, cfg.locales.toLanguageTags(), maskPath,
+      ),
+    )?.get()
+  }
 
   suspend fun load(app: InstalledIconCapability, sizePx: Int = 128,
     colorMask: NativeAdaptiveIconMask? = null): AppIconPreviews {
@@ -120,6 +144,14 @@ internal class IconPreviewRepository(
           lightResources != null && darkResources != null
         ) {
           cache.put(target.key, CachedPreview(result, lightResources, darkResources))
+          val cfg = hostResources.configuration
+          peekIndex.put(
+            PeekKey(
+              app.packageName, app.userId, app.componentName, sizePx,
+              cfg.densityDpi, cfg.layoutDirection, cfg.locales.toLanguageTags(), mask?.pathData,
+            ),
+            java.lang.ref.WeakReference(result),
+          )
         }
       }
       result
@@ -131,6 +163,7 @@ internal class IconPreviewRepository(
   fun clear() = synchronized(lock) {
     generation++
     cache.evictAll()
+    peekIndex.evictAll()
     defaultPreview = null
   }
 
@@ -139,6 +172,9 @@ internal class IconPreviewRepository(
     cache.snapshot().keys.filter { key ->
       targets.any { it.matches(key.component.packageName, key.userSerial) }
     }.forEach(cache::remove)
+    peekIndex.snapshot().keys.filter { key ->
+      targets.any { it.matches(key.packageName, key.userSerial) }
+    }.forEach(peekIndex::remove)
   }
 
   private fun resolve(app: InstalledIconCapability, sizePx: Int): Target? {

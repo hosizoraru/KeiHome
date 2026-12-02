@@ -134,16 +134,41 @@ internal data class AppPreferencesState(
   }
 }
 
-internal class AppPreferences internal constructor(
+internal class AppPreferences private constructor(
   private val preferences: SharedPreferences,
-  val systemIconFallbackChoices: List<SystemIconFallback>,
+  initialFallbackChoices: List<SystemIconFallback>,
+  fallbackLoader: (() -> List<SystemIconFallback>)?,
 ) {
+  internal constructor(preferences: SharedPreferences, systemIconFallbackChoices: List<SystemIconFallback>) :
+    this(preferences, systemIconFallbackChoices, null)
+
+  internal constructor(preferences: SharedPreferences, fallbackLoader: () -> List<SystemIconFallback>) :
+    this(preferences, SystemIconFallback.entries, fallbackLoader)
+
   private constructor(context: Context) : this(
     AppDisplayStorage.open(context),
-    availableSystemIconFallbacks(context),
+    { availableSystemIconFallbacks(context) },
   )
   val state: StateFlow<AppPreferencesState>
-    field = MutableStateFlow(read())
+    field = MutableStateFlow(read(initialFallbackChoices))
+
+  val systemIconFallbackChoices: List<SystemIconFallback> by lazy {
+    if (fallbackLoader == null) initialFallbackChoices else fallbackLoader().also { choices ->
+      state.update { current ->
+        current.copy(
+          systemIconFallback = current.systemIconFallback
+            .takeIf { it.isPerfect || it in choices } ?: SystemIconFallback.DEFAULT,
+          nativeSystemIconFallback = current.nativeSystemIconFallback
+            .takeIf { it in choices } ?: SystemIconFallback.DEFAULT,
+        )
+      }
+    }
+  }
+
+  /** Call on IO so the first access to the choices can reuse the discovered resources. */
+  fun preloadSystemIconFallbacks() {
+    systemIconFallbackChoices
+  }
 
   fun <T> select(selector: (AppPreferencesState) -> T): Flow<T> =
     state.map(selector).distinctUntilChanged()
@@ -173,7 +198,7 @@ internal class AppPreferences internal constructor(
     state.update { it.transform(value) }
   }
 
-  private fun read(): AppPreferencesState {
+  private fun read(allowedFallbacks: List<SystemIconFallback>): AppPreferencesState {
     val storedAppearance = readEnum(Keys.ICON_PACK_APPEARANCE, IconPackAppearance.SYSTEM)
     val legacyDimMigration = storedAppearance == IconPackAppearance.DIM_AT_NIGHT &&
       !preferences.contains(Keys.DARK_ICON_DIMMING)
@@ -207,12 +232,12 @@ internal class AppPreferences internal constructor(
     staticAppearanceIcons = preferences.getBoolean(Keys.ICON_PACK_STATIC_APPEARANCE, false),
     systemIconFallback = preferences.getString(Keys.SYSTEM_ICON_FALLBACK, null)?.let { name ->
       runCatching { SystemIconFallback.valueOf(name) }.getOrNull()
-        ?.takeIf { it.isPerfect || it in systemIconFallbackChoices }
+        ?.takeIf { it.isPerfect || it in allowedFallbacks }
     } ?: SystemIconFallback.DEFAULT,
     nativeSystemIconFallback = preferences.getString(Keys.NATIVE_SYSTEM_ICON_FALLBACK,
       preferences.getString(Keys.SYSTEM_ICON_FALLBACK, null))?.let { name ->
       runCatching { SystemIconFallback.valueOf(name) }.getOrNull()
-        ?.takeIf { it in systemIconFallbackChoices }
+        ?.takeIf { it in allowedFallbacks }
     } ?: SystemIconFallback.DEFAULT,
     perfectIconCompletionStyle = (preferences.getString(Keys.PERFECT_COMPLETION_STYLE, null)
       ?: preferences.getString(Keys.SYSTEM_ICON_FALLBACK, null)?.let { name ->
@@ -385,6 +410,7 @@ internal class AppPreferences internal constructor(
   }
 
   fun setPerfectIconCompletion(style: String?) {
+    preloadSystemIconFallbacks()
     setSystemIconFallback(style?.let(SystemIconFallback::perfect) ?: state.value.nativeSystemIconFallback)
   }
 

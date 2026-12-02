@@ -58,6 +58,7 @@ internal fun RuntimeStatusSection(
   activation: InitialActivationStatus,
   onOpenGuide: () -> Unit,
   deviceEnvironment: AboutDeviceDetails? = null,
+  allowFallbackDeviceLoad: Boolean = true,
 ) {
   val current = when {
     framework.connected && !framework.readFailed -> runtime
@@ -84,7 +85,7 @@ internal fun RuntimeStatusSection(
   val native by remember(current) {
     derivedStateOf { runtimeCardState(current, maxOf(elapsed, SystemClock.elapsedRealtime())) }
   }
-  FrameworkHero(framework, native, onRefresh, onOpenEnvironment, activation, deviceEnvironment)
+  FrameworkHero(framework, native, onRefresh, onOpenEnvironment, activation, deviceEnvironment, allowFallbackDeviceLoad)
   Os4AnimatedVisibility(visible = activation != InitialActivationStatus.COMPLETE, label = "status-activation") {
     Card(Modifier.fillMaxWidth().testTag("status.activation"), insideMargin = PaddingValues(16.dp)) {
       Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -113,10 +114,15 @@ private fun FrameworkHero(
   onOpenEnvironment: (() -> Unit)?,
   activation: InitialActivationStatus,
   deviceEnvironment: AboutDeviceDetails? = null,
+  allowFallbackDeviceLoad: Boolean = true,
 ) {
   val context = LocalContext.current
-  val fallbackEnvironment by produceState<AboutDeviceDetails?>(null, context, deviceEnvironment == null) {
-    if (deviceEnvironment == null) {
+  val fallbackEnvironment by produceState<AboutDeviceDetails?>(
+    null,
+    context,
+    deviceEnvironment == null && allowFallbackDeviceLoad,
+  ) {
+    if (deviceEnvironment == null && allowFallbackDeviceLoad) {
       value = withContext(Dispatchers.IO) { loadAboutDeviceDetails(context) }
     }
   }

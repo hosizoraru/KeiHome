@@ -8,6 +8,8 @@ import os.kei.hyper.home.data.AppLocalStorage
 import os.kei.hyper.home.ui.main.loadAboutDeviceDetails
 import java.io.File
 import java.util.TimeZone
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 
 /** App-process logcat archive. Hook-process logs remain in the framework's own log store. */
 object AppLogStore {
@@ -15,81 +17,74 @@ object AppLogStore {
 
   private const val RETENTION_MS = 7L * 24 * 60 * 60 * 1000
   private val exports = AppLogExportCache(retentionMillis = RETENTION_MS)
-  private val lock = Any()
+  private val writer = AppLogWriter()
   private val logLine = Regex("^\\s*(\\d+\\.\\d+)\\s+\\d+\\s+\\d+\\s+([VDIWEF])\\s+.*")
-  private var started = false
-  private val archives = mutableMapOf<String, HourlyAppLogArchive>()
-  @Volatile private var activeLevel = Level.INFO
 
-  fun level(context: Context): Level = runCatching {
+  private fun loadLevel(context: Context): Level = runCatching {
     Level.valueOf(AppLocalStorage.migrate(context, "app_logs", "app_logs_v1").getString("level", "INFO")!!)
   }.getOrDefault(Level.INFO)
 
+  fun level(context: Context): Level = writer.level { loadLevel(context) }
+
   fun setLevel(context: Context, level: Level) {
-    synchronized(lock) {
+    writer.setLevel(level) {
       AppLocalStorage.migrate(context, "app_logs", "app_logs_v1").let { store ->
         check(store.encode("level", level.name)) { "Could not save log level" }
         store.sync()
       }
-      activeLevel = level
     }
     record(context, Level.INFO, "Log level set to ${level.name}")
   }
 
   fun record(context: Context, priority: Level, message: String) {
-    if (priority.priority < level(context).priority) return
-    val timestamp = System.currentTimeMillis()
-    runCatching {
-      archive(context).append(timestamp, "${priority.name} KeiHome: ${message.replace('\n', ' ').replace('\r', ' ')}")
-    }.onFailure { android.util.Log.w("KeiHomeLogs", "Could not append App log", it) }
+    writer.record({ archiveDirectory(context) }, level(context), priority, message) {
+      android.util.Log.w("KeiHomeLogs", "Could not append App log", it)
+    }
   }
 
   fun start(context: Context) {
-    synchronized(lock) { if (started) return; started = true }
     val app = context.applicationContext
-    activeLevel = level(app)
-    Thread({
+    writer.start({ loadLevel(app) }) { registerStop ->
       runCatching {
         val process = ProcessBuilder("logcat", "-v", "epoch", "-T", "1", "--pid=${Process.myPid()}")
           .redirectErrorStream(true).start()
-        val archive = archive(app)
+        registerStop { process.destroy() }
         try { process.inputStream.bufferedReader().useLines { lines ->
           lines.forEach { line ->
+            val currentLevel = level(app)
+            if (currentLevel == Level.OFF) return@forEach
             val match = logLine.matchEntire(line) ?: return@forEach
             val priority = when (match.groupValues[2]) {
               "V" -> 2; "D" -> 3; "I" -> 4; "W" -> 5; else -> 6
             }
-            if (priority < activeLevel.priority) return@forEach
+            if (priority < currentLevel.priority) return@forEach
             val timestamp = (match.groupValues[1].toDoubleOrNull()?.times(1000))?.toLong() ?: return@forEach
             if (timestamp < System.currentTimeMillis() - RETENTION_MS) return@forEach
-            archive.append(timestamp, line.replace('\r', ' '))
+            writer.enqueueLine({ archiveDirectory(app) }, timestamp, line.replace('\r', ' ')) {
+              android.util.Log.w("KeiHomeLogs", "Could not append logcat line", it)
+            }
           }
         } } finally { process.destroy() }
       }.onFailure { android.util.Log.w("KeiHomeLogs", "App log collection unavailable", it) }
-    }, "KeiHomeAppLogs").apply { isDaemon = true; start() }
+    }
   }
 
-  private fun archive(context: Context): HourlyAppLogArchive = synchronized(lock) {
-    val directory = File(context.filesDir, "app-logs").canonicalFile
-    archives.getOrPut(directory.path) { HourlyAppLogArchive(directory) }
-  }
+  private fun archiveDirectory(context: Context) = File(context.filesDir, "app-logs")
 
   /** Releases an App-owned test archive; production keeps one writer for its process lifetime. */
-  internal fun closeArchive(context: Context) = synchronized(lock) {
-    archives.remove(File(context.filesDir, "app-logs").canonicalPath)?.close()
-  }
+  internal fun closeArchive(context: Context) = writer.close { archiveDirectory(context) }
 
   fun stats(context: Context, since: Long, until: Long = System.currentTimeMillis()): Pair<Long, Int> =
-    archive(context).stats(since, until)
+    writer.access({ archiveDirectory(context) }) { it.stats(since, until) }
 
   fun clear(context: Context, since: Long, until: Long = System.currentTimeMillis()): Int =
-    archive(context).clear(since, until)
+    writer.access({ archiveDirectory(context) }) { it.clear(since, until) }
 
   /** Runs on IO. Each returned ZIP keeps its own name and contents for subsequent sharing. */
   fun export(context: Context, since: Long, until: Long = System.currentTimeMillis()): File {
-    val archive = archive(context)
+    val environment = exportEnvironment(context)
     return exports.export(File(context.cacheDir, "share"), BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE) {
-      archive.export(since, until, it, exportEnvironment(context))
+      writer.access({ archiveDirectory(context) }) { archive -> archive.export(since, until, it, environment) }
     }
   }
 
@@ -116,5 +111,105 @@ object AppLogStore {
       rustVersion = details?.rustVersion,
       flutterVersion = details?.flutterVersion,
     ).render(collectedAt, timeZone)
+  }
+}
+
+/** Serializes archive I/O and keeps the collector lifecycle independent of disk writes. */
+internal class AppLogWriter {
+  private val executor = Executors.newSingleThreadExecutor { work ->
+    Thread(work, "KeiHomeAppLogWriter").apply { isDaemon = true }
+  }
+  private val archives = mutableMapOf<File, HourlyAppLogArchive>()
+  private val levelLock = Any()
+  @Volatile private var activeLevel: AppLogStore.Level? = null
+  private var collect: ((registerStop: (() -> Unit) -> Unit) -> Unit)? = null
+  private var stopCollector: (() -> Unit)? = null
+  private var collecting = false
+
+  fun level(load: () -> AppLogStore.Level): AppLogStore.Level = activeLevel ?: synchronized(levelLock) {
+    activeLevel ?: load().also { activeLevel = it }
+  }
+
+  fun start(
+    load: () -> AppLogStore.Level,
+    collect: (registerStop: (() -> Unit) -> Unit) -> Unit,
+  ): Unit = synchronized(levelLock) {
+    if (this.collect != null) return
+    this.collect = collect
+    level(load)
+    startCollectorIfEnabled()
+  }
+
+  fun setLevel(level: AppLogStore.Level, persist: () -> Unit) {
+    val stop: (() -> Unit)?
+    synchronized(levelLock) {
+      persist()
+      activeLevel = level
+      if (level == AppLogStore.Level.OFF) {
+        stop = stopCollector
+        stopCollector = null
+      } else {
+        stop = null
+        startCollectorIfEnabled()
+      }
+    }
+    stop?.let { runCatching { it() } }
+  }
+
+  private fun startCollectorIfEnabled() {
+    val collect = collect ?: return
+    if (collecting || activeLevel == AppLogStore.Level.OFF) return
+    collecting = true
+    Thread({
+      try {
+        collect { stopper ->
+          val stopNow = synchronized(levelLock) {
+            if (activeLevel == AppLogStore.Level.OFF) true
+            else { stopCollector = stopper; false }
+          }
+          if (stopNow) runCatching { stopper() }
+        }
+      } finally {
+        synchronized(levelLock) {
+          collecting = false
+          stopCollector = null
+        }
+      }
+    }, "KeiHomeAppLogs").apply { isDaemon = true; start() }
+  }
+
+  fun enqueueLine(directory: () -> File, timestamp: Long, line: String, onFailure: (Throwable) -> Unit) {
+    executor.execute {
+      runCatching { archive(directory()).append(timestamp, line) }.onFailure(onFailure)
+    }
+  }
+
+  fun record(directory: () -> File, level: AppLogStore.Level, priority: AppLogStore.Level,
+    message: String, onFailure: (Throwable) -> Unit) {
+    if (level == AppLogStore.Level.OFF || priority.priority < level.priority) return
+    val timestamp = System.currentTimeMillis()
+    val line = "${priority.name} KeiHome: ${message.replace('\n', ' ').replace('\r', ' ')}"
+    enqueueLine(directory, timestamp, line, onFailure)
+  }
+
+  fun <T> access(directory: () -> File, action: (HourlyAppLogArchive) -> T): T =
+    afterPendingWrites { action(archive(directory())) }
+
+  fun close(directory: () -> File) = afterPendingWrites {
+    archives.remove(directory().canonicalFile)?.close()
+  }
+
+  private fun archive(directory: File): HourlyAppLogArchive {
+    val canonical = directory.canonicalFile
+    return archives.getOrPut(canonical) { HourlyAppLogArchive(canonical) }
+  }
+
+  private fun <T> afterPendingWrites(action: () -> T): T = try {
+    executor.submit<T> { action() }.get()
+  } catch (interrupted: InterruptedException) {
+    Thread.currentThread().interrupt()
+    throw interrupted
+  } catch (failure: ExecutionException) {
+    throw failure.cause ?: failure
   }
 }

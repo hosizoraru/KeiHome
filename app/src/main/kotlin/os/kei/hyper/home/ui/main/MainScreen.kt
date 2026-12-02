@@ -268,6 +268,7 @@ private fun StatusPage(model: HomeViewModel, onOpenApps: () -> Unit, onOpenMonet
     coverageLoading = appSummary.coverageLoading,
     activePack = activePack,
     deviceEnvironment = deviceEnvironment,
+    allowFallbackDeviceLoad = false,
     onOpenPacks = onOpenPacks, onOpenEnvironment = onOpenEnvironment,
     scopeContent = { StaticScopeCard(model, attentionOnly = true) },
     activation = activation ?: os.kei.hyper.home.data.InitialActivationStatus.COMPLETE,

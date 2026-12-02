@@ -212,7 +212,12 @@ internal class RecentTaskAppIconRuntime(
         synchronized(lock) { activeHooks += 1 }
         try {
           if (stopped || Process.myTid() in replayingTids) chain.proceed() else body(chain)
-        } finally { synchronized(lock) { activeHooks -= 1; lock.notifyAll() } }
+        } finally {
+          synchronized(lock) {
+            activeHooks -= 1
+            notifyIfDrained()
+          }
+        }
       }
       synchronized(lock) {
         hooks += handle
@@ -248,7 +253,7 @@ internal class RecentTaskAppIconRuntime(
         }
         if (previous != null) {
           val merged = profile.withDescription(previous.info, update)
-          val entry = remember(profile, merged, controller)
+          val entry = remember(profile, merged, controller, ownedInfo = true)
           if (entry != null) {
             val snapshot = bitmap(entry)
             // Keep the native notification's concrete type and all its metadata.
@@ -271,14 +276,16 @@ internal class RecentTaskAppIconRuntime(
     }
   }
 
-  private fun remember(profile: RecentTaskIconProfile, info: Any, controller: Any): Entry? {
+  private fun remember(
+    profile: RecentTaskIconProfile, info: Any, controller: Any, ownedInfo: Boolean = false,
+  ): Entry? {
     val key = Key(profile.taskId(info), profile.userId(info))
     if (key.taskId < 0 || key.userId < 0) return null
     val artwork = profile.artwork(info, contextUserId) ?: run {
       synchronized(lock) { entries.remove(key) }
       return null
     }
-    val entry = Entry(key, artwork, profile.copy(info), WeakReference(controller))
+    val entry = Entry(key, artwork, if (ownedInfo) info else profile.copy(info), WeakReference(controller))
     synchronized(lock) {
       if (stopped) return null
       val previous = entries.remove(key)
@@ -364,14 +371,13 @@ internal class RecentTaskAppIconRuntime(
       val snapshot = bitmap(entry)
       if (snapshot == null && !isMissing(entry)) return
       val controller = entry.controller.get() ?: return
-      val copy = if (snapshot == null) entry.info
-        else profile.withIcon(entry.info, Icon.createWithBitmap(snapshot)) ?: return
+      val notification = profile.notification(entry.info, snapshot?.let(Icon::createWithBitmap)) ?: return
       synchronized(lock) {
         if (stopped || entries[entry.key] !== entry || entry.alreadyDelivered(snapshot)) return
       }
       val tid = Process.myTid()
       replayingTids.add(tid)
-      try { profile.notify.invoke(controller, profile.notification(copy)) } finally { replayingTids.remove(tid) }
+      try { profile.notify.invoke(controller, notification) } finally { replayingTids.remove(tid) }
       synchronized(lock) {
         entry.delivered = snapshot?.let(::WeakReference)
         entry.exposedThemed = snapshot != null
@@ -381,8 +387,13 @@ internal class RecentTaskAppIconRuntime(
       xposed.log(Log.WARN, TAG, "Native task-description replay failed", failure)
     } finally { synchronized(lock) {
       activeReplays -= 1
-      lock.notifyAll()
+      notifyIfDrained()
     } }
+  }
+
+  // stop() is the sole waiter and drains both counters after closing admission.
+  private fun notifyIfDrained() {
+    if (stopped && activeHooks == 0 && activeReplays == 0) lock.notifyAll()
   }
 
   private companion object {

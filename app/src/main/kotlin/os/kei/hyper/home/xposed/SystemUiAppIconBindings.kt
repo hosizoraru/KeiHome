@@ -6,6 +6,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.widget.ImageView
+import java.lang.ref.ReferenceQueue
 import java.lang.ref.WeakReference
 import os.kei.hyper.home.iconpack.validDottedName
 
@@ -23,34 +24,70 @@ internal object SystemUiAppIconIdentity {
 
 /** Identity-only provenance; never retain notification views, Icons, or native async work. */
 internal class SystemUiAppIconBindings {
-  private class Token(icon: Any, val name: String) {
-    val icon = WeakReference(icon)
-  }
+  private class Token(val name: String, val order: Long)
+
   class Binding(
-    view: ImageView,
+    val view: WeakReference<ImageView>,
     val name: String,
     val original: WeakReference<Drawable>? = null,
     var usedSnapshot: Boolean = false,
-  ) {
-    val view = WeakReference(view)
+  )
+
+  private val tokenQueue = ReferenceQueue<Any>()
+  private val viewQueue = ReferenceQueue<Any>()
+  private val tokens = LinkedHashMap<Any, Token>()
+  private val views = LinkedHashMap<Any, Binding>()
+  private val tokenProbe = IdentityProbe()
+  private val viewProbe = IdentityProbe()
+  private var order = 0L
+
+  private fun expunge(queue: ReferenceQueue<Any>, map: LinkedHashMap<Any, *>) {
+    while (true) map.remove(queue.poll() ?: break)
   }
-  private val tokens = ArrayList<Token>()
-  private val views = ArrayList<Binding>()
+
+  private fun pruneCleared(map: LinkedHashMap<Any, *>) {
+    val keys = map.keys.iterator()
+    while (keys.hasNext()) {
+      if ((keys.next() as IdentityWeakKey<*>).get() == null) keys.remove()
+    }
+  }
+
+  private fun token(icon: Any): Token? = try {
+    tokens[tokenProbe.set(icon)]
+  } finally {
+    tokenProbe.clear()
+  }
+
+  private fun binding(view: ImageView): Binding? = try {
+    views[viewProbe.set(view)]
+  } finally {
+    viewProbe.clear()
+  }
 
   @Synchronized fun remember(icon: Any, name: String) {
     require(icon is Icon || icon is Drawable || icon is Bitmap)
-    tokens.removeAll { it.icon.get() == null || it.icon.get() === icon }
-    if (tokens.size >= 96) tokens.removeAt(0)
-    tokens += Token(icon, name)
+    expunge(tokenQueue, tokens)
+    try {
+      tokens.remove(tokenProbe.set(icon))
+    } finally {
+      tokenProbe.clear()
+    }
+    if (tokens.size >= 96) {
+      pruneCleared(tokens)
+      if (tokens.size >= 96) tokens.remove(tokens.keys.first())
+    }
+    tokens[IdentityWeakKey(icon, tokenQueue)] = Token(name, order++)
   }
 
   @Synchronized fun rememberLoaded(icon: Icon, drawable: Drawable) {
-    val name = tokens.firstOrNull { it.icon.get() === icon }?.name ?: return
+    expunge(tokenQueue, tokens)
+    val name = token(icon)?.name ?: return
     remember(drawable, name)
   }
 
   @Synchronized fun rememberCreated(bitmap: Bitmap, icon: Icon) {
-    val name = tokens.firstOrNull { it.icon.get() === bitmap }?.name ?: return
+    expunge(tokenQueue, tokens)
+    val name = token(bitmap)?.name ?: return
     remember(icon, name)
   }
 
@@ -68,33 +105,50 @@ internal class SystemUiAppIconBindings {
     return bind(view, cached, original)
   }
 
-  @Synchronized fun associated(view: ImageView, name: String): Boolean =
-    views.any { it.view.get() === view && it.name == name }
+  @Synchronized fun associated(view: ImageView, name: String): Boolean {
+    expunge(viewQueue, views)
+    return binding(view)?.name == name
+  }
 
   @Synchronized fun bind(view: ImageView, icon: Any?, original: Drawable? = null): Binding? {
-    views.removeAll { it.view.get() == null || it.view.get() === view }
-    val bitmap = (icon as? BitmapDrawable)?.bitmap
-    val name = tokens.firstOrNull {
-      val known = it.icon.get()
-      known != null && (known === icon || bitmap != null && known === bitmap)
-    }?.name ?: return null
+    clear(view)
+    if (icon == null) return null
+    expunge(tokenQueue, tokens)
+    val direct = token(icon)
+    val bitmap = (icon as? BitmapDrawable)?.bitmap?.let(::token)
+    // Preserve the first matching token in insertion order, including re-remembered tokens.
+    val source = if (direct == null || bitmap != null && bitmap.order < direct.order) bitmap else direct
+    if (source == null) return null
     if (views.size >= 64) {
-      val detached = views.indexOfFirst { it.view.get()?.isAttachedToWindow == false }
-      views.removeAt(if (detached >= 0) detached else 0)
+      pruneCleared(views)
+      if (views.size >= 64) {
+        val detached = views.entries.firstOrNull { it.value.view.get()?.isAttachedToWindow == false }
+        views.remove(detached?.key ?: views.keys.first())
+      }
     }
-    return Binding(view, name, original?.let(::WeakReference)).also { views += it }
+    val key = IdentityWeakKey(view, viewQueue)
+    return Binding(key, source.name, original?.let(::WeakReference)).also { views[key] = it }
   }
 
   @Synchronized fun clear(view: ImageView) {
-    views.removeAll { it.view.get() == null || it.view.get() === view }
+    expunge(viewQueue, views)
+    try {
+      views.remove(viewProbe.set(view))
+    } finally {
+      viewProbe.clear()
+    }
   }
 
-  @Synchronized fun current(binding: Binding): ImageView? =
-    if (views.any { it === binding }) binding.view.get() else null
+  @Synchronized fun current(binding: Binding): ImageView? {
+    expunge(viewQueue, views)
+    val view = binding.view.get() ?: return null
+    return view.takeIf { this.binding(it) === binding }
+  }
 
   @Synchronized fun snapshot(): List<Binding> {
-    views.removeAll { it.view.get() == null }
-    return views.toList()
+    expunge(viewQueue, views)
+    pruneCleared(views)
+    return views.values.toList()
   }
 
   /** A recycled/rebound slot must not receive a stale native async result either. */
@@ -108,5 +162,8 @@ internal class SystemUiAppIconBindings {
   @Synchronized fun clear() {
     tokens.clear()
     views.clear()
+    expunge(tokenQueue, tokens)
+    expunge(viewQueue, views)
+    order = 0
   }
 }

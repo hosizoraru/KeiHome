@@ -192,6 +192,7 @@ internal class SplashIconArtwork(
     if (sharedStore == null) store.close()
   }
 
+  /** A supplied palette is the launch's existing sample, including an inactive value of zero. */
   fun load(context: Context, activity: ActivityInfo, paletteOverride: Long? = null): Result =
     traced("KeiHomeSplash/lookup") {
       if (Looper.myLooper() == Looper.getMainLooper()) return@traced Result(null, "main-thread")

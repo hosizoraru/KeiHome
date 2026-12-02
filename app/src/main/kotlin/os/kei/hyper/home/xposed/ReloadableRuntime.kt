@@ -262,7 +262,10 @@ internal class IconRefreshReloadLifecycle(
     try {
       return block()
     } finally {
-      synchronized(lock) { activeHooks -= 1; lock.notifyAll() }
+      synchronized(lock) {
+        activeHooks -= 1
+        if (retiring && activeHooks == 0) lock.notifyAll()
+      }
     }
   }
 

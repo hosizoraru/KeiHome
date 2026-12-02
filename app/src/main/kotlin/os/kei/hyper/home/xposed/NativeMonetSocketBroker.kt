@@ -109,7 +109,8 @@ internal object NativeMonetSocketBroker {
       val token = Binder.clearCallingIdentity()
       try {
         val target = NativeMonetLauncherIdentity.resolve(owner.context, requireContextUser = false)
-        require(callerUid == target.uid && callerPid > 0 && callerPid != Process.myPid()) {
+        // Request admission already checked the captured caller PID against the broker PID.
+        require(callerUid == target.uid) {
           "caller is not the foreground launcher"
         }
         val process = NativeMonetProcessIdentity.read(callerPid, callerUid)
@@ -170,6 +171,8 @@ internal object NativeMonetSocketBroker {
       val candidate = Lease(target, process, pair[0], owner.worker)
       lease = candidate
       synchronized(lock) { owned.add(candidate) }
+      // Reauthenticate after allocation. Neither the PID nor the foreground user is pinned
+      // across that work, so the earlier /proc and package ownership samples cannot be reused.
       if (NativeMonetProcessIdentity.read(process.pid, target.uid) != process ||
         NativeMonetLauncherIdentity.resolve(owner.context, false) != target
       ) throw IOException("launcher changed during broker allocation")
@@ -473,10 +476,11 @@ internal data class NativeMonetLauncherIdentity(val userId: Int, val uid: Int) {
           ?: throw IOException("contextUser=NULL")
         require(contextUser == user) { "context user is not foreground user" }
       }
+      val packages = context.packageManager
       val uid = NativeMonetPlatformMembers.packageUid
-        .invoke(context.packageManager, PACKAGE, 0, user) as? Int
+        .invoke(packages, PACKAGE, 0, user) as? Int
         ?: throw IOException("launcherUid=NULL")
-      require(uid >= 0 && context.packageManager.getPackagesForUid(uid)?.contains(PACKAGE) == true) {
+      require(uid >= 0 && packages.getPackagesForUid(uid)?.contains(PACKAGE) == true) {
         "launcher UID package ownership rejected"
       }
       require(NativeMonetPlatformMembers.currentUser.invoke(null) == user) {
@@ -489,18 +493,20 @@ internal data class NativeMonetLauncherIdentity(val userId: Int, val uid: Int) {
 
 internal data class NativeMonetProcessIdentity(val pid: Int, val startTicks: Long) {
   companion object {
+    private val whitespace = Regex("\\s+")
+    private val launcherCmdline = "com.miui.home\u0000".toByteArray(Charsets.US_ASCII)
+
     fun read(pid: Int, uid: Int): NativeMonetProcessIdentity {
       require(pid > 0) { "invalid launcher PID" }
       val root = File("/proc/$pid")
       val before = startTicks(File(root, "stat").readText())
       val name = File(root, "cmdline").inputStream().use { input ->
-        val expected = "com.miui.home\u0000".toByteArray(Charsets.US_ASCII)
-        input.readNBytes(expected.size).contentEquals(expected)
+        input.readNBytes(launcherCmdline.size).contentEquals(launcherCmdline)
       }
       require(name) { "caller process is not com.miui.home" }
       val ids = File(root, "status").useLines { lines ->
         lines.firstOrNull { it.startsWith("Uid:") }?.substringAfter(':')
-          ?.trim()?.split(Regex("\\s+"))?.mapNotNull(String::toIntOrNull)
+          ?.trim()?.split(whitespace)?.mapNotNull(String::toIntOrNull)
       }
       require(ids?.size == 4 && ids.all { it == uid }) { "caller PID UID ownership rejected" }
       require(startTicks(File(root, "stat").readText()) == before) { "caller PID was reused" }
@@ -510,7 +516,7 @@ internal data class NativeMonetProcessIdentity(val pid: Int, val startTicks: Lon
     private fun startTicks(stat: String): Long {
       val end = stat.lastIndexOf(')')
       require(end > 0) { "invalid process stat" }
-      return stat.substring(end + 1).trim().split(Regex("\\s+")).getOrNull(19)
+      return stat.substring(end + 1).trim().split(whitespace, limit = 21).getOrNull(19)
         ?.toLongOrNull()?.takeIf { it > 0 } ?: throw IOException("process start identity missing")
     }
   }

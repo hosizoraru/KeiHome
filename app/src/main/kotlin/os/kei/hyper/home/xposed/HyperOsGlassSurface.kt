@@ -478,7 +478,7 @@ internal class HyperOsGlassSurface private constructor(
 
   class Api private constructor(
     private val overlayMethod: Method,
-    private val supportedCheck: () -> Boolean,
+    val isSupported: Boolean,
     private val setBgBlurMode: Method,
     private val setBgBlurRadius: Method?,
     private val setViewBlurMode: Method,
@@ -489,10 +489,8 @@ internal class HyperOsGlassSurface private constructor(
     private val setPassTextureScale: Method?,
     private val setPassWindowBlur: Method?,
   ) {
-    fun isSupported(): Boolean = runCatching { supportedCheck() }.getOrDefault(false)
-
     fun create(context: Context): HyperOsGlassSurface? =
-      if (isSupported()) HyperOsGlassSurface(context, this) else null
+      if (isSupported) HyperOsGlassSurface(context, this) else null
 
     fun overlayContainer(host: View): ViewGroup =
       overlayMethod.invoke(host.overlay) as ViewGroup
@@ -579,7 +577,7 @@ internal class HyperOsGlassSurface private constructor(
           val boolType = Boolean::class.javaPrimitiveType!!
           Api(
             overlayMethod = resolveOverlayContainer(),
-            supportedCheck = resolveCapabilityCheck(loader),
+            isSupported = runCatching { resolveCapabilityCheck(loader)() }.getOrDefault(false),
             setBgBlurMode = View::class.java.getMethod("setMiBackgroundBlurMode", intType),
             setBgBlurRadius = runCatching { View::class.java.getMethod("setMiBackgroundBlurRadius", intType) }.getOrNull(),
             setViewBlurMode = View::class.java.getMethod("setMiViewBlurMode", intType),

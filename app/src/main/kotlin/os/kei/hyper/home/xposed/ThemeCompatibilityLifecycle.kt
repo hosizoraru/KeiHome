@@ -28,7 +28,7 @@ internal class ThemeCompatibilityLifecycle(
   fun leave() = synchronized(lock) {
     check(active > 0)
     active--
-    if (active == 0) lock.notifyAll()
+    if (retiring && active == 0) lock.notifyAll()
   }
 
   fun retire(

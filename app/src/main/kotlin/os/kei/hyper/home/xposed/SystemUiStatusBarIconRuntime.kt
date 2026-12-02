@@ -21,7 +21,7 @@ import os.kei.hyper.home.iconpack.validDottedName
 /**
  * Identity-keyed weak key paired with a reusable zero-allocation probe for `@Synchronized` maps.
  */
-private class IdentityWeakKey<T : Any>(
+internal class IdentityWeakKey<T : Any>(
   referent: T,
   queue: ReferenceQueue<Any>,
 ) : WeakReference<T>(referent, queue) {
@@ -40,7 +40,7 @@ private class IdentityWeakKey<T : Any>(
   }
 }
 
-private class IdentityProbe {
+internal class IdentityProbe {
   var target: Any? = null
   var identityHash: Int = 0
 
@@ -721,7 +721,8 @@ internal class SystemUiStatusBarIconRuntime(
    * icons whose descriptors were not yet bound are linked and rebound through [replayEntries].
    */
   fun rescanUnbound(roots: () -> List<View> = ::windowRoots) {
-    if (stopped || profile.bootstrap == null) return
+    val bootstrap = profile.bootstrap ?: return
+    if (stopped) return
     post {
       if (stopped || !lifecycle.enter()) return@post
       try {
@@ -736,28 +737,34 @@ internal class SystemUiStatusBarIconRuntime(
           while (queue.isNotEmpty() && visited < 4_096 && unbound.size < 64) {
             val view = queue.removeFirst()
             visited++
-            if (view is ImageView) onExistingImage(view)
-            if (rows.size < 64) profile.bootstrap.rowEntries.forEach { path ->
+            val image = view as? ImageView
+            if (image != null) onExistingImage(image)
+            if (rows.size < 64) bootstrap.rowEntries.forEach { path ->
               if (path.first().declaringClass.isInstance(view)) {
                 var entry: Any? = view
                 for (field in path) entry = entry?.let { field.get(it) }
                 if (entry != null && rows.none { it.get() === entry }) rows += WeakReference(entry)
               }
             }
-            if (view is ImageView && profile.drawable.declaringClass.isInstance(view)) {
-              val icon = profile.viewDescriptor.get(view)?.let { profile.descriptorIcon.get(it) as? Icon }
+            if (image != null && profile.drawable.declaringClass.isInstance(image)) {
+              val icon = profile.viewDescriptor.get(image)?.let { profile.descriptorIcon.get(it) as? Icon }
               if (icon != null && bindings.name(icon) == null) {
-                if (restoreIdentity(view, icon)) {
-                  bindings.bind(view, icon, null, maybeSnapshot = true)
+                if (restoreIdentity(image, icon)) {
+                  bindings.bind(image, icon, null, maybeSnapshot = true)
                   restored++
                 } else if (icon.type == Icon.TYPE_BITMAP || icon.type == Icon.TYPE_RESOURCE &&
                   icon.resPackage == WeatherIconTemperature.PACKAGE) {
-                  unbound += Existing(WeakReference(view), WeakReference(icon))
+                  unbound += Existing(WeakReference(image), WeakReference(icon))
                 }
               }
             }
-            if (view is ViewGroup && queue.size + view.childCount <= 4_096) {
-              for (i in 0 until view.childCount) queue.addLast(view.getChildAt(i))
+            if (view is ViewGroup) {
+              val childCount = view.childCount
+              if (queue.size + childCount <= 4_096) {
+                // Keep the same BFS prefix and overflow rule. Later children cannot be visited.
+                val count = minOf(childCount, 4_096 - visited - queue.size)
+                for (i in 0 until count) queue.addLast(view.getChildAt(i))
+              }
             }
           }
           val owner = witnessedOwner?.get()

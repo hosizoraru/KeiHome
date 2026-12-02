@@ -135,8 +135,9 @@ internal class SplashIconFallbackRuntime(
           // KeiHome owns its declared launch icon. Keep that icon in sync with the
           // applied theme while retaining protection for every other app's artwork.
           val paletteState = if (ai.packageName == BuildConfig.APPLICATION_ID)
-            Settings.System.getLong(request.context.contentResolver, NativePaletteIcon.STATE_KEY, 0L) else 0L
-          val ownPalette = SplashIconFallbackPolicy.ownPalette(ai.packageName, BuildConfig.APPLICATION_ID, paletteState)
+            Settings.System.getLong(request.context.contentResolver, NativePaletteIcon.STATE_KEY, 0L) else null
+          val ownPalette = SplashIconFallbackPolicy.ownPalette(
+            ai.packageName, BuildConfig.APPLICATION_ID, paletteState ?: 0L)
           val earlyReason = SplashIconFallbackPolicy.beforeBackground(
             enabled.get(), request.initialType, oldType, request.hasSnapshot,
             icon.get(values) != null, brand.get(values) != null, ownPalette)
@@ -177,7 +178,7 @@ internal class SplashIconFallbackRuntime(
           var cache = "unused"
           if (reason == "fill") {
             if (ownPalette && !enabled.get()) artwork.prepare(hostContext() ?: request.context)
-            val result = artwork.load(request.context, ai, paletteState.takeIf { ownPalette })
+            val result = artwork.load(request.context, ai, paletteState)
             cache = result.cache
             val snapshot = result.snapshot
             if (snapshot == null) {
@@ -199,7 +200,7 @@ internal class SplashIconFallbackRuntime(
               try {
                 type.setInt(owner, 1)
                 overlay.set(owner, null)
-                if (ownPalette) color.setInt(owner, os.kei.hyper.home.data.MonetLaunchSurface.surfaceColor(paletteState, windowColor ?: oldColor))
+                if (ownPalette) color.setInt(owner, os.kei.hyper.home.data.MonetLaunchSurface.surfaceColor(checkNotNull(paletteState), windowColor ?: oldColor))
                 else if (overlayColor != null) color.setInt(owner, overlayColor)
                 icon.set(values, drawable)
                 if (baseSize > 0) {
@@ -220,7 +221,7 @@ internal class SplashIconFallbackRuntime(
             "icon=${input.hasExplicitIcon} branding=${input.hasBranding} " +
             "previewDisabled=$previewDisabled startingFlags=${request.startingFlags?.toUInt()?.toString(16)} " +
             "windowColor=$windowColor background=$oldColor reason=$reason source=$source cache=$cache ownPalette=$ownPalette " +
-            "paletteSurface=${if (ownPalette) os.kei.hyper.home.data.MonetLaunchSurface.surfaceColor(paletteState, windowColor ?: oldColor) else windowColor}"
+            "paletteSurface=${if (ownPalette) os.kei.hyper.home.data.MonetLaunchSurface.surfaceColor(checkNotNull(paletteState), windowColor ?: oldColor) else windowColor}"
           else ""
         }
         if (tracing) Trace.endSection()

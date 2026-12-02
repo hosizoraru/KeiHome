@@ -1,6 +1,9 @@
 package os.kei.hyper.home.xposed
 
 import android.content.Context
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import android.util.AtomicFile
 import android.util.Log
 import io.github.libxposed.api.XposedInterface
@@ -28,7 +31,7 @@ import os.kei.hyper.home.status.NativeIconImportReport
 internal class ConvertedIconRuntime(
   private val xposed: XposedInterface,
   private val storage: ConvertedIconValidationStorage = ConvertedIconValidationFile(),
-  private val hashIcons: (File) -> String = ::convertedIconFileSha256,
+  private val hashIcons: (File) -> String = ConvertedIconDigestCache()::sha256,
   private val appearanceStorage: ConvertedAppearanceVariantStorage = ConvertedAppearanceVariantFile(),
 ) {
   private val gate = ConvertedIconValidationGate()
@@ -347,6 +350,58 @@ internal fun readConvertedIconValidationReceipt(input: InputStream): ByteArray {
     output.write(buffer, 0, count)
   }
   return output.toByteArray()
+}
+
+internal data class ConvertedIconFileStamp(
+  val dev: Long,
+  val ino: Long,
+  val size: Long,
+  val mtimeSec: Long,
+  val mtimeNsec: Long,
+  val ctimeSec: Long,
+  val ctimeNsec: Long,
+)
+
+private fun convertedIconFileStamp(file: File): ConvertedIconFileStamp? {
+  return try {
+    val stat = Os.lstat(file.path) ?: return null
+    if (!OsConstants.S_ISREG(stat.st_mode)) return null
+    val modified = stat.st_mtim
+    val changed = stat.st_ctim
+    ConvertedIconFileStamp(stat.st_dev, stat.st_ino, stat.st_size,
+      modified.tv_sec, modified.tv_nsec, changed.tv_sec, changed.tv_nsec)
+  } catch (_: ErrnoException) {
+    null // Use the guarded reader and its existing retry policy.
+  } catch (_: RuntimeException) {
+    null // The host JVM's mockable android.jar may throw from Os.stat.
+  } catch (_: LinkageError) {
+    null // Keep hashing if the platform does not expose nanosecond timestamps.
+  }
+}
+
+/** Caches bytes' identity only. Every DRM call still checks the active path and current grants. */
+internal class ConvertedIconDigestCache(
+  private val stamp: (File) -> ConvertedIconFileStamp? = ::convertedIconFileStamp,
+  private val hash: (File) -> String = ::convertedIconFileSha256,
+) {
+  private data class Entry(val stamp: ConvertedIconFileStamp, val digest: String)
+  @Volatile private var cached: Entry? = null
+
+  fun sha256(file: File): String {
+    val before = stamp(file)
+    if (before == null) {
+      cached = null
+      return hash(file)
+    }
+    require(before.size in 1..ConvertedIconArchive.MAX_BYTES)
+    if (Thread.currentThread().isInterrupted) throw InterruptedException()
+    val entry = cached
+    if (entry?.stamp == before && stamp(file) == before) return entry.digest
+    val digest = hash(file)
+    require(stamp(file) == before) { "Converted icons were replaced during validation" }
+    cached = Entry(before, digest)
+    return digest
+  }
 }
 
 internal fun convertedIconFileSha256(file: File): String {

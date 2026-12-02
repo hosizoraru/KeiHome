@@ -163,7 +163,8 @@ internal class GestureHandleGlass(
     // FALLBACK_BLUR (emulator or non-bionics material style with window blur enabled).
     val binding = bindings.getOrPut(view) { HostBinding(view).also { it.register() } }
     binding.releaseNative()
-    val geometry = readGeometry(view, nativeColor) ?: return false
+    val geometry = binding.geometry
+    if (!readGeometry(view, nativeColor, geometry)) return false
     val drawable = binding.ensureFallbackBlur() ?: return false
     drawable.setVisible(true, false)
     val l = geometry.rect.left.roundToInt()
@@ -195,7 +196,7 @@ internal class GestureHandleGlass(
       crossWindowBlurEnabled = crossWindowBlurEnabled,
       highTextContrastEnabled = highTextContrastEnabled,
       softMaterialStyleEnabled = softMaterialStyleEnabled,
-      nativeGlassSupported = vendorApi?.isSupported() == true,
+      nativeGlassSupported = vendorApi?.isSupported == true,
       isEmulator = isEmulator,
     )
 
@@ -260,15 +261,16 @@ internal class GestureHandleGlass(
     crossWindowBlurEnabled = windowManager?.isCrossWindowBlurEnabled == true
   }
 
-  private fun readGeometry(view: View, fallbackColor: Int?): PillGeometry? {
+  private fun readGeometry(view: View, fallbackColor: Int?, geometry: PillGeometry): Boolean {
     runCatching { computePillGeometry?.invoke(view, true) }
-    val rect = runCatching { getPillRect.invoke(view) as? RectF }.getOrNull() ?: return null
-    if (rect.isEmpty) return null
-    val radius = runCatching { getPillRadius.invoke(view) as? Float }.getOrNull()
+    val rect = runCatching { getPillRect.invoke(view) as? RectF }.getOrNull() ?: return false
+    if (rect.isEmpty) return false
+    geometry.rect = rect
+    geometry.radius = runCatching { getPillRadius.invoke(view) as? Float }.getOrNull()
       ?.takeIf { it.isFinite() && it > 0f }
       ?: (rect.height() * 0.5f)
-    val dark = readDarkIntensity(view, fallbackColor)
-    return PillGeometry(rect, radius, dark)
+    geometry.darkIntensity = readDarkIntensity(view, fallbackColor)
+    return true
   }
 
   private fun readDarkIntensity(view: View, fallbackColor: Int?): Float {
@@ -319,16 +321,17 @@ internal class GestureHandleGlass(
     bindings.keys.toList().forEach(::release)
   }
 
-  private data class PillGeometry(
-    val rect: RectF,
-    val radius: Float,
-    val darkIntensity: Float,
-  )
+  private class PillGeometry {
+    lateinit var rect: RectF
+    var radius = 0f
+    var darkIntensity = 0f
+  }
 
   private inner class HostBinding(private val host: View) :
     ViewTreeObserver.OnPreDrawListener,
     View.OnAttachStateChangeListener {
 
+    val geometry = PillGeometry()
     private var surface: HyperOsGlassSurface? = null
     private var fallbackBlur: Drawable? = null
     private var triedFallback = false
@@ -387,11 +390,11 @@ internal class GestureHandleGlass(
     fun syncNative() {
       attachRequested = false
       if (!host.isAttachedToWindow) return
-      val geometry = readGeometry(host, fallbackColor = null)
+      val valid = readGeometry(host, fallbackColor = null, geometry = geometry)
       val current = surface ?: vendorApi?.create(host.context)?.takeIf { it.attach(host) }?.also {
         surface = it
       } ?: return
-      if (geometry == null) {
+      if (!valid) {
         current.sync(host, EMPTY_RECT, 0f, 0f)
       } else {
         current.sync(host, geometry.rect, geometry.radius, geometry.darkIntensity)

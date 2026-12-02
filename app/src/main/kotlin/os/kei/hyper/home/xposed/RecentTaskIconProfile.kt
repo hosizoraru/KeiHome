@@ -169,39 +169,48 @@ internal class RecentTaskIconProfile private constructor(
     return null
   }
 
-  fun copy(info: Any): Any =
-    (when {
+  private fun copyInfo(info: Any): Any =
+    when {
       recentClass.isInstance(info) -> recentCopy.newInstance(info)
       info.javaClass == ActivityManager.RunningTaskInfo::class.java ->
         copyRunningTask(info as ActivityManager.RunningTaskInfo)
       else -> infoCopy.newInstance(info)
-    }).also {
-      val original = description.get(info)
-      if (original != null) description.set(it, descriptionCopy.newInstance(original))
     }
 
+  private fun copyDescription(info: Any): Any? = description.get(info)?.let(descriptionCopy::newInstance)
+
+  fun copy(info: Any): Any = copyInfo(info).also { description.set(it, copyDescription(info)) }
+
   /** Match the native lite description event, whose listeners require RunningTaskInfo. */
-  fun notification(info: Any): Any = ActivityManager.RunningTaskInfo().also {
-    taskId.setInt(it, taskId.getInt(info))
-    userId.setInt(it, userId.getInt(info))
-    displayId.setInt(it, displayId.getInt(info))
-    token.set(it, token.get(info))
-    description.set(it, description.get(info)?.let { original -> descriptionCopy.newInstance(original) })
+  fun notification(info: Any, icon: Icon?): Any? {
+    val replacement = copyDescription(info)
+    if (icon != null) applyIcon(replacement ?: return null, icon)
+    return ActivityManager.RunningTaskInfo().also {
+      taskId.setInt(it, taskId.getInt(info))
+      userId.setInt(it, userId.getInt(info))
+      displayId.setInt(it, displayId.getInt(info))
+      token.set(it, token.get(info))
+      description.set(it, replacement)
+    }
   }
 
-  fun withDescription(info: Any, update: Any): Any = copy(info).also {
-    val updated = description.get(update)
-    if (updated != null) description.set(it, descriptionCopy.newInstance(updated))
+  fun withDescription(info: Any, update: Any): Any = copyInfo(info).also {
+    description.set(it, copyDescription(update) ?: copyDescription(info))
     displayId.setInt(it, displayId.getInt(update))
   }
 
   fun withIcon(info: Any, icon: Icon): Any? {
-    val original = description.get(info) ?: return null
-    val replacement = descriptionCopy.newInstance(original)
+    val replacement = copyDescription(info) ?: return null
+    applyIcon(replacement, icon)
+    // Native RunningTaskInfo forwarding still uses Parcel to preserve its concrete type and
+    // isolate its mutable payload. The lite replay above only needs the event fields.
+    return copyInfo(info).also { description.set(it, replacement) }
+  }
+
+  private fun applyIcon(replacement: Any, icon: Icon) {
     // Rust tries the in-memory bitmap first and then the filename. Do not retain the old file.
     setFilename.invoke(replacement, null)
     setIcon.invoke(replacement, icon)
-    return copy(info).also { description.set(it, replacement) }
   }
 
   companion object {

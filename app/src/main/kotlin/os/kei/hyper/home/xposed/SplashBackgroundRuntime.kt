@@ -27,6 +27,7 @@ internal class SplashBackgroundRuntime(
     val protectedSurface: Boolean,
     var attributes: Any? = null,
     var backgroundProtected: Boolean? = null,
+    var darkMode: Boolean? = null,
   )
   private val request = ThreadLocal<Request>()
   private val cacheLookupDepth = ThreadLocal<Int>()
@@ -106,7 +107,7 @@ internal class SplashBackgroundRuntime(
           // When invoked inside getBGColorFromCache, keep SystemUI's color cache unadapted so
           // style changes, dark-mode toggles, or disabling this option apply on the next launch.
           if ((cacheLookupDepth.get() ?: 0) > 0) original else estimateGuard.run(original) {
-            if (original is Int && !protected(current)) adapt(current.context, original)
+            if (original is Int && !protected(current)) adapt(current, original)
             else original
           }
         } finally {
@@ -125,7 +126,7 @@ internal class SplashBackgroundRuntime(
           if (!enabled.get()) original else colorGuard.run(original) {
             val current = request.get() ?: return@run original
             if (original !is Int || protected(current)) original
-            else adapt(current.context, original)
+            else adapt(current, original)
           }
         } finally {
           if (depth <= 1) cacheLookupDepth.remove() else cacheLookupDepth.set(depth - 1)
@@ -139,7 +140,7 @@ internal class SplashBackgroundRuntime(
       // HyperOS type 6 overlays windowBackground on the modern splash color.
       // Clone only a plain backing layer; preserve the artwork above it.
       val drawable = result.second as? android.graphics.drawable.Drawable ?: return@nativeResult result
-      val night = isDarkMode(current.context)
+      val night = isDarkMode(current)
       val adapted = SplashBackgroundDrawable.adapt(drawable, night, style.get())
       if (adapted === drawable) result else Pair(result.first, adapted)
     })
@@ -166,19 +167,21 @@ internal class SplashBackgroundRuntime(
     reportFailure("splash $feature", failure)
   }
 
-  private fun adapt(context: Context, color: Int): Int {
-    val night = isDarkMode(context)
+  private fun adapt(current: Request, color: Int): Int {
+    val night = isDarkMode(current)
     val activeStyle = style.get()
     val adapted = SplashBackgroundPolicy.adapt(color, night, style = activeStyle)
     if (adapted != color && lastLoggedStyle.getAndSet(activeStyle) != activeStyle) {
       Log.i(TAG,
-        "Adapted neutral splash ${context.packageName} (${activeStyle.storageValue}): ${color.toUInt().toString(16)} -> ${adapted.toUInt().toString(16)}")
+        "Adapted neutral splash ${current.context.packageName} (${activeStyle.storageValue}): ${color.toUInt().toString(16)} -> ${adapted.toUInt().toString(16)}")
     }
     return adapted
   }
 
-  private fun isDarkMode(context: Context): Boolean =
-    when ((context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)?.nightMode) {
+  private fun isDarkMode(current: Request): Boolean {
+    current.darkMode?.let { return it }
+    val context = current.context
+    val dark = when ((context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)?.nightMode) {
       UiModeManager.MODE_NIGHT_YES -> true
       UiModeManager.MODE_NIGHT_NO -> false
       else -> {
@@ -188,6 +191,9 @@ internal class SplashBackgroundRuntime(
         else global) == Configuration.UI_MODE_NIGHT_YES
       }
     }
+    current.darkMode = dark
+    return dark
+  }
 
   companion object {
     private const val DRAWER = "com.android.wm.shell.startingsurface.SplashscreenContentDrawer"

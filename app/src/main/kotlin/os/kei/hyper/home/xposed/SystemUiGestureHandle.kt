@@ -116,16 +116,16 @@ internal class SystemUiGestureHandleController(
         if (owner == session) resetTint()
         return
       }
-      @Suppress("DEPRECATION")
-      val top = tasks?.getRunningTasks(1)?.firstOrNull()?.topActivity
       val currentChoice = runCatching { NavigationBackdropPreferences.read(prefs) }.getOrNull() ?: return
       if (currentChoice.glassHandle || !currentChoice.includesBilibiliArtwork(sentFromUid) ||
-        allowedOwner == false || top?.packageName != BILIBILI_PACKAGE ||
-        top.className != intent.getStringExtra("activity") || keyguard?.isKeyguardLocked != false) {
+        allowedOwner == false || keyguard?.isKeyguardLocked != false) {
         return
       }
       val tint = intent.getIntExtra("color", 0)
       if (tint ushr 24 == 0) return
+      val activity = intent.getStringExtra("activity") ?: return
+      val top = currentTopTask()?.topActivity
+      if (top?.packageName != BILIBILI_PACKAGE || top.className != activity) return
       if (owner != session) {
         resetTint()
         val listener = IBinder.DeathRecipient { main.post { if (owner == session) resetTint() } }
@@ -266,10 +266,7 @@ internal class SystemUiGestureHandleController(
     if (closed) return
     val needsTopActivity = hideOnLauncher && !imeManagedBar &&
       (!barPackageKnown || foregroundBarPackage == SYSTEM_LAUNCHER_PACKAGE)
-    @Suppress("DEPRECATION")
-    val top = if (needsTopActivity) {
-      runCatching { tasks?.getRunningTasks(1)?.firstOrNull()?.topActivity }.getOrNull()
-    } else null
+    val top = if (needsTopActivity) runCatching { currentTopTask()?.topActivity }.getOrNull() else null
     val nextHidden = shouldHideGestureHandleOnLauncher(
       hideEnabled = hideOnLauncher,
       barPackageKnown = barPackageKnown,
@@ -315,19 +312,26 @@ internal class SystemUiGestureHandleController(
           view.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) != false || keyguard?.isKeyguardLocked != false) {
           return@runCatching null
         }
-        @Suppress("DEPRECATION")
-        val top = tasks?.getRunningTasks(1)?.firstOrNull() ?: return@runCatching null
+        val handle = view.findViewById<View>(handleId) ?: return@runCatching null
+        val top = currentTopTask() ?: return@runCatching null
         val info = activityInfo.get(top) as? ActivityInfo ?: return@runCatching null
         if (top.topActivity?.packageName != pkg || info.packageName != pkg ||
           !settings.includes(pkg, info.applicationInfo.uid)) {
           return@runCatching null
         }
-        view.findViewById<View>(handleId)
+        handle
       }.getOrNull()
       trackPlainHandle(handle)
       if (handle != null) 120 else native
     })
   }
+
+  // Bar ownership and task-stack callbacks can lag same-package activity transitions.
+  // Query only after local rejection checks; caching across callbacks can apply stale tint or
+  // hide the handle over a different launcher activity.
+  @Suppress("DEPRECATION")
+  private fun currentTopTask(): ActivityManager.RunningTaskInfo? =
+    tasks?.getRunningTasks(1)?.firstOrNull()
 
   private fun trackPlainHandle(view: View?) {
     val previous = plainHandle?.get()

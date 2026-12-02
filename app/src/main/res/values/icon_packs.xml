@@ -12,6 +12,12 @@
     <string name="icon_pack_inventory_incomplete">Some theme resources could not be read</string>
     <string name="icon_pack_native_priority">Recognized theme artwork takes priority. Other apps keep their icon settings.</string>
     <string name="icon_pack_inventory">%1$d resources · %2$d with night variants</string>
+    <string name="icon_pack_metric_resources">Resources</string>
+    <string name="icon_pack_metric_night">Night icons</string>
+    <string name="icon_pack_metric_coloros_fallback">ColorOS fallback</string>
+    <string name="icon_pack_metric_fallback">Fallback · %1$s</string>
+    <string name="icon_pack_metric_perfect_completion">Completion · %1$s</string>
+    <string name="icon_pack_metric_selected_fallback">Selected fallback</string>
     <string name="icon_pack_import_title">Bring your own icons</string>
     <string name="icon_pack_import_summary">Read APK, MTZ or ZIP files. Preview the artwork before opening the system theme flow.</string>
     <string name="icon_pack_importing">Importing…</string>

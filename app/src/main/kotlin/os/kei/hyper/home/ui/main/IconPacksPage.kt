@@ -150,22 +150,13 @@ internal fun IconPacksPage(
     when (section) {
       "home" -> {
         item("native") {
-          val badges = buildList {
-            if (pending != null) add(stringResource(R.string.pack_pending_apply))
-            else if (sourceUpdated) add(stringResource(R.string.pack_source_updated_short))
-            else if (needsUpdate) add(stringResource(R.string.pack_update_available_short))
-            source?.generation?.colorOsPackages?.size?.let { count ->
-              if (count > 0) add(stringResource(R.string.coloros_fallback_applied, count))
-            }
-            val applied = source?.systemFallback
-            add(
-              if (applied != null) stringResource(
-                if (applied.style.isPerfect) R.string.perfect_completion_applied else R.string.system_fallback_applied,
-                if (applied.style.isPerfect) requireNotNull(applied.style.perfectStyle) else systemFallbackName(applied.style),
-                applied.names.size,
-              ) else stringResource(R.string.pack_completion_selected, systemFallbackName(preferences.systemIconFallback)),
-            )
+          val statusBadge = when {
+            pending != null -> stringResource(R.string.pack_pending_apply)
+            sourceUpdated -> stringResource(R.string.pack_source_updated_short)
+            needsUpdate -> stringResource(R.string.pack_update_available_short)
+            else -> null
           }
+          val colorOsFallbackCount = source?.generation?.colorOsPackages?.size?.takeIf { it > 0 } ?: 0
           val activePack = rememberActiveIconPackSummary(
             theme = activeTheme,
             packs = state,
@@ -175,7 +166,15 @@ internal fun IconPacksPage(
             expectedBaseSourceId = activeFallbackSource?.id,
             expectedFingerprint = currentFingerprint,
           )
-          SystemIconThemeCard(runtime, badges, activePack) { model.refresh(3) }
+          SystemIconThemeCard(
+            runtime = runtime,
+            activePack = activePack,
+            statusBadge = statusBadge,
+            colorOsFallbackCount = colorOsFallbackCount,
+            appliedFallback = source?.systemFallback,
+            selectedFallback = preferences.systemIconFallback,
+            onRefresh = { model.refresh(3) },
+          )
         }
         if (!readiness.isReady) {
           item("home-import-readiness") {

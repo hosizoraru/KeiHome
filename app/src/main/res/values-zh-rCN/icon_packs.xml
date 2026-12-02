@@ -11,6 +11,12 @@
     <string name="icon_pack_inventory_incomplete">部分主题资源暂时无法读取</string>
     <string name="icon_pack_native_priority">已识别的图标包资源优先，未覆盖应用沿用原图标设置。</string>
     <string name="icon_pack_inventory">%1$d 个资源 · %2$d 个含夜间资源</string>
+    <string name="icon_pack_metric_resources">图标资源</string>
+    <string name="icon_pack_metric_night">夜间适配</string>
+    <string name="icon_pack_metric_coloros_fallback">ColorOS 兜底</string>
+    <string name="icon_pack_metric_fallback">回退 · %1$s</string>
+    <string name="icon_pack_metric_perfect_completion">补全 · %1$s</string>
+    <string name="icon_pack_metric_selected_fallback">所选回退</string>
     <string name="icon_pack_import_title">导入喜欢的图标包</string>
     <string name="icon_pack_import_summary">读取 APK、MTZ 或 ZIP，预览后交给系统主题应用。</string>
     <string name="icon_pack_importing">正在导入…</string>

@@ -12,6 +12,12 @@
     <string name="icon_pack_inventory_incomplete">一部のテーマリソースを読み取れません</string>
     <string name="icon_pack_native_priority">認識したテーマのアイコンを優先します。対象外のアプリは元の設定を使います。</string>
     <string name="icon_pack_inventory">リソース %1$d 件 · 夜間用 %2$d 件</string>
+    <string name="icon_pack_metric_resources">リソース</string>
+    <string name="icon_pack_metric_night">夜間用</string>
+    <string name="icon_pack_metric_coloros_fallback">ColorOS 補完</string>
+    <string name="icon_pack_metric_fallback">代替 · %1$s</string>
+    <string name="icon_pack_metric_perfect_completion">補完 · %1$s</string>
+    <string name="icon_pack_metric_selected_fallback">選択中の代替</string>
     <string name="icon_pack_import_title">好きなアイコンを取り込む</string>
     <string name="icon_pack_import_summary">APK・MTZ・ZIP を読み込み、プレビューしてからシステムテーマで適用できます。</string>
     <string name="icon_pack_importing">読み込み中…</string>

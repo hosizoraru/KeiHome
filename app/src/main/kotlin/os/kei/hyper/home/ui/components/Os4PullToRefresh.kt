@@ -63,7 +63,7 @@ internal fun Os4PullToRefresh(
   }
   PullToRefresh(
     isRefreshing = busy,
-    onRefresh = { request() },
+    onRefresh = { val _ = request() },
     modifier = modifier.fillMaxSize().semantics {
       customActions = listOf(CustomAccessibilityAction(refreshLabel, request))
     },

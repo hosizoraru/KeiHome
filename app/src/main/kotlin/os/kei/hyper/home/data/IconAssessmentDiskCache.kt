@@ -42,18 +42,18 @@ internal class MmkvIconAssessmentDiskStore(context: Context) : IconAssessmentDis
     runCatching { store?.getString(slot, null) }.getOrNull()
 
   override fun put(slot: String, value: String) {
-    runCatching { store?.putString(slot, value) }
+    val _ = runCatching { store?.putString(slot, value) }
   }
 
   override fun remove(slot: String) {
-    runCatching { store?.remove(slot) }
+    val _ = runCatching { store?.remove(slot) }
   }
 
   override fun allSlots(): Set<String> =
     runCatching { store?.allKeys()?.toSet().orEmpty() }.getOrDefault(emptySet())
 
   override fun clear() {
-    runCatching { store?.clearAll() }
+    val _ = runCatching { store?.clearAll() }
   }
 
   companion object {
@@ -249,7 +249,7 @@ internal object BoundedScanExecutor {
   private val sharedPool: ExecutorService by lazy {
     val factory = ThreadFactory { runnable ->
       Thread({
-        runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
+        val _ = runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
         runnable.run()
       }, "KeiHomeIconScan-${threadIndex.getAndIncrement()}").apply {
         isDaemon = true

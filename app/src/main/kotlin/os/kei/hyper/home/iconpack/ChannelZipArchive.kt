@@ -152,7 +152,7 @@ internal class ChannelZipArchive private constructor(
   }
 
   override fun close() {
-    runCatching { channel.close() }
+    val _ = runCatching { channel.close() }
   }
 
   companion object {
@@ -285,7 +285,7 @@ internal class ChannelZipArchive private constructor(
         }
         return ChannelZipArchive(channel, entries, fancyNightDirs)
       } catch (failure: Throwable) {
-        runCatching { channel.close() }
+        val _ = runCatching { channel.close() }
         if (failure is IconPackException || failure is IOException) throw failure
         throw IconPackException("Failed to open ZIP archive: ${failure.message}")
       }
@@ -356,7 +356,7 @@ internal class ChannelZipArchivePool(private val maxOpen: Int = 4) {
       }
       k
     }
-    toCloseStale.forEach { runCatching { it.close() } }
+    toCloseStale.forEach { val _ = runCatching { it.close() } }
     val opened = ChannelZipArchive.open(file)
     val toClose = mutableListOf<ChannelZipArchive>()
     val lease = synchronized(lock) {
@@ -386,7 +386,7 @@ internal class ChannelZipArchivePool(private val maxOpen: Int = 4) {
       }
       Lease(pooled)
     }
-    toClose.forEach { runCatching { it.close() } }
+    toClose.forEach { val _ = runCatching { it.close() } }
     return lease
   }
 

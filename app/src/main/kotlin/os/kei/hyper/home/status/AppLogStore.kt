@@ -153,7 +153,7 @@ internal class AppLogWriter {
         startCollectorIfEnabled()
       }
     }
-    stop?.let { runCatching { it() } }
+    stop?.let { val _ = runCatching { it() } }
   }
 
   private fun startCollectorIfEnabled() {
@@ -167,7 +167,7 @@ internal class AppLogWriter {
             if (activeLevel == AppLogStore.Level.OFF) true
             else { stopCollector = stopper; false }
           }
-          if (stopNow) runCatching { stopper() }
+          if (stopNow) { val _ = runCatching { stopper() } }
         }
       } finally {
         synchronized(levelLock) {

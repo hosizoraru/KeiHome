@@ -348,8 +348,8 @@ internal object NativeIconPackManager {
       }
       AppearanceVariants(digests, result.flattened, result.paletteFlattened)
     } finally {
-      for (file in listOf(primary, light, dark)) runCatching { file.delete() }
-      runCatching { folder.delete() }
+      for (file in listOf(primary, light, dark)) { val _ = runCatching { file.delete() } }
+      val _ = runCatching { folder.delete() }
     }
   }
 
@@ -550,7 +550,7 @@ internal object NativeIconPackManager {
     }
     // Never recursively remove contents or change permissions/labels during reconciliation.
     if (!folder.delete()) throw IOException("Could not remove the staging directory")
-    if (stageRootForPath == legacyStageRoot) runCatching { legacyStageRoot.delete() }
+    if (stageRootForPath == legacyStageRoot) { val _ = runCatching { legacyStageRoot.delete() } }
   }
 
   /**
@@ -797,8 +797,8 @@ internal object NativeIconPackManager {
 
   private fun removeOwnStage(file: File) {
     // Only paths created by this invocation reach here; never recursively delete user/native data.
-    runCatching { file.delete() }
-    runCatching { file.parentFile?.delete() }
+    val _ = runCatching { file.delete() }
+    val _ = runCatching { file.parentFile?.delete() }
   }
 
   private fun checkInterrupted() {

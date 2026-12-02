@@ -1,5 +1,6 @@
 package os.kei.hyper.home.data
 
+@ConsistentCopyVisibility
 internal data class SystemIconFallback private constructor(val name: String) {
   val perfectStyle: String? get() = name.takeIf { it.startsWith(PERFECT_PREFIX) }?.removePrefix(PERFECT_PREFIX)
   val isPerfect: Boolean get() = perfectStyle != null

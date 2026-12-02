@@ -167,8 +167,8 @@ internal class HyperOsPrecustFallbackStore(
       isNamespaceAware = false
       isXIncludeAware = false
       isExpandEntityReferences = false
-      runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
-      runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+      val _ = runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+      val _ = runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
     }
     val doc = factory.newDocumentBuilder().parse(ByteArrayInputStream(xmlBytes))
     val nodes = doc.getElementsByTagName("Config")

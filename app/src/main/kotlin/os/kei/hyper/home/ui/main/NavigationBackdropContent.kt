@@ -144,7 +144,7 @@ internal fun NavigationBackdropContent(
   var origin by rememberSaveable { mutableStateOf(AppOrigin.ALL) }
   var sort by rememberSaveable { mutableStateOf(AppSort.NAME) }
   var reverse by rememberSaveable { mutableStateOf(false) }
-  val localeTag = androidx.compose.ui.text.intl.Locale.current.toLanguageTag()
+  val localeTag = androidx.compose.ui.platform.LocalLocale.current.toLanguageTag()
   val collator = remember(localeTag) { Collator.getInstance(Locale.forLanguageTag(localeTag)) }
   val installed = remember(state.apps) { state.apps.mapTo(HashSet()) { it.packageName } }
   val artworkOn = choice?.bilibiliArtwork == true

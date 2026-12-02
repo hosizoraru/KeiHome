@@ -100,7 +100,7 @@ internal class NativeNavigationBackdropRuntime(
     } catch (failure: Exception) {
       resolutions = null
       choice = NavigationBackdropChoice()
-      runCatching { preferences?.unregisterOnSharedPreferenceChangeListener(listener) }
+      val _ = runCatching { preferences?.unregisterOnSharedPreferenceChangeListener(listener) }
       preferences = null
       xposed.log(Log.WARN, TAG, "Navigation backdrop preferences unavailable; keeping OEM behavior", failure)
     }
@@ -111,7 +111,7 @@ internal class NativeNavigationBackdropRuntime(
     resolutions = null
     retired?.clear()
     choice = NavigationBackdropChoice()
-    runCatching { preferences?.unregisterOnSharedPreferenceChangeListener(listener) }
+    val _ = runCatching { preferences?.unregisterOnSharedPreferenceChangeListener(listener) }
     preferences = null
     reported.clear()
   }

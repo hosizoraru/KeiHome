@@ -345,7 +345,7 @@ internal class HyperOsGlassSurface private constructor(
   }
 
   fun detach(host: View) {
-    runCatching { api.clear(container, glassView) }
+    val _ = runCatching { api.clear(container, glassView) }
     shadowView.background = null
     rimView.background = null
     glassView.outlineProvider = ViewOutlineProvider.BACKGROUND
@@ -502,7 +502,7 @@ internal class HyperOsGlassSurface private constructor(
       //    Do NOT override setMiBackgroundBlurScaleRatio independently — HWUI expects its default
       //    scale to match PassBlur UVs on inset child glass views.
       setPassTextureScale?.let { method ->
-        runCatching { method.invoke(container, HyperOsGlassProfile.PASS_TEXTURE_SCALE) }
+        val _ = runCatching { method.invoke(container, HyperOsGlassProfile.PASS_TEXTURE_SCALE) }
       }
       val passEnabled = setPassWindowBlur?.let { method ->
         runCatching { method.invoke(container, true) as? Boolean ?: false }.getOrDefault(false)
@@ -530,12 +530,12 @@ internal class HyperOsGlassSurface private constructor(
     }
 
     fun clear(container: View, element: View) {
-      runCatching { setMaterialType.invoke(element, 0) }
-      runCatching { setViewBlurMode.invoke(element, 0) }
-      runCatching { setBgBlurMode.invoke(container, 0) }
-      runCatching { setBgBlurRadius?.invoke(container, 0) }
-      runCatching { setGlassRadii.invoke(container, 0, 0) }
-      runCatching { setPassWindowBlur?.invoke(container, false) }
+      val _ = runCatching { setMaterialType.invoke(element, 0) }
+      val _ = runCatching { setViewBlurMode.invoke(element, 0) }
+      val _ = runCatching { setBgBlurMode.invoke(container, 0) }
+      val _ = runCatching { setBgBlurRadius?.invoke(container, 0) }
+      val _ = runCatching { setGlassRadii.invoke(container, 0, 0) }
+      val _ = runCatching { setPassWindowBlur?.invoke(container, false) }
     }
 
     companion object {

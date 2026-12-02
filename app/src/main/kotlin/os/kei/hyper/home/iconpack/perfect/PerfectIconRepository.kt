@@ -909,7 +909,7 @@ class PerfectIconRepository internal constructor(
         settings.write("knownSourceHash", snapshot.sourceHash)
         settings.write("corruptSourceHash", "")
         withContext(NonCancellable) {
-          runCatching { git.published(snapshot.gitStore, snapshot.revision) }
+          val _ = runCatching { git.published(snapshot.gitStore, snapshot.revision) }
           // These are rebuildable copies; remaining source objects are already durable.
           listOf(blobsDir, previewDir, renderedDir, File(root, "trees")).forEach { it.deleteRecursively() }
         }
@@ -1119,8 +1119,8 @@ class PerfectIconRepository internal constructor(
       published = true
       fallbackIndex = null
       // The pointer is durable. Housekeeping must not turn this successful publication into a failed sync.
-      runCatching { git.published(snapshot.gitStore, snapshot.revision) }
-      runCatching { saveRemote(fetched.remote) }
+      val _ = runCatching { git.published(snapshot.gitStore, snapshot.revision) }
+      val _ = runCatching { saveRemote(fetched.remote) }
       sourceDir.listFiles().orEmpty().filter { it.isFile && it.extension == "zip" }.forEach { it.delete() }
       return snapshot
     } finally {

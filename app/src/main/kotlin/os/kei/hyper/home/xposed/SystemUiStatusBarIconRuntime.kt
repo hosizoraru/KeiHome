@@ -284,7 +284,7 @@ internal class SystemUiStatusBarIconBindings(private val limit: Int = 64) {
     while (map.size > limit) {
       val iterator = map.entries.iterator()
       if (!iterator.hasNext()) break
-      iterator.next()
+      val _ = iterator.next()
       iterator.remove()
     }
   }
@@ -1001,7 +1001,7 @@ internal class SystemUiStatusBarIconRuntime(
       if (isWeatherLauncherIcon(notification, icon)) {
         bindings.remember(icon, WeatherIconTemperature.PACKAGE)
         bindings.bind(view, icon, null)
-        snapshot(WeatherIconTemperature.PACKAGE)
+        val _ = snapshot(WeatherIconTemperature.PACKAGE)
       }
       if (icon.type != Icon.TYPE_BITMAP) continue
       val pack = profile.entryPack.get(entry) ?: continue

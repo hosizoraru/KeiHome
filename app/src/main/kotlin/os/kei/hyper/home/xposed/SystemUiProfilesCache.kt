@@ -29,13 +29,15 @@ internal object SystemUiProfilesCache {
   ): Profiles {
     val identity = identity(apkPath)
     val file = directory?.let { AtomicFile(File(it, "keihome-systemui-profiles.json")) }
-    if (file != null) runCatching {
-      check(file.baseFile.length() in 1..MAX_BYTES.toLong())
-      val json = JSONObject(file.openRead().use { String(it.readBytes(), Charsets.UTF_8) })
-      check(json.getInt("schema") == SCHEMA && json.getString("source") == identity)
-      val material = readMaterial(json.getJSONObject("material"), loader)
-      val center = json.optJSONObject("center")?.let { readCenter(it, loader) }
-      return Profiles(material, OptionalControlCenterRefresh(center, json.stringOrNull("centerReason")), true)
+    if (file != null) {
+      val _ = runCatching {
+        check(file.baseFile.length() in 1..MAX_BYTES.toLong())
+        val json = JSONObject(file.openRead().use { String(it.readBytes(), Charsets.UTF_8) })
+        check(json.getInt("schema") == SCHEMA && json.getString("source") == identity)
+        val material = readMaterial(json.getJSONObject("material"), loader)
+        val center = json.optJSONObject("center")?.let { readCenter(it, loader) }
+        return Profiles(material, OptionalControlCenterRefresh(center, json.stringOrNull("centerReason")), true)
+      }
     }
     val resolved = fresh?.invoke() ?: run {
       val material = SystemUiMaterialProfile.resolve(loader, apkPath, directory)
@@ -43,14 +45,16 @@ internal object SystemUiProfilesCache {
     }
     val material = resolved.material
     val center = resolved.controlCenter
-    if (file != null) runCatching {
-      val bytes = JSONObject().put("schema", SCHEMA).put("source", identity)
-        .put("material", writeMaterial(material)).put("center", center.profile?.let(::writeCenter))
-        .put("centerReason", center.unavailableReason).toString().toByteArray(Charsets.UTF_8)
-      check(bytes.size <= MAX_BYTES)
-      val output = file.startWrite()
-      try { output.write(bytes); file.finishWrite(output) }
-      catch (failure: Throwable) { file.failWrite(output); throw failure }
+    if (file != null) {
+      val _ = runCatching {
+        val bytes = JSONObject().put("schema", SCHEMA).put("source", identity)
+          .put("material", writeMaterial(material)).put("center", center.profile?.let(::writeCenter))
+          .put("centerReason", center.unavailableReason).toString().toByteArray(Charsets.UTF_8)
+        check(bytes.size <= MAX_BYTES)
+        val output = file.startWrite()
+        try { output.write(bytes); file.finishWrite(output) }
+        catch (failure: Throwable) { file.failWrite(output); throw failure }
+      }
     }
     return Profiles(material, center, false)
   }

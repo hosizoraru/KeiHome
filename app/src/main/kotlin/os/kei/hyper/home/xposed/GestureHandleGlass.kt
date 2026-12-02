@@ -262,7 +262,7 @@ internal class GestureHandleGlass(
   }
 
   private fun readGeometry(view: View, fallbackColor: Int?, geometry: PillGeometry): Boolean {
-    runCatching { computePillGeometry?.invoke(view, true) }
+    val _ = runCatching { computePillGeometry?.invoke(view, true) }
     val rect = runCatching { getPillRect.invoke(view) as? RectF }.getOrNull() ?: return false
     if (rect.isEmpty) return false
     geometry.rect = rect

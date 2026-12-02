@@ -119,7 +119,7 @@ internal fun PreservedIconsScreen(model: HomeViewModel, onBack: () -> Unit) {
   val inventory = customController.inventory
   val configuration = LocalConfiguration.current
   val configurationKey = configuration.toString()
-  val localeTag = androidx.compose.ui.text.intl.Locale.current.toLanguageTag()
+  val localeTag = androidx.compose.ui.platform.LocalLocale.current.toLanguageTag()
   val locale = remember(localeTag) { Locale.forLanguageTag(localeTag) }
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   var retry by remember { mutableIntStateOf(0) }
@@ -241,7 +241,7 @@ internal fun PreservedIconsPage(
   var origin by rememberSaveable { mutableIntStateOf(0) }
   var sort by rememberSaveable { mutableIntStateOf(0) }
   var reverse by rememberSaveable { mutableStateOf(false) }
-  val localeTag = androidx.compose.ui.text.intl.Locale.current.toLanguageTag()
+  val localeTag = androidx.compose.ui.platform.LocalLocale.current.toLanguageTag()
   val appsIdentity = SnapshotIdentity(apps)
   val appsByPackage = remember(appsIdentity) { apps.associateBy { it.packageName } }
   val packages = remember(appsIdentity, SnapshotIdentity(preserved), SnapshotIdentity(configuredPackages), allApps, showHidden) {

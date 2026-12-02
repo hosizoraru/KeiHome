@@ -199,7 +199,7 @@ internal object RawIconArchive {
           raw.select(name, name, ZipSource.COMPRESSION_NO_CHANGE, 0)
         }
         val aliasBatches = aliasBatches(resolvedAliases)
-        ZipArchive(target).use { archive ->
+        ZipArchive(target.toPath()).use { archive ->
           checkpoint(forceStat = true)
           onProgress?.invoke(0, total)
           if (selectedCount > 0) archive.add(raw)

@@ -60,7 +60,7 @@ internal class SystemIconFallbackRenderer(
     if (style == SystemIconFallback.DEFAULT || style.isPerfect) emptyMap() else {
       precustData?.icons ?: buildMap {
         val assetPath = "system-icon-fallback/${style.name.lowercase()}.zip"
-        runCatching {
+        val _ = runCatching {
           context.assets.open(assetPath).use { stream ->
             ZipInputStream(stream).use { zip ->
               while (true) {

@@ -15,7 +15,7 @@ buildscript {
     gradlePluginPortal()
   }
   dependencies {
-    classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0-RC2")
+    classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
   }
 }
 
@@ -38,8 +38,8 @@ repositories {
 
 dependencies {
   implementation("com.android.tools.build:gradle:9.5.3")
-  implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0-RC2")
-  implementation("org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.5.0-RC2")
-  implementation("org.jetbrains.kotlin:kotlin-serialization:2.5.0-RC2")
+  implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
+  implementation("org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.5.0")
+  implementation("org.jetbrains.kotlin:kotlin-serialization:2.5.0")
   testImplementation("junit:junit:4.13.2")
 }

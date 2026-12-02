@@ -164,7 +164,7 @@ internal data class HyperOsShareProfile(
       var appRowCollapsed: Field? = null
       var appRowListAdapter: Field? = null
       var appRowDisplayList: Field? = null
-      runCatching {
+      val _ = runCatching {
         val rowAdapter = Class.forName("com.android.intentresolver.adapter.AppResolveRowAdapter", false, loader)
         val rowHolder = Class.forName("com.android.intentresolver.adapter.AppResolveRowAdapter\$IconViewHolder", false, loader)
         val rowImpl = Class.forName("com.android.intentresolver.adapter.MiuiResolverAdapterImpl", false, loader)
@@ -184,7 +184,7 @@ internal data class HyperOsShareProfile(
       }
       var resolverBindIcon: Method? = null
       var resolverIcon: Field? = null
-      runCatching {
+      val _ = runCatching {
         val resHolder = Class.forName("com.android.intentresolver.ResolverListAdapter\$ViewHolder", false, loader)
         val mBindIcon = resHolder.getDeclaredMethod("bindIcon", target, Boolean::class.javaPrimitiveType)
         val fIcon = resHolder.getDeclaredField("icon").apply { require(type == ImageView::class.java); isAccessible = true }
@@ -453,7 +453,7 @@ internal class HyperOsShareIcons(
     // The native holder is left unchanged, so a successor can recover the true
     // original even when the visible ImageView still contains the retired bitmap.
     val original = profile.displayIcon.invoke(profile.displayHolder.invoke(target)) as? Drawable
-    if (views.size >= 128) views.entries.iterator().let { it.next(); it.remove() }
+    if (views.size >= 128) views.entries.iterator().let { val _ = it.next(); it.remove() }
     val holderRef = holder?.let { java.lang.ref.WeakReference(it) }
     val targetRef = if (holder != null && target != null) java.lang.ref.WeakReference(target) else null
     val presentation = existing?.takeIf {

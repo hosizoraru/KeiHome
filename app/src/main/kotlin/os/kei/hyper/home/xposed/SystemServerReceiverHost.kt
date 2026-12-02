@@ -133,7 +133,7 @@ internal class SystemServerReceiverHost(
               "packageRefresh=${result.refreshPackages}",
           )
           if (result.refreshPackages) {
-            onPokeLauncher("monet palette changed")
+            val _ = onPokeLauncher("monet palette changed")
             onSchedulePaletteRefresh()
           }
           iconPackImportMonitor.requestAppearanceSync()
@@ -141,7 +141,7 @@ internal class SystemServerReceiverHost(
         is MonetColorSynchronizer.SynchronizationResult.WriteFailed ->
           xposed.log(Log.WARN, LauncherAppsDispatchCoordinator.TAG, "Monet icon background could not be written")
         is MonetColorSynchronizer.SynchronizationResult.Restored -> {
-          onPokeLauncher("monet palette restored")
+          val _ = onPokeLauncher("monet palette restored")
           onSchedulePaletteRefresh()
           iconPackImportMonitor.requestAppearanceSync()
         }

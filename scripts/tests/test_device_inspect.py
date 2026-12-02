@@ -172,6 +172,82 @@ class DeviceInspectTests(unittest.TestCase):
             self.assertEqual(rc_bad, 1)
             self.assertFalse(bad_file.exists())
 
+    def test_screenshot_multi_display_auto_selects_primary_and_supports_rear(self) -> None:
+        display_output = (
+            'Display 4630946949513469331 (HWC display 0): port=147 pnpId=QCM displayName=""\n'
+            'Display 4630946949513469332 (HWC display 3): port=148 pnpId=QCM displayName=""\n'
+        )
+        png_primary = b"\x89PNG\r\n\x1a\nprimary-body"
+        png_rear = b"\x89PNG\r\n\x1a\nrear-body"
+        warning_prefixed = (
+            b"[Warning] Multiple displays were found, but no display id was specified!\n"
+            + png_primary
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            primary_out = Path(tmp) / "primary.png"
+            with mock.patch.object(
+                device_inspect.subprocess,
+                "run",
+                side_effect=[
+                    _completed(warning_prefixed),
+                    _completed(display_output),
+                    _completed(png_primary),
+                ],
+            ) as run_mock:
+                buf = io.StringIO()
+                with mock.patch("sys.stdout", buf):
+                    rc = device_inspect.main(["screenshot", "--out", str(primary_out), "--json"])
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["display_id"], "4630946949513469331")
+            self.assertEqual(primary_out.read_bytes(), png_primary)
+            self.assertEqual(
+                run_mock.call_args_list[2].args[0],
+                ["adb", "exec-out", "screencap", "-d", "4630946949513469331", "-p"],
+            )
+
+            rear_out = Path(tmp) / "rear.png"
+            with mock.patch.object(
+                device_inspect.subprocess,
+                "run",
+                side_effect=[
+                    _completed(display_output),
+                    _completed(png_rear),
+                ],
+            ) as run_mock:
+                buf = io.StringIO()
+                with mock.patch("sys.stdout", buf):
+                    rc = device_inspect.main(
+                        ["screenshot", "--display", "rear", "--out", str(rear_out), "--json"]
+                    )
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf.getvalue())
+            self.assertEqual(payload["display_id"], "4630946949513469332")
+            self.assertEqual(rear_out.read_bytes(), png_rear)
+            self.assertEqual(
+                run_mock.call_args_list[1].args[0],
+                ["adb", "exec-out", "screencap", "-d", "4630946949513469332", "-p"],
+            )
+
+            with mock.patch.object(
+                device_inspect.subprocess, "run", return_value=_completed(display_output)
+            ):
+                buf = io.StringIO()
+                with mock.patch("sys.stdout", buf):
+                    rc = device_inspect.main(["screenshot", "--list-displays", "--json"])
+            self.assertEqual(rc, 0)
+            listed = json.loads(buf.getvalue())
+            self.assertEqual(len(listed["displays"]), 2)
+            self.assertEqual(listed["displays"][1]["hwc_display"], "3")
+
+            err = io.StringIO()
+            with mock.patch("sys.stderr", err):
+                rc_invalid = device_inspect.main(
+                    ["screenshot", "--display", "0;id", "--out", str(rear_out)]
+                )
+            self.assertEqual(rc_invalid, 1)
+            self.assertIn("Invalid display ID", err.getvalue())
+
     def test_timeout_error_returns_nonzero(self) -> None:
         with mock.patch.object(
             device_inspect.subprocess,

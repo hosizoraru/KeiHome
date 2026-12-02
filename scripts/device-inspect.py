@@ -34,7 +34,12 @@ SAFE_PACKAGE_RE = re.compile(r"^[A-Za-z0-9._]+$")
 SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9._:]+$")
 SAFE_FILENAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
 SAFE_BUFFER_RE = re.compile(r"^[A-Za-z0-9_,]+$")
+SAFE_DISPLAY_ID_RE = re.compile(r"^[0-9]+$")
 GETPROP_LINE_RE = re.compile(r"^\[([^\]]+)\]: \[(.*)\]$")
+DISPLAY_ID_LINE_RE = re.compile(
+    r"^Display\s+([0-9]+)\s+\(HWC display\s+([0-9]+)\):(.*)$"
+)
+MULTI_DISPLAY_WARNING = b"[Warning] Multiple displays were found"
 
 
 class InspectError(RuntimeError):
@@ -82,6 +87,63 @@ def validate_buffer(buffer_name: str) -> str:
     if not buffer_name or not SAFE_BUFFER_RE.fullmatch(buffer_name):
         raise InspectError(f"Invalid logcat buffer name: {buffer_name!r}")
     return buffer_name
+
+
+def validate_display_id(display_id: str) -> str:
+    if not display_id or not SAFE_DISPLAY_ID_RE.fullmatch(display_id):
+        raise InspectError(f"Invalid display ID: {display_id!r}")
+    return display_id
+
+
+def parse_surfaceflinger_displays(output: str) -> list[dict[str, str]]:
+    displays: list[dict[str, str]] = []
+    for raw_line in output.splitlines():
+        line = raw_line.strip()
+        match = DISPLAY_ID_LINE_RE.match(line)
+        if not match:
+            continue
+        displays.append(
+            {
+                "id": match.group(1),
+                "hwc_display": match.group(2),
+                "details": match.group(3).strip(),
+            }
+        )
+    return displays
+
+
+def select_display_id(displays: Sequence[dict[str, str]], selector: str) -> str:
+    if not displays:
+        raise InspectError("No SurfaceFlinger displays reported by device")
+    if selector == "primary":
+        for item in displays:
+            if item["hwc_display"] == "0":
+                return item["id"]
+        return displays[0]["id"]
+    if selector in ("secondary", "rear"):
+        for item in displays:
+            if item["hwc_display"] != "0":
+                return item["id"]
+        if len(displays) >= 2:
+            return displays[1]["id"]
+        raise InspectError(f"No {selector} display found (device reported 1 display)")
+    return validate_display_id(selector)
+
+
+def extract_png_payload(raw: bytes) -> tuple[bytes, str]:
+    if raw.startswith(PNG_MAGIC):
+        return raw, ""
+    index = raw.find(PNG_MAGIC)
+    if index > 0:
+        prefix = raw[:index]
+        # Only strip leading text/warning lines that end before the PNG signature.
+        if prefix.endswith((b"\n", b"\r")) and all(
+            b in (9, 10, 13) or 32 <= b <= 126 for b in prefix
+        ):
+            return raw[index:], prefix.decode("ascii", errors="replace").strip()
+    raise InspectError(
+        f"screencap did not return valid PNG data (got {len(raw)} bytes)"
+    )
 
 
 def compile_pattern(pattern: str | None, ignore_case: bool) -> re.Pattern[str] | None:
@@ -413,24 +475,66 @@ def cmd_prefs(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def cmd_screenshot(args: argparse.Namespace) -> dict[str, Any]:
-    out_path = Path(args.out).expanduser()
+def query_displays(serial: str | None) -> list[dict[str, str]]:
     res = run_adb(
-        ["exec-out", "screencap", "-p"],
-        serial=args.serial,
-        timeout=20,
-        text=False,
+        ["shell", "timeout", "10", "dumpsys", "SurfaceFlinger", "--display-id"],
+        serial=serial,
+        timeout=15,
     )
-    assert isinstance(res.stdout, (bytes, bytearray))
-    data = bytes(res.stdout)
-    if not data.startswith(PNG_MAGIC):
-        raise InspectError(
-            f"screencap did not return valid PNG data (got {len(data)} bytes)"
-        )
+    assert isinstance(res.stdout, str)
+    return parse_surfaceflinger_displays(res.stdout)
+
+
+def cmd_screenshot(args: argparse.Namespace) -> dict[str, Any]:
+    if args.list_displays:
+        return {"displays": query_displays(args.serial)}
+
+    if not args.out:
+        raise InspectError("--out is required unless --list-displays is set")
+
+    out_path = Path(args.out).expanduser()
+    display_id: str | None = None
+    warning = ""
+
+    if args.display:
+        selector = args.display.strip().lower()
+        if selector in ("primary", "secondary", "rear"):
+            displays = query_displays(args.serial)
+            display_id = select_display_id(displays, selector)
+        else:
+            display_id = validate_display_id(args.display.strip())
+
+    def capture(target_display: str | None) -> bytes:
+        adb_args = ["exec-out", "screencap"]
+        if target_display is not None:
+            adb_args.extend(["-d", target_display])
+        adb_args.append("-p")
+        res = run_adb(adb_args, serial=args.serial, timeout=20, text=False)
+        assert isinstance(res.stdout, (bytes, bytearray))
+        return bytes(res.stdout)
+
+    raw = capture(display_id)
+    if display_id is None and MULTI_DISPLAY_WARNING in raw[:256]:
+        # Re-capture deterministically against the primary display (HWC display 0)
+        # so multi-display devices such as rear-screen phones do not return a
+        # warning-prefixed or arbitrary display buffer.
+        try:
+            primary_id = select_display_id(query_displays(args.serial), "primary")
+            raw = capture(primary_id)
+            display_id = primary_id
+        except InspectError:
+            pass
+
+    data, warning = extract_png_payload(raw)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_bytes(data)
     resolved = str(out_path.resolve())
-    return {"path": resolved, "bytes": len(data)}
+    result: dict[str, Any] = {"path": resolved, "bytes": len(data)}
+    if display_id is not None:
+        result["display_id"] = display_id
+    if warning:
+        result["warning"] = warning
+    return result
 
 
 def format_text(subcommand: str, data: dict[str, Any]) -> str:
@@ -480,7 +584,16 @@ def format_text(subcommand: str, data: dict[str, Any]) -> str:
         return "\n".join([header, *data["lines"]])
 
     if subcommand == "screenshot":
-        return f"Saved screenshot: {data['path']} ({data['bytes']} bytes)"
+        if "displays" in data:
+            displays = data["displays"]
+            if not displays:
+                return "No SurfaceFlinger displays found."
+            return "\n".join(
+                f"{d['id']}\thwc={d['hwc_display']}\t{d['details']}".rstrip()
+                for d in displays
+            )
+        suffix = f", display={data['display_id']}" if data.get("display_id") else ""
+        return f"Saved screenshot: {data['path']} ({data['bytes']} bytes{suffix})"
 
     return json.dumps(data, ensure_ascii=False, indent=2)
 
@@ -549,7 +662,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_shot = subparsers.add_parser(
         "screenshot", parents=[common], help="Capture PNG screenshot via adb exec-out"
     )
-    p_shot.add_argument("--out", required=True, help="Output PNG path")
+    p_shot.add_argument("--out", default=None, help="Output PNG path")
+    p_shot.add_argument(
+        "--display",
+        default=None,
+        help="Target display ID, or 'primary' / 'secondary' / 'rear' for multi-display devices",
+    )
+    p_shot.add_argument(
+        "--list-displays",
+        action="store_true",
+        help="List physical SurfaceFlinger display IDs instead of capturing",
+    )
     p_shot.set_defaults(handler=cmd_screenshot)
 
     return parser

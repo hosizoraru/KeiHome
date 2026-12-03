@@ -3,7 +3,6 @@ package os.kei.hyper.home.ui.main
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -61,10 +60,7 @@ internal fun rememberAppsBrowserState(model: HomeViewModel, enabled: Boolean): A
     if (started) model.browserSource else flowOf<IconBrowserSource?>(null)
   }
   val source by sourceFlow.collectAsStateWithLifecycle(initialValue = null)
-  val optionsFlow = remember(model, started) {
-    if (started) model.browserOptions else flowOf(model.browserOptions.value)
-  }
-  val options by optionsFlow.collectAsStateWithLifecycle(initialValue = model.browserOptions.value)
+  val options by model.browserOptions.collectAsStateWithLifecycle()
   var query by rememberSaveable { mutableStateOf("") }
   val capabilities = scan.capabilities
   val currentSource = source

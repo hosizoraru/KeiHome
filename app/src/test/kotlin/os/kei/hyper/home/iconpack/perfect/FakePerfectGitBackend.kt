@@ -1,10 +1,7 @@
 package os.kei.hyper.home.iconpack.perfect
 
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
 import java.io.File
-import java.util.zip.CRC32
-import java.util.zip.DeflaterOutputStream
+import os.kei.hyper.home.iconpack.pngBytes
 
 internal class InMemoryPerfectIconSettings : PerfectIconSettings {
   val values = HashMap<String, String>()
@@ -161,26 +158,4 @@ internal class FakePerfectGitBackend(
   }
 }
 
-internal fun testPng(tint: Int): ByteArray {
-  val output = ByteArrayOutputStream()
-  DataOutputStream(output).use { data ->
-    data.writeLong(0x89504e470d0a1a0aUL.toLong())
-    fun chunk(type: String, bytes: ByteArray) {
-      val name = type.toByteArray(Charsets.US_ASCII)
-      data.writeInt(bytes.size)
-      data.write(name)
-      data.write(bytes)
-      data.writeInt(CRC32().apply { update(name); update(bytes) }.value.toInt())
-    }
-    val header = ByteArrayOutputStream().apply {
-      DataOutputStream(this).apply { writeInt(1); writeInt(1); write(byteArrayOf(8, 6, 0, 0, 0)) }
-    }.toByteArray()
-    val compressed = ByteArrayOutputStream().apply {
-      DeflaterOutputStream(this).use { it.write(byteArrayOf(0, tint.toByte(), 20, 30, -1)) }
-    }.toByteArray()
-    chunk("IHDR", header)
-    chunk("IDAT", compressed)
-    chunk("IEND", byteArrayOf())
-  }
-  return output.toByteArray()
-}
+internal fun testPng(tint: Int) = pngBytes(1, 1, tint, 20, 30)

@@ -3,9 +3,6 @@ package os.kei.hyper.home.xposed
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.awt.image.BufferedImage
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
-import java.util.zip.CRC32
 import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
@@ -17,6 +14,7 @@ import org.junit.rules.TemporaryFolder
 import os.kei.hyper.home.iconpack.NativeIconPngFixtures
 import os.kei.hyper.home.iconpack.NativeMamlPair
 import os.kei.hyper.home.iconpack.NativePaletteIcon
+import os.kei.hyper.home.iconpack.zipEntries
 
 class LocalNativeIconValidatorTest {
   @get:Rule val temporary = TemporaryFolder()
@@ -183,7 +181,7 @@ class LocalNativeIconValidatorTest {
   @Test fun jpegDoesNotRelaxEightMiBLocalEntryLimit() {
     val oversized = jpeg().copyOf(8 * 1024 * 1024 + 1)
     val file = temporary.newFile().apply {
-      writeBytes(zip(module() + ("${root}dark.png" to oversized), stored = true))
+      writeBytes(zipEntries(module() + ("${root}dark.png" to oversized), stored = true))
     }
     val failure = assertThrows(IllegalArgumentException::class.java) {
       LocalNativeIconValidator.validate(file)
@@ -223,8 +221,9 @@ class LocalNativeIconValidatorTest {
   }
 
   @Test fun suppliedModulePassesIndependentLocalValidation() {
-    val path = System.getenv("KEIHOME_TEST_ICON_ARCHIVE")
-    assumeTrue(path != null)
+    val path = System.getenv("KEIHOME_TEST_ICON_ARCHIVE")?.takeIf { it.isNotBlank() }
+      ?: System.getenv("KEIHOME_LOCAL_ICON_ARCHIVE")?.takeIf { it.isNotBlank() }
+    assumeTrue("Explicit local archive fixture required", path != null)
     val file = File(requireNotNull(path))
     val hash = ConvertedIconArchive.digest(file)
     LocalNativeIconValidator.validate(file)
@@ -297,7 +296,7 @@ class LocalNativeIconValidatorTest {
     }
     val oversized = png.copyOf(8 * 1024 * 1024 + 1)
     val file = temporary.newFile().apply {
-      writeBytes(zip(closedModule() + ("${root}iconBg_1.png" to oversized), stored = true))
+      writeBytes(zipEntries(closedModule() + ("${root}iconBg_1.png" to oversized), stored = true))
     }
     assertThrows(IllegalArgumentException::class.java) { LocalNativeIconValidator.validate(file) }
   }
@@ -412,7 +411,7 @@ class LocalNativeIconValidatorTest {
       }
     }
     val file = temporary.newFile().apply {
-      writeBytes(zip(calendarModule() + (path to png.copyOf(8 * 1024 * 1024 + 1)), stored = true))
+      writeBytes(zipEntries(calendarModule() + (path to png.copyOf(8 * 1024 * 1024 + 1)), stored = true))
     }
     assertThrows(IllegalArgumentException::class.java) { LocalNativeIconValidator.validate(file) }
   }
@@ -473,9 +472,9 @@ class LocalNativeIconValidatorTest {
     "${root}manifest.xml" to xml.toByteArray(), "${root}common.png" to png, "${root}dark.png" to png,
     "transform_config.xml" to "<IconTransform><ScaleX>1</ScaleX></IconTransform>".toByteArray())
 
-  private fun archive(entries: Map<String, ByteArray>) = archiveBytes(zip(entries))
+  private fun archive(entries: Map<String, ByteArray>) = archiveBytes(zipEntries(entries))
   private fun archiveBytes(module: ByteArray) = temporary.newFile().apply {
-    writeBytes(zip(linkedMapOf("description.xml" to
+    writeBytes(zipEntries(linkedMapOf("description.xml" to
       ("<MIUI-Theme><title>Local icons</title><author>Local author</author><designer>Local author</designer>" +
         "<version>1</version><uiVersion>13</uiVersion><description>Local icon import</description></MIUI-Theme>").toByteArray(),
       "icons" to module, "preview/preview_icons_0.png" to png)))
@@ -508,19 +507,6 @@ class LocalNativeIconValidatorTest {
     error("Missing JPEG marker")
   }
 
-  private fun zip(entries: Map<String, ByteArray>, stored: Boolean = false): ByteArray = ByteArrayOutputStream().also { bytes ->
-    ZipOutputStream(bytes).use { zip ->
-      entries.forEach { (name, value) ->
-        val entry = ZipEntry(name)
-        if (stored) {
-          entry.method = ZipEntry.STORED
-          entry.size = value.size.toLong()
-          entry.crc = CRC32().apply { update(value) }.value
-        }
-        zip.putNextEntry(entry)
-        zip.write(value)
-        zip.closeEntry()
-      }
-    }
-  }.toByteArray()
+  private fun zipEntries(entries: Map<String, ByteArray>, stored: Boolean = false) =
+    zipEntries(*entries.toList().toTypedArray(), stored = stored)
 }

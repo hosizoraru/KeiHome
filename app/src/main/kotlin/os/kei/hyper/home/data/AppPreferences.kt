@@ -106,7 +106,6 @@ internal data class AppPreferencesState(
   val monetFullBleedIconPadding: Boolean = false,
   val monetPalettesExpanded: Boolean = true,
   val monetIconColorsExpanded: Boolean = true,
-  val perfectFallbackExpanded: Boolean = false,
   val systemAppNameMatching: Boolean = true,
   val telegramChannelMapping: Boolean = true,
   val phoneCompanionMapping: Boolean = true,
@@ -249,7 +248,6 @@ internal class AppPreferences private constructor(
     monetFullBleedIconPadding = preferences.getBoolean(Keys.MONET_FULL_BLEED_ICON_PADDING, false),
     monetPalettesExpanded = preferences.getBoolean(Keys.MONET_PALETTES_EXPANDED, true),
     monetIconColorsExpanded = preferences.getBoolean(Keys.MONET_ICON_COLORS_EXPANDED, true),
-    perfectFallbackExpanded = preferences.getBoolean(Keys.PERFECT_FALLBACK_EXPANDED, false),
     systemAppNameMatching = preferences.getBoolean(Keys.SYSTEM_APP_NAME_MATCHING, true),
     telegramChannelMapping = preferences.getBoolean(RecommendedIconMappings.TELEGRAM_KEY, true),
     phoneCompanionMapping = preferences.getBoolean(RecommendedIconMappings.PHONE_COMPANION_KEY, true),
@@ -424,8 +422,6 @@ internal class AppPreferences private constructor(
     updateBoolean(Keys.MONET_PALETTES_EXPANDED, value) { copy(monetPalettesExpanded = it) }
   fun setMonetIconColorsExpanded(value: Boolean) =
     updateBoolean(Keys.MONET_ICON_COLORS_EXPANDED, value) { copy(monetIconColorsExpanded = it) }
-  fun setPerfectFallbackExpanded(value: Boolean) =
-    updateBoolean(Keys.PERFECT_FALLBACK_EXPANDED, value) { copy(perfectFallbackExpanded = it) }
   fun setSystemAppNameMatching(value: Boolean) =
     updateBoolean(Keys.SYSTEM_APP_NAME_MATCHING, value) { copy(systemAppNameMatching = it) }
   fun setTelegramChannelMapping(value: Boolean) =
@@ -488,7 +484,6 @@ internal class AppPreferences private constructor(
     const val MONET_FULL_BLEED_ICON_PADDING = "monet_full_bleed_icon_padding"
     const val MONET_PALETTES_EXPANDED = "monet_palettes_expanded"
     const val MONET_ICON_COLORS_EXPANDED = "monet_icon_colors_expanded"
-    const val PERFECT_FALLBACK_EXPANDED = "perfect_fallback_expanded"
     const val SYSTEM_APP_NAME_MATCHING = "system_app_name_matching"
     const val COLOROS_OTHER_PACKS = "coloros_other_packs"
     const val COLOR_OS_STYLE = "color_os_style"

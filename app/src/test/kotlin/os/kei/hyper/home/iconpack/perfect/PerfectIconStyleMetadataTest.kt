@@ -111,4 +111,20 @@ class PerfectIconStyleMetadataTest {
     assertEquals(123L, details.ownBytes)
     assertEquals(0L, details.sharedBytes)
   }
+
+  @Test fun downloadedStylesLeadWithoutChangingPriorityInsideEitherGroup() {
+    assertEquals(listOf("HyperOS4", "default", "iOS", "HyperOSClassic", "Hyper", "Rounded"),
+      PerfectIconStyles.ordered(listOf("Rounded", "iOS", "Hyper", "", "HyperOSClassic", "HyperOS4"),
+        listOf("iOS", "", "HyperOS4", "Unavailable")))
+  }
+  @Test fun preferredStylesPrecedeDefaultAndRemainingStyles() {
+    assertEquals(listOf("HyperOS4", "HyperOSClassic", "HyperOS3", "Hyper", "default", "Aquamarine", "Rounded"),
+      PerfectIconStyles.ordered(listOf("Rounded", "", "HyperOS3", "Aquamarine", "HyperOS4", "Hyper",
+        "default", "HyperOSClassic", "HyperOS4")))
+  }
+
+  @Test fun orderingDoesNotInventUnavailableStyles() {
+    assertEquals(listOf("default", "Rounded"), PerfectIconStyles.ordered(listOf("Rounded", "default")))
+    assertEquals("HyperOS4", PerfectIconStyles.initialOptions.style)
+  }
 }

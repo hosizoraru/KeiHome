@@ -1,10 +1,6 @@
 package os.kei.hyper.home.iconpack.perfect
 
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
-import java.util.zip.CRC32
-import java.util.zip.DeflaterOutputStream
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -18,6 +14,7 @@ import os.kei.hyper.home.iconpack.NativeWeatherLayerProgram
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node
+import os.kei.hyper.home.iconpack.pngBytes
 
 class PerfectDynamicNightSwitchTest {
   @Test fun returnsCompleteBaseFilesWithOriginalQuietAndDaytimeTexturesUntouched() {
@@ -702,33 +699,5 @@ class PerfectDynamicNightSwitchTest {
     return "${node.nodeType}:${node.nodeName}:${node.nodeValue}:$attributes[$children]"
   }
 
-  private fun png(width: Int, height: Int, tone: Int): ByteArray {
-    val output = ByteArrayOutputStream()
-    val stream = DataOutputStream(output)
-    stream.writeLong(0x89504e470d0a1a0aUL.toLong())
-    fun chunk(type: String, bytes: ByteArray) {
-      val name = type.toByteArray(Charsets.US_ASCII)
-      stream.writeInt(bytes.size)
-      stream.write(name)
-      stream.write(bytes)
-      stream.writeInt(CRC32().apply { update(name); update(bytes) }.value.toInt())
-    }
-    val header = ByteArrayOutputStream().also {
-      DataOutputStream(it).apply {
-        writeInt(width); writeInt(height); write(byteArrayOf(8, 6, 0, 0, 0))
-      }
-    }.toByteArray()
-    chunk("IHDR", header)
-    val pixels = ByteArrayOutputStream().also { compressed ->
-      DeflaterOutputStream(compressed).use { deflater ->
-        repeat(height) {
-          deflater.write(0)
-          repeat(width) { deflater.write(byteArrayOf(tone.toByte(), tone.toByte(), tone.toByte(), -1)) }
-        }
-      }
-    }.toByteArray()
-    chunk("IDAT", pixels)
-    chunk("IEND", byteArrayOf())
-    return output.toByteArray()
-  }
+  private fun png(width: Int, height: Int, tone: Int) = pngBytes(width, height, tone, tone, tone)
 }

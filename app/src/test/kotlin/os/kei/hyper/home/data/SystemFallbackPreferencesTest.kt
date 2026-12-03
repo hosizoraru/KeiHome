@@ -20,10 +20,9 @@ class SystemFallbackPreferencesTest {
       Store(mutableMapOf("top_bar_blur" to "FUTURE_MODE")).open().state.value.topBarBlur)
   }
 
-  @Test fun freshPreferencesKeepPerfectExpansionOff() {
+  @Test fun freshPreferencesDefaultSystemIconFallback() {
     val preferences = Store().open()
     assertEquals(SystemIconFallback.DEFAULT, preferences.state.value.systemIconFallback)
-    assertFalse(preferences.state.value.perfectFallbackExpanded)
   }
 
   @Test fun systemIconConfigCompletionDefaultsOnWithoutWritingToLegacyPreferences() {
@@ -37,7 +36,6 @@ class SystemFallbackPreferencesTest {
   @Test fun systemIconConfigCompletionPersistsBothChoicesAndPreservesOtherSettings() {
     val store = Store(mutableMapOf(
       "system_icon_fallback" to SystemIconFallback.CLASSIC.name,
-      "perfect_fallback_expanded" to true,
       "system_app_name_matching" to false,
       "coloros_component_com.example.app" to true,
     ))
@@ -104,20 +102,6 @@ class SystemFallbackPreferencesTest {
     }
   }
 
-  @Test fun expansionPersistsAndCollapsingNeverChangesTheSavedStyle() {
-    val store = Store()
-    val preferences = store.open()
-    val selected = SystemIconFallback.perfect("OriginOS")
-    preferences.setSystemIconFallback(selected)
-    preferences.setPerfectFallbackExpanded(true)
-    assertTrue(store.open().state.value.perfectFallbackExpanded)
-    val reopened = store.open()
-    reopened.setPerfectFallbackExpanded(false)
-    assertFalse(store.open().state.value.perfectFallbackExpanded)
-    assertEquals(selected, reopened.state.value.systemIconFallback)
-    assertEquals(selected, store.open().state.value.systemIconFallback)
-  }
-
   @Test fun independentCompletionDisablesNativeFallbackAndRestoresItsChoice() {
     val store = Store()
     val preferences = store.open()
@@ -181,7 +165,6 @@ class SystemFallbackPreferencesTest {
       "browser_show_system" to true,
       "pack_sort_order" to 2,
       "coloros_component_com.example.app" to true,
-      "perfect_fallback_expanded" to true,
     ))
     val preferences = store.open()
     assertEquals(mapOf("com.example.app" to true), preferences.state.value.colorOsComponents)
@@ -189,7 +172,6 @@ class SystemFallbackPreferencesTest {
     assertFalse(store.values.containsKey("browser_show_system"))
     assertFalse(store.values.containsKey("pack_sort_order"))
     assertEquals(true, store.values["coloros_component_com.example.app"])
-    assertTrue(store.open().state.value.perfectFallbackExpanded)
     assertFalse(store.open().state.value.rememberMenuSelections)
   }
 
@@ -252,5 +234,40 @@ class SystemFallbackPreferencesTest {
         }
       } as SharedPreferences.Editor
     }
+  }
+
+  @Test fun existingNamesAndSourceIdsRemainCompatible() {
+    SystemIconFallback.entries.forEach {
+      assertEquals(it, SystemIconFallback.valueOf(it.name))
+      assertEquals("pack:system-fallback-v6:${it.name}", it.sourceId("pack"))
+    }
+  }
+
+  @Test fun oldPublicationsKeepTheirSourceAssociationButRequireTheNewRenderingContract() {
+    for (version in listOf(1, 2, 3, 4, 5)) {
+      val old = "pack:system-fallback-v$version:DEFAULT"
+      assertEquals("pack", SystemIconFallback.baseSourceId(old))
+      assertEquals("pack:system-fallback-v6:DEFAULT", SystemIconFallback.DEFAULT.sourceId(old))
+      assertNotEquals(old, SystemIconFallback.DEFAULT.sourceId(old))
+      assertEquals(SystemIconFallback.DEFAULT.sourceId(old),
+        SystemIconFallback.DEFAULT.sourceId(SystemIconFallback.DEFAULT.sourceId(old)))
+    }
+  }
+
+  @Test fun downloadedStylesPersistWithIndependentIdentities() {
+    val hyper = SystemIconFallback.perfect("HyperOS4")
+    val other = SystemIconFallback.perfect("OriginOS")
+    assertEquals("HyperOS4", hyper.perfectStyle)
+    assertEquals(hyper, SystemIconFallback.valueOf(hyper.name))
+    assertNotEquals(hyper.sourceId("pack"), other.sourceId("pack"))
+    assertEquals("pack", SystemIconFallback.baseSourceId(other.sourceId(hyper.sourceId("pack"))))
+  }
+
+  @Test fun invalidStyleNamesCannotInjectManifestLinesOrPaths() {
+    listOf("", " ", ".", "..", "../icons", "x\\icons", "x\nDEFAULT", "x\u0000", "x".repeat(129)).forEach {
+      assertTrue(it, runCatching { SystemIconFallback.perfect(it) }.isFailure)
+    }
+    assertTrue(runCatching { SystemIconFallback.valueOf("unknown") }.isFailure)
+    assertNull(SystemIconFallback.DEFAULT.perfectStyle)
   }
 }

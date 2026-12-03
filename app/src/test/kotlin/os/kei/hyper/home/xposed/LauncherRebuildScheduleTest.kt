@@ -48,12 +48,6 @@ class LauncherRebuildScheduleTest {
     assertEquals(100L, schedule.screenOff())
   }
 
-  @Test fun anAppliedImportRebuildsAtOnceWhileHomeIsInTheBackground() {
-    val schedule = LauncherRebuildSchedule(delayMs = 100)
-    assertEquals(0L, schedule.archiveReplaced(interactive = true, urgent = true))
-    assertTrue(schedule.due(interactive = true))
-  }
-
   @Test fun anAppliedImportRebuildsAtOnceEvenWhileHomeIsInView() {
     // Themes' apply has just reloaded Home; completing it now is part of the same apply.
     val schedule = LauncherRebuildSchedule(delayMs = 100)

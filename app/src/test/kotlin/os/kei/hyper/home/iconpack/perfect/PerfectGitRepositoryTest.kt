@@ -1,11 +1,7 @@
 package os.kei.hyper.home.iconpack.perfect
 
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
-import java.util.zip.CRC32
-import java.util.zip.DeflaterOutputStream
 import java.util.zip.ZipFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
@@ -13,6 +9,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import os.kei.hyper.home.iconpack.pngBytes
 
 class PerfectGitRepositoryTest {
   @get:Rule val temporary = TemporaryFolder()
@@ -276,22 +273,6 @@ class PerfectGitRepositoryTest {
   }
 
   companion object {
-    private fun png(color: Int): ByteArray = ByteArrayOutputStream().also { output ->
-      output.write(byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10))
-      fun chunk(type: String, bytes: ByteArray) {
-        val name = type.toByteArray()
-        DataOutputStream(output).apply {
-          writeInt(bytes.size); write(name); write(bytes)
-          writeInt(CRC32().apply { update(name); update(bytes) }.value.toInt())
-        }
-      }
-      chunk("IHDR", ByteArrayOutputStream().also { bytes ->
-        DataOutputStream(bytes).apply { writeInt(1); writeInt(1); write(byteArrayOf(8, 6, 0, 0, 0)) }
-      }.toByteArray())
-      chunk("IDAT", ByteArrayOutputStream().also { bytes ->
-        DeflaterOutputStream(bytes).use { it.write(byteArrayOf(0, color.toByte(), 0, 0, -1)) }
-      }.toByteArray())
-      chunk("IEND", byteArrayOf())
-    }.toByteArray()
+    private fun png(color: Int) = pngBytes(1, 1, color, 0, 0)
   }
 }

@@ -1,15 +1,13 @@
 package os.kei.hyper.home.xposed
 
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import org.junit.Assert.*
 import org.junit.Test
 import os.kei.hyper.home.iconpack.NativeIconPngFixtures
+import os.kei.hyper.home.iconpack.zipEntries
 
 class ThemeConvertedApprovalTest {
   @Test fun consumedParentPlaceholderStillRequiresFreshRegisteredChildContent() = fixture { root, grant, subject ->
@@ -136,11 +134,11 @@ class ThemeConvertedApprovalTest {
   private fun fixture(block: (File, ConvertedIconGrant, ThemeConvertedSubject) -> Unit) {
     val root = Files.createTempDirectory("keihome-theme-rights-test-").toFile()
     try {
-      val icons = zip(
+      val icons = zipEntries(
         "res/drawable-xxhdpi/com.example.png" to NativeIconPngFixtures.rgba(),
         "nightmode/res/drawable-xxhdpi/com.example.png" to NativeIconPngFixtures.rgba())
       val archive = File(root, "package.mtz").apply {
-        writeBytes(zip("description.xml" to
+        writeBytes(zipEntries("description.xml" to
           ("<MIUI-Theme><title>Converted</title><author>Author</author>" +
             "<designer>Author</designer><version>1.0</version><uiVersion>13</uiVersion>" +
             "<description>Local icon import by KeiHome.</description></MIUI-Theme>").toByteArray(),
@@ -153,10 +151,4 @@ class ThemeConvertedApprovalTest {
         "${archive.path}/icons", archive.path))
     } finally { root.deleteRecursively() }
   }
-
-  private fun zip(vararg entries: Pair<String, ByteArray>): ByteArray = ByteArrayOutputStream().also { bytes ->
-    ZipOutputStream(bytes).use { zip ->
-      entries.forEach { (name, content) -> zip.putNextEntry(ZipEntry(name)); zip.write(content); zip.closeEntry() }
-    }
-  }.toByteArray()
 }

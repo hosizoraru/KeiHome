@@ -246,4 +246,129 @@ class PerfectIconSyncHealthTest {
     assertArrayEquals(original, pack.readBytes())
     assertEquals(1, f.calls)
   }
+
+  @Test fun unchangedStampSkipsProbeAndEveryIdentityChangeInvalidatesSingleEntry() = runBlocking {
+    val cache = PerfectLocalHealthProbe()
+    val stamp = PerfectLocalProbeStamp(true, 10, 20, "source", true, 30, 40, null, "source", 50)
+    var probes = 0
+    suspend fun read(key: PerfectLocalProbeStamp, result: Boolean = true) =
+      cache.healthy(key) { probes++; result }
+    repeat(10) { assertTrue(read(stamp)) }
+    assertEquals(1, probes)
+    val changed = listOf(
+      stamp.copy(pointerExists = false), stamp.copy(pointerLength = 11),
+      stamp.copy(pointerModified = 21), stamp.copy(sourceHash = "new"),
+      stamp.copy(archiveExists = false), stamp.copy(archiveLength = 31),
+      stamp.copy(archiveModified = 41), stamp.copy(corruptSourceHash = "source"),
+      stamp.copy(knownSourceHash = "new"), stamp.copy(sourceDirectoryModified = 51),
+      stamp.copy(gitStamp = "pack-v2"),
+    )
+    changed.forEach { key ->
+      val before = probes
+      assertFalse(read(key, false))
+      assertFalse(read(key))
+      assertEquals(before + 1, probes)
+    }
+    // Only the most recent stamp is retained.
+    assertTrue(read(stamp))
+    assertEquals(changed.size + 2, probes)
+    cache.invalidate()
+    assertTrue(read(stamp))
+    assertEquals(changed.size + 3, probes)
+  }
+
+  @Test fun cancelledProbeIsNotCached() = runBlocking {
+    val cache = PerfectLocalHealthProbe()
+    val stamp = PerfectLocalProbeStamp(true, 10, 20, "source", true, 30, 40, null, "source", 50)
+    try {
+      cache.healthy(stamp) { throw CancellationException("cancel") }
+      fail("Expected cancellation")
+    } catch (_: CancellationException) { }
+    var probed = false
+    assertTrue(cache.healthy(stamp) { probed = true; true })
+    assertTrue(probed)
+  }
+
+  private val values = mutableMapOf<String, String>()
+  private var time = 100L
+  private fun history(process: String = "live") =
+    PerfectSyncHistory(values::get, { key, value -> values[key] = value }, { time }, process)
+
+  @Test fun failedAttemptSurvivesReloadAndRetryUntilSuccess() {
+    val history = history()
+    history.seedLastSuccess(50)
+    history.started()
+    time = 200
+    history.failed()
+    assertEquals(PerfectSyncFailure.FAILED, history().current().issue)
+    assertEquals(200L, history().current().issueAtMillis)
+    time = 300
+    history.started()
+    assertEquals(PerfectSyncFailure.FAILED, history().current().issue)
+    assertEquals(50L, history().current().lastSuccessfulSyncAtMillis)
+    time = 400
+    history.succeeded()
+    assertEquals(PerfectSyncHistoryState(lastSuccessfulSyncAtMillis = 400), history().current())
+  }
+
+  @Test fun onlyANewProcessRecoversStartedAttemptAsInterrupted() {
+    history().seedLastSuccess(50)
+    history().started()
+    time = 200
+    repeat(3) {
+      val live = history().current()
+      assertEquals(100L, live.startedAtMillis)
+      assertNull(live.issue)
+    }
+    val recovered = history("next-process").current()
+    assertEquals(PerfectSyncFailure.INTERRUPTED, recovered.issue)
+    assertEquals(100L, recovered.issueAtMillis)
+    assertEquals(50L, recovered.lastSuccessfulSyncAtMillis)
+    assertEquals(0L, recovered.startedAtMillis)
+    assertEquals(recovered, history("third-process").current())
+  }
+
+  @Test fun explicitCancellationKeepsLastGoodTimestamp() {
+    history().seedLastSuccess(50)
+    history().started()
+    time = 200
+    history().interrupted()
+    assertEquals(PerfectSyncFailure.INTERRUPTED, history().current().issue)
+    assertEquals(200L, history().current().issueAtMillis)
+    assertEquals(50L, history().current().lastSuccessfulSyncAtMillis)
+  }
+
+  @Test fun legacyTimestampSeedsOnceWithoutClearingFailureOrLiveAttempt() {
+    history().started()
+    time = 200
+    history().failed()
+    history().started()
+    val seeded = history().seedLastSuccess(50)
+    assertEquals(PerfectSyncFailure.FAILED, seeded.issue)
+    assertEquals(200L, seeded.issueAtMillis)
+    assertEquals(200L, seeded.startedAtMillis)
+    assertEquals(50L, history().seedLastSuccess(999).lastSuccessfulSyncAtMillis)
+  }
+
+  @Test fun malformedHistoryRecoversWithoutInventingFailure() {
+    values["syncHistoryV1"] = "{broken"
+    assertEquals(PerfectSyncHistoryState(), history().current())
+    assertEquals("{broken", values["syncHistoryV1"])
+    assertEquals(50L, history().seedLastSuccess(50).lastSuccessfulSyncAtMillis)
+    history().started()
+    history().succeeded()
+    assertNull(history().current().issue)
+  }
+
+  @Test fun unknownIssueRetainsLastSuccessAndLiveAttemptWithoutThrowing() {
+    values["syncHistoryV1"] =
+      """{"startedAt":10,"owner":"live","issue":"FUTURE_VALUE","issueAt":20,"lastSuccessAt":50}"""
+    val saved = history().current()
+    assertNull(saved.issue)
+    assertEquals(0L, saved.issueAtMillis)
+    assertEquals(50L, saved.lastSuccessfulSyncAtMillis)
+    assertEquals(10L, saved.startedAtMillis)
+    assertEquals(PerfectSyncFailure.INTERRUPTED, history("new-process").current().issue)
+    assertEquals(50L, history("new-process").current().lastSuccessfulSyncAtMillis)
+  }
 }

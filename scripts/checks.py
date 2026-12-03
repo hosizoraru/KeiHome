@@ -19,10 +19,10 @@ GROUPS = {
         "os.kei.hyper.home.xposed.GestureGlassDeviceTest",
         "os.kei.hyper.home.xposed.FooterSamplingDeviceTest",)),
     "apple-matching": ("jvm", "Conservative matching, explicit retry eligibility and browser selection", (
-        "AppleAutoMatchPolicyTest", "AppleMappingSelectionTest", "AppleMappingBrowserTest")),
-    "apple-matching-device": ("device", "Persisted matching history, cached retries and HTTP backoff (fake transport)", (
-        "os.kei.hyper.home.iconpack.apple.AppleBatchMatchingDeviceTest",
-        "os.kei.hyper.home.iconpack.apple.AppleRequestSchedulingDeviceTest")),
+        "AppleAutoMatchPolicyTest", "AppleMappingSelectionTest", "AppleMappingBrowserTest",
+        "AppleRequestSchedulingTest")),
+    "apple-matching-device": ("device", "Persisted matching history and cached retries", (
+        "os.kei.hyper.home.iconpack.apple.AppleBatchMatchingDeviceTest",)),
     "hook-initialization": ("jvm", "Independent startup stages, coalesced work, host loader and API 102 drain", (
         "SystemUiInitializationTest", "CoalescingInitializationWorkTest",
         "SystemUiHostClassLoaderTest", "SystemUiHookGuardTest", "SystemUiThemeCompatibilityTest")),
@@ -60,7 +60,7 @@ GROUPS = {
         "PreservedIconsTest", "TelegramChannelIconsTest", "PreservedIconResourcesTest",
         "IconGenerationManifestTest", "IconPackUpdateNoticeTest")),
     "list-menus": ("jvm", "Pack filters and stable Perfect resource/preview ordering", (
-        "IconPackCatalogFilterTest", "PerfectListOrderingTest")),
+        "IconPackCatalogTest", "PerfectListOrderingTest")),
     "ui-preserved-icons": ("device", "OS4 filters, sorting, search and original icon identity", (
         UI + "PreservedIconsUiTest",)),
     "icon-preview-device": ("device", "Original and published shapes, cache identity and Monet rendering", (
@@ -71,7 +71,7 @@ GROUPS = {
     "ui-i18n": ("device", "Localized input semantics, clear behavior and search callbacks", (UI + "LocalizedInputFieldTest",)),
     "i18n": ("python", "Resource XML, locale coverage and formatter compatibility (stdlib only)", ()),
     "release-notes": ("jvm", "Fresh installs, real upgrades, skipped releases and acknowledgment", (
-        "ReleaseNotesPolicyTest", "ReleaseNotesMarkdownTest", "UpgradeRestartPolicyTest")),
+        "ReleaseNotesPolicyTest", "ReleaseNotesMarkdownTest")),
     "ui-release-notes": ("device", "Changelog navigation, persistence, disclosures and large text", (
         "os.kei.hyper.home.data.ReleaseNotesPreferencesTest",
         "os.kei.hyper.home.ui.main.ReleaseNotesNavigationTest")),
@@ -84,8 +84,7 @@ GROUPS = {
     "ui-actions": ("device", "FABs, disclosures, links and metadata pills", (
         UI + "UiActionPolishDeviceTest",)),
     "ui-navigation": ("device", "Both navbar styles, release/cancel gestures, spring offsets, themes and large text", (
-        UI + "Os4ChromeDeviceTest", UI + "Os4ScrollInteractionTest", UI + "MainTabNavigationDeviceTest",
-        "os.kei.hyper.home.data.PagerGestureMigrationDeviceTest")),
+        UI + "Os4ChromeDeviceTest", UI + "Os4ScrollInteractionTest", UI + "MainTabNavigationDeviceTest")),
     "ui-miuix-migration": ("device", "Collapsed title groups, toolbar actions, navigation and pack help", (
         UI + "MiuixTopBarMigrationTest", UI + "Os4ChromeDeviceTest",
         UI + "Os4ScrollInteractionTest", UI + "PackGuidanceDeviceTest")),
@@ -106,7 +105,7 @@ GROUPS = {
     "ui-status": ("device", "Status cards, readiness and detail navigation", (
         UI + "MonetStatusContentTest",)),
     "startup-status": ("jvm", "Pending startup, bounded binding and genuine status failures", (
-        "FrameworkBindingTest", "StartupStatusPresentationTest", "StartupDesktopFeatureStatusTest",
+        "FrameworkBindingTest", "StartupDesktopFeatureStatusTest",
         "RuntimeStatusDashboardTest", "DesktopConnectionCardTest", "DesktopFeatureStatusTest",
         "StaticScopeRequestsTest", "StatusDashboardTest")),
     "ui-startup-status": ("device", "Pending status transitions, scope reads and genuine failures", (
@@ -175,7 +174,7 @@ GROUPS = {
     "cache-budget": ("jvm", "Fixed reminder, log accounting and protected resource storage", (
         "CacheReminderBudgetTest", "CacheUsageTest", "AppLogExportCacheTest", "PerfectIconRepositoryTest")),
     "hook-hot-paths": ("jvm", "Reusable request keys and live authenticated connection contracts", (
-        "SurfaceIconKeyIndexTest", "NativeMonetClientTest", "NativeMonetSocketBrokerTest",
+        "SurfaceIconPipelineTest", "NativeMonetClientTest", "NativeMonetSocketBrokerTest",
         "NativeRuntimeIdentitySelectionTest")),
     "ui-desktop": ("device", "Desktop categories, scope viewer and wizard back stack", (
         UI + "DesktopNavigationTest", UI + "DesktopOperationProgressTest", UI + "NavigationBackdropScreenTest",)),
@@ -185,20 +184,19 @@ GROUPS = {
         "LauncherGlassPreferencesTest", "LauncherGlassControllerTest", "LauncherGlassLeaseTest",
         "NativeMonetClientTest", "RuntimeStatusReportTest", "RuntimeSearchGlassAckTest")),
     "ui-settings": ("jvm", "Appearance preferences and recovery", (
-        "ThemeEffectsPreferencesTest", "ThemeEffectsRecoveryTest", "ThemeEffectsScopeTest")),
+        "ThemeEffectsPreferencesTest", "ThemeEffectsStateTest")),
     "pack-time": ("jvm", "Compact dates, locales, time zones and year boundaries", (
         "PackEventTimeTest",)),
     "perfect-sync": ("jvm", "Sync history, health, cached source and cancellation", (
-        "PerfectSyncHistoryTest", "PerfectIconSyncHealthTest", "PerfectLocalHealthProbeTest",
-        "PerfectIconRepositoryTest", "PerfectGitRepositoryTest",
-        "PerfectIconGitTest", "PerfectPackStateTest", "PerfectIconStyleMetadataTest", "PerfectIconStylesTest")),
+        "PerfectIconSyncHealthTest", "PerfectIconRepositoryTest", "PerfectGitRepositoryTest",
+        "PerfectIconGitTest", "PerfectPackStateTest", "PerfectIconStyleMetadataTest")),
     "ui-perfect": ("device", "Perfect page options, style actions, transfer status and OS4 confirmations", (
         UI + "PerfectGitUiTest", UI + "PerfectResourceNoticeUiTest", UI + "PerfectConnectionUiTest",
         UI + "PerfectPackNavigationTest")),
     "perfect-network": ("jvm", "Git route, proxy policy, cancellation and direct-entry catalog recovery", (
         "PerfectGitNetworkOptionsTest", "PerfectIconGitHttpTest", "PerfectCatalogBootstrapTest")),
     "icon-completion": ("jvm", "Perfect completion, source sessions, native choice restoration and update detection", (
-        "SystemFallbackPreferencesTest", "SystemIconFallbackTest", "SystemFallbackChoicesTest",
+        "SystemFallbackPreferencesTest", "SystemIconFallbackManifestTest", "SystemFallbackChoicesTest",
         "PerfectFallbackSessionTest", "PerfectIconRepositoryTest", "PerfectGitRepositoryTest",
         "IconPackUpdateNoticeTest")),
     "icon-completion-device": ("device", "Perfect/ColorOS export priority and local resource enable checks", (
@@ -216,8 +214,8 @@ GROUPS = {
         "ModuleRetirementMaintenanceTest",)),
     "monet": ("jvm", "Monet state machine, schemes, custom colors, palette JSON, masks, and transport", (
         "MonetActionTest", "MonetSchemesTest", "MonetCustomColorsTest", "MonetCustomizationTest",
-        "MonetPaletteJsonTest", "MonetColorPolicyTest", "MonetMaskRetentionTest",
-        "MonetPreservedSelectionTest", "MonetPublicationTest", "GeneratedPalettePublicationTest",
+        "MonetColorPolicyTest", "MonetRuntimePolicyTest", "MonetPreservedSelectionTest",
+        "GeneratedPalettePublicationTest",
         "LauncherLabelLeaseTest", "NativeMonetClientTest", "NativeMonetSocketBrokerTest",
         "GenericMonetMaskTest")),
     "release-jvm": ("jvm", "Full JVM suite; opt in for broad changes or releases", ()),

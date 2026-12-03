@@ -23,23 +23,54 @@ internal object NativeIconPngFixtures {
     palette = ByteArray(16 * 3), transparency = byteArrayOf(0, -1))
 
   fun png(size: Int, depth: Int, type: Int, raw: ByteArray,
-    palette: ByteArray? = null, transparency: ByteArray? = null): ByteArray =
-    ByteArrayOutputStream().also { bytes ->
-      val output = DataOutputStream(bytes)
-      output.writeLong(-8552249625308161526L)
-      fun chunk(name: String, data: ByteArray) {
-        val kind = name.toByteArray(Charsets.US_ASCII)
-        output.writeInt(data.size); output.write(kind); output.write(data)
-        output.writeInt(CRC32().apply { update(kind); update(data) }.value.toInt())
-      }
-      chunk("IHDR", ByteArrayOutputStream().also { header -> DataOutputStream(header).apply {
-        writeInt(size); writeInt(size); write(byteArrayOf(depth.toByte(), type.toByte(), 0, 0, 0))
-      } }.toByteArray())
-      palette?.let { chunk("PLTE", it) }
-      transparency?.let { chunk("tRNS", it) }
-      chunk("IDAT", ByteArrayOutputStream().also { compressed ->
-        DeflaterOutputStream(compressed).use { it.write(raw) }
-      }.toByteArray())
-      chunk("IEND", byteArrayOf())
-    }.toByteArray()
+    palette: ByteArray? = null, transparency: ByteArray? = null) =
+    pngBytes(size, size, depth, type, raw, palette, transparency)
+}
+
+internal fun pngBytes(width: Int, height: Int, red: Int, green: Int, blue: Int, alpha: Int = 255): ByteArray {
+  val scanline = ByteArrayOutputStream()
+  scanline.write(0)
+  val pixel = byteArrayOf(red.toByte(), green.toByte(), blue.toByte(), alpha.toByte())
+  repeat(width) { scanline.write(pixel) }
+  val row = scanline.toByteArray()
+  val raw = ByteArrayOutputStream()
+  repeat(height) { raw.write(row) }
+  return pngBytes(width, height, 8, 6, raw.toByteArray())
+}
+
+internal fun pngBytes(
+  width: Int,
+  height: Int,
+  depth: Int,
+  type: Int,
+  raw: ByteArray,
+  palette: ByteArray? = null,
+  transparency: ByteArray? = null,
+): ByteArray {
+  val bytes = ByteArrayOutputStream()
+  val output = DataOutputStream(bytes)
+  output.writeLong(0x89504e470d0a1a0aUL.toLong())
+
+  fun chunk(name: String, data: ByteArray) {
+    val kind = name.toByteArray(Charsets.US_ASCII)
+    output.writeInt(data.size)
+    output.write(kind)
+    output.write(data)
+    output.writeInt(CRC32().apply { update(kind); update(data) }.value.toInt())
+  }
+
+  val header = ByteArrayOutputStream()
+  DataOutputStream(header).apply {
+    writeInt(width)
+    writeInt(height)
+    write(byteArrayOf(depth.toByte(), type.toByte(), 0, 0, 0))
+  }
+  chunk("IHDR", header.toByteArray())
+  palette?.let { chunk("PLTE", it) }
+  transparency?.let { chunk("tRNS", it) }
+  val compressed = ByteArrayOutputStream()
+  DeflaterOutputStream(compressed).use { it.write(raw) }
+  chunk("IDAT", compressed.toByteArray())
+  chunk("IEND", byteArrayOf())
+  return bytes.toByteArray()
 }

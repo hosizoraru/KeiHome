@@ -4,12 +4,7 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 import os.kei.hyper.home.status.IconImportLocalState
 import os.kei.hyper.home.status.IconPackImportRequest
@@ -266,5 +261,17 @@ class IconAutoApplyAuthorizationTest {
       authorize = { calls++; authorize() },
       pause = { waits += it; now += it; afterPause() },
       onFailure = { failures += it })
+  }
+
+  @Test fun authorizationIsBoundToBothOperationAndComponent() {
+    assertTrue(validAutoApplyTicket("token", "component", "token", "component", 100, 200, false))
+    assertFalse(validAutoApplyTicket("other", "component", "token", "component", 100, 200, false))
+    assertFalse(validAutoApplyTicket("token", "other", "token", "component", 100, 200, false))
+  }
+  @Test fun consumptionExpiryAndClockResetCannotReplayAnOperation() {
+    assertFalse(validAutoApplyTicket("t", "c", "t", "c", 100, 200, true))
+    assertFalse(validAutoApplyTicket("t", "c", "t", "c", 100, 600101, false))
+    assertFalse(validAutoApplyTicket("t", "c", "t", "c", 100, 50, false))
+    assertFalse(validAutoApplyTicket("t", "c", null, null, -1, 50, false))
   }
 }

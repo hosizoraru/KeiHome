@@ -1,7 +1,13 @@
 package os.kei.hyper.home.iconpack.apple
 
+import java.io.IOException
+import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class AppleIconPolicyTest {
   private val template = "https://is1-ssl.mzstatic.com/image/thumb/art/Placeholder.mill/{w}x{h}{c}.{f}"
@@ -103,5 +109,124 @@ class AppleIconPolicyTest {
     assertEquals("applemusic", AppleIconPolicy.normalize("Ａｐｐｌｅ Music"))
     assertNotEquals(AppleIconOptions().key, AppleIconOptions(corners = AppleCorners.ORIGINAL).key)
     assertNotEquals(AppleIconOptions().key, AppleIconOptions(platform = ApplePlatform.IPADOS).key)
+  }
+
+  @Test fun explicitSystemRegionTakesPriorityOverLanguage() {
+    mapOf("zh-CN" to "cn", "zh-HK" to "hk", "zh-TW" to "tw", "en-SG" to "sg",
+      "en-GB" to "gb", "ja-JP" to "jp", "zh-US" to "us").forEach { (tag, expected) ->
+      assertEquals(expected, AppleStorefrontPolicy.defaultCountry(listOf(Locale.forLanguageTag(tag))))
+    }
+  }
+
+  @Test fun languageOnlyAndUnknownLocalesHaveDeterministicDefaults() {
+    mapOf("zh" to "cn", "zh-Hant" to "tw", "ja" to "jp", "ko" to "kr", "en" to "us")
+      .forEach { (tag, expected) ->
+        assertEquals(expected, AppleStorefrontPolicy.defaultCountry(listOf(Locale.forLanguageTag(tag))))
+      }
+    assertEquals("jp", AppleStorefrontPolicy.defaultCountry(listOf(Locale.ROOT, Locale.JAPAN)))
+    assertEquals("us", AppleStorefrontPolicy.defaultCountry(emptyList()))
+    assertEquals("us", AppleStorefrontPolicy.defaultCountry(listOf(Locale.ROOT)))
+  }
+
+  @Test fun HanNamesPreferChinaWithoutRedirectingMixedNamesOrExplicitChoices() {
+    listOf("小米运动健康", "短信", "中国银行（手机银行）", " 記事 ").forEach {
+      assertEquals("cn", AppleStorefrontPolicy.searchCountry(it, "us"))
+    }
+    listOf("Apple Music", "小米 HD", "12306", "メモ", "", "…").forEach {
+      assertEquals("jp", AppleStorefrontPolicy.searchCountry(it, "jp"))
+    }
+    assertEquals("hk", AppleStorefrontPolicy.searchCountry("中国银行", "us", explicit = "hk"))
+    assertEquals("us", AppleStorefrontPolicy.searchCountry("中国银行", "cn", explicit = "us"))
+  }
+
+  @get:Rule val temporary = TemporaryFolder()
+
+  @Test fun parsesOncePerStampAndInvalidatesOnPublicationOrDeletion() {
+    val file = temporary.newFile("current.json")
+    var parses = 0
+    val cache = ApplePublicationCache(file) { parses++; JSONObject(it.readText()) }
+    fun write(id: Int, modified: Long) {
+      file.writeText("""{"id":$id}""")
+      assertTrue(file.setLastModified(modified))
+    }
+    write(1, 10_000)
+    assertEquals(1, cache.read()?.getInt("id"))
+    assertSame(cache.read(), cache.read())
+    assertEquals(1, parses)
+    write(2, 20_000)
+    assertEquals(2, cache.read()?.getInt("id"))
+    write(33, 20_000)
+    assertEquals(33, cache.read()?.getInt("id"))
+    write(44, 20_000)
+    cache.invalidate()
+    assertEquals(44, cache.read()?.getInt("id"))
+    assertTrue(file.delete())
+    assertNull(cache.read())
+    write(55, 20_000)
+    assertEquals(55, cache.read()?.getInt("id"))
+    assertEquals(5, parses)
+  }
+
+  private val files = AppleAppMatch("1232058109", "Files", "Apple", "com.apple.DocumentsApp")
+  private val options = AppleIconOptions()
+
+  // Apple's US Files catalog response, captured 2026-11-08.
+  private val extended = "https://is1-ssl.mzstatic.com/image/thumb/PurpleSource221/v4/" +
+    "46/b1/5a/46b15a95-7ea6-d913-261e-576c0f2e0e3a/Placeholder.mill/{w}x{h}{c}.{f}"
+  private val raster = "https://is1-ssl.mzstatic.com/image/thumb/Purple221/v4/" +
+    "35/df/6a/35df6a7a-b5e0-9221-4a90-1dee835fe6ca/" +
+    "filesCalistoga-0-0-1x_U007epad-0-1-0-85-220.png/{w}x{h}{c}.{f}"
+
+  private fun catalog(includeExtended: Boolean): ByteArray {
+    val platform = JSONObject().put("artwork", JSONObject().put("url", raster))
+    if (includeExtended) platform.put("iconArtwork", JSONObject().put("url", extended))
+    return JSONObject().put("data", JSONArray().put(JSONObject().put("id", files.id)
+      .put("attributes", JSONObject().put("name", "Files")
+        .put("platformAttributes", JSONObject().put("ios", platform)))))
+      .toString().toByteArray()
+  }
+
+  @Test fun extendedArtworkWinsOverTheFixedRaster() {
+    val result = AppleIconClient.parseArtwork(catalog(true), files, options, 42L)
+
+    assertEquals(extended, result.template)
+    assertEquals(42L, result.checkedAt)
+    assertFalse(result.fallback)
+    assertFalse(result.limited)
+    val dark = AppleIconPolicy.rendition(result.template, options, true)
+    assertTrue(dark.endsWith("/512x512Icon.ApSiOS01.png?appearance=dark"))
+    assertTrue(dark.contains("/Placeholder.mill/"))
+  }
+
+  @Test fun catalogRasterFallbackIsLimitedLikeTheLookupFallback() {
+    val result = AppleIconClient.parseArtwork(catalog(false), files, options, 42L)
+
+    assertEquals(raster, result.template)
+    assertTrue(result.fallback)
+    assertTrue(result.limited)
+  }
+
+  @Test fun lookupRasterFallbackIsLimited() {
+    val body = JSONObject().put("results", JSONArray().put(JSONObject()
+      .put("trackId", files.id).put("trackName", "Files").put("artistName", "Apple")
+      .put("artworkUrl512", raster.replace("/{w}x{h}{c}.{f}", "/512x512bb.jpg"))))
+      .toString().toByteArray()
+    val result = AppleIconClient.parseStandardArtwork(body, files, options, 42L)
+
+    assertEquals(raster, result.template)
+    assertTrue(result.fallback)
+    assertTrue(result.limited)
+  }
+
+  @Test fun iosArtworkIsNotReusedForMac() {
+    assertThrows(IOException::class.java) {
+      AppleIconClient.parseArtwork(catalog(true), files, AppleIconOptions(platform = ApplePlatform.MACOS), 42L)
+    }
+  }
+
+  @Test fun anotherProductCannotSupplyTheRequestedArtwork() {
+    assertThrows(IOException::class.java) {
+      AppleIconClient.parseArtwork(catalog(true), files.copy(id = "1584216193"), options, 42L)
+    }
   }
 }

@@ -1,10 +1,14 @@
 package os.kei.hyper.home.ui.main
 
+import java.io.File
+import java.io.FileNotFoundException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 import os.kei.hyper.home.data.*
+import os.kei.hyper.home.data.AppIconPreviews
 import os.kei.hyper.home.iconpack.*
-import java.io.File
 
 class IconBrowserTest {
   @Test fun generatedPaletteDiscoveryPreservesAtomicAndLegacyMonetAccess() {
@@ -126,5 +130,42 @@ class IconBrowserTest {
     assertFalse(row.covered)
     assertEquals(IconCapabilityStatus.DETECTED, row.app.nightMode)
     assertEquals(IconCapabilityStatus.DETECTED, row.app.monochrome)
+  }
+
+  @Test fun backgroundDefaultIconsAreHiddenButVendorAppsWithTheirOwnArtworkRemainAvailable() {
+    assertTrue(hiddenIconInventoryPackage("vendor.example.service", false, 0, false))
+    assertTrue(hiddenIconInventoryPackage("com.example.service", false,
+      android.R.drawable.sym_def_app_icon, false))
+    assertFalse(hiddenIconInventoryPackage("vendor.example.camera", true, 123, false))
+    assertFalse(hiddenIconInventoryPackage("com.example.settings", false, 123, false))
+    assertFalse(hiddenIconInventoryPackage("com.example.launcher", true, 0, false))
+  }
+
+  @Test fun overlayAndDevelopmentRulesMatchTheAppsBrowser() {
+    assertTrue(hiddenIconInventoryPackage("com.example.overlay", false, 123, true))
+    assertTrue(hiddenIconInventoryPackage("com.example.test", true, 123, false))
+    assertTrue(hiddenIconInventoryPackage("com.example.baselineprofile", false, 123, false))
+  }
+
+  @Test fun savedChoicesAndExplicitAdvancedModeStayReachable() {
+    val normal = IconInventoryVisibility(retainedPackages = setOf("vendor.saved"))
+    assertTrue(normal.includes("vendor.saved", true))
+    assertFalse(normal.includes("vendor.other", true))
+    assertTrue(normal.includes("com.example.app", false))
+    assertTrue(IconInventoryVisibility(showHidden = true).includes("vendor.other", true))
+  }
+
+  @Test fun removedSnapshotProducesAnEmptyPreview() = runTest {
+    var failure: Exception? = null
+    val preview = loadPreviewOrEmpty(onFailure = { failure = it }) { throw FileNotFoundException("removed snapshot") }
+    assertEquals(AppIconPreviews(), preview)
+    assertTrue(failure is FileNotFoundException)
+  }
+
+  @Test fun cancellationStillStopsThePreviewJob() = runTest {
+    try {
+      loadPreviewOrEmpty { throw CancellationException("screen left") }
+      fail("Cancellation must propagate")
+    } catch (_: CancellationException) { }
   }
 }

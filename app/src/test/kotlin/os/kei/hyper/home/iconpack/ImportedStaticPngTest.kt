@@ -47,31 +47,7 @@ class ImportedStaticPngTest {
     assertNull(ImportedStaticPng.sourceDimensions(skewed, maxDelta = 2))
   }
 
-  private fun rectangularRgba(width: Int, height: Int): ByteArray {
-    val raw = ByteArrayOutputStream()
-    repeat(height) {
-      raw.write(0)
-      repeat(width) { raw.write(byteArrayOf(12, 34, 56, -1)) }
-    }
-    return ByteArrayOutputStream().also { bytes ->
-      val output = DataOutputStream(bytes)
-      output.writeLong(-8552249625308161526L)
-      fun chunk(name: String, data: ByteArray) {
-        val kind = name.toByteArray(Charsets.US_ASCII)
-        output.writeInt(data.size); output.write(kind); output.write(data)
-        output.writeInt(CRC32().apply { update(kind); update(data) }.value.toInt())
-      }
-      chunk("IHDR", ByteArrayOutputStream().also { header ->
-        DataOutputStream(header).apply {
-          writeInt(width); writeInt(height); write(byteArrayOf(8, 6, 0, 0, 0))
-        }
-      }.toByteArray())
-      chunk("IDAT", ByteArrayOutputStream().also { compressed ->
-        java.util.zip.DeflaterOutputStream(compressed).use { it.write(raw.toByteArray()) }
-      }.toByteArray())
-      chunk("IEND", byteArrayOf())
-    }.toByteArray()
-  }
+  private fun rectangularRgba(width: Int, height: Int) = pngBytes(width, height, 12, 34, 56)
 
   private fun withChunk(png: ByteArray, name: String, data: ByteArray): ByteArray {
     val type = name.toByteArray(Charsets.US_ASCII)

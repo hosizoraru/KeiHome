@@ -332,17 +332,6 @@ class IconPackUpdateNoticeTest {
     assertTrue(iconPackNeedsUpdate(pack, enabled, listOf(target), SystemIconFallback.DEFAULT, emptySet()))
   }
 
-  @Test fun inventoryIsCanonicalIncludingEmptyModules() {
-    listOf(emptySet(), setOf("os.test.app", "os.test.other.Main")).forEach {
-      assertEquals(it, IconBuildInventory.decodeNames(IconBuildInventory.encodeNames(it)))
-    }
-  }
-  @Test fun forgedOrDuplicateInventoryNamesAreRejected() {
-    listOf("os.test.app\nos.test.app\n", "../icon\n", "os.test.app").forEach {
-      assertTrue(runCatching { IconBuildInventory.decodeNames(it.toByteArray()) }.isFailure)
-    }
-  }
-
   @Test fun alreadyConsideredUnrenderableTargetsDoNotCauseAnEndlessUpdateNotice() {
     val applied = source.copy(generation = IconGenerationManifest(considered = setOf(target.flattened)))
     assertFalse(needed(applied))

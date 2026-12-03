@@ -51,7 +51,7 @@ JVM 可以显式指定本地归档，执行完整的本地程序验证：
 
 ```bash
 KEIHOME_LOCAL_ICON_ARCHIVE=/absolute/path/to/icons.zip ./gradlew \
-  :app:testDebugUnitTest --tests '*LocalIconArchiveFixtureTest'
+  :app:testDebugUnitTest --tests '*LocalNativeIconValidatorTest.suppliedModulePassesIndependentLocalValidation'
 ```
 
 AVD 仪器测试使用 `realImportMatrix=1` 才会进行真实导入。

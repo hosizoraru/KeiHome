@@ -2,9 +2,9 @@ package os.kei.hyper.home.data
 
 import android.content.SharedPreferences
 import java.lang.reflect.Proxy
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
+import org.junit.Assert.*
 import org.junit.Test
+import os.kei.hyper.home.ui.main.AppLanguage
 
 class AppDisplayPreferencesTest {
   @Test fun monetDisclosuresDefaultToExpandedAndRestoreIndependently() {
@@ -165,5 +165,62 @@ class AppDisplayPreferencesTest {
         }
       } as SharedPreferences.Editor
     }
+  }
+
+  @Test fun savesEveryUserChoiceIncludingDirectionAndOverlayVisibility() {
+    val value = IconBrowserOptions(2, 1, 2, 4, 3, true, true, true)
+    assertEquals(value, IconBrowserOptions.restore(value.stored()))
+  }
+  @Test fun olderAndInvalidStorageRestoresSafeDefaults() {
+    assertEquals(IconBrowserOptions(), IconBrowserOptions.restore(emptyMap<String, Any>()))
+    assertEquals(IconBrowserOptions(), IconBrowserOptions.restore(mapOf("scope" to 3,
+      "origin" to -1, "coverage" to "2", "support" to 5, "sort" to 4, "overlays" to "true")))
+  }
+
+  @Test
+  fun recognizesSystemAndRegionalLanguagePreferences() {
+    assertEquals(AppLanguage.SYSTEM, AppLanguage.fromTag(""))
+    assertEquals(AppLanguage.CHINESE, AppLanguage.fromTag("zh-Hans-CN"))
+    assertEquals(AppLanguage.ENGLISH, AppLanguage.fromTag("en-US,ja"))
+    assertEquals(AppLanguage.JAPANESE, AppLanguage.fromTag("ja-JP"))
+  }
+
+  @Test
+  fun doesNotMisrepresentUnsupportedLanguages() {
+    assertNull(AppLanguage.fromTag("zh-Hant-TW"))
+    assertNull(AppLanguage.fromTag("fr"))
+  }
+
+  @Test fun newOptionDefaultsOffPersistsAndDoesNotEnableItsParent() {
+    val store = Store(mutableMapOf())
+    val preferences = store.open()
+    assertFalse(preferences.state.value.monetFullBleedIconPadding)
+    preferences.setMonetFullBleedIconPadding(true)
+    assertTrue(store.open().state.value.monetFullBleedIconPadding)
+    assertFalse(preferences.state.value.monetUnadaptedIcons)
+    preferences.setMonetUnadaptedIcons(true)
+    preferences.setMonetUnadaptedIcons(false)
+    assertTrue(preferences.state.value.monetFullBleedIconPadding)
+    preferences.setMonetFullBleedIconPadding(false)
+    assertFalse(store.open().state.value.monetFullBleedIconPadding)
+  }
+
+  @Test
+  fun retiredGestureRestoresSupportedModeWithoutChangingAppearance() {
+    val store = Store(mutableMapOf(
+      "pager_gesture" to "IOS_LIKE",
+      "appearance" to "DARK",
+      "navigation_bar_style" to "IOS_LIKE",
+    ))
+    val preferences = store.open()
+    assertEquals(AppPagerGesture.CROSS_AXIS, preferences.state.value.pagerGesture)
+    assertEquals(AppAppearance.DARK, preferences.state.value.appearance)
+    assertEquals(AppNavigationBarStyle.IOS_LIKE, preferences.state.value.navigationBarStyle)
+
+    preferences.setPagerGesture(AppPagerGesture.NATIVE)
+    val restored = store.open().state.value
+    assertEquals(AppPagerGesture.NATIVE, restored.pagerGesture)
+    assertEquals(AppAppearance.DARK, restored.appearance)
+    assertEquals(AppNavigationBarStyle.IOS_LIKE, restored.navigationBarStyle)
   }
 }

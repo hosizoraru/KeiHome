@@ -1,10 +1,7 @@
 package os.kei.hyper.home.iconpack
 
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -268,12 +265,6 @@ class PerfectLayeredIconTest {
   private fun inspect(resources: Map<String, ByteArray>) =
     IconPackArchive().inspect(archive(resources), temporary.newFile())
   private fun archive(resources: Map<String, ByteArray>): File = temporary.newFile().apply {
-    writeBytes(ByteArrayOutputStream().also { bytes ->
-      ZipOutputStream(bytes).use { zip ->
-        resources.forEach { (path, value) ->
-          zip.putNextEntry(ZipEntry(path)); zip.write(value); zip.closeEntry()
-        }
-      }
-    }.toByteArray())
+    writeBytes(zipEntries(*resources.toList().toTypedArray()))
   }
 }

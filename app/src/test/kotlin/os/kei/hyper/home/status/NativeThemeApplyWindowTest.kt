@@ -89,4 +89,13 @@ class NativeThemeApplyWindowTest {
     assertEquals(NativeThemeApplyWindow.State.IDLE, window.state.value)
     assertEquals(listOf(NativeThemeApplyOutcome.APPLIED), outcomes)
   }
+
+  @Test fun immediateCancellationSuggestsReimport() {
+    assertTrue(needsThemeDetailRetry(Activity.RESULT_CANCELED, 180))
+  }
+
+  @Test fun applyingOrReturningAfterViewingDoesNotSuggestReimport() {
+    assertFalse(needsThemeDetailRetry(Activity.RESULT_OK, 180))
+    assertFalse(needsThemeDetailRetry(Activity.RESULT_CANCELED, 8_000))
+  }
 }

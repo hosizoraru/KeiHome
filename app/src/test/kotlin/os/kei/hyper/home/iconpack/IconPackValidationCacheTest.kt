@@ -1,12 +1,8 @@
 package os.kei.hyper.home.iconpack
 
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Base64
 import java.util.concurrent.CancellationException
-import java.util.zip.CRC32
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,7 +16,7 @@ class IconPackValidationCacheTest {
   @get:Rule val temporary = TemporaryFolder()
 
   @Test fun freshInstancesReuseValidationButRebuildIdenticalClassicNativeAndMtzIndexes() {
-    for (bytes in listOf(classic(), native(), zip("icons" to native()))) {
+    for (bytes in listOf(classic(), native(), zipEntries("icons" to native()))) {
       val record = imported(bytes)
       val directory = temporary.newFolder()
       val sourceBefore = record.originalFile.readBytes()
@@ -41,7 +37,7 @@ class IconPackValidationCacheTest {
   }
 
   @Test fun receiptCannotHideChangedOriginalOrNativeModuleBytes() {
-    for (bytes in listOf(classic(), zip("icons" to native()))) {
+    for (bytes in listOf(classic(), zipEntries("icons" to native()))) {
       val record = imported(bytes)
       val directory = temporary.newFolder()
       IconPackValidationCache(directory).inspect(record, 37)
@@ -95,7 +91,7 @@ class IconPackValidationCacheTest {
 
   @Test fun failedFullXmlParseCannotPublishAReceipt() {
     val original = imported(classic())
-    original.originalFile.writeBytes(zip(
+    original.originalFile.writeBytes(zipEntries(
       "appfilter.xml" to "<resources><item".toByteArray(), "res/drawable/icon.png" to png,
     ))
     val record = original.copy(id = sha256(original.originalFile))
@@ -185,7 +181,7 @@ class IconPackValidationCacheTest {
     val unrelated = File(directory, "keep.txt").also { it.writeText("keep") }
     val cache = IconPackValidationCache(directory, IconPackLimits(maxStoredPacks = 2))
     repeat(3) { i ->
-      val record = imported(zip("appfilter.xml" to filter, "res/drawable/icon.png" to png,
+      val record = imported(zipEntries("appfilter.xml" to filter, "res/drawable/icon.png" to png,
         "note.txt" to "$i".toByteArray()))
       cache.inspect(record, 37)
     }
@@ -198,27 +194,9 @@ class IconPackValidationCacheTest {
 
   private fun receipt(directory: File, record: StoredIconPack) = File(directory, "${record.id}.receipt")
   private fun classic(stored: Boolean = false) =
-    zip("appfilter.xml" to filter, "res/drawable/icon.png" to png, stored = stored)
-  private fun native() = zip("res/drawable-xxhdpi/com.example.app.png" to png,
+    zipEntries("appfilter.xml" to filter, "res/drawable/icon.png" to png, stored = stored)
+  private fun native() = zipEntries("res/drawable-xxhdpi/com.example.app.png" to png,
     "nightmode/res/drawable-xxhdpi/com.example.app.png" to png)
-
-  private fun zip(vararg entries: Pair<String, ByteArray>, stored: Boolean = false): ByteArray =
-    ByteArrayOutputStream().also { output ->
-      ZipOutputStream(output).use { zip ->
-        for ((name, bytes) in entries) {
-          zip.putNextEntry(ZipEntry(name).apply {
-            if (stored) {
-              method = ZipEntry.STORED
-              size = bytes.size.toLong()
-              compressedSize = size
-              crc = CRC32().also { it.update(bytes) }.value
-            }
-          })
-          zip.write(bytes)
-          zip.closeEntry()
-        }
-      }
-    }.toByteArray()
 
   private val filter =
     "<resources><item component='ComponentInfo{com.example.app/.Main}' drawable='icon'/></resources>".toByteArray()

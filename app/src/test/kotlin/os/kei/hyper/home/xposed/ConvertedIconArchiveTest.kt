@@ -6,13 +6,8 @@ import java.awt.Color
 import java.awt.Font
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
 import java.nio.file.Files
 import java.security.MessageDigest
-import java.util.zip.CRC32
-import java.util.zip.DeflaterOutputStream
-import java.util.zip.ZipEntry
-import java.util.zip.ZipOutputStream
 import javax.imageio.ImageIO
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,6 +19,8 @@ import os.kei.hyper.home.iconpack.NativeDayNightIcon
 import os.kei.hyper.home.iconpack.NativeIconPngFixtures
 import os.kei.hyper.home.iconpack.NativePaletteIcon
 import os.kei.hyper.home.iconpack.NativeColorOsDynamicIcon
+import os.kei.hyper.home.iconpack.pngBytes
+import os.kei.hyper.home.iconpack.zipEntries
 
 class ConvertedIconArchiveTest {
   @Test fun validationCopyCleanupIsIdempotent() {
@@ -705,30 +702,11 @@ class ConvertedIconArchiveTest {
 
   private fun zip(entries: Map<String, ByteArray>) = zip(*entries.toList().toTypedArray())
 
-  private fun zip(vararg entries: kotlin.Pair<String, ByteArray>): ByteArray = ByteArrayOutputStream().also { bytes ->
-    ZipOutputStream(bytes).use { zip -> entries.forEach { (name, content) ->
-      zip.putNextEntry(ZipEntry(name).apply { time = 0 }); zip.write(content); zip.closeEntry()
-    } }
-  }.toByteArray()
+  private fun zip(vararg entries: kotlin.Pair<String, ByteArray>) =
+    zipEntries(*entries, timestamp = 0)
 
-  private fun png(width: Int = 1, height: Int = width, pixel: Byte = 0): ByteArray = ByteArrayOutputStream().also { bytes ->
-    val output = DataOutputStream(bytes)
-    output.writeLong(-8552249625308161526L)
-    fun chunk(name: String, data: ByteArray) {
-      val type = name.toByteArray(Charsets.US_ASCII)
-      output.writeInt(data.size); output.write(type); output.write(data)
-      output.writeInt(CRC32().apply { update(type); update(data) }.value.toInt())
-    }
-    chunk("IHDR", ByteArrayOutputStream().also { header -> DataOutputStream(header).apply {
-      writeInt(width); writeInt(height); write(byteArrayOf(8, 6, 0, 0, 0))
-    } }.toByteArray())
-    chunk("IDAT", ByteArrayOutputStream().also { pixels ->
-      DeflaterOutputStream(pixels).use { it.write(ByteArray((1 + width * 4) * height) { index ->
-        if (index % (1 + width * 4) == 0) 0 else pixel
-      }) }
-    }.toByteArray())
-    chunk("IEND", byteArrayOf())
-  }.toByteArray()
+  private fun png(width: Int = 1, height: Int = width, pixel: Byte = 0) =
+    pngBytes(width, height, pixel.toInt(), pixel.toInt(), pixel.toInt(), pixel.toInt())
 
   private fun hash(bytes: ByteArray, algorithm: String) = MessageDigest.getInstance(algorithm).digest(bytes)
     .joinToString("") { "%02x".format(it.toInt() and 255) }

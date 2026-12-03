@@ -1,10 +1,6 @@
 package os.kei.hyper.home.iconpack
 
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
 import java.io.File
-import java.util.zip.CRC32
-import java.util.zip.DeflaterOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
@@ -361,7 +357,7 @@ $view
 
   private fun archive(manifest: ByteArray): File = temporary.newFile().apply {
     val root = "layer_animating_icons/io.github.example/"
-    val png = tinyPng()
+    val png = pngBytes(2, 2, 40, 80, 120)
     val resources = mapOf(
       root + "config.xml" to
         "<Config><Variables><Variable name='layer0' value='0'/></Variables></Config>".toByteArray(),
@@ -371,42 +367,6 @@ $view
       root + "0/fancy/p2.png" to png,
       root + "0/fancy/keihome_night/p2.png" to png,
     )
-    ZipOutputStream(outputStream()).use { zip ->
-      resources.forEach { (name, bytes) ->
-        zip.putNextEntry(ZipEntry(name))
-        zip.write(bytes)
-        zip.closeEntry()
-      }
-    }
-  }
-
-  private fun tinyPng(): ByteArray {
-    val output = ByteArrayOutputStream()
-    val data = DataOutputStream(output)
-    data.write(byteArrayOf(0x89.toByte(), 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a))
-    fun chunk(name: String, payload: ByteArray) {
-      val type = name.toByteArray(Charsets.US_ASCII)
-      data.writeInt(payload.size)
-      data.write(type)
-      data.write(payload)
-      val crc = CRC32().apply { update(type); update(payload) }
-      data.writeInt(crc.value.toInt())
-    }
-    val header = ByteArrayOutputStream()
-    DataOutputStream(header).use {
-      it.writeInt(2); it.writeInt(2); it.writeByte(8); it.writeByte(6)
-      it.writeByte(0); it.writeByte(0); it.writeByte(0)
-    }
-    chunk("IHDR", header.toByteArray())
-    val compressed = ByteArrayOutputStream()
-    DeflaterOutputStream(compressed).use { pixels ->
-      repeat(2) {
-        pixels.write(0)
-        repeat(2) { pixels.write(byteArrayOf(40, 80, 120, 0xff.toByte())) }
-      }
-    }
-    chunk("IDAT", compressed.toByteArray())
-    chunk("IEND", byteArrayOf())
-    return output.toByteArray()
+    writeBytes(zipEntries(*resources.toList().toTypedArray()))
   }
 }

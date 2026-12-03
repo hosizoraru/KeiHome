@@ -1,12 +1,12 @@
 package os.kei.hyper.home.xposed
 
+import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
+import os.kei.hyper.home.iconpack.IconPackBudgets
 
 class ThemeIconImportGateTest {
   @Test fun activeNativeImportRejectsRetirementWithoutDisablingTheOldOwner() {
@@ -119,5 +119,54 @@ class ThemeIconImportGateTest {
     assertTrue(admissionClosedSawRejectedEnter)
     assertFalse(worker.isAlive)
     assertFalse(gate.enter())
+  }
+
+  private val child = "9a25f784-7cc5-45d7-8068-6fd3c877c63f"
+  private val hash = "7e6e775172d1fb5621cb990dea3e23243e5f0dea"
+  private val path = "/storage/emulated/0/Android/data/com.android.thememanager/files/MIUI/theme/.data/meta/icons/$child.mrm"
+
+  @Test fun appliedCompoundResolvesToItsImportedIconChild() {
+    // The same observed row's local_id is the different Compound parent b7625ba6-....
+    assertEquals(child, NativeIconComponentIdentity.fromProvider(path, hash))
+  }
+
+  @Test fun alternateStorageMountDoesNotChangeComponentIdentity() {
+    assertEquals(child, NativeIconComponentIdentity.fromProvider(
+      path.replace("/storage/emulated/0", "/sdcard"), hash))
+  }
+
+  @Test fun missingHashOrANonIconPathCannotEstablishAssociation() {
+    assertNull(NativeIconComponentIdentity.fromProvider(path, null))
+    assertNull(NativeIconComponentIdentity.fromProvider(path.replace("/icons/", "/wallpaper/"), hash))
+  }
+
+  @Test fun arbitraryTitlesOrInvalidMetadataNamesAreNotComponentIds() {
+    assertNull(NativeIconComponentIdentity.fromProvider(path.replace(child, "ColorOS Classic"), hash))
+    assertNull(NativeIconComponentIdentity.fromProvider(path.replace(".mrm", ".png"), hash))
+  }
+
+  @Test fun rejectsTheObservedIosLowStorageCaseBeforeSubmission() {
+    val error = assertThrows(IOException::class.java) {
+      NativeIconImportStorage.checkAvailable(654935850, 1536L * 1024 * 1024)
+    }
+    assertTrue(error.message!!.contains("Insufficient storage"))
+    assertTrue(error.message!!.contains("Free storage and retry"))
+  }
+
+  @Test fun acceptsTheReservationBoundaryAndRejectsOneByteLess() {
+    val required = NativeIconImportStorage.requiredFreeBytes(654935850)
+    NativeIconImportStorage.checkAvailable(654935850, required)
+    assertThrows(IOException::class.java) {
+      NativeIconImportStorage.checkAvailable(654935850, required - 1)
+    }
+  }
+
+  @Test fun maximumArchiveDoesNotOverflowAndInvalidSizesAreRejected() {
+    assertTrue(NativeIconImportStorage.requiredFreeBytes(IconPackBudgets.ARCHIVE_BYTES) > 3L * 1024 * 1024 * 1024)
+    for (invalid in listOf(-1L, 0L, IconPackBudgets.ARCHIVE_BYTES + 1)) {
+      assertThrows(IllegalArgumentException::class.java) {
+        NativeIconImportStorage.requiredFreeBytes(invalid)
+      }
+    }
   }
 }

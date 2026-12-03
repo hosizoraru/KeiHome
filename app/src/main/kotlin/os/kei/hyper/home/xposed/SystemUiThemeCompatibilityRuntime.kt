@@ -59,6 +59,7 @@ internal class SystemUiThemeCompatibilityRuntime(
 
   private val materialControlCenter = SystemUiMaterialControlCenterFeature(
     xposed = xposed,
+    hostClassLoader = classLoader,
     lifecycle = lifecycle,
     replace = hookRegistry::replace,
     optionalGuard = ::optionalGuard,
@@ -120,6 +121,7 @@ internal class SystemUiThemeCompatibilityRuntime(
         true
       }
       materialControlCenter.initializePreferences(hostInitialization)
+      val _ = materialControlCenter.initializeHostBridge(hostInitialization, ::currentApplication)
       splashFeature.initialize(hostInitialization)
       // On hot reload the plugin already exists. Read the host's live loader,
       // never create a second loader for the same plugin.
@@ -129,8 +131,7 @@ internal class SystemUiThemeCompatibilityRuntime(
           Modifier.isStatic(it.modifiers) && Map::class.java.isAssignableFrom(it.type)
         }.apply { isAccessible = true }.get(null) as Map<*, *>
         val loader = cache[PLUGIN_PACKAGE] as? ClassLoader ?: return@run false
-        val app = Class.forName("android.app.ActivityThread").getDeclaredMethod("currentApplication")
-          .invoke(null) as? Application ?: return@run false
+        val app = currentApplication() ?: return@run false
         if (existing.none { it.first === loader }) {
           scheduleProfile(loader, app.packageManager.getApplicationInfo(PLUGIN_PACKAGE, 0).sourceDir)
         }
@@ -143,8 +144,7 @@ internal class SystemUiThemeCompatibilityRuntime(
 
   private fun initializeGestureTint() {
     hostInitialization.run("gesture handle tint") {
-      val app = Class.forName("android.app.ActivityThread").getDeclaredMethod("currentApplication")
-        .invoke(null) as? Application ?: return@run false
+      val app = currentApplication() ?: return@run false
       val prefs = xposed.getRemotePreferences(NavigationBackdropPreferences.GROUP)
       val runtime = SystemUiGestureHandleController(app, prefs)
       try {
@@ -166,15 +166,18 @@ internal class SystemUiThemeCompatibilityRuntime(
     }
     if (!initialization.needsWork() && !hostInitialization.canRun("keyguard depth dimming") &&
       !hostInitialization.canRun("notification icons") &&
-      !hostInitialization.canRun("material preferences") && !hostInitialization.canRun("gesture handle tint")) return
+      !hostInitialization.canRun("material preferences") &&
+      !hostInitialization.canRun(SystemUiHostMaterialBridge.STAGE_NAME) &&
+      !hostInitialization.canRun("gesture handle tint")) return
     initializationWork.submit(initialization.workKey) {
       initializeGestureTint()
       keyguardDepth.initialize(hostInitialization)
       materialControlCenter.initializePreferences(hostInitialization)
+      val _ = materialControlCenter.initializeHostBridge(hostInitialization, ::currentApplication)
       hostInitialization.run("host context") context@{
-        val threadClass = Class.forName("android.app.ActivityThread")
-        val application = threadClass.getDeclaredMethod("currentApplication").invoke(null) as? Application
+        val application = currentApplication()
         val context = application ?: run {
+          val threadClass = Class.forName("android.app.ActivityThread")
           val thread = threadClass.getDeclaredMethod("currentActivityThread").invoke(null)
             ?: return@context false
           thread.javaClass.getDeclaredMethod("getSystemContext")
@@ -211,6 +214,9 @@ internal class SystemUiThemeCompatibilityRuntime(
     }
   }
 
+  private fun currentApplication(): Application? =
+    Class.forName("android.app.ActivityThread").getDeclaredMethod("currentApplication").invoke(null) as? Application
+
   private fun optionalGuard(feature: String) = SystemUiHookGuard { failure ->
     reportOptionalFailure(feature, failure)
   }
@@ -239,6 +245,7 @@ internal class SystemUiThemeCompatibilityRuntime(
       initializationWork.close()
       try {
         materialControlCenter.unregisterPreferences()
+        materialControlCenter.cancelPendingSync()
         splashFeature.unregisterPreferences()
         retireMainThreadControllers(deadline)
         check(appIconRuntime?.stop(deadline) != false) {
@@ -255,6 +262,7 @@ internal class SystemUiThemeCompatibilityRuntime(
         throw failure
       }
       materialControlCenter.clearPreferences()
+      materialControlCenter.clearBridgeState()
       splashFeature.clearPreferences()
       hostContext = null
     }

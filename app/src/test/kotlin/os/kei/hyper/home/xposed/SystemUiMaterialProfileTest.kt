@@ -1,8 +1,12 @@
 package os.kei.hyper.home.xposed
 
 import java.lang.reflect.Modifier
+import java.net.URLClassLoader
+import java.nio.file.Files
+import javax.tools.ToolProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -140,6 +144,56 @@ class SystemUiMaterialProfileTest {
     )
     val failure = rejects(original.copy(methods = original.methods + (other.id to other)))
     assertTrue(failure.message.orEmpty().contains("found 2"))
+  }
+
+  @Test
+  fun themeBooleanFieldsReflectExactStaticBooleansAndIgnoreDummyDescriptors() {
+    val directory = Files.createTempDirectory("theme-bool-fields")
+    try {
+      val source = """
+        package fixture;
+        public class ThemeFlags {
+          public static boolean pluginDefault = true;
+          public static boolean sysUiDefault = true;
+          public static final boolean constantFlag = true;
+          public static Boolean boxedFlag = Boolean.TRUE;
+          public boolean instanceFlag = true;
+        }
+      """.trimIndent()
+      val file = directory.resolve("ThemeFlags.java")
+      Files.writeString(file, source)
+      assertEquals(
+        0,
+        ToolProvider.getSystemJavaCompiler().run(null, null, null, "-d", directory.toString(), file.toString()),
+      )
+      URLClassLoader(arrayOf(directory.toUri().toURL()), javaClass.classLoader).use { loader ->
+        val pluginField = reflectThemeBooleanField(loader, "Lfixture/ThemeFlags;->pluginDefault:Z")
+        val sysUiField = reflectThemeBooleanField(loader, "Lfixture/ThemeFlags;->sysUiDefault:Z")
+        assertNull(reflectThemeBooleanFieldOrNull(loader, "pluginField"))
+        assertThrows(IllegalStateException::class.java) {
+          reflectThemeBooleanField(loader, "Lfixture/ThemeFlags;->constantFlag:Z")
+        }
+        assertThrows(IllegalStateException::class.java) {
+          reflectThemeBooleanField(loader, "Lfixture/ThemeFlags;->instanceFlag:Z")
+        }
+        assertThrows(IllegalStateException::class.java) {
+          reflectThemeBooleanField(loader, "Lfixture/ThemeFlags;->boxedFlag:Z")
+        }
+        val proof = SystemUiMaterialContract.resolve(graph())
+        val method = SystemUiMaterialProfileTest::class.java.declaredMethods.first()
+        val profile = SystemUiMaterialProfile(
+          method, method, proof, pluginThemeField = pluginField, sysUiThemeField = sysUiField,
+        )
+        assertEquals(true, profile.readRealDefaultTheme())
+        sysUiField.setBoolean(null, false)
+        assertEquals(false, profile.readRealDefaultTheme())
+        assertNull(SystemUiMaterialProfile(method, method, proof).readRealDefaultTheme())
+      }
+    } finally {
+      Files.walk(directory).use { paths ->
+        paths.sorted(Comparator.reverseOrder()).forEach(Files::delete)
+      }
+    }
   }
 
   @Test

@@ -127,7 +127,16 @@ internal object SystemUiProfilesCache {
     val volume = j.optJSONObject("volume")?.let { VolumeMaterialRefreshProfile(it.method("show", loader), it.field("flag", loader)) }
     val themed = j.method("themed", loader); val capability = j.method("capability", loader)
     check(themed.declaringClass === capability.declaringClass)
-    return SystemUiMaterialProfile(themed, capability, proof, j.methods("callers", loader), volume, j.stringOrNull("volumeReason"))
+    return SystemUiMaterialProfile(
+      themed,
+      capability,
+      proof,
+      j.methods("callers", loader),
+      volume,
+      j.stringOrNull("volumeReason"),
+      reflectThemeBooleanFieldOrNull(loader, proof.pluginThemeField),
+      reflectThemeBooleanFieldOrNull(loader, proof.sysUiThemeField),
+    )
   }
   private fun writeCenter(p: SystemUiControlCenterRefreshProfile): JSONObject = JSONObject()
     .put("event", method(p.lifecycleEvent)).put("lifecycle", field(p.lifecycleField)).put("state", method(p.lifecycleState))

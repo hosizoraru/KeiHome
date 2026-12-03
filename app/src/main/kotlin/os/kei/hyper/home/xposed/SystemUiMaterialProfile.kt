@@ -31,7 +31,15 @@ internal data class SystemUiMaterialProfile(
   val volumeRefresh: VolumeMaterialRefreshProfile? = null,
   /** Main logs this through its framework logger; an optional miss never rejects the core profile. */
   val volumeRefreshUnavailableReason: String? = null,
+  val pluginThemeField: Field? = null,
+  val sysUiThemeField: Field? = null,
 ) {
+  fun readRealDefaultTheme(): Boolean? {
+    val plugin = pluginThemeField ?: return null
+    val sysUi = sysUiThemeField ?: return null
+    return plugin.getBoolean(null) && sysUi.getBoolean(null)
+  }
+
   fun capabilityArgument(context: Context): Any =
     when (capabilityGate.parameterTypes.single()) {
       Context::class.java -> context
@@ -68,7 +76,18 @@ internal data class SystemUiMaterialProfile(
             reflectMaterialCaller(loader, caller.descriptor, caller.modifiers)
           }
         val volume = resolveOptionalVolumeRefresh { resolveVolumeRefresh(dex, loader) }
-        SystemUiMaterialProfile(themed, capability, match, callers, volume.profile, volume.unavailableReason)
+        val pluginThemeField = reflectThemeBooleanField(loader, match.pluginThemeField)
+        val sysUiThemeField = reflectThemeBooleanField(loader, match.sysUiThemeField)
+        SystemUiMaterialProfile(
+          themed,
+          capability,
+          match,
+          callers,
+          volume.profile,
+          volume.unavailableReason,
+          pluginThemeField,
+          sysUiThemeField,
+        )
       }
     }
 
@@ -263,6 +282,38 @@ private fun resolveVolumeRefresh(dex: DexKitBridge, loader: ClassLoader): Volume
   }
   field.isAccessible = true
   return VolumeMaterialRefreshProfile(show, field)
+}
+
+internal fun reflectThemeBooleanField(loader: ClassLoader, descriptor: String): Field {
+  val parsed = checkNotNull(parseBooleanFieldDescriptor(descriptor)) {
+    "Invalid static boolean field descriptor: $descriptor"
+  }
+  val owner = Class.forName(parsed.first, false, loader)
+  return owner.getDeclaredField(parsed.second).also {
+    check(
+      it.declaringClass === owner &&
+        DexSignUtil.getDescriptor(it) == descriptor &&
+        it.type == java.lang.Boolean.TYPE &&
+        Modifier.isStatic(it.modifiers) &&
+        !Modifier.isFinal(it.modifiers),
+    ) {
+      "Runtime theme boolean field differs from DEX: $descriptor => $it"
+    }
+    it.isAccessible = true
+  }
+}
+
+internal fun reflectThemeBooleanFieldOrNull(loader: ClassLoader, descriptor: String): Field? =
+  if (parseBooleanFieldDescriptor(descriptor) == null) null else reflectThemeBooleanField(loader, descriptor)
+
+private fun parseBooleanFieldDescriptor(descriptor: String): Pair<String, String>? {
+  if (!descriptor.startsWith("L") || !descriptor.endsWith(":Z")) return null
+  val arrow = descriptor.indexOf(";->")
+  if (arrow <= 1) return null
+  val owner = descriptor.substring(1, arrow).replace('/', '.')
+  val name = descriptor.substring(arrow + 3, descriptor.length - 2)
+  if (owner.isEmpty() || name.isEmpty()) return null
+  return owner to name
 }
 
 internal fun reflectMaterialCaller(loader: ClassLoader, descriptor: String, modifiers: Int): Method {

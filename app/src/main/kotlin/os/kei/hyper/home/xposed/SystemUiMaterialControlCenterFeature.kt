@@ -3,6 +3,7 @@ package os.kei.hyper.home.xposed
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.drawable.GradientDrawable
+import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.View
@@ -15,11 +16,13 @@ import java.util.concurrent.atomic.AtomicLong
 import os.kei.hyper.home.data.ThemeEffectsPreferences
 
 /**
- * Owns SystemUI material-capability restoration, volume refresh, and Control Center tile/slider
- * refresh hooks, keeping all 6 revision/tile WeakHashMaps strictly main-thread confined.
+ * Owns SystemUI material-capability restoration, host default-theme synchronization, volume refresh,
+ * and Control Center tile/slider refresh hooks, keeping all 6 revision/tile WeakHashMaps strictly
+ * main-thread confined.
  */
 internal class SystemUiMaterialControlCenterFeature(
   private val xposed: XposedInterface,
+  hostClassLoader: ClassLoader,
   private val lifecycle: ThemeCompatibilityLifecycle,
   private val replace: (Method, String, XposedInterface.Hooker) -> Unit,
   private val optionalGuard: (String) -> SystemUiHookGuard,
@@ -28,22 +31,62 @@ internal class SystemUiMaterialControlCenterFeature(
   private val materialRevision = AtomicLong(1L)
   private val restoredLogged = AtomicBoolean()
   private val preferenceGuard = optionalGuard("material preference")
+  private val hostBridge = SystemUiHostMaterialBridge(
+    xposed = xposed,
+    hostClassLoader = hostClassLoader,
+    lifecycle = lifecycle,
+    replace = replace,
+    optionalGuard = optionalGuard,
+    enabled = enabled,
+    onBridgeDegraded = { materialRevision.incrementAndGet() },
+  )
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private val refreshGuard = optionalGuard("material refresh")
   @Volatile private var preferences: SharedPreferences? = null
 
-  // Strictly main-thread confined via refreshOnMainThread().
+  // Strictly main-thread confined via refreshOnMainThread() and preferenceSyncRunnable.
   private val volumeRevisions = WeakHashMap<Any, Long>()
   private val controlCenterRevisions = WeakHashMap<Any, Long>()
+  private val controlCenterOwners = WeakHashMap<Any, SystemUiControlCenterRefreshProfile>()
   private val tileRevisions = WeakHashMap<Any, Long>()
   private val sliderRevisions = WeakHashMap<Any, Long>()
   private val pendingTiles = WeakHashMap<Any, WeakReference<Any>>()
   private val tileOwners = WeakHashMap<Any, WeakReference<Any>>()
 
+  private val preferenceSyncRunnable = Runnable {
+    if (!lifecycle.enter()) return@Runnable
+    try {
+      val owners = controlCenterOwners.entries.map { it.key to it.value }
+      if (enabled.get()) {
+        val _ = hostBridge.syncNow()
+        if (owners.isNotEmpty()) {
+          refreshGuard.run(Unit) {
+            owners.forEach { (owner, profile) -> refreshControlCenterOwnerIfStarted(profile, owner) }
+          }
+        }
+      } else {
+        if (owners.isNotEmpty()) {
+          refreshGuard.run(Unit) {
+            owners.forEach { (owner, profile) -> refreshControlCenterOwnerIfStarted(profile, owner) }
+          }
+        }
+        // Always restore the host even if an optional Control Center view refresh fails.
+        val _ = hostBridge.syncNow()
+      }
+    } finally {
+      lifecycle.leave()
+    }
+  }
+
   private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { prefs, key ->
     if (key == null || key == ThemeEffectsPreferences.KEY) {
       if (lifecycle.enter()) try {
         val selected = preferenceGuard.run(false) { prefs.getBoolean(ThemeEffectsPreferences.KEY, false) }
-        if (enabled.getAndSet(selected) != selected) materialRevision.incrementAndGet()
+        val changed = enabled.getAndSet(selected) != selected
+        if (changed) materialRevision.incrementAndGet()
         restoredLogged.set(false)
+        mainHandler.removeCallbacks(preferenceSyncRunnable)
+        mainHandler.post(preferenceSyncRunnable)
       } finally { lifecycle.leave() }
     }
   }
@@ -61,8 +104,13 @@ internal class SystemUiMaterialControlCenterFeature(
     }
   }
 
+  fun initializeHostBridge(hostInitialization: SystemUiInitialization, applicationProvider: () -> Any?): Boolean =
+    hostBridge.initialize(hostInitialization, applicationProvider)
+
   fun installPluginProfiles(stages: SystemUiInitialization, profiles: SystemUiProfilesCache.Profiles) {
     val profile = profiles.material
+    hostBridge.attachRealDefaultThemeReader { profile.readRealDefaultTheme() }
+    hostBridge.syncInitialPolicy()
     stages.run("material gate") {
       xposed.log(Log.INFO, TAG, "SystemUI profile descriptors: " + if (profiles.restored) "restored" else "resolved")
       val materialGuard = optionalGuard("material capability")
@@ -72,10 +120,17 @@ internal class SystemUiMaterialControlCenterFeature(
           if (original != false || !enabled.get()) original else materialGuard.run(original) {
             val context = chain.getArg(0) as Context
             val capable = profile.capabilityGate.invoke(null, profile.capabilityArgument(context)) as Boolean
-            if (capable && restoredLogged.compareAndSet(false, true)) {
-              Log.i(TAG, "Restored theme-limited material; native=false capability=true; theme identity unchanged")
+            if (!capable) {
+              hostBridge.restoreRealDefaultThemeIfNeeded()
+              false
+            } else if (!enabled.get() || !hostBridge.ensureSyncedForPluginOverride(context)) {
+              original
+            } else {
+              if (restoredLogged.compareAndSet(false, true)) {
+                Log.i(TAG, "Restored theme-limited material; native=false capability=true; theme identity unchanged")
+              }
+              true
             }
-            if (enabled.get()) capable else original
           }
         } finally { lifecycle.leave() }
       })
@@ -97,6 +152,14 @@ internal class SystemUiMaterialControlCenterFeature(
       profiles.controlCenter.unavailableReason?.let { xposed.log(Log.INFO, TAG, it) }
       true
     }
+  }
+
+  fun cancelPendingSync() {
+    mainHandler.removeCallbacks(preferenceSyncRunnable)
+  }
+
+  fun clearBridgeState() {
+    hostBridge.clear()
   }
 
   fun unregisterPreferences() {
@@ -132,22 +195,14 @@ internal class SystemUiMaterialControlCenterFeature(
     replace(profile.lifecycleEvent, CC_REFRESH_ID, afterNative { chain ->
       val owner = chain.getArg(0) ?: return@afterNative
       when ((chain.getArg(2) as? Enum<*>)?.name) {
-        "ON_DESTROY" -> controlCenterRevisions.remove(owner)
+        "ON_DESTROY" -> {
+          controlCenterRevisions.remove(owner)
+          controlCenterOwners.remove(owner)
+        }
         "ON_START" -> {
-          val revision = materialRevision.get()
-          if (controlCenterRevisions[owner] == revision) return@afterNative
-          val lifecycleOwner = profile.lifecycleField.get(owner) ?: return@afterNative
-          val state = (profile.lifecycleState.invoke(lifecycleOwner) as? Enum<*>)?.name
-          if (state != "STARTED" && state != "RESUMED") return@afterNative
-          val repository = profile.materialRepository.get(owner) ?: return@afterNative
-          val flow = profile.materialFlow.invoke(repository) ?: return@afterNative
-          val mode = profile.materialValue.invoke(flow) ?: return@afterNative
-          if (profile.disabledModeClass.isInstance(mode)) return@afterNative
-          val children = profile.childControllers.get(owner) as? List<*> ?: return@afterNative
-          profile.updateThemeResources.invoke(owner)
-          children.filterNotNull().forEach { profile.dispatchMaterialModeChanged.invoke(it, mode) }
-          controlCenterRevisions[owner] = revision
-          Log.i(TAG, "Control center materials refreshed at native start; revision=$revision")
+          controlCenterOwners[owner] = profile
+          hostBridge.syncForStartedControlCenter()
+          refreshControlCenterOwnerIfStarted(profile, owner)
         }
       }
     })
@@ -191,6 +246,23 @@ internal class SystemUiMaterialControlCenterFeature(
     xposed.log(Log.INFO, TAG, "Control center materials refresh at the native STARTED boundary")
   }
 
+  private fun refreshControlCenterOwnerIfStarted(profile: SystemUiControlCenterRefreshProfile, owner: Any) {
+    val revision = materialRevision.get()
+    if (controlCenterRevisions[owner] == revision) return
+    val lifecycleOwner = profile.lifecycleField.get(owner) ?: return
+    val state = (profile.lifecycleState.invoke(lifecycleOwner) as? Enum<*>)?.name
+    if (state != "STARTED" && state != "RESUMED") return
+    val repository = profile.materialRepository.get(owner) ?: return
+    val flow = profile.materialFlow.invoke(repository) ?: return
+    val mode = profile.materialValue.invoke(flow) ?: return
+    if (profile.disabledModeClass.isInstance(mode)) return
+    val children = profile.childControllers.get(owner) as? List<*> ?: return
+    profile.updateThemeResources.invoke(owner)
+    children.filterNotNull().forEach { profile.dispatchMaterialModeChanged.invoke(it, mode) }
+    controlCenterRevisions[owner] = revision
+    Log.i(TAG, "Control center materials refreshed at native start; revision=$revision")
+  }
+
   private fun refreshSmallTile(profile: ControlCenterSmallTileRefreshProfile, owner: Any) {
     if ((owner as? View)?.isAttachedToWindow != true) return
     val revision = materialRevision.get()
@@ -220,26 +292,22 @@ internal class SystemUiMaterialControlCenterFeature(
   }
 
   /** OEM calls finish first. Only our optional refresh can fail without escaping. */
-  private fun afterNative(action: (XposedInterface.Chain) -> Unit): XposedInterface.Hooker {
-    val guard = optionalGuard("material refresh")
-    return XposedInterface.Hooker { chain ->
+  private fun afterNative(action: (XposedInterface.Chain) -> Unit): XposedInterface.Hooker =
+    XposedInterface.Hooker { chain ->
       if (!lifecycle.enter()) chain.proceed() else try {
         val result = chain.proceed()
-        refreshOnMainThread(guard) { action(chain) }
+        refreshOnMainThread(refreshGuard) { action(chain) }
         result
       } finally { lifecycle.leave() }
     }
-  }
 
-  private fun beforeNative(action: (XposedInterface.Chain) -> Unit): XposedInterface.Hooker {
-    val guard = optionalGuard("material refresh")
-    return XposedInterface.Hooker { chain ->
+  private fun beforeNative(action: (XposedInterface.Chain) -> Unit): XposedInterface.Hooker =
+    XposedInterface.Hooker { chain ->
       if (!lifecycle.enter()) chain.proceed() else try {
-        refreshOnMainThread(guard) { action(chain) }
+        refreshOnMainThread(refreshGuard) { action(chain) }
         chain.proceed()
       } finally { lifecycle.leave() }
     }
-  }
 
   private fun refreshOnMainThread(guard: SystemUiHookGuard, action: () -> Unit) {
     if (Looper.myLooper() != Looper.getMainLooper()) return

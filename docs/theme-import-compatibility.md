@@ -216,3 +216,56 @@ Themes Xposed modules (such as ThemeKit) identified five structural weaknesses a
   disconnect, and `Themes import bridge retired` errors up to 3 times (`250 ms` / `500 ms` backoff)
   while guaranteeing `action` never runs more than once. `NativeIconPackManager.formatImportFailureMessage`
   replaces R8-minified exception names (such as `wp5:`) with stable diagnostic labels.
+
+## Themes 11.6.2.2 (11622) audit, hardening, and 5-version verification (December 3)
+
+DexSQL inspection of `com.android.thememanager` `11.6.2.2` (`versionCode=11622`,
+`minSdkVersion=34`, `targetSdkVersion=35`, `compileSdkVersion=36`, 6 DEX files,
+SHA-256 `9898efd265886aad1aa50dddbfc5977dc13450c77c1021f009ee75d6699c1ec4`,
+signing cert `c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`, retained at
+`.artifacts/inputs/themes/Themes-11622.apk`) against `11.6.0.0` (`11600`) confirmed full
+compatibility and surfaced targeted runtime hardening:
+
+- **Bytecode & manifest diff (`11600` -> `11622`)**:
+  - 11 of the 12 previous `ThemeImportProfile` roles have 100% identical `opcode_hex`.
+  - The sole changed role (`downloadRights`, `DrmService.k`) grew from 236 to 263 opcodes only to
+    add an early return after `copy MILanPro rights` and a trailing `DrmRightsLogger` telemetry
+    call; its signature, `GettingRightsResponse(int)` constructor, and `RIGHTS_SUCCESS = 100000`
+    are unchanged.
+  - `ThemePCService`, `IThemePCService$Stub` (opcodes `2`/`5`), `ThemeProvider.call`,
+    `ThemeRuntimeDataProvider.query`, `ThemeDetailActivity` (`onCreate`/`v0af`/`yqrt`),
+    `ApplyValidateThemeTask` fields (1 `Set`, 1 `Resource`), and manifest `exported="true"`
+    contracts are unchanged.
+- **Unambiguous `LiveData.removeObserver` role (`theme-import-roles-v3:`)**:
+  - DexSQL confirmed that obfuscated `androidx.lifecycle.LiveData` declares two `(Observer) -> void`
+    methods (`h` with literal `"removeObserver"` and `x2` with literal `"observeForever"`), so the
+    old signature-only fallback in `NativeIconAutoApply` could invoke `observeForever` during
+    cleanup or API 102 retirement.
+  - `ThemeImportProfile` now resolves `"removeObserver"` as its 13th role (bumping the cache
+    identity prefix to `theme-import-roles-v3:` so warm `v2` caches automatically re-inspect),
+    requires `downloadRights` to invoke `GettingRightsResponse.<init>`, and fails closed when
+    `lookup` matches multiple `ViewLocalResource` callers.
+- **Auto-apply, appearance-variant, and bridge hardening**:
+  - `NativeIconAutoApply` uses the resolved `removeObserver` method, validates the observer contract
+    and attaches the observer before consuming the single-use ticket under a shared lock, switches
+    deferred callbacks to a single main-thread `Handler` with `WeakReference` capture, and
+    deduplicates status-`98` completion. `ThemeIconImportRuntime.retire()` cancels pending
+    `detailReady` posts both when closing admission and after draining admitted hooks.
+  - `IconPackImportMonitor` passes the request's user-scoped `Context` to `authorizeAutoApply` and
+    rolls back only what a failed appearance registration changed (restoring replaced or evicted
+    entries in `ConvertedIconRuntime` without deleting a previously working registration).
+  - `ThemeAppearanceVariants` writes content-addressed `<sha256>.icons` copies before atomic
+    receipt persistence (falling back to legacy `light.icons`/`dark.icons`), verifies active-file
+    identity in `sync()` before updating `known` or `Prepared`, and ages out fresh preview exports
+    after 60 s instead of sweeping them immediately.
+  - `ThemePcBridge.verifyPcBinder` classifies dead binders, empty post-death descriptors, and
+    `RemoteException` during `interfaceDescriptor` or `READ_DIAGNOSTIC` as retryable transport
+    failures; `ConvertedIconGrants.validates` aligns field/null checks with `ThemeConvertedGuard`.
+- **5-version real-device verification (`pandora` / Xiaomi 17 Pro `OS4.0.8.0.XBLCNXM`, SDK 37)**:
+  - `ThemeImportProfileDeviceTest` passed `OK (2 tests)` in `2.114s` across all 5 real MIUI Themes
+    APKs (`11.5.4.0/11540`, `11.5.4.1/11541`, `11.5.6.0/11560`, `11.6.0.0/11600`, and live
+    installed `11.6.2.2/11622`), resolving all 13 roles (including `LiveData.h(Observer)` as
+    `removeObserver`, `260–494 ms` per APK) and rejecting an unrelated APK.
+  - Note: live icon-pack import and auto-apply were not triggered on `pandora` to preserve the
+    device's active theme and launcher state; API 102 hot reload of `com.android.thememanager`
+    `11.6.2.2` (`11622`) was verified in place after installing the clean Release APK.

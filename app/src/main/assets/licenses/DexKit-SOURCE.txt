@@ -1,13 +1,13 @@
 KeiHome - DexKit source access and rebuilding
 
 Library distributed without source modifications:
-  org.luckypray:dexkit:2.3.0
+  org.luckypray:dexkit:2.3.1
   AAR SHA-256:
-  8df532c4126b58490667f71127dc57aef62ccf3578d1d17330f2a1cb8836218e
+  da4448017a2a66dd299da2a300db05987e253aa6e865ad7a7879a7a48906b373
 
 DexKit corresponding source and build files:
-  https://github.com/LuckyPray/DexKit/tree/2.3.0
-  https://github.com/LuckyPray/DexKit/archive/refs/tags/2.3.0.tar.gz
+  https://github.com/LuckyPray/DexKit/tree/2.3.1
+  https://github.com/LuckyPray/DexKit/archive/refs/tags/2.3.1.tar.gz
 
 Obtain the full native Core/, JNI adapter, JVM sources, build scripts and
 any referenced submodules/dependencies at the revisions used by that tag.
@@ -41,7 +41,7 @@ published, and it is not a substitute for providing that archive/access.
 Rebuilding with a compatible modified DexKit
 
 1. Obtain the exact KeiHome source corresponding to the APK and DexKit
-   2.3.0's full source. Make the intended library changes and build an Android
+   2.3.1's full source. Make the intended library changes and build an Android
    AAR using DexKit's build scripts and their declared toolchain. Keep the
    JNI entry points and JVM API compatible, and include arm64-v8a.
 
@@ -61,7 +61,7 @@ Rebuilding with a compatible modified DexKit
 
 3. Use the checked-in Gradle wrapper and the toolchain versions declared
    by the corresponding KeiHome revision. The revision accompanying this
-   notice uses Android SDK 37, NDK 30.0.16248370, CMake 4.1.2 and Java 17
+   notice uses Android SDK 37, NDK 30.0.16248370, CMake 4.1.2 and Java 21
    compilation. Resolve the pinned dependencies; settings.gradle.kts also
    declares a MIUIX snapshot repository. If that exact snapshot requires
    credentials or is no longer accessible, the distributor must provide

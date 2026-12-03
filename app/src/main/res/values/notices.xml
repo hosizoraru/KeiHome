@@ -19,7 +19,7 @@
     <string name="notices_search_empty">No matching components. Try another project name or license.</string>
     <string name="notices_copy_document">Copy complete document</string>
     <string name="notices_back_gesture_thanks">Thanks to wxxsfxyzm and MiuiBackGestureHook contributors for the research reference on native hook infrastructure, hook-page lifecycle and HyperOS process activation. This acknowledgement describes reference research; it does not claim that gesture implementation code is bundled. Apache License 2.0.</string>
-    <string name="notices_role_miuix">Interface, navigation, preferences and blur · Apache 2.0</string>
+    <string name="notices_role_miuix">Interface, navigation, glass, preferences and symbol icons · Apache 2.0</string>
     <string name="notices_role_android">Android and Compose infrastructure · Apache 2.0</string>
     <string name="notices_role_compose">Compose multiplatform components · Apache 2.0</string>
     <string name="notices_role_kotlin">Language runtime · Apache 2.0</string>

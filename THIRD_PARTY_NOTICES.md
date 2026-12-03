@@ -38,7 +38,7 @@ The core artifact also brings these runtime dependencies:
   David McIntosh, Robert Becho, Google Inc., Veronika Zenz, Owen Kaser,
   Gregory Ssi-Yan-Kai, and Rory Graves. See `licenses/Apache-2.0.txt`.
 - SLF4J API 2.0.18, MIT. See `licenses/SLF4J-MIT.txt`.
-- Apache Commons Codec 1.22.0, Apache-2.0. See `licenses/Apache-2.0.txt`
+- Apache Commons Codec 1.22.1, Apache-2.0. See `licenses/Apache-2.0.txt`
   and the upstream notice in `licenses/Commons-Codec-NOTICE.txt`.
 
 ## CommonMark
@@ -86,12 +86,12 @@ and historical licenses are presented separately from current dependencies.
 
 ## MIUIX
 
-KeiHome uses the MIUIX UI, icons, preferences, navigation, blur, material, glass
-and glass-icons modules under Apache 2.0. The current pinned snapshot is
-`0.9.5-a09d4f32-SNAPSHOT`.
+KeiHome uses `miuix-icons-symbol`, `miuix-squircle`, `miuix-core`, `miuix-ui`,
+`miuix-nav`, `miuix-glass`, `miuix-preference`, `miuix-blur` and `miuix-material`
+under Apache 2.0. The current pinned snapshot is `0.9.5-66f39e7e-SNAPSHOT`.
 The full Apache 2.0 text is bundled as `assets/licenses/Apache-2.0.txt`.
 
-Source: <https://github.com/compose-miuix-ui/miuix/tree/a09d4f32>
+Source: <https://github.com/compose-miuix-ui/miuix/tree/66f39e7e>
 
 ## AndroidX, Compose, Kotlin and supporting libraries
 
@@ -117,11 +117,11 @@ and are shown in their in-App component details:
 The libxposed API itself is a compile-only framework contract rather than a
 bundled implementation.
 
-## Zipflinger 9.5.1 and Android Tools Annotations 32.5.1
+## Zipflinger 9.5.3 and Android Tools Annotations 32.5.3
 
-KeiHome uses `com.android:zipflinger:9.5.1` for runtime ZIP archive access and
+KeiHome uses `com.android:zipflinger:9.5.3` for runtime ZIP archive access and
 entry copying. Its runtime dependency is
-`com.android.tools:annotations:32.5.1`. Both are Android Open Source Project
+`com.android.tools:annotations:32.5.3`. Both are Android Open Source Project
 components licensed under the Apache License, Version 2.0.
 
 Zipflinger source attribution: Copyright (C) 2019 The Android Open Source Project.
@@ -129,18 +129,18 @@ The Android Tools Annotations NOTICE records:
 Copyright (c) 2005-2013, The Android Open Source Project.
 
 The full Apache 2.0 license is bundled as `assets/licenses/Apache-2.0.txt`.
-The complete, unmodified NOTICE from the Android Tools Annotations 32.5.1 JAR
+The complete, unmodified NOTICE from the Android Tools Annotations 32.5.3 JAR
 is retained as `assets/licenses/AndroidTools-NOTICE.txt`. Android Tools
 Annotations is attributed separately from JetBrains Annotations.
 
 - Zipflinger source and README:
   <https://android.googlesource.com/platform/tools/base/+/mirror-goog-studio-main/zipflinger/README.md>
 - Zipflinger publication and runtime dependency declaration:
-  <https://dl.google.com/dl/android/maven2/com/android/zipflinger/9.5.1/zipflinger-9.5.1.pom>
+  <https://dl.google.com/dl/android/maven2/com/android/zipflinger/9.5.3/zipflinger-9.5.3.pom>
 - Android Tools Annotations source:
   <https://android.googlesource.com/platform/tools/base/+/mirror-goog-studio-main/annotations/>
 - Android Tools Annotations publication:
-  <https://dl.google.com/dl/android/maven2/com/android/tools/annotations/32.5.1/annotations-32.5.1.pom>
+  <https://dl.google.com/dl/android/maven2/com/android/tools/annotations/32.5.3/annotations-32.5.3.pom>
 
 ## libc++ build dependency
 
@@ -162,16 +162,17 @@ are included in `app/src/main/assets/licenses/MMKV-BSD-3-Clause.txt`.
 Copyright (C) 2018 THL A29 Limited, a Tencent company.
 Source: <https://github.com/Tencent/MMKV/tree/v2.4.3>
 
-## DexKit 2.3.0
+## DexKit 2.3.1
 
-KeiHome distributes the unmodified `org.luckypray:dexkit:2.3.0` Android
+KeiHome distributes the unmodified `org.luckypray:dexkit:2.3.1` Android
 library for bounded runtime DEX contract discovery. DexKit's Java/Kotlin
 portions are licensed under the Apache License 2.0. Its native `Core/`
 implementation is licensed under the GNU Lesser General Public License 3.0
 (LGPL-3.0).
 
-- Exact corresponding source: <https://github.com/LuckyPray/DexKit/tree/2.3.0>
-- DexKit license details: <https://github.com/LuckyPray/DexKit/blob/2.3.0/README.md#license>
+- Exact corresponding source: <https://github.com/LuckyPray/DexKit/tree/2.3.1>
+- DexKit license details: <https://github.com/LuckyPray/DexKit/blob/2.3.1/README.md#license>
+- AAR SHA-256: `da4448017a2a66dd299da2a300db05987e253aa6e865ad7a7879a7a48906b373`
 - Apache License 2.0: `app/src/main/assets/licenses/DexKit-Apache-2.0.txt`
 - LGPL-3.0 for DexKit `Core/`: `app/src/main/assets/licenses/DexKit-LGPL-3.0.txt`
 - GNU GPL 3.0 incorporated by the LGPL: `app/src/main/assets/licenses/GPL-3.0.txt`
@@ -195,10 +196,10 @@ APK distribution must supply the matching source access.
 ## MaterialKolor color utilities
 
 Wallpaper quantization, seed ranking and tonal schemes use MaterialKolor's
-`material-color-utilities` 6.0.0, the same engine already used by MIUIX.
+`material-color-utilities` 6.1.0, the same engine already used by MIUIX.
 No Material UI components are included through this dependency.
 
-Source: <https://github.com/jordond/MaterialKolor/tree/6.0.0>
+Source: <https://github.com/jordond/MaterialKolor/tree/6.1.0>
 
 MaterialKolor's generated color engine is derived from Google's Kotlin
 Material Color Utilities under Apache 2.0. The MaterialKolor project itself

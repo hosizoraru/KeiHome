@@ -18,7 +18,7 @@
     <string name="notices_search_empty">該当するコンポーネントがありません。別のプロジェクト名やライセンスをお試しください。</string>
     <string name="notices_copy_document">文書全体をコピー</string>
     <string name="notices_back_gesture_thanks">ネイティブ Hook 基盤、Hook ページのライフサイクル、HyperOS のプロセス起動に関する研究の参考として、wxxsfxyzm と MiuiBackGestureHook の貢献者に感謝します。この謝辞は参考研究を示し、ジェスチャーの実装コードが同梱されていることを意味しません。Apache License 2.0。</string>
-    <string name="notices_role_miuix">UI、ナビゲーション、設定とぼかし · Apache 2.0</string>
+    <string name="notices_role_miuix">UI、ナビゲーション、ガラス質感、設定とシンボルアイコン · Apache 2.0</string>
     <string name="notices_role_android">Android と Compose の基盤 · Apache 2.0</string>
     <string name="notices_role_compose">Compose のマルチプラットフォーム機能 · Apache 2.0</string>
     <string name="notices_role_kotlin">言語ランタイム · Apache 2.0</string>

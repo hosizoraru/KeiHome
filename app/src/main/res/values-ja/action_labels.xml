@@ -11,5 +11,5 @@
     <string name="action_label_processing">処理中</string>
     <string name="action_label_search">検索</string>
     <string name="action_label_match">照合</string>
-    <string name="notices_role_icons">MIUIX にない操作・ナビゲーション用アイコンを補います。</string>
+    <string name="notices_role_icons">MIUIX にない操作・ナビゲーション用アイコンを補います · ISC / MIT</string>
 </resources>

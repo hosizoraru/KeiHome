@@ -195,3 +195,26 @@ HyperOS 锁屏进入「我的搭配」（`com.miui.aod/com.miui.keyguard.editor.
 子层 `KeiHome wallpaper dim` 以 `SOLID_COLOR` 硬件合成维持 `alpha = 0.25`，
 锁屏景深主体与背景亮度一致，锁屏进入「我的搭配」无桌面透出；深浅色往返、平台 `0.40 → 0.0`
 基线叠加与 API 102 热重载（核心进程保持原 PID）均符合预期。
+
+## 全屏 AOD 与多区域后置 `RenderEffect` 景深调暗重写（v1.21.0）
+
+### 根因与架构重写
+
+在 `pandora`（Xiaomi 17 Pro，`OS4.0.8.0.XBLCNXM`）实机分析 `MiuiSystemUI.apk` 与 `libsurfaceflinger.so` / `libmisurfaceflinger.so` 发现两个历史根因：
+
+1. **渲染顺序失配（非交换律）**：SurfaceFlinger 先对 `Wallpaper BBQ wrapper-lock` 执行 `RE_MiWallpaperAnim_yahei` 着色器（含非线性亮度映射 `uDarkenType = 0` 与全屏 AOD 线性压暗 `uDarkenType = 1`），再叠画 KeiHome 的黑色子层 `KeiHome wallpaper dim`（结果为 `yahei(C) * (1 - d)`）。旧版 `KeyguardDepthDimming` 对 `deducted_image_view` 设置 `ImageView.setColorFilter(LightingColorFilter)`，执行于 `View.setRenderEffect(yahei)` 之前（结果为 `yahei(C * (1 - d))`），导致亮息屏过渡与全屏 AOD 下主体与背景亮度分裂。
+2. **多景深与副屏区域缺口及控制链路分散**：除静态景深 `deducted_image_view` 外，HyperOS 4 还存在视频景深双 `TextureView`（`VideoDepthSurfaceHolder.{foregroundTextureView, backgroundTextureView}`）与背屏/副屏模板（`BaseTinyTemplateView.{mWallpaperLayer, mDepthViewLayer}`，无视图 ID 且参与 `RecyclerView` 回收）；同时旧版在 `LauncherActivityConfigHook`、`WallpaperDimmingControl`、`WallpaperSurfaceDimming` 之间存在重复广播与跨线程锁屏图层写入。
+
+重写后的单源链路：
+
+- **三场景模型（`WallpaperDimScene`: `HOME` / `LOCK` / `AOD`）**：`WallpaperDimmingPreferences` 新增 `aod_percent`（缺省 `null` 自动跟随锁屏强度），`WallpaperDimmingSettingsCard` 在 HyperOS 可调模式下提供「桌面 / 锁屏 / 息屏」三标签，并修复 ColorOS 预览读取原值而非固定 `24%` 的旧缺陷。
+- **`system_server` 单一权威源**：`WallpaperDimStateMachine` 正交维护 `keyguardLocked` 与按 `displayId` 隔离的 `dozingDisplays`（主屏兼顾 HyperOS LTPO 全屏 AOD 在 `mWakefulness=Dozing` 初期约 5 秒仍保持 `Display.STATE_ON` 的窗口，副屏严格仅看自身 `DOZE`/`DOZE_SUSPEND`）。所有 `WallpaperDimOverlayHost` 操作串行归口至 `KeiHomeLauncherControl` 线程，单次 `mGlobalLock` 内完成父表面解析与子层创建，事务提交与旧层释放位于锁外；`WallpaperDimmingControl` 统一派发带单调 `seq` 的权威状态广播给 SystemUI。
+- **SystemUI 后置 `RenderEffect` 与无锁快路径**：通过 `View.setRenderEffect` 钩子在 OEM 效果（如 `yahei`、`blackStatusEffect`/`dimBlurEffect`）**之后**串联对角 RGB 缩放 `ColorMatrixColorFilter`（零平移、alpha = 1，无白边/黑晕且与 `ColorLayer` 数学等价），非跟踪视图经无锁快照数组直通绕过；覆盖静态景深、视频景深与 `BaseTinyTemplateView`（含 `onRecycled` 清理），并自动清理旧版遗留的 `LightingColorFilter`。退场及 API 102 热重载完整还原原始 OEM `RenderEffect`。
+
+### 真机实测回执（2026-12-03，`pandora`）
+
+- **设备与版本**：Xiaomi 17 Pro（`25098PN5AC`，`OS4.0.8.0.XBLCNXM`，Android 17 SDK 37，全屏 AOD 开启），原地覆盖安装两轮（`versionCode=121001042` / 后续补丁），`system_server`（PID `25640`）、`com.android.systemui`（PID `20101`）、`com.miui.home`（PID `1690`）均未重启，LSPosed 日志 `NO_WARN_OR_ERR`。
+- **锁屏 `25%` vs 全屏 AOD `80%` 实时切换**：
+  - 锁屏亮屏：`KeiHome wallpaper dim`（桌面 `0.25` / 锁屏 `0.25`）。
+  - 息屏 `+1.5s`（`mWakefulness=Dozing`，`mState=ON`）：锁屏/AOD 图层即刻切至 `a:0.799805`（桌面维持 `0.25`），消除 5 秒延迟跳暗；唤醒 `+1.5s` 即刻回弹 `0.25`。
+  - 像素级核验（理论比值 `(1 - 0.57) * (1 - 0.80) / (1 - 0.25) = 0.1147`）：背景右上 `0.1155`、前景围巾 `0.1147`、前景面部 `0.1146`，主体与背景四位小数吻合。测试后已恢复用户原始 `25%` 配置。

@@ -5,24 +5,25 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.view.View
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Uses the resolved native apply task, with an import-bound, single-use authorization. */
-internal class NativeIconAutoApply(private val apply: Method) {
+internal class NativeIconAutoApply(private val apply: Method, private val removeObserver: Method) {
   private class ActiveObserver(
     val live: WeakReference<Any>,
-    val removeObserver: Method?,
     val observer: Any,
-    val decor: WeakReference<View>,
-    @Volatile var finishTask: Runnable? = null,
-  )
+  ) {
+    val finishScheduled = AtomicBoolean()
+    @Volatile var finishTask: Runnable? = null
+  }
 
+  private val mainHandler = Handler(Looper.getMainLooper())
   private val activeLock = Any()
   private val active = mutableListOf<ActiveObserver>()
 
@@ -31,11 +32,11 @@ internal class NativeIconAutoApply(private val apply: Method) {
     if (code != "icons" || activity.isFinishing || activity.isDestroyed) return
     val id = resource.javaClass.getMethod("getLocalId").invoke(resource) as? String ?: return
     val store = activity.getSharedPreferences(STORE, Context.MODE_PRIVATE)
-    if (!validAutoApplyTicket(token, id, store.getString("token", null), store.getString("local", null),
-        store.getLong("at", -1), SystemClock.elapsedRealtime(), store.getBoolean("used", true))) return
-    check(store.edit().putBoolean("used", true).commit())
-    android.util.Log.i("KeiHomeAutoApply", "Starting native icons apply token=$token component=$id")
-    activity.intent.removeExtra(EXTRA)
+    val ticketValid = synchronized(ticketLock) {
+      validAutoApplyTicket(token, id, store.getString("token", null), store.getString("local", null),
+        store.getLong("at", -1), SystemClock.elapsedRealtime(), store.getBoolean("used", true))
+    }
+    if (!ticketValid) return
     // ApplyThemeTask mutates the existing ThemeStatus and emits nothing for a null value.
     val statusClass = Class.forName("com.android.thememanager.router.app.entity.ThemeStatus", false,
       resource.javaClass.classLoader)
@@ -45,13 +46,12 @@ internal class NativeIconAutoApply(private val apply: Method) {
       it.parameterCount == 2 && it.parameterTypes[0].isInstance(activity) && it.parameterTypes[1].isInterface
     }
     val observerType = observe.parameterTypes[1]
-    val removeObserver = live.javaClass.methods.firstOrNull {
-      it.name == "removeObserver" && it.parameterCount == 1 && it.parameterTypes[0] == observerType
-    } ?: live.javaClass.methods.firstOrNull {
-      it.parameterCount == 1 && it.parameterTypes[0] == observerType && it.returnType == Void.TYPE
-    }
     val change = observerType.methods.single { it.parameterCount == 1 && it.returnType == Void.TYPE }.name
-    var tracked: ActiveObserver? = null
+    require(removeObserver.declaringClass.isInstance(live) && removeObserver.parameterCount == 1 &&
+      removeObserver.parameterTypes[0] == observerType && removeObserver.returnType == Void.TYPE)
+    val activityRef = WeakReference(activity)
+    val liveRef = WeakReference(live)
+    lateinit var entry: ActiveObserver
     val observer = Proxy.newProxyInstance(observerType.classLoader, arrayOf(observerType)) { proxy, method, args ->
       when (method.name) {
         "hashCode" -> System.identityHashCode(proxy)
@@ -61,87 +61,104 @@ internal class NativeIconAutoApply(private val apply: Method) {
           if (method.name == change) {
             val status = args?.firstOrNull()
             if (status != null && status.javaClass.getField("status").getInt(status) == 98 &&
-              !activity.isFinishing && !activity.isDestroyed) {
-              android.util.Log.i("KeiHomeAutoApply", "Native icons apply task completed token=$token component=$id")
-              val task = Runnable {
-                tracked?.let { entry ->
-                  synchronized(activeLock) { active.remove(entry) }
-                  try { entry.removeObserver?.invoke(live, proxy) } catch (_: Throwable) {}
+              entry.finishScheduled.compareAndSet(false, true)) {
+              val owner = activityRef.get()
+              if (owner == null || owner.isFinishing || owner.isDestroyed) {
+                detach(entry)
+              } else {
+                android.util.Log.i("KeiHomeAutoApply", "Native icons apply task completed token=$token component=$id")
+                val task = Runnable {
+                  entry.finishTask = null
+                  detach(entry)
+                  activityRef.get()?.let { current ->
+                    if (!current.isDestroyed && !current.isFinishing) {
+                      current.setResult(Activity.RESULT_OK)
+                      current.finish()
+                    }
+                  }
                 }
-                if (!activity.isDestroyed && !activity.isFinishing) {
-                  activity.setResult(Activity.RESULT_OK)
-                  activity.finish()
+                entry.finishTask = task
+                if (!mainHandler.post(task)) {
+                  entry.finishTask = null
+                  detach(entry)
                 }
               }
-              tracked?.finishTask = task
-              activity.window.decorView.post(task)
             }
           }
           null
         }
       }
     }
-    val entry = ActiveObserver(WeakReference(live), removeObserver, observer, WeakReference(activity.window.decorView))
-    tracked = entry
+    entry = ActiveObserver(liveRef, observer)
     synchronized(activeLock) {
-      active.removeAll { it.live.get() == null }
+      active.removeAll { it.live.get() == null && it.finishTask == null }
       active += entry
     }
     // Lifecycle-bound observation is also explicitly detached during API 102 retirement so an
     // active ApplyThemeTask or ThemeDetailActivity never pins a retired module ClassLoader.
     try {
       observe.invoke(live, activity, observer)
+      val consumed = synchronized(ticketLock) {
+        if (!validAutoApplyTicket(token, id, store.getString("token", null), store.getString("local", null),
+            store.getLong("at", -1), SystemClock.elapsedRealtime(), store.getBoolean("used", true))) {
+          false
+        } else {
+          check(store.edit().putBoolean("used", true).commit())
+          true
+        }
+      }
+      if (!consumed) {
+        detach(entry)
+        return
+      }
+      activity.intent.removeExtra(EXTRA)
+      android.util.Log.i("KeiHomeAutoApply", "Starting native icons apply token=$token component=$id")
       apply.invoke(null, activity, "icons", resource, 1, 63, false, live, false, false, true, true)
     } catch (failure: Throwable) {
-      synchronized(activeLock) { active.remove(entry) }
-      try { removeObserver?.invoke(live, observer) } catch (_: Throwable) {}
+      entry.finishTask?.let { task ->
+        entry.finishTask = null
+        mainHandler.removeCallbacks(task)
+      }
+      detach(entry)
       throw failure
     }
   }
 
+  private fun detach(entry: ActiveObserver): Boolean {
+    val live = entry.live.get()
+    if (live != null && runCatching { removeObserver.invoke(live, entry.observer) }.isFailure) return false
+    synchronized(activeLock) { active.remove(entry) }
+    return true
+  }
+
   /** Detach any live LiveData Proxy observers on the main thread before API 102 retirement. */
   fun detachAll(timeoutMillis: Long = 500L): Boolean {
-    val snapshot = synchronized(activeLock) {
-      active.removeAll { it.live.get() == null }
-      active.toList()
-    }
+    val snapshot = synchronized(activeLock) { active.toList() }
     if (snapshot.isEmpty()) return true
-    val main = Handler(Looper.getMainLooper())
     val detach = {
       var allDetached = true
       for (entry in snapshot) {
-        entry.finishTask?.let { task -> entry.decor.get()?.removeCallbacks(task) }
-        val live = entry.live.get()
-        if (live != null) {
-          val method = entry.removeObserver
-          if (method != null) {
-            if (runCatching { method.invoke(live, entry.observer) }.isFailure) {
-              allDetached = false
-            } else {
-              synchronized(activeLock) { active.remove(entry) }
-            }
-          } else {
-            allDetached = false
-          }
-        } else {
-          synchronized(activeLock) { active.remove(entry) }
+        entry.finishTask?.let { task ->
+          entry.finishTask = null
+          mainHandler.removeCallbacks(task)
         }
+        if (!detach(entry)) allDetached = false
       }
       allDetached
     }
-    if (Looper.myLooper() == main.looper) return detach()
+    if (Looper.myLooper() == mainHandler.looper) return detach()
     val future = FutureTask(detach)
-    if (!main.postAtFrontOfQueue(future)) return false
+    if (!mainHandler.postAtFrontOfQueue(future)) return false
     return try {
       future.get(timeoutMillis, TimeUnit.MILLISECONDS)
     } catch (_: TimeoutException) {
       future.cancel(false)
-      main.removeCallbacks(future)
+      mainHandler.removeCallbacks(future)
       false
     } catch (_: InterruptedException) {
       Thread.currentThread().interrupt()
       future.cancel(false)
-      main.removeCallbacks(future)
+      mainHandler.removeCallbacks(future)
       false
     } catch (_: Exception) {
       false
@@ -151,13 +168,16 @@ internal class NativeIconAutoApply(private val apply: Method) {
   companion object {
     private const val STORE = "keihome_auto_apply"
     private const val EXTRA = "keihome.AUTO_APPLY_TOKEN"
+    private val ticketLock = Any()
     fun authorize(context: Context, token: String, id: String): Boolean {
       require(token.matches(Regex("[0-9a-f-]{36}")) && id.matches(Regex("[A-Za-z0-9_-]{1,128}")))
-      val store = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
-      if (store.getString("token", null) == token)
-        return store.getString("local", null) == id && !store.getBoolean("used", true)
-      return store.edit().putString("token", token).putString("local", id)
-        .putLong("at", SystemClock.elapsedRealtime()).putBoolean("used", false).commit()
+      synchronized(ticketLock) {
+        val store = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
+        if (store.getString("token", null) == token)
+          return store.getString("local", null) == id && !store.getBoolean("used", true)
+        return store.edit().putString("token", token).putString("local", id)
+          .putLong("at", SystemClock.elapsedRealtime()).putBoolean("used", false).commit()
+      }
     }
   }
 }

@@ -132,10 +132,12 @@ internal class ConvertedIconGrants(
     val active = File(path)
     if (path != "/data/system/theme/icons" || active.canonicalPath != path || !active.isFile) return false
     val fields = task.javaClass.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }
-    val codesField = fields.single { Set::class.java.isAssignableFrom(it.type) }.apply { isAccessible = true }
+    val codesField = fields.singleOrNull { Set::class.java.isAssignableFrom(it.type) } ?: return false
+    codesField.isAccessible = true
     if (codesField.get(task) != setOf("icons")) return false
-    val resourceField = fields.single { it.type == resourceClass }.apply { isAccessible = true }
-    val applied = snapshot(requireNotNull(resourceField.get(task)))
+    val resourceField = fields.singleOrNull { it.type == resourceClass } ?: return false
+    resourceField.isAccessible = true
+    val applied = snapshot(resourceField.get(task) ?: return false)
     if (!applied.hasNoStoreId) return false
     val ctx = iconContext()
     approvals.load { read(context) }

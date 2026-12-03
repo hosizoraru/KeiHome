@@ -13,7 +13,6 @@ import android.os.Parcel
 import android.os.Process
 import android.util.Log
 import android.util.Pair
-import android.view.View
 import io.github.libxposed.api.XposedInterface
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
@@ -43,8 +42,8 @@ internal class ThemeIconImportRuntime(
   @Volatile private var convertedGuard: ThemeConvertedGuard? = null
   @Volatile private var appearanceVariants: ThemeAppearanceVariants? = null
   @Volatile private var automaticApply: NativeIconAutoApply? = null
-  private class PendingAutoApplyPost(val decor: WeakReference<View>, val task: Runnable)
-  private val pendingAutoApplyPosts = mutableListOf<PendingAutoApplyPost>()
+  private val mainHandler = Handler(Looper.getMainLooper())
+  private val pendingAutoApplyPosts = mutableListOf<Runnable>()
 
   private fun appearance(context: Context): ThemeAppearanceVariants =
     appearanceVariants ?: synchronized(this) {
@@ -81,8 +80,11 @@ internal class ThemeIconImportRuntime(
         listOf(5, 7, 8, 9, 10).all { p[it] == Boolean::class.javaPrimitiveType })
     }
     require(apply.returnType == Void.TYPE && Modifier.isStatic(apply.modifiers))
+    val removeObserver = profile["removeObserver"]
+    require(removeObserver.returnType == Void.TYPE && !Modifier.isStatic(removeObserver.modifiers) &&
+      removeObserver.parameterCount == 1 && removeObserver.declaringClass.isAssignableFrom(apply.parameterTypes[6]))
     val detailReady = profile["detailReady"]
-    val automatic = NativeIconAutoApply(apply).also { automaticApply = it }
+    val automatic = NativeIconAutoApply(apply, removeObserver).also { automaticApply = it }
     val validate = profile["validate"]
     require(validate.returnType == Pair::class.java && !Modifier.isStatic(validate.modifiers))
     // Resolve the complete installed-DEX contract before changing hooks. Registration stays unavailable
@@ -192,24 +194,23 @@ internal class ThemeIconImportRuntime(
             val code = chain.getArg(1) as String
             // The local resource arrives during onCreate. Let the native activity reach
             // STARTED before applying, so lifecycle observers receive every status.
-            val decor = activity.window.decorView
-            lateinit var tracked: PendingAutoApplyPost
-            val postTask = Runnable {
-              synchronized(pendingAutoApplyPosts) { pendingAutoApplyPosts.remove(tracked) }
+            val activityRef = WeakReference(activity)
+            val resourceRef = WeakReference(readyResource)
+            lateinit var postTask: Runnable
+            postTask = Runnable {
+              synchronized(pendingAutoApplyPosts) { pendingAutoApplyPosts.remove(postTask) }
               if (gate.enter()) try {
-                try { automatic.resourceReady(activity, readyResource, code) }
+                val targetActivity = activityRef.get() ?: return@Runnable
+                val targetResource = resourceRef.get() ?: return@Runnable
+                try { automatic.resourceReady(targetActivity, targetResource, code) }
                 catch (failure: Exception) {
                   xposed.log(Log.WARN, TAG, "Automatic icons apply unavailable; native detail remains available", failure)
                 }
               } finally { gate.leave() }
             }
-            tracked = PendingAutoApplyPost(WeakReference(decor), postTask)
-            synchronized(pendingAutoApplyPosts) {
-              pendingAutoApplyPosts.removeAll { it.decor.get() == null }
-              pendingAutoApplyPosts += tracked
-            }
-            if (!decor.post(postTask)) {
-              synchronized(pendingAutoApplyPosts) { pendingAutoApplyPosts.remove(tracked) }
+            synchronized(pendingAutoApplyPosts) { pendingAutoApplyPosts += postTask }
+            if (!mainHandler.post(postTask)) {
+              synchronized(pendingAutoApplyPosts) { pendingAutoApplyPosts.remove(postTask) }
             }
           }
           result
@@ -309,7 +310,10 @@ internal class ThemeIconImportRuntime(
   /** Never wait on an import from a lifecycle callback. Refuse reload until active calls finish. */
   override fun retire(saveState: () -> Unit): Boolean {
     val retired = gate.retire(
-      workersStopped = { awaitInitializationStopped() && (automaticApply?.detachAll() != false) },
+      workersStopped = {
+        cancelPendingAutoApplyPosts()
+        awaitInitializationStopped() && (automaticApply?.detachAll() != false)
+      },
       onAdmissionClosed = {
         synchronized(initLock) {
           initializationCancelled = true
@@ -335,8 +339,8 @@ internal class ThemeIconImportRuntime(
     val pending = synchronized(pendingAutoApplyPosts) {
       pendingAutoApplyPosts.toList().also { pendingAutoApplyPosts.clear() }
     }
-    for (entry in pending) {
-      entry.decor.get()?.removeCallbacks(entry.task)
+    for (task in pending) {
+      mainHandler.removeCallbacks(task)
     }
   }
 

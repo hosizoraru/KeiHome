@@ -26,7 +26,7 @@ class ThemeImportProfileDeviceTest {
       repeat(provided.length()) { paths += provided.getString(it) }
     }
     val expected = setOf("rights", "downloadRights", "apply", "detailReady", "validate", "parent", "inner", "registry",
-      "iconContext", "controllerManager", "lookup", "appContext")
+      "iconContext", "controllerManager", "lookup", "appContext", "removeObserver")
     val sharedLibraries = context.packageManager.getApplicationInfo(ThemeIconImportRuntime.PACKAGE_NAME,
       PackageManager.GET_SHARED_LIBRARY_FILES).sharedLibraryFiles.orEmpty()
     val sharedLoader = PathClassLoader(sharedLibraries.joinToString(File.pathSeparator),
@@ -49,6 +49,13 @@ class ThemeImportProfileDeviceTest {
       assertEquals(listOf("com.android.thememanager.basemodule.resource.model.Resource", "int",
         "java.lang.String", "boolean"), download.parameterTypes.map { it.name })
       assertNotNull(download.returnType.getConstructor(Int::class.javaPrimitiveType))
+      val apply = DexMethod(proof.getValue("apply")).getMethodInstance(loader)
+      val removeObserver = DexMethod(proof.getValue("removeObserver")).getMethodInstance(loader)
+      assertEquals("androidx.lifecycle.LiveData", removeObserver.declaringClass.name)
+      assertEquals(listOf("androidx.lifecycle.Observer"), removeObserver.parameterTypes.map { it.name })
+      assertEquals(Void.TYPE, removeObserver.returnType)
+      assertEquals("androidx.lifecycle.MutableLiveData", apply.parameterTypes[6].name)
+      assertTrue(removeObserver.declaringClass.isAssignableFrom(apply.parameterTypes[6]))
       val info = requireNotNull(context.packageManager.getPackageArchiveInfo(path, 0))
       assertEquals(ThemeIconImportRuntime.PACKAGE_NAME, info.packageName)
       reports.put(JSONObject().put("apk", path).put("versionName", info.versionName)

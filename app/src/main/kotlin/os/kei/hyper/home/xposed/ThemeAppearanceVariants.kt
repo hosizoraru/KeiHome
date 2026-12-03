@@ -137,12 +137,27 @@ internal class ThemeAppearanceVariants(private val context: Context) {
     require(ConvertedIconArchive.digest(primaryContent) == primary) { "Native Icon bytes do not match conversion" }
     for (stage in listOf(lightStage, darkStage)) requireSystemStage(stage)
     val directory = File(root(), primary.sha256).apply { check(isDirectory || mkdirs()) }
-    copyVerified(lightStage, File(directory, LIGHT), light)
-    copyVerified(darkStage, File(directory, DARK), dark)
     val record = Record(localId, primary, primaryContent.path, light, dark, paletteFlattened)
     val previous = records()
     val kept = retain(previous, activeRecord(previous), record)
-    persist(kept)
+    val id = UUID.randomUUID()
+    val lightTemp = File(directory, ".light.$id.tmp")
+    val darkTemp = File(directory, ".dark.$id.tmp")
+    val lightTarget = copyFile(directory, light)
+    val darkTarget = copyFile(directory, dark)
+    try {
+      copyVerified(lightStage, lightTemp, light)
+      copyVerified(darkStage, darkTemp, dark)
+      Os.rename(lightTemp.path, lightTarget.path)
+      Os.rename(darkTemp.path, darkTarget.path)
+      persist(kept)
+    } catch (failure: Throwable) {
+      try { removeUnreferencedCopies(previous) } catch (_: Exception) {}
+      throw failure
+    } finally {
+      Files.deleteIfExists(lightTemp.toPath())
+      Files.deleteIfExists(darkTemp.toPath())
+    }
     removeUnreferencedCopies(kept)
   }
 
@@ -159,7 +174,7 @@ internal class ThemeAppearanceVariants(private val context: Context) {
     val before = statKey(active)
     val current = before?.let { currentDigest(active, it) }
     val status = if (current == record.light || current == record.dark) {
-      if (!replaceActive(File(record.primaryContent), record.primary, active, checkNotNull(before))) {
+      if (replaceActive(File(record.primaryContent), record.primary, active, checkNotNull(before)) == null) {
         return SyncResult("theme-changed", null)
       }
       "applied primary; unregistered"
@@ -186,16 +201,21 @@ internal class ThemeAppearanceVariants(private val context: Context) {
       ?: return clearStaging("unmanaged")
     val role = NativeAppearanceVariants.target(night, paletteEnabled, record.paletteFlattened)
     val expected = digestFor(record, role)
-    val status = if (current == expected) "unchanged ${role.label}" else {
+    val expectedKey: AppearanceFileKey
+    val status = if (current == expected) {
+      expectedKey = before
+      "unchanged ${role.label}"
+    } else {
       val source = sourceFor(record, role)
       if (!source.isFile) return clearStaging("missing ${role.label}")
-      if (!replaceActive(source, expected, active, before)) return clearStaging("theme-changed")
+      expectedKey = replaceActive(source, expected, active, before) ?: return clearStaging("theme-changed")
       // Themes has just applied the primary and Home reloaded it, unless this store itself
       // restored the primary for the live palette (that file keeps its identity until now).
       if (current == record.primary && before != paletteKey()) "applied ${role.label} $FROM_PRIMARY"
       else "applied ${role.label}"
     }
     val activeKey = statKey(active) ?: return clearStaging("unmanaged")
+    if (activeKey != expectedKey) return clearStaging("theme-changed")
     known[activeKey] = expected
     // A palette-backed original changes through this slower path only.
     if (role == NativeAppearanceVariants.Role.PRIMARY) {
@@ -245,34 +265,47 @@ internal class ThemeAppearanceVariants(private val context: Context) {
     expected: ConvertedIconArchive.Digests,
     active: File,
     before: AppearanceFileKey,
-  ): Boolean {
+  ): AppearanceFileKey? {
     val staged = File(stagingDirectory(), "$STAGED_PREFIX${UUID.randomUUID()}.tmp")
     try {
       copyVerified(source, staged, expected)
       matchActiveMetadata(active, staged)
       // Themes may have applied another archive while this copy was written.
-      if (statKey(active) != before) return false
+      val stagedKey = statKey(staged) ?: return null
+      if (statKey(active) != before) return null
       Os.rename(staged.path, active.path)
+      known[stagedKey] = expected
+      return stagedKey
     } finally {
       Files.deleteIfExists(staged.toPath())
     }
-    statKey(active)?.let { known[it] = expected }
-    return true
   }
 
   private fun removeUnreferencedCopies(kept: List<Record>) {
+    val keptByPrimary = kept.associateBy { it.primary.sha256 }
     for (stale in root().listFiles().orEmpty()) {
-      if (!stale.isDirectory || !stale.name.matches(HEX_64) || kept.any { it.primary.sha256 == stale.name }) continue
-      stale.listFiles().orEmpty().forEach(File::delete)
-      stale.delete()
+      if (!stale.isDirectory || !stale.name.matches(HEX_64)) continue
+      val record = keptByPrimary[stale.name]
+      if (record == null) {
+        stale.listFiles().orEmpty().forEach(File::delete)
+        stale.delete()
+        continue
+      }
+      val keepNames = hashSetOf(copyFileName(record.light), copyFileName(record.dark))
+      if (!copyFile(stale, record.light).isFile) keepNames += LIGHT
+      if (!copyFile(stale, record.dark).isFile) keepNames += DARK
+      for (file in stale.listFiles().orEmpty()) {
+        if (file.isFile && file.name.endsWith(".icons") && file.name !in keepNames) {
+          file.delete()
+        }
+      }
     }
   }
 
   /**
    * Removes copies a killed process left mid-write, plus any legacy staged copies placed under
    * `/data/system/theme/` by older KeiHome releases (which HyperOS's `ThemeReceiver` DRM scan
-   * would otherwise treat as illegal components and trigger `resetDefault`). Every writer holds
-   * [lock] in this process, so no temporary file is in use when a locked operation starts.
+   * would otherwise treat as illegal components and trigger `resetDefault`).
    */
   private fun sweepTemporaries() {
     sweepLegacyAndTemporaries(
@@ -335,10 +368,21 @@ internal class ThemeAppearanceVariants(private val context: Context) {
     NativeAppearanceVariants.Role.DARK -> record.dark
   }
 
+  private fun copyFileName(digests: ConvertedIconArchive.Digests): String = "${digests.sha256}.icons"
+
+  private fun copyFile(directory: File, digests: ConvertedIconArchive.Digests): File =
+    File(directory, copyFileName(digests))
+
   private fun sourceFor(record: Record, role: NativeAppearanceVariants.Role) = when (role) {
     NativeAppearanceVariants.Role.PRIMARY -> File(record.primaryContent)
-    NativeAppearanceVariants.Role.LIGHT -> File(File(root(), record.primary.sha256), LIGHT)
-    NativeAppearanceVariants.Role.DARK -> File(File(root(), record.primary.sha256), DARK)
+    NativeAppearanceVariants.Role.LIGHT -> {
+      val dir = File(root(), record.primary.sha256)
+      copyFile(dir, record.light).takeIf(File::isFile) ?: File(dir, LIGHT)
+    }
+    NativeAppearanceVariants.Role.DARK -> {
+      val dir = File(root(), record.primary.sha256)
+      copyFile(dir, record.dark).takeIf(File::isFile) ?: File(dir, DARK)
+    }
   }
 
   private fun statKey(file: File): AppearanceFileKey? = try {
@@ -361,28 +405,22 @@ internal class ThemeAppearanceVariants(private val context: Context) {
   }
 
   private fun copyVerified(source: File, target: File, expected: ConvertedIconArchive.Digests) {
-    val temporary = File(target.parentFile, ".${target.name}.${UUID.randomUUID()}.tmp")
-    try {
-      source.inputStream().use { input ->
-        temporary.outputStream().use { output ->
-          val buffer = ByteArray(64 * 1024)
-          var copied = 0L
-          while (true) {
-            if (Thread.currentThread().isInterrupted) throw InterruptedException()
-            val count = input.read(buffer)
-            if (count < 0) break
-            copied += count
-            require(copied <= ConvertedIconArchive.MAX_BYTES) { "Appearance copy size limit" }
-            output.write(buffer, 0, count)
-          }
-          output.fd.sync()
+    source.inputStream().use { input ->
+      target.outputStream().use { output ->
+        val buffer = ByteArray(64 * 1024)
+        var copied = 0L
+        while (true) {
+          if (Thread.currentThread().isInterrupted) throw InterruptedException()
+          val count = input.read(buffer)
+          if (count < 0) break
+          copied += count
+          require(copied <= ConvertedIconArchive.MAX_BYTES) { "Appearance copy size limit" }
+          output.write(buffer, 0, count)
         }
+        output.fd.sync()
       }
-      require(ConvertedIconArchive.digest(temporary) == expected) { "Appearance copy digest mismatch" }
-      Os.rename(temporary.path, target.path)
-    } finally {
-      Files.deleteIfExists(temporary.toPath())
     }
+    require(ConvertedIconArchive.digest(target) == expected) { "Appearance copy digest mismatch" }
   }
 
   /** Same owner, mode and compatible `theme_data_file` SELinux label as the archive Themes applied. */
@@ -474,11 +512,18 @@ internal class ThemeAppearanceVariants(private val context: Context) {
       stagingDir: File?,
       legacyThemeDir: File?,
       storeRoot: File?,
+      nowMs: Long = System.currentTimeMillis(),
     ) {
       val leftovers = mutableListOf<File>()
       if (stagingDir != null && stagingDir.isDirectory) {
-        leftovers += stagingDir.listFiles { _, name ->
-          name.endsWith(".tmp") && (name.startsWith(STAGED_PREFIX) || name.startsWith(".$STAGED_PREFIX"))
+        leftovers += stagingDir.listFiles { file ->
+          val name = file.name
+          if (!name.endsWith(".tmp") || !(name.startsWith(STAGED_PREFIX) || name.startsWith(".$STAGED_PREFIX"))) {
+            return@listFiles false
+          }
+          if (!name.startsWith("${STAGED_PREFIX}preview-")) return@listFiles true
+          val modified = file.lastModified()
+          modified <= 0L || nowMs - modified >= PREVIEW_SWEEP_AGE_MS
         }.orEmpty()
       }
       if (legacyThemeDir != null && legacyThemeDir.isDirectory && legacyThemeDir != stagingDir) {
@@ -550,6 +595,7 @@ internal class ThemeAppearanceVariants(private val context: Context) {
     private const val LIGHT = "light.icons"
     private const val DARK = "dark.icons"
     private const val MAX_RECORDS = 2
+    private const val PREVIEW_SWEEP_AGE_MS = 60_000L
     private val HEX_40 = Regex("[0-9a-f]{40}")
     private val HEX_64 = Regex("[0-9a-f]{64}")
   }

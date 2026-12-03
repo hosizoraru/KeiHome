@@ -34,7 +34,9 @@ internal class IconPackImportMonitor(
   private val onFailure: (Throwable) -> Unit,
   private val onConvertedImport: (NativeIconImportReport, ConvertedIconArchive.Proof) -> Unit,
   /** Persists fixed-appearance digests for the framework validator before Themes receives the copies. */
-  private val onAppearanceVariants: (ConvertedAppearanceVariants) -> Unit = {},
+  private val onAppearanceVariants: (ConvertedAppearanceVariants) -> AppearanceVariantRegistration? = { null },
+  /** Reverts a failed pre-registration before Themes committed the copies. */
+  private val onAppearanceVariantsRollback: (ConvertedAppearanceVariants, AppearanceVariantRegistration) -> Unit = { _, _ -> },
   /** Themes removed every copy of this primary SHA-256; the validator may forget them. */
   private val onAppearanceVariantsRemoved: (String) -> Unit = {},
   private val hasAppearanceVariants: () -> Boolean = { false },
@@ -301,11 +303,10 @@ internal class IconPackImportMonitor(
         if (hasAppearanceVariants()) unregisterAppearanceVariants(context, proof, localId)
         return
       }
-      var registeredInRuntime = false
+      var registration: Pair<ConvertedAppearanceVariants, AppearanceVariantRegistration>? = null
       try {
         val variants = NativeIconPackManager.registerAppearanceVariants(context, input.path, localId, proof) { digests ->
-          onAppearanceVariants(digests)
-          registeredInRuntime = true
+          onAppearanceVariants(digests)?.let { registration = digests to it }
         }
         onAppearanceStatus("Fixed-appearance icons registered for $localId: " +
           "${variants.flattened} selectors flattened, ${variants.paletteFlattened} with palette")
@@ -313,7 +314,13 @@ internal class IconPackImportMonitor(
       } catch (unsupported: NativeAppearanceVariants.NothingToFlatten) {
         onAppearanceStatus("Fixed-appearance icons skipped for $localId: no generated selectors")
       } catch (failure: Exception) {
-        if (registeredInRuntime) try { onAppearanceVariantsRemoved(proof.icons.sha256) } catch (_: Exception) {}
+        registration?.let { (added, result) ->
+          if (result.changed) {
+            try {
+              onAppearanceVariantsRollback(added, result)
+            } catch (_: Exception) {}
+          }
+        }
         if (failure is InterruptedException) Thread.currentThread().interrupt()
         else if (!closed) onAppearanceStatus("Fixed-appearance icons unavailable for $localId: $failure".take(512))
       }
@@ -349,6 +356,7 @@ internal class IconPackImportMonitor(
       var outcome: NativeIconImportReport? = null
       var convertedProof: ConvertedIconArchive.Proof? = null
       var sendReport: ((NativeIconImportReport) -> Boolean)? = null
+      var requestContext: Context = base
       val receipt = IconImportReceipt()
       fun persist(report: NativeIconImportReport, mayHaveImported: Boolean, stage: String?) {
         receipt.persist(report, stage, convertedProof) {
@@ -366,7 +374,9 @@ internal class IconPackImportMonitor(
           ?: IconAutoApplyAuthorization(request, requireNotNull(approved.localId), SystemClock.elapsedRealtime())
             .also { authorization = it }
         return state.forDelivery(approved, SystemClock::elapsedRealtime, ::isCurrent,
-          authorize = { NativeIconPackManager.authorizeAutoApply(base, request.token, requireNotNull(approved.localId)) },
+          authorize = {
+            NativeIconPackManager.authorizeAutoApply(requestContext, request.token, requireNotNull(approved.localId))
+          },
           pause = { Thread.sleep(it) },
           onFailure = { failure -> if (!closed) onFailure(failure) })
       }
@@ -388,6 +398,7 @@ internal class IconPackImportMonitor(
         val user = ActivityManager::class.java.getMethod("getCurrentUser").invoke(null) as Int
         if (user != request.userId) return@Runnable
         val context = userContext(base, user)
+        requestContext = context
         if (context.getSystemService(UserManager::class.java)?.isUserUnlocked != true) return@Runnable
         sendReport = { notification ->
           context.contentResolver.call(RuntimeStatusInbox.AUTHORITY, IconPackImportProtocol.REPORT_METHOD,

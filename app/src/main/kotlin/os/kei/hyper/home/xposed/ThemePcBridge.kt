@@ -8,6 +8,7 @@ import android.content.pm.ApplicationInfo
 import android.net.Uri
 import android.os.IBinder
 import android.os.Parcel
+import android.os.RemoteException
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
@@ -143,11 +144,17 @@ internal object ThemePcBridge {
   }
 
   fun verifyPcBinder(binder: IBinder, themesVersion: String? = null): IBinder {
+    if (!binder.isBinderAlive) throw UnsupportedContract("Themes import bridge died", retryable = true)
     val descriptor = try {
-      if (!binder.isBinderAlive) null else binder.interfaceDescriptor
+      binder.interfaceDescriptor
+    } catch (_: RemoteException) {
+      throw UnsupportedContract("Themes import bridge died", retryable = true)
     } catch (failure: SecurityException) {
       if (isRetiredBridgeError(failure)) throw UnsupportedContract("Themes import bridge retired", retryable = true)
       throw failure
+    }
+    if (descriptor.isNullOrEmpty() && !binder.isBinderAlive) {
+      throw UnsupportedContract("Themes import bridge died", retryable = true)
     }
     if (descriptor == ThemeIconImportRuntime.DIAGNOSTIC_DESCRIPTOR) {
       val reason = readDiagnosticReason(binder)
@@ -170,6 +177,8 @@ internal object ThemePcBridge {
         reply.readException()
         reply.readString()?.trim()?.takeIf { it.isNotEmpty() } ?: "Themes contract unavailable"
       }
+    } catch (_: RemoteException) {
+      throw UnsupportedContract("Themes import bridge died", retryable = true)
     } catch (failure: SecurityException) {
       if (isRetiredBridgeError(failure)) throw UnsupportedContract("Themes import bridge retired", retryable = true)
       throw failure

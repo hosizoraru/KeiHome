@@ -66,10 +66,19 @@ class ThemeAppearanceVariantsTest {
       val legacyNestedTmp = File(legacyTheme, "..keihome-appearance-123.tmp").apply { writeText("old-tmp") }
       val stagedDark = File(staging, ".keihome-appearance-dark.icons").apply { writeText("current-dark") }
       val stagedTmp = File(staging, ".keihome-appearance-123.tmp").apply { writeText("leftover-tmp") }
+      val now = System.currentTimeMillis()
+      val freshPreview = File(staging, ".keihome-appearance-preview-fresh.tmp").apply {
+        writeText("fresh-preview")
+        assertTrue(setLastModified(now - 59_000L))
+      }
+      val stalePreview = File(staging, ".keihome-appearance-preview-stale.tmp").apply {
+        writeText("stale-preview")
+        assertTrue(setLastModified(now - 61_000L))
+      }
       val storeLight = File(shaDir, "light.icons").apply { writeText("light") }
       val storeTmp = File(shaDir, ".light.icons.tmp").apply { writeText("store-tmp") }
 
-      ThemeAppearanceVariants.sweepLegacyAndTemporaries(staging, legacyTheme, store)
+      ThemeAppearanceVariants.sweepLegacyAndTemporaries(staging, legacyTheme, store, nowMs = now)
 
       assertTrue(activeIcons.exists())
       assertFalse(legacyDark.exists())
@@ -77,6 +86,8 @@ class ThemeAppearanceVariantsTest {
       assertFalse(legacyNestedTmp.exists())
       assertTrue(stagedDark.exists())
       assertFalse(stagedTmp.exists())
+      assertTrue(freshPreview.exists())
+      assertFalse(stalePreview.exists())
       assertTrue(storeLight.exists())
       assertFalse(storeTmp.exists())
     } finally {

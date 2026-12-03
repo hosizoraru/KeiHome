@@ -1,5 +1,6 @@
 package os.kei.hyper.home.xposed
 
+import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.IInterface
 import io.github.libxposed.api.XposedInterface
@@ -12,18 +13,20 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import sun.misc.Unsafe
 
 class ThemeImportBridgeTest {
   private fun fakeBinder(
     descriptor: String? = ThemeIconImportRuntime.PC_DESCRIPTOR,
     alive: Boolean = true,
+    readDescriptor: () -> String? = { descriptor },
   ): IBinder = Proxy.newProxyInstance(
     IBinder::class.java.classLoader,
     arrayOf(IBinder::class.java),
   ) { proxy, method, args ->
     when (method.name) {
       "isBinderAlive" -> alive
-      "getInterfaceDescriptor" -> descriptor
+      "getInterfaceDescriptor" -> readDescriptor()
       "equals" -> proxy === args?.firstOrNull()
       "hashCode" -> System.identityHashCode(proxy)
       "toString" -> "FakeBinder($descriptor,alive=$alive)"
@@ -77,6 +80,56 @@ class ThemeImportBridgeTest {
     assertThrows(IllegalStateException::class.java) {
       resolveNativePcBinder(AmbiguousService(fakeBinder(), fakeBinder()))
     }
+  }
+
+  @Test fun verifyPcBinderTreatsDeadBinderAsRetryableWithoutReadingDescriptor() {
+    val binder = fakeBinder(alive = false) { error("Unexpected descriptor read") }
+    val failure = assertThrows(ThemePcBridge.UnsupportedContract::class.java) {
+      ThemePcBridge.verifyPcBinder(binder)
+    }
+    assertTrue(failure.retryable)
+    assertEquals("Themes import bridge died", failure.message)
+  }
+
+  @Test fun verifyPcBinderTreatsDeathDuringDescriptorReadAsRetryable() {
+    // The mockable Android jar throws from the exception constructor.
+    val unsafe = Unsafe::class.java.getDeclaredField("theUnsafe").apply { isAccessible = true }.get(null) as Unsafe
+    val dead = unsafe.allocateInstance(DeadObjectException::class.java) as DeadObjectException
+    val binder = fakeBinder { throw dead }
+    val failure = assertThrows(ThemePcBridge.UnsupportedContract::class.java) {
+      ThemePcBridge.verifyPcBinder(binder)
+    }
+    assertTrue(failure.retryable)
+    assertEquals("Themes import bridge died", failure.message)
+  }
+
+  @Test fun verifyPcBinderTreatsEmptyDescriptorAfterBinderDeathAsRetryable() {
+    var alive = true
+    val binder = Proxy.newProxyInstance(
+      IBinder::class.java.classLoader,
+      arrayOf(IBinder::class.java),
+    ) { proxy, method, args ->
+      when (method.name) {
+        "isBinderAlive" -> alive
+        "getInterfaceDescriptor" -> { alive = false; "" }
+        "equals" -> proxy === args?.firstOrNull()
+        "hashCode" -> System.identityHashCode(proxy)
+        else -> null
+      }
+    } as IBinder
+    val failure = assertThrows(ThemePcBridge.UnsupportedContract::class.java) {
+      ThemePcBridge.verifyPcBinder(binder)
+    }
+    assertTrue(failure.retryable)
+    assertEquals("Themes import bridge died", failure.message)
+  }
+
+  @Test fun verifyPcBinderTreatsLiveWrongDescriptorAsNonRetryable() {
+    val failure = assertThrows(ThemePcBridge.UnsupportedContract::class.java) {
+      ThemePcBridge.verifyPcBinder(fakeBinder(descriptor = "other.Descriptor"))
+    }
+    assertFalse(failure.retryable)
+    assertEquals("Native PC importer ABI mismatch", failure.message)
   }
 
   @Test fun bindWithRetryRetriesTransientPreActionFailuresAndStopsOnNonRetryable() {

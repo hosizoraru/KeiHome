@@ -1,6 +1,7 @@
 package os.kei.hyper.home.xposed
 
 import java.io.File
+import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.json.JSONObject
@@ -24,7 +25,7 @@ class ThemeImportProfileCacheTest {
   private val loader = javaClass.classLoader!!
   private val method = String::class.java.getDeclaredMethod("isEmpty")
   private val proof = listOf("rights", "downloadRights", "apply", "detailReady", "validate", "parent",
-    "inner", "registry", "iconContext", "controllerManager", "lookup", "appContext")
+    "inner", "registry", "iconContext", "controllerManager", "lookup", "appContext", "removeObserver")
     .associateWith { DexSignUtil.getDescriptor(method) }
   private var inspections = 0
 
@@ -43,6 +44,26 @@ class ThemeImportProfileCacheTest {
     load()
     assertWarm()
     assertEquals(1, inspections)
+  }
+
+  @Test fun staleV2IndexAndProfileTriggerV3Inspection() {
+    val stamp = "fixture-stamp"
+    val identity = "theme-import-roles-v2:${apk.canonicalPath}:$stamp"
+    val key = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray())
+      .joinToString("") { "%02x".format(it) }
+    File(cache, "$key.json").writeText(JSONObject().put("identity", identity)
+      .put("roles", JSONObject(proof - "removeObserver")).toString())
+    index.writeText(JSONObject().put("canonicalPath", apk.canonicalPath).put("apkLength", apk.length())
+      .put("apkLastModified", apk.lastModified()).put("cacheKey", key).put("identity", identity).toString())
+
+    val profile = ThemeImportProfile.resolveInstalled(loader, apk, cache, stamp = { stamp }, inspectRoles = { _, _ ->
+      inspections++
+      proof
+    })
+    assertEquals(1, inspections)
+    assertEquals(method, profile["removeObserver"])
+    assertEquals("theme-import-roles-v3:${apk.canonicalPath}:$stamp", JSONObject(index.readText()).getString("identity"))
+    assertWarm()
   }
 
   private fun assertMetadataMiss() {

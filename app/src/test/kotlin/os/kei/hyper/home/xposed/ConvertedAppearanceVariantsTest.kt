@@ -67,11 +67,14 @@ class ConvertedAppearanceVariantsTest {
   @Test fun reloadsPersistedCopiesAndReplacesAnEarlierSetForTheSamePrimary() {
     val store = Variants()
     val first = runtime(store) { variants.light }
-    first.registerAppearanceVariants(variants)
-    first.registerAppearanceVariants(variants)
+    assertEquals(AppearanceVariantRegistration(changed = true, previous = null),
+      first.registerAppearanceVariants(variants))
+    assertEquals(AppearanceVariantRegistration(changed = false, previous = variants),
+      first.registerAppearanceVariants(variants))
     assertEquals(1, store.writes)
     val replaced = variants.copy(light = "4".repeat(64))
-    first.registerAppearanceVariants(replaced)
+    val replacement = first.registerAppearanceVariants(replaced)
+    assertEquals(AppearanceVariantRegistration(changed = true, previous = variants), replacement)
     assertEquals(listOf(replaced), store.rows)
 
     val reloaded = runtime(store) { replaced.light }
@@ -80,6 +83,34 @@ class ConvertedAppearanceVariantsTest {
     assertTrue(reloaded.hasAppearanceVariants())
     reloaded.register(report, proof)
     assertSame(success, validate(reloaded))
+
+    reloaded.rollbackAppearanceVariants(replaced, replacement)
+    assertEquals(listOf(variants), store.rows)
+    assertSame(original, validate(reloaded))
+  }
+
+  @Test fun rollbackRestoresEvictedEntryAtCapacityAndIgnoresUnchangedRegistration() {
+    val store = Variants()
+    val runtime = runtime(store) { variants.primary }
+    val existing = (0 until 16).map { index ->
+      val p = "%064x".format(index + 1)
+      val l = "%064x".format(index + 101)
+      val d = "%064x".format(index + 201)
+      ConvertedAppearanceVariants(p, l, d)
+    }
+    existing.forEach { runtime.registerAppearanceVariants(it) }
+    val unchanged = runtime.registerAppearanceVariants(existing.last())
+    assertFalse(unchanged.changed)
+    runtime.rollbackAppearanceVariants(existing.last(), unchanged)
+    assertEquals(existing, store.rows)
+
+    val overflow = ConvertedAppearanceVariants("%064x".format(999), "%064x".format(1099), "%064x".format(1199))
+    val registered = runtime.registerAppearanceVariants(overflow)
+    assertEquals(AppearanceVariantRegistration(changed = true, previous = null, evicted = existing.first()), registered)
+    assertEquals(existing.drop(1) + overflow, store.rows)
+
+    runtime.rollbackAppearanceVariants(overflow, registered)
+    assertEquals(existing, store.rows)
   }
 
   @Test fun removedCopiesLoseApprovalButThePrimaryKeepsIt() {

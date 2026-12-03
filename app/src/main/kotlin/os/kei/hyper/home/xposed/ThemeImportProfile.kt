@@ -20,10 +20,10 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
 
   companion object {
     private const val PREFIX = "com.android.thememanager."
-    private const val IDENTITY_PREFIX = "theme-import-roles-v2:"
+    private const val IDENTITY_PREFIX = "theme-import-roles-v3:"
     private val DEX_ENTRY = Regex("classes(?:[0-9]+)?\\.dex")
     private val roles = setOf("rights", "downloadRights", "apply", "detailReady", "validate", "parent", "inner", "registry",
-      "iconContext", "controllerManager", "lookup", "appContext")
+      "iconContext", "controllerManager", "lookup", "appContext", "removeObserver")
 
     fun resolve(loader: ClassLoader, info: ApplicationInfo): ThemeImportProfile {
       require(info.packageName == ThemeIconImportRuntime.PACKAGE_NAME && info.uid == android.os.Process.myUid())
@@ -152,11 +152,18 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
         }
         pick("downloadRights", PREFIX + "controller.online.DrmService",
           PREFIX + "controller.online.DrmService\$GettingRightsResponse",
-          listOf(resource, "int", "java.lang.String", "boolean"), false)
+          listOf(resource, "int", "java.lang.String", "boolean"), false) {
+          it.invokes.any { call ->
+            call.className == PREFIX + "controller.online.DrmService\$GettingRightsResponse" && call.name == "<init>"
+          }
+        }
         pick("apply", PREFIX + "module.detail.util.ResourceApplyHelper", "void",
           listOf("android.app.Activity", "java.lang.String", resource, "int", "int", "boolean",
             "androidx.lifecycle.MutableLiveData", "boolean", "boolean", "boolean", "boolean"), true) {
           "spwallpaper" in it.usingStrings && it.invokes.any { call -> call.className == PREFIX + "util.ThemeApplyUtils" }
+        }
+        pick("removeObserver", "androidx.lifecycle.LiveData", "void", listOf("androidx.lifecycle.Observer"), false) {
+          "removeObserver" in it.usingStrings && "observeForever" !in it.usingStrings
         }
         pick("detailReady", PREFIX + "module.detail.view.ThemeDetailActivity", "void", listOf(resource, "java.lang.String", "boolean"), false) {
           it.usingStrings.containsAll(listOf("REQUEST_APPLY_EVENT", "REQUEST_BUY_EVENT", "is_local"))
@@ -193,7 +200,8 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
               "ViewLocalResource" in caller.usingStrings
           }
         }
-        val lookupMatches = if (viewLocalMatches.size == 1) viewLocalMatches else lookupCandidates.filter { baseMethod ->
+        check(viewLocalMatches.size <= 1) { "Themes lookup: ambiguous ViewLocalResource callers (${viewLocalMatches.size})" }
+        val lookupMatches = if (viewLocalMatches.isNotEmpty()) viewLocalMatches else lookupCandidates.filter { baseMethod ->
           baseMethod.callers.any { caller ->
             caller.invokes.any { call -> call.className == resource && call.name == "getLocalId" }
           }

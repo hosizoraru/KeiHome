@@ -92,17 +92,42 @@ internal class ConvertedIconRuntime(
    * approved only while their primary digest is itself registered. Persist before Themes may
    * swap either copy into the active icons path.
    */
-  fun registerAppearanceVariants(entry: ConvertedAppearanceVariants) {
+  fun registerAppearanceVariants(entry: ConvertedAppearanceVariants): AppearanceVariantRegistration {
     check(gate.enter()) { "Converted icon validation is retired" }
     try {
       entry.validate()
       synchronized(registrationLock) {
         val current = appearanceVariants.get()
-        if (entry in current) return
-        val updated = (current.filterNot { it.primary == entry.primary } + entry)
-          .takeLast(MAX_APPEARANCE_VARIANTS)
+        if (entry in current) return AppearanceVariantRegistration(changed = false, previous = entry)
+        val previous = current.lastOrNull { it.primary == entry.primary }
+        val combined = current.filterNot { it.primary == entry.primary } + entry
+        val evicted = if (combined.size > MAX_APPEARANCE_VARIANTS) combined.first() else null
+        val updated = combined.takeLast(MAX_APPEARANCE_VARIANTS)
         appearanceStorage.write(updated)
         appearanceVariants.set(updated)
+        return AppearanceVariantRegistration(changed = true, previous = previous, evicted = evicted)
+      }
+    } finally {
+      gate.leave()
+    }
+  }
+
+  /** Reverts a failed registration that never committed in Themes, preserving any replaced or evicted entry. */
+  fun rollbackAppearanceVariants(added: ConvertedAppearanceVariants, registration: AppearanceVariantRegistration) {
+    if (!registration.changed) return
+    check(gate.enter()) { "Converted icon validation is retired" }
+    try {
+      synchronized(registrationLock) {
+        val current = appearanceVariants.get()
+        if (added !in current) return
+        val restored = buildList {
+          registration.evicted?.takeIf { evicted -> current.none { it.primary == evicted.primary } }?.let(::add)
+          for (item in current) {
+            if (item == added) registration.previous?.let(::add) else add(item)
+          }
+        }.takeLast(MAX_APPEARANCE_VARIANTS)
+        appearanceStorage.write(restored)
+        appearanceVariants.set(restored)
       }
     } finally {
       gate.leave()
@@ -225,6 +250,12 @@ internal class ConvertedIconRuntime(
 }
 
 /** SHA-256 identities of one converted icons archive and its fixed light and dark copies. */
+internal data class AppearanceVariantRegistration(
+  val changed: Boolean,
+  val previous: ConvertedAppearanceVariants?,
+  val evicted: ConvertedAppearanceVariants? = null,
+)
+
 internal data class ConvertedAppearanceVariants(val primary: String, val light: String, val dark: String) {
   fun validate() {
     val hex = Regex("[0-9a-f]{64}")

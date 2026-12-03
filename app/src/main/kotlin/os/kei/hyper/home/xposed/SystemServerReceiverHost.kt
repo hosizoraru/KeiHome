@@ -97,6 +97,9 @@ internal class SystemServerReceiverHost(
           .registerAppearanceVariants(variants)
       }
     },
+    onAppearanceVariantsRollback = { added, registration ->
+      lifecycle.withActiveRuntime { convertedIconRuntime?.rollbackAppearanceVariants(added, registration) }
+    },
     onAppearanceVariantsRemoved = { primary ->
       lifecycle.withActiveRuntime { convertedIconRuntime?.unregisterAppearanceVariants(primary) }
     },

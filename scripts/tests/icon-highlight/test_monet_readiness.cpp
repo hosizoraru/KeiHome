@@ -125,6 +125,11 @@ bool ResolveIconDimming(const IconHighlightImage&, IconDimmingProfile*, const ch
     if (why) *why = "stubbed in readiness test";
     return false;
 }
+bool ResolveRecentsWhiteBacking(const IconHighlightImage&, RecentsWhiteBackingProfile*,
+        const char** why, const IndexedArm64Image*) {
+    if (why) *why = "stubbed in readiness test";
+    return false;
+}
 bool PrepareDockGlassForVerifiedImage(const VerifiedDartImage&, const Arm64DartEntryIndex*,
         const LauncherLabelProfile*, const DockGlassRefreshProfile*) {
     ++other_profile_calls;
@@ -142,6 +147,11 @@ bool InstallLauncherLabelsForVerifiedImage(const VerifiedDartImage&, const Arm64
     return false;
 }
 bool InstallIconDimmingForVerifiedImage(const VerifiedDartImage&, const IconDimmingProfile*) {
+    ++other_profile_calls;
+    return false;
+}
+bool InstallRecentsWhiteBackingForVerifiedImage(const VerifiedDartImage&,
+        const RecentsWhiteBackingProfile*) {
     ++other_profile_calls;
     return false;
 }

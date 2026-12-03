@@ -12,7 +12,7 @@ struct Arm64ExactPatchOps {
     bool (*protect)(void*, uintptr_t, size_t, int);
     void (*flush)(void*, void*, size_t);
 };
-enum class Arm64ExactPatchKind { Highlight, LabelText, LabelLines };
+enum class Arm64ExactPatchKind { Highlight, LabelText, LabelLines, RecentsWhiteBacking };
 
 // Fresh, nonexecuting image only: the 16-byte write is NOT atomic. The
 // transaction never delegates to an opaque inline-hook relocator. The ops

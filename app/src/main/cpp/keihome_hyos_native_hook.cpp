@@ -10,6 +10,7 @@
 #include "bg_thread_priority_hooks.h"
 #include "maml_zip_release_hooks.h"
 #include "monet_hooks.h"
+#include "recents_white_backing_hooks.h"
 #include "wallpaper_reconnect_hooks.h"
 #include "launcher_form_factor.h"
 
@@ -148,13 +149,18 @@ void HandleLoadedLibrary(const char* name, void* handle, bool fresh_load) {
     if (launcher || dart) InstallWallpaperReconnect();
     if (runtime) EnsureLsposedMadviseGuard(name);
     if (dart) {
+        if (!fresh_load) __atomic_store_n(&g_existing_snapshot, 1u, __ATOMIC_RELEASE);
         if (IsTabletLauncherDevice()) {
-            // Diagnostic-only admission is safe even for an already running
-            // Pad isolate. It neither probes nor patches its Dart factories.
-            if (IsLauncherProcess()) InstallMonetHooksAtLibraryLoad(handle);
+            // Only the shared Recents white-backing fix runs on a fresh Pad isolate;
+            // Phone-only desktop hooks remain disabled and status-only transport stays active.
+            if (IsLauncherProcess()) {
+                if (fresh_load && !__atomic_load_n(&g_existing_snapshot, __ATOMIC_ACQUIRE)) {
+                    InstallRecentsWhiteBackingAtLibraryLoad(handle);
+                }
+                InstallMonetHooksAtLibraryLoad(handle);
+            }
             return;
         }
-        if (!fresh_load) __atomic_store_n(&g_existing_snapshot, 1u, __ATOMIC_RELEASE);
         // Multi-instruction detours are installed before the newly loaded
         // image starts executing; an existing isolate is never repatched.
         if (fresh_load && !__atomic_load_n(&g_existing_snapshot, __ATOMIC_ACQUIRE) &&

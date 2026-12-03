@@ -26,3 +26,5 @@ int PatchArm64HighlightTail16(void* target, const uint32_t expected[4],
                              const uint32_t replacement[4], bool fresh_image);
 int PatchArm64Label16(void* target, const uint32_t expected[4],
                      const uint32_t replacement[4], bool lines, bool fresh_image);
+int PatchArm64RecentsWhiteBacking16(void* target, const uint32_t expected[4],
+                                    const uint32_t replacement[4], bool fresh_image);

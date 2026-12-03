@@ -806,6 +806,11 @@ int PatchArm64Label16(void* target, const uint32_t expected[4],
     return PatchExactSequence16(target, expected, replacement, fresh_image,
             lines ? Arm64ExactPatchKind::LabelLines : Arm64ExactPatchKind::LabelText);
 }
+int PatchArm64RecentsWhiteBacking16(void* target, const uint32_t expected[4],
+                                    const uint32_t replacement[4], bool fresh_image) {
+    return PatchExactSequence16(target, expected, replacement, fresh_image,
+            Arm64ExactPatchKind::RecentsWhiteBacking);
+}
 
 bool EnsureLsposedMadviseGuard(const char* runtime_name) {
     return install_madvise_hook(runtime_name);

@@ -7,6 +7,8 @@
 #include "selection_profile.h"
 #include "icon_highlight_hooks.h"
 #include "icon_dimming_hooks.h"
+#include "recents_white_backing_hooks.h"
+#include "recents_white_backing_profile.h"
 #include "launcher_label_hooks.h"
 #include "launcher_glass_material_hooks.h"
 #include "dock_glass_hooks.h"
@@ -117,6 +119,8 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
     bool glass_ready = false, dock_ready = false, labels = false;
     IconDimmingProfile dimming{};
     bool dimming_ready = false;
+    RecentsWhiteBackingProfile recents_wb{};
+    bool recents_wb_ready = false;
     const bool first_discovery =
             verified.valid && g_shared_discovery_attempted.exchange(1, std::memory_order_acq_rel) == 0;
     if (first_discovery) {
@@ -134,6 +138,13 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
                     why ? why : "incomplete image");
         }
         dimming_ready = ResolveIconDimming(image, &dimming, &why, &index);
+        const char* recents_why = nullptr;
+        recents_wb_ready = ResolveRecentsWhiteBacking(image, &recents_wb, &recents_why, &index);
+        if (!recents_wb_ready) {
+            __android_log_print(ANDROID_LOG_WARN, "KeiHomeRecents",
+                    "Recents white-backing fix inactive: %s",
+                    recents_why ? recents_why : "recents white-backing contract");
+        }
         labels = InstallLauncherLabelsForVerifiedImage(verified, &index);
     } else if (verified.valid) {
         // Idempotent retry after patches were already installed: avoid rescanning patched code
@@ -147,21 +158,25 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
     const bool dock = dock_ready && InstallPreparedDockGlass();
     const bool glass = glass_ready && InstallPreparedLauncherGlassMaterial();
     const bool icon_dimming = InstallIconDimmingForVerifiedImage(verified, dimming_ready ? &dimming : nullptr);
+    // Install AFTER Monet so MonetSelection verifies untouched IconComposer.applyStyle bytes first.
+    const bool recents_wb_installed = recents_wb_ready &&
+            InstallRecentsWhiteBackingForVerifiedImage(verified, &recents_wb);
     // Both attempts and their capability stores finish before any greeting.
     // Request admission uses the server's matching capability bit, so partial
     // Monet hooks cannot receive policy through a highlight-only endpoint.
     // A verified launcher with no admitted feature still needs to report its
     // zero capability mask. Command handlers independently reject absent hooks.
-    if (!(monet || highlight || labels || dock || glass || icon_dimming)) {
+    if (!(monet || highlight || labels || dock || glass || icon_dimming || recents_wb_installed)) {
         __android_log_print(ANDROID_LOG_INFO, "KeiHomeMonet",
                 "No native feature contract admitted; status-only transport requested");
     }
     if (!StartNativeMonetPolicyServer()) {
         __android_log_print(ANDROID_LOG_WARN, "KeiHomeMonet",
                 "Authenticated status transport unavailable "
-                "(Monet=%u highlight=%u labels=%u dock=%u glass=%u iconDimming=%u)",
+                "(Monet=%u highlight=%u labels=%u dock=%u glass=%u iconDimming=%u recentsWb=%u)",
                 monet ? 1u : 0u, highlight ? 1u : 0u, labels ? 1u : 0u,
-                dock ? 1u : 0u, glass ? 1u : 0u, icon_dimming ? 1u : 0u);
+                dock ? 1u : 0u, glass ? 1u : 0u, icon_dimming ? 1u : 0u,
+                recents_wb_installed ? 1u : 0u);
     }
     return monet;
 }

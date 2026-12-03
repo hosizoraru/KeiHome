@@ -194,3 +194,38 @@ The optional `RecentTaskNotificationCopyDeviceTest` uses
 matching the privileged production caller; the Phone AVD test temporarily
 relaxes `hidden_api_policy` and restores its exact previous value afterward.
 Ordinary app instrumentation does not exercise this privileged fixture.
+
+## Recents task-icon white-backing fix (HyperOS 4 Launcher)
+
+HyperOS 4 System Launcher's `RecentsTaskLoader._getAndUpdateTaskIcon` decodes
+`TaskDescription.mIcon` and passes it through `IconComposer.applyStyle(decoded)`
+with omitted named arguments (`packageName = null`, `whiteBacking = true`).
+Under any non-default icon pack with `transform_config.xml` (`isFullMask = true`),
+`IconRenderer.renderWithPathMask(..., whiteBacking = true)` fills `scaledMask`
+with solid `#FFFFFFFF` before compositing the decoded bitmap via `srcOver` and
+clipping with `dstIn`. Because themed icons from `RecentTaskAppIconRuntime` are
+already alpha-masked (and packs such as ColorOS Classic ART+ use rounder corners
+than HyperOS 4's `ConfigIconMask`), compositing anti-aliased or rounder dark
+corners over `#FFFFFFFF` produces a 1–2 px bright white ring around every dark
+Recents icon.
+
+The native launcher module (`app/src/main/cpp/recents_white_backing_*`) fixes
+this at the exact source without altering `TaskDescription.mIcon` alpha or
+leaking unmasked square bitmaps to SystemUI / Freeform / Taskbar:
+
+- Structural Dart AOT resolution (`ResolveRecentsWhiteBacking`) uniquely
+  identifies `IconComposer.applyStyle` and `RecentsTaskLoader._getAndUpdateTaskIcon`
+  across all 15 Phone builds (`7722`–`0311`) and `pad-5490` with zero hardcoded
+  offsets or version allowlists, and re-verifies prologues and the 16-byte
+  `_initAsync` window before publication (`PatchArm64Tail16`).
+- The 80-byte AArch64 bridge checks `IconComposer.applyStyle`'s saved caller LR
+  (`[x29, #8]`) before `_initAsync` and forces `[x29, #white_backing_slot]` to
+  Dart `false` (`x22 + 0x30`) **only** when called from
+  `RecentsTaskLoader._getAndUpdateTaskIcon`. All other `applyStyle` callers
+  keep native behavior, raw square `TaskDescription` icons still receive
+  `dstIn(scaledMask)` squircle clipping, and pre-masked dark / rounder /
+  circular / frameless icons render with zero white backing.
+- On Phone, discovery reuses the shared `Arm64DartEntryIndex` and installs
+  after `InstallMonetFeatureForVerifiedImage` so `MonetSelection` hashes
+  pristine `applyStyle` bytes first; on Pad, only this shared Recents fix runs
+  on a fresh launcher isolate while Phone-only desktop hooks stay disabled.

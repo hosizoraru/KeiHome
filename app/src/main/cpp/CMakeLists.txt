@@ -19,6 +19,9 @@ add_library(keihome_hyos_lsp SHARED
     icon_dimming_profile.cpp
     icon_dimming_hooks.cpp
     icon_dimming_bridge.S
+    recents_white_backing_profile.cpp
+    recents_white_backing_hooks.cpp
+    recents_white_backing_bridge.S
     launcher_label_profile.cpp
     launcher_label_hooks.cpp
     launcher_label_bridge.S

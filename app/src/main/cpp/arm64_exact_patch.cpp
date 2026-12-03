@@ -23,9 +23,19 @@ bool PatchArm64Tail16(void* target, const uint32_t expected[4],
     const bool lines = kind == Arm64ExactPatchKind::LabelLines &&
             expected[0] == 0xaa0103e0 && expected[1] == 0xaa1d03ef &&
             expected[2] == 0xa8c179fd && expected[3] == 0xd65f03c0;
+    const uint32_t recents_rt = expected[0] & 0x1fu;
+    const int32_t recents_raw_imm9 = static_cast<int32_t>((expected[0] >> 12) & 0x1ffu);
+    const int32_t recents_slot = (recents_raw_imm9 & 0x100) ? (recents_raw_imm9 - 512) : recents_raw_imm9;
+    const bool recents = kind == Arm64ExactPatchKind::RecentsWhiteBacking &&
+            (expected[0] & 0xffe00fe0u) == 0xf80003a0u &&
+            recents_rt != 16u && recents_rt != 17u && recents_rt != 31u &&
+            recents_slot < 0 && (recents_slot & 7) == 0 &&
+            (expected[1] & 0xffc003ffu) == 0x91400360u &&
+            (expected[2] & 0xffc003ffu) == 0xf9400000u &&
+            (expected[3] & 0xfc000000u) == 0x94000000u;
     const uint32_t load = highlight ? 0x58000040 : 0x58000050;
     const uint32_t branch = highlight ? 0xd61f0000 : 0xd61f0200;
-    if ((!highlight && !text && !lines) || replacement[0] != load || replacement[1] != branch ||
+    if ((!highlight && !text && !lines && !recents) || replacement[0] != load || replacement[1] != branch ||
             (!replacement[2] && !replacement[3]) || (replacement[2] & 3u)) return false;
     const uintptr_t pages[2] = {at & ~(uintptr_t(page_size) - 1),
                                 (at + 15) & ~(uintptr_t(page_size) - 1)};

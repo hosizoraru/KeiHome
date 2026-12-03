@@ -36,7 +36,7 @@ junit = "4.13.2"
 jvmJson = "20260814"
 kotlin = "2.5.0"
 libxposed = "102.0.0"
-miuix = "0.9.5-66f39e7e-SNAPSHOT"
+miuix = "0.9.5-02da3840-SNAPSHOT"
 lucide-icons = "2.2.1"
 materialColorUtilities = "6.1.0"
 mmkv = "2.4.3"
@@ -89,6 +89,8 @@ androidx-test-runner = { module = "androidx.test:runner", version.ref = "android
 junit = { module = "junit:junit", version.ref = "junit" }
 jvm-json = { module = "org.json:json", version.ref = "jvmJson" }
 dexkit = { module = "org.luckypray:dexkit", version.ref = "dexkit" }
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
 kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
 libxposed-api = { module = "io.github.libxposed:api", version.ref = "libxposed" }
 libxposed-service = { module = "io.github.libxposed:service", version.ref = "libxposed" }
@@ -124,6 +126,8 @@ runtime-alignment = [
   "androidx-window-core",
   "jetbrains-annotations",
   "jspecify",
+  "kotlinx-coroutines-core",
+  "kotlinx-coroutines-android",
 ]
 miuix = ["miuix-ui", "miuix-icons-symbol", "miuix-blur", "miuix-preference", "miuix-nav", "miuix-glass", "miuix-material"]
 

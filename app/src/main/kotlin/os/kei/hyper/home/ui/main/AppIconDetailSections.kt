@@ -311,6 +311,7 @@ private fun TriggeredRuleItem(
         IconMappingRule.TELEGRAM_CHANNEL -> R.string.recommended_mappings_telegram_title
         IconMappingRule.PHONE_COMPANION -> R.string.recommended_mappings_phone_companions_title
         IconMappingRule.WEIBO_LITE -> R.string.recommended_mappings_weibo_lite_title
+        IconMappingRule.MT_MANAGER_CANARY -> R.string.recommended_mappings_mt_canary_title
         IconMappingRule.COLOROS_THEME_STORE -> R.string.recommended_mappings_coloros_title
         IconMappingRule.SYSTEM_APP_NAME -> R.string.system_name_matching_title
         else -> R.string.recommended_mappings_title

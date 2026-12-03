@@ -14,8 +14,11 @@
     <string name="recommended_mappings_coloros_title">内蔵 ColorOS テーマストアのマッピング</string>
     <string name="recommended_mappings_coloros_summary">内蔵 ColorOS パックで不足しているテーマアプリのアイコンを補います。</string>
     <string name="recommended_mappings_coloros_help">内蔵 ColorOS パックに明示的な指定がない場合、テーマとテーマストアにテーマストアのアイコンを使用します。パックの既存の指定は保持します。</string>
-    <string name="recommended_mappings_search_keywords">推奨マッピング システムアプリ 名前照合 Telegram TG Android Play Web Beta 電話 関連アイコン 通話 com.android.server.telecom com.android.phone com.android.incallui ColorOS HeyTap テーマストア com.android.thememanager com.miui.themestore Weibo Lite com.weico.international com.sina.weibo</string>
+    <string name="recommended_mappings_search_keywords">推奨マッピング システムアプリ 名前照合 Telegram TG Android Play Web Beta 電話 関連アイコン 通話 com.android.server.telecom com.android.phone com.android.incallui ColorOS HeyTap テーマストア com.android.thememanager com.miui.themestore Weibo Lite com.weico.international com.sina.weibo MT Manager Canary 共存版 ベータ bin.mt.plus.canary bin.mt.plus</string>
     <string name="recommended_mappings_weibo_lite_title">Weibo Lite</string>
     <string name="recommended_mappings_weibo_lite_summary">微博ライト版の不足分を微博のアイコンで補います。</string>
     <string name="recommended_mappings_weibo_lite_help">アイコンパックに Weibo Lite のアイコンがない場合、Weibo のアイコンを使用します。元のアイコンを保持する設定が優先されます。</string>
+    <string name="recommended_mappings_mt_canary_title">MT Manager（共存版）</string>
+    <string name="recommended_mappings_mt_canary_summary">MT Manager のアイコンで共存／テスト版を補います（既定ではオフ）。</string>
+    <string name="recommended_mappings_mt_canary_help">アイコンパックに bin.mt.plus.canary 専用のアイコンがない場合、現在のパックの MT Manager（bin.mt.plus）のアイコンを使用します。意図しない外観変更を防ぐため既定ではオフです。元のアイコン保持とカスタム割り当てが優先されます。</string>
 </resources>

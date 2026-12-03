@@ -243,13 +243,15 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
         val customState by model.customIcons.state.collectAsStateWithLifecycle()
         val preservedCount = prefs.preservedIconPackages.size
         val customCount = customState.selections.size
-        val recommendedEnabled = listOf(
+        val recommendedMappings = listOf(
           prefs.systemAppNameMatching,
           prefs.telegramChannelMapping,
           prefs.phoneCompanionMapping,
           prefs.weiboLiteMapping,
+          prefs.mtManagerCanaryMapping,
           prefs.colorOsThemeStoreMapping,
-        ).count { it }
+        )
+        val recommendedEnabled = recommendedMappings.count { it }
         val extraCount = prefs.extraIconPackages.size
         val fallbackLabel = compactFallbackBadge(prefs.systemIconFallback)
         val activePack = model.currentFallbackSource(runtime.report?.iconTheme, packState, prefs.colorOsComponents)
@@ -341,7 +343,7 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
               summary = stringResource(R.string.recommended_mappings_entry),
               icon = actionIcon(PageActionIcon.MATCH),
               tint = Os4BadgePalette.Teal,
-              badgeText = "$recommendedEnabled/5",
+              badgeText = "$recommendedEnabled/${recommendedMappings.size}",
               modifier = Modifier.testTag("icon-packs.open-recommended-mappings"),
               onClick = { onNavigate("recommended-mappings") },
             )

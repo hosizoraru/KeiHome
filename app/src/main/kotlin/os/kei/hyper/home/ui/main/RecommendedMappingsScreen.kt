@@ -46,12 +46,14 @@ internal fun RecommendedMappingsScreen(model: HomeViewModel, onBack: () -> Unit)
     telegramChannelMapping = preferences.telegramChannelMapping,
     phoneCompanionMapping = preferences.phoneCompanionMapping,
     weiboLiteMapping = preferences.weiboLiteMapping,
+    mtManagerCanaryMapping = preferences.mtManagerCanaryMapping,
     colorOsThemeStoreMapping = preferences.colorOsThemeStoreMapping,
     nativeImporting = packs.nativeImporting != null,
     onSystemAppNameMatchingChange = model.preferences::setSystemAppNameMatching,
     onTelegramChannelMappingChange = model.preferences::setTelegramChannelMapping,
     onPhoneCompanionMappingChange = model.preferences::setPhoneCompanionMapping,
     onWeiboLiteMappingChange = model.preferences::setWeiboLiteMapping,
+    onMtManagerCanaryMappingChange = model.preferences::setMtManagerCanaryMapping,
     onColorOsThemeStoreMappingChange = model.preferences::setColorOsThemeStoreMapping,
     onBack = onBack,
   )
@@ -63,12 +65,14 @@ internal fun RecommendedMappingsPage(
   telegramChannelMapping: Boolean,
   phoneCompanionMapping: Boolean,
   weiboLiteMapping: Boolean,
+  mtManagerCanaryMapping: Boolean,
   colorOsThemeStoreMapping: Boolean,
   nativeImporting: Boolean,
   onSystemAppNameMatchingChange: (Boolean) -> Unit,
   onTelegramChannelMappingChange: (Boolean) -> Unit,
   onPhoneCompanionMappingChange: (Boolean) -> Unit,
   onWeiboLiteMappingChange: (Boolean) -> Unit,
+  onMtManagerCanaryMappingChange: (Boolean) -> Unit,
   onColorOsThemeStoreMappingChange: (Boolean) -> Unit,
   onBack: () -> Unit,
 ) {
@@ -91,13 +95,15 @@ internal fun RecommendedMappingsPage(
         .padding(PaddingValues(start = 16.dp, end = 16.dp,
           top = insets.calculateTopPadding() + 4.dp, bottom = insets.calculateBottomPadding() + 24.dp)),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        val enabledCount = listOf(
+        val mappingStates = listOf(
           systemAppNameMatching,
           telegramChannelMapping,
           phoneCompanionMapping,
           weiboLiteMapping,
+          mtManagerCanaryMapping,
           colorOsThemeStoreMapping,
-        ).count { it }
+        )
+        val enabledCount = mappingStates.count { it }
         Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(16.dp)) {
           Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.foundation.layout.Row(
@@ -107,7 +113,7 @@ internal fun RecommendedMappingsPage(
             ) {
               MetadataPill(stringResource(R.string.recommended_mappings_preview),
                 MiuixTheme.colorScheme.primary)
-              MetadataPill("$enabledCount/5", os.kei.hyper.home.ui.components.Os4BadgePalette.Teal)
+              MetadataPill("$enabledCount/${mappingStates.size}", os.kei.hyper.home.ui.components.Os4BadgePalette.Teal)
             }
             Text(stringResource(R.string.recommended_mappings_update_note),
               modifier = Modifier.testTag("recommended-mappings.update-note"),
@@ -150,6 +156,13 @@ internal fun RecommendedMappingsPage(
             checked = weiboLiteMapping, enabled = !nativeImporting,
             onCheckedChange = { if (!nativeImporting) onWeiboLiteMappingChange(it) },
             tag = "recommended-mappings.weibo-lite")
+          os.kei.hyper.home.ui.components.Os4InsetDivider(start = 16.dp)
+          Os4ExplainedSwitchPreference(title = stringResource(R.string.recommended_mappings_mt_canary_title),
+            summary = stringResource(R.string.recommended_mappings_mt_canary_summary),
+            explanation = stringResource(R.string.recommended_mappings_mt_canary_help),
+            checked = mtManagerCanaryMapping, enabled = !nativeImporting,
+            onCheckedChange = { if (!nativeImporting) onMtManagerCanaryMappingChange(it) },
+            tag = "recommended-mappings.mt-manager-canary")
           os.kei.hyper.home.ui.components.Os4InsetDivider(start = 16.dp)
           Os4ExplainedSwitchPreference(title = stringResource(R.string.recommended_mappings_coloros_title),
             summary = stringResource(R.string.recommended_mappings_coloros_summary),

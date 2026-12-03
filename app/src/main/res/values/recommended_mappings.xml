@@ -14,8 +14,11 @@
     <string name="recommended_mappings_coloros_title">Built-in ColorOS Theme Store mapping</string>
     <string name="recommended_mappings_coloros_summary">Fill missing theme app icons in built-in ColorOS packs.</string>
     <string name="recommended_mappings_coloros_help">Use Theme Store artwork for Themes and Theme Store when the built-in ColorOS pack has no explicit mapping. Keep mappings provided by the pack.</string>
-    <string name="recommended_mappings_search_keywords">recommended mappings system app names Telegram TG Android Play Web Beta phone companions calls telecom com.android.server.telecom com.android.phone com.android.incallui ColorOS HeyTap theme store com.android.thememanager com.miui.themestore Weibo Lite com.weico.international com.sina.weibo</string>
+    <string name="recommended_mappings_search_keywords">recommended mappings system app names Telegram TG Android Play Web Beta phone companions calls telecom com.android.server.telecom com.android.phone com.android.incallui ColorOS HeyTap theme store com.android.thememanager com.miui.themestore Weibo Lite com.weico.international com.sina.weibo MT Manager Canary clone beta bin.mt.plus.canary bin.mt.plus</string>
     <string name="recommended_mappings_weibo_lite_title">Weibo Lite</string>
     <string name="recommended_mappings_weibo_lite_summary">Fill missing Weibo Lite icons with Weibo artwork.</string>
     <string name="recommended_mappings_weibo_lite_help">Use Weibo artwork when Weibo Lite has no icon in the pack. Apps set to keep their original icon retain it.</string>
+    <string name="recommended_mappings_mt_canary_title">MT Manager (Canary)</string>
+    <string name="recommended_mappings_mt_canary_summary">Fill missing MT Manager Canary icons with MT Manager artwork (off by default).</string>
+    <string name="recommended_mappings_mt_canary_help">Use MT Manager (bin.mt.plus) artwork from the active icon pack when bin.mt.plus.canary has no dedicated entry. Disabled by default so the beta/clone build is not changed unexpectedly. Preserved originals and custom icons take priority.</string>
 </resources>

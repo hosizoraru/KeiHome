@@ -101,6 +101,8 @@ internal fun SettingsContent(
       R.string.recommended_mappings_phone_companions_help,
       R.string.recommended_mappings_weibo_lite_title, R.string.recommended_mappings_weibo_lite_summary,
       R.string.recommended_mappings_weibo_lite_help,
+      R.string.recommended_mappings_mt_canary_title, R.string.recommended_mappings_mt_canary_summary,
+      R.string.recommended_mappings_mt_canary_help,
       R.string.recommended_mappings_coloros_title, R.string.recommended_mappings_coloros_summary,
       R.string.recommended_mappings_coloros_help)
   val fallback = migratedSearch && matches(SettingsSection.PACKS, R.string.icon_fallback_title,

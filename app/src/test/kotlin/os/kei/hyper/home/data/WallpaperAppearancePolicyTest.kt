@@ -1,34 +1,84 @@
 package os.kei.hyper.home.data
 
+import android.content.SharedPreferences
+import java.lang.reflect.Proxy
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WallpaperAppearancePolicyTest {
   @Test fun existingInstallsKeepTheOriginalStrength() {
-    assertEquals(0.25f, WallpaperDimStrengths().effectiveAmount(false, 0f), 0f)
-    assertEquals(0.25f, WallpaperDimStrengths().effectiveAmount(true, 0f), 0f)
+    assertEquals(0.25f, WallpaperDimStrengths().effectiveAmount(WallpaperDimScene.HOME, 0f), 0f)
+    assertEquals(0.25f, WallpaperDimStrengths().effectiveAmount(WallpaperDimScene.LOCK, 0f), 0f)
+    assertEquals(0.25f, WallpaperDimStrengths().effectiveAmount(WallpaperDimScene.AOD, 0f), 0f)
+    assertNull(WallpaperDimStrengths().aod)
   }
 
   @Test fun eachSurfaceKeepsTheStrongerOfTheUserAndSystemRequests() {
-    val strengths = WallpaperDimStrengths(home = 18, lock = 55)
-    assertEquals(0.18f, strengths.effectiveAmount(false, 0.12f), 0f)
-    assertEquals(0.40f, strengths.effectiveAmount(false, 0.40f), 0f)
-    assertEquals(0.55f, strengths.effectiveAmount(true, 0.40f), 0f)
-    assertEquals(0.65f, strengths.effectiveAmount(true, 0.65f), 0f)
-    assertEquals(0.40f, WallpaperDimStrengths.Off.effectiveAmount(true, 0.40f), 0f)
+    val followLock = WallpaperDimStrengths(home = 18, lock = 55)
+    assertEquals(0.18f, followLock.effectiveAmount(WallpaperDimScene.HOME, 0.12f), 0f)
+    assertEquals(0.40f, followLock.effectiveAmount(WallpaperDimScene.HOME, 0.40f), 0f)
+    assertEquals(0.55f, followLock.effectiveAmount(WallpaperDimScene.LOCK, 0.40f), 0f)
+    assertEquals(0.55f, followLock.effectiveAmount(WallpaperDimScene.AOD, 0.40f), 0f)
+    assertEquals(0.65f, followLock.effectiveAmount(WallpaperDimScene.LOCK, 0.65f), 0f)
+    assertEquals(0.40f, WallpaperDimStrengths.Off.effectiveAmount(WallpaperDimScene.AOD, 0.40f), 0f)
+
+    val customAod = followLock.copy(aod = 70)
+    assertEquals(0.70f, customAod.effectiveAmount(WallpaperDimScene.AOD, 0.40f), 0f)
+    assertEquals(0.55f, customAod.effectiveAmount(WallpaperDimScene.LOCK, 0.40f), 0f)
   }
 
   @Test fun colorOsUsesOneStrengthAndRetainsHyperOsValues() {
-    val custom = WallpaperDimStrengths(home = 18, lock = 55)
+    val custom = WallpaperDimStrengths(home = 18, lock = 55, aod = 70)
     val colorOs = custom.copy(style = WallpaperDimStyle.COLOR_OS)
-    assertEquals(0.24f, colorOs.effectiveAmount(false, 0f), 0f)
-    assertEquals(0.24f, colorOs.effectiveAmount(true, 0f), 0f)
-    assertEquals(0.4f, colorOs.effectiveAmount(true, 0.4f), 0f)
+    assertEquals(0.24f, colorOs.effectiveAmount(WallpaperDimScene.HOME, 0f), 0f)
+    assertEquals(0.24f, colorOs.effectiveAmount(WallpaperDimScene.LOCK, 0f), 0f)
+    assertEquals(0.24f, colorOs.effectiveAmount(WallpaperDimScene.AOD, 0f), 0f)
+    assertEquals(0.4f, colorOs.effectiveAmount(WallpaperDimScene.AOD, 0.4f), 0f)
     assertEquals(custom, colorOs.copy(style = WallpaperDimStyle.HYPER_OS))
   }
+
+  @Test fun preferenceKeyFilterIncludesAodAndExcludesLowContrast() {
+    assertTrue(WallpaperDimmingPreferences.affectsDimming(null))
+    assertTrue(WallpaperDimmingPreferences.affectsDimming("aod_percent"))
+    assertFalse(WallpaperDimmingPreferences.affectsDimming(WallpaperDimmingPreferences.LOW_CONTRAST))
+    assertFalse(WallpaperDimmingPreferences.affectsLockOrAodDimming("home_percent"))
+    assertTrue(WallpaperDimmingPreferences.affectsLockOrAodDimming("lock_percent"))
+    assertTrue(WallpaperDimmingPreferences.affectsLockOrAodDimming("aod_percent"))
+  }
+
+  @Test fun preferencesPreserveFollowLockMigrationAndClampAod() {
+    val legacy = fakePreferences(mapOf("home_percent" to 18, "lock_percent" to 42))
+    val migrated = WallpaperDimmingPreferences.strengths(legacy)
+    assertEquals(18, migrated.home)
+    assertEquals(42, migrated.lock)
+    assertNull(migrated.aod)
+    assertEquals(42, migrated.resolvedAod)
+
+    val custom = WallpaperDimmingPreferences.strengths(
+      fakePreferences(mapOf("home_percent" to 10, "lock_percent" to 30, "aod_percent" to 150)),
+    )
+    assertEquals(100, custom.aod)
+    assertEquals(100, custom.resolvedAod)
+  }
+
+  private fun fakePreferences(values: Map<String, Any?>): SharedPreferences =
+    Proxy.newProxyInstance(
+      SharedPreferences::class.java.classLoader,
+      arrayOf(SharedPreferences::class.java),
+    ) { _, method, args ->
+      when (method.name) {
+        "contains" -> values.containsKey(args[0] as String)
+        "getInt" -> (values[args[0] as String] as? Int) ?: args[1]
+        "getString" -> (values[args[0] as String] as? String) ?: args[1]
+        "getBoolean" -> (values[args[0] as String] as? Boolean) ?: args[1]
+        else -> null
+      }
+    } as SharedPreferences
 
   @Test fun overlayDimAlphaPreservesCombinedBrightnessOverPlatformBaseline() {
     assertEquals(0f, wallpaperOverlayDimAlpha(0f, 0f), 1e-6f)

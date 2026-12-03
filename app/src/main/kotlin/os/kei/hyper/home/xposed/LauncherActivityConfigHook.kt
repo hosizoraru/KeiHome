@@ -1,16 +1,11 @@
 package os.kei.hyper.home.xposed
 
-import android.content.Context
-import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
-import android.os.Handler
-import android.os.Looper
 import android.os.Parcel
 import android.os.Trace
 import android.util.Log
 import io.github.libxposed.api.XposedInterface
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Installs all `system_server` hooks into a shared [HookGroup]:
@@ -230,57 +225,13 @@ internal class LauncherActivityConfigHook(
     }
   }
 
-  @Volatile private var wallpaperDimSignal: Handler? = null
-  private val wallpaperDimPending = AtomicBoolean(false)
-
-  fun cancelPendingSignals() {
-    wallpaperDimSignal?.removeCallbacksAndMessages(null)
-    wallpaperDimPending.set(false)
-  }
-
   private fun installWallpaperDimHooks(
     loader: ClassLoader,
     hooks: HookGroup,
     callbacks: Callbacks,
   ): WallpaperSurfaceDimming? {
     return try {
-      val wallpaper = Class.forName("com.android.server.wallpaper.WallpaperManagerService", false, loader)
-      val setDim = wallpaper.getMethod(
-        "setWallpaperDimAmountForUid",
-        Int::class.javaPrimitiveType,
-        Float::class.javaPrimitiveType,
-        Int::class.javaPrimitiveType,
-        Boolean::class.javaPrimitiveType,
-      )
-      val wallpaperContext = wallpaper.getDeclaredField("mContext").apply { isAccessible = true }
-      wallpaperDimPending.set(false)
-      val signal = Handler(Looper.getMainLooper()).also { wallpaperDimSignal = it }
-      val guard = SystemUiHookGuard { logFailure("wallpaper dim change notification unavailable", it) }
-      hooks.installOrReplace(
-        WALLPAPER_DIM_HOOK_ID,
-        setDim,
-        XposedInterface.Hooker { chain ->
-          lifecycle.trackHook {
-            val result = chain.proceed()
-            if (!lifecycle.retiring && !lifecycle.retired && wallpaperDimPending.compareAndSet(false, true)) {
-              val service = chain.thisObject
-              val posted = signal.post {
-                wallpaperDimPending.set(false)
-                if (lifecycle.retiring || lifecycle.retired) return@post
-                guard.run(Unit) {
-                  val context = wallpaperContext.get(service) as Context
-                  context.sendBroadcast(
-                    Intent(WALLPAPER_DIM_CHANGED).setPackage("com.android.systemui"),
-                    WALLPAPER_DIM_PERMISSION,
-                  )
-                }
-              }
-              if (!posted) wallpaperDimPending.set(false)
-            }
-            result
-          }
-        },
-      )
+      val guard = SystemUiHookGuard { logFailure("wallpaper dim surface integration unavailable", it) }
       val surfaces = WallpaperSurfaceDimming(loader)
       surfaces.install(
         { id, executable, hooker -> hooks.installOrReplace(id, executable, hooker) },
@@ -296,7 +247,6 @@ internal class LauncherActivityConfigHook(
   }
 
   companion object {
-    const val WALLPAPER_DIM_HOOK_ID = "keihome.wallpaper-dim-change"
     const val LISTENER_HOOK_ID = "keihome_launcher_listener"
     const val CONFIGURATION_HOOK_ID = "keihome_night_configuration"
     const val APPEARANCE_SWAP_HOOK_ID = "keihome.appearance-fast-swap"

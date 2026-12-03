@@ -143,7 +143,6 @@ internal class LauncherIconRefreshRuntime(private val xposed: XposedInterface) :
       return true
     } catch (failure: Throwable) {
       dispatcher.setHooksReady(false)
-      configHook.cancelPendingSignals()
       receiverHost.requestStopAll()
       dispatcher.stopWorker()
       val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(RETIRE_TIMEOUT_MS)
@@ -160,7 +159,6 @@ internal class LauncherIconRefreshRuntime(private val xposed: XposedInterface) :
     return lifecycle.retire(
       prepare = prepare@{
         if (dispatcher.pruneAndHasLiveClosing()) return@prepare false
-        configHook.cancelPendingSignals()
         receiverHost.requestStopAll()
         dispatcher.stopWorker()
         true
@@ -169,7 +167,6 @@ internal class LauncherIconRefreshRuntime(private val xposed: XposedInterface) :
         dispatcher.awaitWorkerStopped(deadline) && receiverHost.awaitAllStopped(deadline)
       },
       commit = {
-        configHook.cancelPendingSignals()
         dispatcher.pruneStopped()
         saveState()
         dispatcher.retireGenerations()

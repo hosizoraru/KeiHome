@@ -233,6 +233,8 @@ internal class SystemUiThemeCompatibilityRuntime(
 
   override fun retire(saveState: () -> Unit): Boolean {
     val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(6)
+    val hadDepth = keyguardDepth.runtime != null
+    val hadGesture = gestureHandle != null
     val retired = lifecycle.retire(workersStopped = workerPool::isIdle) {
       initializationWork.close()
       try {
@@ -257,11 +259,21 @@ internal class SystemUiThemeCompatibilityRuntime(
       hostContext = null
     }
     if (!retired) {
+      var needsReinit = false
+      if (hadDepth && keyguardDepth.runtime == null) {
+        hostInitialization.reset("keyguard depth dimming")
+        needsReinit = true
+      }
+      if (hadGesture && gestureHandle == null) {
+        hostInitialization.reset("gesture handle tint")
+        needsReinit = true
+      }
       workerPool.reopen()
       initializationWork.reopen()
-      // A callback rejected during a failed retirement must not leave live settings stale.
+      // A callback rejected during a failed retirement must not leave live settings or controllers stale.
       materialControlCenter.resyncPreferences()
       splashFeature.resyncPreferences()
+      if (needsReinit) retryInitialization()
     }
     return retired
   }

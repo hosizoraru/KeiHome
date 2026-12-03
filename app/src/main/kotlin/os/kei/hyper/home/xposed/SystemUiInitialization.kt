@@ -30,6 +30,11 @@ internal class SystemUiInitialization(
     stages[feature]?.let { !it.ready && it.failures < MAX_FAILURES } ?: true
   }
 
+  fun reset(feature: String) = synchronized(lock) {
+    stages.remove(feature)
+    Unit
+  }
+
   /** False means a prerequisite is not available yet, not an initialization error. */
   fun run(feature: String, action: () -> Boolean): Boolean {
     val owner = Any()

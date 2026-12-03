@@ -14,6 +14,9 @@ UI = "os.kei.hyper.home.ui.main."
 GROUPS = {
     "navigation-backdrop": ("jvm", "Opt-in native policy delivery, bounds, glass profile and configuration identity", (
         "NavigationRuleOverlayTest", "HyperOsGlassProfileTest")),
+    "wallpaper-dimming": ("jvm", "Dark-mode wallpaper dimming strengths, multi-display AOD state machine and SystemUI depth effects", (
+        "WallpaperAppearancePolicyTest", "WallpaperDimStateMachineTest", "KeyguardDepthDimmingPolicyTest",
+        "WallpaperPreviewCacheTest")),
     "navigation-backdrop-device": ("device", "Native rules, footer sampling, gesture glass and conditional OEM UID fixture", (
         "os.kei.hyper.home.xposed.NavigationBackdropDeviceTest",
         "os.kei.hyper.home.xposed.GestureGlassDeviceTest",

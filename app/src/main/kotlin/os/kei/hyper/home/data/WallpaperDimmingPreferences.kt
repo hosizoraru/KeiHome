@@ -12,6 +12,8 @@ import kotlinx.coroutines.withContext
 internal const val DEFAULT_WALLPAPER_DIM_PERCENT = 25
 internal const val COLOR_OS_WALLPAPER_DIM_PERCENT = 24
 
+internal enum class WallpaperDimScene { HOME, LOCK, AOD }
+
 internal enum class WallpaperDimStyle { HYPER_OS, COLOR_OS }
 
 internal fun supportsLowBrightnessContrast(): Boolean =
@@ -21,17 +23,24 @@ internal data class WallpaperDimStrengths(
   val home: Int = DEFAULT_WALLPAPER_DIM_PERCENT,
   val lock: Int = DEFAULT_WALLPAPER_DIM_PERCENT,
   val style: WallpaperDimStyle = WallpaperDimStyle.HYPER_OS,
+  val aod: Int? = null,
 ) {
-  fun forScreen(lockScreen: Boolean): Int = when (style) {
-    WallpaperDimStyle.HYPER_OS -> if (lockScreen) lock else home
+  val resolvedAod: Int get() = aod ?: lock
+
+  fun forScene(scene: WallpaperDimScene): Int = when (style) {
+    WallpaperDimStyle.HYPER_OS -> when (scene) {
+      WallpaperDimScene.HOME -> home
+      WallpaperDimScene.LOCK -> lock
+      WallpaperDimScene.AOD -> resolvedAod
+    }
     WallpaperDimStyle.COLOR_OS -> COLOR_OS_WALLPAPER_DIM_PERCENT
   }
 
-  fun effectiveAmount(lockScreen: Boolean, systemAmount: Float): Float =
-    maxOf(systemAmount, forScreen(lockScreen) / 100f)
+  fun effectiveAmount(scene: WallpaperDimScene, systemAmount: Float): Float =
+    maxOf(systemAmount, forScene(scene) / 100f)
 
   companion object {
-    val Off = WallpaperDimStrengths(0, 0)
+    val Off = WallpaperDimStrengths(0, 0, aod = 0)
   }
 }
 
@@ -48,6 +57,7 @@ internal object WallpaperDimmingPreferences {
   const val KEY = "follow_dark_mode"
   private const val HOME = "home_percent"
   private const val LOCK = "lock_percent"
+  private const val AOD = "aod_percent"
   private const val STYLE = "dim_style"
   const val LOW_CONTRAST = "low_brightness_contrast"
   private val mutex = Mutex()
@@ -58,14 +68,21 @@ internal object WallpaperDimmingPreferences {
   fun enabled(preferences: SharedPreferences): Boolean = preferences.getBoolean(KEY, false)
 
   fun affectsDimming(key: String?): Boolean =
-    key == null || key == KEY || key == HOME || key == LOCK || key == STYLE
+    key == null || key == KEY || key == HOME || key == LOCK || key == AOD || key == STYLE
 
-  fun strengths(preferences: SharedPreferences) = WallpaperDimStrengths(
-    preferences.getInt(HOME, DEFAULT_WALLPAPER_DIM_PERCENT).coerceIn(0, 100),
-    preferences.getInt(LOCK, DEFAULT_WALLPAPER_DIM_PERCENT).coerceIn(0, 100),
-    WallpaperDimStyle.entries.firstOrNull { it.name == preferences.getString(STYLE, null) }
-      ?: WallpaperDimStyle.HYPER_OS,
-  )
+  fun affectsLockOrAodDimming(key: String?): Boolean =
+    key == null || key == KEY || key == LOCK || key == AOD || key == STYLE
+
+  fun strengths(preferences: SharedPreferences): WallpaperDimStrengths {
+    val lock = preferences.getInt(LOCK, DEFAULT_WALLPAPER_DIM_PERCENT).coerceIn(0, 100)
+    return WallpaperDimStrengths(
+      home = preferences.getInt(HOME, DEFAULT_WALLPAPER_DIM_PERCENT).coerceIn(0, 100),
+      lock = lock,
+      style = WallpaperDimStyle.entries.firstOrNull { it.name == preferences.getString(STYLE, null) }
+        ?: WallpaperDimStyle.HYPER_OS,
+      aod = if (preferences.contains(AOD)) preferences.getInt(AOD, lock).coerceIn(0, 100) else null,
+    )
+  }
 
   suspend fun readStrengths(service: XposedService): WallpaperDimStrengths = withContext(Dispatchers.IO) {
     mutex.withLock {
@@ -80,8 +97,9 @@ internal object WallpaperDimmingPreferences {
       mutex.withLock {
         val preferences = remote(service)
         unconfirmedStrengths[preferences] = Unit
-        check(preferences.edit().putInt(HOME, strengths.home).putInt(LOCK, strengths.lock)
-          .putString(STYLE, strengths.style.name).commit()) {
+        val editor = preferences.edit().putInt(HOME, strengths.home).putInt(LOCK, strengths.lock)
+        if (strengths.aod != null) editor.putInt(AOD, strengths.aod) else editor.remove(AOD)
+        check(editor.putString(STYLE, strengths.style.name).commit()) {
           "Remote wallpaper strength save is unconfirmed"
         }
         unconfirmedStrengths.remove(preferences)

@@ -22,11 +22,59 @@ loaded target does not acknowledge that every visual surface is supported.
 ## SystemUI
 
 The live `miui.systemui.plugin` loader supplies the classes. DexKit locates and
-checks the material capability and theme-restricted gate, their shared fields
+checks the material capability and theme-restricted gate, their shared fields,
 and direct callers. The replacement uses the original result unless the user
 opts in and the original rejects the theme. In that case it reads the native
-capability predicate. Theme identity, theme ZIPs, native material mode and the
-downstream power-saving policy are unchanged.
+capability predicate and confirms that the HyperOS 4 host default-theme bridge is
+ready and synchronized (`ensureSyncedForPluginOverride`). Theme identity, theme
+ZIPs, native material mode, and downstream power-saving policy remain unchanged.
+
+### Host default-theme bridge (HyperOS 4 Bionics / Liquid Glass)
+
+On HyperOS 4 builds where `com.android.systemui` defines
+`com.miui.systemui.controlcenter.utils.MiuiMaterialUtils`, applying any
+third-party status-bar (`com.android.systemui`) or plugin
+(`miui.systemui.plugin`) theme sets `ThemeUtils.defaultSysUiTheme` or
+`ThemeUtils.defaultPluginTheme` to `false` (driving `ThemeUtils._defaultTheme`
+to `false`), which the plugin pushes to host
+`MiuiMaterialUtils.onDefaultThemeChanged(false)`.
+Host `ShadeBlendBlurControllerImpl` combines `miuiMaterialUtils.isDefaultTheme`
+into `isBionicsEnabled`; when it drops to `false`, the host sets
+`setMiGlassBlurRadius(0, 0)`, leaving Bionics glass tiles refracting the clear,
+unblurred launcher behind the panel if only the plugin gate is overridden.
+
+`SystemUiHostMaterialBridge` prevents this plugin/host split-brain in `hostInitialization`
+(before plugin loading completes and across API 102 hot reloads):
+
+- **Host hooks & cold adoption**: Intercepts
+  `MiuiMaterialUtils.onDefaultThemeChanged(boolean)` (recording the last raw OEM
+  boolean after the host call completes, while promoting to `true` only when
+  `preserve_system_materials` is on and host `MiBlurCompat.getBackgroundBlurOpened(Context)`
+  is `true`) and `ControlCenterContentController.updateContent*()` (resyncing the direct
+  `StateFlowImpl` write whenever opt-in or an active override requires it). On API 102
+  hot reload or late initialization, it reads the initialized `@SysUISingleton`
+  `MiuiMaterialUtils` instance through `SystemUiStatusBarOwnerPriority` without invoking
+  `Provider.get()`, syncing as soon as opt-in is enabled (or clearing a stale `true`
+  inherited across reload when `preserve_system_materials` is off and `ThemeUtils` is non-default).
+- **Orderly toggle & real-theme restoration**: Preference updates coalesce onto
+  a single reusable main-thread runnable (cancelled before state export on
+  `retire()`). Enabling syncs host blur **before** refreshing started Control
+  Center views; disabling refreshes started Control Center views **before**
+  synchronizing the authoritative real default-theme boolean from
+  `ThemeUtils.defaultPluginTheme && ThemeUtils.defaultSysUiTheme` (never from
+  a stale host `StateFlow`), even if an optional Control Center view refresh fails.
+- **Fail-closed invariant**: Once `MiuiMaterialUtils` is present in the host,
+  if bridge resolution misses its contract, host `MiBlurCompat.getBackgroundBlurOpened`
+  cannot be verified, no live `MiuiMaterialUtils` instance has been observed/adopted,
+  host blur capability turns off (rechecked on every gate override), or a runtime bridge hook
+  degrades, the plugin `MATERIAL_ID` gate returns the original `false` (and explicitly
+  restores the real default theme if plugin capability rejects while overridden) so
+  Bionics never activates against a zero-radius host blur buffer.
+
+Because host `MiuiMaterialUtils.isDefaultTheme` is shared by `ShadeBlendBlurControllerImpl`,
+`NotificationMaterialStateInteractor`, and `QSDetailContent$Adapter`, keeping
+materials enabled also allows those host material surfaces to follow `preserve_system_materials`,
+while `ThemeUtils` flags and `MiuiThemeUtils.sDefaultSysUiTheme` remain untouched.
 
 Profile work runs on an owned worker. Configuration, drawing and preference
 callbacks do not parse DEX, query providers or wait for that worker. API 102

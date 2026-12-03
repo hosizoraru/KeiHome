@@ -264,16 +264,15 @@ class PerfectIconRepository internal constructor(
           }.firstOrNull() ?: return@withLock null
           suspend fun read(blob: PerfectIconBlob): ByteArray {
             coroutine.ensureActive()
-            val file = blobFile(blob.sha)
-            val bytes = fallbackCachedBlob(blob) ?: run {
+            val bytes = fallbackCachedBlob(blob)?.also(PerfectIconFormat::raster) ?: run {
               val source = reader ?: openSource(index.snapshot).also { reader = it }
               sourceBytes(source, blob, index.entries.getValue(blob.source)).also {
-                atomic(file, it) { coroutine.ensureActive() }
+                PerfectIconFormat.raster(it)
+                atomic(blobFile(blob.sha), it) { coroutine.ensureActive() }
                 extracted = true
               }
             }
             coroutine.ensureActive()
-            PerfectIconFormat.png(bytes, square = true)
             return bytes
           }
           // Use the same proven night conversion and bounded derived cache as generated/custom icons.

@@ -14,6 +14,7 @@ import android.graphics.drawable.LayerDrawable
 import java.io.File
 import java.util.zip.ZipInputStream
 import os.kei.hyper.home.data.SystemIconFallback
+import os.kei.hyper.home.iconpack.perfect.PerfectStaticNightRenderer
 import os.kei.hyper.home.iconpack.perfect.PerfectSystemFallback
 
 /**
@@ -187,16 +188,7 @@ internal class SystemIconFallbackRenderer(
       defaultShape?.let { canvas.clipPath(it.pathForBounds(bounds)) }
       val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
       layers.forEach { bytes ->
-        check()
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        require(options.outWidth in 1..8192 && options.outHeight == options.outWidth)
-        options.inJustDecodeBounds = false
-        options.inSampleSize = 1
-        val decodedSize = maxOf(size, 512).coerceAtMost(2048)
-        while (options.outWidth / options.inSampleSize > decodedSize) options.inSampleSize *= 2
-        options.inPreferredConfig = Bitmap.Config.ARGB_8888
-        val source = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
+        val source = PerfectStaticNightRenderer.decodeBoundedRaster(bytes, maxOf(size, 512).coerceAtMost(2048), check)
         try { canvas.drawBitmap(source, null, layerBounds, paint) } finally { source.recycle() }
       }
       return result

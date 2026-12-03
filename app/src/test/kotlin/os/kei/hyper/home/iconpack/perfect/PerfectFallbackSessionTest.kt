@@ -1,8 +1,11 @@
 package os.kei.hyper.home.iconpack.perfect
 
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.FileTime
+import javax.imageio.ImageIO
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
@@ -12,6 +15,7 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import os.kei.hyper.home.iconpack.pngBytes
 
 class PerfectFallbackSessionTest {
   @get:Rule val temporary = TemporaryFolder()
@@ -86,6 +90,85 @@ class PerfectFallbackSessionTest {
     assertEquals(1, renders)
     assertEquals(1, f.downloads)
     assertFalse(File(f.root, "generated").exists())
+  }
+
+  @Test fun rectangularPngJpegAndWebpNamedPngWorkForDayAndNightFromSourceAndCache() = runBlocking {
+    val jpeg = ByteArrayOutputStream().also {
+      check(ImageIO.write(BufferedImage(120, 118, BufferedImage.TYPE_INT_RGB), "jpeg", it))
+    }.toByteArray()
+    // Minimal 120x118 RIFF/VP8L lossless WebP container so PerfectIconFormat.raster exercises WebP acceptance too.
+    val vp8lHeader = java.nio.ByteBuffer.allocate(5).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+      .put(0x2f.toByte()).putInt((120 - 1) or ((118 - 1) shl 14)).array()
+    val webp = ByteArrayOutputStream().also { out ->
+      out.write("RIFF".toByteArray(Charsets.US_ASCII))
+      out.write(java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        .putInt(4 + 8 + vp8lHeader.size + 1).array())
+      out.write("WEBP".toByteArray(Charsets.US_ASCII))
+      out.write("VP8L".toByteArray(Charsets.US_ASCII))
+      out.write(java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(vp8lHeader.size).array())
+      out.write(vp8lHeader)
+      out.write(0)
+    }.toByteArray()
+    val artwork = mapOf(
+      "dev.fixture.wide" to pngBytes(120, 118, 10, 20, 30),
+      "dev.fixture.tall" to pngBytes(118, 120, 20, 30, 40),
+      "dev.fixture.jpeg" to jpeg,
+      "dev.fixture.webp" to webp,
+    )
+    val renderedInputs = mutableListOf<ByteArray>()
+    val night = testPng(70)
+    val f = Fixture(temporary.newFolder(), renderer = { layers, _, check ->
+      check()
+      renderedInputs += layers.single()
+      PerfectStaticPair(testPng(60), night)
+    })
+    artwork.forEach { (name, bytes) -> f.files["themes/default/icons/$name.png"] = bytes }
+    f.acquire()
+    repeat(2) {
+      val source = f.repo.openFallbackSession("default")
+      try {
+        for ((name, bytes) in artwork) {
+          assertArrayEquals(bytes, requireNotNull(source.icon(listOf(name))).layers.single())
+          assertArrayEquals(night, requireNotNull(source.icon(listOf(name), darkMode = true)).layers.single())
+        }
+        source.validate()
+      } finally { source.close() }
+    }
+    assertEquals(1, f.backend.opens)
+    assertEquals(artwork.size, renderedInputs.size)
+    artwork.values.forEachIndexed { index, bytes -> assertArrayEquals(bytes, renderedInputs[index]) }
+  }
+
+  @Test fun invalidRastersFailClosedWithoutWritingOrServingCachedBlobs() = runBlocking {
+    val oversized = pngBytes(8193, 1, 10, 20, 30)
+    val artwork = mapOf(
+      "dev.fixture.corrupt" to testPng(10).also { it[it.lastIndex] = 0 },
+      "dev.fixture.nonraster" to "Not a raster image".toByteArray(),
+      "dev.fixture.oversized" to oversized,
+    )
+    val f = Fixture(temporary.newFolder())
+    artwork.forEach { (name, bytes) -> f.files["themes/default/icons/$name.png"] = bytes }
+    f.acquire()
+    val blobs = File(f.root, "blobs")
+    val source = f.repo.openFallbackSession("default")
+    try {
+      for ((name, bytes) in artwork) {
+        val cached = File(blobs, PerfectIconFormat.sha(bytes))
+        val expected = if (name == "dev.fixture.nonraster") IllegalStateException::class.java
+          else IllegalArgumentException::class.java
+        for (dark in listOf(false, true)) {
+          val failure = runCatching { source.icon(listOf(name), darkMode = dark) }.exceptionOrNull()
+          assertEquals("Expected invalid raster rejection for $name (dark=$dark)", expected, failure?.javaClass)
+          assertFalse("Rejected raster was cached: $name", cached.exists())
+        }
+      }
+      // Even if a pre-existing blob matches SHA-1/size on disk, fallbackCachedBlob must still reject invalid rasters.
+      blobs.mkdirs()
+      File(blobs, PerfectIconFormat.sha(oversized)).writeBytes(oversized)
+      val cachedFailure = runCatching { source.icon(listOf("dev.fixture.oversized")) }.exceptionOrNull()
+      assertEquals(IllegalArgumentException::class.java, cachedFailure?.javaClass)
+      source.validate()
+    } finally { source.close() }
   }
 
   @Test fun cancellingNightFallbackDoesNotPublishPartialArtwork() = runBlocking {

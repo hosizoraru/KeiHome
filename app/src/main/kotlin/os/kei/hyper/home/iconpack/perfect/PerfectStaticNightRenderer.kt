@@ -26,6 +26,7 @@ internal object PerfectStaticNightRenderer {
   ): PerfectStaticPair = render(layers, maskPath, equivalentLayers = null, check = check)
   private const val MAX_DIMENSION = 8192
   private const val MAX_DECODE = 1024
+  private val SUPPORTED_RASTER_MIMES = setOf("image/png", "image/jpeg", "image/webp")
 
   /**
    * [maskPath] is native SVG path data in the existing 100x100 viewport, not a file path.
@@ -59,7 +60,7 @@ internal object PerfectStaticNightRenderer {
         val pixels = IntArray(SIZE * SIZE)
         for ((index, bytes) in layers.withIndex()) {
           check()
-          val layer = decode(bytes, check)
+          val layer = decodeBoundedRaster(bytes, check = check)
           try {
             dayCanvas.drawBitmap(layer, null, layerBounds, paint)
             if (index == 0 && layers.size == 2) {
@@ -179,7 +180,7 @@ internal object PerfectStaticNightRenderer {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         if (bounds.outWidth !in 1..MAX_DECODE || bounds.outHeight !in 1..MAX_DECODE) return null
-        decoded += decode(bytes, check)
+        decoded += decodeBoundedRaster(bytes, check = check)
       }
       val original = decoded[0]
       val background = decoded[1]
@@ -271,17 +272,24 @@ internal object PerfectStaticNightRenderer {
     SIZE, SIZE, Bitmap.Config.ARGB_8888, true, ColorSpace.get(ColorSpace.Named.SRGB),
   )
 
-  private fun decode(bytes: ByteArray, check: () -> Unit): Bitmap {
+  internal fun decodeBoundedRaster(
+    bytes: ByteArray, maxDecode: Int = MAX_DECODE, check: () -> Unit = {},
+  ): Bitmap {
     check()
+    require(bytes.size in 1..MAX_BYTES) { "Static layer exceeds byte bounds" }
+    require(maxDecode in 1..MAX_DIMENSION)
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     check()
+    require(options.outMimeType in SUPPORTED_RASTER_MIMES) {
+      "Unsupported static layer raster format"
+    }
     require(options.outWidth in 1..MAX_DIMENSION && options.outHeight in 1..MAX_DIMENSION) {
       "Invalid static layer raster bounds"
     }
     val longest = maxOf(options.outWidth, options.outHeight)
     var sample = 1
-    while ((longest + sample - 1) / sample > MAX_DECODE) sample *= 2
+    while ((longest + sample - 1) / sample > maxDecode) sample *= 2
     options.apply {
       inJustDecodeBounds = false
       inSampleSize = sample
@@ -298,7 +306,7 @@ internal object PerfectStaticNightRenderer {
     }
     try {
       check()
-      require(bitmap.width in 1..MAX_DECODE && bitmap.height in 1..MAX_DECODE) {
+      require(bitmap.width in 1..maxDecode && bitmap.height in 1..maxDecode) {
         "Static layer decoder exceeded sampled bounds"
       }
       return bitmap

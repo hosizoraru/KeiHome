@@ -342,6 +342,71 @@ class PerfectCompletionExportDeviceTest {
     assertEquals(1, f.downloads)
   }
 
+  @Test fun nativeCompletionExportsRectangularPngAndJpegNamedPngInBothAppearances() {
+    val artwork = linkedMapOf<String, ByteArray>()
+    val flatTargets = mutableListOf<IconPackComponent>()
+    val layeredTargets = mutableListOf<IconPackComponent>()
+    for ((orientation, dimensions) in mapOf("wide" to (600 to 400), "tall" to (400 to 600))) {
+      val (width, height) = dimensions
+      val flat = IconPackComponent("dev.keihome.regression.${orientation}flat")
+      val layered = IconPackComponent("dev.keihome.regression.${orientation}layered")
+      flatTargets += flat
+      layeredTargets += layered
+      artwork["themes/$STYLE/icons/${flat.packageName}.png"] = solid(Color.WHITE, width, height)
+      artwork["themes/$STYLE/icons/${layered.packageName}/0.png"] = solid(Color.BLUE, width, height)
+      artwork["themes/$STYLE/icons/${layered.packageName}/1.png"] = foreground(Color.MAGENTA, width, height)
+    }
+    val jpeg = IconPackComponent("dev.keihome.regression.jpeg")
+    val webp = IconPackComponent("dev.keihome.regression.webp")
+    flatTargets += listOf(jpeg, webp)
+    artwork["themes/$STYLE/icons/${jpeg.packageName}.png"] = solid(Color.WHITE, 600, 400, Bitmap.CompressFormat.JPEG)
+    val webpFormat = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSLESS
+      else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
+    artwork["themes/$STYLE/icons/${webp.packageName}.png"] = solid(Color.WHITE, 400, 600, webpFormat)
+
+    fixture(artwork) { f ->
+      val input = File(f.root, "native-raster-input.icons").apply {
+        writeBytes(zip(mapOf(flatPath(PRIMARY) to solid(Color.GREEN))))
+      }
+      val targets = flatTargets + layeredTargets
+      val result = f.export(f.importNative(input), listOf(PRIMARY) + targets)
+      assertTrue(result.preservesNativeResources)
+      assertEquals((listOf(PRIMARY) + targets).toSet(), result.exportedTargets.toSet())
+      f.assertManifest(result, targets.mapTo(linkedSetOf()) { it.packageName })
+      fun dim(channel: Int) = (channel * 214 + 127) / 255
+      for (target in targets) {
+        val path = flatPath(target)
+        val day = decode(f.bytes(result, path))
+        try {
+          val night = decode(f.bytes(result, "nightmode/$path"))
+          try {
+            val layered = target in layeredTargets
+            val expectedCenter = if (layered) Color.MAGENTA else Color.WHITE
+            val expectedEdge = if (layered) Color.BLUE else Color.WHITE
+            for (bitmap in listOf(day, night)) {
+              assertEquals(SIZE, bitmap.width)
+              assertEquals(SIZE, bitmap.height)
+            }
+            assertEquals(expectedCenter, day.getPixel(SIZE / 2, SIZE / 2))
+            assertEquals(expectedEdge, day.getPixel(8, SIZE / 2))
+            val nightEdge = night.getPixel(8, SIZE / 2)
+            assertEquals(255, Color.alpha(nightEdge))
+            assertEquals(Color.red(nightEdge), Color.green(nightEdge))
+            assertEquals(Color.green(nightEdge), Color.blue(nightEdge))
+            assertTrue("Night plate must be dark for ${target.packageName}", Color.red(nightEdge) in 10..60)
+            val nightCenter = night.getPixel(SIZE / 2, SIZE / 2)
+            if (layered) {
+              assertEquals(Color.rgb(dim(Color.red(Color.MAGENTA)), dim(Color.green(Color.MAGENTA)),
+                dim(Color.blue(Color.MAGENTA))), nightCenter)
+            } else {
+              assertEquals(nightEdge, nightCenter)
+            }
+          } finally { night.recycle() }
+        } finally { day.recycle() }
+      }
+    }
+  }
+
   private fun fixture(extraPerfectFiles: Map<String, ByteArray> = emptyMap(), block: (Fixture) -> Unit) {
     val root = Files.createTempDirectory(application.cacheDir.toPath(), "perfect-completion-export-").toFile()
     try {
@@ -553,28 +618,32 @@ class PerfectCompletionExportDeviceTest {
       }
     }
 
-    fun solid(color: Int): ByteArray {
-      val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+    fun solid(
+      color: Int, width: Int = SIZE, height: Int = SIZE, format: Bitmap.CompressFormat = Bitmap.CompressFormat.PNG,
+    ): ByteArray {
+      val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
       try {
         bitmap.eraseColor(color)
-        return png(bitmap)
+        return png(bitmap, format)
       } finally { bitmap.recycle() }
     }
 
-    fun foreground(color: Int): ByteArray {
-      val bitmap = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
+    fun foreground(color: Int, width: Int = SIZE, height: Int = SIZE): ByteArray {
+      val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
       try {
         bitmap.eraseColor(Color.TRANSPARENT)
         // Native textures include overscan; keep visible artwork inside that child viewport.
-        Canvas(bitmap).drawRect(32f, 32f, 64f, 64f, Paint().apply { this.color = color })
+        Canvas(bitmap).drawRect(width / 3f, height / 3f, width * 2 / 3f, height * 2 / 3f,
+          Paint().apply { this.color = color })
         return png(bitmap)
       } finally { bitmap.recycle() }
     }
 
-    fun png(bitmap: Bitmap): ByteArray = ByteArrayOutputStream().use { output ->
-      check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output))
-      output.toByteArray()
-    }
+    fun png(bitmap: Bitmap, format: Bitmap.CompressFormat = Bitmap.CompressFormat.PNG): ByteArray =
+      ByteArrayOutputStream().use { output ->
+        check(bitmap.compress(format, 100, output))
+        output.toByteArray()
+      }
 
     fun decode(bytes: ByteArray): Bitmap =
       requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))

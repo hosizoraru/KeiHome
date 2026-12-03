@@ -69,6 +69,9 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
   if (monetUnadaptedIcons && source.generation?.schemaVersion?.let {
       it < IconGenerationManifest.LAYERED_MONET_SCHEMA
     } == true) return true
+  val nativePack = pack.format == IconPackFormat.MIUI_MTZ || pack.format == IconPackFormat.MIUI_ICONS
+  if ((fallback == SystemIconFallback.CLASSIC || (monetUnadaptedIcons && nativePack)) &&
+    source.generation?.schemaVersion?.let { it < IconGenerationManifest.CLASSIC_FALLBACK_VIEWPORT_SCHEMA } == true) return true
   if ((pack.colorOsProfile != null || source.generation?.colorOsPackages?.isNotEmpty() == true) &&
     source.generation?.schemaVersion?.let { it < 14 } == true) return true
   if (pack.colorOsProfile != null &&

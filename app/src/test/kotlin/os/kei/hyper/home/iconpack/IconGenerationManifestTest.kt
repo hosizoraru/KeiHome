@@ -5,6 +5,17 @@ import org.junit.Test
 import os.kei.hyper.home.data.RecommendedIconMappings
 
 class IconGenerationManifestTest {
+  @Test fun schema31RoundTripsWithTheSameDecisionRowsAsSchema30() {
+    val current = IconGenerationManifest(schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,
+      monetUnadaptedIcons = true, dynamicIconIdleRate = true)
+    assertEquals(31, current.schemaVersion)
+    val previous = current.copy(schemaVersion = 30)
+    val expected = previous.encode().decodeToString().replaceFirst(
+      "KeiHomeIconGeneration30\n", "KeiHomeIconGeneration31\n").encodeToByteArray()
+    assertArrayEquals(expected, current.encode())
+    assertEquals(current, IconGenerationManifest.decode(expected))
+  }
+
   @Test fun mtCanaryChoiceRoundTripsInSchema30AndIsUnavailableInSchema29() {
     val previous = IconGenerationManifest(schemaVersion = 29)
     val decoded = IconGenerationManifest.decode(previous.encode())

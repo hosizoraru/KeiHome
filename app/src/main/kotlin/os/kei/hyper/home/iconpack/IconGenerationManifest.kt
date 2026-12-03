@@ -79,7 +79,8 @@ internal data class IconGenerationManifest(
   }
 
   companion object {
-    const val CURRENT_SCHEMA = 30
+    const val CURRENT_SCHEMA = 31
+    const val CLASSIC_FALLBACK_VIEWPORT_SCHEMA = 31
     const val MT_MANAGER_CANARY_SCHEMA = 30
     const val DYNAMIC_ICON_IDLE_RATE_SCHEMA = 29
     const val EXTRA_ICON_STYLE_SCHEMA = 28
@@ -126,6 +127,7 @@ internal data class IconGenerationManifest(
         "KeiHomeIconGeneration28" -> 28
         "KeiHomeIconGeneration29" -> 29
         "KeiHomeIconGeneration30" -> 30
+        "KeiHomeIconGeneration31" -> 31
         else -> error("Unknown generation schema")
       }
       require(lines.last().isEmpty() && lines.size <= maxLines(schema))

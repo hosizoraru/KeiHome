@@ -27,8 +27,7 @@ def main():
     for style in ("classic", "boundless"):
         path = getattr(args, style)
         entries = {}
-        pattern = (r"layer_animating_icons/([^/]+)/quiet/quietImage\.png" if style == "classic"
-                   else r"res/drawable-xxhdpi/([^/]+)\.png")
+        pattern = r"res/drawable-xxhdpi/([^/]+)\.png"
         with ZipFile(path) as source:
             if style == "classic":
                 config = source.read("transform_config.xml")

@@ -106,8 +106,7 @@ internal class HyperOsPrecustFallbackStore(
     file.isFile && file.canRead() && file.length() in 1L..MAX_ARCHIVE_BYTES
 
   private fun readArchive(archive: File, style: SystemIconFallback, check: () -> Unit): PresetData? {
-    val primary = linkedMapOf<String, ByteArray>()
-    val secondary = linkedMapOf<String, ByteArray>()
+    val icons = linkedMapOf<String, ByteArray>()
     var maskPathData: String? = null
     ZipFile(archive).use { zip ->
       if (style == SystemIconFallback.CLASSIC) {
@@ -120,46 +119,21 @@ internal class HyperOsPrecustFallbackStore(
         }
       }
       val entries = zip.entries()
-      while (entries.hasMoreElements()) {
+      while (icons.size < MAX_ICONS && entries.hasMoreElements()) {
         check()
         val entry = entries.nextElement()
         if (entry.isDirectory) continue
-        val name = entry.name
-        val targetMap: MutableMap<String, ByteArray>
-        val key: String
-        when (style) {
-          SystemIconFallback.CLASSIC -> {
-            val quiet = CLASSIC_QUIET_PATTERN.matchEntire(name)?.groupValues?.get(1)
-            val flat = if (quiet == null) XXHDPI_PATTERN.matchEntire(name)?.groupValues?.get(1) else null
-            if (quiet != null) {
-              key = quiet
-              targetMap = primary
-            } else if (flat != null) {
-              key = flat
-              targetMap = secondary
-            } else continue
-          }
-          SystemIconFallback.BOUNDLESS -> {
-            val flat = XXHDPI_PATTERN.matchEntire(name)?.groupValues?.get(1) ?: continue
-            key = flat
-            targetMap = primary
-          }
-          else -> continue
-        }
+        val key = XXHDPI_PATTERN.matchEntire(entry.name)?.groupValues?.get(1) ?: continue
         if (!SAFE_ICON_KEY.matches(key) || '.' !in key) continue
-        if (key in targetMap) continue
+        if (key in icons) continue
         if (entry.size in 0L..23L || entry.size > MAX_PNG_BYTES) continue
         val bytes = zip.getInputStream(entry).use { it.readNBytes(MAX_PNG_BYTES + 1) }
         if (!isValidSquarePng(bytes)) continue
-        targetMap[key] = bytes
-        if (primary.size + secondary.size > MAX_ICONS * 2) break
+        icons[key] = bytes
       }
     }
-    val merged = linkedMapOf<String, ByteArray>()
-    primary.forEach { (k, v) -> if (merged.size < MAX_ICONS) merged[k] = v }
-    secondary.forEach { (k, v) -> if (k !in merged && merged.size < MAX_ICONS) merged[k] = v }
-    if (merged.isEmpty()) return null
-    return PresetData(icons = merged, maskPathData = maskPathData)
+    if (icons.isEmpty()) return null
+    return PresetData(icons = icons, maskPathData = maskPathData)
   }
 
   private fun parseClassicMask(xmlBytes: ByteArray): String? = runCatching {
@@ -195,7 +169,6 @@ internal class HyperOsPrecustFallbackStore(
 
     private val SAFE_ID = Regex("[A-Za-z0-9._-]+")
     private val SAFE_ICON_KEY = Regex("[A-Za-z][A-Za-z0-9_.]*")
-    private val CLASSIC_QUIET_PATTERN = Regex("layer_animating_icons/([^/]+)/quiet/quietImage\\.png")
     private val XXHDPI_PATTERN = Regex("res/drawable-xxhdpi/([^/]+)\\.png")
     private val PNG_SIGNATURE = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
 

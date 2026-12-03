@@ -187,14 +187,36 @@ class IconPackUpdateNoticeTest {
 
   @Test fun genericMonetLayerGeometryUpgradeRequiresReapplyOnce() {
     for (format in listOf(pack.format, IconPackFormat.MIUI_ICONS)) {
-      for (schema in listOf(18, 21, 22, 23, IconGenerationManifest.CURRENT_SCHEMA)) {
+      val isNative = format == IconPackFormat.MIUI_ICONS
+      for (schema in listOf(18, 21, 22, 23, 24, 30, IconGenerationManifest.CURRENT_SCHEMA)) {
         val current = source.copy(generation =
           IconGenerationManifest(schemaVersion = schema, monetUnadaptedIcons = true,
             considered = setOf(target.flattened)))
-        assertEquals("Only old generic Monet output needs regeneration",
-          schema < IconGenerationManifest.LAYERED_MONET_SCHEMA,
+        val expected = schema < IconGenerationManifest.LAYERED_MONET_SCHEMA ||
+          (isNative && schema < IconGenerationManifest.CLASSIC_FALLBACK_VIEWPORT_SCHEMA)
+        assertEquals("format=$format schema=$schema",
+          expected,
           iconPackNeedsUpdate(pack.copy(format = format), current, listOf(target), SystemIconFallback.DEFAULT,
             emptySet(), monetUnadaptedIcons = true))
+      }
+    }
+  }
+
+  @Test fun classicViewportUpgradeOnlyRefreshesOlderClassicOrNativeGenericMonetOutput() {
+    val fallbacks = SystemIconFallback.entries + SystemIconFallback.perfect("HyperOS4")
+    val formats = listOf(IconPackFormat.INSTALLED_APK, IconPackFormat.MIUI_ICONS, IconPackFormat.MIUI_MTZ)
+    for (format in formats) {
+      val candidatePack = pack.copy(format = format)
+      val isNative = format == IconPackFormat.MIUI_ICONS || format == IconPackFormat.MIUI_MTZ
+      for (fallback in fallbacks) for (monet in listOf(false, true)) for (schema in listOf(30, 31)) {
+        val current = source.copy(
+          nativeNames = setOf(target.packageName),
+          buildSource = IconBuildInventory.sourceIdentity(candidatePack.copy(id = fallback.sourceId(candidatePack.id))),
+          systemFallback = SystemIconFallbackManifest(fallback, emptySet()),
+          generation = IconGenerationManifest(schemaVersion = schema, monetUnadaptedIcons = monet))
+        assertEquals("format=$format ${fallback.name}, Monet=$monet, schema=$schema",
+          schema == 30 && (fallback == SystemIconFallback.CLASSIC || (monet && isNative)),
+          iconPackNeedsUpdate(candidatePack, current, listOf(target), fallback, emptySet(), monetUnadaptedIcons = monet))
       }
     }
   }

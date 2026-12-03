@@ -32,9 +32,9 @@ class HyperOsPrecustFallbackStoreTest {
         """{"localId":"$boundlessId","titles":{"en_US":"Limitless","zh_CN":"无界","ja_JP":"リミットレス"}}""",
       )
 
-      val quietPng = fakeSquarePng(256, 0x11)
-      val flatCameraPng = fakeSquarePng(192, 0x22)
-      val flatSettingsPng = fakeSquarePng(192, 0x33)
+      val quietPng = fakeSquarePng(351, 0x11)
+      val flatCameraPng = fakeSquarePng(235, 0x22)
+      val flatSettingsPng = fakeSquarePng(235, 0x33)
       val boundlessCameraPng = fakeSquarePng(168, 0x44)
       val nonSquarePng = fakePng(120, 80)
 
@@ -44,6 +44,7 @@ class HyperOsPrecustFallbackStoreTest {
           "transform_config.xml" to
             """<IconTransform><Config name="ConfigIconMask" value="M0 0H100V100H0Z" /></IconTransform>""".toByteArray(),
           "layer_animating_icons/com.android.camera/quiet/quietImage.png" to quietPng,
+          "layer_animating_icons/com.miui.weather2/quiet/quietImage.png" to quietPng,
           "res/drawable-xxhdpi/com.android.camera.png" to flatCameraPng,
           "res/drawable-xxhdpi/com.android.settings.png" to flatSettingsPng,
           "res/drawable-xxhdpi/status_bar_toggle_wifi_on.png" to flatSettingsPng,
@@ -69,9 +70,8 @@ class HyperOsPrecustFallbackStoreTest {
       val classic = store.load(SystemIconFallback.CLASSIC)
       assertNotNull(classic)
       assertEquals("M0 0H100V100H0Z", classic!!.maskPathData)
-      // quietImage takes precedence over flat xxhdpi; flat xxhdpi supplements uncovered system apps.
       assertEquals(setOf("com.android.camera", "com.android.settings"), classic.icons.keys)
-      assertArrayEquals(quietPng, classic.icons["com.android.camera"])
+      assertArrayEquals(flatCameraPng, classic.icons["com.android.camera"])
       assertArrayEquals(flatSettingsPng, classic.icons["com.android.settings"])
 
       val boundless = store.load(SystemIconFallback.BOUNDLESS)

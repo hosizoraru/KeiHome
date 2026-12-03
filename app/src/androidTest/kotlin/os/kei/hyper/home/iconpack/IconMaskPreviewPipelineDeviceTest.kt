@@ -24,6 +24,7 @@ import os.kei.hyper.home.ui.main.IconPreviewColors
 @RunWith(AndroidJUnit4::class)
 class IconMaskPreviewPipelineDeviceTest {
   private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
+
   private val circle = "M50 0 A50 50 0 1 1 50 100 A50 50 0 1 1 50 0 Z"
   private val square = "M0 0 H100 V100 H0 Z"
   private val color = Color.rgb(20, 40, 60)
@@ -179,5 +180,76 @@ class IconMaskPreviewPipelineDeviceTest {
         if (palette) setOf("probe") else emptySet(), emptySet())
       block(pack, entry, source)
     } finally { file.delete() }
+  }
+
+  @Test fun nativeStockShapeTakesPrecedenceOverRetainedHyperOs4() {
+    val native = NativeAdaptiveIconMask.fromPathData("native-fixture", "M0 0 H100 V100 H0 Z")
+    assertSame(native, resolveOriginalIconShape { native })
+  }
+
+  @Test fun missingNativeShapeRetainsHyperOs4WithoutChangingSourceArtwork() {
+    val resolved = resolveOriginalIconShape { null }
+    assertEquals(NativeAdaptiveIconMask.HYPER_OS4_PATH_DATA, resolved.pathData)
+    val raw = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).apply {
+      density = 320
+      eraseColor(Color.BLUE)
+    }
+    val output = IconMaskPolicy.clip(raw, resolved)
+    try {
+      assertEquals(0, Color.alpha(output.getPixel(0, 0)))
+      assertEquals(Color.BLUE, output.getPixel(50, 50))
+      assertEquals(raw.density, output.density)
+      assertEquals(Color.BLUE, raw.getPixel(0, 0))
+      assertFalse(raw.isRecycled)
+    } finally {
+      output.recycle()
+      raw.recycle()
+    }
+  }
+
+  @Test fun degenerateShapeCannotHideEveryIconAfterImport() {
+    assertThrows(IllegalArgumentException::class.java) {
+      NativeAdaptiveIconMask.fromPathData("line", "M0 0L100 100Z")
+    }
+  }
+  @Test fun maskingKeepsColorDensityAndCoverageWithoutAddingAWhiteMatte() {
+    val source = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).apply {
+      density = 480
+      eraseColor(Color.rgb(18, 25, 31))
+      setPixel(50, 50, Color.argb(128, 20, 30, 40))
+    }
+    val mask = IconMaskPolicy(true).resolve(null)
+    val result = IconMaskPolicy.clip(source, mask)
+    try {
+      assertEquals(480, result.density)
+      assertEquals(0, Color.alpha(result.getPixel(0, 0)))
+      assertEquals(source.getPixel(50, 50), result.getPixel(50, 50))
+      assertEquals(source.getPixel(10, 50), result.getPixel(10, 50))
+      var fractional = 0
+      for (y in 0 until 100) for (x in 0 until 100) {
+        val color = result.getPixel(x, y)
+        val alpha = Color.alpha(color)
+        if (alpha in 32..254 && (x != 50 || y != 50)) {
+          fractional++
+          assertTrue(Color.red(color) <= 22 && Color.green(color) <= 30 && Color.blue(color) <= 36)
+        }
+      }
+      assertTrue(fractional > 0)
+      assertEquals(255, Color.alpha(source.getPixel(0, 0)))
+    } finally { source.recycle(); result.recycle() }
+  }
+
+  @Test fun originalOwnMaskDefaultAndCustomUseTheSameConfigSelection() {
+    val square = "M0 0H100V100H0Z"
+    val circle = "M50 10 A40 40 0 1 1 50 90 A40 40 0 1 1 50 10Z"
+    val own = NativeIconShapeConfig.generated(square)
+    assertNull(IconMaskPolicy(false).resolve(null))
+    assertEquals(square, IconMaskPolicy(false).resolve(own)?.pathData)
+    assertEquals(square, IconMaskPolicy(true).resolve(own)?.pathData)
+    assertEquals(NativeAdaptiveIconMask.HYPER_OS4_PATH_DATA, IconMaskPolicy(true).resolve(null)?.pathData)
+    assertEquals(circle, IconMaskPolicy(true, CustomIconMask(circle, "test", "a".repeat(64)))
+      .resolve(own)?.pathData)
+    assertEquals(square, IconMaskPolicy.fromConfig(own)?.pathData)
+    assertNull(IconMaskPolicy(true).resolve(null, legacyStyle = true))
   }
 }

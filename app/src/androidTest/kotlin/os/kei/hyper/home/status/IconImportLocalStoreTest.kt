@@ -15,7 +15,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import org.junit.Assert.*
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import os.kei.hyper.home.data.AppLocalStorage
 
@@ -279,24 +278,5 @@ class IconImportLocalStoreTest {
       assertFalse(published)
       assertEquals(original, store.snapshot().request)
     } }
-  }
-
-  @Test fun existingUpgradeAssociationsAndReceiptRemainAvailable() {
-    assumeTrue(InstrumentationRegistry.getArguments().getString("mmkv.verifyImportUpgrade") == "true")
-    val state = IconImportLocalStore(context).snapshot()
-    for ((source, component) in context.getSharedPreferences(groups[0], Context.MODE_PRIVATE).all) {
-      assertEquals(component, state.associations[source])
-    }
-    for ((component, source) in context.getSharedPreferences(groups[1], Context.MODE_PRIVATE).all) {
-      assertEquals(source, state.sources[component])
-    }
-    val old = context.getSharedPreferences(groups[2], Context.MODE_PRIVATE).getString("result", null)
-    val original = NativeIconImportReport.decode(old)
-    // A live framework may replay this completed operation after migration with its
-    // already-consumed one-shot navigation capability removed. Verify receipt identity
-    // and all other fields, while requiring proof that the ticket was consumed.
-    assertEquals(original?.copy(autoApplyToken = null), state.result?.copy(autoApplyToken = null))
-    if (original?.autoApplyToken != state.result?.autoApplyToken)
-      assertTrue(requireNotNull(original?.autoApplyToken) in state.navigated)
   }
 }

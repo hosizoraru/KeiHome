@@ -1,18 +1,24 @@
 package os.kei.hyper.home.xposed
 
+import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.Icon
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.widget.ImageView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** Direct provenance/binding tests, not evidence of a live Xposed/SystemUI installation. */
 @RunWith(AndroidJUnit4::class)
 class SystemUiAppIconBindingsDeviceTest {
   private fun onMain(block: () -> Unit) =
@@ -213,5 +219,79 @@ class SystemUiAppIconBindingsDeviceTest {
       assertNull(bindings.current(records.last()))
       assertNull(bindings.bind(views.last(), icons.last()))
     } finally { bitmap.recycle() }
+  }
+
+  @Test fun nativePayloadRefreshCoalescesAndRunsOnTheMainThread() {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val called = CountDownLatch(1)
+    val count = AtomicInteger()
+    val replay = SystemUiFoldedIconReplay(Handler(Looper.getMainLooper())) {
+      assertSame(Looper.getMainLooper(), Looper.myLooper())
+      count.incrementAndGet()
+      called.countDown()
+    }
+    try {
+      instrumentation.runOnMainSync { repeat(32) { replay.request() } }
+      assertTrue(called.await(5, TimeUnit.SECONDS))
+      instrumentation.waitForIdleSync()
+      assertEquals(1, count.get())
+    } finally { replay.stop() }
+  }
+
+  @Test fun retirementCancelsQueuedNativeWork() {
+    val called = CountDownLatch(1)
+    val replay = SystemUiFoldedIconReplay(Handler(Looper.getMainLooper())) { called.countDown() }
+    InstrumentationRegistry.getInstrumentation().runOnMainSync {
+      replay.request()
+      replay.stop()
+      replay.request()
+    }
+    assertFalse(called.await(300, TimeUnit.MILLISECONDS))
+  }
+
+  @Test fun installedHostProvesBothTheProducerAndCompositeNotificationConsumer() {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val host = context.createPackageContext("com.android.systemui",
+      Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY)
+    val owner = Class.forName("com.miui.systemui.graphics.AppIconsManager", false, host.classLoader)
+    val profile = SystemUiFoldedIconProfile.resolve(context, owner)
+    assertSame(owner, profile.producer.declaringClass)
+    assertEquals("sendFoldNotification", profile.send.name)
+  }
+
+  @Test fun onlyVerifiedIssuerIdentitySlotsEnterTheSharedBindings() {
+    val small = Icon.createWithResource("android", android.R.drawable.sym_def_app_icon)
+    val big = Icon.createWithResource("android", android.R.drawable.sym_def_app_icon)
+    val content = Icon.createWithResource("android", android.R.drawable.ic_delete)
+    val pictures = Bundle().apply {
+      putParcelable("miui.focus.pic_app_icon_small_island", small)
+      putParcelable("miui.focus.pic_app_icon_big_island", big)
+      putParcelable("miui.focus.pic_app_icon", content)
+      putParcelable("miui.focus.pic_install_success_small_icon", content)
+      putParcelable("miui.focus.pic_app_icon_small_aod", content)
+    }
+    val extras = Bundle().apply {
+      putString("miui.pkg.name", "com.xiaomi.market")
+      putInt("miui.user.id", 0)
+    }
+    val owned = mutableListOf<Icon>()
+    fun collect() = SystemUiIslandPictureBindings.remember(pictures, extras, 0) { icon, name ->
+      assertEquals("com.xiaomi.market", name)
+      owned.add(icon)
+    }
+    collect()
+    assertEquals(listOf(small, big), owned)
+    assertSame(content, pictures.getParcelable("miui.focus.pic_app_icon", Icon::class.java))
+    owned.clear()
+    extras.putInt("miui.user.id", 10)
+    collect()
+    assertTrue(owned.isEmpty())
+    extras.remove("miui.user.id")
+    collect()
+    assertTrue(owned.isEmpty())
+    extras.putInt("miui.user.id", 0)
+    extras.putString("miui.pkg.name", "another.app")
+    collect()
+    assertTrue(owned.isEmpty())
   }
 }

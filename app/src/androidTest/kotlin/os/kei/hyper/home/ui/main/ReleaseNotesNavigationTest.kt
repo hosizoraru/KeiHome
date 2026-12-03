@@ -1,14 +1,18 @@
 package os.kei.hyper.home.ui.main
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tencent.mmkv.MMKV
 import java.io.File
@@ -24,13 +28,19 @@ import os.kei.hyper.home.data.AppPreferences
 import os.kei.hyper.home.data.AppTopBarBlur
 import os.kei.hyper.home.data.OnboardingPreferences
 import os.kei.hyper.home.data.ReleaseNotesPreferences
+import os.kei.hyper.home.ui.components.KeiHomeScaffold
 import os.kei.hyper.home.ui.theme.KeiHomeTheme
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
 
 class ReleaseNotesNavigationTest {
+  @get:Rule(order = 0) val foregroundHost = ForegroundComposeHostRule()
+  @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
+  private val context = InstrumentationRegistry.getInstrumentation().targetContext
+
   @Test fun completedBackKeepsNativeNavigationAndPersistsTheOpenedUpgradeVersions() {
     val storage = id()
     ReleaseNotesPreferences(context, storage, "1.9.0", false).markRead(setOf("1.9.0"))
@@ -50,9 +60,6 @@ class ReleaseNotesNavigationTest {
     assertTrue(ReleaseNotesPreferences(context, storage, "1.11.0+same", true,
       restartVersions = emptyList()).state.value.unreadVersions.isEmpty())
   }
-  @get:Rule(order = 0) val host = ForegroundComposeHostRule()
-  @get:Rule(order = 1) val rule = createAndroidComposeRule<ComponentActivity>()
-  private val context = InstrumentationRegistry.getInstrumentation().targetContext
   private val stores = mutableListOf<String>()
   private var previousBlur: AppTopBarBlur? = null
   private fun id() = "release_ui_${UUID.randomUUID()}".also(stores::add)
@@ -267,5 +274,88 @@ class ReleaseNotesNavigationTest {
       rule.onNodeWithTag("release-notes.back").assertIsDisplayed().assertHasClickAction()
       shot("toolbar-${mode.name.lowercase()}")
     }
+  }
+
+  private val readStateId by lazy { id() }
+
+  @Test fun unreadViewCanAcknowledgeOneVersionAndMarksOpenedNotesWhenLeaving() {
+    ReleaseNotesPreferences(context, readStateId, "1.9.0", false).markRead(setOf("1.9.0"))
+    val update = ReleaseNotesPreferences(context, readStateId, "1.11.0", true)
+    rule.setContent {
+      KeiHomeTheme {
+        var open by remember { mutableStateOf(true) }
+        val state by update.state.collectAsStateWithLifecycle()
+        if (open) ReleaseNotesScreen(onBack = { open = false }, currentVersion = state.observedVersion,
+          unreadVersions = state.unreadVersions.toSet(), onReadVersions = update::markRead)
+        else Text("Done")
+      }
+    }
+    val unread = context.getString(R.string.release_notes_ui_unread)
+    rule.onNode(hasText(unread, substring = true) and hasAnyAncestor(hasTestTag("release-notes.views"))).performClick()
+    rule.onNodeWithTag("release-notes.release.1.9.0").assertDoesNotExist()
+    rule.onNodeWithTag("release-notes.read.1.11.0").performScrollTo().performClick()
+    rule.waitForIdle()
+    rule.onNodeWithTag("release-notes.release.1.11.0").assertDoesNotExist()
+    rule.onNodeWithTag("release-notes.toggle.1.10.0").performScrollTo().performClick()
+    rule.onNodeWithTag("release-notes.body.1.10.0").assertExists()
+    rule.onNodeWithTag("release-notes.back").performClick()
+    rule.onNodeWithText("Done").assertExists()
+    val saved = ReleaseNotesPreferences(context, readStateId, "1.11.0+another", true).state.value
+    assertTrue(saved.unreadVersions.isEmpty())
+    assertEquals("1.11.0", saved.restartReminderVersion)
+  }
+
+  @Test fun freshInstallationReadStateSurvivesRelaunchAndRestoredBackupsGetANewBaseline() {
+    val first = ReleaseNotesPreferences(context, readStateId, "1.10.0", false, installationTime = 100L)
+    assertEquals(listOf("1.10.0"), first.state.value.unreadVersions)
+    first.markRead(setOf("1.10.0"))
+    assertTrue(ReleaseNotesPreferences(context, readStateId, "1.10.0+same", false,
+      installationTime = 100L).state.value.unreadVersions.isEmpty())
+    val upgrade = ReleaseNotesPreferences(context, readStateId, "1.11.0", true, installationTime = 100L)
+    assertEquals(listOf("1.11.0"), upgrade.state.value.unreadVersions)
+    upgrade.markRead(setOf("1.11.0"))
+    val restored = ReleaseNotesPreferences(context, readStateId, "1.11.0", false, installationTime = 200L).state.value
+    assertEquals(listOf("1.11.0"), restored.unreadVersions)
+    assertEquals("", restored.pendingVersion)
+    assertEquals("", restored.restartReminderVersion)
+  }
+
+  private val back = Os4NavigationTestHost()
+
+  @Test fun countdownGuardsStaleClicksAndBackThenDeliversOnceAfterExit() {
+    var version by mutableStateOf("1.11.0")
+    var acknowledged = 0
+    val start = SystemClock.elapsedRealtime()
+    rule.setContent { back.Provide { MiuixTheme { KeiHomeScaffold {
+      UpgradeRestartReminder(version) { acknowledged++; version = "" }
+    } } } }
+    val button = rule.onNodeWithTag("upgrade.restart.confirm")
+    button.assertIsNotEnabled()
+    val click = button.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+    rule.runOnIdle { click(); assertEquals(0, acknowledged) }
+    back.completeBack()
+    button.assertExists()
+    rule.waitUntil(8_000) { runCatching { button.assertIsEnabled(); true }.getOrDefault(false) }
+    rule.runOnIdle {
+      assertTrue(SystemClock.elapsedRealtime() - start >= 5_000L)
+      click(); click()
+      assertEquals(0, acknowledged)
+    }
+    rule.waitUntil(5_000) { acknowledged == 1 }
+    rule.runOnIdle { assertEquals(1, acknowledged) }
+    button.assertDoesNotExist()
+  }
+
+  @Test fun aNewPresentationRestartsTheFullWait() {
+    var version by mutableStateOf("1.11.0")
+    rule.setContent { back.Provide { MiuixTheme { KeiHomeScaffold {
+      UpgradeRestartReminder(version) { fail("Not yet confirmed") }
+    } } } }
+    val button = rule.onNodeWithTag("upgrade.restart.confirm")
+    rule.waitUntil(8_000) { runCatching { button.assertIsEnabled(); true }.getOrDefault(false) }
+    rule.runOnIdle { version = "" }
+    rule.waitForIdle()
+    rule.runOnIdle { version = "1.11.0" }
+    button.assertIsNotEnabled()
   }
 }

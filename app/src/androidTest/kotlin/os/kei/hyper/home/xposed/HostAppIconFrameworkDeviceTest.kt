@@ -1,20 +1,24 @@
 package os.kei.hyper.home.xposed
 
 import android.content.Context
-import android.content.pm.ApplicationInfo
 import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageItemInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.Process
+import android.widget.ImageView
 import androidx.test.platform.app.InstrumentationRegistry
 import java.lang.reflect.Modifier
 import org.junit.Assert.*
 import org.junit.Assume
 import org.junit.Test
 
-/** Read-only API checks: does not install hooks or change device configuration. */
 class HostAppIconFrameworkDeviceTest {
   @Suppress("UNUSED_PARAMETER")
   private class Signatures {
@@ -162,5 +166,63 @@ class HostAppIconFrameworkDeviceTest {
       assertTrue("$pkg getter did not return an app Drawable",
         getter.invoke(pm, info) is Drawable)
     }
+  }
+
+  @Test fun unchangedBitmapReusesItsWrapperAndPendingRefreshKeepsItVisible() {
+    val view = ImageView(InstrumentationRegistry.getInstrumentation().targetContext)
+    val original = ColorDrawable(Color.RED)
+    val bound = SidebarIconPresentation("os.kei.hyper.home", original)
+    val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+    val first = bound.image(view, bitmap, false)
+    repeat(30) { assertSame(first, bound.image(view, bitmap, false)) }
+    assertSame(first, bound.image(view, null, true))
+    assertSame(original, bound.image(view, null, false))
+  }
+
+  @Test fun nativeFallbackTracksTheLatestOriginalWithoutRetainingTheView() {
+    val view = ImageView(InstrumentationRegistry.getInstrumentation().targetContext)
+    val bound = SidebarIconPresentation("os.kei.hyper.home", ColorDrawable(Color.RED))
+    val updated = ColorDrawable(Color.BLUE)
+    bound.original = updated
+    assertSame(updated, bound.image(view, null, false))
+    assertSame(updated, bound.image(view, null, true))
+  }
+
+  @Test fun sharedPlaceholderDoesNotAcquireTheLastApplicationsIdentity() {
+    val identities = AppIconIdentityRegistry()
+    val shared = ColorDrawable(Color.WHITE)
+    identities.remember(shared, "com.example.calendar")
+    identities.remember(shared, "com.example.clock")
+    assertNull(identities.find(shared, null))
+    identities.remember(shared, "com.example.clock")
+    assertNull(identities.find(shared, null))
+  }
+
+  @Test fun mutatedOrAmbiguousBitmapIsNotUsedAsAnApplicationHint() {
+    val identities = AppIconIdentityRegistry()
+    val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+    identities.remember(bitmap, "com.example.first")
+    assertEquals("com.example.first", identities.find(null, bitmap))
+    identities.remember(bitmap, "com.example.second")
+    assertNull(identities.find(null, bitmap))
+    bitmap.eraseColor(Color.RED)
+    assertNull(identities.find(null, bitmap))
+    identities.remember(bitmap, "com.example.third")
+    assertEquals("com.example.third", identities.find(null, bitmap))
+  }
+
+  @Test fun independentWrappersRetainIdentityWhileSharedUnownedPixelsDoNot() {
+    val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
+    val pixels = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
+    val first = BitmapDrawable(resources, pixels)
+    val second = BitmapDrawable(resources, pixels)
+    val identities = AppIconIdentityRegistry()
+    identities.remember(first, "com.example.first")
+    identities.remember(second, "com.example.second")
+    assertEquals("com.example.first", identities.find(first, null))
+    assertEquals("com.example.second", identities.find(second, null))
+    assertNull(identities.find(null, pixels))
+    identities.clear()
+    assertNull(identities.find(first, null))
   }
 }

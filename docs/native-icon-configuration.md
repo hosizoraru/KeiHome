@@ -74,8 +74,8 @@ update notices, converted import validation and preference persistence.
 `NativeIconShapeCompletionDeviceTest` covers converted paired archives, the
 opt-out, native author settings, partial contracts, global legacy plates and
 unchanged MAML resources. `SystemIconFallbackEdgeTest` distinguishes synthetic
-light pixels from authored light contours. The read-only
-`NativeIconStyleProbeDeviceTest` captures representative framework-loaded images
+light pixels from authored light contours. The retired read-only
+`NativeIconStyleProbeDeviceTest` (preserved in git history) captured representative framework-loaded images
 before/after an actual update without using a scoped host adapter.
 
 Exact counts, source/artifact identities, runtime captures and acceptance limits

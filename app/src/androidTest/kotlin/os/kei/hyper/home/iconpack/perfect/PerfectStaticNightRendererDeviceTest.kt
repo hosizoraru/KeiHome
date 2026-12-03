@@ -947,4 +947,54 @@ class PerfectStaticNightRendererDeviceTest {
   private companion object {
     val PNG_SIGNATURE = byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10)
   }
+
+  @Test fun broadMultihueSmoothDitheredBackgroundIsOneNeutralNightPlate() {
+    val width = 96
+    val source = multihueBackground(width)
+    val before = source.clone()
+    val mask = PerfectNightPixels.backgroundPlate(source, width, width, {})
+    assertTrue("Wide hue gradients must be admitted as a complete native plate",
+      mask != null && mask.all { it })
+    assertArrayEquals("Classification must not alter source artwork", before, source)
+    PerfectNightPixels.recolorPlate(source, width, width, requireNotNull(mask), {})
+    for (i in source.indices) {
+      assertEquals(before[i] ushr 24, source[i] ushr 24)
+      assertEquals(Color.red(source[i]), Color.green(source[i]))
+      assertEquals(Color.red(source[i]), Color.blue(source[i]))
+      assertTrue("Retain the full existing dark gradient", Color.red(source[i]) in 21..56)
+    }
+    assertEquals(56, Color.red(source.first()))
+    assertEquals(21, Color.red(source.last()))
+  }
+
+  @Test fun multihueTexturedAndSmallHardEdgedArtworkAreNotWholeBackgroundPlates() {
+    val width = 96
+    val textured = IntArray(width * width) { i ->
+      val x = i % width
+      val y = i / width
+      val texture = (x * 73) xor (y * 151) xor (x * y * 19)
+      Color.rgb(texture and 255, (texture * 37) and 255, (texture * 17 + 113) and 255)
+    }
+    val hardEdge = multihueBackground(width)
+    // Only 32 edge pairs: removing the range guard with the old 0.5% roughness budget
+    // would swallow this authored mark. The new full-gradient gate rejects every hard edge.
+    for (y in 44..51) for (x in 44..51) hardEdge[y * width + x] = Color.RED
+    for ((name, source) in listOf("textured color artwork" to textured, "small hard edge" to hardEdge)) {
+      val before = source.clone()
+      val mask = PerfectNightPixels.backgroundPlate(source, width, width, {})
+      assertFalse("$name must not be reclassified as a complete smooth plate",
+        mask != null && mask.all { it })
+      assertArrayEquals("Rejected classification must preserve $name", before, source)
+    }
+  }
+
+  private fun multihueBackground(width: Int): IntArray = IntArray(width * width) { i ->
+    val x = i % width
+    val y = i / width
+    val dither = if ((x + y) % 2 == 0) 2 else -2
+    Color.argb(254 + (x + y) % 2,
+      30 + 180 * x / (width - 1) + dither,
+      40 + 160 * y / (width - 1) + dither,
+      220 - 180 * (x + y) / (2 * (width - 1)) + dither)
+  }
 }

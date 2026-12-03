@@ -53,8 +53,7 @@ GROUPS = {
         "RecommendedIconMappingsTest", "PhoneCompanionIconsTest", "TelegramChannelIconsTest", "BuiltinColorOsMappingsTest",
         "IconGenerationManifestTest", "IconPackUpdateNoticeTest", "SettingsSearchTest")),
     "ui-recommended-mappings": ("device", "Recommended mapping navigation, OS4 controls and actual generation", (
-        UI + "RecommendedMappingsUiTest", UI + "RecommendedMappingsNavigationTest",
-        "os.kei.hyper.home.iconpack.RecommendedMappingPipelineDeviceTest",
+        UI + "RecommendedMappingsUiTest", "os.kei.hyper.home.iconpack.RecommendedMappingPipelineDeviceTest",
         "os.kei.hyper.home.iconpack.PhoneCompanionCompletionDeviceTest")),
     "icon-preservation": ("jvm", "Preserved packages, Telegram channels and applied generation notices", (
         "PreservedIconsTest", "TelegramChannelIconsTest", "PreservedIconResourcesTest",
@@ -65,7 +64,7 @@ GROUPS = {
         UI + "PreservedIconsUiTest",)),
     "icon-preview-device": ("device", "Original and published shapes, cache identity and Monet rendering", (
         "os.kei.hyper.home.data.IconPreviewRepositoryTest",
-        UI + "CurrentIconPreviewRepositoryTest", UI + "IconPreviewShapeUiTest")),
+        UI + "CurrentIconPreviewRepositoryTest", UI + "PackPreviewUiTest")),
     "telegram-icons-device": ("device", "APK/native Telegram channel export and preservation", (
         "os.kei.hyper.home.iconpack.TelegramChannelCompletionDeviceTest",)),
     "ui-i18n": ("device", "Localized input semantics, clear behavior and search callbacks", (UI + "LocalizedInputFieldTest",)),
@@ -73,10 +72,10 @@ GROUPS = {
     "release-notes": ("jvm", "Fresh installs, real upgrades, skipped releases and acknowledgment", (
         "ReleaseNotesPolicyTest", "ReleaseNotesMarkdownTest")),
     "ui-release-notes": ("device", "Changelog navigation, persistence, disclosures and large text", (
-        "os.kei.hyper.home.data.ReleaseNotesPreferencesTest",
+        "os.kei.hyper.home.data.LocalStoragePersistenceDeviceTest",
         "os.kei.hyper.home.ui.main.ReleaseNotesNavigationTest")),
     "ui-upgrade-restart": ("device", "Monotonic countdown and once-only native upgrade advice", (
-        UI + "UpgradeRestartReminderTest",)),
+        UI + "ReleaseNotesNavigationTest",)),
     "notice-categories": ("jvm", "Exhaustive categories, stable routes and attribution identities", (
         "ThirdPartyCategoryTest",)),
     "ui-notices": ("device", "Category navigation, global search, source and license readers", (
@@ -94,13 +93,11 @@ GROUPS = {
         UI + "Os4SelectorPreferenceUiTest", UI + "Os4DialogDeviceTest",
         UI + "Os4DropdownMenuDeviceTest")),
     "ui-os4-context": ("device", "Search editing, joined view modes, anchored help and Gaussian pipeline reuse", (
-        UI + "Os4SearchInteractionTest", UI + "Os4SegmentedTabsDeviceTest",
-        UI + "Os4InfoPopupDeviceTest",
-        "os.kei.hyper.home.ui.components.KeiHomeBackdropPipelineDeviceTest",
-        UI + "SettingsSearchUiTest", UI + "CacheStorageUiTest", UI + "PackGuidanceDeviceTest",
-        UI + "PreservedIconsUiTest", UI + "PreservedIconsScreenTest")),
+        UI + "Os4SearchInteractionTest", UI + "Os4SegmentedTabsDeviceTest", UI + "Os4InfoPopupDeviceTest",
+        "os.kei.hyper.home.ui.components.KeiHomeBackdropPipelineDeviceTest", UI + "SettingsSearchUiTest",
+        UI + "CacheStorageUiTest", UI + "PackGuidanceDeviceTest", UI + "PreservedIconsUiTest")),
     "ui-glass-interactions": ("device", "Disclosure geometry, press cancellation, sheet tabs and Apple selection", (
-        UI + "GlassInteractionsUiTest", UI + "AppleSelectionToolbarDeviceTest",
+        UI + "GlassInteractionsUiTest", UI + "ApplePackUiTest",
         UI + "MonetColorEditorTest", UI + "CacheStorageUiTest", UI + "IconMaskSettingsUiTest")),
     "ui-status": ("device", "Status cards, readiness and detail navigation", (
         UI + "MonetStatusContentTest",)),
@@ -109,33 +106,29 @@ GROUPS = {
         "RuntimeStatusDashboardTest", "DesktopConnectionCardTest", "DesktopFeatureStatusTest",
         "StaticScopeRequestsTest", "StatusDashboardTest")),
     "ui-startup-status": ("device", "Pending status transitions, scope reads and genuine failures", (
-        UI + "StartupStatusUiTest", UI + "ScopeAuthorizationUiTest")),
+        UI + "StatusDashboardUiTest", UI + "ScopeAuthorizationUiTest")),
     "ui-theme-effects": ("device", "Theme-effect controls and scope availability", (
         UI + "ThemeEffectsCardTest",)),
     "ui-color-editor": ("device", "Color input, confirmation and draft recreation", (
         UI + "MonetColorEditorTest",)),
     "ui-pack-settings": ("device", "Pack preferences, navigation, and manual Themes fallback", (
-        UI + "PackSettingsNavigationTest", UI + "PackSettingsOpenCurrentIconPackTest",
-        UI + "NativeThemeManualFallbackUiTest")),
+        UI + "PackSettingsUiTest",)),
     "status-pack-shortcut": ("jvm", "Default-on preference and applied-source navigation", (
         "OpenCurrentIconPackPreferencesTest", "StatusIconPackDestinationTest")),
     "icon-pack-read": ("jvm", "Archive validation receipts, bounded metadata reuse and progressive loading", (
         "IconPackArchiveTest", "IconPackValidationCacheTest", "ResourceOverlayCacheTest",
         "ProgressiveIconPackCatalogTest", "ApplePackLoadGateTest", "AppsBrowserDisplayTest")),
     "ui-pack-read": ("device", "Apple entry reuse, invalidation and asynchronous rows", (
-        UI + "ApplePackLoadingDeviceTest", UI + "ApplePackNavigationTest")),
+        UI + "ApplePackUiTest",)),
     "ui-pack-previews": ("device", "Compact actions, artwork alpha, published masks and preview invalidation", (
-        UI + "CompactPackPreviewUiTest", UI + "AppliedPackThumbnailPolicyUiTest",
-        UI + "MaskComparisonPreservationUiTest", UI + "IconPreviewShapeUiTest",
-        UI + "PackGuidanceDeviceTest", "os.kei.hyper.home.iconpack.OriginalIconShapePolicyDeviceTest",
+        UI + "PackPreviewUiTest", UI + "PackGuidanceDeviceTest",
         "os.kei.hyper.home.iconpack.IconMaskPreviewPipelineDeviceTest")),
     "pack-guidance-retention": ("jvm", "Versioned help, generated archive ownership and cover routing", (
         "PackGuidancePreferencesTest", "SystemFallbackPreferencesTest", "GeneratedPackRetentionTest",
         "IconPackArchiveTest", "PerfectIconRepositoryTest", "PerfectCompositeTextCoverageTest")),
     "ui-pack-guidance-retention": ("device", "First-visit sheets, shared retention setting and manual help", (
-        UI + "PackGuidanceDeviceTest", UI + "PackSettingsGuidanceUiTest",
-        UI + "PackSettingsOpenCurrentIconPackTest",
-        "os.kei.hyper.home.data.PackGuidanceStorageTest")),
+        UI + "PackGuidanceDeviceTest", UI + "PackSettingsUiTest",
+        "os.kei.hyper.home.data.LocalStoragePersistenceDeviceTest")),
     "generated-pack-retention": ("device", "Perfect publication copies and Apple generation retention", (
         "os.kei.hyper.home.iconpack.PerfectPublicationDeviceTest",
         "os.kei.hyper.home.iconpack.AppleIconRepositoryDeviceTest")),
@@ -144,7 +137,6 @@ GROUPS = {
         "IconPackUpdateNoticeTest")),
     "icon-mask-device": ("device", "Private mask import, alpha-only rendering and preview parity", (
         "os.kei.hyper.home.iconpack.CustomIconMaskStoreDeviceTest",
-        "os.kei.hyper.home.iconpack.IconMaskPolicyDeviceTest",
         "os.kei.hyper.home.iconpack.IconMaskPreviewPipelineDeviceTest",
         "os.kei.hyper.home.iconpack.NativeIconShapeCompletionDeviceTest")),
     "ui-icon-mask": ("device", "Mask child navigation, comparison and restore confirmation", (
@@ -160,24 +152,24 @@ GROUPS = {
     "ui-pack-file-import": ("device", "Floating APK/archive import guides, cancellation and picker handoff", (
         UI + "PackFileImportUiTest",)),
     "ui-status-sheets": ("device", "Dashboard sheets, freshness, failure recovery and navigation handoff", (
-        UI + "StatusDetailSheetTest", UI + "MonetStatusContentTest",)),
+        UI + "StatusDashboardUiTest", UI + "MonetStatusContentTest",)),
     "ui-local-packs": ("device", "Pack counts, confirmed local-copy removal and storage links", (
         UI + "LocalPackRemovalDeviceTest", UI + "CacheStorageUiTest")),
     "ui-scope": ("device", "OS4 scope page, component versions, authorization states and large text", (
         UI + "ScopeAuthorizationUiTest",)),
     "ui-onboarding": ("device", "OS4 first use, resume, replay, optional routes and large text", (
-        UI + "OnboardingNavigationTest", UI + "OnboardingChromeTest")),
+        UI + "OnboardingNavigationTest",)),
     "initial-activation": ("jvm", "Initial scope activation, boot identity and persisted completion", (
         "InitialActivationPolicyTest",)),
     "ui-initial-activation": ("device", "Independent reboot reminder, skipped guide and restart persistence", (
-        "os.kei.hyper.home.data.InitialActivationPreferencesTest", UI + "InitialActivationStatusTest")),
+        "os.kei.hyper.home.data.LocalStoragePersistenceDeviceTest", UI + "StatusDashboardUiTest")),
     "cache-budget": ("jvm", "Fixed reminder, log accounting and protected resource storage", (
         "CacheReminderBudgetTest", "CacheUsageTest", "AppLogExportCacheTest", "PerfectIconRepositoryTest")),
     "hook-hot-paths": ("jvm", "Reusable request keys and live authenticated connection contracts", (
         "SurfaceIconPipelineTest", "NativeMonetClientTest", "NativeMonetSocketBrokerTest",
         "NativeRuntimeIdentitySelectionTest")),
     "ui-desktop": ("device", "Desktop categories, scope viewer and wizard back stack", (
-        UI + "DesktopNavigationTest", UI + "DesktopOperationProgressTest", UI + "NavigationBackdropScreenTest",)),
+        UI + "DesktopNavigationTest", UI + "NavigationBackdropScreenTest")),
     "desktop-state": ("jvm", "Desktop acknowledgement and capability states", (
         "DesktopFeatureStatusTest", "DesktopConnectionCardTest", "LauncherVersionLabelTest")),
     "desktop-materials": ("jvm", "Material preferences, leases, protocol and independent search acknowledgements", (
@@ -191,8 +183,7 @@ GROUPS = {
         "PerfectIconSyncHealthTest", "PerfectIconRepositoryTest", "PerfectGitRepositoryTest",
         "PerfectIconGitTest", "PerfectPackStateTest", "PerfectIconStyleMetadataTest")),
     "ui-perfect": ("device", "Perfect page options, style actions, transfer status and OS4 confirmations", (
-        UI + "PerfectGitUiTest", UI + "PerfectResourceNoticeUiTest", UI + "PerfectConnectionUiTest",
-        UI + "PerfectPackNavigationTest")),
+        UI + "PerfectPackUiTest",)),
     "perfect-network": ("jvm", "Git route, proxy policy, cancellation and direct-entry catalog recovery", (
         "PerfectGitNetworkOptionsTest", "PerfectIconGitHttpTest", "PerfectCatalogBootstrapTest")),
     "icon-completion": ("jvm", "Perfect completion, source sessions, native choice restoration and update detection", (

@@ -272,16 +272,19 @@ class SurfaceIconSnapshotRendererDeviceTest {
   @Test fun quietLayerStacksUseAdaptiveBoundsAndCompletedArtworkUsesOutputBounds() {
     val mark = marker(Color.BLACK, 80, 80, 112, 112, size = 192)
     val root = "layer_animating_icons/$name/"
+    val background = root + "bg/quiet/quietImage.png"
+    val foreground = root + "fg/quiet/quietImage.png"
     val quiet = mapOf(
       root + "config.xml" to """<Config><Variables><Variable name="layer0" value="bg"/><Variable name="layer1" value="fg"/></Variables></Config>""".toByteArray(),
-      root + "bg/quiet/quietImage.png" to png(Color.YELLOW, size = 192),
-      root + "fg/quiet/quietImage.png" to mark,
+      root + "quiet/quietImage.png" to mark,
+      background to png(Color.YELLOW, size = 192),
+      foreground to mark,
       "res/drawable-xxhdpi/$name/0.png" to png(Color.BLUE, size = 192),
       "res/drawable-xxhdpi/$name/1.png" to png(Color.TRANSPARENT, size = 192),
       "res/drawable-xxhdpi/$name.png" to png(Color.CYAN, size = 192))
     val palette = NativePaletteIcon.entries(name, png(Color.RED, size = 192),
       png(Color.BLUE, size = 192), mark, mark)
-    val completed = quiet + (root + "quiet/quietImage.png" to mark)
+    val completed = quiet - background - foreground
     for (entries in listOf(quiet, completed, palette)) archive(configured(entries, square)) { zip ->
       val actual = requireNotNull(SurfaceIconSnapshotRenderer.render(zip, name, false, Locale.US, 0,
         NativePaletteIcon.packedState(Color.GREEN, Color.YELLOW)))

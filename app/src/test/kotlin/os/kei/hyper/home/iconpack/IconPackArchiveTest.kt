@@ -149,7 +149,7 @@ class IconPackArchiveTest {
     assertEquals(sha256(record.originalFile), index.nativeIconsSha256)
   }
 
-  @Test fun layeredQuietPreviewUsesChildBoundsUnlessThereIsACompletedSnapshot() {
+  @Test fun layeredQuietPreviewUsesChildBoundsEvenWithACompletedSnapshot() {
     val name = "org.example.music"
     val root = "layer_animating_icons/$name/"
     val config = """
@@ -158,18 +158,44 @@ class IconPackArchiveTest {
         <Variable name="layer1" value="art"/>
       </Variables></Config>
     """.trimIndent().toByteArray()
-    val layers = listOf("plate/quiet/quietImage.png", "art/quiet/quietImage.png")
-    val layerEntries = listOf(root + "config.xml" to config) + layers.map { root + it to png }
+    val layers = listOf("plate/quiet/quietImage.png", "art/quiet/quietImage.png").map { root + it }
+    val layerEntries = listOf(root + "config.xml" to config) + layers.map { it to png }
     val completed = root + "quiet/quietImage.png"
     for (hasCompleted in listOf(false, true)) {
       val entries = if (hasCompleted) layerEntries + (completed to png) else layerEntries
       val artwork = inspect(file(zipEntries(*entries.toTypedArray()))).entries.single().light as IconPackArtwork.Archive
       assertTrue(artwork.snapshot)
-      assertEquals(!hasCompleted, artwork.nativeLayers)
-      assertEquals(if (hasCompleted) emptyList() else layers.map { root + it },
-        artwork.layers.flatten().map { it.path })
-      assertEquals(if (hasCompleted) listOf(completed) else layers.map { root + it },
-        artwork.variants.map { it.path })
+      assertTrue(artwork.nativeLayers)
+      assertEquals(layers, artwork.layers.map { it.single().path })
+      assertEquals(layers, artwork.variants.map { it.path })
+    }
+  }
+
+  @Test fun layeredQuietPreviewFallsBackToRootWhenASlotIsMissingOrInvalid() {
+    val root = "layer_animating_icons/org.example.music/"
+    val config = """
+      <Config><Variables>
+        <Variable name="layer0" value="plate"/>
+        <Variable name="layer1" value="art"/>
+        <Variable name="layer_only_fancy1" value="true"/>
+      </Variables></Config>
+    """.trimIndent().toByteArray()
+    val completed = root + "quiet/quietImage.png"
+    val slot = root + "art/quiet/quietImage.png"
+    val placeholder = byteArrayOf(0)
+    val entries = listOf(root + "config.xml" to config, root + "plate/quiet/quietImage.png" to png)
+    for (slots in listOf(emptyList(), listOf(slot to placeholder))) {
+      val archive = file(zipEntries(*(entries + slots + (completed to png)).toTypedArray()))
+      val artwork = inspect(archive).entries.single().light as IconPackArtwork.Archive
+      assertTrue(artwork.snapshot)
+      assertFalse(artwork.nativeLayers)
+      assertTrue(artwork.layers.isEmpty())
+      assertEquals(completed, artwork.variants.single().path)
+
+      val corrupt = file(zipEntries(*(entries + slots + (completed to placeholder)).toTypedArray()))
+      val failure = assertThrows(IconPackException::class.java) { inspect(corrupt) }
+      val firstInvalid = if (slots.isEmpty()) completed else slot
+      assertTrue(failure.message.orEmpty().startsWith("Invalid native raster header: $firstInvalid ("))
     }
   }
 

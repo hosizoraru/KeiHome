@@ -323,14 +323,23 @@ internal class IconPackArchive(private val limits: IconPackLimits = IconPackLimi
           val qualifiers = IconResourceQualifiers("drawable-nodpi",
             night = if (night) IconNightMode.DARK else IconNightMode.ANY, densityDpi = 0)
           val manifests = config.layers.map { base + it + "/fancy/manifest.xml" }
-          val quiet = config.quietSnapshots(base, paths::contains).firstOrNull()
-          if (quiet != null || manifests.any { it in paths && descriptor(it) }) animated += pieces[1]
-          if (quiet != null) {
-            val variants = quiet.paths.map { variant(it, qualifiers) }
-            snapshots[pieces[1] to night] = IconPackArtwork.Archive(
+          var snapshot: IconPackArtwork.Archive? = null
+          var firstFailure: IconPackException? = null
+          for (quiet in config.quietSnapshots(base, paths::contains)) {
+            val variants = try {
+              quiet.paths.map { variant(it, qualifiers) }
+            } catch (failure: IconPackException) {
+              firstFailure = firstFailure ?: failure
+              continue
+            }
+            snapshot = IconPackArtwork.Archive(
               variants, part, layers = if (quiet.nativeLayers) variants.map(::listOf) else emptyList(),
               nativeLayers = quiet.nativeLayers, snapshot = true)
+            break
           }
+          if (snapshot != null) snapshots[pieces[1] to night] = snapshot
+          else firstFailure?.let { throw it }
+          if (snapshot != null || manifests.any { it in paths && descriptor(it) }) animated += pieces[1]
         }
         val dynamicName = when {
           pieces.size == 3 && pieces[0] == "fancy_icons" && pieces[2] == "manifest.xml" -> pieces[1]

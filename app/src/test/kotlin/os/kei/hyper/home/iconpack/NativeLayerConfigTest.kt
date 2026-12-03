@@ -7,6 +7,24 @@ class NativeLayerConfigTest {
   private fun config(body: String) = NativeLayerConfig.parse(
     "<Config><Variables>$body</Variables></Config>".toByteArray(), IconPackLimits())
 
+  @Test fun quietSnapshotsPreferCompleteStacksThenRootThenSingleSlot() {
+    val base = "layer_animating_icons/com.example/"
+    val root = base + "quiet/quietImage.png"
+    val layers = listOf("plate", "art")
+    val slots = layers.map { "$base$it/quiet/quietImage.png" }
+    val available = (slots + root).toSet()
+    val multi = NativeLayerConfig(layers, emptySet(), emptySet())
+    val single = multi.copy(layers = layers.take(1))
+    val rootSnapshot = NativeLayerConfig.QuietSnapshot(listOf(root))
+
+    assertEquals(listOf(NativeLayerConfig.QuietSnapshot(slots, nativeLayers = true), rootSnapshot),
+      multi.quietSnapshots(base, available::contains).toList())
+    assertEquals(listOf(rootSnapshot),
+      multi.quietSnapshots(base, (available - slots.last())::contains).toList())
+    assertEquals(listOf(rootSnapshot, NativeLayerConfig.QuietSnapshot(slots.take(1))),
+      single.quietSnapshots(base, available::contains).toList())
+  }
+
   @Test fun legacySelectorsArePreservedWithoutInventingExclusiveLayerSemantics() {
     val c = config("""
       <Variable name="layer0" value="background"/>

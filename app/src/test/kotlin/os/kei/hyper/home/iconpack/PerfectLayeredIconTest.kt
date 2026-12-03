@@ -65,13 +65,14 @@ class PerfectLayeredIconTest {
       .all { it.qualifiers.night == IconNightMode.DARK })
   }
 
-  @Test fun dynamicPreviewPrefersRootQuietAndMarksItAsSnapshot() {
+  @Test fun dynamicPreviewPrefersCompleteQuietLayersAndMarksThemAsSnapshot() {
     val index = inspect(dynamic() + (dynamic + "quiet/quietImage.png" to png))
     val entry = index.entries.single()
     val artwork = entry.light as IconPackArtwork.Archive
     assertTrue(artwork.snapshot)
-    assertTrue(artwork.layers.isEmpty())
-    assertEquals(dynamic + "quiet/quietImage.png", artwork.variants.single().path)
+    assertTrue(artwork.nativeLayers)
+    assertEquals(listOf("0", "1").map { dynamic + "$it/quiet/quietImage.png" },
+      artwork.layers.map { it.single().path })
     assertSame(entry.light, entry.dark)
     assertTrue(IconPackNotice.NATIVE_ANIMATION_PREVIEW_UNSUPPORTED in index.notices)
   }
@@ -108,15 +109,22 @@ class PerfectLayeredIconTest {
     assertTrue(IconPackNotice.NATIVE_ANIMATION_PREVIEW_UNSUPPORTED in index.notices)
   }
 
-  @Test fun dynamicNightmodeUsesItsOwnRootQuiet() {
+  @Test fun dynamicNightmodeUsesItsOwnQuietStackAndFallsBackToRootQuiet() {
     val night = dynamic().mapKeys { "nightmode/" + it.key } +
       ("nightmode/${dynamic}quiet/quietImage.png" to png)
     val entry = inspect(dynamic() + night).entries.single()
     val dark = entry.dark as IconPackArtwork.Archive
     assertTrue(dark.snapshot)
-    assertEquals("nightmode/${dynamic}quiet/quietImage.png",
-      dark.variants.single().path)
+    assertTrue(dark.nativeLayers)
+    assertEquals(listOf("0", "1").map { "nightmode/$dynamic$it/quiet/quietImage.png" },
+      dark.layers.map { it.single().path })
     LocalNativeIconValidator.validate(archive(dynamic() + night))
+
+    val incompleteNight = night - "nightmode/${dynamic}1/quiet/quietImage.png"
+    val fallbackDark = inspect(dynamic() + incompleteNight).entries.single().dark as IconPackArtwork.Archive
+    assertTrue(fallbackDark.snapshot)
+    assertFalse(fallbackDark.nativeLayers)
+    assertEquals("nightmode/${dynamic}quiet/quietImage.png", fallbackDark.variants.single().path)
   }
 
   @Test fun admitsStaticAndRealMusicVisualManifestWithoutChangingPayload() {

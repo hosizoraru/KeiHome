@@ -10,6 +10,7 @@ import os.kei.hyper.home.iconpack.IconMaskPolicy
 import os.kei.hyper.home.iconpack.IconPackComponent
 import os.kei.hyper.home.iconpack.IconPackException
 import os.kei.hyper.home.iconpack.IconPackLimits
+import os.kei.hyper.home.iconpack.ImportedStaticPng
 import os.kei.hyper.home.iconpack.NativeIconShapeConfig
 import os.kei.hyper.home.iconpack.NativeLayerConfig
 import os.kei.hyper.home.iconpack.NativeMamlPair
@@ -145,7 +146,9 @@ internal object PublishedGenericMonet {
       if (layerPaths.isEmpty()) return null
       val raw = ArrayList<ByteArray>(layerPaths.size)
       for (layerPath in layerPaths) {
-        raw += read(layerPath, MAX_IMAGE) ?: return null
+        val bytes = read(layerPath, MAX_IMAGE) ?: return null
+        if (ImportedStaticPng.sourceDimensions(bytes, maxDelta = 2, check = check) == null) return null
+        raw += bytes
       }
       return MonetAssetSynthesizer.LayerInput(raw, nativeViewport)
     }

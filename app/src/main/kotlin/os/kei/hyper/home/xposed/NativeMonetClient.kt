@@ -158,6 +158,7 @@ internal class NativeMonetClient {
   private var persistentSession: PersistentSession? = null
   private var clientStopped = false
   private val worker = NativeMonetWorker()
+  private val exchangeCounter = java.util.concurrent.atomic.AtomicLong()
   private val acknowledgedByChannel =
     java.util.concurrent.atomic.AtomicReferenceArray<NativeMonetProcessIdentity?>(BridgeChannel.entries.size)
   private val failureByChannel =
@@ -176,6 +177,7 @@ internal class NativeMonetClient {
   /** Most recent attempt's authenticated greeting; capabilities never acknowledge a setting. */
   @Volatile var lastGreeting: NativeMonetGreeting? = null
     private set
+  val exchangeCount: Long get() = exchangeCounter.get()
   val lastDockGlassFailure: String?
     get() = failureByChannel.get(BridgeChannel.DOCK_GLASS.ordinal)
   val lastLauncherGlassFailure: String?
@@ -235,7 +237,7 @@ internal class NativeMonetClient {
 
   fun isDockGlassAvailable(context: Context): Boolean = execute(context, LauncherBridgeCommand.ProbeDockGlass)
 
-  /** Authenticate and read the greeting, then close without sending a request. */
+  /** Authenticate a fresh greeting without sending a policy request. */
   fun isAvailable(context: Context): Boolean = execute(context, LauncherBridgeCommand.ProbeMonet)
 
   fun executeForProcess(
@@ -250,12 +252,13 @@ internal class NativeMonetClient {
     command: LauncherBridgeCommand,
     onWriteAttempted: () -> Unit = {},
   ): Boolean {
+    exchangeCounter.incrementAndGet()
+    lastGreeting = null
     val request = command.encodeWireRequest()
     if (!command.isProbeOnly && request == null) {
       recordFailure(command.channel, "policy: invalid colors or package denial list")
       return false
     }
-    lastGreeting = null
     if (Process.myUid() != Process.SYSTEM_UID || Thread.currentThread().isInterrupted) {
       recordFailure(command.channel, "caller: requires active system_server worker")
       return false
@@ -270,7 +273,8 @@ internal class NativeMonetClient {
         return false
       }
       // Bound identity lookup and waiting for a native-registered endpoint independently of I/O.
-      if (!attempt.connected.await(CONNECT_BUDGET_MS, TimeUnit.MILLISECONDS)) {
+      if (!attempt.connected.await((attempt.connectDeadline - System.nanoTime()).coerceAtLeast(1L),
+          TimeUnit.NANOSECONDS)) {
         outerFailure = "${attempt.stage}: endpoint deadline exceeded"
         return false
       }
@@ -317,6 +321,7 @@ internal class NativeMonetClient {
       private set
     val connected = CountDownLatch(1)
     private val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(EXCHANGE_BUDGET_MS)
+    val connectDeadline = minOf(deadline, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(CONNECT_BUDGET_MS))
     @Volatile private var cancelled = false
     private var lease: NativeMonetSocketBroker.Lease? = null
     @Volatile var failure: String? = null
@@ -357,8 +362,7 @@ internal class NativeMonetClient {
         }
       }
       stage = "native Binder endpoint"
-      val acquired = NativeMonetSocketBroker.take(target, minOf(deadline,
-        System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(CONNECT_BUDGET_MS)))
+      val acquired = NativeMonetSocketBroker.take(target, connectDeadline)
       return exchangeOnLease(acquired, target, null)
     }
 
@@ -416,7 +420,7 @@ internal class NativeMonetClient {
         checkActive()
         process = acquired.process
         val confirmed = requireNotNull(authenticated)
-        if (!command.isProbeOnly && confirmed.capabilities and NativeMonetProtocol.PERSISTENT_CHANNEL_CAPABILITY != 0) {
+        if (confirmed.capabilities and NativeMonetProtocol.PERSISTENT_CHANNEL_CAPABILITY != 0) {
           keep = parked ?: PersistentSession(acquired, confirmed)
         }
         return true
@@ -467,9 +471,9 @@ internal class NativeMonetClient {
     /** Diagnostic only, for the owning runtime's state-transition log; never a readiness cache. */
     @Volatile var lastTransportFailure: String? = null
       private set
-    private const val CONNECT_BUDGET_MS = 1_000L
+    private const val CONNECT_BUDGET_MS = 1_600L
     private const val IO_TIMEOUT_MS = 750
-    private const val EXCHANGE_BUDGET_MS = 2_500L
+    private const val EXCHANGE_BUDGET_MS = 3_000L
   }
 }
 

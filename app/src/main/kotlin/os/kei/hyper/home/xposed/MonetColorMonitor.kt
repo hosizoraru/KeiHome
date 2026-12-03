@@ -48,6 +48,7 @@ internal class MonetColorMonitor(
   private val onTimeResourcesChanged: (Boolean) -> Unit = {},
   private val onStatusDiagnostic: (String) -> Unit = {},
   private val onUserUnlocked: () -> Unit = {},
+  private val ensureBrokerStarted: (Context) -> Unit = {},
 ) {
   private val lifecycle = RestartableMonitor<Context>(
     createWorker = ::Watch,
@@ -231,26 +232,45 @@ internal class MonetColorMonitor(
         }
         return
       }
+      ensureBrokerStarted(context)
       connectMaterialPreferences()
-      val channels = dirtyMaterials.clone()
-      dirtyMaterials.clear()
+      var transportFailed = false
       for (channel in Material.entries) {
-        if (channel !in channels) continue
+        if (closed) break
+        if (channel !in dirtyMaterials) continue
         try {
-          when (channel) {
+          if (transportFailed) {
+            if (channel == Material.THEME) {
+              // Still reconcile theme auto-enable preference without blocking on native I/O.
+              val _ = synchronizer.synchronizeThemeMaterials(
+                context, materialPreferences, { !closed }, skipNative = true,
+              )
+            }
+            continue
+          }
+          val exchangesBefore = synchronizer.exchangeCount
+          val changed = when (channel) {
             Material.BG_PRIORITY -> synchronizer.synchronizeBgThreadPriority(context, materialPreferences) { !closed }
             Material.ZIP_SHARE -> synchronizer.synchronizeMamlZipShare(context, materialPreferences) { !closed }
             Material.ZIP_RELEASE -> synchronizer.synchronizeMamlZipRelease(context, materialPreferences) { !closed }
-            Material.GLASS -> if (synchronizer.synchronizeLauncherGlass(context, materialPreferences) { !closed } && !closed)
-              onLauncherGlassChanged()
-            Material.DOCK -> if (synchronizer.synchronizeDockGlass(context, materialPreferences) { !closed } && !closed)
-              onDockGlassChanged()
-            Material.LABELS -> if (synchronizer.synchronizeLauncherLabels(context, materialPreferences) { !closed } && !closed)
-              onLauncherLabelsChanged()
-            Material.DIMMING -> if (synchronizer.synchronizeIconDimming(context, materialPreferences) { !closed } && !closed)
-              onLauncherIconDimmingChanged()
-            Material.THEME -> if (synchronizer.synchronizeThemeMaterials(context, materialPreferences) { !closed } && !closed)
-              onThemeMaterialsChanged()
+            Material.GLASS -> synchronizer.synchronizeLauncherGlass(context, materialPreferences) { !closed }
+            Material.DOCK -> synchronizer.synchronizeDockGlass(context, materialPreferences) { !closed }
+            Material.LABELS -> synchronizer.synchronizeLauncherLabels(context, materialPreferences) { !closed }
+            Material.DIMMING -> synchronizer.synchronizeIconDimming(context, materialPreferences) { !closed }
+            Material.THEME -> synchronizer.synchronizeThemeMaterials(context, materialPreferences, { !closed })
+          }
+          if (synchronizer.exchangeCount != exchangesBefore && !synchronizer.lastExchangeHadGreeting) {
+            transportFailed = true
+            continue
+          }
+          dirtyMaterials.remove(channel)
+          if (changed && !closed) when (channel) {
+            Material.GLASS -> onLauncherGlassChanged()
+            Material.DOCK -> onDockGlassChanged()
+            Material.LABELS -> onLauncherLabelsChanged()
+            Material.DIMMING -> onLauncherIconDimmingChanged()
+            Material.THEME -> onThemeMaterialsChanged()
+            Material.BG_PRIORITY, Material.ZIP_SHARE, Material.ZIP_RELEASE -> Unit
           }
         } catch (failure: Exception) {
           if (!closed) onFailure(failure)
@@ -277,6 +297,7 @@ internal class MonetColorMonitor(
           if (closed || monitorStopped) return@Runnable
           synchronizer.start()
         }
+        ensureBrokerStarted(context)
         // Report unavailable/draining native workers instead of withholding the status receipt.
         val isCurrent = {
           !closed && !Thread.currentThread().isInterrupted &&
@@ -358,6 +379,7 @@ internal class MonetColorMonitor(
       thread.start()
       handler.post {
         if (closed) return@post
+        ensureBrokerStarted(context)
         connectActionPreferences()
         try {
           val unlockReceiver = object : BroadcastReceiver() {

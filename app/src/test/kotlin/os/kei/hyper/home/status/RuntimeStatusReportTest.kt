@@ -7,6 +7,38 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RuntimeStatusReportTest {
+  @Test fun inboxLogsSanitizedStatusChangesWithoutRepeatingObservations() {
+    val unavailable = ready.copy(nativeState = NativeRuntimeState.UNAVAILABLE,
+      detail = "broker\nbusy\u0000again\u2028later\u2029now", launcherCapabilities = 0)
+    val summary = "Launcher runtime UNAVAILABLE user=${ready.userId} module=${ready.moduleVersion}" +
+      " pid=9700 start=3210 capabilities=0x0 detail=broker busy again later now"
+    assertEquals(summary, formatStatusLogLine(unavailable))
+    val logged = mutableListOf<String>()
+    var acceptLogs = false
+    val record: (String) -> Boolean = {
+      if (acceptLogs) {
+        logged += it
+        true
+      } else false
+    }
+    RuntimeStatusInbox.resetLogForTests()
+    try {
+      assertTrue(RuntimeStatusInbox.accept(ready.encode()))
+      // Filtered-out entries must not suppress logging once the level enables them.
+      RuntimeStatusInbox.logStatusChange(ready, record)
+      assertTrue(logged.isEmpty())
+      acceptLogs = true
+      RuntimeStatusInbox.logStatusChange(ready, record)
+      RuntimeStatusInbox.logStatusChange(ready.copy(checkedAtElapsed = ready.checkedAtElapsed + 1L), record)
+      RuntimeStatusInbox.logStatusChange(unavailable, record)
+      RuntimeStatusInbox.logStatusChange(unavailable, record)
+      RuntimeStatusInbox.logStatusChange(ready, record)
+      assertEquals(listOf(formatStatusLogLine(ready), summary, formatStatusLogLine(ready)), logged)
+    } finally {
+      RuntimeStatusInbox.resetLogForTests()
+    }
+  }
+
   @Test fun schemaElevenAppendsPerformanceAcksWithoutMovingOlderFields() {
     for (style in listOf(null) + os.kei.hyper.home.data.LauncherGlassStyle.entries.map { it.nativeValue }) {
       val report = ready.copy(launcherGlassAvailable = true, launcherGlassStyle = style,

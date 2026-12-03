@@ -2,10 +2,28 @@ package os.kei.hyper.home.xposed
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import os.kei.hyper.home.status.NativeRuntimeDiagnostic
 
 class MonetRuntimePolicyTest {
+  @Test fun unavailableDiagnosticPreservesCapabilityFailureAndCombinesTransportReasons() {
+    val statusOnly = NativeMonetGreeting(NativeMonetProcessIdentity(42, 100L), 0)
+    assertEquals(NativeRuntimeDiagnostic.MONET_CAPABILITY_UNAVAILABLE,
+      composeUnavailableDiagnostic(0, statusOnly, "transport failed", "broker busy", "install failed"))
+    assertEquals("Foreground user unavailable",
+      composeUnavailableDiagnostic(null, statusOnly, "transport failed", "broker busy", "install failed"))
+    assertEquals("transport failed; broker busy; install failed",
+      composeUnavailableDiagnostic(0, null, "transport failed", "broker busy", "install failed"))
+    assertEquals("broker inactive; install failed",
+      composeUnavailableDiagnostic(0, null, "broker inactive", "broker inactive", "install failed"))
+    assertEquals("broker busy",
+      composeUnavailableDiagnostic(0, null, "   ", " broker busy ", ""))
+    assertEquals(256, composeUnavailableDiagnostic(0, null, "x".repeat(300), null, null)?.length)
+    assertNull(composeUnavailableDiagnostic(0, null, "", null, null))
+  }
+
   @Test fun failedProbeRetainsKnownBadSourceWithoutDenyingNewUnknownResources() {
     assertEquals(setOf("bad"), retainedUnusableMasks(
       mapOf("bad" to LauncherMaskStatus.UNKNOWN, "new" to LauncherMaskStatus.UNKNOWN),

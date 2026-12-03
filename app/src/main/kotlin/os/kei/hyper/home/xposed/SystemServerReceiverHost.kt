@@ -78,6 +78,7 @@ internal class SystemServerReceiverHost(
     iconTheme = iconTheme,
     hasAppearanceVariants = { convertedIconRuntime?.hasAppearanceVariants() == true },
     systemClassLoader = { recentTaskLoader },
+    nativeBrokerInstallFailure = { nativeBrokerInstallFailure },
   )
 
   val iconPackImportMonitor = IconPackImportMonitor(
@@ -119,7 +120,7 @@ internal class SystemServerReceiverHost(
       val reasons = if (result is MonetColorSynchronizer.SynchronizationResult.NativeUnavailable) {
         listOfNotNull(
           NativeMonetClient.lastTransportFailure,
-          NativeMonetSocketBroker.lastFailure,
+          NativeMonetSocketBroker.recentFailure(),
           nativeBrokerInstallFailure,
         ).distinct().joinToString("; ")
       } else ""
@@ -187,6 +188,7 @@ internal class SystemServerReceiverHost(
     onPackageResourcesChanged = onPackageResourcesChanged,
     onOverlayResourcesChanged = onOverlayResourcesChanged,
     onTimeResourcesChanged = onTimeResourcesChanged,
+    ensureBrokerStarted = ::ensureBrokerStarted,
   )
 
   fun setRecentTaskLoader(loader: ClassLoader) {
@@ -234,7 +236,7 @@ internal class SystemServerReceiverHost(
         }
       }
     }
-    if (nativeBrokerReady) NativeMonetSocketBroker.start(context)
+    ensureBrokerStarted(context)
     iconPackImportMonitor.start(context)
     monetColorMonitor.start(context)
     launcherControl.requestNavigationStatus()
@@ -243,12 +245,21 @@ internal class SystemServerReceiverHost(
   fun requestStopAll() {
     synchronized(lock) { recentTaskIcons }?.requestStop()
     frameworkManager.stop()
-    NativeMonetSocketBroker.stop()
+    synchronized(lock) { NativeMonetSocketBroker.stop() }
     monetColorMonitor.stop()
     navigationBackdrop.stop()
     launcherControl.stop()
     wallpaperPresets.stop()
     iconPackImportMonitor.stop()
+  }
+
+  private fun ensureBrokerStarted(context: Context) {
+    synchronized(lock) {
+      if (nativeBrokerReady && isHooksReady() && !lifecycle.retiring && !lifecycle.retired &&
+        !NativeMonetSocketBroker.isAccepting()) {
+        val _ = NativeMonetSocketBroker.start(context)
+      }
+    }
   }
 
   fun stopRecentTaskIcons(deadlineNanos: Long): Boolean {

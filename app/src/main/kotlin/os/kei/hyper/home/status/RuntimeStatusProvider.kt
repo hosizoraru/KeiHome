@@ -2,6 +2,7 @@ package os.kei.hyper.home.status
 
 import android.content.ContentProvider
 import android.content.ContentValues
+import android.content.Context
 import android.database.Cursor
 import android.net.Uri
 import android.os.Binder
@@ -19,6 +20,8 @@ internal object RuntimeStatusInbox {
   const val REPORT_METHOD = "report"
   private val latest = MutableStateFlow<RuntimeStatusReport?>(null)
   private val pending = ConcurrentHashMap<String, CompletableDeferred<RuntimeStatusReport>>()
+  private val logLock = Any()
+  private var lastLoggedSummary: String? = null
   val reports = latest.asStateFlow()
 
   fun register(requestId: String): CompletableDeferred<RuntimeStatusReport> {
@@ -31,7 +34,7 @@ internal object RuntimeStatusInbox {
     pending.remove(requestId, deferred)
   }
 
-  fun accept(raw: String?): Boolean {
+  fun accept(raw: String?, context: Context? = null): Boolean {
     val report = RuntimeStatusReport.decode(raw) ?: return false
     latest.value = report
     pending[report.requestId]?.let { waiter ->
@@ -40,8 +43,38 @@ internal object RuntimeStatusInbox {
         waiter.complete(report)
       }
     }
+    if (context != null) logStatusChange(report) { summary ->
+      val level = if (report.nativeState == NativeRuntimeState.READY) AppLogStore.Level.INFO else AppLogStore.Level.WARN
+      val configured = AppLogStore.level(context)
+      if (configured == AppLogStore.Level.OFF || level.priority < configured.priority) false
+      else {
+        AppLogStore.record(context, level, summary)
+        true
+      }
+    }
     return true
   }
+
+  internal fun logStatusChange(report: RuntimeStatusReport, record: (String) -> Boolean) {
+    val summary = formatStatusLogLine(report)
+    synchronized(logLock) {
+      if (summary == lastLoggedSummary) return
+      if (record(summary)) lastLoggedSummary = summary
+    }
+  }
+
+  internal fun resetLogForTests() = synchronized(logLock) { lastLoggedSummary = null }
+}
+
+internal fun formatStatusLogLine(report: RuntimeStatusReport): String = buildString {
+  append("Launcher runtime ${report.nativeState} user=${report.userId} module=${report.moduleVersion}")
+  report.launcherPid?.let { append(" pid=$it") }
+  report.launcherStartTicks?.let { append(" start=$it") }
+  report.launcherCapabilities?.let { append(" capabilities=0x${it.toString(16)}") }
+  report.detail?.take(256)
+    ?.map { if (it.isISOControl() || it == '\u2028' || it == '\u2029') ' ' else it }
+    ?.joinToString("")?.trim()?.takeIf { it.isNotEmpty() }
+    ?.let { append(" detail=$it") }
 }
 
 /** System UID may reach an unexported provider; other apps cannot publish a health receipt. */
@@ -64,7 +97,7 @@ class RuntimeStatusProvider : ContentProvider() {
         "preview_ready" -> arg != null && runCatching {
           CurrentIconSnapshot.cache(requireNotNull(context)).ready(arg)
         }.getOrDefault(false)
-        RuntimeStatusInbox.REPORT_METHOD -> RuntimeStatusInbox.accept(arg)
+        RuntimeStatusInbox.REPORT_METHOD -> RuntimeStatusInbox.accept(arg, context)
         IconPackImportProtocol.REPORT_METHOD -> IconPackImportProtocol.accept(requireNotNull(context), extras)
         else -> false
       })

@@ -7,10 +7,22 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NativeMonetSocketBrokerTest {
+  @Test fun recentBrokerOutcomeExpiresAndPublicationClearsIt() {
+    assertFalse(NativeMonetSocketBroker.isAccepting())
+    assertEquals("broker inactive", NativeMonetSocketBroker.recentFailure(100L, 10L))
+    val busy = NativeMonetSocketBroker.BrokerOutcome("broker busy", 100L)
+    assertEquals("broker busy", busy.recentFailure(110L, 10L))
+    assertNull(busy.recentFailure(111L, 10L))
+    assertNull(busy.recentFailure(99L, 10L))
+    val published = NativeMonetSocketBroker.BrokerOutcome(null, 105L)
+    assertNull(published.recentFailure(110L, 10L))
+  }
+
   @Test
   fun synchronousFdRequestsAllowBinderTransportFlagsButRejectOnewayOrMissingReply() {
     assertTrue(NativeMonetBrokerRequest.isSynchronous(true, 0))

@@ -97,8 +97,12 @@ internal class MonetColorSynchronizer(
   hasAppearanceVariants: () -> Boolean = { true },
   private val activeAppearancePrimaryLookup: (Context) -> String? = NativeIconPackManager::activeAppearancePrimarySha256,
   private val systemClassLoader: () -> ClassLoader? = { null },
+  private val nativeBrokerInstallFailure: () -> String? = { null },
+  private val recentBrokerFailure: () -> String? = { NativeMonetSocketBroker.recentFailure() },
 ) {
   private val native = NativeMonetClient()
+  val lastExchangeHadGreeting: Boolean get() = native.lastGreeting != null
+  val exchangeCount: Long get() = native.exchangeCount
   private val resources = MonetResourcePolicy(iconTheme)
   private val actionBaseline = MonetAction.Baseline()
   private val wallpaperSeeds = WallpaperSeedPublisher()
@@ -268,6 +272,7 @@ internal class MonetColorSynchronizer(
     baseContext: Context,
     preferences: SharedPreferences?,
     mayWrite: () -> Boolean,
+    skipNative: Boolean = false,
   ): Boolean {
     if (!mayWrite() || Thread.currentThread().isInterrupted) return false
     val userId = currentUserId() ?: return false
@@ -302,6 +307,7 @@ internal class MonetColorSynchronizer(
         }
       }
     }
+    if (skipNative) return false
     val enabled = preferences?.getBoolean(ThemeEffectsPreferences.KEY, false) ?: false
     val isCurrent = {
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == userId &&
@@ -419,9 +425,8 @@ internal class MonetColorSynchronizer(
             })
       } else null,
       detail = if (state == NativeRuntimeState.UNAVAILABLE) {
-        if (activeUser == null) "Foreground user unavailable"
-        else if (greeting != null && !greeting.monetAvailable) NativeRuntimeDiagnostic.MONET_CAPABILITY_UNAVAILABLE
-        else NativeMonetClient.lastTransportFailure
+        composeUnavailableDiagnostic(activeUser, greeting, NativeMonetClient.lastTransportFailure,
+          recentBrokerFailure(), nativeBrokerInstallFailure())
       } else null,
     )
     if (!isCurrent() || currentUserId() != activeUser) return false
@@ -900,6 +905,24 @@ internal class MonetColorSynchronizer(
     const val KEY_AUTO_COLOR = "keihome_monet_auto_color"
     const val AUTO_ENABLE_RETRY_COOLDOWN_MS = 60_000L
   }
+}
+
+internal fun composeUnavailableDiagnostic(
+  activeUser: Int?,
+  greeting: NativeMonetGreeting?,
+  transport: String?,
+  broker: String?,
+  install: String?,
+): String? = when {
+  activeUser == null -> "Foreground user unavailable"
+  greeting?.monetAvailable == false -> NativeRuntimeDiagnostic.MONET_CAPABILITY_UNAVAILABLE
+  else -> listOfNotNull(transport, broker, install)
+    .map { it.trim() }
+    .filter { it.isNotEmpty() }
+    .distinct()
+    .joinToString("; ")
+    .take(256)
+    .ifBlank { null }
 }
 
 /** Actual explicit-color transaction, shared by on/off paths without ever writing the toggle. */

@@ -48,6 +48,7 @@ internal object NativeMonetSocketBroker {
   private var lastPublishedProcess: NativeMonetProcessIdentity? = null
   private var worker: NativeMonetBrokerWorker? = null
   private val owned = mutableSetOf<Lease>()
+  private var lastOutcome = BrokerOutcome(null, 0L)
 
   @Volatile var lastFailure: String? = null
     private set
@@ -69,6 +70,20 @@ internal object NativeMonetSocketBroker {
 
   fun latestProcess(): NativeMonetProcessIdentity? = synchronized(lock) { lastPublishedProcess }
 
+  fun isAccepting(): Boolean = synchronized(lock) { accepting }
+
+  fun recentFailure(
+    nowNanos: Long = System.nanoTime(),
+    windowNanos: Long = TimeUnit.SECONDS.toNanos(10),
+  ): String? = synchronized(lock) {
+    if (!accepting) "broker inactive" else lastOutcome.recentFailure(nowNanos, windowNanos)
+  }
+
+  internal data class BrokerOutcome(val reason: String?, val elapsedNanos: Long) {
+    fun recentFailure(nowNanos: Long, windowNanos: Long): String? =
+      reason?.takeIf { nowNanos - elapsedNanos in 0L..windowNanos }
+  }
+
   fun start(owner: Context): Boolean = synchronized(lock) {
     if (accepting) return true
     if (allocating != null || owned.isNotEmpty() || worker?.isStopped() == false) return false
@@ -76,6 +91,8 @@ internal object NativeMonetSocketBroker {
     worker = NativeMonetBrokerWorker()
     generation += 1
     lastPublishedProcess = null
+    lastFailure = null
+    lastOutcome = BrokerOutcome(null, 0L)
     context = owner
     accepting = true
     lock.notifyAll()
@@ -103,6 +120,10 @@ internal object NativeMonetSocketBroker {
       data.enforceNoDataAvail()
       val owner = synchronized(lock) {
         context?.takeIf { accepting }?.let { Owner(it, generation, checkNotNull(worker)) }
+          ?: run {
+            lastOutcome = BrokerOutcome("broker inactive", System.nanoTime())
+            null
+          }
       }
       if (owner == null) return replyStatus(reply, STATUS_INACTIVE)
       // Capture the kernel caller BEFORE clearing identity for PackageManager/current-user reads.
@@ -123,10 +144,19 @@ internal object NativeMonetSocketBroker {
         val ticket = Any()
         val admission = synchronized(lock) {
           when {
-            !matchesOwner(owner) -> STATUS_INACTIVE
-            allocating != null || owned.size >= MAX_OWNED_CHANNELS || current !== previous -> STATUS_BUSY
+            !matchesOwner(owner) -> {
+              lastOutcome = BrokerOutcome("broker inactive", System.nanoTime())
+              STATUS_INACTIVE
+            }
+            allocating != null || owned.size >= MAX_OWNED_CHANNELS || current !== previous -> {
+              lastOutcome = BrokerOutcome("broker busy", System.nanoTime())
+              STATUS_BUSY
+            }
             previous != null && previous.target == target && previous.process == process &&
-              !previous.closed && !previousDead && (previous.borrowed || System.nanoTime() < previous.expiresAt) -> STATUS_BUSY
+              !previous.closed && !previousDead && (previous.borrowed || System.nanoTime() < previous.expiresAt) -> {
+              lastOutcome = BrokerOutcome("broker busy", System.nanoTime())
+              STATUS_BUSY
+            }
             else -> { allocating = ticket; current = null; 0 }
           }
         }
@@ -146,7 +176,11 @@ internal object NativeMonetSocketBroker {
         Binder.restoreCallingIdentity(token)
       }
     } catch (failure: Exception) {
-      lastFailure = nativeMonetFailure("broker request", failure)
+      synchronized(lock) {
+        val reason = nativeMonetFailure("broker request", failure)
+        lastFailure = reason
+        lastOutcome = BrokerOutcome(reason, System.nanoTime())
+      }
       return replyStatus(reply, STATUS_REJECTED)
     }
   }
@@ -189,8 +223,10 @@ internal object NativeMonetSocketBroker {
         if (expired) candidate.close()
       })
       val stillValid = synchronized(lock) {
-        matchesOwner(owner) && allocating === ticket && !candidate.closed &&
+        val valid = matchesOwner(owner) && allocating === ticket && !candidate.closed &&
           System.nanoTime() < candidate.expiresAt
+        if (!valid) lastOutcome = BrokerOutcome("broker inactive", System.nanoTime())
+        valid
       }
       if (!stillValid) return replyStatus(reply, STATUS_INACTIVE)
       replyStatus(reply, 0)
@@ -203,12 +239,16 @@ internal object NativeMonetSocketBroker {
           current = candidate
           val changed = lastPublishedProcess != process
           lastPublishedProcess = process
+          lastFailure = null
+          lastOutcome = BrokerOutcome(null, System.nanoTime())
           lock.notifyAll()
           changed
-        } else null
+        } else {
+          lastOutcome = BrokerOutcome("broker inactive", System.nanoTime())
+          null
+        }
       } ?: return replyStatus(reply, STATUS_INACTIVE)
       published = true
-      lastFailure = null
       // A launcher requests another channel after each exchange. Only the first
       // successful publication for a process should wake the material monitor.
       if (newProcess) onLauncherReady()

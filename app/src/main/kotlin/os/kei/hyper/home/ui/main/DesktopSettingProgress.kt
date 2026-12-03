@@ -33,7 +33,7 @@ internal fun rememberDesktopOperationStatus(
   return if (timedOut && status == DesktopFeatureStatus.PENDING) DesktopFeatureStatus.TIMED_OUT else status
 }
 
-internal fun desktopSettingProgressVisible(status: DesktopFeatureStatus): Boolean =
+private fun desktopSettingProgressVisible(status: DesktopFeatureStatus): Boolean =
   status == DesktopFeatureStatus.SAVING || status == DesktopFeatureStatus.PENDING
 
 @Composable

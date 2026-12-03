@@ -83,8 +83,8 @@ does not automatically run navigation, color editing or native tests.
 | Reboot reminder independent of guide completion | `ui-initial-activation` |
 | Version-prefix upgrade decisions and skipped release history | `release-notes`; `ui-release-notes` for navigation and large text |
 | Fixed cache reminder, log/export accounting and protected resources | `cache-budget` |
-| Hook key reuse and authenticated connection contracts | `hook-hot-paths`; [ART/member probe](../scripts/tests/hook-hot-paths/README.md) and the affected cache/host device tests |
-| API102 entry/R8 boundaries | `analyzeReleaseR8Config`; [entry probe](../scripts/tests/libxposed-entry/README.md), library probes and paired real API102 handoffs |
+| Hook key reuse and authenticated connection contracts | `hook-hot-paths` and the affected cache/host device tests |
+| API102 entry/R8 boundaries | `analyzeReleaseR8Config` and paired real API102 handoffs |
 | Desktop categories, scope viewer and wizard shortcut | `ui-desktop` |
 | Experimental navigation color rules | `navigation-backdrop`; `navigation-backdrop-device` (conditional OEM UID fixture: [prerequisites](gesture-navigation-backdrop.md#experimental-native-rule-feature)); `ui-desktop` for compact/wide entry |
 | Desktop capability and acknowledgement summaries | `desktop-state` |

@@ -18,7 +18,7 @@ internal data class PackageInventoryScope<C>(
   val resourceRevision: Long,
 )
 
-internal fun <C> requiresFullInventory(
+private fun <C> requiresFullInventory(
   previous: PackageInventoryScope<C>?,
   current: PackageInventoryScope<C>,
   request: PackageRefreshBatch,
@@ -28,7 +28,7 @@ internal fun <C> requiresFullInventory(
   request.targets.any { it.userSerial == null || it.userSerial !in current.profiles }
 
 /** Missing replacements mean a confirmed absence, not a failed package query. */
-internal fun <T : Any> mergePackageInventory(
+private fun <T : Any> mergePackageInventory(
   previous: List<T>,
   targets: Set<PackageRefreshTarget>,
   replacements: List<T>,

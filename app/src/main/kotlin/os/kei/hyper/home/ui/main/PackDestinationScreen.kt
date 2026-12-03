@@ -426,13 +426,13 @@ private fun PackCatalogMenu(model: HomeViewModel, filter: IconPackCatalogFilter,
   )
 }
 
-internal fun packListStatusLabel(status: IconPackCatalogStatus): Int = when (status) {
+private fun packListStatusLabel(status: IconPackCatalogStatus): Int = when (status) {
   IconPackCatalogStatus.ALL -> R.string.pack_list_filter_all
   IconPackCatalogStatus.CURRENT -> R.string.pack_list_filter_current
   IconPackCatalogStatus.OTHER -> R.string.pack_list_filter_other
 }
 
-internal fun packListMatchesLabel(matches: IconPackCatalogMatches): Int = when (matches) {
+private fun packListMatchesLabel(matches: IconPackCatalogMatches): Int = when (matches) {
   IconPackCatalogMatches.ALL -> R.string.pack_list_filter_all
   IconPackCatalogMatches.MATCHED -> R.string.pack_list_filter_matched
   IconPackCatalogMatches.UNMATCHED -> R.string.pack_list_filter_unmatched

@@ -37,15 +37,10 @@ int main(int argc, char** argv) {
     InstallMonetImageRecoveryAtLibraryLoad(view);
     InstallMonetImageRecoveryAtLibraryLoad(view);
     assert(logs.size() == 1);
-#if defined(KH_MONET_IMAGE_TRACE)
-    assert(!resolves && !hooks && !kh_image_recovery_config.enabled);
-    assert(logs[0].find("disabled diagnostic_stock=1") != std::string::npos);
-#else
     assert(resolves == 1 && hooks == (rejected ? 0u : 1u));
     assert(kh_image_recovery_config.enabled == uint32_t(!rejected && !hook_failed));
     assert(logs[0].find(rejected || hook_failed ? "inactive:" : "installed") != std::string::npos);
     if (!rejected && !hook_failed) assert(kh_image_recovery_original == reinterpret_cast<void*>(0x4000));
-#endif
     ReportMonetImageRecovery(1000000000); assert(logs.size() == 1); // silent when unused
     kh_image_recovery_counts.repairs = 1;
     ReportMonetImageRecovery(0); assert(logs.size() == 1);

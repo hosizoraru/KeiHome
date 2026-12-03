@@ -30,8 +30,6 @@ internal class HandoffArchiveOverlay(
 
   fun contains(path: String): Boolean = path in livePaths
 
-  fun hasBaseEntry(path: String): Boolean = path in basePaths
-
   val hasChanges: Boolean
     get() = excluded.isNotEmpty() || rawAliases.isNotEmpty() || inMemory.isNotEmpty() || !spooled.isEmpty
 

@@ -28,7 +28,7 @@ import top.yukonga.miuix.kmp.nav.transition.NavRole
 import top.yukonga.miuix.kmp.nav.transition.NavTransitionScope
 
 @Immutable
-internal data class KeiHomeNavChromeState(
+private data class KeiHomeNavChromeState(
   val isCurrentDestination: Boolean = true,
   val scope: NavTransitionScope? = null,
 )
@@ -37,7 +37,7 @@ internal data class KeiHomeNavChromeState(
  * Safe bridge over MIUIX [LocalNavTransitionScope]: defaults to an active standalone state
  * outside [NavDisplay] so isolated previews and UI tests never throw.
  */
-internal val LocalKeiHomeNavChrome = compositionLocalOf { KeiHomeNavChromeState() }
+private val LocalKeiHomeNavChrome = compositionLocalOf { KeiHomeNavChromeState() }
 
 @Composable
 internal fun ProvideKeiHomeNavChrome(

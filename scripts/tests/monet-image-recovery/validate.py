@@ -70,12 +70,10 @@ def main():
         rows.append(row)
         (output/f'layout-{index}.json').write_text(json.dumps(row, indent=2)+'\n')
         print(f'{path}: {row["positives"]} positive / {row["rejects"]} rejected resolver cases', flush=True)
-    for mode in ['off', 'on']:
-        defines = ['-DKH_MONET_IMAGE_TRACE=1'] if mode == 'on' else []
-        exe = output/f'worker-{mode}'
-        run([cxx, *flags, *defines, '-I'+str(HERE/'stubs'), HERE/'test_worker.cpp',
-             CPP/'monet_image_recovery.cpp', '-o', exe])
-        for case in ['success', 'reject', 'hook-fail']: run([exe, case])
+    exe = output/'worker'
+    run([cxx, *flags, '-I'+str(HERE/'stubs'), HERE/'test_worker.cpp',
+         CPP/'monet_image_recovery.cpp', '-o', exe])
+    for case in ['success', 'reject', 'hook-fail']: run([exe, case])
     cc = tc/'aarch64-linux-android37-clang'
     for source, name in [(CPP/'monet_image_recovery_bridge.S', 'bridge'), (HERE/'test_symbols.S', 'symbols')]:
         run([cc, '-I'+str(CPP), '-c', source, '-o', output/(name+'.o')])
@@ -84,20 +82,16 @@ def main():
     for index, path in enumerate(fixtures):
         print(run([sys.executable, HERE/'test_bridge.py', '--elf', output/'bridge.elf',
              '--library', path, '--layout', output/f'layout-{index}.json', '--report', output/f'bridge-{index}.json']), end='', flush=True)
-    native = {}
-    for mode in ['OFF', 'ON']:
-        directory = output/f'native-{mode.lower()}'
-        run([cmake, '-S', CPP, '-B', directory, '-DCMAKE_TOOLCHAIN_FILE='+str(ndk/'build/cmake/android.toolchain.cmake'),
-             '-DANDROID_ABI=arm64-v8a', '-DANDROID_PLATFORM=android-37', '-DCMAKE_BUILD_TYPE=Release',
-             '-DKEIHOME_MONET_IMAGE_TRACE='+mode])
-        run([cmake, '--build', directory, '--parallel', '4'])
-        library = directory/'libkeihome_hyos_lsp.so'
-        symbols = run([tc/'llvm-nm', '-C', library])
-        assert 'ReportMonetImageRecovery' in symbols
-        assert ('kh_image_recovery_bridge' in symbols) == (mode == 'OFF')
-        assert ('kh_image_trace_clone_bridge' in symbols) == (mode == 'ON')
-        native[mode] = {'library': str(library), 'sha256': hashlib.sha256(library.read_bytes()).hexdigest()}
-        print(f'Complete Android native Release build, trace {mode}: passed', flush=True)
+    directory = output/'native'
+    run([cmake, '-S', CPP, '-B', directory, '-DCMAKE_TOOLCHAIN_FILE='+str(ndk/'build/cmake/android.toolchain.cmake'),
+         '-DANDROID_ABI=arm64-v8a', '-DANDROID_PLATFORM=android-37', '-DCMAKE_BUILD_TYPE=Release'])
+    run([cmake, '--build', directory, '--parallel', '4'])
+    library = directory/'libkeihome_hyos_lsp.so'
+    symbols = run([tc/'llvm-nm', '-C', library])
+    assert 'ReportMonetImageRecovery' in symbols
+    assert 'kh_image_recovery_bridge' in symbols
+    native = {'library': str(library), 'sha256': hashlib.sha256(library.read_bytes()).hexdigest()}
+    print('Complete Android native Release build: passed', flush=True)
     (output/'validation.json').write_text(json.dumps({'result': 'host-pass', 'ndk': str(ndk),
         'fixtures': rows, 'native_builds': native,
         'source_sha256': {str(path.relative_to(REPO)): hashlib.sha256(path.read_bytes()).hexdigest()

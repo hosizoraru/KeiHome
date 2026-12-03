@@ -15,9 +15,6 @@
 #include "dock_glass_refresh.h"
 #include "launcher_form_factor.h"
 #include "verified_elf_image.h"
-#if defined(KH_MONET_IMAGE_TRACE)
-#include "monet_image_trace.h"
-#endif
 
 #include <android/log.h>
 #include <string.h>
@@ -96,9 +93,6 @@ static bool InstallMonetFeatureForVerifiedImage(const VerifiedDartImage& image) 
             "filter_pool=0x%zx controller_slot=0x%zx cids=%u/%u/%u",
             tint.tint_entry, selection.entry, size_t(tint.filter_pool_offset),
             size_t(tint.controller_field_offset), tint.controller_cid, tint.rx_int_cid, tint.rx_bool_cid);
-#if defined(KH_MONET_IMAGE_TRACE)
-    InstallMonetImageTraceAtLibraryLoad({image.base, image.absolute_selection_ranges, image.count});
-#endif
     InstallMonetImageRecoveryAtLibraryLoad({image.base, image.absolute_selection_ranges, image.count});
     return true;
 }

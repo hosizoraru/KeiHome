@@ -59,33 +59,16 @@ Each fixture directory contains `libapp.so` and `debug.elf`. The interpreter
 must provide the pinned Capstone, Unicorn and pyelftools dependencies. Output
 contains full commands, per-file source/fixture SHA256s and suite receipts.
 
-To limit admission checks to selection, tint, image recovery, and the isolated
-theme-night candidate, add `--suite selection --suite tint --suite image
---suite theme-night` and select already classified fixtures with `--fixture-version`.
-9258 is not admitted to this separate, unshipped candidate by the production
-resolver work. This also authenticates the candidate's checked-in contracts
-and checks its profiles against the independent debug-symbol oracle. Theme-night
-remains disabled and outside the production native target. The 8607 fixture
-passes the existing contracts; admission adds no runtime version, RVA, or
-whole-image hash allowlist.
+To limit admission checks to selected suites, pass `--suite selection`,
+`--suite tint`, `--suite image`, or `--suite gate` and choose fixtures with
+`--fixture-version`. The 8607 fixture passes the existing contracts; admission
+adds no runtime version, RVA, or whole-image hash allowlist.
 
 Add `--fixture-version 9248 --fixture-version 9239` for bounded admission of the
 new mapped input and its previous regression fixture. The nine contract fixtures
 still participate in contract regeneration; adding a runtime fixture does not
-silently teach the resolver its code. Production
-headers must match byte-for-byte; every checked-in theme-night candidate contract
-must be reproduced, while extra generated candidate shapes remain unadmitted.
-Resolver and bridge execution uses only the selected input.
-The theme-night acceptance/rejection partition is recorded separately in
-`../theme-night/fixture_inventory.json`; a focused 9248 run expects rejection
-and requires no accepted candidate fixture. The disabled candidate is unchanged.
-Run that optional candidate suite explicitly:
-
-```sh
-/path/to/python scripts/tests/monet-selection/run_matrix.py \
-  --fixture-root .artifacts/inputs/launchers --suite theme-night \
-  --output /tmp/theme-night-matrix
-```
+silently teach the resolver its code. Production headers must match
+byte-for-byte. Resolver and bridge execution uses only the selected input.
 
 To compare independently decoded contract bodies against the embedded debug
 oracle, after generating matrix evidence:

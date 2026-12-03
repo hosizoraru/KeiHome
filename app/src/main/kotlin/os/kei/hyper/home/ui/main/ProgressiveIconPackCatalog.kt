@@ -27,7 +27,7 @@ internal suspend fun <K, V> publishCatalogFamilies(
   Unit
 }
 
-internal fun iconPackCatalogFamily(card: IconPackCardData): String = when (card.pack.source) {
+private fun iconPackCatalogFamily(card: IconPackCardData): String = when (card.pack.source) {
   is IconPackSource.Builtin -> "builtin"
   is IconPackSource.Installed -> "installed"
   is IconPackSource.Imported -> "imported"

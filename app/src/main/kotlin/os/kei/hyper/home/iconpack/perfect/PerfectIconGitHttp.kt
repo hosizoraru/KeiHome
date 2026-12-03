@@ -44,7 +44,7 @@ internal fun parseHttpCooldownMillis(
     .coerceAtMost(now + 604_800_000)
 }
 
-internal fun parseShortRetryAfterMillis(retryAfter: String?, now: Long = System.currentTimeMillis()): Long {
+private fun parseShortRetryAfterMillis(retryAfter: String?, now: Long = System.currentTimeMillis()): Long {
   val raw = retryAfter?.trim()?.takeIf { it.isNotEmpty() } ?: return 0L
   val seconds = raw.toLongOrNull()
   if (seconds != null) return (seconds.coerceIn(0L, 15L) * 1000L)

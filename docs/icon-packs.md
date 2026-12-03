@@ -195,11 +195,10 @@ Arcticons contains distinct black day and white night PNGs, and KeiHome's paired
 previews show them correctly. A plain static archive still follows launcher
 8593's day-only icon chain; generated conversion archives add the canonical
 MAML selector described above so the tested Settings entry switches at runtime.
-The experimental native resolver/bridge is retained under
-`scripts/tests/theme-night/candidate`, outside the APK build. It is **not
-enabled**: resource/archive replacement can occur in place, and the candidate
-has no proven way to bind asynchronous archive admission to the live Dart
-archive. See that directory's README.
+The earlier experimental native resolver/bridge (`theme-night` candidate, now
+retired from the tree) was **not enabled**: resource/archive replacement can
+occur in place, and the candidate had no proven way to bind asynchronous archive
+admission to the live Dart archive.
 
 Subsequent AVD tests verified day/night and KeiHome Monet recoloring for
 Lawnicons icons with declared monochrome layers. This does not implement every

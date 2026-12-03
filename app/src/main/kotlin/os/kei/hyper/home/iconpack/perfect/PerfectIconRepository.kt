@@ -1171,11 +1171,6 @@ class PerfectIconRepository internal constructor(
     return File(blobsDir, sha)
   }
 
-  private fun cachedBlob(blob: PerfectIconBlob): Boolean {
-    val file = blobFile(blob.sha)
-    return file.isFile && file.length() == blob.size && PerfectIconFormat.sha(file) == blob.sha
-  }
-
   private fun trimBlobs(active: Set<String>) {
     val files = blobsDir.listFiles().orEmpty().filter { it.isFile }
     var bytes = files.sumOf { it.length() }

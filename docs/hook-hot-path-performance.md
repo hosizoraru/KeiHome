@@ -46,8 +46,8 @@ The framework getter check may require the root-probe descriptor and matching de
 fingerprint because ordinary instrumentation is subject to hidden-API filtering.
 Only supply those arguments after the live root probe succeeds on that device.
 
-The reproducible [isolated probe](../scripts/tests/hook-hot-paths/README.md) compiles the
-exact production helpers. It compares the former composite-key construction against
+The retired isolated probe (`scripts/tests/hook-hot-paths/`, preserved in git
+history) compiled the exact production helpers. It compared the former composite-key construction against
 the canonical index, with a 64-target working set and one million warm lookups per
 sample, alternating order after warmup. It also verifies member reuse and invokes the
 cached platform members against live Android state.

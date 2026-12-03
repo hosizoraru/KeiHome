@@ -65,7 +65,7 @@ internal fun ReleaseNotesMarkdown(markdown: String, muted: Boolean = false) {
 }
 
 @Composable
-internal fun releaseNotesBodyStyle(): TextStyle {
+private fun releaseNotesBodyStyle(): TextStyle {
   val base = MiuixTheme.textStyles.body2
   val fontSize = if (base.fontSize.isSpecified) base.fontSize else 14.sp
   return base.copy(

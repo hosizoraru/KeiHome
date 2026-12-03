@@ -52,11 +52,6 @@ internal object NativePaletteIcon {
     } else false
   } catch (_: IllegalArgumentException) { false }
 
-  /** Checks only the canonical manifest template (no PNG inflation); caller verifies images. */
-  fun matchesManifestBytes(size: Int, compact: Boolean, bytes: ByteArray, allowExpandedWhenCompact: Boolean = true): Boolean =
-    matchesManifest(size, compact, bytes) ||
-      (allowExpandedWhenCompact && compact && matchesManifest(size, false, bytes))
-
   private fun matchesManifest(size: Int, compact: Boolean, bytes: ByteArray): Boolean =
     manifest(size, compact, false).contentEquals(bytes) || manifest(size, compact, true).contentEquals(bytes)
 

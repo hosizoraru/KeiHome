@@ -144,8 +144,8 @@ show stale material. It adds GPU work and has a separate acceptance surface.
 
 ### Resting folder experiment
 
-The [offline resolver](../scripts/research/resolve-folder-background.py)
-uses the executable-segment candidate scan and related-call validation seen
+The retired offline resolver (`scripts/research/resolve-folder-background.py`,
+preserved in git history) uses the executable-segment candidate scan and related-call validation seen
 in MiuiBackGestureHook's `ResolveSide` (`ba8afe5`). It starts with a short
 widget construction wrapper whose frame saves and restores geometry and
 object arguments. It then checks that two independent callers:
@@ -309,8 +309,8 @@ and edit scale on the workspace path. The preview strategy still controls
 icon positions, visible count, padding and parts of the transition.
 The outer size can therefore be tested independently of the preview.
 
-The host-only [resize resolver](../scripts/research/resolve-folder-resize.py)
-uses the bounded call-graph approach from MiuiBackGestureHook `ba8afe5`.
+The retired host-only resize resolver (`scripts/research/resolve-folder-resize.py`,
+preserved in git history) uses the bounded call-graph approach from MiuiBackGestureHook `ba8afe5`.
 It relates the five-case span mapper to the handle's size reads and both
 of its end-of-drag call sites. It compares object-pool relations across
 callers and requires a unique graph within executable segments. Symbols
@@ -321,7 +321,7 @@ to the initializer and updater that own the same strategy field. It
 identifies the per-folder factory return before the controller publishes
 the strategy and checks the compressed pointer store and write barrier.
 
-The [offline checker](../scripts/research/check-folder-resize.py) passed:
+The retired offline checker (`scripts/research/check-folder-resize.py`) passed:
 
 - Twelve symbol comparisons and 24 native span-mapper cases per image across
   13 Phone launchers and Pad 5490. The mapper returned the standard

@@ -7,8 +7,7 @@ physical HyperOS 4 phone (see [Device evidence](#device-evidence)); the rest of
 ## Problem
 
 HyperOS Home does not select `nightmode/res` for ordinary icons. The Dart icon
-chain receives the night flag only on a chain the bitmap reader does not use
-(see [theme-night investigation](../scripts/tests/theme-night/README.md)). A
+chain receives the night flag only on a chain the bitmap reader does not use. A
 system-following archive therefore gives every differing pair a generated
 `fancy_icons/<name>/manifest.xml` selector ([NativeDayNightIcon](../app/src/main/kotlin/os/kei/hyper/home/iconpack/NativeDayNightIcon.kt),
 [NativePaletteIcon](../app/src/main/kotlin/os/kei/hyper/home/iconpack/NativePaletteIcon.kt)).
@@ -47,7 +46,7 @@ swaps between them.
      - authored programs (clock, calendar, weather) and unrecognized groups.
 
      Unchanged entries are copied raw by `RawIconArchive`.
-   - Both copies pass the origin's own admission (`ConvertedIconArchive.validateIconsFile`).
+   - Both copies pass the origin's own admission (`ConvertedIconArchive.validateIconsArchive`).
    - Their SHA-256s are persisted in `/data/system/keihome-icon-imports/appearance-variants-v1.json`
      before Themes receives them. `ConvertedIconRuntime` approves a copy only
      while its primary converted digest is registered. The existing

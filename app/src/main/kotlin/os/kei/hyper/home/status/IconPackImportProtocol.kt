@@ -121,7 +121,6 @@ internal object IconPackImportProtocol {
   fun sources(context: Context): Map<String, String> = local(context).snapshot().allSources
 
   fun pendingSource(context: Context): String? = local(context).snapshot().pendingSource
-  fun lastResult(context: Context): NativeIconImportReport? = local(context).snapshot().result
 
   suspend fun recheck(context: Context, service: XposedService,
     expected: NativeImportReceiptOperation? = null, canPublish: () -> Boolean = { true }): Boolean = withContext(Dispatchers.IO) {

@@ -3,25 +3,59 @@
 """Offline structural contracts; symbols are an oracle, never a runtime lookup."""
 import argparse
 import hashlib
-import importlib.util
+import io
 import json
+import lzma
 from pathlib import Path
 import struct
 import sys
 sys.dont_write_bytecode = True
-HERE = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location('trace_contracts', HERE.parent/'monet-image-trace/generate_contracts.py')
-trace = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(trace)
-Fixture = trace.Fixture
+from elftools.elf.elffile import ELFFile
+
 ROLES = [('Clone', 'Image.clone'), ('Dispose', 'Image.dispose'),
          ('RawUpdate', 'RawImage.updateRenderObject'), ('RawCreate', 'RawImage.createRenderObject'),
          ('RenderSet', 'RenderImage.image='), ('RenderDispose', 'RenderImage.dispose'),
          ('GuardedClone', 'UninstallAppHelper._buildShortCutDoBoomAnim')]
 
 
+class Fixture:
+    def __init__(self, path):
+        self.path = Path(path).resolve()
+        self.data = self.path.read_bytes()
+        self.elf = ELFFile(io.BytesIO(self.data))
+        assert self.elf['e_machine'] == 'EM_AARCH64'
+        self.segments = [(s['p_vaddr'], s.data()) for s in self.elf.iter_segments()
+                         if s['p_type'] == 'PT_LOAD']
+        debug = ELFFile(io.BytesIO(lzma.decompress(self.elf.get_section_by_name('.gnu_debugdata').data())))
+        self.symbols = {}
+        for s in debug.get_section_by_name('.symtab').iter_symbols():
+            if s['st_size']:
+                self.symbols.setdefault(s.name, []).append((s['st_value'], s['st_size']))
+
+    def read(self, pc, size):
+        for start, data in self.segments:
+            if start <= pc and pc + size <= start + len(data):
+                return data[pc-start:pc-start+size]
+        raise ValueError(f'unmapped {pc:x}+{size:x}')
+
+    def role(self, name):
+        matches = self.symbols[name]
+        assert len(matches) == 1, (name, matches)
+        return matches[0]
+
+
 def normalize(words, role, tail_index=65535):
-    out = trace.normalize(words, role)
+    out = list(words)
+    for i, w in enumerate(words):
+        if w & 0xfc000000 == 0x94000000:
+            out[i] = w & 0xfc000000
+        if w & 0xffc003e0 == 0x91400360 and i + 1 < len(words):
+            nxt = words[i+1]
+            if nxt & 0xffc003e0 == 0xf9400000 | (w & 31) << 5:
+                out[i] = w & ~0x003ffc00
+                out[i+1] = nxt & ~0x003ffc00
+        if w & 0xffc003e0 == 0xf9400360 and (w >> 10 & 4095)*8 >= 256:
+            out[i] = w & ~0x003ffc00
     for i in range(len(words) - 2):
         reg = words[i] & 31
         if (reg not in (27, 31) and

@@ -60,10 +60,6 @@ internal class DockGlassSettings(
     (state.value.pending ?: state.value.saved)?.let { save(it.copy(enabled = enabled)) }
   }
 
-  fun setCornerStyle(style: DockGlassCornerStyle) {
-    (state.value.pending ?: state.value.saved)?.let { save(it.copy(cornerStyle = style)) }
-  }
-
   fun setVerticalPadding(value: Int) {
     (state.value.pending ?: state.value.saved)?.let { save(it.copy(verticalPaddingDp = value.coerceIn(0, 32))) }
   }

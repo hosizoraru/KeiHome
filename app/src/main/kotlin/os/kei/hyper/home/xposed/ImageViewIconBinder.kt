@@ -57,11 +57,6 @@ internal class MainThreadReplayGate(
     main.removeCallbacks(runnable)
   }
 
-  fun cancelReplay() {
-    main.removeCallbacks(replay)
-    replayQueued.set(false)
-  }
-
   fun clearAll() {
     main.removeCallbacksAndMessages(null)
     replayQueued.set(false)

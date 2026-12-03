@@ -510,7 +510,7 @@ The app includes default-off native color compatibility and Bilibili theme
 artwork under **Desktop > Gesture navigation fill**.
 
 Run evidence: `.artifacts/research/navigation-bar-20261118/`.
-Reproducible research fixtures: [nav-backdrop README](../scripts/research/nav-backdrop/README.md).
+(Historical prototype scripts under `scripts/research/nav-backdrop/` were retired.)
 
 ## Experimental native-rule feature
 

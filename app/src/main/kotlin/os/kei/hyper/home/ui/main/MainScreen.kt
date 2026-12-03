@@ -426,5 +426,5 @@ internal fun RefreshAction(model: HomeViewModel, page: Int, modifier: Modifier =
   }
 }
 
-internal fun browserScopeLabels() = listOf(R.string.browser_scope_installed, R.string.browser_scope_launcher,
+private fun browserScopeLabels() = listOf(R.string.browser_scope_installed, R.string.browser_scope_launcher,
   R.string.browser_scope_pack)

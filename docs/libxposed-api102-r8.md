@@ -138,7 +138,7 @@ Evidence: `.artifacts/research/status-version-r8-20261112/`.
 * Current AGP `analyzeReleaseR8Config` reports before/after constraints. The installed
   skill's optional converter scripts are absent; the analysis uses the generated
   HTML report's bundled data/parser, with the raw PB and HTML retained.
-* The [entry probe](../scripts/tests/libxposed-entry/README.md) reads the real APK
+* The retired entry probe (`scripts/tests/libxposed-entry/`, preserved in git history) read the real APK
   `java_init.list`, verifies zero packaged API implementation classes, cold-constructs
   the entry, checks all six declared lifecycle signatures and exercises an empty
   synthetic Launcher retirement. Its API jar comes from the exact dependency AAR.

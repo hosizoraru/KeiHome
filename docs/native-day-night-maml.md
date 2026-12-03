@@ -16,8 +16,8 @@ transition costs and the visual trade-offs of static icon fallbacks.
 and night PNG bytes differ. It retains both ordinary PNG trees and preserves
 original native modules unchanged. The generated-MAML archive validator is a
 separate integration responsibility; this evidence does not establish admission
-or import persistence. The earlier Dart flag-mutation candidate remains disabled
-under `scripts/tests/theme-night/candidate/`.
+or import persistence. The earlier Dart flag-mutation candidate (`theme-night`)
+was never enabled and has been retired.
 
 ## Evidence identity
 

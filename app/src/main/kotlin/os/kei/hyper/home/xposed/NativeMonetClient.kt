@@ -233,19 +233,6 @@ internal class NativeMonetClient {
 
   fun disable(context: Context): Boolean = execute(context, LauncherBridgeCommand.DisableMonet)
 
-  /** Reports attempted writes on the caller thread, without changing Monet's identity/diagnostics. */
-  fun setThemeMaterials(context: Context, enabled: Boolean, onWriteAttempted: () -> Unit): Boolean =
-    execute(context, LauncherBridgeCommand.SetThemeMaterials(enabled), onWriteAttempted)
-
-  fun setLauncherLabels(context: Context, mode: Int, onWriteAttempted: () -> Unit): Boolean =
-    execute(context, LauncherBridgeCommand.SetLauncherLabels(mode), onWriteAttempted)
-
-  fun setDockGlass(context: Context, enabled: Boolean, cornerQ8: Int, options: Int, onWriteAttempted: () -> Unit): Boolean =
-    execute(context, LauncherBridgeCommand.SetDockGlass(enabled, cornerQ8, options), onWriteAttempted)
-
-  fun setLauncherGlass(context: Context, style: Int, onWriteAttempted: () -> Unit): Boolean =
-    execute(context, LauncherBridgeCommand.SetLauncherGlass(style), onWriteAttempted)
-
   fun isDockGlassAvailable(context: Context): Boolean = execute(context, LauncherBridgeCommand.ProbeDockGlass)
 
   /** Authenticate and read the greeting, then close without sending a request. */

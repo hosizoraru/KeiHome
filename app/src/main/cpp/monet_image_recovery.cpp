@@ -18,11 +18,6 @@ void InstallMonetImageRecoveryAtLibraryLoad(const MonetSelectionImageView& image
     uint32_t expected = 0;
     if (!__atomic_compare_exchange_n(&g_started, &expected, 1u, false,
                                     __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return;
-#if defined(KH_MONET_IMAGE_TRACE)
-    (void)image;
-    __android_log_print(ANDROID_LOG_INFO, kTag,
-        "KHIMG_RECOVERY disabled diagnostic_stock=1; Image.clone belongs to trace only");
-#else
     MonetImageRecoveryProfile p{};
     const char* reason = nullptr;
     if (!ResolveMonetImageRecovery(image, &p, &reason)) {
@@ -44,7 +39,6 @@ void InstallMonetImageRecoveryAtLibraryLoad(const MonetSelectionImageView& image
         p.clone-image.load_bias, p.config.update_return-image.load_bias,
         p.config.image_cid, p.config.render_cid, p.config.receiver_spill,
         p.config.render_image, p.config.disposed, p.config.backing, KH_IMAGE_RECOVERY_LIMIT);
-#endif
 }
 
 void ReportMonetImageRecovery(uint64_t now) {

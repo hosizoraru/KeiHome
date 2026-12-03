@@ -43,6 +43,7 @@ internal data class IconGenerationManifest(
     require(schemaVersion >= 8 || recommendedMappings == RecommendedIconMappings.LEGACY)
     require(schemaVersion >= 9 || !recommendedMappings.phoneCompanions)
     require(schemaVersion >= 18 || !recommendedMappings.weiboLite)
+    require(schemaVersion >= MT_MANAGER_CANARY_SCHEMA || !recommendedMappings.mtManagerCanary)
     require(customIconIdentity == null || schemaVersion >= 10 && customIconIdentity.matches(Regex("[0-9a-f]{64}")))
     require(schemaVersion >= 11 || !monetUnadaptedIcons)
     require(!monetFullBleedIconPadding || schemaVersion >= 15)
@@ -78,7 +79,8 @@ internal data class IconGenerationManifest(
   }
 
   companion object {
-    const val CURRENT_SCHEMA = 29
+    const val CURRENT_SCHEMA = 30
+    const val MT_MANAGER_CANARY_SCHEMA = 30
     const val DYNAMIC_ICON_IDLE_RATE_SCHEMA = 29
     const val EXTRA_ICON_STYLE_SCHEMA = 28
     const val DARK_ICON_DIMMING_SCHEMA = 27
@@ -123,6 +125,7 @@ internal data class IconGenerationManifest(
         "KeiHomeIconGeneration27" -> 27
         "KeiHomeIconGeneration28" -> 28
         "KeiHomeIconGeneration29" -> 29
+        "KeiHomeIconGeneration30" -> 30
         else -> error("Unknown generation schema")
       }
       require(lines.last().isEmpty() && lines.size <= maxLines(schema))
@@ -177,6 +180,7 @@ internal data class IconGenerationManifest(
           "mappings" -> {
             val bits = row.getOrNull(1)?.toIntOrNull()
             val maxBits = when {
+              schema >= MT_MANAGER_CANARY_SCHEMA -> 31
               schema >= 18 -> 15
               schema >= 9 -> 7
               else -> 3

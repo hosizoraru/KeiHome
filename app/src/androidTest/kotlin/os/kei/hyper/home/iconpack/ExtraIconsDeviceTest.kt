@@ -122,9 +122,10 @@ class ExtraIconsDeviceTest {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val context = instrumentation.targetContext
     val targets = iconPackTargets(context)
-    val selected = ExtraIcon.entries.mapTo(hashSetOf()) { it.packageName }
-    assumeTrue("This check uses all supported installed APKs",
-      ExtraIcon.entries.all { icon -> targets.any(icon::accepts) })
+    val testedIcons = ExtraIcon.entries.filter { it != ExtraIcon.MT_CANARY || targets.any(it::accepts) }
+    val selected = testedIcons.mapTo(hashSetOf()) { it.packageName }
+    assumeTrue("This check uses all core supported installed APKs",
+      testedIcons.all { icon -> targets.any(icon::accepts) })
     assertEquals(listOf(IconPackComponent(ExtraIcon.DOWNLOAD_PROVIDER.packageName)),
       targets.filter(ExtraIcon.DOWNLOAD_PROVIDER::accepts))
     fun sample(mask: Boolean) = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888).let { bitmap ->
@@ -156,7 +157,7 @@ class ExtraIconsDeviceTest {
       ZipFile(file).use { archive ->
         assertTrue(PublishedExtraIcons.replacements(context, archive, targets, emptySet()) {}.isEmpty())
         val replacements = PublishedExtraIcons.replacements(context, archive, targets, selected) {}
-        for (icon in ExtraIcon.entries) {
+        for (icon in testedIcons) {
           val target = targets.first(icon::accepts)
           val name = icon.packageName
           val root = "fancy_icons/$name"
@@ -183,17 +184,52 @@ class ExtraIconsDeviceTest {
     } finally { file.delete() }
   }
 
+  @Test fun mtCanaryExtraIconWritesQualifiedAndPackageTargetsWithoutTouchingStableAlias() {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val icon = ExtraIcon.MT_CANARY
+    val installed = iconPackTargets(context).firstOrNull {
+      icon.accepts(it) && ForeignLauncherClasses.isolatedForeignClass(it) != null
+    }
+    assumeTrue("Install MT Manager Canary with its cross-package launcher alias", installed != null)
+    val target = requireNotNull(installed)
+    val stableAlias = requireNotNull(ForeignLauncherClasses.isolatedForeignClass(target))
+    val qualified = "${icon.packageName}#$stableAlias"
+    val stablePath = "res/drawable-xxhdpi/$stableAlias.png"
+    val stableDay = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888).let { bitmap ->
+      try {
+        bitmap.eraseColor(Color.WHITE)
+        ByteArrayOutputStream().also { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }.toByteArray()
+      } finally { bitmap.recycle() }
+    }
+    val base = mapOf(stablePath to stableDay)
+    for (style in ExtraIconStyle.entries.filter { it.assetDir != null }) {
+      val replacements = PublishedExtraIcons.replacements(context, base.keys, { path, _ -> base[path] },
+        listOf(target), setOf(icon.packageName), check = {}, extraStyle = style)
+      assertEquals(style.name, setOf(qualified, icon.packageName),
+        replacements.keys.mapNotNull(CustomIconResources::owner).toSet())
+      for (owner in listOf(qualified, icon.packageName)) {
+        assertTrue(style.name, "nightmode/res/drawable-xxhdpi/$owner.png" in replacements)
+      }
+    }
+  }
+
   @Test fun classicArtPublicationUsesOnlyEnabledChoicesAndKeepsLightArtwork() = runBlocking {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
     val targets = iconPackTargets(context).filter { target -> ExtraIcon.entries.any { it.accepts(target) } }
-    assumeTrue("This check uses all supported installed APKs",
-      ExtraIcon.entries.all { icon -> targets.any(icon::accepts) })
+    val testedIcons = ExtraIcon.entries.filter { it != ExtraIcon.MT_CANARY || targets.any(it::accepts) }
+    assumeTrue("This check uses all core supported installed APKs",
+      testedIcons.all { icon -> targets.any(icon::accepts) })
     val repository = IconPackRepository(context)
     val previews = IconPackPreviewRepository(context)
     val pack = repository.listBuiltins().packs.single { it.colorOsProfile?.builtin?.key == "coloros-classic-art-on" }
     val settings = AppDisplayStorage.open(context)
     val previous = settings.getStringSet(ExtraIcons.KEY, null)?.toSet()
-    val selected = ExtraIcon.entries.mapTo(hashSetOf()) { it.packageName }
+    val selected = testedIcons.mapTo(hashSetOf()) { it.packageName }
+    val canary = ExtraIcon.MT_CANARY
+    val canaryInstalled = canary in testedIcons
+    val canaryOwners = if (canaryInstalled) targets.filter(canary::accepts).flatMap(::nativeLauncherIconNames).toSet()
+      else emptySet()
+    val relevantOwners = selected + canaryOwners
     suspend fun publish(packages: Set<String>, appearance: IconPackAppearance = IconPackAppearance.SYSTEM):
       Map<String, ByteArray> {
       settings.edit().putStringSet(ExtraIcons.KEY, packages).apply()
@@ -211,7 +247,7 @@ class ExtraIconsDeviceTest {
         ZipFile(icons).use { zip ->
           zip.entries().asSequence().filterNot { it.isDirectory }.filter {
             it.name == IconGenerationManifest.PATH ||
-              CustomIconResources.owner(it.name) in selected
+              CustomIconResources.owner(it.name) in relevantOwners
           }.associate { it.name to zip.getInputStream(it).use { bytes -> bytes.readBytes() } }
         }
       } finally {
@@ -226,7 +262,9 @@ class ExtraIconsDeviceTest {
       val all = publish(selected)
       val alwaysLight = publish(selected, IconPackAppearance.LIGHT)
       assertEquals(enabled, IconGenerationManifest.decode(after.getValue(IconGenerationManifest.PATH)).extraIconPackages)
-      for (name in selected) {
+      val publishedCanaryOwners = canaryOwners.filter { "nightmode/res/drawable-xxhdpi/$it.png" in all }
+      if (canaryInstalled) assertTrue("Missing Canary artwork", publishedCanaryOwners.isNotEmpty())
+      for (name in selected - canary.packageName + publishedCanaryOwners) {
         val path = "res/drawable-xxhdpi/$name.png"
         val night = "nightmode/$path"
         val originalDay = before[path]
@@ -234,8 +272,9 @@ class ExtraIconsDeviceTest {
         if (originalDay != null) assertArrayEquals(name, originalDay, all.getValue(path))
         assertFalse(name, originalNight.contentEquals(all.getValue(night)))
         assertFalse(name, all.getValue(path).contentEquals(all.getValue(night)))
-        assertArrayEquals(name, if (name in enabled) all[path] else originalDay, after[path])
-        assertArrayEquals(name, if (name in enabled) all[night] else originalNight, after[night])
+        val ownerPackage = if (name in canaryOwners) canary.packageName else name
+        assertArrayEquals(name, if (ownerPackage in enabled) all[path] else originalDay, after[path])
+        assertArrayEquals(name, if (ownerPackage in enabled) all[night] else originalNight, after[night])
         assertArrayEquals(name, alwaysLight[path], alwaysLight[night])
       }
     } finally {

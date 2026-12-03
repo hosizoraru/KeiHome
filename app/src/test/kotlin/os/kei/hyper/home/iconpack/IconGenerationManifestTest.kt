@@ -5,6 +5,25 @@ import org.junit.Test
 import os.kei.hyper.home.data.RecommendedIconMappings
 
 class IconGenerationManifestTest {
+  @Test fun mtCanaryChoiceRoundTripsInSchema30AndIsUnavailableInSchema29() {
+    val previous = IconGenerationManifest(schemaVersion = 29)
+    val decoded = IconGenerationManifest.decode(previous.encode())
+    assertFalse(decoded.recommendedMappings.mtManagerCanary)
+    assertArrayEquals(previous.encode(), decoded.encode())
+    assertThrows(IllegalArgumentException::class.java) {
+      previous.copy(recommendedMappings = previous.recommendedMappings.copy(mtManagerCanary = true)).encode()
+    }
+    assertThrows(IllegalArgumentException::class.java) {
+      IconGenerationManifest.decode(previous.encode().decodeToString().replace("mappings\t15\n", "mappings\t31\n")
+        .encodeToByteArray())
+    }
+    for (enabled in listOf(false, true)) {
+      val current = previous.copy(schemaVersion = 30,
+        recommendedMappings = previous.recommendedMappings.copy(mtManagerCanary = enabled))
+      assertEquals(current, IconGenerationManifest.decode(current.encode()))
+    }
+  }
+
   @Test fun weiboChoiceRoundTripsWithoutOptingOlderGenerationsIn() {
     val previous = IconGenerationManifest(schemaVersion = 17)
     val legacy = IconGenerationManifest.decode(previous.encode())

@@ -110,6 +110,7 @@ internal data class AppPreferencesState(
   val telegramChannelMapping: Boolean = true,
   val phoneCompanionMapping: Boolean = true,
   val weiboLiteMapping: Boolean = true,
+  val mtManagerCanaryMapping: Boolean = false,
   val colorOsThemeStoreMapping: Boolean = true,
   val colorOsForOtherPacks: Boolean = false,
   val colorOsStyle: ColorOsStyle = ColorOsStyle.CLASSIC,
@@ -122,7 +123,8 @@ internal data class AppPreferencesState(
 ) {
   val recommendedIconMappings: RecommendedIconMappings
     get() = RecommendedIconMappings(telegramChannelMapping, colorOsThemeStoreMapping,
-      phoneCompanions = phoneCompanionMapping, weiboLite = weiboLiteMapping)
+      phoneCompanions = phoneCompanionMapping, weiboLite = weiboLiteMapping,
+      mtManagerCanary = mtManagerCanaryMapping)
 
   val darkIconDimmingConfig: DarkIconDimmingConfig
     get() = DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope)
@@ -252,6 +254,7 @@ internal class AppPreferences private constructor(
     telegramChannelMapping = preferences.getBoolean(RecommendedIconMappings.TELEGRAM_KEY, true),
     phoneCompanionMapping = preferences.getBoolean(RecommendedIconMappings.PHONE_COMPANION_KEY, true),
     weiboLiteMapping = preferences.getBoolean(RecommendedIconMappings.WEIBO_LITE_KEY, true),
+    mtManagerCanaryMapping = preferences.getBoolean(RecommendedIconMappings.MT_MANAGER_CANARY_KEY, false),
     colorOsThemeStoreMapping = preferences.getBoolean(RecommendedIconMappings.THEME_STORE_KEY, true),
     colorOsForOtherPacks = preferences.getBoolean(Keys.COLOROS_OTHER_PACKS, false),
     colorOsStyle = readEnum(Keys.COLOR_OS_STYLE, ColorOsStyle.CLASSIC),
@@ -430,6 +433,8 @@ internal class AppPreferences private constructor(
     updateBoolean(RecommendedIconMappings.PHONE_COMPANION_KEY, value) { copy(phoneCompanionMapping = it) }
   fun setWeiboLiteMapping(value: Boolean) =
     updateBoolean(RecommendedIconMappings.WEIBO_LITE_KEY, value) { copy(weiboLiteMapping = it) }
+  fun setMtManagerCanaryMapping(value: Boolean) =
+    updateBoolean(RecommendedIconMappings.MT_MANAGER_CANARY_KEY, value) { copy(mtManagerCanaryMapping = it) }
   fun setColorOsThemeStoreMapping(value: Boolean) =
     updateBoolean(RecommendedIconMappings.THEME_STORE_KEY, value) { copy(colorOsThemeStoreMapping = it) }
   fun setColorOsForOtherPacks(value: Boolean) =

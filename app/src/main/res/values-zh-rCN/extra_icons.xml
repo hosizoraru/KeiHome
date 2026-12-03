@@ -3,6 +3,7 @@
     <string name="extra_icons_entry">对比并选择要启用的应用深色图标。</string>
     <string name="extra_icons_instructions">每行对比当前图标包和 KeiHome 补全的深色图标。按需开启，随后更新并应用图标包。导入时选择的「始终浅色」、已固定或保留的图标，以及图标包自带的动态效果优先。</string>
     <string name="extra_icons_mt">MT 管理器</string>
+    <string name="extra_icons_mt_canary">MT 管理器（共存版）</string>
     <string name="extra_icons_enable">为 %1$s 使用 KeiHome 深色图标</string>
     <string name="extra_icons_override">优先使用已固定或保留的图标</string>
     <string name="extra_icons_keihome">KeiHome</string>

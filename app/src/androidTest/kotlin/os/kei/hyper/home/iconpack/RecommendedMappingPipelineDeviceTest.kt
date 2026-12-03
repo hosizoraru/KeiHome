@@ -39,7 +39,15 @@ class RecommendedMappingPipelineDeviceTest {
       preferences.setPhoneCompanionMapping(false)
       assertTrue(preferences.state.value.weiboLiteMapping)
       preferences.setWeiboLiteMapping(false)
+      assertFalse(preferences.state.value.mtManagerCanaryMapping)
+      preferences.setMtManagerCanaryMapping(true)
+      assertEquals(RecommendedIconMappings.NONE.copy(mtManagerCanary = true),
+        preferences.state.value.recommendedIconMappings)
+      val withCanary = AppPreferences(storage, listOf(SystemIconFallback.DEFAULT))
+      assertTrue(withCanary.state.value.mtManagerCanaryMapping)
+      withCanary.setMtManagerCanaryMapping(false)
       val reopened = AppPreferences(storage, listOf(SystemIconFallback.DEFAULT)).state.value
+      assertFalse(reopened.mtManagerCanaryMapping)
       assertFalse(reopened.systemAppNameMatching)
       assertEquals(RecommendedIconMappings.NONE, reopened.recommendedIconMappings)
     } finally { context.deleteSharedPreferences(id) }
@@ -106,6 +114,77 @@ class RecommendedMappingPipelineDeviceTest {
         }
       } finally { folder.deleteRecursively() }
     }
+  }
+
+  @Test fun mtManagerCanaryPreviewAndBothArchiveFormatsUseTheSameDayNightMapping() {
+    val stable = IconPackComponent("bin.mt.plus", "bin.mt.plus.MainLightIcon")
+    val canary = stable.copy(packageName = "bin.mt.plus.canary")
+    val qualified = "${canary.packageName}#${stable.className}"
+    for (native in listOf(false, true)) {
+      val folder = File.createTempFile("mt-canary-mapping-", "", context.cacheDir).apply { delete(); mkdirs() }
+      try {
+        val pack = input(folder, native, stable)
+        val staleBareEntry = pack.entries.firstOrNull { it.nativeName == stable.className }
+        for (dark in listOf(false, true)) for (enabled in listOf(false, true)) {
+          val options = RecommendedIconMappings.NONE.copy(mtManagerCanary = enabled)
+          val color = if (dark) Color.BLUE else Color.RED
+          IconPackRenderer(context).open(pack, dark, clipOutput = false, recommendedMappings = options).use { renderer ->
+            val preview = renderer.renderTarget(staleBareEntry, canary, 32) {}
+            assertEquals(enabled, preview != null)
+            if (preview != null) try { assertEquals(color, preview.getPixel(16, 16)) }
+            finally { preview.recycle() }
+          }
+          val result = IconPackExporter(context, IconPackLimits()).export(pack, listOf(stable, canary), dark, 32,
+            installedOnly = true, maskPolicy = IconMaskPolicy(false), preservedPackages = emptySet(),
+            recommendedMappings = options) {}
+          try { ZipFile(result.archive).use { zip ->
+            val prefix = if (native && dark) "nightmode/" else ""
+            val mappedRule = if (enabled) IconMappingRule.MT_MANAGER_CANARY else null
+            assertEquals(mappedRule, result.mappedRules[qualified])
+            val owners = if (enabled) listOf(stable.className, qualified, canary.packageName)
+              else listOf(stable.className)
+            for (owner in owners) {
+              val item = requireNotNull(zip.getEntry("${prefix}res/drawable-xxhdpi/$owner.png"))
+              val bitmap = zip.getInputStream(item).use { BitmapFactory.decodeStream(it) }!!
+              try { assertEquals(color, bitmap.getPixel(16, 16)) } finally { bitmap.recycle() }
+            }
+          } } finally { result.archive.delete() }
+        }
+      } finally { folder.deleteRecursively() }
+    }
+  }
+
+  @Test fun mtManagerCanaryStaticExportKeepsAliasAndPackageRootConsistentWhenPackHasBothRootAndAlias() {
+    val root = IconPackComponent("bin.mt.plus")
+    val darkAlias = IconPackComponent("bin.mt.plus", "bin.mt.plus.MainDarkIcon")
+    val canary = darkAlias.copy(packageName = "bin.mt.plus.canary")
+    val qualified = "${canary.packageName}#${darkAlias.className}"
+    val folder = File.createTempFile("mt-canary-multi-", "", context.cacheDir).apply { delete(); mkdirs() }
+    try {
+      val file = File(folder, "multi.zip")
+      ZipOutputStream(file.outputStream()).use { zip ->
+        mapOf("root.png" to png(Color.RED), "dark_alias.png" to png(Color.GREEN)).forEach { (path, bytes) ->
+          zip.putNextEntry(ZipEntry(path)); zip.write(bytes); zip.closeEntry()
+        }
+      }
+      val qualifiers = IconResourceQualifiers("drawable-nodpi", densityDpi = 0)
+      fun artwork(path: String) = IconPackArtwork.Archive(listOf(IconArchiveVariant(path, qualifiers)))
+      val pack = IconPackDescriptor("mt-multi", "MT Multi", IconPackFormat.APK,
+        IconPackSource.Generated(file, "b".repeat(64), 1), listOf(
+          IconPackEntry("root", root, light = artwork("root.png"), dark = artwork("root.png")),
+          IconPackEntry("dark", darkAlias, light = artwork("dark_alias.png"), dark = artwork("dark_alias.png")),
+        ))
+      val result = IconPackExporter(context, IconPackLimits()).export(pack, listOf(canary), darkMode = false, sizePx = 32,
+        installedOnly = false, maskPolicy = IconMaskPolicy(false), preservedPackages = emptySet(),
+        recommendedMappings = RecommendedIconMappings.NONE.copy(mtManagerCanary = true)) {}
+      try { ZipFile(result.archive).use { zip ->
+        for (owner in listOf(qualified, canary.packageName)) {
+          val item = requireNotNull(zip.getEntry("res/drawable-xxhdpi/$owner.png"))
+          val bitmap = zip.getInputStream(item).use { BitmapFactory.decodeStream(it) }!!
+          try { assertEquals(owner, Color.GREEN, bitmap.getPixel(16, 16)) } finally { bitmap.recycle() }
+        }
+      } } finally { result.archive.delete() }
+    } finally { folder.deleteRecursively() }
   }
 
   @Test fun telegramOptOutAffectsBothStaticAndNativeArchivesWithoutChangingAuthoredResources() {

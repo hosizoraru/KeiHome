@@ -358,6 +358,8 @@ internal fun inferUncoveredMonetNames(
       if (ownerPkg in packNames || ownerPkg in extra || ownerPkg in colorOs || ownerPkg in customPackages) continue
       if (TelegramChannelIcons.isFamily(ownerPkg) && "org.telegram.messenger" in packNames) continue
       if (ownerPkg == RecommendedPackageIcons.WEIBO_LITE && RecommendedPackageIcons.WEIBO in packNames) continue
+      if (generation.recommendedMappings.mtManagerCanary && ownerPkg == RecommendedPackageIcons.MT_MANAGER_CANARY &&
+        RecommendedPackageIcons.hasMtManagerEntry(packNames)) continue
       add(name)
     }
   }

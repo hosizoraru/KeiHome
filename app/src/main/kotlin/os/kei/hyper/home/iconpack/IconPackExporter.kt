@@ -242,20 +242,23 @@ internal class IconPackExporter(private val context: Context, private val limits
       entry.component?.takeIf { it.packageName in RecommendedPackageIcons.TARGETS }
         ?: entry.nativeName?.takeIf { it in RecommendedPackageIcons.TARGETS }?.let(::IconPackComponent)
     }
+    val installedPackagesWithActivities = targets.filter { it.className != null }.mapTo(hashSetOf()) { it.packageName }
     val packagePresence = mutableMapOf<String, Boolean>()
     val packageTargets = (packageMappings.completionTargets() + authoredPackageTargets(pack) + colorOsFallback?.let {
       (RecommendedPackageIcons(it.entries, recommendedMappings).completionTargets() +
         authoredPackageTargets(it))
         .filterNot { target -> target.packageName in packageMappings.authoredTargets }
-    }.orEmpty()).distinct().filterNot { it.packageName in packageMappingExclusions }.filter { target ->
-      !installedOnly || packagePresence.getOrPut(target.packageName) { try {
-        context.packageManager.getApplicationInfo(target.packageName,
-          android.content.pm.PackageManager.ApplicationInfoFlags.of(0))
-        true
-      } catch (_: android.content.pm.PackageManager.NameNotFoundException) { false
-      } catch (_: SecurityException) { false } }
-    }
-    val installedPackagesWithActivities = targets.filter { it.className != null }.mapTo(hashSetOf()) { it.packageName }
+    }.orEmpty()).distinct()
+      .filterNot { it.packageName in packageMappingExclusions }
+      .filterNot { it.className == null && it.packageName in installedPackagesWithActivities }
+      .filter { target ->
+        !installedOnly || packagePresence.getOrPut(target.packageName) { try {
+          context.packageManager.getApplicationInfo(target.packageName,
+            android.content.pm.PackageManager.ApplicationInfoFlags.of(0))
+          true
+        } catch (_: android.content.pm.PackageManager.NameNotFoundException) { false
+        } catch (_: SecurityException) { false } }
+      }
     val mandatory = (targets + packageTargets).distinct()
     val offline = if (installedOnly) emptyList() else {
       val packOffline = (if (pack.colorOsProfile != null) pack.entries.mapNotNull { it.component }

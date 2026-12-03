@@ -8,6 +8,7 @@ internal enum class IconMappingRule(val code: String) {
   COLOROS_THEME_STORE("coloros_theme_store"),
   PHONE_COMPANION("phone_companion"),
   WEIBO_LITE("weibo_lite"),
+  MT_MANAGER_CANARY("mt_manager_canary"),
   TELEGRAM_CHANNEL("telegram_channel"),
   SYSTEM_APP_NAME("system_app_name");
 
@@ -52,6 +53,12 @@ internal object ForeignLauncherClasses {
   fun isThirdPartyTelegramFork(target: IconPackComponent): Boolean =
     TelegramChannelIcons.foreignLauncherClass(target) != null
 
+  fun isolatedForeignClass(target: IconPackComponent): String? {
+    TelegramChannelIcons.foreignLauncherClass(target)?.let { return it }
+    if (target.packageName != RecommendedPackageIcons.MT_MANAGER_CANARY) return null
+    return foreignClass(target)?.takeIf { it.startsWith("${RecommendedPackageIcons.MT_MANAGER}.") }
+  }
+
   /**
    * Returns true when HyperOS Launcher can resolve [target] to a bare foreign class resource
    * instead of [target]'s own package unless [target] owns an authoritative descriptor.
@@ -69,7 +76,7 @@ internal object ForeignLauncherClasses {
  *
  * Precedence:
  * 1. Exact source ownership (`IconPackEntryIndex`), preserving ColorOS theme-store opt-out.
- * 2. Optional one-way companion package rules (Phone companions, Weibo Lite).
+ * 2. Optional one-way companion package rules (Phone companions, Weibo Lite, MT Manager Canary).
  * 3. Optional official Telegram channel sharing (Play / Web / Beta default aliases only).
  * 4. Optional system app name matching (never applied to third-party Telegram forks).
  */
@@ -89,11 +96,17 @@ internal class IconMappingResolver(
 
   val authoredPackageTargets: Set<String> get() = packageMappings.authoredTargets
 
-  fun allowedEntry(entry: IconPackEntry?): IconPackEntry? = entry?.takeUnless {
-    !recommendedMappings.colorOsThemeStores && it.component in effectivePack.recommendedAliases
+  fun allowedEntry(entry: IconPackEntry?, target: IconPackComponent? = null): IconPackEntry? = entry?.takeUnless {
+    (!recommendedMappings.colorOsThemeStores && it.component in effectivePack.recommendedAliases) ||
+      isRejectedIsolatedForeignEntry(it, target)
   }
 
-  fun exactMatch(target: IconPackComponent): IconPackEntry? = allowedEntry(index.find(target))
+  internal fun isRejectedIsolatedForeignEntry(entry: IconPackEntry?, target: IconPackComponent?): Boolean {
+    if (entry?.nativeName == null || target == null) return false
+    return entry.nativeName == ForeignLauncherClasses.isolatedForeignClass(target)
+  }
+
+  fun exactMatch(target: IconPackComponent): IconPackEntry? = allowedEntry(index.find(target), target)
 
   fun baseMatch(target: IconPackComponent): IconMappingResolution? {
     exactMatch(target)?.let { entry ->
@@ -112,10 +125,10 @@ internal class IconMappingResolver(
   fun packageDonor(target: IconPackComponent, existing: IconPackEntry? = exactMatch(target)): IconMappingResolution? {
     if (target.packageName in packageMappingExclusions) return null
     val donor = packageMappings.donor(target, existing) ?: return null
-    val rule = if (target.packageName == RecommendedPackageIcons.WEIBO_LITE) {
-      IconMappingRule.WEIBO_LITE
-    } else {
-      IconMappingRule.PHONE_COMPANION
+    val rule = when (target.packageName) {
+      RecommendedPackageIcons.WEIBO_LITE -> IconMappingRule.WEIBO_LITE
+      RecommendedPackageIcons.MT_MANAGER_CANARY -> IconMappingRule.MT_MANAGER_CANARY
+      else -> IconMappingRule.PHONE_COMPANION
     }
     return IconMappingResolution(donor, rule)
   }
@@ -155,7 +168,9 @@ internal class IconMappingResolver(
     supportsNight: (IconPackEntry) -> Boolean = TelegramChannelIcons::declaredNight,
   ): IconMappingResolution? {
     val base = if (useExplicitExisting) {
-      allowedEntry(existing)?.let { entry ->
+      val sanitized = if (isRejectedIsolatedForeignEntry(existing, target)) exactMatch(target)
+        else allowedEntry(existing, target)
+      sanitized?.let { entry ->
         val rule = if (entry.component in effectivePack.recommendedAliases) {
           IconMappingRule.COLOROS_THEME_STORE
         } else {

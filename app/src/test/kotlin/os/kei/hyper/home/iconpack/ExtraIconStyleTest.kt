@@ -15,7 +15,11 @@ import os.kei.hyper.home.ui.main.iconPackNeedsUpdate
 
 class ExtraIconStyleTest {
   @Test fun allBundledStyleWebpAssetsExistAndAreValid() {
-    assertEquals(24, ExtraIcon.entries.size)
+    assertEquals(25, ExtraIcon.entries.size)
+    assertEquals(25, ExtraIcon.entries.map { it.packageName }.distinct().size)
+    assertEquals(ExtraIcon.MT.assetName, ExtraIcon.MT_CANARY.assetName)
+    val assetNames = ExtraIcon.entries.mapTo(sortedSetOf()) { "${it.assetName}.webp" }
+    assertEquals(24, assetNames.size)
     val bundledStyles = ExtraIconStyle.entries.filter { it.assetDir != null }
     assertEquals(5, bundledStyles.size)
     for (style in bundledStyles) {
@@ -24,11 +28,11 @@ class ExtraIconStyleTest {
         File("app/src/main/assets/$assetDir"),
         File("src/main/assets/$assetDir"),
       ).firstOrNull { it.isDirectory } ?: error("Missing asset directory for $style: $assetDir")
-      val seenNames = hashSetOf<String>()
-      for (icon in ExtraIcon.entries) {
-        assertTrue("Duplicate assetName ${icon.assetName}", seenNames.add(icon.assetName))
-        val file = File(dir, "${icon.assetName}.webp")
-        assertTrue("Missing asset for ${style.name}/${icon.name}: ${file.path}", file.isFile)
+      val actualNames = requireNotNull(dir.listFiles()).filter { it.isFile && it.extension == "webp" }
+        .mapTo(sortedSetOf()) { it.name }
+      assertEquals(style.name, assetNames, actualNames)
+      for (name in assetNames) {
+        val file = File(dir, name)
         val bytes = file.readBytes()
         assertTrue("Asset too small: ${file.name}", bytes.size > 512)
         assertEquals("RIFF", String(bytes, 0, 4, Charsets.US_ASCII))

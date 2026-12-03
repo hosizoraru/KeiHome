@@ -14,7 +14,7 @@ internal object NativeRecommendedIconCompletion {
     check: () -> Unit,
     mappingProvenance: MappingProvenance.Recorder? = null): Map<String, ByteArray> {
     if (!recommendedMappings.telegramChannels && !recommendedMappings.phoneCompanions &&
-      !recommendedMappings.weiboLite) return emptyMap()
+      !recommendedMappings.weiboLite && !recommendedMappings.mtManagerCanary) return emptyMap()
     val resolver = IconMappingResolver(pack, recommendedMappings, packageMappingExclusions)
     fun existing(target: IconPackComponent) = resolver.exactMatch(target)
     val wanted = linkedMapOf<IconPackComponent, IconMappingRule>()
@@ -58,6 +58,8 @@ internal object NativeRecommendedIconCompletion {
             bytes.toByteArray()
           } } finally { bitmap.recycle() }
         }
+        val activeAliasCounts = remaining.filter { it.className != null }.groupingBy { it.packageName }.eachCount()
+        val multiAliasPackages = linkedMapOf<String, IconMappingRule?>()
         for (target in remaining) {
           check()
           val light = png(day, target) ?: continue
@@ -65,12 +67,34 @@ internal object NativeRecommendedIconCompletion {
           val rule = wanted[target]
           val requiresDescriptor = target.packageName in RecommendedPackageIcons.PHONE_TARGETS ||
             ForeignLauncherClasses.foreignClass(target) != null
-          for (name in listOfNotNull(nativeLauncherActivityName(target), target.packageName).distinct()) {
+          val multiAlias = (activeAliasCounts[target.packageName] ?: 0) > 1
+          val names = if (multiAlias && target.className != null) {
+            multiAliasPackages.putIfAbsent(target.packageName, rule)
+            listOfNotNull(nativeLauncherActivityName(target))
+          } else {
+            listOfNotNull(nativeLauncherActivityName(target), target.packageName).distinct()
+          }
+          for (name in names) {
             if (!written.add(name)) continue
             output.putAll(NativeDayNightIcon.artworkEntries(name, light, dark,
               requiresNativeDescriptor = requiresDescriptor))
             if (rule != null) mappingProvenance?.recordRule(name, rule)
           }
+        }
+        // When a package exposes multiple active aliases, resolve its package root deterministically
+        // instead of letting whichever activity ran first claim the package-level icon.
+        for ((pkg, rule) in multiAliasPackages) {
+          if (pkg in written) continue
+          check()
+          val rootTarget = IconPackComponent(pkg)
+          val light = png(day, rootTarget) ?: continue
+          val dark = png(night, rootTarget) ?: continue
+          if (!written.add(pkg)) continue
+          val requiresDescriptor = pkg in RecommendedPackageIcons.PHONE_TARGETS ||
+            remaining.any { it.packageName == pkg && ForeignLauncherClasses.foreignClass(it) != null }
+          output.putAll(NativeDayNightIcon.artworkEntries(pkg, light, dark,
+            requiresNativeDescriptor = requiresDescriptor))
+          if (rule != null) mappingProvenance?.recordRule(pkg, rule)
         }
       }
     }

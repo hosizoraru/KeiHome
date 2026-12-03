@@ -68,6 +68,48 @@ class IconMappingResolverTest {
       disabled.resolve(IconPackComponent("org.telegram.messenger"), dark = false)?.rule)
   }
 
+  @Test fun mtCanaryIsolatesStableLauncherArtworkUnlessMappingIsEnabled() {
+    val stable = IconPackComponent("bin.mt.plus", "bin.mt.plus.MainLightIcon")
+    val canary = stable.copy(packageName = "bin.mt.plus.canary")
+    val alias = requireNotNull(stable.className)
+    for (donor in listOf(
+      IconPackEntry("component", component = stable, light = art("mt_light")),
+      IconPackEntry("native", nativeName = alias, dark = art("mt_night")),
+    )) {
+      val source = pack(donor, IconPackEntry("package", nativeName = stable.packageName, light = art("mt_package")))
+      val off = IconMappingResolver(source, RecommendedIconMappings())
+      assertEquals(alias, ForeignLauncherClasses.isolatedForeignClass(canary))
+      assertNull(off.index.find(canary))
+      assertNull(off.resolve(canary, dark = false))
+      assertEquals(donor, off.exactMatch(stable))
+
+      val on = IconMappingResolver(source, RecommendedIconMappings(mtManagerCanary = true))
+      val mapped = requireNotNull(on.resolve(canary, dark = true))
+      assertEquals(IconMappingRule.MT_MANAGER_CANARY, mapped.rule)
+      assertEquals(donor.key, mapped.entry.key)
+      assertEquals(canary, mapped.entry.component)
+      assertEquals(donor.light ?: donor.dark, mapped.entry.dark)
+
+      val authored = IconPackEntry("canary", nativeName = canary.packageName, light = art("canary"))
+      val own = IconMappingResolver(source.copy(entries = source.entries + authored),
+        RecommendedIconMappings(mtManagerCanary = true))
+      assertEquals(IconMappingResolution(authored, IconMappingRule.EXACT_MATCH), own.resolve(canary, dark = false))
+      // Even when a caller supplies a stale bare entry, explicit resolution falls back to Canary's own entry
+      // rather than leaking stable's entry or dropping Canary's dedicated artwork.
+      val staleBare = IconPackEntry("stale-bare", nativeName = alias, light = art("mt_alias"))
+      assertEquals(IconMappingResolution(authored, IconMappingRule.EXACT_MATCH),
+        own.resolve(canary, dark = false, existing = staleBare, useExplicitExisting = true))
+      val offOwn = IconMappingResolver(source, RecommendedIconMappings(mtManagerCanary = false))
+      assertNull(offOwn.resolve(canary, dark = false, existing = staleBare, useExplicitExisting = true))
+    }
+
+    val preserved = PreservedIconResources(setOf(canary.packageName), listOf(canary))
+    assertTrue(preserved.containsName("${canary.packageName}#$alias"))
+    assertTrue(preserved.containsName(canary.packageName))
+    assertFalse(preserved.containsName(alias))
+    assertFalse(preserved.containsPath("res/drawable-xxhdpi/$alias.png"))
+  }
+
   @Test fun mappingProvenanceManifestRoundTripsDeterministically() {
     val recorder = MappingProvenance.Recorder()
     recorder.shieldedOriginal += "xyz.nextalone.nnngram"

@@ -116,6 +116,8 @@ class IconPackIdentityAndLimitsTest {
       nativeLauncherIconNames(IconPackComponent("com.example.debug", "com.example.Main")))
     assertEquals(listOf("com.example.Main", "com.example"),
       nativeLauncherIconNames(IconPackComponent("com.example", "com.example.Main")))
+    assertEquals(listOf("bin.mt.plus.canary#bin.mt.plus.MainLightIcon", "bin.mt.plus.canary"),
+      nativeLauncherIconNames(IconPackComponent("bin.mt.plus.canary", "bin.mt.plus.MainLightIcon")))
   }
 
   @Test fun qualifiedFilenamesDoNotRelaxJavaNamesOrZipPathSafety() {

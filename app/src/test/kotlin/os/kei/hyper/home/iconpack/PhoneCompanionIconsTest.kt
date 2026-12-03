@@ -23,6 +23,59 @@ class PhoneCompanionIconsTest {
       .donor(IconPackComponent(weibo), null))
   }
 
+  @Test fun mtCanaryPrefersExactAliasesThenPackageThenOrderedAliasFallback() {
+    val mt = RecommendedPackageIcons.MT_MANAGER
+    val canary = IconPackComponent(RecommendedPackageIcons.MT_MANAGER_CANARY)
+    val options = RecommendedIconMappings.NONE.copy(mtManagerCanary = true)
+    val light = nativeEntry("$mt.MainLightIcon", key = "b").copy(light = art("light_alias"))
+    val qualifiedLight = nativeEntry("$mt#$mt.MainLightIcon", key = "a").copy(light = art("qualified_light_alias"))
+    val dark = nativeEntry("$mt.MainDarkIcon").copy(light = art("dark_alias"))
+    val noBg = nativeEntry("$mt.MainNoBgIcon").copy(light = art("no_bg_alias"))
+    val main = componentEntry(mt, "$mt.Main")
+    val root = nativeEntry(mt).copy(dark = null)
+    val aliases = listOf(noBg, dark, main, light, qualifiedLight)
+    for (entries in listOf(aliases, aliases.reversed())) {
+      val icons = RecommendedPackageIcons(entries, options)
+      assertEquals(listOf(canary), icons.completionTargets())
+      for ((alias, donor) in listOf("$mt.MainLightIcon" to qualifiedLight, "$mt.MainDarkIcon" to dark,
+        "$mt.MainNoBgIcon" to noBg, "$mt.Main" to main)) {
+        assertEquals(donor, icons.donor(canary.copy(className = alias), null))
+      }
+      assertEquals(qualifiedLight, icons.donor(canary, null))
+      val withRoot = RecommendedPackageIcons(entries + root, options)
+      assertEquals(dark, withRoot.donor(canary.copy(className = "$mt.MainDarkIcon"), null))
+      assertEquals(root.copy(dark = root.light), withRoot.donor(canary, null))
+    }
+    assertEquals(main, RecommendedPackageIcons(listOf(noBg, dark, main), options).donor(canary, null))
+    assertEquals(dark, RecommendedPackageIcons(listOf(noBg, dark), options).donor(canary, null))
+    assertEquals(noBg, RecommendedPackageIcons(listOf(noBg), options).donor(canary, null))
+  }
+
+  @Test fun mtCanaryAuthoredEntriesBlockSharingAndOnlyStableNamesCountAsDonors() {
+    val mt = RecommendedPackageIcons.MT_MANAGER
+    val canary = IconPackComponent(RecommendedPackageIcons.MT_MANAGER_CANARY)
+    val target = canary.copy(className = "$mt.MainLightIcon")
+    val options = RecommendedIconMappings(mtManagerCanary = true)
+    val stable = nativeEntry(requireNotNull(target.className))
+    val ownEntries = listOf(nativeEntry(canary.packageName),
+      nativeEntry("${canary.packageName}#${target.className}"), componentEntry(canary.packageName, ".Other"))
+    for (own in ownEntries) {
+      for (entries in listOf(listOf(own), listOf(stable, own))) {
+        val icons = RecommendedPackageIcons(entries, options)
+        assertEquals(setOf(canary.packageName), icons.authoredTargets)
+        assertTrue(icons.completionTargets().isEmpty())
+        assertNull(icons.donor(target, null))
+      }
+    }
+    val nearPrefix = nativeEntry("${canary.packageName}Unrelated")
+    assertTrue(RecommendedPackageIcons(listOf(nearPrefix), options).completionTargets().isEmpty())
+    assertFalse(RecommendedPackageIcons.hasMtManagerEntry(ownEntries.mapNotNull { it.nativeName }.toSet()))
+    assertTrue(RecommendedPackageIcons.hasMtManagerEntry(setOf("$mt.MainLightIcon")))
+    val disabled = RecommendedPackageIcons(listOf(stable), RecommendedIconMappings())
+    assertTrue(disabled.completionTargets().isEmpty())
+    assertNull(disabled.donor(target, null))
+  }
+
   private val source = "com.android.incallui"
   private val targets = listOf("com.android.server.telecom", "com.android.phone")
   private val day = art("incall_day")

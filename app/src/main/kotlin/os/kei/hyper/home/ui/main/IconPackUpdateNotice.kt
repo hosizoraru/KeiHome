@@ -5,6 +5,7 @@ import os.kei.hyper.home.data.RecommendedIconMappings
 import os.kei.hyper.home.iconpack.BuiltinColorOsMappings
 import os.kei.hyper.home.iconpack.ColorOsFallbackRenderer
 import os.kei.hyper.home.iconpack.ExtraIcon
+import os.kei.hyper.home.iconpack.ForeignLauncherClasses
 import os.kei.hyper.home.iconpack.IconBuildInventory
 import os.kei.hyper.home.iconpack.IconGenerationManifest
 import os.kei.hyper.home.iconpack.IconMappingResolver
@@ -54,7 +55,8 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
   canComplete: (IconPackComponent) -> Boolean = { true }): Boolean {
   val pack = BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores)
   val previousMappings = source.generation?.recommendedMappings ?: RecommendedIconMappings()
-  if (previousMappings.copy(weiboLite = recommendedMappings.weiboLite) != recommendedMappings) return true
+  if (previousMappings.copy(weiboLite = recommendedMappings.weiboLite,
+      mtManagerCanary = recommendedMappings.mtManagerCanary) != recommendedMappings) return true
   val resolver by lazy { IconMappingResolver(pack, recommendedMappings, customizedPackages) }
   if (source.generation?.customIconIdentity != customIconIdentity) return true
   if (source.generation?.extraIconPackages.orEmpty() != extraIconPackages) return true
@@ -89,6 +91,20 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
       else RecommendedPackageIcons(pack.entries, previousMappings)
     if (withWeibo.donor(IconPackComponent(RecommendedPackageIcons.WEIBO_LITE), null) != null) return true
   }
+  if (previousMappings.mtManagerCanary != recommendedMappings.mtManagerCanary) {
+    val canaryPkg = RecommendedPackageIcons.MT_MANAGER_CANARY
+    if (canaryPkg !in effectivePreserved && canaryPkg !in customizedPackages) {
+      val mtTargets = targets.filter { it.packageName == canaryPkg }
+      val withMtCanary = if (recommendedMappings.mtManagerCanary) resolver.packageMappings
+        else RecommendedPackageIcons(pack.entries, previousMappings)
+      val hasGeneratedCanary = !recommendedMappings.mtManagerCanary &&
+        source.nativeNames.orEmpty().any { it == canaryPkg || it.startsWith("$canaryPkg#") }
+      if (mtTargets.any { withMtCanary.donor(it, null) != null } ||
+        (hasGeneratedCanary && withMtCanary.donor(IconPackComponent(canaryPkg), null) != null)) {
+        return true
+      }
+    }
+  }
   if (source.generation?.preservedIconPackages.orEmpty() != effectivePreserved) return true
   if (source.generation?.schemaVersion?.let { it < 3 } == true ||
     (source.generation?.completeSystemIconConfig ?: false) != completeSystemIconConfig ||
@@ -112,6 +128,13 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
         TelegramChannelIcons.foreignLauncherClass(target) != null &&
         ((source.generation?.schemaVersion ?: 0) < IconGenerationManifest.FOREIGN_SHIELD_SCHEMA ||
           nativeLauncherActivityName(target) !in names)
+    }) return true
+  if (targets.any { target ->
+      target.packageName !in customizedPackages &&
+        ForeignLauncherClasses.isolatedForeignClass(target) != null &&
+        !ForeignLauncherClasses.isThirdPartyTelegramFork(target) &&
+        ForeignLauncherClasses.needsArchiveShield(target, names) &&
+        nativeLauncherActivityName(target) !in names
     }) return true
   val converted = pack.format !in setOf(IconPackFormat.MIUI_MTZ, IconPackFormat.MIUI_ICONS)
   if (converted && source.generation?.schemaVersion?.let { it < 7 } == true) return true

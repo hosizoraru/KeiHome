@@ -524,8 +524,13 @@ internal class IconPackRenderer(
       mappingResolver.resolve(target, dark, existing, useExplicitExisting = true, supportsNight = ::hasNight)?.entry
 
     fun completedResolution(target: IconPackComponent, base: IconMappingResolution?): IconMappingResolution? {
-      val entry = allowedEntry(base?.entry)
-      val donor = mappingResolver.completionDonor(target, dark, entry, ::hasNight) ?: return base?.takeIf { entry != null }
+      val entry = if (mappingResolver.isRejectedIsolatedForeignEntry(base?.entry, target)) matching(target)
+        else allowedEntry(base?.entry, target)
+      val donor = mappingResolver.completionDonor(target, dark, entry, ::hasNight)
+        ?: return entry?.let { resolved ->
+          val rule = if (resolved === base?.entry) base.rule else IconMappingRule.EXACT_MATCH
+          IconMappingResolution(resolved, rule)
+        }
       val resolvedEntry = if (target.packageName in RecommendedPackageIcons.TARGETS) donor.entry.copy(component = target)
       else donor.entry
       return donor.copy(entry = resolvedEntry)
@@ -535,7 +540,7 @@ internal class IconPackRenderer(
       mappingResolver.completionDonor(target, dark, entry, ::hasNight)?.entry
 
     private fun monochromeTarget(target: IconPackComponent): IconPackComponent =
-      completionDonor(target, allowedEntry(matching(target)))?.component ?: target
+      completionDonor(target, allowedEntry(matching(target), target))?.component ?: target
 
     private fun packageDonor(target: IconPackComponent, entry: IconPackEntry? = null): IconPackEntry? =
       mappingResolver.packageDonor(target, entry ?: matching(target))?.entry
@@ -544,7 +549,8 @@ internal class IconPackRenderer(
       target.packageName in RecommendedPackageIcons.TARGETS && target.packageName !in preservedPackages &&
         (packageDonor(target) != null || supplement?.hasPackageMapping(target) == true)
 
-    private fun allowedEntry(entry: IconPackEntry?): IconPackEntry? = mappingResolver.allowedEntry(entry)
+    private fun allowedEntry(entry: IconPackEntry?, target: IconPackComponent? = null): IconPackEntry? =
+      mappingResolver.allowedEntry(entry, target)
 
     private fun renderTargetArtwork(entry: IconPackEntry?, target: IconPackComponent?, sizePx: Int,
       check: () -> Unit, adaptiveMask: NativeAdaptiveIconMask?): Bitmap? {
@@ -562,13 +568,18 @@ internal class IconPackRenderer(
           return if (fallbackForeignOriginal) OriginalAppIcons.render(context, target, sizePx, dark, check) else null
         }
       }
-      if (target != null) completionDonor(target, entry)?.let { donor ->
+      val effectiveEntry = if (target != null && mappingResolver.isRejectedIsolatedForeignEntry(entry, target)) {
+        matching(target)
+      } else {
+        entry
+      }
+      if (target != null) completionDonor(target, effectiveEntry)?.let { donor ->
         val selected = if (dark && donor.dark == null) donor.copy(dark = donor.light) else donor
         return renderArtwork(selected, sizePx, check, adaptiveMask)
       }
-      if (target != null && prefersAppIcon(target, entry, check))
+      if (target != null && prefersAppIcon(target, effectiveEntry, check))
         return originals!!.render(target, dark, sizePx, mask = colorOsFallbackMask(check), check = check)
-      if (entry?.artwork(dark) != null) return renderArtwork(entry, sizePx, check, adaptiveMask)?.also {
+      if (effectiveEntry?.artwork(dark) != null) return renderArtwork(effectiveEntry, sizePx, check, adaptiveMask)?.also {
         if (target != null && pack.colorOsProfile?.source(target)?.runtimeArtwork(dark) == true) runtimeArtwork += target
       }
       if (target != null && supplementary != null)

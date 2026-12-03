@@ -54,6 +54,71 @@ class IconPackUpdateNoticeTest {
     assertTrue(needs(withDonor, listOf(lite), current, RecommendedIconMappings.BEFORE_WEIBO))
   }
 
+  @Test fun mtCanaryToggleRequestsAnUpdateOnlyForAnEligibleInstalledTargetWithADonor() {
+    val canary = IconPackComponent("bin.mt.plus.canary", "bin.mt.plus.MainLightIcon")
+    val donor = IconPackEntry("mt", nativeName = canary.className,
+      light = IconPackArtwork.Resource(IconDrawableName("mt", "drawable")))
+    val withDonor = pack.copy(entries = listOf(donor))
+    fun needs(previouslyEnabled: Boolean, enabled: Boolean, installed: Boolean = true,
+      preserved: Boolean = false, customized: Boolean = false, input: IconPackDescriptor = withDonor): Boolean {
+      val preservedPackages = if (preserved) setOf(canary.packageName) else emptySet()
+      val previous = source.copy(generation = IconGenerationManifest(
+        schemaVersion = if (previouslyEnabled) 30 else 29,
+        considered = setOf(canary.flattened),
+        recommendedMappings = RecommendedIconMappings(mtManagerCanary = previouslyEnabled),
+        preservedIconPackages = preservedPackages,
+      ))
+      return iconPackNeedsUpdate(input, previous, if (installed) listOf(canary) else emptyList(),
+        SystemIconFallback.DEFAULT, emptySet(), recommendedMappings = RecommendedIconMappings(mtManagerCanary = enabled),
+        preservedPackages = preservedPackages, customizedPackages = if (customized) setOf(canary.packageName) else emptySet())
+    }
+    for (enabled in listOf(false, true)) {
+      assertTrue(needs(!enabled, enabled))
+      assertFalse(needs(enabled, enabled))
+      assertFalse(needs(!enabled, enabled, installed = false))
+      assertFalse(needs(!enabled, enabled, preserved = true))
+      assertFalse(needs(!enabled, enabled, customized = true))
+      assertFalse(needs(!enabled, enabled, input = withDonor.copy(entries = emptyList())))
+      assertFalse(needs(!enabled, enabled, input = withDonor.copy(entries = listOf(donor,
+        donor.copy(key = "canary", nativeName = canary.packageName)))))
+    }
+    // Disabling Canary mapping when an offline-generated package root already exists in nativeNames
+    // must still prompt for an update even while Canary is not currently installed.
+    val offlineApplied = source.copy(
+      nativeNames = setOf(canary.packageName),
+      generation = IconGenerationManifest(
+        schemaVersion = 30,
+        recommendedMappings = RecommendedIconMappings(mtManagerCanary = true),
+      ),
+    )
+    assertTrue(iconPackNeedsUpdate(withDonor, offlineApplied, emptyList(), SystemIconFallback.DEFAULT, emptySet(),
+      recommendedMappings = RecommendedIconMappings(mtManagerCanary = false)))
+    assertFalse(iconPackNeedsUpdate(withDonor.copy(entries = listOf(donor,
+      donor.copy(key = "canary", nativeName = canary.packageName))),
+      offlineApplied, emptyList(), SystemIconFallback.DEFAULT, emptySet(),
+      recommendedMappings = RecommendedIconMappings(mtManagerCanary = false)))
+  }
+
+  @Test fun mtCanaryShieldNoticeRequiresABareCollisionAndConvergesWithAQualifiedOwner() {
+    val alias = "bin.mt.plus.MainLightIcon"
+    val canary = IconPackComponent("bin.mt.plus.canary", alias)
+    val qualified = "${canary.packageName}#$alias"
+    val withBareAlias = pack.copy(entries = listOf(IconPackEntry("mt", nativeName = alias,
+      light = IconPackArtwork.Resource(IconDrawableName("mt", "drawable")))))
+    fun needs(names: Set<String>, preserved: Set<String>, customized: Set<String> = emptySet()): Boolean {
+      val applied = source.copy(nativeNames = names, generation = IconGenerationManifest(
+        schemaVersion = 29, preservedIconPackages = preserved))
+      return iconPackNeedsUpdate(withBareAlias, applied, listOf(canary), SystemIconFallback.DEFAULT, emptySet(),
+        preservedPackages = preserved, customizedPackages = customized)
+    }
+    for (preserved in listOf(emptySet(), setOf(canary.packageName))) {
+      assertTrue(needs(setOf(alias), preserved))
+      assertFalse(needs(emptySet(), preserved))
+      assertFalse(needs(setOf(alias, qualified), preserved))
+    }
+    assertFalse(needs(setOf(alias), emptySet(), customized = setOf(canary.packageName)))
+  }
+
   @Test fun extraDarkChoiceRequiresApplyInBothDirections() {
     val chosen = setOf(ExtraIcon.SCENE.packageName)
     val applied = source.copy(generation = IconGenerationManifest(

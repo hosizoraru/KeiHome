@@ -3,6 +3,7 @@ package os.kei.buildlogic
 import com.android.build.api.dsl.ApplicationExtension
 import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+import com.android.build.api.variant.HostTestBuilder
 import org.gradle.api.JavaVersion
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
@@ -15,6 +16,7 @@ import os.kei.buildlogic.assets.configureGeneratedAssets
 class KeiHomeAndroidApplicationPlugin : Plugin<Project> {
   override fun apply(project: Project) {
     project.pluginManager.apply("com.android.application")
+    project.pluginManager.apply("androidx.baselineprofile")
     project.pluginManager.apply("org.jetbrains.kotlin.plugin.compose")
     project.pluginManager.apply("org.jetbrains.kotlin.plugin.serialization")
 
@@ -84,6 +86,14 @@ class KeiHomeAndroidApplicationPlugin : Plugin<Project> {
             project.file("proguard-rules.keep"),
           )
         }
+        maybeCreate("nonMinifiedRelease").apply {
+          signingConfig = releaseSigner
+        }
+        maybeCreate("benchmarkRelease").apply {
+          initWith(getByName("release"))
+          signingConfig = releaseSigner
+          matchingFallbacks += "release"
+        }
       }
 
       compileOptions {
@@ -123,7 +133,16 @@ class KeiHomeAndroidApplicationPlugin : Plugin<Project> {
 
     project.configureGeneratedAssets()
 
-    project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java).onVariants { variant ->
+    @Suppress("UnstableApiUsage")
+    val components = project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
+    // b/572377862: AGP 9.5 requires unit-test components on Compose variants, which baselineprofile disables on extra build types.
+    components.beforeVariants(components.selector().all()) { builder ->
+      builder.hostTests[HostTestBuilder.UNIT_TEST_TYPE]?.enable = true
+    }
+    components.onVariants { variant ->
+      if (variant.buildType == "release") {
+        variant.sources.manifests.addStaticManifestFile("src/releaseHardening/AndroidManifest.xml")
+      }
       variant.androidTest?.let { test ->
         val task = project.tasks.register(
           "${variant.name}TestApkVersion", TestApkVersionTask::class.java,

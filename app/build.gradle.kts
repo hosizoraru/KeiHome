@@ -5,6 +5,11 @@ plugins {
 // MMKV is used through JNI. This payload imports no C++ Prefab packages.
 android.buildFeatures.prefab = false
 
+baselineProfile {
+  automaticGenerationDuringBuild = false
+  dexLayoutOptimization = true
+}
+
 dependencies {
   val composeBom = platform(libs.androidx.compose.bom)
   implementation(composeBom)
@@ -61,5 +66,7 @@ dependencies {
   androidTestImplementation(libs.androidx.test.ext.junit)
   androidTestImplementation(libs.androidx.test.runner)
   androidTestImplementation(libs.androidx.test.espresso.core)
+
+  baselineProfile(project(":baselineprofile"))
 
 }

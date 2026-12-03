@@ -49,4 +49,4 @@ plugins {
 
 rootProject.name = "KeiHome"
 
-include(":app")
+include(":app", ":baselineprofile")

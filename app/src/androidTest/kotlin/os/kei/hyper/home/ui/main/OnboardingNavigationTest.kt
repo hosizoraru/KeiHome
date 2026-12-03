@@ -218,6 +218,7 @@ class OnboardingNavigationTest {
       R.string.setup_os4_desktop_appearance to "appearance",
       R.string.setup_os4_desktop_launch to "icons",
       DesktopSection.DARK_MODE.title to DesktopSection.DARK_MODE.route,
+      DesktopSection.PERFORMANCE.title to DesktopSection.PERFORMANCE.route,
       DesktopSection.NAVIGATION.title to DesktopSection.NAVIGATION.route,
     )) {
       openLink(title)

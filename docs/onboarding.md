@@ -93,11 +93,10 @@ copied, and the configured device's setup wizard was not rerun or reset.
    Perfect management destinations. Cleaning preview memory, downloaded resources
    and generated archives are distinct actions; the top preview-memory action
    does not remove saved packs.
-4. **Desktop:** direct links to Dock, Appearance and text, Icons and launching,
-   Desktop tools, and experimental gesture navigation fill, plus the category
-   overview. Each destination returns to the originating step.
-   The short status note explains that search-bar material can follow Dock or be
-   configured independently.
+4. **Desktop:** adjust Dock materials, app names, launch appearance, dark mode,
+   home screen performance, and gesture navigation. The overview shows all
+   categories. Back returns to the guide. The short status note explains that
+   search-bar material can follow Dock or be configured independently.
 5. **Finish:** current framework/scope states, shortcuts to scope authorization,
    App logs and cache management, and the distinction between App and LSPosed logs.
    App export requires confirmation with a twenty-second wait; runtime diagnostics
@@ -108,7 +107,8 @@ copied, and the configured device's setup wizard was not rerun or reset.
    independent of Perfect downloads. App logs count toward cache usage, and their
    cache entry opens the log viewer for inspection or export. The reminder does
    not automatically delete resources. Clearing preview memory keeps downloaded
-   artwork and the applied theme.
+   artwork and the applied theme. Reopen the guide anytime under Settings →
+   Release notes.
 
 Guide links use existing routes; they do not introduce a destination or toggle
 features just by opening a page. Feature choices retain their existing linkage
@@ -123,8 +123,9 @@ desktop section:
 | Dock | `onOpenDesktopSection("dock")` |
 | Appearance and text | `onOpenDesktopSection("appearance")` |
 | Icons and launching | `onOpenDesktopSection("icons")` |
-| Desktop tools | `onOpenDesktopSection("tools")` |
-| Gesture navigation fill | `onOpenDesktopSection("navigation")` |
+| Dark mode | `onOpenDesktopSection("dark-mode")` |
+| Home screen performance | `onOpenDesktopSection("performance")` |
+| Gesture navigation | `onOpenDesktopSection("navigation")` |
 | App logs / Cache | `onOpenSettings("log")` / `onOpenSettings("cache")` |
 
 Desktop > Icons and launching uses `icons` for desktop behavior settings;
@@ -133,20 +134,17 @@ Desktop > Icons and launching uses `icons` for desktop behavior settings;
 Service connection, authorization, hook loading and visible icon results remain
 separate states. First activation **requires a full system restart** after
 enabling the module and granting scopes, followed by unlocking to the home screen.
-API 102 automatic hot reload updates only the Java part. An upgrade containing
-new `.so` native code, including 1.11.0 and 1.13.0, requires a manual system restart so
-processes load the new libraries. Restarting KeiHome or the launcher alone does
-not replace the first-activation requirement. A newly authorized host may need
-its next process start.
+API 102 automatic hot reload updates only the Java part. After an upgrade
+containing new `.so` native code, tap **Open Launcher app info** in the reminder,
+choose **Force stop**, then return Home to load the new library. One launcher
+restart usually suffices. Manually reboot the device if the update still hasn’t
+taken effect. A newly authorized host may need its next process start.
 
-After reading upgrade release notes and returning to the app's main page,
-restart advice appears once per version. Its confirmation button becomes
-available after five seconds. Confirming records that the advice was read;
-the user performs the system restart manually. This version advice is separate
-from the first-activation requirement: reading notes, skipping the guide or
-acknowledging advice does not establish that a system restart occurred.
-The guide and advice do not trigger an automatic restart or require clearing
-app data. See [release-note behavior](release-notes.md) and the
+After returning to the app’s main page from the upgrade notes, the restart
+reminder appears once per native-library update. Its confirmation button becomes
+available after five seconds. Confirmation only dismisses the reminder. The
+user applies the update by restarting System Launcher or the device. See
+[release-note behavior](release-notes.md) and the
 [1.11.0 notes](releases/1.11.0.md).
 
 The [1.12.0 preparation](releases/1.12.0.md) introduces no native-library restart
@@ -182,7 +180,7 @@ from both release-note acknowledgement and the first-activation reboot state.
 
 For resource-only validation, run `python3 scripts/i18n/check_resources.py`.
 The latest guide changes also extend the existing navigation assertions for
-Perfect resources, original icons and all three desktop categories. These
+Perfect resources, original icons and all six desktop category links. These
 assertions require the matching APKs and a device; static resource checks alone
 do not establish layout or navigation acceptance.
 
@@ -192,9 +190,9 @@ navigation with isolated MMKV guide stores, without clearing user data or
 changing scope grants:
 
 - Complete flow, framework/icon/desktop/settings round trips (including direct
-  Icon mask, Perfect resources and original-icon links and all three desktop
-  categories), Settings replay,
-  persisted state re-read, and equality of AppPreferences before and after.
+  Icon mask, Perfect resources and original-icon links and all six desktop
+  category links), Settings replay, persisted state re-read, and equality of
+  AppPreferences before and after.
 - Resume/defer at 1.6 font scale, with final-content bounds above the measured
   footer on all five pages.
 - Duplicate Continue and Back callbacks before recomposition.

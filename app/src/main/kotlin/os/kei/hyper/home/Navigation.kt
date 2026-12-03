@@ -139,7 +139,8 @@ internal fun MainNavigation(
   }
   fun openDesktop(section: String) {
     if (DesktopSection.entries.none { it != DesktopSection.OVERVIEW && it.route == section }) return
-    backStack.add(DesktopRoute(section))
+    val route = DesktopRoute(section)
+    if (backStack.lastOrNull() != route) backStack.add(route)
   }
   val releaseReadSession = remember { mutableSetOf<String>() }
   fun recordReleaseViews(versions: Set<String>) {

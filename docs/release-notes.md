@@ -60,11 +60,15 @@ per-version upgrade policy, not a condition hardcoded to 1.11.0. The advice
 must follow the release notes rather than cover them. Its confirmation button
 becomes available after a five-second wait.
 
-Confirming acknowledges the advice; it does not initiate a reboot or count as
-proof of a completed system restart. The user restarts the device manually.
-API 102 automatic hot reload updates only the Java part and cannot replace
-native libraries already loaded in a process. The 1.11.0, 1.13.0, and 1.14.0 entries
-enable the restart recommendation for their native library updates.
+Confirming dismisses the reminder; it does not stop System Launcher, initiate a
+reboot, or count as proof of a completed restart. API 102 automatic hot reload
+updates only the Java part and cannot replace native `.so` libraries already
+mapped into System Launcher (`com.miui.home`). Starting with `1.18.0`, the
+reminder guides users to force-stop and reopen System Launcher once (with a
+direct shortcut to Launcher app info) and fall back to rebooting the device only
+if the new native build still does not load. Releases with native library
+updates (including `1.11.0`, `1.13.0`, `1.14.0`, `1.18.0`, `1.19.0`, `1.20.0`,
+and `1.21.0`) enable `recommendSystemRestart = true`.
 First activation independently requires a full system restart after module
 enablement and scope authorization, followed by unlocking to the home screen.
 Finishing or skipping the guide and confirming version advice cannot satisfy
@@ -104,8 +108,14 @@ separate dimming strengths, app appearance and palette, Glass controls,
 icon pack improvements, notification and launch icon fixes, and less repeated
 work during launcher icon refreshes. Perfect Icons uses the original static
 artwork for weather icons that query an external provider during animation.
-The 1.7.0 placeholder is now replaced with authored notes. Chinese, English
-and Japanese use matching version entries and feature groupings.
+The 1.7.0 placeholder is now replaced with authored notes. Subsequent releases
+(`1.16.0` through `1.21.0`) record layered custom icons, dark-mode unification,
+MIUIX Glass adoption, native wallpaper self-healing, the rewritten icon pack
+pipeline, real-time dark-mode desktop icon dimming, ColorOS ART+ Extra Icons,
+Home screen performance optimizations with diagnostics, and OS4 Glass rewrites
+across the Icon Packs status card, Release Notes, Onboarding Guide, Open-source
+Notices, and Contributors screens. Chinese, English and Japanese use matching
+version entries and feature groupings.
 
 See the [public build ledger](released-versions.md) for exact shipped APK
 identities and feedback baselines. Unspecified "1.9.0" feedback means

@@ -58,6 +58,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import os.kei.hyper.home.R
+import os.kei.hyper.home.data.WallpaperDimScene
 import os.kei.hyper.home.data.WallpaperDimStrengths
 import os.kei.hyper.home.data.WallpaperDimStyle
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
@@ -127,8 +128,15 @@ private fun WallpaperDimmingStrengthSheet(
   var selected by rememberSaveable { mutableIntStateOf(0) }
   var attempt by remember { mutableIntStateOf(0) }
   val separate = previewState.separate
-  val selectedTab = if (separate == false) 0 else selected
-  val screen = if (selectedTab == 0) WallpaperManager.FLAG_SYSTEM else WallpaperManager.FLAG_LOCK
+  val colorOs = state.strengths?.style == WallpaperDimStyle.COLOR_OS
+  val maxTab = if (colorOs) 1 else 2
+  val selectedTab = if (separate == false) 0 else selected.coerceIn(0, maxTab)
+  val selectedScene = when (selectedTab) {
+    1 -> WallpaperDimScene.LOCK
+    2 -> WallpaperDimScene.AOD
+    else -> WallpaperDimScene.HOME
+  }
+  val screen = if (selectedScene == WallpaperDimScene.HOME) WallpaperManager.FLAG_SYSTEM else WallpaperManager.FLAG_LOCK
   val currentScreen by rememberUpdatedState(screen)
   val manualRefresh = remember(show) { Channel<Unit>(Channel.CONFLATED) }
   val refresh: () -> Unit = { manualRefresh.trySend(Unit) }
@@ -163,7 +171,6 @@ private fun WallpaperDimmingStrengthSheet(
       }
     }
   }
-  val colorOs = state.strengths?.style == WallpaperDimStyle.COLOR_OS
   Os4DetailsSheet(show, onDismiss, title = stringResource(if (colorOs)
     R.string.dark_mode_wallpaper_preview else R.string.wallpaper_dimming_strength),
     endAction = {
@@ -176,22 +183,39 @@ private fun WallpaperDimmingStrengthSheet(
     },
     headerBottomContent = {
       Os4AnimatedVisibility(visible = separate != false, label = "wallpaper-dimming-tabs") {
+        val tabs = if (colorOs) {
+          listOf(stringResource(R.string.wallpaper_dimming_home), stringResource(R.string.wallpaper_dimming_lock))
+        } else {
+          listOf(
+            stringResource(R.string.wallpaper_dimming_home),
+            stringResource(R.string.wallpaper_dimming_lock),
+            stringResource(R.string.wallpaper_dimming_aod),
+          )
+        }
         Os4ViewTabs(
-          listOf(stringResource(R.string.wallpaper_dimming_home), stringResource(R.string.wallpaper_dimming_lock)),
+          tabs,
           selectedTab, { selected = it },
           modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp),
         )
       }
     }) {
     val strengths = state.strengths
-    val percent = strengths?.forScreen(selectedTab == 1) ?: 0
+    val percent = strengths?.forScene(selectedScene) ?: 0
     WallpaperPreviewComparison(
       Modifier.align(Alignment.CenterHorizontally).widthIn(max = 380.dp).fillMaxWidth(),
-      previewState, screen, strengths ?: WallpaperDimStrengths.Off, show, onRetry = refresh,
+      previewState, screen, selectedScene, strengths ?: WallpaperDimStrengths.Off, show, onRetry = refresh,
     )
-    Text(stringResource(if (separate == false) R.string.wallpaper_dimming_shared else R.string.wallpaper_dimming_live),
+    Text(
+      stringResource(
+        when {
+          separate == false -> R.string.wallpaper_dimming_shared
+          selectedScene == WallpaperDimScene.AOD -> R.string.wallpaper_dimming_aod_hint
+          else -> R.string.wallpaper_dimming_live
+        },
+      ),
       style = MiuixTheme.textStyles.body2,
-      color = MiuixTheme.colorScheme.onSurfaceSecondary)
+      color = MiuixTheme.colorScheme.onSurfaceSecondary,
+    )
     AnimatedContent(
       targetState = colorOs,
       transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(130)) },
@@ -205,7 +229,7 @@ private fun WallpaperDimmingStrengthSheet(
           title = stringResource(R.string.wallpaper_dimming_strength),
           valueText = stringResource(R.string.wallpaper_dimming_percent, percent),
           enabled = strengths != null && separate != null,
-          onValueChange = { settings.set(selectedTab == 1, it.roundToInt().coerceIn(0, 100), separate == true) },
+          onValueChange = { settings.set(selectedScene, it.roundToInt().coerceIn(0, 100), separate == true) },
           modifier = Modifier.testTag("wallpaper-dimming.percent"))
       }
     }
@@ -227,6 +251,7 @@ private fun WallpaperPreviewComparison(
   modifier: Modifier,
   previewState: WallpaperPreviewCache.Snapshot,
   screen: Int,
+  scene: WallpaperDimScene,
   strengths: WallpaperDimStrengths,
   show: Boolean,
   onRetry: () -> Unit,
@@ -270,13 +295,20 @@ private fun WallpaperPreviewComparison(
   val lockImage = remember(lock?.image) { lock?.image?.asImageBitmap() }
   val visible = if (visibleScreen == WallpaperManager.FLAG_LOCK) lock else home
   val reveal = animateFloatAsState(if (base == null) 0f else 1f, tween(180), label = "wallpaper preview reveal")
+  // Keep the outgoing lock/AOD dim level stable while fading back to Home.
+  var lastLockScene by remember {
+    mutableStateOf(if (scene == WallpaperDimScene.AOD) WallpaperDimScene.AOD else WallpaperDimScene.LOCK)
+  }
+  if (scene != WallpaperDimScene.HOME) lastLockScene = scene
+  val homePercent = strengths.forScene(WallpaperDimScene.HOME)
+  val lockOrAodPercent = strengths.forScene(lastLockScene)
   Box(modifier) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
       WallpaperPreviewTile(Modifier.weight(1f), R.string.wallpaper_dimming_before,
         base != null, baseImage, 0, baseIsHome && lock != null, lockImage, 0, reveal, lockAlpha)
       WallpaperPreviewTile(Modifier.weight(1f), R.string.wallpaper_dimming_after,
-        base != null, baseImage, if (baseIsHome) strengths.home else strengths.lock,
-        baseIsHome && lock != null, lockImage, strengths.lock, reveal, lockAlpha)
+        base != null, baseImage, if (baseIsHome) homePercent else lockOrAodPercent,
+        baseIsHome && lock != null, lockImage, lockOrAodPercent, reveal, lockAlpha)
     }
     val status = when {
       failed && !previewState.refreshing -> R.string.wallpaper_dimming_preview_failed

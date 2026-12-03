@@ -1,11 +1,13 @@
 <resources>
     <string name="wallpaper_dimming_title">深色模式下调暗壁纸</string>
-    <string name="wallpaper_dimming_summary">系统切换到深色模式时，自动调暗桌面和锁屏壁纸。</string>
+    <string name="wallpaper_dimming_summary">系统切换到深色模式时，自动调暗桌面、锁屏与全屏息屏壁纸及景深主体。</string>
     <string name="wallpaper_dimming_scope">启用系统框架作用域后即可调暗壁纸。</string>
     <string name="wallpaper_dimming_strength">调暗强度</string>
-    <string name="wallpaper_dimming_strength_entry">分别调整桌面和锁屏</string>
+    <string name="wallpaper_dimming_strength_entry">分别调整桌面、锁屏与息屏</string>
     <string name="wallpaper_dimming_home">桌面</string>
     <string name="wallpaper_dimming_lock">锁屏</string>
+    <string name="wallpaper_dimming_aod">息屏</string>
+    <string name="wallpaper_dimming_aod_hint">适用于全屏息屏与景深主体；未单独调整时跟随锁屏强度。</string>
     <string name="wallpaper_dimming_before">原图</string>
     <string name="wallpaper_dimming_after">调暗后</string>
     <string name="wallpaper_dimming_percent">%1$d%%</string>

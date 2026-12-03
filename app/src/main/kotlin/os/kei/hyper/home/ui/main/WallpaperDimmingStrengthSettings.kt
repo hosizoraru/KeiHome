@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import os.kei.hyper.home.data.WallpaperDimScene
 import os.kei.hyper.home.data.WallpaperDimStrengths
 import os.kei.hyper.home.data.WallpaperDimStyle
 import os.kei.hyper.home.data.WallpaperDimmingPreferences
@@ -78,11 +79,16 @@ internal class WallpaperDimmingStrengthSettings(
     }
   }
 
-  fun set(lockScreen: Boolean, percent: Int, separate: Boolean) {
+  fun set(scene: WallpaperDimScene, percent: Int, separate: Boolean) {
     val before = state.value.strengths ?: return
     if (before.style != WallpaperDimStyle.HYPER_OS) return
-    val value = if (!separate) before.copy(home = percent, lock = percent)
-      else if (lockScreen) before.copy(lock = percent) else before.copy(home = percent)
+    val value = if (!separate) {
+      before.copy(home = percent, lock = percent, aod = null)
+    } else when (scene) {
+      WallpaperDimScene.HOME -> before.copy(home = percent)
+      WallpaperDimScene.LOCK -> before.copy(lock = percent)
+      WallpaperDimScene.AOD -> before.copy(aod = percent)
+    }
     if (value != before || state.value.failed) save(value)
   }
 

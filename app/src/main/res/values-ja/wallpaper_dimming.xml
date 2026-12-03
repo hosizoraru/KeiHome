@@ -1,11 +1,13 @@
 <resources>
     <string name="wallpaper_dimming_title">ダークモードで壁紙を暗くする</string>
-    <string name="wallpaper_dimming_summary">システムがダークモードに切り替わると、ホーム画面とロック画面の壁紙を暗くします。</string>
+    <string name="wallpaper_dimming_summary">ダークモード時にホーム画面・ロック画面・常時表示の壁紙と被写体を暗くします。</string>
     <string name="wallpaper_dimming_scope">壁紙を暗くするには、システムフレームワークのスコープを有効にしてください。</string>
     <string name="wallpaper_dimming_strength">暗くする強さ</string>
-    <string name="wallpaper_dimming_strength_entry">ホーム画面とロック画面を調整</string>
+    <string name="wallpaper_dimming_strength_entry">ホーム画面・ロック画面・常時表示を調整</string>
     <string name="wallpaper_dimming_home">ホーム画面</string>
     <string name="wallpaper_dimming_lock">ロック画面</string>
+    <string name="wallpaper_dimming_aod">常時表示</string>
+    <string name="wallpaper_dimming_aod_hint">全画面の常時表示と奥行き被写体に適用されます。未調整時はロック画面に追従します。</string>
     <string name="wallpaper_dimming_before">元の画像</string>
     <string name="wallpaper_dimming_after">調整後</string>
     <string name="wallpaper_dimming_percent">%1$d%%</string>

@@ -55,12 +55,13 @@ child layers. `NativeLayerViewport` obtains the child bounds from Android's
 `AdaptiveIconDrawable`. Completed PNGs and generated `mask.png` files already
 occupy the final canvas and must not receive that expansion again.
 
-For `layer_animating_icons`, a group-level `quiet/quietImage.png` is a completed
-snapshot. A complete stack of per-slot quiet textures uses the same child
-viewport as its numbered static counterparts, in the order declared by
-`config.xml`. Preserve single-slot quiet snapshots used for completed artwork
-and the existing native Weather program and appearance-specific fallback.
-Archive previews and cross-surface snapshots share this selection rule.
+For `layer_animating_icons`, prefer a complete, readable stack of per-slot quiet
+textures. It uses the same adaptive child viewport as numbered static layers, in
+`config.xml` order. HyperOS Classic supplies these layers on the raw 108dp
+canvas. When a complete stack is unavailable, try the group-level
+`quiet/quietImage.png`, then a single-slot quiet image, both in final output
+bounds. Archive previews, cross-surface snapshots, and generic Monet use this
+selection order alongside their existing Weather and appearance handling.
 
 APK monochrome paths can contain intentional whitespace. A small authored glyph
 is not evidence of another scale operation. Compare against the actual APK
@@ -140,6 +141,12 @@ existing protection; `NativeAppearanceVariants` ("静态明暗切换") activates
 whenever `SYSTEM` appearance or `darkIconDimming` is enabled; and dimmed
 uncovered originals are shielded from being treated as foreign pack entries by
 `PublishedGenericMonet` so official `<monochrome>` masks stay intact.
+
+Generation schema 31 marks the corrected adaptive viewport for layered quiet
+snapshots and the switch to finished 72dp Classic system fallback artwork.
+The update notice requests regeneration for older Classic fallback or native
+generic Monet output. Schema 31 uses the same manifest rows as schema 30.
+
 Historical generation schemas remain readable.
 
 ## Monet coverage and application

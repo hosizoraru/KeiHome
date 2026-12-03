@@ -139,10 +139,11 @@ alpha silhouette. OEM input PNGs are bounded and decoded/re-encoded by Android,
 without requiring the OEM's ancillary chunks to match our generated-PNG format.
 These are static neutral-position renders, not a port of native parallax motion.
 
-Classic and Boundless are optional PNG-only assets extracted from the inspected
-native packs. This image provides 16 Classic quiet images and 120 Boundless
-images. A missing preset resource falls back to Default. Missing preset assets
-hide that choice rather than offering an unusable control.
+Classic and Boundless read finished `res/drawable-xxhdpi/<package>.png` artwork
+from their firmware archives. On HyperOS 4 `OS4.0.8.0.XBLCNXM`, all 16 Classic
+dynamic icons have matching 72dp artwork in that directory. Classic also reads
+`ConfigIconMask` from `transform_config.xml`. A missing preset resource falls
+back to Default. Missing preset assets hide that choice.
 
 ## Native resource handoff
 
@@ -212,7 +213,7 @@ all three choices on `emulator-5580`:
 | Choice | Desktop result |
 | --- | --- |
 | Default | Modern pink Themes brush and dimensional green Security shield |
-| Classic | Classic quiet Security artwork; Themes safely uses Default |
+| Classic | Classic Security artwork; Themes safely uses Default |
 | Boundless | Geometric Themes artwork and the unmasked two-tone Security shield |
 
 The applied archives contained 38 Default/Classic fallback stems and 42 Boundless

@@ -8,7 +8,7 @@
 
 # KeiHome Extra Icons Gallery
 
-**5 ColorOS ART+ completion styles × 24 curated dark icons (120 bundled redesigned icons total)**
+**5 ColorOS ART+ completion styles × 24 curated dark artworks (covering 25 apps, 120 bundled redesigned assets total)**
 
 [简体中文](README.md) · **English** · [日本語](README.ja.md)
 
@@ -16,13 +16,13 @@
 
 <br />
 
-[Classic](#classic) · [Daylight](#daylight) · [Night Shadow](#nightshadow) · [Material](#material) · [Pebble](#pebble) · [24-App Catalog](#catalog) · [Usage & Priority](#usage)
+[Classic](#classic) · [Daylight](#daylight) · [Night Shadow](#nightshadow) · [Material](#material) · [Pebble](#pebble) · [25-App Catalog](#catalog) · [Usage & Priority](#usage)
 
 </div>
 
 ---
 
-Under **Icon Packs → KeiHome extra icons**, KeiHome ships 5 complete dark completion sets aligned with ColorOS ART+ visual languages—covering popular root/system tools, utilities, and OEM apps with side-by-side comparison and batch toggles. Each section below shows one complete 6 × 4 contact sheet matching the 24-app catalog.
+Under **Icon Packs → KeiHome extra icons**, KeiHome ships 5 complete dark completion sets aligned with ColorOS ART+ visual languages—covering popular root/system tools, utilities, and OEM apps with side-by-side comparison and batch toggles. Each section below shows one complete 6 × 4 contact sheet covering the 24 redesigned artwork sets (25 supported apps).
 
 > [!NOTE]
 > Alongside the 5 static bundled ART+ sets (`240 × 240` `.webp` assets), the style selector also offers a 6th runtime mode—**Original icon synthesis** (`classic_adaptive`)—which extracts foregrounds dynamically from installed APKs on device and therefore has no static preset sheet.
@@ -77,14 +77,15 @@ Under **Icon Packs → KeiHome extra icons**, KeiHome ships 5 complete dark comp
 ---
 
 <a id="catalog"></a>
-## 24-App Catalog
+## 25-App Catalog (24 Artwork Sets)
 
-Grid tiles read left-to-right, top-to-bottom (slots 1–24) in the exact order listed below:
+Grid tiles read left-to-right, top-to-bottom (slots 1–24) in the order below; **MT Manager (Canary)** (`bin.mt.plus.canary`) is an independent opt-in entry reusing slot 2's MT artwork:
 
 | # | App Name | Package Name | Scope / Notes |
 | :---: | --- | --- | --- |
 | 1 | Scene | `com.omarea.vtools` | Activity-scoped: `com.omarea.vtools.activities.ActivityMain` |
 | 2 | MT Manager | `bin.mt.plus` | Package-wide match |
+| 2b | MT Manager (Canary) | `bin.mt.plus.canary` | Package-wide match (reuses slot 2 MT artwork, off by default) |
 | 3 | LibChecker | `com.absinthe.libchecker` | Package-wide match |
 | 4 | KernelSU | `me.weishu.kernelsu` | Package-wide match |
 | 5 | Updater | `top.yukonga.updater.kmp` | Package-wide match |

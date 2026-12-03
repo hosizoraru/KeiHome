@@ -8,7 +8,7 @@
 
 # KeiHome 追加アイコンギャラリー
 
-**5 種の ColorOS ART+ スタイル × 厳選 24 アプリ（計 120 枚の再描画ダークアイコン）**
+**5 種の ColorOS ART+ スタイル × 厳選 24 種のアートワーク（25 アプリ対応・計 120 枚の再描画ダークアイコン）**
 
 [简体中文](README.md) · [English](README.en.md) · **日本語**
 
@@ -16,7 +16,7 @@
 
 <br />
 
-[クラシック](#classic) · [デイライト](#daylight) · [ナイトシャドウ](#nightshadow) · [マテリアル](#material) · [ペブル](#pebble) · [収録アプリ一覧 (24 枚)](#catalog) · [使い方と優先順位](#usage)
+[クラシック](#classic) · [デイライト](#daylight) · [ナイトシャドウ](#nightshadow) · [マテリアル](#material) · [ペブル](#pebble) · [収録アプリ一覧 (25 アプリ)](#catalog) · [使い方と優先順位](#usage)
 
 </div>
 
@@ -77,14 +77,15 @@ KeiHome の **アイコンパック → KeiHome の追加アイコン** には�
 ---
 
 <a id="catalog"></a>
-## 収録アプリ一覧（全 24 枚）
+## 収録アプリ一覧（24 種のアートワーク・25 アプリ対応）
 
-各シート内の配置は左上から右下へ（1〜24 番）下表の順序に対応しています：
+各シート内の配置は左上から右下へ（1〜24 番）下表の順序に対応しています。**MT Manager（共存版）**（`bin.mt.plus.canary`）は独立した任意項目（既定オフ）として 2 番の MT Manager アートワークを共用します：
 
 | # | アプリ名 | パッケージ名 | 対象スコープ / 補足 |
 | :---: | --- | --- | --- |
 | 1 | Scene | `com.omarea.vtools` | Activity 指定：`com.omarea.vtools.activities.ActivityMain` |
 | 2 | MT Manager | `bin.mt.plus` | パッケージ全体 |
+| 2b | MT Manager（共存版） | `bin.mt.plus.canary` | パッケージ全体（2 番の MT アートワークを共用・既定オフ） |
 | 3 | LibChecker | `com.absinthe.libchecker` | パッケージ全体 |
 | 4 | KernelSU | `me.weishu.kernelsu` | パッケージ全体 |
 | 5 | Updater | `top.yukonga.updater.kmp` | パッケージ全体 |

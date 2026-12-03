@@ -8,7 +8,7 @@
 
 # KeiHome 额外补全图标图鉴
 
-**5 套 ColorOS ART+ 重绘风格 × 24 枚精选深色图标（共 120 枚内置重绘图标）**
+**5 套 ColorOS ART+ 重绘风格 × 24 组精选深色图标（覆盖 25 个应用，共 120 枚内置重绘资产）**
 
 **简体中文** · [English](README.en.md) · [日本語](README.ja.md)
 
@@ -16,7 +16,7 @@
 
 <br />
 
-[经典 Classic](#classic) · [彩昼 Daylight](#daylight) · [夜影 Night Shadow](#nightshadow) · [材料 Material](#material) · [鹅卵石 Pebble](#pebble) · [24 枚应用清单](#catalog) · [使用与优先级](#usage)
+[经典 Classic](#classic) · [彩昼 Daylight](#daylight) · [夜影 Night Shadow](#nightshadow) · [材料 Material](#material) · [鹅卵石 Pebble](#pebble) · [25 应用清单](#catalog) · [使用与优先级](#usage)
 
 </div>
 
@@ -77,14 +77,15 @@ KeiHome 在 **图标包 → KeiHome 额外补全** 中内置了 5 套对齐官�
 ---
 
 <a id="catalog"></a>
-## 收录应用清单（共 24 枚）
+## 收录应用清单（24 组画作，覆盖 25 个应用）
 
-上方每张全览图按从左到右、从上到下（第 1–24 格）与下表一一对应：
+上方每张全览图按从左到右、从上到下（第 1–24 格）与下表一一对应；其中 **MT 管理器（共存版）**（`bin.mt.plus.canary`）作为独立默认关闭条目复用第 2 格 MT 管理器画作：
 
 | # | 应用名称 | 包名 | 匹配作用域 / 说明 |
 | :---: | --- | --- | --- |
 | 1 | Scene | `com.omarea.vtools` | 指定入口 Activity `com.omarea.vtools.activities.ActivityMain` |
 | 2 | MT 管理器 | `bin.mt.plus` | 全包匹配 |
+| 2b | MT 管理器（共存版） | `bin.mt.plus.canary` | 全包匹配（复用第 2 格 MT 画作，默认关闭） |
 | 3 | LibChecker | `com.absinthe.libchecker` | 全包匹配 |
 | 4 | KernelSU | `me.weishu.kernelsu` | 全包匹配 |
 | 5 | Updater | `top.yukonga.updater.kmp` | 全包匹配 |

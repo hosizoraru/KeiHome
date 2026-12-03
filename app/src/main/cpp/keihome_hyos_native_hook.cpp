@@ -10,43 +10,32 @@
 #include "bg_thread_priority_hooks.h"
 #include "maml_zip_release_hooks.h"
 #include "monet_hooks.h"
+#include "monet_policy_server.h"
 #include "recents_white_backing_hooks.h"
 #include "wallpaper_reconnect_hooks.h"
 #include "launcher_form_factor.h"
 
 #include <android/log.h>
 #include <dlfcn.h>
+#include <link.h>
 #include <stdint.h>
-#include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
 namespace {
 
 constexpr char kLogTag[] = "KeiHomeMonet";
-constexpr char kLauncherProcessName[] = "com.miui.home";
 constexpr char kHyosSpawnerPath[] = "/system_ext/bin/hyos_spawner";
 constexpr char kDartLibraryName[] = "libapp.so";
 constexpr char kHyperRuntimeName[] = "libhyper_os_flutter.so";
 using NativeOnModuleLoaded = void (*)(const char*, void*);
 
 volatile uint32_t g_hook_state = 0u;
+volatile uint32_t g_dart_ready_for_transport = 0u;
 uint32_t g_existing_snapshot = 0u;
 
 bool StringsEqual(const char* value, const char* expected) {
     return value != nullptr && expected != nullptr && strcmp(value, expected) == 0;
-}
-
-bool IsLauncherProcess() {
-    char command_line[256] = {};
-    FILE* command_file = fopen("/proc/self/cmdline", "re");
-    if (command_file == nullptr) return false;
-    const size_t length =
-        fread(command_line, 1u, sizeof(command_line) - 1u, command_file);
-    fclose(command_file);
-    if (length == 0u) return false;
-    command_line[length] = '\0';
-    return StringsEqual(command_line, kLauncherProcessName);
 }
 
 bool IsHyosSpawnerProcess() {
@@ -119,12 +108,30 @@ void BackfillLoadedLibrary(const char* name) {
     dlclose(handle);
 }
 
+bool IsDartLibraryMapped() {
+    return dl_iterate_phdr([](dl_phdr_info* image, size_t, void*) -> int {
+        if (image->dlpi_name == nullptr) return 0;
+        const char* slash = strrchr(image->dlpi_name, '/');
+        return StringsEqual(slash ? slash + 1 : image->dlpi_name, kDartLibraryName);
+    }, nullptr) != 0;
+}
+
 void BackfillLoadedLibraries() {
     BackfillLoadedLibrary(kHyperRuntimeName);
     BackfillLoadedLibrary(kDartLibraryName);
     BackfillLoadedLibrary("librust_maml_sdk.so");
     InstallWallpaperReconnect();
     InstallBgThreadPriority();
+    if (__atomic_load_n(&g_dart_ready_for_transport, __ATOMIC_ACQUIRE) == 0u && IsDartLibraryMapped()) {
+        __atomic_store_n(&g_existing_snapshot, 1u, __ATOMIC_RELEASE);
+        if (__atomic_exchange_n(&g_dart_ready_for_transport, 1u, __ATOMIC_ACQ_REL) == 0u) {
+            __android_log_print(ANDROID_LOG_INFO, kLogTag,
+                    "backfill observed mapped libapp.so via phdr; skipping Dart detours");
+        }
+    }
+    if (IsLauncherProcess() && __atomic_load_n(&g_dart_ready_for_transport, __ATOMIC_ACQUIRE) != 0u) {
+        StartNativeMonetPolicyServer();
+    }
 }
 
 void OnLsposedLibraryLoaded(const char* name, void* handle) {
@@ -141,7 +148,8 @@ void HandleLoadedLibrary(const char* name, void* handle, bool fresh_load) {
     const bool runtime = StringsEqual(basename, kHyperRuntimeName);
     const bool dart = StringsEqual(basename, kDartLibraryName);
     if (!(maml || launcher || resources || runtime || dart)) return;
-    if (!IsLauncherHookProcess()) return;
+    const bool launcher_process = IsLauncherProcess();
+    if (!launcher_process && !IsHyosSpawnerProcess()) return;
 
     // BackfillLoadedLibraries already batches the priority hooks after dispatch.
     if (fresh_load && (maml || launcher || resources || dart)) InstallBgThreadPriority();
@@ -153,19 +161,33 @@ void HandleLoadedLibrary(const char* name, void* handle, bool fresh_load) {
         if (IsTabletLauncherDevice()) {
             // Only the shared Recents white-backing fix runs on a fresh Pad isolate;
             // Phone-only desktop hooks remain disabled and status-only transport stays active.
-            if (IsLauncherProcess()) {
+            if (launcher_process) {
                 if (fresh_load && !__atomic_load_n(&g_existing_snapshot, __ATOMIC_ACQUIRE)) {
                     InstallRecentsWhiteBackingAtLibraryLoad(handle);
                 }
-                InstallMonetHooksAtLibraryLoad(handle);
+                if (fresh_load) InstallMonetHooksAtLibraryLoad(handle);
             }
+            __atomic_store_n(&g_dart_ready_for_transport, 1u, __ATOMIC_RELEASE);
             return;
         }
         // Multi-instruction detours are installed before the newly loaded
         // image starts executing; an existing isolate is never repatched.
-        if (fresh_load && !__atomic_load_n(&g_existing_snapshot, __ATOMIC_ACQUIRE) &&
-                IsLauncherProcess()) InstallMonetHooksAtLibraryLoad(handle);
+        const bool patch_dart = launcher_process && fresh_load &&
+                !__atomic_load_n(&g_existing_snapshot, __ATOMIC_ACQUIRE);
+        if (patch_dart) InstallMonetHooksAtLibraryLoad(handle);
         TryInstallMonochromeGatePatch(handle);
+        __atomic_store_n(&g_dart_ready_for_transport, 1u, __ATOMIC_RELEASE);
+        if (launcher_process && fresh_load && !patch_dart) {
+            static uint32_t logged = 0u;
+            if (__atomic_exchange_n(&logged, 1u, __ATOMIC_RELAXED) == 0u) {
+                __android_log_print(ANDROID_LOG_INFO, kLogTag,
+                        "starting status transport for existing Dart snapshot");
+            }
+            StartNativeMonetPolicyServer();
+        }
+    } else if (fresh_load && launcher_process &&
+            __atomic_load_n(&g_dart_ready_for_transport, __ATOMIC_ACQUIRE) != 0u) {
+        StartNativeMonetPolicyServer();
     }
 }
 

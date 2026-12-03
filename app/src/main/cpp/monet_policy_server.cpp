@@ -16,6 +16,7 @@
 #include "maml_zip_share.h"
 #include <android/binder_ibinder.h>
 #include <android/binder_parcel.h>
+#include <android/log.h>
 #include <dlfcn.h>
 #endif
 
@@ -70,11 +71,27 @@ uint32_t kh_bg_thread_priority_enabled = 0u;
 namespace {
 
 constexpr uint64_t kNanosecondsPerMs = 1000000u;
+constexpr char kLauncherProcess[] = "com.miui.home";
+constexpr uint32_t kMinPolicyRetryMs = 250u;
+constexpr uint32_t kMaxPolicyRetryMs = 1000u;
+constexpr int32_t kBrokerStatusBusy = 2;
 constexpr char kSystemServerContext[] = "u:r:system_server:s0";
 constexpr uint32_t kSystemUid = 1000u;
 // A reader that fails to leave cannot cause unbounded allocation. Updates are
 // rejected under pressure; one preallocated expiry publication is still allowed.
 constexpr uint32_t kMaxRetiredPolicies = 4u;
+
+bool IsLauncherCmdline(const char* data, size_t length) {
+    constexpr size_t name_length = sizeof(kLauncherProcess) - 1u;
+    return data != nullptr && length >= name_length &&
+            memcmp(data, kLauncherProcess, name_length) == 0 &&
+            (length == name_length || data[name_length] == '\0');
+}
+
+uint32_t NextPolicyRetryMs(uint32_t current_ms, int32_t broker_status) {
+    if (broker_status == kBrokerStatusBusy) return kMinPolicyRetryMs;
+    return current_ms >= kMaxPolicyRetryMs / 2u ? kMaxPolicyRetryMs : current_ms * 2u;
+}
 
 struct PolicyAllocation {
     NativeMonetPolicy policy;
@@ -662,10 +679,8 @@ uint64_t NextMaintenanceWake(const PolicyState* state, uint64_t deadline) {
 
 #if defined(__linux__)
 
-constexpr char kLauncherProcess[] = "com.miui.home";
 constexpr uint32_t kServerStopped = 0u;
 constexpr uint32_t kServerRunning = 1u;
-constexpr uint32_t kServerFailed = 2u;
 pthread_mutex_t g_start_lock = PTHREAD_MUTEX_INITIALIZER;
 uint32_t g_server_state = kServerStopped;
 pid_t g_server_pid = 0;
@@ -677,25 +692,37 @@ struct ServerState {
     uid_t uid;
 };
 
+enum ChannelStage {
+    kChannelOk, kChannelNoService, kChannelAssociateFailed, kChannelTransactFailed,
+    kChannelReplyRejected, kChannelNoFd, kChannelGreetingFailed,
+};
+
+struct ChannelAttempt {
+    ChannelStage stage = kChannelNoService;
+    int32_t code = 0;
+    int32_t reply_status = 0;
+};
+
 // The platform forbids new system_server <-> app socket connections. Binder
 // may transfer an already connected pair instead. The private transaction is
 // authenticated by the Java hook before allocation; ordinary PackageManager
 // calls retain their original behavior. No service or SELinux rule is added.
-int RequestPolicyChannel() {
+int RequestPolicyChannel(ChannelAttempt* out) {
 #if defined(__ANDROID__)
     constexpr transaction_code_t kOpenChannel = 0x4b484du;
     constexpr char kDescriptor[] = "android.content.pm.IPackageManager";
     using CheckService = AIBinder* (*)(const char*);
-    // ServiceManager is a platform export, not an NDK link-time API. Missing
-    // export/descriptor support leaves the optional extension inactive.
+    using GetDescriptor = const char* (*)(const AIBinder_Class*);
+    // ServiceManager is a platform export. Retry lookup until it resolves.
     static CheckService check_service = nullptr;
-    static bool resolved_service_manager = false;
-    if (!resolved_service_manager) {
-        resolved_service_manager = true;
+    static GetDescriptor get_descriptor = nullptr;
+    if (check_service == nullptr) {
         void* library = dlopen("libbinder_ndk.so", RTLD_NOW | RTLD_NOLOAD);
         if (library != nullptr) {
             check_service = reinterpret_cast<CheckService>(
                     dlsym(library, "AServiceManager_checkService"));
+            get_descriptor = reinterpret_cast<GetDescriptor>(
+                    dlsym(library, "AIBinder_Class_getDescriptor"));
             // DT_NEEDED retains this library for the resident payload lifetime.
             dlclose(library);
         }
@@ -703,10 +730,14 @@ int RequestPolicyChannel() {
     AIBinder* service = check_service != nullptr ? check_service("package") : nullptr;
     if (service == nullptr) return -1;
 
+    const AIBinder_Class* existing = AIBinder_getClass(service);
+    const char* descriptor = existing != nullptr && get_descriptor != nullptr
+            ? get_descriptor(existing) : nullptr;
+    const bool already_associated = descriptor != nullptr && strcmp(descriptor, kDescriptor) == 0;
     // Only this worker initializes the class. It and the resident hooks have
     // process lifetime; an APK/Java reload never unloads their executable code.
     static AIBinder_Class* channel_class = nullptr;
-    if (channel_class == nullptr) {
+    if (!already_associated && channel_class == nullptr) {
         channel_class = AIBinder_Class_define(kDescriptor,
                 [](void* data) -> void* { return data; }, [](void*) {},
                 [](AIBinder*, transaction_code_t, const AParcel*, AParcel*) {
@@ -716,23 +747,35 @@ int RequestPolicyChannel() {
     int result = -1;
     AParcel* request = nullptr;
     AParcel* reply = nullptr;
-    if (channel_class != nullptr && AIBinder_associateClass(service, channel_class) &&
-            AIBinder_prepareTransaction(service, &request) == STATUS_OK &&
-            AParcel_writeInt32(request, kNativeMonetMagic) == STATUS_OK &&
-            AParcel_writeInt32(request, kNativeMonetProtocolVersion) == STATUS_OK &&
-            AParcel_writeInt32(request, static_cast<int32_t>(getuid())) == STATUS_OK &&
-            AParcel_writeInt32(request, kNativeMonetProfileVersion) == STATUS_OK &&
-            AIBinder_transact(service, kOpenChannel, &request, &reply, 0) == STATUS_OK) {
-        int32_t exception = -1, magic = 0, version = 0, status = -1;
-        if (AParcel_readInt32(reply, &exception) == STATUS_OK && exception == 0 &&
-                AParcel_readInt32(reply, &magic) == STATUS_OK &&
-                static_cast<uint32_t>(magic) == kNativeMonetMagic &&
-                AParcel_readInt32(reply, &version) == STATUS_OK &&
-                version == kNativeMonetProtocolVersion &&
-                AParcel_readInt32(reply, &status) == STATUS_OK && status == 0) {
-            if (AParcel_readParcelFileDescriptor(reply, &result) != STATUS_OK) {
-                if (result >= 0) close(result);
-                result = -1;
+    out->stage = kChannelAssociateFailed;
+    if (already_associated || (channel_class != nullptr && AIBinder_associateClass(service, channel_class))) {
+        out->stage = kChannelTransactFailed;
+        auto& code = out->code;
+        if ((code = AIBinder_prepareTransaction(service, &request)) == STATUS_OK &&
+                (code = AParcel_writeInt32(request, kNativeMonetMagic)) == STATUS_OK &&
+                (code = AParcel_writeInt32(request, kNativeMonetProtocolVersion)) == STATUS_OK &&
+                (code = AParcel_writeInt32(request, static_cast<int32_t>(getuid()))) == STATUS_OK &&
+                (code = AParcel_writeInt32(request, kNativeMonetProfileVersion)) == STATUS_OK &&
+                (code = AIBinder_transact(service, kOpenChannel, &request, &reply, 0)) == STATUS_OK) {
+            out->stage = kChannelReplyRejected;
+            int32_t exception = -1, magic = 0, version = 0;
+            if ((code = AParcel_readInt32(reply, &exception)) == STATUS_OK && exception != 0) {
+                code = exception;
+            } else if (code == STATUS_OK &&
+                    (code = AParcel_readInt32(reply, &magic)) == STATUS_OK &&
+                    static_cast<uint32_t>(magic) == kNativeMonetMagic &&
+                    (code = AParcel_readInt32(reply, &version)) == STATUS_OK &&
+                    version == kNativeMonetProtocolVersion &&
+                    (code = AParcel_readInt32(reply, &out->reply_status)) == STATUS_OK &&
+                    out->reply_status == 0) {
+                code = AParcel_readParcelFileDescriptor(reply, &result);
+                if (code != STATUS_OK || result < 0) {
+                    if (result >= 0) close(result);
+                    result = -1;
+                    out->stage = kChannelNoFd;
+                } else {
+                    out->stage = kChannelOk;
+                }
             }
         }
     }
@@ -741,32 +784,41 @@ int RequestPolicyChannel() {
     AIBinder_decStrong(service);
     return result;
 #else
+    (void)out;
     return -1;
 #endif
 }
 
-bool IsLauncherProcess() {
-    // argv[0] must end at its own NUL, not at a truncated read or name prefix.
-    char name[sizeof(kLauncherProcess)] = {};
-    FILE* file = fopen("/proc/self/cmdline", "re");
-    if (file == nullptr) return false;
-    const size_t length = fread(name, 1u, sizeof(name), file);
-    fclose(file);
-    return length == sizeof(name) &&
-            memcmp(name, kLauncherProcess, sizeof(name)) == 0;
-}
-
 bool AuthenticatePeer(int fd) {
+#if defined(__ANDROID__)
+    enum class PeerCheck { Ok, Credentials, Security };
+    static PeerCheck last_check = PeerCheck::Ok;
+#endif
     ucred credentials{};
     socklen_t length = sizeof(credentials);
     if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials, &length) != 0 ||
             length != sizeof(credentials) || credentials.uid != kSystemUid) {
+#if defined(__ANDROID__)
+        if (last_check != PeerCheck::Credentials) {
+            __android_log_print(ANDROID_LOG_WARN, "KeiHomeMonet",
+                    "policy peer rejected: peercred uid=%u len=%u", credentials.uid, length);
+            last_check = PeerCheck::Credentials;
+        }
+#endif
         return false;
     }
     char context[sizeof(kSystemServerContext)] = {};
     length = sizeof(context);
-    if (getsockopt(fd, SOL_SOCKET, SO_PEERSEC, context, &length) != 0) return false;
-    return IsSystemServerPeer(credentials.uid, context, length);
+    const bool authenticated = getsockopt(fd, SOL_SOCKET, SO_PEERSEC, context, &length) == 0 &&
+            IsSystemServerPeer(credentials.uid, context, length);
+#if defined(__ANDROID__)
+    if (!authenticated && last_check != PeerCheck::Security) {
+        __android_log_print(ANDROID_LOG_WARN, "KeiHomeMonet",
+                "policy peer rejected: peersec len=%u", length);
+    }
+    last_check = authenticated ? PeerCheck::Ok : PeerCheck::Security;
+#endif
+    return authenticated;
 }
 
 #endif  // defined(__linux__)
@@ -893,12 +945,12 @@ bool Transfer(int fd, const uint8_t* bytes, size_t length, uint64_t deadline, Po
 #endif
 
 #if defined(__linux__)
-void HandleConnection(ServerState* server, int fd, uint64_t accepted_at) {
-    if (!AuthenticatePeer(fd)) return;
+bool HandleConnection(ServerState* server, int fd, uint64_t accepted_at) {
+    if (!AuthenticatePeer(fd)) return false;
     const timeval timeout{1, 0};
     if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 ||
             setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) != 0) {
-        return;
+        return false;
     }
     const uint64_t greeting_deadline = accepted_at +
             uint64_t{kNativeMonetIoTimeoutMs} * kNanosecondsPerMs;
@@ -909,18 +961,26 @@ void HandleConnection(ServerState* server, int fd, uint64_t accepted_at) {
     WriteLe32(greeting + 8u, server->uid);
     WriteLe32(greeting + 12u, advertised_capabilities);
     if (!Transfer(fd, greeting, sizeof(greeting), greeting_deadline, &server->policies)) {
-        return;
+        return false;
     }
+#if defined(__ANDROID__)
+    static bool logged_greeting = false;
+    if (!logged_greeting) {
+        __android_log_print(ANDROID_LOG_INFO, "KeiHomeMonet",
+                "policy greeting sent: pid=%d capabilities=0x%x", server->pid, advertised_capabilities);
+        logged_greeting = true;
+    }
+#endif
     BufferedSocketReader reader(fd, &server->policies);
     for (;;) {
         const uint64_t idle_start = NowNs();
-        if (idle_start == 0u) return;
+        if (idle_start == 0u) break;
         if (!reader.HasBuffered() && WaitForFd(fd, POLLIN, idle_start + 60000u * kNanosecondsPerMs,
-                &server->policies) != WaitResult::Ready) return;
+                &server->policies) != WaitResult::Ready) break;
         const uint64_t request_start = NowNs();
-        if (request_start == 0u) return;
+        if (request_start == 0u) break;
         const uint64_t deadline = request_start + uint64_t{kNativeMonetIoTimeoutMs} * kNanosecondsPerMs;
-        if (!reader.EnsureBuffered(deadline)) return;  // EOF between requests is a clean disconnect.
+        if (!reader.EnsureBuffered(deadline)) break;  // EOF between requests is a clean disconnect.
         const bool accepted = DispatchRequest(&server->policies,
                 [&](void* bytes, size_t length) { return reader.ReadExactly(bytes, length, deadline); },
                 [&] {
@@ -936,17 +996,21 @@ void HandleConnection(ServerState* server, int fd, uint64_t accepted_at) {
         WriteLe32(ack, kNativeMonetMagic);
         WriteLe32(ack + 4u, kNativeMonetProtocolVersion);
         WriteLe32(ack + 8u, accepted ? 0u : 1u);
-        if (!Transfer(fd, ack, sizeof(ack), deadline, &server->policies) || !accepted) return;
+        if (!Transfer(fd, ack, sizeof(ack), deadline, &server->policies) || !accepted) break;
         // Close after ACK if a lazy library (e.g. librust_maml_sdk) installed new hooks so the
         // next connection advertises the updated capability bitmask immediately.
-        if (GreetingCapabilities() != advertised_capabilities) return;
+        if (GreetingCapabilities() != advertised_capabilities) break;
     }
+    return true;
 }
 
 void* PolicyWorker(void* data) {
     auto* server = static_cast<ServerState*>(data);
     if (getpid() == server->pid && getuid() == server->uid && IsLauncherProcess()) {
-        uint32_t retry_ms = 250u;
+        uint32_t retry_ms = kMinPolicyRetryMs;
+#if defined(__ANDROID__)
+        ChannelAttempt last_attempt{kChannelOk};
+#endif
         for (;;) {
 #if defined(__ANDROID__)
             // This worker exists only after launcher specialization. Starting
@@ -957,25 +1021,42 @@ void* PolicyWorker(void* data) {
             const uint64_t now = NowNs();
             if (now == 0u) break;
             MaintainPolicy(&server->policies, now);
-            const int connection = RequestPolicyChannel();
-            if (connection < 0) {
-                // A retiring Java owner closes its pair and temporarily
-                // rejects acquisition. The successor can accept automatically.
-                const uint64_t after_request = NowNs();
-                if (after_request == 0u) break;
-                MaintainPolicy(&server->policies, after_request);
-                const uint64_t delay_ns = NextMaintenanceWake(&server->policies,
-                        after_request + retry_ms * kNanosecondsPerMs) - after_request;
-                timespec delay{static_cast<time_t>(delay_ns / 1000000000u),
-                               static_cast<long>(delay_ns % 1000000000u)};
-                nanosleep(&delay, nullptr);
-                if (retry_ms < 4000u) retry_ms *= 2u;
+            ChannelAttempt attempt;
+            const int connection = RequestPolicyChannel(&attempt);
+            if (connection >= 0) {
+                const uint64_t accepted_at = NowNs();
+                const bool greeted = accepted_at != 0u && HandleConnection(server, connection, accepted_at);
+                close(connection);  // Only the worker owns accepted descriptors.
+                if (!greeted) attempt.stage = kChannelGreetingFailed;
+            }
+#if defined(__ANDROID__)
+            if (attempt.stage != kChannelOk && (attempt.stage != last_attempt.stage ||
+                    attempt.code != last_attempt.code || attempt.reply_status != last_attempt.reply_status)) {
+                constexpr const char* stages[] = {
+                    "ok", "package service unavailable", "class association failed", "transaction failed",
+                    "reply rejected", "missing FD", "greeting failed",
+                };
+                __android_log_print(ANDROID_LOG_WARN, "KeiHomeMonet",
+                        "policy channel: %s code=%d broker_status=%d",
+                        stages[attempt.stage], attempt.code, attempt.reply_status);
+            }
+            last_attempt = attempt;
+#endif
+            if (attempt.stage == kChannelOk) {
+                retry_ms = kMinPolicyRetryMs;
                 continue;
             }
-            retry_ms = 250u;
-            const uint64_t accepted_at = NowNs();
-            if (accepted_at != 0u) HandleConnection(server, connection, accepted_at);
-            close(connection);  // Only the worker owns accepted descriptors.
+            // A retiring Java owner closes its pair and temporarily rejects acquisition.
+            const uint64_t after_request = NowNs();
+            if (after_request == 0u) break;
+            MaintainPolicy(&server->policies, after_request);
+            if (attempt.reply_status == kBrokerStatusBusy) retry_ms = kMinPolicyRetryMs;
+            const uint64_t delay_ns = NextMaintenanceWake(&server->policies,
+                    after_request + retry_ms * kNanosecondsPerMs) - after_request;
+            timespec delay{static_cast<time_t>(delay_ns / 1000000000u),
+                           static_cast<long>(delay_ns % 1000000000u)};
+            nanosleep(&delay, nullptr);
+            retry_ms = NextPolicyRetryMs(retry_ms, attempt.reply_status);
         }
     }
     free(server->decode_scratch);
@@ -986,7 +1067,6 @@ void* PolicyWorker(void* data) {
         server->policies.*(slot.expires_at) = 0u;
     }
     PublishPolicy(&server->policies, nullptr);
-    __atomic_store_n(&g_server_state, kServerFailed, __ATOMIC_RELEASE);
     // With the public pointer null, new readers cannot prolong access to an old
     // snapshot. Wait without holding any socket; process exit needs no action.
     while (server->policies.retired != nullptr) {
@@ -995,6 +1075,7 @@ void* PolicyWorker(void* data) {
         ReclaimDrainedPolicies(&server->policies);
     }
     free(server);
+    __atomic_store_n(&g_server_state, kServerStopped, __ATOMIC_RELEASE);
     return nullptr;
 }
 
@@ -1021,8 +1102,8 @@ bool StartLocked() {
                                 : EINVAL;
     if (attributes_ready) pthread_attr_destroy(&attributes);
     if (result != 0) {
-        __atomic_store_n(&g_server_state, kServerFailed, __ATOMIC_RELEASE);
         free(server);
+        __atomic_store_n(&g_server_state, kServerStopped, __ATOMIC_RELEASE);
         return false;
     }
     return __atomic_load_n(&g_server_state, __ATOMIC_ACQUIRE) == kServerRunning;
@@ -1030,6 +1111,19 @@ bool StartLocked() {
 
 #endif  // defined(__linux__)
 }  // namespace
+
+bool IsLauncherProcess() {
+#if defined(__linux__)
+    char name[sizeof(kLauncherProcess)] = {};
+    FILE* file = fopen("/proc/self/cmdline", "re");
+    if (file == nullptr) return false;
+    const size_t length = fread(name, 1u, sizeof(name), file);
+    fclose(file);
+    return IsLauncherCmdline(name, length);
+#else
+    return false;
+#endif
+}
 
 bool StartNativeMonetPolicyServer() {
 #if defined(__linux__)

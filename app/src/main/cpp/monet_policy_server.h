@@ -136,9 +136,11 @@ inline void ReleaseNativeMonetPolicy() {
     __atomic_fetch_sub(&kh_monet_readers, uint32_t{1}, __ATOMIC_RELEASE);
 }
 
-// Call only from the target libapp child AFTER the caller has validated and
-// installed its native hooks. This function additionally requires argv[0] to
-// equal com.miui.home; it never starts in hyos_spawner or injects/loads code.
+bool IsLauncherProcess();
+
+// Call from the target libapp child after native hook setup. The greeting
+// advertises the installed capabilities, including zero for status-only use.
+// Requires argv[0] to equal com.miui.home; it never starts in hyos_spawner.
 // Idempotent for this process. Failure leaves an initially null policy null,
 // so hooks must preserve original behavior whenever kh_monet_policy is null.
 // The detached worker owns its descriptors for the process lifetime; no signal,

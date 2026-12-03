@@ -1261,6 +1261,19 @@ void TestLauncherLabelCommands() {
 }
 
 int main() {
+    assert(IsLauncherCmdline("com.miui.home", 13u));
+    assert(IsLauncherCmdline("com.miui.home", 14u));
+    constexpr char padded[] = "com.miui.home\0\0\0";
+    assert(IsLauncherCmdline(padded, sizeof(padded)));
+    constexpr char suffix[] = "com.miui.home:safe_mode";
+    assert(!IsLauncherCmdline(suffix, sizeof(suffix)));
+    assert(!IsLauncherCmdline(suffix, 14u));
+    assert(!IsLauncherCmdline("com.miui.hom", 12u));
+    assert(NextPolicyRetryMs(250u, 0) == 500u);
+    assert(NextPolicyRetryMs(500u, 1) == 1000u);
+    assert(NextPolicyRetryMs(1000u, 3) == 1000u);
+    assert(NextPolicyRetryMs(250u, 2) == 250u);
+    assert(NextPolicyRetryMs(1000u, 2) == 250u);
     assert(!StartNativeMonetPolicyServer());  // This host is not com.miui.home.
     assert(__atomic_load_n(&kh_monet_policy, __ATOMIC_ACQUIRE) == nullptr);
     assert(InstalledCapabilities() == 0u);

@@ -1,11 +1,20 @@
 # Native launcher compatibility matrix
 
-The latest added Phone fixture (2026-12-01) is **0311**,
+The latest added Phone fixture (2026-12-04) is **0330**,
+`RELEASE-8.01.03.330-261102-11241730-R`. The
+[0330 compatibility record](launcher-0330-compatibility.md) extends the retained
+Phone inventory to 16 builds, adds `0330` contracts to Monet selection and
+`RawImage` recovery, deduplicates `FindRoles` candidate counting by `(pc, role)`,
+normalizes 3 pool-load immediates on `AospMarqueeText` resident-wrapper labels,
+supports `MOVK x17` widening in Dock/host-style dispatch generators, and
+records in-place physical Xiaomi 17 Pro acceptance (`capabilities=0x33ff`).
+
+The previous added Phone fixture (2026-12-01) was **0311**,
 `RELEASE-8.01.03.311-261102-11302004-R`. The
-[0311 compatibility record](launcher-0311-compatibility.md) extends the retained
-Phone inventory to 15 builds, adds the `IconComposer.applyStyle` callee delta in
-Monet selection, verifies all remaining native roles and linked ARM64 bridges
-unchanged, and records in-place physical Xiaomi 17 Pro acceptance (`0x1FF`).
+[0311 compatibility record](launcher-0311-compatibility.md) extended the retained
+Phone inventory to 15 builds, added the `IconComposer.applyStyle` callee delta in
+Monet selection, verified remaining native roles and linked ARM64 bridges, and
+recorded in-place physical Xiaomi 17 Pro acceptance (`0x1FF`).
 
 The previous added Phone fixture (2026-11-28) is **9263**,
 `RELEASE-8.01.02.9263-261013-11192009-R`. The

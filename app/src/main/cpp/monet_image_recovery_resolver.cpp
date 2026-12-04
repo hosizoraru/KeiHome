@@ -119,11 +119,16 @@ bool FindRoles(const MonetSelectionImageView& v, Match* out, unsigned* failed_ro
         // only a candidate entry prefix needs the full pattern table.
         for (uintptr_t pc = r.begin; pc <= r.begin+r.size-16; pc += 4) {
             if (!kEntryFilter.MayMatch(pc)) continue;
+            uint32_t seen_roles = 0;
             for (const auto& p : kPatterns) {
                 if (memcmp(reinterpret_cast<const void*>(pc), p.prefix, sizeof(p.prefix))) continue;
-                if (++candidates[p.role] > 4096) {
-                    *failed_role = p.role;
-                    return false;
+                const uint32_t bit = 1u << p.role;
+                if ((seen_roles & bit) == 0u) {
+                    seen_roles |= bit;
+                    if (++candidates[p.role] > 4096) {
+                        *failed_role = p.role;
+                        return false;
+                    }
                 }
                 if (!Matches(v, pc, p)) continue;
                 if (out[p.role].pc && out[p.role].pc != pc) {

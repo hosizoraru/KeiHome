@@ -2110,6 +2110,15 @@ bool ResolveLauncherGlassMaterialChooseSites(const IconHighlightImage& image,
     return true;
 }
 
+bool MatchNativeStyleEver(const Reader& r, size_t at) {
+    constexpr size_t kSplit = 40;
+    constexpr WordMask kMovkX17{0xf2a00011u, 0xffe0001fu};
+    const size_t tail = kh::arm64::MatchWords(r.im, at + kSplit * 4, &kMovkX17, 1) ? 4 : 0;
+    return kh::arm64::MatchWords(r.im, at, kNativeStyleEver, kSplit) &&
+           kh::arm64::MatchWords(r.im, at + kSplit * 4 + tail, kNativeStyleEver + kSplit,
+                                 (sizeof(kNativeStyleEver) / sizeof(kNativeStyleEver[0])) - kSplit);
+}
+
 bool ResolveLauncherGlassMaterialFolderRefresh(const IconHighlightImage& image,
         const LauncherGlassMaterialProfile& material,
         LauncherGlassMaterialFolderRefreshProfile* out, const char** why) {
@@ -2188,7 +2197,7 @@ bool ResolveLauncherGlassMaterialFolderRefresh(const IconHighlightImage& image,
             !r.Match(p.stateSetState, kNativeStyleStateSet) ||
             !r.Match(p.closureAllocator, kNativeStyleClosure) ||
             r.Call(init + 0x12c) != p.closureAllocator ||
-            !r.Match(ever, kNativeStyleEver) ||
+            !MatchNativeStyleEver(r, ever) ||
             !(r.Match(p.buildChild, kNativeStyleChild) ||
                     r.Match(p.buildChild, kNativeStyleChildOld)) ||
             !p.observerDescriptorSlot ||

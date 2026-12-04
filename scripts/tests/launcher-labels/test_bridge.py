@@ -293,11 +293,11 @@ def execute_refresh(template, entries, p, high, revision, notified, grid_state, 
 
 
 def execute_page(template, entries, p, high, visible, pressure=False, relocate=False,
-                 editing=False, controller_state="ready", relocate_editor=False):
+                 editing=False, controller_state="ready", relocate_editor=False, mode=1):
     heap = high << 32
     uc = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
     for at, size in [(BRIDGE, 4096), (THREAD, 4096), (FIELDS, 0x10000), (POOL, 0x100000),
-                     (STACK-0x10000, 0x20000), (END, 4096), (heap+0x100000, 0x20000)]:
+                     (POLICY, 4096), (STACK-0x10000, 0x20000), (END, 4096), (heap+0x100000, 0x20000)]:
         uc.mem_map(at, size)
     def put(at, value): uc.mem_write(at, struct.pack("<Q", value & 0xffffffffffffffff))
     def get(at): return struct.unpack("<Q", uc.mem_read(at, 8))[0]
@@ -319,7 +319,8 @@ def execute_page(template, entries, p, high, visible, pressure=False, relocate=F
     put(STACK+p["cellRoot"],source)
     top = heap+0x110000
     put(THREAD+0x60, top); put(THREAD+0x68, top+(0x20 if pressure else 0x1000))
-    config = [0]*24+[p["tickerTag"], CODE+p["visible"], p["cellRoot"], 0,
+    word(POLICY, mode)
+    config = [POLICY] + [0]*23 + [p["tickerTag"], CODE+p["visible"], p["cellRoot"], 0,
                        p["controller"], p["screen"], CODE+p["cell"]+48]
     config += [0]*16
     config[36:38] = [CODE+p["editing"], p["editingSlot"]]
@@ -381,7 +382,7 @@ def execute_page(template, entries, p, high, visible, pressure=False, relocate=F
     uc.emu_start(return_pc,END,count=1000)
     assert len(finished)==1
     assert get(STACK+p["cellRoot"])==expected_source
-    if pressure:
+    if pressure or mode != 1:
         assert calls==[] and uc.reg_read(X[0])==child
         assert get(THREAD+0x60)==top
     else:
@@ -516,6 +517,8 @@ def main():
                         execute_cache(template,entries,p,high,mode,editing,ordinary=ordinary,controller_state=controller_state);total+=1
             for change in (0,2):
                 execute_cache(template,entries,p,high,1,True,relocate=True,change=change);total+=1
+            for mode in (0, 2):
+                execute_page(template, entries, p, high, False, mode=mode); total += 1
             for visible in (False, True):
                 for pressure in (False, True):
                     for relocate in (False, True):

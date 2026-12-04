@@ -46,6 +46,16 @@ def branch(im,pc,link=True):
  w=struct.unpack('<I',im.read(pc,4))[0];assert w&0xfc000000==(0x94000000 if link else 0x14000000)
  return pc+(((w&0x3ffffff)^0x2000000)-0x2000000)*4
 
+def dispatch_biases(words):
+ out=[]
+ for i,w in enumerate(words[:-2]):
+  if w&0xffe0001f!=0xd2800011:continue
+  bias=(w>>5)&65535;j=i+1
+  if j+2<len(words) and words[j]&0xffe0001f==0xf2a00011:
+   bias|=((words[j]>>5)&65535)<<16;j+=1
+  if j+1<len(words) and words[j]==0x8b11001e and words[j+1]==0xf87e7abe:out.append(bias)
+ return out
+
 def clip_identity_oracle(im,clip,super_create,rect_create,glass):
  """Independently bind caller allocation CIDs to named createRenderObject.
 
@@ -99,7 +109,7 @@ def clip_identity_oracle(im,clip,super_create,rect_create,glass):
   except (AssertionError,IndexError):pass
  assert len(tables)==1;table=tables[0]
  [(mount,z)]=im.syms['RenderObjectElement.mount'];words=struct.unpack('<'+'I'*(z//4),im.read(mount,z))
- biases=[(w>>5)&65535 for i,w in enumerate(words[:-2]) if w&0xffe0001f==0xd2800011 and words[i+1]==0x8b11001e and words[i+2]==0xf87e7abe]
+ biases=dispatch_biases(words)
  cids=[]
  for pc in (super_create,rect_create):
   # The reviewed adaptive caller has two allocator calls. Identify each by
@@ -118,7 +128,7 @@ def clip_identity_oracle(im,clip,super_create,rect_create,glass):
  [(at,z)]=im.syms['StatefulWidget.createElement'];words=struct.unpack('<'+'I'*(z//4),im.read(at,z))
  calls=[at+i*4 for i,w in enumerate(words) if w&0xfc000000==0x94000000]
  ctor=branch(im,calls[-1]);words=struct.unpack('<64I',im.read(ctor,256))
- biases=[(w>>5)&65535 for i,w in enumerate(words[:-2]) if w&0xffe0001f==0xd2800011 and words[i+1]==0x8b11001e and words[i+2]==0xf87e7abe]
+ biases=dispatch_biases(words)
  a,c=struct.unpack('<II',im.read(branch(im,glass+0x138),8))
  assert a&0xffe0001f==0xd2800002 and c&0xffe0001f==0xf2a00002
  tag=((a>>5)&65535)|((c>>5)&65535)<<16;cid=tag>>12

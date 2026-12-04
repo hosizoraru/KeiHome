@@ -62,7 +62,7 @@ def main():
             "NativeStyleStateSet": (state_set, 0x14c),
             "NativeStyleClosure": (closure, 0x4c),
             "NativeStyleModeWriter": (writer, writer_size),
-            "NativeStyleEver": (ever, ever_size),
+            "NativeStyleEverWide" if ever_size == 0xfc else "NativeStyleEver": (ever, ever_size),
             "NativeStyleRefresh": (refresh, 0x38),
             "NativeStyleConfigAllocator": (config_allocator, 0x30),
             ("NativeStyleChildOld" if version == "7722" else "NativeStyleChild"): (child, child_size),
@@ -80,8 +80,11 @@ def main():
                     mask = 0xffc003ff
                 # The native GDT selector number is relocated with the class
                 # universe. Keep the MOV/register and following dispatch flow.
-                if role == "NativeStyleEver" and off == 0x9c:
+                if role in ("NativeStyleEver", "NativeStyleEverWide") and off == 0x9c:
                     assert w & 0xffe0001f == 0xd2800011
+                    mask = 0xffe0001f
+                if role == "NativeStyleEverWide" and off == 0xa0:
+                    assert w & 0xffe0001f == 0xf2a00011
                     mask = 0xffe0001f
                 if role == "NativeStyleConfigAllocator" and off == 0x18:
                     assert w & 0xffc003ff == 0xf100013f

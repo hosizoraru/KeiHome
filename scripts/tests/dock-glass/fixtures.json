@@ -54,7 +54,12 @@
   },
   "0311": {
     "inner": "0x120dfe4",
-    "outer": "0x120d7ec",
+    "outer": "0x120d79c",
+    "phone_size": "0x3a0"
+  },
+  "0330": {
+    "inner": "0x138dfe4",
+    "outer": "0x138d79c",
     "phone_size": "0x3a0"
   }
 }

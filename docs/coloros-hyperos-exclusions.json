@@ -1,0 +1,6 @@
+{
+  "com.google.android.gms": "ColorOS runtime-uxicons ships an outdated Google Play Store triangle instead of Google Play Services artwork, visually colliding with com.android.vending.",
+  "com.android.phone": "ColorOS runtime-uxicons ships a SIM card icon identical to com.android.stk; HyperOS com.android.phone is Phone Services and should use phone_companion (com.android.incallui) or HyperOS fallback.",
+  "com.android.wifi.dialog": "ColorOS runtime-uxicons ships a generic AOSP Android robot placeholder.",
+  "com.android.clock.sd": "ColorOS runtime-uxicons ships an unrelated third-party logo under the com.android.* namespace."
+}

@@ -249,12 +249,32 @@ class SourceTree:
                 self.dynamic_packages[package] = fancy_names
 
     def select_runtime(self, presets: set[str] | None, runtime_only: bool = False):
-        self.files, self.images = ({}, {}) if runtime_only else (dict(self.firmware_files), dict(self.firmware_images))
+        if runtime_only:
+            self.files, self.images = dict(self.runtime_files), dict(self.runtime_images)
+            return
+        self.files, self.images = dict(self.firmware_files), dict(self.firmware_images)
+        preset_set = presets or set()
+        runtime_by_pkg: dict[str, list[tuple[str, dict]]] = {}
         for key, record in self.runtime_files.items():
-            # findAppDrawable uses product resources first for preset apps, but
-            # the downloaded cache first for third-party apps. Missing files fall through.
-            if key not in self.files or key.split("/", 1)[0] not in (presets or set()):
-                self.files[key], self.images[key] = record, self.runtime_images[key]
+            runtime_by_pkg.setdefault(key.split("/", 1)[0], []).append((key, record))
+        for pkg, entries in runtime_by_pkg.items():
+            prefix = pkg + "/"
+            # Atomic per-package override: a third-party package replaced by runtime cache
+            # drops all firmware files (no mixed day=runtime / night=firmware sources).
+            # A preset package uses firmware exclusively unless firmware has zero files for it.
+            if pkg not in preset_set:
+                for old_key in [k for k in self.files if k.startswith(prefix)]:
+                    self.files.pop(old_key, None)
+                    self.images.pop(old_key, None)
+                for key, record in entries:
+                    self.files[key] = record
+                    if key in self.runtime_images:
+                        self.images[key] = self.runtime_images[key]
+            elif not any(k.startswith(prefix) for k in self.files):
+                for key, record in entries:
+                    self.files[key] = record
+                    if key in self.runtime_images:
+                        self.images[key] = self.runtime_images[key]
 
     def image(self, key: str) -> Image.Image | None:
         path = self.images.get(key)
@@ -400,6 +420,21 @@ def read_aliases(path: Path | None, tree: SourceTree) -> tuple[list[tuple[str, s
             raise ValueError("Alias source must be a package/component string or {package, prefix}")
         result.append((target, package, prefix))
     return result, {"name": path.name, "sha256": sha256(data), "bytes": len(data), "aliases": aliases}
+
+
+def read_exclusions(path: Path | None) -> tuple[set[str], dict | None]:
+    if path is None:
+        return set(), None
+    data = path.read_bytes()
+    exclusions = json.loads(data.decode("utf-8"), object_pairs_hook=unique_json_object)
+    if not isinstance(exclusions, dict):
+        raise ValueError("Exclusions JSON must map package names to non-empty reasons")
+    for package, reason in exclusions.items():
+        if not isinstance(package, str) or not DOTTED_NAME.fullmatch(package):
+            raise ValueError(f"Invalid excluded package: {package}")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError(f"Excluded package must include a non-empty reason: {package}")
+    return set(exclusions), {"name": path.name, "sha256": sha256(data), "bytes": len(data), "exclusions": exclusions}
 
 
 def load_mask(path: Path | None, size: int) -> tuple[Image.Image | None, dict | None]:
@@ -673,6 +708,11 @@ def export_pack(tree: SourceTree, args: argparse.Namespace, style_id: str, art: 
                         "authority": "framework_resource_fallback_service_may_override"}
     tree.select_runtime(presets, getattr(args, "runtime_only", False))
     aliases, alias_proof = read_aliases(args.aliases, tree)
+    excluded_packages, exclusion_proof = read_exclusions(getattr(args, "exclude_packages", None))
+    for component, source_package, _ in aliases:
+        target_package = component.split("/", 1)[0]
+        if target_package in excluded_packages or source_package in excluded_packages:
+            raise ValueError(f"Alias references excluded package: {component} -> {source_package}")
     mask, mask_proof = load_mask(args.mask, args.size)
     if args.mask_provenance:
         if mask_proof is None:
@@ -696,7 +736,7 @@ def export_pack(tree: SourceTree, args: argparse.Namespace, style_id: str, art: 
         files["coloros-mask.png"] = data
         mask_asset = {"path": "coloros-mask.png", "sha256": sha256(data), "size": list(mask.size)}
     records = []
-    originals = tree.candidates()
+    originals = [item for item in tree.candidates() if item[1] not in excluded_packages]
     alias_components = {component for component, _, _ in aliases}
     for component, package, prefix in originals + aliases:
         drawable = "coloros_" + sha256(component.encode("utf-8"))[:24]
@@ -778,7 +818,7 @@ def export_pack(tree: SourceTree, args: argparse.Namespace, style_id: str, art: 
         "source_keys": sorted({Path(key).stem for key in tree.files if key.endswith(".png")}),
         "allApps_packages_without_source_directory": sorted(set(tree.mapping) - set(tree.packages)),
         "preset_packages_proof": preset_proof, "mask_proof": mask_proof, "mask_asset": mask_asset,
-        "aliases_proof": alias_proof, "resource_dump_proof": resource_proof,
+        "aliases_proof": alias_proof, "exclusions_proof": exclusion_proof, "resource_dump_proof": resource_proof,
         "resource_arrays": arrays,
         "dynamic_templates": templates,
         "dynamic_icon_policy": {
@@ -852,6 +892,8 @@ def argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--preset-packages", type=Path, help="Exact complete preset-app service/resource list, one package per line")
     parser.add_argument("--resource-dump", type=Path, help="aapt2 dump resources of the exact oplus-framework-res.apk")
     parser.add_argument("--aliases", type=Path, help="Explicit JSON target-component -> source-package/component (or {package, prefix})")
+    parser.add_argument("--exclude-packages", type=Path,
+                        help="Explicit JSON mapping excluded package names to curation reasons")
     parser.add_argument("--include-static-dynamic", action="store_true",
                         help="Opt into frozen snapshots for packages backed by source fancy manifests (date/time will not update)")
     parser.add_argument("--rec-content-scale", type=float, choices=(1.0, 0.89, 0.82), default=1.0,

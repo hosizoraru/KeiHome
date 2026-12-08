@@ -589,6 +589,38 @@ class ImportColorOSIconsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "DTD/entity"):
             self.tree()
 
+    def test_runtime_cache_replaces_third_party_package_atomically_without_mixed_night_origin(self):
+        self.save("com.third.party", "rec_night", (10, 20, 30, 255))
+        runtime = self.root / "runtime"
+        (runtime / "com.third.party").mkdir(parents=True)
+        Image.new("RGBA", (4, 4), (4, 5, 6, 255)).save(runtime / "com.third.party/recfg.png")
+        tree = IMPORTER.SourceTree(self.source, self.root / "allApps.xml",
+                                   self.root / "oplus-framework.jar", runtime)
+        tree.select_runtime({"com.vendor.preset"})
+        self.assertEqual(tree.files["com.third.party/recfg.png"]["origin"], "runtime")
+        self.assertNotIn("com.third.party/rec_night.png", tree.files)
+        self.assertNotIn("com.third.party/rec_night.png", tree.images)
+
+    def test_exclude_packages_filters_entries_rejects_conflicting_aliases_and_records_proof(self):
+        exclusions = self.root / "exclusions.json"
+        exclusions.write_text(json.dumps({"com.third.party": "Broken runtime artwork"}), encoding="utf-8")
+        path, manifest = self.export(extra=["--exclude-packages", str(exclusions)])
+        components = {row["component"] for row in manifest["entries"]}
+        self.assertNotIn("com.third.party", components)
+        self.assertIn("com.vendor.preset", components)
+        self.assertEqual({"com.third.party": "Broken runtime artwork"}, manifest["exclusions_proof"]["exclusions"])
+        with zipfile.ZipFile(path) as archive:
+            day_filter = ET.fromstring(archive.read("res/xml/appfilter.xml"))
+            self.assertNotIn("ComponentInfo{com.third.party}", {item.get("component") for item in day_filter})
+        bad_source_alias = self.root / "bad-source-alias.json"
+        bad_source_alias.write_text(json.dumps({"com.alias.target": "com.third.party"}), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "excluded package"):
+            self.export(extra=["--exclude-packages", str(exclusions), "--aliases", str(bad_source_alias)])
+        bad_target_alias = self.root / "bad-target-alias.json"
+        bad_target_alias.write_text(json.dumps({"com.third.party/.Main": "com.vendor.preset"}), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "excluded package"):
+            self.export(extra=["--exclude-packages", str(exclusions), "--aliases", str(bad_target_alias)])
+
 
 if __name__ == "__main__":
     unittest.main()

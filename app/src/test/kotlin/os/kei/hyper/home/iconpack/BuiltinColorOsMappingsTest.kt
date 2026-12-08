@@ -152,6 +152,8 @@ class BuiltinColorOsMappingsTest {
     assertSame(withoutProfile, BuiltinColorOsMappings.withAliases(withoutProfile))
     val otherBuiltin = original.copy(builtinKey = "other-builtin")
     assertSame(otherBuiltin, BuiltinColorOsMappings.withAliases(otherBuiltin))
+    val runtimeFallback = original.copy(builtinKey = "coloros-runtime-fallback")
+    assertSame(runtimeFallback, BuiltinColorOsMappings.withAliases(runtimeFallback))
     val result = BuiltinColorOsMappings.withAliases(original)
     assertNull(result.entries.find { it.component == IconPackComponent("org.example.themestore") })
     assertNull(result.entries.find { it.component == IconPackComponent("com.miui.themestore.extra") })

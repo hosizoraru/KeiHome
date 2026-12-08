@@ -52,6 +52,7 @@ def main():
         for art in ("on", "off"):
             args = module.argument_parser().parse_args([
                 "--styles", style, "--art", art, "--aliases", str(ROOT / "docs/coloros-hyperos-aliases.json"),
+                "--exclude-packages", str(ROOT / "docs/coloros-hyperos-exclusions.json"),
                 "--mask", str(mask), "--mask-provenance", str(proof), "--resource-dump", str(dump),
                 "--output", str(generated),
             ])
@@ -63,6 +64,7 @@ def main():
                 args.runtime_only = True
                 args.output = scratch / "runtime-fallback"
                 args.aliases = None
+                args.exclude_packages = ROOT / "docs/coloros-runtime-fallback-exclusions.json"
                 fallback, fallback_manifest = module.export_pack(tree, args, style, art)
                 destination = generated / "coloros-runtime-fallback.zip"
                 destination.write_bytes(fallback.read_bytes())

@@ -16,7 +16,7 @@ GROUPS = {
         "NavigationRuleOverlayTest", "HyperOsGlassProfileTest", "BilibiliFooterTest")),
     "wallpaper-dimming": ("jvm", "Dark-mode wallpaper dimming strengths, multi-display AOD state machine and SystemUI depth effects", (
         "WallpaperAppearancePolicyTest", "WallpaperDimStateMachineTest", "KeyguardDepthDimmingPolicyTest",
-        "WallpaperPreviewCacheTest")),
+        "WallpaperPreviewCacheTest", "WallpaperPresetSyncPolicyTest")),
     "navigation-backdrop-device": ("device", "Native rules, footer sampling, gesture glass and conditional OEM UID fixture", (
         "os.kei.hyper.home.xposed.NavigationBackdropDeviceTest",
         "os.kei.hyper.home.xposed.GestureGlassDeviceTest",

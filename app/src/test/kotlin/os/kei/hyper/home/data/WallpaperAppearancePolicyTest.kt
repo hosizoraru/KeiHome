@@ -73,9 +73,12 @@ class WallpaperAppearancePolicyTest {
     ) { _, method, args ->
       when (method.name) {
         "contains" -> values.containsKey(args[0] as String)
-        "getAll" -> values
+        "getAll" -> throw AssertionError("Unexpected getAll() copy during preference read")
         "getInt" -> (values[args[0] as String] as? Int) ?: args[1]
-        "getString" -> (values[args[0] as String] as? String) ?: args[1]
+        "getString" -> {
+          val value = values[args[0] as String] ?: return@newProxyInstance args[1]
+          value as? String ?: throw ClassCastException("Expected String preference")
+        }
         "getBoolean" -> (values[args[0] as String] as? Boolean) ?: args[1]
         else -> null
       }
@@ -264,6 +267,13 @@ class WallpaperAppearancePolicyTest {
     )
     assertEquals(WallpaperPresetBinding("v1_aaa", null), prefs.light)
     assertEquals(WallpaperPresetBinding("v2:bbb", "m2:unique_b"), prefs.dark)
+
+    // Non-String corruption on one key fails safe to null instead of throwing.
+    val corrupted = WallpaperPresetPreferences.read(
+      fakePreferences(mapOf("light" to 123, "dark" to "v2:bbb", "dark_media" to 456)),
+    )
+    assertNull(corrupted.light)
+    assertEquals(WallpaperPresetBinding("v2:bbb", null), corrupted.dark)
   }
 
   private data class TestPresetEntry(

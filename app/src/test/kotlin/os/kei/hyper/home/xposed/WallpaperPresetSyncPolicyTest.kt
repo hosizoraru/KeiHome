@@ -145,4 +145,71 @@ class WallpaperPresetSyncPolicyTest {
     assertEquals(PresetModeState.IDLE, snap.lightState)
     assertNull(snap.lightStateKey)
   }
+
+  @Test fun configChangedAndSameModeUiModeNoOpInTerminalStates() {
+    val policy = WallpaperPresetSyncPolicy()
+
+    // Terminal MISSING suppresses repeated CONFIG_CHANGED / same-mode UI_MODE_CHANGED, but flips on mode switch.
+    policy.beginApply(darkMode = false, target = light)
+    assertEquals(CompletionDecision.Done(false), policy.onMissing(darkMode = false, target = light, nowMs = 1_000L))
+    assertEquals(PresetModeState.MISSING, policy.snapshot(false).lightState)
+    assertEquals(TriggerDecision.NoOp, policy.onTrigger(SyncTrigger.CONFIG_CHANGED, darkMode = false, target = light, nowMs = 2_000L))
+    assertEquals(TriggerDecision.NoOp, policy.onTrigger(SyncTrigger.UI_MODE_CHANGED, darkMode = false, target = light, nowMs = 2_500L))
+    assertEquals(
+      TriggerDecision.Run(debounceMs = 150L, darkMode = true, target = dark),
+      policy.onTrigger(SyncTrigger.UI_MODE_CHANGED, darkMode = true, target = dark, nowMs = 3_000L),
+    )
+
+    // Terminal AMBIGUOUS and APPLY_FAILED suppress CONFIG_CHANGED too; SETTLED stays NoOp.
+    policy.beginApply(darkMode = true, target = dark)
+    assertEquals(CompletionDecision.Done(false), policy.onAmbiguous(darkMode = true, target = dark))
+    assertEquals(PresetModeState.AMBIGUOUS, policy.snapshot(true).darkState)
+    assertEquals(TriggerDecision.NoOp, policy.onTrigger(SyncTrigger.CONFIG_CHANGED, darkMode = true, target = dark, nowMs = 3_200L))
+
+    policy.beginApply(darkMode = true, target = dark)
+    repeat(WallpaperPresetSyncPolicy.APPLY_RETRY_DELAYS.size) {
+      assertTrue(policy.onApplyCompleted(darkMode = true, target = dark, verified = false, nowMs = 4_000L) is CompletionDecision.RetryAfter)
+      policy.beginApply(darkMode = true, target = dark)
+    }
+    assertEquals(CompletionDecision.Done(false), policy.onApplyCompleted(darkMode = true, target = dark, verified = false, nowMs = 5_000L))
+    assertEquals(PresetModeState.APPLY_FAILED, policy.snapshot(true).darkState)
+    assertEquals(TriggerDecision.NoOp, policy.onTrigger(SyncTrigger.CONFIG_CHANGED, darkMode = true, target = dark, nowMs = 6_000L))
+    assertEquals(TriggerDecision.NoOp, policy.onTrigger(SyncTrigger.UI_MODE_CHANGED, darkMode = true, target = dark, nowMs = 6_500L))
+
+    // Switching back to Light works immediately.
+    assertTrue(policy.onTrigger(SyncTrigger.UI_MODE_CHANGED, darkMode = false, target = light, nowMs = 7_000L) is TriggerDecision.Run)
+    policy.beginApply(darkMode = false, target = light)
+    policy.onAlreadyActive(darkMode = false, target = light)
+    assertEquals(TriggerDecision.NoOp, policy.onTrigger(SyncTrigger.CONFIG_CHANGED, darkMode = false, target = light, nowMs = 7_500L))
+  }
+
+  @Test fun userPresentRecoversApplyFailedOnceAndIgnoresMissing() {
+    val policy = WallpaperPresetSyncPolicy()
+    policy.beginApply(darkMode = false, target = light)
+    assertEquals(CompletionDecision.Done(false), policy.onMissing(darkMode = false, target = light, nowMs = 1_000L))
+    assertEquals(TriggerDecision.NoOp, policy.onTrigger(SyncTrigger.USER_PRESENT, darkMode = false, target = light, nowMs = 2_000L))
+
+    // Reach APPLY_FAILED on Light.
+    assertTrue(policy.onTrigger(SyncTrigger.MANUAL_APPLY, darkMode = false, target = light, nowMs = 3_000L) is TriggerDecision.Run)
+    repeat(WallpaperPresetSyncPolicy.APPLY_RETRY_DELAYS.size) {
+      policy.beginApply(darkMode = false, target = light)
+      assertTrue(policy.onApplyCompleted(darkMode = false, target = light, verified = false, nowMs = 4_000L) is CompletionDecision.RetryAfter)
+    }
+    policy.beginApply(darkMode = false, target = light)
+    assertEquals(CompletionDecision.Done(false), policy.onApplyCompleted(darkMode = false, target = light, verified = false, nowMs = 5_000L))
+    assertEquals(PresetModeState.APPLY_FAILED, policy.snapshot(false).lightState)
+
+    // First unlock attempts recovery once; if it fails again, a second unlock without mode/wallpaper change is NoOp.
+    assertEquals(
+      TriggerDecision.Run(debounceMs = 150L, darkMode = false, target = light),
+      policy.onTrigger(SyncTrigger.USER_PRESENT, darkMode = false, target = light, nowMs = 6_000L),
+    )
+    repeat(WallpaperPresetSyncPolicy.APPLY_RETRY_DELAYS.size) {
+      policy.beginApply(darkMode = false, target = light)
+      assertTrue(policy.onApplyCompleted(darkMode = false, target = light, verified = false, nowMs = 6_500L) is CompletionDecision.RetryAfter)
+    }
+    policy.beginApply(darkMode = false, target = light)
+    assertEquals(CompletionDecision.Done(false), policy.onApplyCompleted(darkMode = false, target = light, verified = false, nowMs = 7_000L))
+    assertEquals(TriggerDecision.NoOp, policy.onTrigger(SyncTrigger.USER_PRESENT, darkMode = false, target = light, nowMs = 8_000L))
+  }
 }

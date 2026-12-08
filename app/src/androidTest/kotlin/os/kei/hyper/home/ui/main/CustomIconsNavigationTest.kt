@@ -2,7 +2,7 @@ package os.kei.hyper.home.ui.main
 
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -66,7 +66,7 @@ class CustomIconsNavigationTest {
     val item = model.customIcons.state.value.selections.firstOrNull()
     assumeTrue("Requires one existing saved choice", item != null)
     rule.onNodeWithTag("custom-icons.search").performTextInput(item!!.packageName)
-    rule.onNodeWithTag("custom-icons.list").performScrollToNode(hasTestTag("custom-icons.saved.${item!!.packageName}"))
+    rule.onNodeWithTag("custom-icons.list").performScrollToNode(hasTestTag("custom-icons.saved.${item.packageName}"))
     rule.onNodeWithTag("custom-icons.saved.${item.packageName}").performClick()
     rule.onNodeWithTag("custom-icons.search").assertIsNotFocused()
     rule.onNodeWithText(text(R.string.custom_icons_edit)).performClick()

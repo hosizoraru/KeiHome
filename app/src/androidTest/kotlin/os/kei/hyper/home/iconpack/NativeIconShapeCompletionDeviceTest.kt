@@ -45,7 +45,7 @@ class NativeIconShapeCompletionDeviceTest {
         val entries = icons(handoff.file)
         val generation = IconGenerationManifest.decode(entries.getValue(IconGenerationManifest.PATH))
         assertEquals(enabled, generation.completeSystemIconConfig)
-        assertEquals(9, generation.schemaVersion)
+        assertEquals(IconGenerationManifest.CURRENT_SCHEMA, generation.schemaVersion)
         if (enabled) NativeIconShapeConfig.validateGenerated(entries.getValue(NativeIconShapeConfig.PATH))
         else assertFalse(entries.containsKey(NativeIconShapeConfig.PATH))
         ConvertedIconArchive.inspect(handoff.file, requireNotNull(handoff.convertedOrigin))

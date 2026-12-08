@@ -8,15 +8,16 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PerfectSmallWordmarkDeviceTest {
   @Test fun retainedSmallCoffeeLettersLiftButRedBrandAndWhiteBadgeKeepTheirInk() {
-    val directory = requireNotNull(
-      InstrumentationRegistry.getArguments().getString("perfectSmallWordmarkFixtures"),
-    ) { "Retained source fixtures are required" }
+    val rawDir = InstrumentationRegistry.getArguments().getString("perfectSmallWordmarkFixtures")
+    assumeNotNull("Retained source fixtures are required", rawDir)
+    val directory = requireNotNull(rawDir)
     val layers = (0..1).map { File(directory, "kfc-$it.png").readBytes() }
     val source = requireNotNull(BitmapFactory.decodeByteArray(layers[1], 0, layers[1].size))
     val foreground = Bitmap.createScaledBitmap(source, 512, 512, true)

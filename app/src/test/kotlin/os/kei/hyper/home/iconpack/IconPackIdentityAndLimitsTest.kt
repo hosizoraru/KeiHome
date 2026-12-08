@@ -125,12 +125,14 @@ class IconPackIdentityAndLimitsTest {
     assertTrue(validNativeIconName("com.example.Main"))
     assertTrue(validNativeIconName("android"))
     assertTrue(validNativeIconName("android#com.android.internal.app.ResolverActivity"))
+    assertTrue(validNativeIconName("a.".padEnd(240, 'a')))
+    assertTrue(validNativeIconName("com." + "あ".repeat(78)))
     assertFalse(validDottedName("com.example.debug#com.example.Main"))
     listOf("#com.example.Main", "com.example#", "a.b#c.d#e.f",
       "a.b#../c.d", "a.b#/c.d", "/a.b#c.d", "a.b#c\\d",
       "a.b#c\u0000d", "Wenet", "icon_mask", "icon_background", "status_bar_toggle_wifi",
       "sym_def_app_icon", "Wenet#com.example.Main", "com.example#Main", "android#Resolver",
-      "a.".padEnd(241, 'a')).forEach {
+      "a.".padEnd(241, 'a'), "com." + "あ".repeat(80)).forEach {
       assertFalse(it, validNativeIconName(it))
       assertFalse(it, NativeArchivePaths.isValidOwner(it))
       assertNull(it, NativeArchivePaths.owner("res/drawable-xxhdpi/$it.png"))

@@ -23,7 +23,7 @@ GROUPS = {
         "os.kei.hyper.home.xposed.FooterSamplingDeviceTest",)),
     "apple-matching": ("jvm", "Conservative matching, explicit retry eligibility and browser selection", (
         "AppleAutoMatchPolicyTest", "AppleMappingSelectionTest", "AppleMappingBrowserTest",
-        "AppleRequestSchedulingTest")),
+        "AppleRequestSchedulingTest", "AppleSystemMappingsTest", "AppleMappingTransferTest")),
     "apple-matching-device": ("device", "Persisted matching history and cached retries", (
         "os.kei.hyper.home.iconpack.apple.AppleBatchMatchingDeviceTest",)),
     "hook-initialization": ("jvm", "Independent startup stages, coalesced work, host loader and API 102 drain", (
@@ -46,6 +46,7 @@ GROUPS = {
         "os.kei.hyper.home.iconpack.NativeDefaultAliasCompletionDeviceTest",)),
     "native-artwork-import": ("jvm", "Raster headers, archive bounds, Perfect resources, idle layer rates and local native admission", (
         "IconPackArchiveTest", "PerfectIconFormatTest", "PerfectLayeredIconTest",
+        "PerfectDynamicIconValidatorTest", "IconPackIdentityAndLimitsTest",
         "LocalNativeIconValidatorTest", "LocalLayerTimeVisualValidatorTest", "LocalLottieIconValidatorTest",
         "ConvertedIconArchiveTest", "LayerProgramIdleRateTest")),
     "native-artwork-import-device": ("device", "Local publication, mixed image previews and native layer rendering", (
@@ -63,6 +64,7 @@ GROUPS = {
         "IconGenerationManifestTest", "IconPackUpdateNoticeTest")),
     "icon-precedence": ("jvm", "Shared resolver precedence, entry ownership, viewport geometry and dynamic artwork identity", (
         "IconMappingPrecedenceContractTest", "IconMappingResolverTest", "IconPackResolutionAndCacheTest",
+        "IconPackIdentityAndLimitsTest", "AppIconProvenanceTest", "ColorOsPackProfileTest",
         "DrawableViewportTest", "ColorOsFlatArtworkGeometryTest", "ForeignTelegramAliasesTest",
         "NativeDayNightIconTest", "CustomIconResourcesTest", "PreservedIconResourcesTest")),
     "list-menus": ("jvm", "Pack filters and stable Perfect resource/preview ordering", (
@@ -79,7 +81,22 @@ GROUPS = {
         "scripts/i18n/check_resources.py",)),
     "coloros-tools": ("python", "ColorOS sync, import, and builtin packing unit tests (Pillow)", (
         "-m", "unittest", "scripts/tests/test_sync_coloros_resources.py",
-        "scripts/tests/test_import_coloros_icons.py", "scripts/tests/test_pack_builtin_icons.py")),
+        "scripts/tests/test_import_coloros_icons.py", "scripts/tests/test_pack_builtin_icons.py",
+        "scripts/tests/test_coloros_curations.py")),
+    "scripts-stdlib": ("python", "Stdlib-only Python tooling, CI classifier, AVD/device inspect, and curation unit tests", (
+        "-m", "unittest",
+        "scripts/tests/test_avd_health.py",
+        "scripts/tests/test_ci_build_required.py",
+        "scripts/tests/test_coloros_curations.py",
+        "scripts/tests/test_deploy_hyperos_avd.py",
+        "scripts/tests/test_deploy_hyperos_reload_capture.py",
+        "scripts/tests/test_device_inspect.py",
+        "scripts/tests/test_gesture_nav_backdrop.py",
+        "scripts/tests/test_launcher_cold_boot.py",
+        "scripts/tests/test_lsposed_reload_parser.py",
+        "scripts/tests/test_pack_builtin_icons.py",
+        "scripts/tests/test_repair_native_calendar_weekdays.py",
+        "scripts/tests/test_retirement_acceptance.py")),
     "release-notes": ("jvm", "Fresh installs, real upgrades, skipped releases and acknowledgment", (
         "ReleaseNotesPolicyTest", "ReleaseNotesMarkdownTest")),
     "ui-release-notes": ("device", "Changelog navigation, persistence, disclosures and large text", (
@@ -192,7 +209,8 @@ GROUPS = {
         "PackEventTimeTest",)),
     "perfect-sync": ("jvm", "Sync history, health, cached source and cancellation", (
         "PerfectIconSyncHealthTest", "PerfectIconRepositoryTest", "PerfectGitRepositoryTest",
-        "PerfectIconGitTest", "PerfectPackStateTest", "PerfectIconStyleMetadataTest")),
+        "PerfectIconGitTest", "PerfectPackStateTest", "PerfectIconStyleMetadataTest",
+        "PerfectPackPreviewCoordinatorTest", "PerfectCustomStaticHelpersTest", "PerfectInstalledIconsTest")),
     "ui-perfect": ("device", "Perfect page options, style actions, transfer status and OS4 confirmations", (
         UI + "PerfectPackUiTest",)),
     "perfect-network": ("jvm", "Git route, proxy policy, cancellation and direct-entry catalog recovery", (
@@ -200,7 +218,7 @@ GROUPS = {
     "icon-completion": ("jvm", "Perfect completion, source sessions, native choice restoration and update detection", (
         "SystemFallbackPreferencesTest", "SystemIconFallbackManifestTest", "SystemFallbackChoicesTest",
         "PerfectFallbackSessionTest", "PerfectIconRepositoryTest", "PerfectGitRepositoryTest",
-        "IconPackUpdateNoticeTest")),
+        "CompletionProbeCoordinatorTest", "IconPackUpdateNoticeTest")),
     "icon-completion-device": ("device", "Perfect/ColorOS export priority and local resource enable checks", (
         "os.kei.hyper.home.iconpack.PerfectCompletionExportDeviceTest",
         "os.kei.hyper.home.ui.main.PerfectCompletionUiTest")),

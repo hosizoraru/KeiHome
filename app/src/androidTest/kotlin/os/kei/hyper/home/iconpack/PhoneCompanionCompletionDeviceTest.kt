@@ -185,7 +185,7 @@ class PhoneCompanionCompletionDeviceTest {
     val pack = requireNotNull(IconPackRepository(context).runtimeFallback())
     val policy = RecommendedPackageIcons(pack.entries, on)
     val missing = targets.filterNot { it.packageName in policy.authoredTargets }
-    assertTrue(missing.isNotEmpty())
+    assertEquals(targets, missing)
     assertEquals(missing, policy.completionTargets())
     for (night in listOf(false, true)) {
       IconPackRenderer(context).open(pack, night, preservedPackages = emptySet(),
@@ -197,10 +197,6 @@ class PhoneCompanionCompletionDeviceTest {
           val service = requireNotNull(session.renderTarget(null, target, 96) {})
           try { assertTrue(phone.sameAs(service)) } finally { service.recycle() }
         } } finally { phone.recycle() }
-        for (target in targets - missing.toSet()) {
-          val authored = pack.entries.first { it.component?.packageName == target.packageName }
-          assertEquals(authored, session.completedEntry(target, authored))
-        }
       }
       val result = IconPackExporter(context, IconPackLimits()).export(pack, emptyList(), night, 96,
         installedOnly = true, preservedPackages = emptySet(), recommendedMappings = on) {}

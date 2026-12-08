@@ -38,7 +38,7 @@ class CustomIconsDeviceTest {
           val key = "coloros-$style-art-${if (enabled) "on" else "off"}"
           val pack = result.packs.single { it.colorOsProfile?.builtin?.key == key }
           assertEquals(key, style, pack.colorOsProfile!!.style)
-          assertEquals(key, enabled, pack.colorOsProfile!!.artPlus)
+          assertEquals(key, enabled, pack.colorOsProfile.artPlus)
           assertTrue(key, pack.entries.isNotEmpty())
         }
       }

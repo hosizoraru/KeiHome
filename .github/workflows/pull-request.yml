@@ -70,6 +70,8 @@ jobs:
           python-version: '3.x'
       - name: Check localization resources
         run: python3 scripts/checks.py i18n --run
+      - name: Run stdlib script tests
+        run: python3 scripts/checks.py scripts-stdlib --run
 
   build-logic:
     name: Test build-logic

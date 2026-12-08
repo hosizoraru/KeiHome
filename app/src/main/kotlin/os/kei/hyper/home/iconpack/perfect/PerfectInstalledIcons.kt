@@ -16,7 +16,7 @@ import os.kei.hyper.home.iconpack.nativeLauncherIconNames
 internal fun perfectInstalledIconNames(
   context: Context,
   recommendedMappings: RecommendedIconMappings = RecommendedIconMappings.snapshot(context),
-): Set<String> = buildSet {
+): Set<String> {
   val launcher = requireNotNull(context.getSystemService(LauncherApps::class.java))
   val targets = launcher.getActivityList(null, Process.myUserHandle()).map { activity ->
     val component = activity.componentName
@@ -24,6 +24,14 @@ internal fun perfectInstalledIconNames(
   }
   val installedApps = context.packageManager.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))
     .mapTo(hashSetOf()) { it.packageName }
+  return perfectInstalledIconNames(targets, installedApps, recommendedMappings)
+}
+
+internal fun perfectInstalledIconNames(
+  targets: List<IconPackComponent>,
+  installedApps: Set<String>,
+  recommendedMappings: RecommendedIconMappings,
+): Set<String> = buildSet {
   val contested = ForeignLauncherClasses.contestedForeignClasses(targets, installedApps)
   targets.forEach { target ->
     if (ForeignLauncherClasses.foreignClass(target) != null) {

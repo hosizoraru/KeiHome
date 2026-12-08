@@ -191,16 +191,16 @@ class PerfectCompletionExportDeviceTest {
           dark = dark, installedOnly = false, preserved = setOf(EXCLUDED.packageName))
         assertEquals(setOf(PRIMARY, COMPLETE, included, OFFLINE, separatePackage), result.exportedTargets.toSet())
         assertFalse("A bare activity stem must not be exported as a synthetic package",
-          IconPackComponent(included.className!!) in result.exportedTargets)
-        f.assertManifest(result, setOf(COMPLETE.packageName, included.className!!,
+          IconPackComponent(included.className) in result.exportedTargets)
+        f.assertManifest(result, setOf(COMPLETE.packageName, included.className,
           OFFLINE.packageName, separatePackage.packageName))
         f.assertSolid(result, PRIMARY, Color.GREEN)
         f.assertPerfect(result, COMPLETE, Color.MAGENTA)
         val fallbackPlate = if (dark) Color.rgb(32, 32, 32) else Color.CYAN
-        f.assertSolid(result, IconPackComponent(included.className!!), fallbackPlate)
+        f.assertSolid(result, IconPackComponent(included.className), fallbackPlate)
         f.assertSolid(result, separatePackage, fallbackPlate)
         ZipFile(result.archive).use { zip ->
-          for (name in listOf(EXCLUDED.packageName, excluded.className!!, external.className!!)) {
+          for (name in listOf(EXCLUDED.packageName, excluded.className, external.className)) {
             assertNull("Preserved package/alias must not be reintroduced: $name",
               zip.getEntry("res/drawable-xxhdpi/$name.png"))
           }
@@ -360,9 +360,8 @@ class PerfectCompletionExportDeviceTest {
     val webp = IconPackComponent("dev.keihome.regression.webp")
     flatTargets += listOf(jpeg, webp)
     artwork["themes/$STYLE/icons/${jpeg.packageName}.png"] = solid(Color.WHITE, 600, 400, Bitmap.CompressFormat.JPEG)
-    val webpFormat = if (Build.VERSION.SDK_INT >= 30) Bitmap.CompressFormat.WEBP_LOSSLESS
-      else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
-    artwork["themes/$STYLE/icons/${webp.packageName}.png"] = solid(Color.WHITE, 400, 600, webpFormat)
+    artwork["themes/$STYLE/icons/${webp.packageName}.png"] = solid(
+      Color.WHITE, 400, 600, Bitmap.CompressFormat.WEBP_LOSSLESS)
 
     fixture(artwork) { f ->
       val input = File(f.root, "native-raster-input.icons").apply {

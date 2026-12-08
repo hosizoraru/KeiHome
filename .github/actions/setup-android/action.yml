@@ -14,7 +14,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Set up Java 21
+    - name: Set up Java ${{ inputs.java-version }}
       uses: actions/setup-java@v6
       with:
         distribution: temurin

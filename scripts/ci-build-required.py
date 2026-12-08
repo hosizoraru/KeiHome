@@ -7,10 +7,8 @@ import sys
 
 
 DOCS_ONLY_FILES = {
-    ".github/README.md",
     "AGENTS.md",
     "CONTRIBUTING.md",
-    "README.md",
     "app/README.md",
     "app/src/main/kotlin/os/kei/hyper/home/iconpack/README.md",
     "build-logic/README.md",

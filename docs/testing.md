@@ -73,7 +73,7 @@ does not automatically run navigation, color editing or native tests.
 | About copy action and scrolling | `ui-about` |
 | Settings search and preview preference placement | `ui-settings-search` |
 | Cache pills, chart layout, reminder editor and resource navigation | `ui-cache` |
-| App log warning, five-second export gate, cancellation and reopening | `ui-log-export` |
+| App log warning, twenty-second export gate, cancellation and reopening | `ui-log-export` |
 | Floating APK/archive import guides, cancellation and picker handoff | `ui-pack-file-import` |
 | Status sheets, freshness, failure recovery and navigation handoff | `ui-status-sheets` |
 | Pack counts, local-copy removal/cancellation and storage navigation | `ui-local-packs` |
@@ -86,9 +86,9 @@ does not automatically run navigation, color editing or native tests.
 | Hook key reuse and authenticated connection contracts | `hook-hot-paths` and the affected cache/host device tests |
 | API102 entry/R8 boundaries | `analyzeReleaseR8Config` and paired real API102 handoffs |
 | Desktop categories, scope viewer and wizard shortcut | `ui-desktop` |
-| Experimental navigation color rules | `navigation-backdrop`; `navigation-backdrop-device` (conditional OEM UID fixture: [prerequisites](gesture-navigation-backdrop.md#experimental-native-rule-feature)); `ui-desktop` for compact/wide entry |
+| Experimental navigation color rules & Bilibili footer | `navigation-backdrop`; `navigation-backdrop-device` (conditional OEM UID fixture: [prerequisites](gesture-navigation-backdrop.md#experimental-native-rule-feature)); `ui-desktop` for compact/wide entry |
 | Desktop capability and acknowledgement summaries | `desktop-state` |
-| Dock/search materials, persistence, leases and protocol | `desktop-materials` |
+| Dock/search materials, dock glass, performance toggles, persistence, leases and protocol | `desktop-materials` |
 | Appearance preferences/recovery | `ui-settings` |
 | Wallpaper dimming strengths, AOD states and SystemUI depth | `wallpaper-dimming` |
 | Monet state machine, custom colors, palette JSON and masks | `monet` |
@@ -108,13 +108,15 @@ does not automatically run navigation, color editing or native tests.
 | Native PNG-named raster content, original MAML and local publication recovery | `native-artwork-import`; `native-artwork-import-device` for Android decoding, isolated import/export/admission and same-process retry |
 | Perfect/ColorOS completion priority, source lifetime and choice restoration | `icon-completion`; `icon-completion-device` for archive and OS4 enable/disable flows |
 | Scope requests and authorization state | `scope`; `ui-scope` for OS4 scope cards and grant states |
+| Builtin schema 2 store, ColorOS profiles and fallback/monochrome geometry | `builtin-icon-store`; `builtin-icon-store-device` on device |
+| ColorOS native dark policy, icon dimming and static appearance lifecycle | `coloros-dark` |
 | Native icon config completion, generation flags and import boundaries | `icon-shape`; `icon-shape-device` for archive and raster checks |
-| Custom mask XML, policy and regeneration identity | `icon-mask` |
-| Mask import, alpha edges and source/export preservation | `icon-mask-device` |
-| Mask child page, real comparison and restore confirmation | `ui-icon-mask`; affected preview screenshot |
+| 4-mode `IconMaskMode`, custom mask XML, schema 33 policy and regeneration identity | `icon-mask` |
+| Mask import, alpha edges, ColorOS fallback and source/export preservation | `icon-mask-device` |
+| 4-mode mask child page, dynamic real comparison and custom mask import/restore | `ui-icon-mask`; affected preview screenshot |
 | Startup pending state, status dashboard and upgrade advice | `startup-status`, `status-pack-shortcut`; `ui-startup-status`, `ui-status`, `ui-upgrade-restart`, `ui-miuix-migration` on device |
 | Third-party notices and license categories | `notice-categories`; `ui-notices` on device |
-| Reload retirement bookkeeping | `hook-lifecycle`; normal deployment/handoff checks when runtime changes |
+| API 102 hot reload, generation retirement and Bilibili cold-start state | `hook-lifecycle`; normal deployment/handoff checks when runtime changes |
 | SystemUI startup isolation and retry | `hook-initialization`; verify fresh feature-ready logs as well as normal API 102 handoff |
 | Localization resources, ColorOS curations and Python build tooling | `i18n`, `scripts-stdlib`, `coloros-tools` (requires Pillow); `ui-i18n` on device |
 | Broad infrastructure/dependency changes or release gate | `release-jvm`, appropriate lint and affected device/native suites |
@@ -179,8 +181,9 @@ do not rerun a full JVM suite merely to package an already checked change.
 ## Localization
 
 `python3 scripts/checks.py i18n --run` audits locale resources with Python only.
-Use `python3 -m unittest discover -s scripts/i18n -p 'test_*.py'` when changing
-the auditor. Neither command invokes Gradle or needs an emulator.
+`scripts-stdlib` also executes `scripts/i18n/test_check_resources.py` (or run
+`python3 -m unittest discover -s scripts/i18n -p 'test_*.py'` directly when
+changing the auditor). Neither command invokes Gradle or needs an emulator.
 
 For shared input-field changes, build and install the matching diagnostic and
 test APKs, then run `python3 scripts/checks.py ui-i18n --serial DEVICE --run`.

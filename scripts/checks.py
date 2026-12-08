@@ -12,8 +12,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 UI = "os.kei.hyper.home.ui.main."
 GROUPS = {
-    "navigation-backdrop": ("jvm", "Opt-in native policy delivery, bounds, glass profile and configuration identity", (
-        "NavigationRuleOverlayTest", "HyperOsGlassProfileTest")),
+    "navigation-backdrop": ("jvm", "Opt-in native policy delivery, bounds, glass profile, configuration identity and Bilibili footer", (
+        "NavigationRuleOverlayTest", "HyperOsGlassProfileTest", "BilibiliFooterTest")),
     "wallpaper-dimming": ("jvm", "Dark-mode wallpaper dimming strengths, multi-display AOD state machine and SystemUI depth effects", (
         "WallpaperAppearancePolicyTest", "WallpaperDimStateMachineTest", "KeyguardDepthDimmingPolicyTest",
         "WallpaperPreviewCacheTest")),
@@ -85,6 +85,8 @@ GROUPS = {
         "scripts/tests/test_coloros_curations.py")),
     "scripts-stdlib": ("python", "Stdlib-only Python tooling, CI classifier, AVD/device inspect, and curation unit tests", (
         "-m", "unittest",
+        "scripts/i18n/test_check_resources.py",
+        "scripts/tests/release-iconpacks/test_gate.py",
         "scripts/tests/test_avd_health.py",
         "scripts/tests/test_ci_build_required.py",
         "scripts/tests/test_coloros_curations.py",
@@ -160,22 +162,35 @@ GROUPS = {
     "generated-pack-retention": ("device", "Perfect publication copies and Apple generation retention", (
         "os.kei.hyper.home.iconpack.PerfectPublicationDeviceTest",
         "os.kei.hyper.home.iconpack.AppleIconRepositoryDeviceTest")),
-    "icon-mask": ("jvm", "Imported XML, shape preservation and generation identity", (
+    "icon-mask": ("jvm", "4-mode IconMaskMode, imported XML, schema 33, shape preservation and generation identity", (
         "NativeIconMaskImportTest", "NativeIconShapeConfigTest", "IconGenerationManifestTest",
-        "IconPackUpdateNoticeTest")),
-    "icon-mask-device": ("device", "Private mask import, alpha-only rendering and preview parity", (
+        "IconPackUpdateNoticeTest", "SystemFallbackPreferencesTest", "IconMaskCacheTest")),
+    "icon-mask-device": ("device", "Private mask import, alpha-only rendering, ColorOS fallback and preview parity", (
         "os.kei.hyper.home.iconpack.CustomIconMaskStoreDeviceTest",
         "os.kei.hyper.home.iconpack.IconMaskPreviewPipelineDeviceTest",
-        "os.kei.hyper.home.iconpack.NativeIconShapeCompletionDeviceTest")),
-    "ui-icon-mask": ("device", "Mask child navigation, comparison and restore confirmation", (
+        "os.kei.hyper.home.iconpack.NativeIconShapeCompletionDeviceTest",
+        "os.kei.hyper.home.iconpack.ColorOsFallbackRendererTest",
+        "os.kei.hyper.home.status.PublishedIconCompositeMaskDeviceTest")),
+    "ui-icon-mask": ("device", "4-mode mask selector, dynamic real comparison and custom mask import/restore", (
         UI + "IconMaskSettingsUiTest",)),
+    "builtin-icon-store": ("jvm", "Schema 2 lossless WebP builtin store, ColorOS profiles and mappings", (
+        "BuiltinIconPackStoreTest", "ColorOsPackProfileTest", "ColorOsGenerationProgressTest",
+        "BuiltinColorOsMappingsTest")),
+    "builtin-icon-store-device": ("device", "On-device schema 2 builtin store, ColorOS fallback and monochrome geometry", (
+        "os.kei.hyper.home.iconpack.BuiltinIconPackStoreDeviceTest",
+        "os.kei.hyper.home.iconpack.ColorOsFallbackRendererTest",
+        "os.kei.hyper.home.iconpack.ColorOsMonochromeGeometryDeviceTest")),
+    "coloros-dark": ("jvm", "ColorOS native dark policy, icon dimming and static appearance lifecycle", (
+        "DarkIconDimmingPolicyTest", "LauncherIconDimmingPreferencesTest", "NativeAppearanceVariantsTest",
+        "ThemeAppearanceVariantsTest", "ConvertedAppearanceVariantsTest", "AppearanceFastSwapTest",
+        "ActiveIconThemeTest", "SystemIconThemeReportTest", "ThemeImportBridgeTest")),
     "ui-about": ("device", "Fixed About copy action, scrolling and hero semantics", (
         UI + "AboutCopyUiTest",)),
     "ui-settings-search": ("device", "Settings search, preview placement and persistence", (
         UI + "SettingsSearchUiTest",)),
     "ui-cache": ("device", "Cache pills, equal chart columns, reminder editor and resource links", (
         UI + "CacheStorageUiTest",)),
-    "ui-log-export": ("device", "App log warning, five-second export gate, cancellation and reopening", (
+    "ui-log-export": ("device", "App log warning, twenty-second export gate, cancellation and reopening", (
         UI + "LogExportConfirmationTest",)),
     "ui-pack-file-import": ("device", "Floating APK/archive import guides, cancellation and picker handoff", (
         UI + "PackFileImportUiTest",)),
@@ -200,8 +215,9 @@ GROUPS = {
         UI + "DesktopNavigationTest", UI + "NavigationBackdropScreenTest")),
     "desktop-state": ("jvm", "Desktop acknowledgement and capability states", (
         "DesktopFeatureStatusTest", "DesktopConnectionCardTest", "LauncherVersionLabelTest")),
-    "desktop-materials": ("jvm", "Material preferences, leases, protocol and independent search acknowledgements", (
+    "desktop-materials": ("jvm", "Material preferences, dock glass, performance toggles, leases and search acknowledgements", (
         "LauncherGlassPreferencesTest", "LauncherGlassControllerTest", "LauncherGlassLeaseTest",
+        "DockGlassPreferencesTest", "DockGlassLeaseTest", "LauncherPerformancePreferencesTest",
         "NativeMonetClientTest", "RuntimeStatusReportTest", "RuntimeSearchGlassAckTest")),
     "ui-settings": ("jvm", "Appearance preferences and recovery", (
         "ThemeEffectsPreferencesTest", "ThemeEffectsStateTest")),
@@ -230,14 +246,16 @@ GROUPS = {
     "icon-shape-device": ("device", "Native archive preservation, completion policy and fallback alpha edges", (
         "os.kei.hyper.home.iconpack.NativeIconShapeCompletionDeviceTest",
         "os.kei.hyper.home.iconpack.SystemIconFallbackEdgeTest")),
-    "hook-lifecycle": ("jvm", "Generation retirement bookkeeping (no device action)", (
-        "ModuleRetirementMaintenanceTest",)),
-    "monet": ("jvm", "Monet state machine, schemes, custom colors, palette JSON, masks, and transport", (
+    "hook-lifecycle": ("jvm", "API 102 hot reload, generation retirement and Bilibili cold-start state", (
+        "ModuleRetirementMaintenanceTest", "ModuleReloadStateTest", "ModuleGenerationTest",
+        "ReloadableRuntimeTest", "RetiredGenerationLedgerTest", "RestartableMonitorTest",
+        "RetiringDisplayListenerExecutorTest", "IconRefreshHotReloadTest", "ConvertedIconReloadTest")),
+    "monet": ("jvm", "Monet state machine, schemes, custom colors, palette JSON, masks, pipelines and transport", (
         "MonetActionTest", "MonetSchemesTest", "MonetCustomColorsTest", "MonetCustomizationTest",
         "MonetColorPolicyTest", "MonetRuntimePolicyTest", "MonetPreservedSelectionTest",
         "GeneratedPalettePublicationTest",
         "LauncherLabelLeaseTest", "NativeMonetClientTest", "NativeMonetSocketBrokerTest",
-        "GenericMonetMaskTest")),
+        "GenericMonetMaskTest", "MonetPackPipelineTest")),
     "release-jvm": ("jvm", "Full JVM suite; opt in for broad changes or releases", ()),
 }
 
@@ -257,7 +275,7 @@ def command_for(group, serial, method):
                 "os.kei.hyper.home.test/androidx.test.runner.AndroidJUnitRunner"]
     command = ["./gradlew", ":app:testDebugUnitTest"]
     for name in classes:
-        command += ["--tests", f"*{name}" + (f".{method}" if method else "")]
+        command += ["--tests", f"*.{name}" + (f".{method}" if method else "")]
     return command + ["--console=plain"]
 
 

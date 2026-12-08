@@ -66,6 +66,7 @@ uint32_t kh_maml_zip_release_installed = 0u;
 uint32_t kh_maml_zip_release_enabled = 0u;
 uint32_t kh_bg_thread_priority_installed = 0u;
 uint32_t kh_bg_thread_priority_enabled = 0u;
+uint32_t kh_recents_white_backing_installed = 0u;
 }
 
 namespace {
@@ -159,8 +160,12 @@ uint32_t InstalledCapabilities() {
     const uint32_t bg_thread_priority =
         __atomic_load_n(&kh_bg_thread_priority_installed, __ATOMIC_ACQUIRE) == 1u
             ? kNativeBgThreadPriorityCapability : 0u;
+    const uint32_t recents_white_backing =
+        __atomic_load_n(&kh_recents_white_backing_installed, __ATOMIC_ACQUIRE) == 1u
+            ? kNativeRecentsWhiteBackingCapability : 0u;
     return monet | materials | labels | dock | glass | wallpaper_reconnect |
-            icon_dimming | maml_zip_share | maml_zip_release | bg_thread_priority;
+            icon_dimming | maml_zip_share | maml_zip_release | bg_thread_priority |
+            recents_white_backing;
 }
 
 uint32_t GreetingCapabilities() {

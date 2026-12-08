@@ -195,6 +195,9 @@ internal fun launcherCapabilityLabelResIds(bits: Int): List<Int> = buildList {
   if (bits and os.kei.hyper.home.status.LauncherRuntimeCapabilities.LABELS != 0) add(R.string.runtime_cap_labels)
   if (bits and os.kei.hyper.home.status.LauncherRuntimeCapabilities.DOCK != 0) add(R.string.runtime_cap_dock)
   if (bits and os.kei.hyper.home.status.LauncherRuntimeCapabilities.GLASS != 0) add(R.string.runtime_cap_glass)
+  if (bits and os.kei.hyper.home.status.LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING != 0) {
+    add(R.string.runtime_cap_recents_white_backing)
+  }
   if (bits and os.kei.hyper.home.status.LauncherRuntimeCapabilities.MAML_ZIP_SHARE != 0) add(R.string.runtime_cap_maml_share)
   if (bits and os.kei.hyper.home.status.LauncherRuntimeCapabilities.MAML_ZIP_RELEASE != 0) add(R.string.runtime_cap_maml_release)
   if (bits and os.kei.hyper.home.status.LauncherRuntimeCapabilities.BG_THREAD_PRIORITY != 0) add(R.string.runtime_cap_bg_thread_priority)

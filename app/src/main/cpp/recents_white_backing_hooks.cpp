@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "recents_white_backing_hooks.h"
 #include "lsposed_hook_backend.h"
+#include "monet_policy_server.h"
 #include "recents_white_backing_profile.h"
 #include "verified_elf_image.h"
 
@@ -87,6 +88,7 @@ bool InstallRecentsWhiteBackingForVerifiedImage(
         return Reject("exact16 expected-byte/protection transaction");
     }
 
+    __atomic_store_n(&kh_recents_white_backing_installed, uint32_t{1}, __ATOMIC_RELEASE);
     __atomic_store_n(&g_install_state, 2u, __ATOMIC_RELEASE);
     __android_log_print(
         ANDROID_LOG_INFO, kTag,

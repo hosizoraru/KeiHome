@@ -20,6 +20,7 @@
     <string name="runtime_cap_labels">标签</string>
     <string name="runtime_cap_dock">托盘</string>
     <string name="runtime_cap_glass">玻璃</string>
+    <string name="runtime_cap_recents_white_backing">最近任务去白底</string>
     <string name="runtime_inactive_user">非当前用户</string>
     <string name="runtime_timed_out">状态查询超时</string>
     <string name="runtime_read_failed">无法读取状态</string>

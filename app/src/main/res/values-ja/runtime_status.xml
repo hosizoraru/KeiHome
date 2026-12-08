@@ -20,6 +20,7 @@
     <string name="runtime_cap_labels">ラベル</string>
     <string name="runtime_cap_dock">ドック</string>
     <string name="runtime_cap_glass">ガラス</string>
+    <string name="runtime_cap_recents_white_backing">最近のタスク白背景抑止</string>
     <string name="runtime_inactive_user">現在のユーザーではありません</string>
     <string name="runtime_timed_out">状態の照会がタイムアウト</string>
     <string name="runtime_read_failed">状態の取得に失敗</string>

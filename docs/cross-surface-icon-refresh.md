@@ -229,3 +229,10 @@ leaking unmasked square bitmaps to SystemUI / Freeform / Taskbar:
   after `InstallMonetFeatureForVerifiedImage` so `MonetSelection` hashes
   pristine `applyStyle` bytes first; on Pad, only this shared Recents fix runs
   on a fresh launcher isolate while Phone-only desktop hooks stay disabled.
+- Diagnostic observability: successful installation sets
+  `kNativeRecentsWhiteBackingCapability` (`16384` / `0x4000`,
+  `LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING`) across both Phone and Pad
+  for the Status UI and native capability reports, while App logs and
+  deduplicated LSPosed handshake diagnostics record `capabilities`, `nativeStale`,
+  the active theme archive's `maskKind` (`FULL_MASK` / `LEGACY` / `NONE`), and
+  pack preparation/import summaries.

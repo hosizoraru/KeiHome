@@ -24,7 +24,8 @@ internal object LauncherRuntimeCapabilities {
   const val MAML_ZIP_RELEASE = 2048
   const val BG_THREAD_PRIORITY = 4096
   const val PERSISTENT_CHANNEL = 8192
-  const val KNOWN = 16383
+  const val RECENTS_WHITE_BACKING = 16384
+  const val KNOWN = 32767
 
   fun isValid(bits: Int): Boolean = bits in 0..KNOWN && (bits and GLASS_PAIR == 0 || bits and GLASS != 0) &&
     (bits and DOCK_HORIZONTAL_PADDING == 0 || bits and (DOCK or DOCK_LAYOUT) == (DOCK or DOCK_LAYOUT))
@@ -220,3 +221,22 @@ internal data class RuntimeStatusUiState(
   val timedOut: Boolean = false,
   val readFailed: Boolean = false,
 )
+
+/**
+ * Returns true when the running `com.miui.home` process started before the installed KeiHome APK
+ * was last updated, so its native `.so` still reflects an older build until the launcher restarts.
+ */
+internal fun launcherNeedsRestartAfterUpdate(
+  launcherStartTicks: Long?,
+  ticksPerSecond: Long,
+  moduleLastUpdateTimeMs: Long,
+  nowWallMs: Long,
+  nowElapsedMs: Long,
+): Boolean {
+  if (launcherStartTicks == null || launcherStartTicks <= 0L || ticksPerSecond <= 0L ||
+    moduleLastUpdateTimeMs <= 0L || nowElapsedMs <= 0L) return false
+  val launcherElapsedMs = launcherStartTicks * 1_000L / ticksPerSecond
+  val bootWallMs = nowWallMs - nowElapsedMs
+  val launcherStartedWallMs = bootWallMs + launcherElapsedMs
+  return launcherStartedWallMs + 2_000L < moduleLastUpdateTimeMs
+}

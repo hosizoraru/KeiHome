@@ -20,6 +20,7 @@
     <string name="runtime_cap_labels">Labels</string>
     <string name="runtime_cap_dock">Dock</string>
     <string name="runtime_cap_glass">Glass</string>
+    <string name="runtime_cap_recents_white_backing">Recents icon backing</string>
     <string name="runtime_inactive_user">User inactive</string>
     <string name="runtime_timed_out">Status query timed out</string>
     <string name="runtime_read_failed">Unable to read status</string>

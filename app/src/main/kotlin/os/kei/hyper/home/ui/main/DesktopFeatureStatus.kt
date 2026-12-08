@@ -22,14 +22,13 @@ internal fun launcherNeedsRestartAfterUpdate(
   moduleLastUpdateTimeMs: Long,
   nowWallMs: Long,
   nowElapsedMs: Long,
-): Boolean {
-  if (launcherStartTicks == null || launcherStartTicks <= 0L || ticksPerSecond <= 0L ||
-    moduleLastUpdateTimeMs <= 0L || nowElapsedMs <= 0L) return false
-  val launcherElapsedMs = launcherStartTicks * 1_000L / ticksPerSecond
-  val bootWallMs = nowWallMs - nowElapsedMs
-  val launcherStartedWallMs = bootWallMs + launcherElapsedMs
-  return launcherStartedWallMs + 2_000L < moduleLastUpdateTimeMs
-}
+): Boolean = os.kei.hyper.home.status.launcherNeedsRestartAfterUpdate(
+  launcherStartTicks = launcherStartTicks,
+  ticksPerSecond = ticksPerSecond,
+  moduleLastUpdateTimeMs = moduleLastUpdateTimeMs,
+  nowWallMs = nowWallMs,
+  nowElapsedMs = nowElapsedMs,
+)
 
 internal fun FrameworkUiState.desktopScopeChecking(): Boolean =
   !readFailed && (checking || (connected && snapshot == null))

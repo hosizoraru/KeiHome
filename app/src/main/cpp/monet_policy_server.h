@@ -24,6 +24,7 @@ constexpr uint32_t kNativeMamlZipShareCapability = 1024u;
 constexpr uint32_t kNativeMamlZipReleaseCapability = 2048u;
 constexpr uint32_t kNativeBgThreadPriorityCapability = 4096u;
 constexpr uint32_t kNativePersistentChannelCapability = 8192u;
+constexpr uint32_t kNativeRecentsWhiteBackingCapability = 16384u;
 constexpr uint32_t kNativeMonetMaxPackages = 512u;
 constexpr uint32_t kNativeMonetMaxPackageLength = 255u;
 constexpr uint32_t kNativeMonetIoTimeoutMs = 2000u;
@@ -117,6 +118,7 @@ extern uint32_t kh_maml_zip_release_installed;
 extern uint32_t kh_maml_zip_release_enabled;
 extern uint32_t kh_bg_thread_priority_installed;
 extern uint32_t kh_bg_thread_priority_enabled;
+extern uint32_t kh_recents_white_backing_installed;
 }
 
 // Reader ABI, including the null-pointer path:

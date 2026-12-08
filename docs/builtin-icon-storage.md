@@ -119,7 +119,9 @@ Release UI/native apply acceptance, artifact metadata, screenshots, cache
 measurement and process identities are recorded separately in
 `.artifacts/research/shared-builtins-20261104/acceptance.json`.
 
-This checkpoint does not test a physical phone. Optional future PNG optimization,
-WebP conversion or a Zstd block codec requires its own pixel/metadata, native
-handoff and Android random-read measurements; the current implementation keeps
-original resource encodings and platform DEFLATE.
+This checkpoint does not test a physical phone. For the **v2 storage overhaul
+plan** (`cwebp -lossless -exact -z 9` benchmarked at **`-46.8%`**, `STORED`
+per-object reads without double DEFLATE, slim runtime manifests, deduplicated
+unmasked layers, generalization across all built-in assets, and the reserved
+single-file external `.kicons` Option B escape hatch), see
+[built-in icon storage v2](builtin-icon-storage-v2.md).

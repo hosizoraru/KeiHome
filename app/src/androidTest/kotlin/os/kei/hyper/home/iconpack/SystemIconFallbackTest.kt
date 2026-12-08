@@ -13,6 +13,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import os.kei.hyper.home.data.IconMaskMode
 import os.kei.hyper.home.data.SystemIconFallback
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.status.IconPackHandoffs
@@ -145,9 +146,11 @@ class SystemIconFallbackTest {
     val targets = os.kei.hyper.home.data.iconPackTargets(context)
     assertTrue("HYOS native system apps have no Android launcher activity",
       IconPackComponent("com.android.thememanager") in targets)
-    val baseline = IconPackExporter(context, IconPackLimits()).export(pack, targets, false, 192) {}
+    val baseline = IconPackExporter(context, IconPackLimits()).export(pack, targets, false, 192,
+      maskPolicy = IconMaskPolicy.original()) {}
     val handoff = IconPackHandoffs.prepare(context, repository, IconPackPreviewRepository(context),
-      pack, targets, IconPackAppearance.SYSTEM, false, SystemIconFallback.DEFAULT)
+      pack, targets, IconPackAppearance.SYSTEM, false, SystemIconFallback.DEFAULT,
+      iconMaskMode = IconMaskMode.OFF, applyCustomIcons = false)
     val inner = File.createTempFile("fallback-pair-", ".zip", context.cacheDir)
     try {
       ConvertedIconArchive.inspect(handoff.file, "CONVERTED_CLASSIC_ZIP", context.cacheDir)
@@ -169,9 +172,6 @@ class SystemIconFallbackTest {
           assertArrayEquals(old.getInputStream(old.getEntry(name)).use { it.readBytes() },
             zip.getInputStream(zip.getEntry(name)).use { it.readBytes() })
         }
-        val directory = File(context.cacheDir, "fallback-qa").apply { mkdirs() }
-        handoff.file.copyTo(File(directory, "default-coloros.mtz"), overwrite = true)
-        File(directory, "manifest.txt").writeBytes(manifest.encode())
       }
     } finally { baseline.archive.delete(); handoff.file.delete(); inner.delete() }
   }

@@ -2,10 +2,8 @@ package os.kei.hyper.home.iconpack
 
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.test.platform.app.InstrumentationRegistry
-import java.io.File
 import java.util.zip.ZipFile
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -33,38 +31,30 @@ class DownloadSystemFallbackDeviceTest {
     try {
       assertTrue("The split UI and service have identical native layered artwork on this fixture",
         actual.sameAs(expected))
-      write("native.png", actual)
     } finally { actual.recycle(); expected.recycle() }
   }
 
   @Test fun everyBuiltinColorOsStyleExportsTheNativeFallbackWithoutAWhitePlate() = runBlocking {
     val packs = IconPackRepository(context).listBuiltins().packs.filter { it.colorOsProfile != null }
     assertTrue(packs.isNotEmpty())
-    val expected = requireNotNull(SystemIconFallbackRenderer(context, SystemIconFallback.DEFAULT)
-      .render(ui, 192) {})
-    try {
-      for (pack in packs) for (dark in listOf(false, true)) {
-        assertFalse("This target must exercise fallback", pack.entries.any { it.component?.packageName == ui.packageName })
-        val result = IconPackExporter(context, IconPackLimits()).export(pack, listOf(ui), dark, 192,
-          systemFallback = SystemIconFallback.DEFAULT, installedOnly = true) {}
-        try {
-          ZipFile(result.archive).use { zip ->
-            val entry = requireNotNull(zip.getEntry("res/drawable-xxhdpi/${ui.packageName}.png"))
-            val actual = zip.getInputStream(entry).use { requireNotNull(BitmapFactory.decodeStream(it)) }
-            try {
-              assertTrue("${pack.builtinKey}, dark=$dark must keep full native artwork",
-                actual.sameAs(expected))
-              write("${pack.builtinKey}-${if (dark) "night" else "day"}.png", actual)
-            } finally { actual.recycle() }
-          }
-          assertNotNull(result.exportedTargets.find { it.packageName == ui.packageName })
-        } finally { result.archive.delete() }
-      }
-    } finally { expected.recycle() }
-  }
-
-  private fun write(name: String, bitmap: Bitmap) {
-    val directory = File(context.cacheDir, "download-fallback-qa").apply { mkdirs() }
-    File(directory, name).outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    val renderer = SystemIconFallbackRenderer(context, SystemIconFallback.DEFAULT, clipOutput = false)
+    for (pack in packs) for (dark in listOf(false, true)) {
+      assertFalse("This target must exercise fallback", pack.entries.any { it.component?.packageName == ui.packageName })
+      val expected = requireNotNull(renderer.render(ui, 192, darkMode = dark) {})
+      val result = IconPackExporter(context, IconPackLimits()).export(pack, listOf(ui), dark, 192,
+        systemFallback = SystemIconFallback.DEFAULT, installedOnly = true,
+        maskPolicy = IconMaskPolicy.original()) {}
+      try {
+        ZipFile(result.archive).use { zip ->
+          val entry = requireNotNull(zip.getEntry("res/drawable-xxhdpi/${ui.packageName}.png"))
+          val actual = zip.getInputStream(entry).use { requireNotNull(BitmapFactory.decodeStream(it)) }
+          try {
+            assertTrue("${pack.builtinKey}, dark=$dark must keep full native artwork",
+              actual.sameAs(expected))
+          } finally { actual.recycle() }
+        }
+        assertNotNull(result.exportedTargets.find { it.packageName == ui.packageName })
+      } finally { result.archive.delete(); expected.recycle() }
+    }
   }
 }

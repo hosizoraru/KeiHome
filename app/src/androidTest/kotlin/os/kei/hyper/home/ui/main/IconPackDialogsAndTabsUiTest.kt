@@ -32,6 +32,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
+import os.kei.hyper.home.data.AppPreferences
+import os.kei.hyper.home.data.ColorOsStyle
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -158,44 +160,58 @@ class IconPackDialogsAndTabsUiTest {
       hasAnyAncestor(hasTestTag("icon-packs.builtin.tabs")))
 
   @Test fun switchingPlatformsStaysOnOnePageAndBackLeavesItOnce() {
-    val model = model()
-    var back = 0
-    var navigation = 0
-    rule.setContent { KeiHomeTheme {
-      PackDestinationScreen(model, "builtin", onBack = { back++ }, onNavigate = { navigation++ })
-    } }
-    tab("HyperOS").assertIsSelected()
-    rule.onNodeWithText(rule.activity.getString(R.string.pack_hyperos)).assertIsDisplayed()
-    rule.onNodeWithTag("icon-packs.coloros.action").assertDoesNotExist()
-    tab("ColorOS").performClick().assertIsSelected()
-    rule.onNodeWithTag("icon-packs.builtin").assertExists()
-    rule.onNodeWithTag("icon-packs.appearance").assertExists()
-    rule.onNodeWithTag("pack-guidance.help.coloros").assertIsDisplayed()
-    rule.onNodeWithTag("icon-packs.coloros.action").assertIsDisplayed()
-    tab("HyperOS").performClick().assertIsSelected()
-    rule.onNodeWithTag("pack-guidance.help.coloros").assertDoesNotExist()
-    rule.onNodeWithTag("icon-packs.coloros.action").assertDoesNotExist()
-    rule.onNodeWithText(rule.activity.getString(R.string.pack_hyperos)).assertIsDisplayed()
-    rule.onNodeWithContentDescription(rule.activity.getString(R.string.pack_back)).performClick()
-    rule.runOnIdle {
-      assertEquals(0, navigation)
-      assertEquals(1, back)
+    val prefs = AppPreferences.get(rule.activity)
+    val previousStyle = prefs.state.value.colorOsStyle
+    prefs.setColorOsStyle(ColorOsStyle.CLASSIC)
+    try {
+      val model = model()
+      var back = 0
+      var navigation = 0
+      rule.setContent { KeiHomeTheme {
+        PackDestinationScreen(model, "builtin", onBack = { back++ }, onNavigate = { navigation++ })
+      } }
+      tab("HyperOS").assertIsSelected()
+      rule.onNodeWithText(rule.activity.getString(R.string.pack_hyperos)).assertIsDisplayed()
+      rule.onNodeWithTag("icon-packs.coloros.action").assertDoesNotExist()
+      tab("ColorOS").performClick().assertIsSelected()
+      rule.onNodeWithTag("icon-packs.builtin").assertExists()
+      rule.onNodeWithTag("icon-packs.appearance").assertExists()
+      rule.onNodeWithTag("pack-guidance.help.coloros").assertIsDisplayed()
+      rule.onNodeWithTag("icon-packs.coloros.action").assertIsDisplayed()
+      tab("HyperOS").performClick().assertIsSelected()
+      rule.onNodeWithTag("pack-guidance.help.coloros").assertDoesNotExist()
+      rule.onNodeWithTag("icon-packs.coloros.action").assertDoesNotExist()
+      rule.onNodeWithText(rule.activity.getString(R.string.pack_hyperos)).assertIsDisplayed()
+      rule.onNodeWithContentDescription(rule.activity.getString(R.string.pack_back)).performClick()
+      rule.runOnIdle {
+        assertEquals(0, navigation)
+        assertEquals(1, back)
+      }
+    } finally {
+      prefs.setColorOsStyle(previousStyle)
     }
   }
 
   @Test fun existingColorOsLinksOpenTheMatchingTabAndSelectionSurvivesRestoration() {
-    val model = model()
-    val restoration = StateRestorationTester(rule)
-    restoration.setContent { KeiHomeTheme {
-      PackDestinationScreen(model, "coloros", onBack = {}, onNavigate = {})
-    } }
-    tab("ColorOS").assertIsSelected()
-    rule.onAllNodesWithText(rule.activity.getString(R.string.pack_builtin)).onFirst().assertExists()
-    tab("HyperOS").performClick().assertIsSelected()
-    restoration.emulateSavedInstanceStateRestore()
-    tab("HyperOS").assertIsSelected()
-    rule.onNodeWithTag("icon-packs.coloros.action").assertDoesNotExist()
-    tab("ColorOS").performClick().assertIsSelected()
-    rule.onNodeWithTag("icon-packs.appearance").assertExists()
+    val prefs = AppPreferences.get(rule.activity)
+    val previousStyle = prefs.state.value.colorOsStyle
+    prefs.setColorOsStyle(ColorOsStyle.CLASSIC)
+    try {
+      val model = model()
+      val restoration = StateRestorationTester(rule)
+      restoration.setContent { KeiHomeTheme {
+        PackDestinationScreen(model, "coloros", onBack = {}, onNavigate = {})
+      } }
+      tab("ColorOS").assertIsSelected()
+      rule.onAllNodesWithText(rule.activity.getString(R.string.pack_builtin)).onFirst().assertExists()
+      tab("HyperOS").performClick().assertIsSelected()
+      restoration.emulateSavedInstanceStateRestore()
+      tab("HyperOS").assertIsSelected()
+      rule.onNodeWithTag("icon-packs.coloros.action").assertDoesNotExist()
+      tab("ColorOS").performClick().assertIsSelected()
+      rule.onNodeWithTag("icon-packs.appearance").assertExists()
+    } finally {
+      prefs.setColorOsStyle(previousStyle)
+    }
   }
 }

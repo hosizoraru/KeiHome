@@ -58,7 +58,7 @@ internal class MaskPreviewPolicyFixture : AutoCloseable {
       IconPackSource.Imported(record), listOf(entry))
     preferences.edit().putStringSet(PreservedIcons.KEY, setOf(base.packageName))
       .putBoolean("complete_system_icon_config", true)
-      .putString("icon_mask_mode", "AUTO").commit()
+      .putString("icon_mask_mode", "CUSTOM").commit()
     writePending(SQUARE)
   }
 

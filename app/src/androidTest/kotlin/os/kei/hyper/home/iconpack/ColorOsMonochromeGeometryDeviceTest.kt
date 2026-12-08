@@ -71,7 +71,8 @@ class ColorOsMonochromeGeometryDeviceTest {
     val pack = pack()
     for (dark in listOf(false, true)) {
       val output = IconPackExporter(context, IconPackLimits()).export(pack, targets, dark, 192,
-        installedOnly = true, preservedPackages = emptySet(), check = {})
+        installedOnly = true, preservedPackages = emptySet(),
+        maskPolicy = IconMaskPolicy.original(), check = {})
       try {
         for (target in targets) {
           val bytes = requireNotNull(output.monochrome[target.packageName]) { "$target missing" }

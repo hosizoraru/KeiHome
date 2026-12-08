@@ -14,6 +14,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import os.kei.hyper.home.data.IconMaskMode
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.status.IconPackHandoffs
 import os.kei.hyper.home.xposed.ConvertedIconArchive
@@ -40,7 +41,8 @@ class NativeIconShapeCompletionDeviceTest {
     for (enabled in listOf(true, false)) {
       val handoff = IconPackHandoffs.prepare(context, repository, previews, pack,
         listOf(IconPackComponent("com.android.settings")), IconPackAppearance.SYSTEM,
-        includePalette = false, installedOnly = true, completeSystemIconConfig = enabled)
+        includePalette = false, installedOnly = true, completeSystemIconConfig = enabled,
+        iconMaskMode = if (enabled) IconMaskMode.AUTO else IconMaskMode.OFF)
       try {
         val entries = icons(handoff.file)
         val generation = IconGenerationManifest.decode(entries.getValue(IconGenerationManifest.PATH))
@@ -81,7 +83,8 @@ class NativeIconShapeCompletionDeviceTest {
         val storedOriginal = stored.readBytes()
         for (enabled in listOf(true, false)) {
           val handoff = IconPackHandoffs.prepare(context, repository, previews, pack, emptyList(),
-            IconPackAppearance.SYSTEM, includePalette = false, completeSystemIconConfig = enabled)
+            IconPackAppearance.SYSTEM, includePalette = false, completeSystemIconConfig = enabled,
+            iconMaskMode = if (enabled) IconMaskMode.AUTO else IconMaskMode.OFF)
           try {
             val entries = icons(handoff.file)
             for ((name, bytes) in supplied) {

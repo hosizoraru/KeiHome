@@ -57,11 +57,13 @@ class FrameworkManagerDeviceTest {
   }
 
   @Test fun opensParasiticManagerFromActualAppUid() = runBlocking {
+    org.junit.Assume.assumeTrue("Requires active LSPosed framework service", FrameworkConnection.service.value != null)
     assertTrue(FrameworkManagerLauncher.requestParasitic(context,
       FrameworkManagerProtocol.MAIN, FrameworkManagerProtocol.LSPOSED))
   }
 
   @Test fun opensParasiticLogsFromActualAppUid() = runBlocking {
+    org.junit.Assume.assumeTrue("Requires active LSPosed framework service", FrameworkConnection.service.value != null)
     assertTrue(FrameworkManagerLauncher.requestParasitic(context,
       FrameworkManagerProtocol.LOGS, FrameworkManagerProtocol.LSPOSED))
   }

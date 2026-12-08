@@ -42,8 +42,9 @@ class SystemAppNameMatcherTest {
 
   @Test fun installedArcticonsExposesSystemNameCandidates() {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
-    val info = context.packageManager.getPackageInfo("com.donnnno.arcticons.daynight", 0)
-    val pack = requireNotNull(AndroidIconPackResources(context).index(info))
+    val info = runCatching { context.packageManager.getPackageInfo("com.donnnno.arcticons.daynight", 0) }.getOrNull()
+    org.junit.Assume.assumeTrue("Install Arcticons DayNight to run real APK matcher test", info != null)
+    val pack = requireNotNull(AndroidIconPackResources(context).index(requireNotNull(info)))
     val matcher = SystemAppNameMatcher(context, pack.entries, true)
     assertNotNull(matcher.match(IconPackComponent("com.miui.securitycenter")))
     assertNotNull(matcher.match(IconPackComponent("com.android.thememanager")))
@@ -53,7 +54,11 @@ class SystemAppNameMatcherTest {
 
   @Test fun realPackExportPrefersNameMatchBeforeSelectedSystemFallback() {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
-    val info = context.packageManager.getPackageInfo("com.donnnno.arcticons.daynight", 0)
+    val resolvedInfo = runCatching {
+      context.packageManager.getPackageInfo("com.donnnno.arcticons.daynight", 0)
+    }.getOrNull()
+    org.junit.Assume.assumeTrue("Install Arcticons DayNight to run real APK matcher test", resolvedInfo != null)
+    val info = requireNotNull(resolvedInfo)
     val index = requireNotNull(AndroidIconPackResources(context).index(info))
     val target = IconPackComponent("com.android.thememanager")
     val pack = IconPackDescriptor("installed:${info.packageName}", index.displayName,

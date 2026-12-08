@@ -52,7 +52,7 @@ import os.kei.hyper.home.ui.components.KeiHomeScaffold
 
 /**
  * Mutation tests use private SharedPreferences and a private document provider/store. Full
- * production route/back/three-column coverage lives in PackSettingsNavigationTest.
+ * production route/back/three-column coverage lives in PackSettingsUiTest.
  */
 class IconMaskSettingsUiTest {
   @get:Rule(order = 0) val foregroundHost = ForegroundComposeHostRule()

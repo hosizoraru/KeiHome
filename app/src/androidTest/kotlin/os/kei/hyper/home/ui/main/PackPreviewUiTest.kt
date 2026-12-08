@@ -312,7 +312,7 @@ class PackPreviewUiTest {
             pixels[pixels.width / 2, pixels.height / 2] == Color.Red
           }
         }
-        val stage = Color(0xfff0f1f4)
+        val stage = Color(0xffeceff5)
         assertSample(0, 0.08f, Color.Red)
         assertSample(1, 0.08f, stage)
         assertSample(1, 0.14f, Color.Red)

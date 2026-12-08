@@ -54,7 +54,7 @@ class ReleaseNotesNavigationTest {
     assertEquals(listOf("1.11.0", "1.10.0"), update.state.value.unreadVersions)
     rule.runOnIdle { backHost.completeBack() }
     rule.waitForIdle()
-    rule.onNodeWithTag("release-notes.screen").assertDoesNotExist()
+    rule.onNodeWithTag("release-notes.page").assertDoesNotExist()
     assertTrue(update.state.value.unreadVersions.isEmpty())
     assertEquals("", update.state.value.pendingVersion)
     assertTrue(ReleaseNotesPreferences(context, storage, "1.11.0+same", true,

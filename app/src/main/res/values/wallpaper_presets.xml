@@ -2,6 +2,9 @@
 <resources>
     <string name="wallpaper_presets_title">Wallpaper presets by appearance</string>
     <string name="wallpaper_presets_summary">Choose a System Personalization preset for light and dark mode.</string>
+    <string name="wallpaper_presets_summary_both">Both light and dark mode presets are configured.</string>
+    <string name="wallpaper_presets_summary_light_only">Light mode preset configured; dark mode keeps the active preset.</string>
+    <string name="wallpaper_presets_summary_dark_only">Dark mode preset configured; light mode keeps the active preset.</string>
     <string name="wallpaper_presets_scope">Enable the System Framework scope to switch wallpaper presets.</string>
     <string name="wallpaper_presets_refresh">Refresh wallpaper presets</string>
     <string name="wallpaper_presets_light">Light mode</string>
@@ -10,10 +13,17 @@
     <string name="wallpaper_presets_current">In use</string>
     <string name="wallpaper_presets_number">Preset %1$d</string>
     <string name="wallpaper_presets_selected">Selected for this mode</string>
+    <string name="wallpaper_presets_selected_both">Selected for light &amp; dark mode</string>
+    <string name="wallpaper_presets_selected_other_light">Selected for light mode</string>
+    <string name="wallpaper_presets_selected_other_dark">Selected for dark mode</string>
+    <string name="wallpaper_presets_applying">Applying wallpaper preset…</string>
+    <string name="wallpaper_presets_applying_item">Applying…</string>
     <string name="wallpaper_presets_loading">Reading System Personalization presets…</string>
     <string name="wallpaper_presets_unavailable">Could not read wallpaper presets. Refresh to try again.</string>
     <string name="wallpaper_presets_empty">Create a wallpaper preset in System Personalization to get started.</string>
     <string name="wallpaper_presets_missing">The saved preset is unavailable. Choose a preset again.</string>
+    <string name="wallpaper_presets_ambiguous">Multiple presets share this wallpaper. Re-select the one you want.</string>
+    <string name="wallpaper_presets_current_unarchivable">HyperOS may not archive the active wallpaper cleanly if you switch away from it.</string>
     <string name="wallpaper_presets_save_failed">Could not confirm the save. Refresh to check your selection.</string>
-    <string name="wallpaper_presets_apply_failed">HyperOS could not apply this preset.</string>
+    <string name="wallpaper_presets_apply_failed">HyperOS could not apply this preset. Tap again to retry.</string>
 </resources>

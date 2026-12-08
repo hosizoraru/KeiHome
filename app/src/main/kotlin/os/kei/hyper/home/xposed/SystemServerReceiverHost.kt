@@ -56,6 +56,9 @@ internal class SystemServerReceiverHost(
 
   val wallpaperPresets = WallpaperPresetMonitor(
     openPreferences = { xposed.getRemotePreferences(WallpaperPresetPreferences.GROUP) },
+    onLog = { priority, message ->
+      xposed.log(priority, LauncherAppsDispatchCoordinator.TAG, "[WallpaperPresets] $message")
+    },
     onFailure = { logFailure("Wallpaper preset operation failed", it) },
   )
 

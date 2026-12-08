@@ -33,6 +33,7 @@ internal class LauncherActivityConfigHook(
     fun onThemeOrResourceChanged(themeChanged: Boolean)
     fun onNightModeChanged(previous: Int, current: Int)
     fun onUiModeChanged()
+    fun onWallpaperDimSurfaceChanged()
     fun onAppearanceSyncRequested()
     fun onPokeLauncher(reason: String): Boolean
     fun onFastSwappedArchive()
@@ -235,7 +236,7 @@ internal class LauncherActivityConfigHook(
       val surfaces = WallpaperSurfaceDimming(loader)
       surfaces.install(
         { id, executable, hooker -> hooks.installOrReplace(id, executable, hooker) },
-        { callbacks.onUiModeChanged() },
+        { callbacks.onWallpaperDimSurfaceChanged() },
         guard,
         lifecycle,
       )

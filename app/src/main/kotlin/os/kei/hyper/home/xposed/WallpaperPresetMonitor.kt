@@ -7,19 +7,24 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Process
 import android.os.SystemClock
 import android.os.UserManager
+import android.util.Log
 import os.kei.hyper.home.BuildConfig
+import os.kei.hyper.home.data.WallpaperPresetBinding
 import os.kei.hyper.home.data.WallpaperPresetPreferences
-import os.kei.hyper.home.data.wallpaperPresetToApply
+import os.kei.hyper.home.data.WallpaperPresetResolution
+import os.kei.hyper.home.data.resolveWallpaperPreset
 import os.kei.hyper.home.status.WallpaperPresetProtocol as Protocol
 
 internal class WallpaperPresetMonitor(
   private val openPreferences: () -> SharedPreferences,
+  private val onLog: (Int, String) -> Unit,
   private val onFailure: (Throwable) -> Unit,
 ) {
   private val lifecycle = RestartableMonitor<Context>(::Watch, onFailure)
@@ -27,100 +32,292 @@ internal class WallpaperPresetMonitor(
   fun start(context: Context) = lifecycle.start(context)
   fun stop() = lifecycle.stop()
   fun awaitStopped(deadline: Long) = lifecycle.awaitStopped(deadline)
+  fun onUiModeChanged() = lifecycle.withWorker { (it as? Watch)?.notifyUiModeChanged() }
 
   private inner class Watch(private val context: Context) : MonitorWorker {
     override val thread = HandlerThread("KeiHomeWallpaperPresets", Process.THREAD_PRIORITY_BACKGROUND).apply {
       contextClassLoader = ClassLoader.getSystemClassLoader()
     }
+    private val applyThread = HandlerThread("KeiHomeWallpaperPresetApply", Process.THREAD_PRIORITY_BACKGROUND).apply {
+      contextClassLoader = ClassLoader.getSystemClassLoader()
+    }
+    override val auxiliaryThreads: List<Thread> get() = listOf(applyThread)
+
     private val handler by lazy { Handler(thread.looper) }
+    private val applyHandler by lazy { Handler(applyThread.looper) }
     private val registrations = MonitorRegistrations()
-    private val presets = HyperOsWallpaperPresets(context)
+    private val presets = HyperOsWallpaperPresets(context, onLog)
+    private val policy = WallpaperPresetSyncPolicy()
+    private val catalogLock = Any()
+
     @Volatile override var closed = false
       private set
     override val cleanupComplete: Boolean get() = closed && registrations.complete
     private var cleanupQueued = false
-    private var preferences: SharedPreferences? = null
-    private var attempted: Pair<Boolean, String>? = null
-    private var applyRetries = 0
-    private var failedKey: String? = null
+    @Volatile private var preferences: SharedPreferences? = null
+    private var prefRetries = 0
     private var catalog: HyperOsWallpaperPresets.Catalog? = null
     private var readAt = 0L
     private var revision = 0L
-    private var retries = 0
-    private val currentUser = ActivityManager::class.java.getMethod("getCurrentUser")
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> schedule() }
 
-    private fun synchronize() {
+    private val currentUser = ActivityManager::class.java.getMethod("getCurrentUser")
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+      if (!closed) handler.post { if (!closed) evaluate(SyncTrigger.PREFS_CHANGED) }
+    }
+    private val scheduledRun = Runnable { runPendingApply() }
+    private val retryRun = Runnable { evaluate(SyncTrigger.RETRY_TIMER) }
+
+    fun notifyUiModeChanged() {
+      if (!closed) handler.post { if (!closed) evaluate(SyncTrigger.UI_MODE_CHANGED) }
+    }
+
+    private fun evaluate(trigger: SyncTrigger) {
       if (closed) return
       if (!available()) {
-        attempted = null
-        applyRetries = 0
-        failedKey = null
+        handler.removeCallbacks(scheduledRun)
+        handler.removeCallbacks(retryRun)
+        policy.onUnavailable(recordFailure = false)
         return
       }
       val prefs = try {
         connectPreferences()
       } catch (failure: Exception) {
-        if (++retries <= 3 && !closed) handler.postDelayed(synchronizeWork, 1_000)
-        else onFailure(failure)
+        if (++prefRetries <= 3 && !closed) {
+          handler.removeCallbacks(retryRun)
+          handler.postDelayed(retryRun, 1_000L)
+        } else {
+          onFailure(failure)
+        }
         return
       }
-      retries = 0
+      prefRetries = 0
       val dark = isDark()
-      val key = WallpaperPresetPreferences.read(prefs).forMode(dark)
-      val selection = key?.let { dark to it }
-      if (attempted != selection) {
-        attempted = selection
-        applyRetries = 0
-        failedKey = null
-      } else if (applyRetries != 1) return
-      if (key == null) return
+      val target = WallpaperPresetPreferences.read(prefs).forMode(dark)
+      val nowMs = SystemClock.elapsedRealtime()
+      when (val decision = policy.onTrigger(trigger, dark, target, nowMs)) {
+        is TriggerDecision.NoOp -> {
+          if (target == null) {
+            handler.removeCallbacks(scheduledRun)
+            handler.removeCallbacks(retryRun)
+            bumpRevision()
+          }
+        }
+
+        is TriggerDecision.DeferWhileApplying -> {
+          if (trigger == SyncTrigger.UI_MODE_CHANGED || trigger == SyncTrigger.MANUAL_APPLY) {
+            onLog(Log.INFO, "Deferring trigger=$trigger dark=$dark until active apply completes")
+          }
+        }
+
+        is TriggerDecision.Run -> {
+          handler.removeCallbacks(scheduledRun)
+          handler.removeCallbacks(retryRun)
+          if (decision.debounceMs <= 0L) {
+            dispatchApply(decision.darkMode, decision.target)
+          } else {
+            handler.postDelayed(scheduledRun, decision.debounceMs)
+          }
+        }
+      }
+    }
+
+    private fun runPendingApply() {
+      if (closed || !available() || policy.inFlight) return
+      val prefs = preferences ?: return
+      val dark = isDark()
+      val target = WallpaperPresetPreferences.read(prefs).forMode(dark)
+      if (target == null) {
+        policy.onTrigger(SyncTrigger.PREFS_CHANGED, dark, null, SystemClock.elapsedRealtime())
+        bumpRevision()
+        return
+      }
+      dispatchApply(dark, target)
+    }
+
+    private fun dispatchApply(darkMode: Boolean, target: WallpaperPresetBinding) {
+      if (closed || !available() || policy.inFlight) return
+      policy.beginApply(darkMode, target)
+      applyHandler.post { executeApply(darkMode, target) }
+    }
+
+    private fun executeApply(darkMode: Boolean, target: WallpaperPresetBinding) {
+      if (closed || !available()) {
+        postToControl {
+          policy.onUnavailable(recordFailure = false)
+          bumpRevision()
+        }
+        return
+      }
       try {
-        val inventory = inventory(force = true)
-        if (closed || !available()) return
-        if (isDark() != dark || WallpaperPresetPreferences.read(prefs).forMode(dark) != key) {
-          attempted = null
-          schedule()
+        val freshCatalog = readAndCacheInventory()
+        if (closed || !available()) {
+          postToControl { policy.onUnavailable(recordFailure = false) }
           return
         }
-        val item = wallpaperPresetToApply(key, inventory.current?.key, inventory.history) { it.key }
-        if (item == null) {
-          applyRetries = 0
+        val latestDark = isDark()
+        val latestTarget = preferences?.let(WallpaperPresetPreferences::read)?.forMode(latestDark)
+        if (latestDark != darkMode || latestTarget != target) {
+          onLog(
+            Log.INFO,
+            "Aborted stale sync before apply (requested dark=$darkMode key=${shortKey(target.key)}, " +
+              "latest dark=$latestDark key=${shortKey(latestTarget?.key)})",
+          )
+          postToControl {
+            policy.onStaleAborted()
+            evaluate(SyncTrigger.RETRY_TIMER)
+          }
           return
         }
-        val applied = presets.apply(item)
-        catalog = null
-        if (applied) applyRetries = 0
-        else recordApplyFailure(key)
+
+        when (
+          val resolution = resolveWallpaperPreset(
+            target = target,
+            current = freshCatalog.current,
+            history = freshCatalog.history,
+            key = { it.key },
+            mediaKey = { it.mediaKey },
+            legacyKey = { it.legacyKey },
+          )
+        ) {
+          is WallpaperPresetResolution.AlreadyActive -> {
+            onLog(
+              Log.INFO,
+              "Preset already active dark=$darkMode tier=${resolution.tier} " +
+                "target=${shortKey(target.key)} current=${shortKey(resolution.entry.key)}",
+            )
+            postToControl {
+              handleCompletion(policy.onAlreadyActive(darkMode, target))
+            }
+          }
+
+          is WallpaperPresetResolution.Ambiguous -> {
+            onLog(
+              Log.WARN,
+              "Preset match ambiguous dark=$darkMode target=${shortKey(target.key)} " +
+                "media=${shortKey(target.mediaKey)}",
+            )
+            postToControl {
+              handleCompletion(policy.onAmbiguous(darkMode, target))
+            }
+          }
+
+          is WallpaperPresetResolution.Missing -> {
+            onLog(
+              Log.WARN,
+              "Preset missing from catalog dark=$darkMode target=${shortKey(target.key)} " +
+                "media=${shortKey(target.mediaKey)} history=${freshCatalog.history.size}",
+            )
+            postToControl {
+              handleCompletion(policy.onMissing(darkMode, target, SystemClock.elapsedRealtime()))
+            }
+          }
+
+          is WallpaperPresetResolution.Apply -> {
+            val entry = resolution.entry
+            onLog(
+              Log.INFO,
+              "Applying preset dark=$darkMode tier=${resolution.tier} id=${entry.id} " +
+                "key=${shortKey(entry.key)} archivable=${freshCatalog.currentArchivable} " +
+                "unsupported=${freshCatalog.currentUnsupported}",
+            )
+            val startedMs = SystemClock.elapsedRealtime()
+            val outcome = presets.apply(entry)
+            val verified = if (outcome == HyperOsWallpaperPresets.ApplyOutcome.Applied) {
+              verifyApplied(entry, target)
+            } else {
+              false
+            }
+            val elapsedMs = SystemClock.elapsedRealtime() - startedMs
+            invalidateInventoryCache()
+            onLog(
+              if (verified) Log.INFO else Log.WARN,
+              "Apply finished dark=$darkMode id=${entry.id} outcome=${outcome.javaClass.simpleName} " +
+                "verified=$verified elapsed=${elapsedMs}ms",
+            )
+            if (outcome is HyperOsWallpaperPresets.ApplyOutcome.Unavailable && outcome.cause != null && !closed) {
+              onFailure(outcome.cause)
+            }
+            postToControl {
+              handleCompletion(
+                policy.onApplyCompleted(darkMode, target, verified, SystemClock.elapsedRealtime()),
+              )
+            }
+          }
+        }
+      } catch (_: InterruptedException) {
+        if (!closed) {
+          postToControl { policy.onStaleAborted() }
+        }
       } catch (failure: Exception) {
-        recordApplyFailure(key)
-        if (!closed) onFailure(failure)
+        if (!closed) {
+          onFailure(failure)
+          postToControl {
+            handleCompletion(
+              policy.onApplyCompleted(darkMode, target, verified = false, SystemClock.elapsedRealtime()),
+            )
+          }
+        }
       } catch (failure: LinkageError) {
-        applyRetries = 0
-        failedKey = key
-        if (!closed) onFailure(failure)
+        if (!closed) {
+          onFailure(failure)
+          postToControl {
+            policy.onUnavailable(recordFailure = true)
+            bumpRevision()
+          }
+        }
       }
     }
 
-    private fun recordApplyFailure(key: String) {
+    private fun verifyApplied(entry: HyperOsWallpaperPresets.Entry, target: WallpaperPresetBinding): Boolean {
+      val verifyDelays = longArrayOf(0L, 300L, 700L)
+      for (delayMs in verifyDelays) {
+        if (closed || Thread.currentThread().isInterrupted) return false
+        if (delayMs > 0L) Thread.sleep(delayMs)
+        val current = try {
+          presets.readCurrent()
+        } catch (_: InterruptedException) {
+          return false
+        } catch (_: Exception) {
+          null
+        } ?: continue
+        val matches = current.key == entry.key ||
+          current.key == target.key ||
+          (current.legacyKey != null && current.legacyKey == target.key) ||
+          (target.mediaKey != null && current.mediaKey == target.mediaKey) ||
+          current.mediaKey == entry.mediaKey
+        if (matches) return true
+      }
+      return false
+    }
+
+    private fun handleCompletion(decision: CompletionDecision) {
       if (closed) return
-      if (++applyRetries == 1) {
-        handler.removeCallbacks(synchronizeWork)
-        handler.postDelayed(synchronizeWork, 1_000)
-      } else {
-        failedKey = key
+      bumpRevision()
+      when (decision) {
+        is CompletionDecision.Done -> {
+          if (decision.runPendingImmediately) {
+            handler.removeCallbacks(scheduledRun)
+            handler.removeCallbacks(retryRun)
+            evaluate(SyncTrigger.RETRY_TIMER)
+          }
+        }
+
+        is CompletionDecision.RetryAfter -> {
+          onLog(Log.INFO, "Scheduling preset sync retry in ${decision.delayMs}ms")
+          handler.removeCallbacks(retryRun)
+          handler.postDelayed(retryRun, decision.delayMs)
+        }
       }
     }
-    private val synchronizeWork = Runnable { synchronize() }
 
-    private fun schedule() {
-      if (closed) return
-      handler.removeCallbacks(synchronizeWork)
-      handler.postDelayed(synchronizeWork, 200)
+    private fun postToControl(action: () -> Unit) {
+      if (!closed) handler.post { if (!closed) action() }
     }
 
-    private fun isDark(): Boolean =
-      context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    private fun isDark(): Boolean {
+      val uiMode = Resources.getSystem()?.configuration?.uiMode ?: context.resources.configuration.uiMode
+      return uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
+    }
 
     private fun available(): Boolean = currentUser.invoke(null) == 0 &&
       context.getSystemService(UserManager::class.java)?.isUserUnlocked == true
@@ -131,24 +328,59 @@ internal class WallpaperPresetMonitor(
       preferences = it
     }
 
-    private fun inventory(force: Boolean = false): HyperOsWallpaperPresets.Catalog {
-      val now = SystemClock.elapsedRealtime()
-      if (!force && now - readAt < 3_000L) catalog?.let { return it }
-      return presets.read().also {
-        if (force || catalog != it) revision = SystemClock.elapsedRealtimeNanos()
-        catalog = it
-        readAt = SystemClock.elapsedRealtime()
+    private fun currentCachedCatalog(): HyperOsWallpaperPresets.Catalog? =
+      synchronized(catalogLock) { catalog }
+
+    private fun invalidateInventoryCache() {
+      synchronized(catalogLock) {
+        catalog = null
+        readAt = 0L
+        revision = SystemClock.elapsedRealtimeNanos()
       }
     }
 
+    private fun bumpRevision() {
+      synchronized(catalogLock) {
+        revision = SystemClock.elapsedRealtimeNanos()
+      }
+    }
+
+    private fun readAndCacheInventory(): HyperOsWallpaperPresets.Catalog {
+      val read = presets.read()
+      synchronized(catalogLock) {
+        catalog = read
+        readAt = SystemClock.elapsedRealtime()
+        revision = SystemClock.elapsedRealtimeNanos()
+      }
+      return read
+    }
+
+    private fun inventory(force: Boolean = false): HyperOsWallpaperPresets.Catalog {
+      val now = SystemClock.elapsedRealtime()
+      if (!force) {
+        synchronized(catalogLock) {
+          val existing = catalog
+          if (existing != null && now - readAt < 3_000L) return existing
+        }
+      }
+      val read = presets.read()
+      synchronized(catalogLock) {
+        if (force || catalog != read) revision = SystemClock.elapsedRealtimeNanos()
+        catalog = read
+        readAt = SystemClock.elapsedRealtime()
+      }
+      return read
+    }
+
     override fun start() {
+      applyThread.start()
       thread.start()
       handler.post {
         if (closed) return@post
         try {
           registerEvents()
           registerCatalog()
-          schedule()
+          evaluate(SyncTrigger.STARTUP)
         } catch (failure: Exception) {
           if (!closed) onFailure(failure)
         }
@@ -158,12 +390,26 @@ internal class WallpaperPresetMonitor(
     private fun registerEvents() {
       val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-          if (intent.action == Intent.ACTION_WALLPAPER_CHANGED) catalog = null
-          else schedule()
+          if (closed) return
+          when (intent.action) {
+            Intent.ACTION_WALLPAPER_CHANGED -> {
+              invalidateInventoryCache()
+              evaluate(SyncTrigger.WALLPAPER_CHANGED)
+            }
+
+            Intent.ACTION_CONFIGURATION_CHANGED -> evaluate(SyncTrigger.CONFIG_CHANGED)
+            Intent.ACTION_USER_UNLOCKED -> evaluate(SyncTrigger.USER_UNLOCKED)
+            Intent.ACTION_USER_PRESENT -> evaluate(SyncTrigger.USER_PRESENT)
+            "android.intent.action.USER_SWITCHED" -> {
+              invalidateInventoryCache()
+              evaluate(SyncTrigger.STARTUP)
+            }
+          }
         }
       }
       val filter = IntentFilter(Intent.ACTION_CONFIGURATION_CHANGED).apply {
         addAction(Intent.ACTION_USER_UNLOCKED)
+        addAction(Intent.ACTION_USER_PRESENT)
         addAction(Intent.ACTION_WALLPAPER_CHANGED)
         addAction("android.intent.action.USER_SWITCHED")
       }
@@ -175,18 +421,48 @@ internal class WallpaperPresetMonitor(
       val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
           if (closed || !isOrderedBroadcast || sentFromPackage != BuildConfig.APPLICATION_ID ||
-            sentFromUid != context.packageManager.getPackageUid(BuildConfig.APPLICATION_ID, 0) || !available()) return
+            sentFromUid != context.packageManager.getPackageUid(BuildConfig.APPLICATION_ID, 0) || !available()
+          ) {
+            return
+          }
+          if (intent.getBooleanExtra(Protocol.APPLY_NOW, false)) {
+            evaluate(SyncTrigger.MANUAL_APPLY)
+            if (!closed) setResult(1, null, Bundle())
+            return
+          }
           val key = intent.getStringExtra(Protocol.KEY)
+          val force = intent.getBooleanExtra(Protocol.FORCE, false)
           val reply = try {
-            val list = inventory(intent.getBooleanExtra(Protocol.FORCE, false))
-            val entries = (listOfNotNull(list.current) + list.history).distinctBy { it.key }
-            Bundle().apply {
-              if (key == null) {
+            if (key == null) {
+              val snap = policy.snapshot(isDark())
+              val cached = currentCachedCatalog()
+              val list = if (snap.applying && cached != null) cached else inventory(force)
+              val entries = (listOfNotNull(list.current) + list.history).distinctBy { it.key }
+              val currentRevision = synchronized(catalogLock) { revision }
+              Bundle().apply {
                 putStringArrayList(Protocol.KEYS, ArrayList(entries.map { it.key }))
+                putStringArrayList(Protocol.MEDIA_KEYS, ArrayList(entries.map { it.mediaKey }))
+                putStringArrayList(Protocol.LEGACY_KEYS, ArrayList(entries.map { it.legacyKey ?: "" }))
+                putStringArrayList(Protocol.PREVIEW_TOKENS, ArrayList(entries.map { it.previewToken }))
                 putString(Protocol.CURRENT, list.current?.key)
-                putLong(Protocol.REVISION, revision)
-                putString(Protocol.APPLY_FAILED, failedKey)
-              } else entries.firstOrNull { it.key == key }?.let { putBundle(Protocol.IMAGES, presets.preview(it)) }
+                putBoolean(Protocol.CURRENT_ARCHIVABLE, list.currentArchivable)
+                putBoolean(Protocol.CURRENT_UNSUPPORTED, list.currentUnsupported)
+                putBoolean(Protocol.ACTIVE_DARK_MODE, snap.activeDarkMode)
+                putBoolean(Protocol.APPLYING, snap.applying)
+                putString(Protocol.APPLYING_KEY, snap.applyingKey)
+                putString(Protocol.LIGHT_STATE, snap.lightState.name)
+                putString(Protocol.DARK_STATE, snap.darkState.name)
+                putString(Protocol.LIGHT_STATE_KEY, snap.lightStateKey)
+                putString(Protocol.DARK_STATE_KEY, snap.darkStateKey)
+                putLong(Protocol.REVISION, currentRevision)
+              }
+            } else {
+              val list = inventory(force = false)
+              val entry = (listOfNotNull(list.current) + list.history)
+                .firstOrNull { it.key == key || it.legacyKey == key }
+              Bundle().apply {
+                if (entry != null) putBundle(Protocol.IMAGES, presets.preview(entry))
+              }
             }
           } catch (failure: Exception) {
             if (!closed) onFailure(failure)
@@ -206,6 +482,7 @@ internal class WallpaperPresetMonitor(
       if (cleanupQueued || closed && registrations.complete) return
       closed = true
       handler.removeCallbacksAndMessages(null)
+      val _ = runCatching { applyHandler.removeCallbacksAndMessages(null) }
       cleanupQueued = true
       val posted = handler.post {
         try {
@@ -213,7 +490,10 @@ internal class WallpaperPresetMonitor(
         } finally {
           synchronized(this@Watch) {
             cleanupQueued = false
-            if (registrations.complete) thread.quitSafely()
+            if (registrations.complete) {
+              thread.quitSafely()
+              applyThread.quitSafely()
+            }
           }
         }
       }
@@ -222,6 +502,13 @@ internal class WallpaperPresetMonitor(
         onFailure(IllegalStateException("Wallpaper preset cleanup queue unavailable"))
       }
       thread.interrupt()
+      applyThread.interrupt()
+    }
+
+    private fun shortKey(key: String?): String = when {
+      key == null -> "null"
+      key.length <= 16 -> key
+      else -> key.take(16)
     }
   }
 }

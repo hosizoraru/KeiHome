@@ -115,6 +115,11 @@ internal class LauncherIconRefreshRuntime(private val xposed: XposedInterface) :
 
           override fun onUiModeChanged() {
             receiverHost.launcherControl.requestWallpaperRefresh()
+            receiverHost.wallpaperPresets.onUiModeChanged()
+          }
+
+          override fun onWallpaperDimSurfaceChanged() {
+            receiverHost.launcherControl.requestWallpaperRefresh()
           }
 
           override fun onAppearanceSyncRequested() {

@@ -90,6 +90,8 @@ assets, so private-cache eviction does not require recreating whole packs.
 
 ## Verification checkpoint
 
+- **2026-12-08 v2 physical-device acceptance (`pandora` `192.168.31.48:5325`, `25098PN5AC`, `OS4.0.8.0.XBLCNXM`, `com.miui.home` `801030330`)**:
+  In-place Release upgrade `121001182 -> 121001188` preserved active `ColorOS · 经典 · ART+` (`覆盖 205 个应用`) with zero false update banner, direct Status routing, and no `cache/builtin-icon-packs/` extraction. Verified light/dark previews across all 5 ColorOS styles plus `ART+` off/on, and applied `ColorOS · 鹅卵石 · ART+` (`覆盖 204 个应用`, `图标资源 581`, `夜间适配 556`) end-to-end onto live HyperOS Home screens with zero logcat errors and clean `libkeihome_hyos_lsp.so` / API 102 reload receipts.
 - **2026-12-08 v2 Schema 2 (`bizVersion=70117`, 1,285 ColorOS packages)**:
   11 profiles (10 `PRIMARY` + 1 `FALLBACK`), `4,690` unique objects (`4,649`
   `STORED` lossless WebP/PNG + `41` `DEFLATED` XML/JSON) packed into

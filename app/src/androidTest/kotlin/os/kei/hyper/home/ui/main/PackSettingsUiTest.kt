@@ -129,13 +129,15 @@ class PackSettingsUiTest {
     rule.onNodeWithTag("icon-packs.open-mask").performScrollTo().performClick()
     waitForTag("icon-mask.page")
     rule.onNodeWithTag("icon-mask.import").assertIsDisplayed()
-    rule.onNodeWithTag("icon-mask.complete").performScrollTo().assertIsDisplayed()
+    rule.onNodeWithTag("icon-mask.mode.auto").performScrollTo().assertIsDisplayed()
+    rule.onNodeWithTag("icon-mask.mode.hyperos4").performScrollTo().assertIsDisplayed()
+    rule.onNodeWithTag("icon-mask.mode.custom").performScrollTo().assertIsDisplayed()
+    rule.onNodeWithTag("icon-mask.mode.off").performScrollTo().assertIsDisplayed()
     rule.waitUntil(15_000) {
       rule.onAllNodesWithTag("icon-mask.pack").fetchSemanticsNodes().isNotEmpty()
     }
     rule.onNodeWithText(context.getString(R.string.icon_mask_compare_original)).performScrollTo().assertIsDisplayed()
     rule.onNodeWithText(context.getString(R.string.icon_mask_compare_hyperos4)).assertIsDisplayed()
-    rule.onNodeWithText(context.getString(R.string.icon_mask_compare_custom)).assertIsDisplayed()
     rule.waitUntil(20_000) {
       listOf(R.string.icon_mask_compare_original, R.string.icon_mask_compare_hyperos4).all {
         rule.onAllNodesWithContentDescription(context.getString(it)).fetchSemanticsNodes().isNotEmpty()
@@ -162,7 +164,7 @@ class PackSettingsUiTest {
     rule.onNodeWithText(context.getString(R.string.pack_auto_apply)).assertIsDisplayed()
     rule.onNodeWithTag("icon-packs.open-mask").performScrollTo().performClick()
     waitForTag("icon-mask.page")
-    rule.onNodeWithTag("icon-mask.complete").performScrollTo().assertIsDisplayed()
+    rule.onNodeWithTag("icon-mask.mode.auto").performScrollTo().assertIsDisplayed()
     back()
     waitForTag("icon-packs.settings")
     back()

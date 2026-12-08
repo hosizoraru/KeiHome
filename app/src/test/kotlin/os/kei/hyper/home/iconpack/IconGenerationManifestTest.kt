@@ -5,15 +5,32 @@ import org.junit.Test
 import os.kei.hyper.home.data.RecommendedIconMappings
 
 class IconGenerationManifestTest {
-  @Test fun schema32RoundTripsWithTheSameDecisionRowsAsSchema31() {
+  @Test fun schema33RoundTripsWithTheSameDecisionRowsAsSchema32() {
     val current = IconGenerationManifest(schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,
       monetUnadaptedIcons = true, dynamicIconIdleRate = true)
-    assertEquals(32, current.schemaVersion)
-    val previous = current.copy(schemaVersion = 31)
+    assertEquals(33, current.schemaVersion)
+    val previous = current.copy(schemaVersion = 32)
     val expected = previous.encode().decodeToString().replaceFirst(
-      "KeiHomeIconGeneration31\n", "KeiHomeIconGeneration32\n").encodeToByteArray()
+      "KeiHomeIconGeneration32\n", "KeiHomeIconGeneration33\n").encodeToByteArray()
     assertArrayEquals(expected, current.encode())
     assertEquals(current, IconGenerationManifest.decode(expected))
+  }
+
+  @Test fun forceHyperOs4IdentityRoundTripsInSchema33AndIsRejectedInSchema32() {
+    val current = IconGenerationManifest(
+      schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,
+      completeSystemIconConfig = true,
+      iconMaskIdentity = IconMaskPolicy.FORCE_HYPER_OS4_IDENTITY,
+    )
+    assertEquals(current, IconGenerationManifest.decode(current.encode()))
+
+    var legacyFailed = false
+    try {
+      current.copy(schemaVersion = 32).encode()
+    } catch (_: IllegalArgumentException) {
+      legacyFailed = true
+    }
+    assertEquals(true, legacyFailed)
   }
 
   @Test fun mtCanaryChoiceRoundTripsInSchema30AndIsUnavailableInSchema29() {

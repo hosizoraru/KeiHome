@@ -290,7 +290,7 @@ class PackPreviewUiTest {
         .joinToString("") { "%02x".format(it) }
       val policies = listOf(
         IconMaskPolicy(false),
-        IconMaskPolicy.hyperOs4Preview(),
+        IconMaskPolicy.forceHyperOs4(),
         IconMaskPolicy(true, CustomIconMask(path, "Circle", digest)),
       )
       val repository = IconPackPreviewRepository(fixture.context)

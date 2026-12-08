@@ -25,15 +25,18 @@ class SystemFallbackPreferencesTest {
     assertEquals(SystemIconFallback.DEFAULT, preferences.state.value.systemIconFallback)
   }
 
-  @Test fun systemIconConfigCompletionDefaultsOnWithoutWritingToLegacyPreferences() {
+  @Test fun iconMaskModeDefaultsToAutoWithoutWritingToLegacyPreferences() {
     val store = Store(mutableMapOf("system_app_name_matching" to false, "remember_menus" to false))
     val before = store.values.toMap()
+    assertEquals(IconMaskMode.AUTO, AppPreferencesState().iconMaskMode)
     assertTrue(AppPreferencesState().completeSystemIconConfig)
-    assertTrue(store.open().state.value.completeSystemIconConfig)
+    val state = store.open().state.value
+    assertEquals(IconMaskMode.AUTO, state.iconMaskMode)
+    assertTrue(state.completeSystemIconConfig)
     assertEquals(before, store.values)
   }
 
-  @Test fun systemIconConfigCompletionPersistsBothChoicesAndPreservesOtherSettings() {
+  @Test fun iconMaskModePersistsAllModesAndLegacyCompleteToggle() {
     val store = Store(mutableMapOf(
       "system_icon_fallback" to SystemIconFallback.CLASSIC.name,
       "system_app_name_matching" to false,
@@ -42,13 +45,23 @@ class SystemFallbackPreferencesTest {
     val originalValues = store.values.toMap()
     val originalState = store.open().state.value
     var preferences = store.open()
-    for (enabled in listOf(false, true, false)) {
-      preferences.setCompleteSystemIconConfig(enabled)
-      assertEquals(originalState.copy(completeSystemIconConfig = enabled), preferences.state.value)
-      assertEquals(originalValues + ("complete_system_icon_config" to enabled), store.values)
+    for (mode in listOf(IconMaskMode.OFF, IconMaskMode.HYPER_OS4, IconMaskMode.CUSTOM, IconMaskMode.AUTO)) {
+      preferences.setIconMaskMode(mode)
+      assertEquals(originalState.copy(iconMaskMode = mode), preferences.state.value)
+      assertEquals(
+        originalValues + mapOf(
+          "icon_mask_mode" to mode.name,
+          "complete_system_icon_config" to (mode != IconMaskMode.OFF),
+        ),
+        store.values,
+      )
       preferences = store.open()
-      assertEquals(originalState.copy(completeSystemIconConfig = enabled), preferences.state.value)
+      assertEquals(originalState.copy(iconMaskMode = mode), preferences.state.value)
     }
+
+    val legacyOffStore = Store(mutableMapOf("complete_system_icon_config" to false))
+    assertEquals(IconMaskMode.OFF, legacyOffStore.open().state.value.iconMaskMode)
+    assertFalse(legacyOffStore.open().state.value.completeSystemIconConfig)
   }
 
   @Test fun generatedPackRetentionDefaultsOnAndIgnoresRetiredHintChoice() {

@@ -18,6 +18,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import os.kei.hyper.home.data.AppPreferencesState
+import os.kei.hyper.home.data.IconMaskMode
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.data.RecommendedIconMappings
 import os.kei.hyper.home.data.SystemIconFallback
@@ -67,9 +68,13 @@ class CompletionProbeCoordinatorTest {
       return CustomIconSnapshot(emptyList(), emptyMap())
     }
 
-    override suspend fun readMaskIdentity(completeSystemIconConfig: Boolean): String {
+    override suspend fun readMaskIdentity(iconMaskMode: IconMaskMode): String {
       maskReads.incrementAndGet()
-      return if (completeSystemIconConfig) IconMaskPolicy.DEFAULT_IDENTITY else "original"
+      return when (iconMaskMode) {
+        IconMaskMode.OFF -> "original"
+        IconMaskMode.HYPER_OS4 -> IconMaskPolicy.FORCE_HYPER_OS4_IDENTITY
+        IconMaskMode.AUTO, IconMaskMode.CUSTOM -> IconMaskPolicy.DEFAULT_IDENTITY
+      }
     }
 
     override fun openSession(
@@ -136,7 +141,7 @@ class CompletionProbeCoordinatorTest {
     val pack = samplePack()
     val browserSource = MutableStateFlow<IconBrowserSource?>(matchingBrowserSource())
     val iconPacks = MutableStateFlow(IconPacksUiState(scanned = true))
-    val preferences = MutableStateFlow(AppPreferencesState(completeSystemIconConfig = false))
+    val preferences = MutableStateFlow(AppPreferencesState(iconMaskMode = IconMaskMode.OFF))
     val inventoryRevision = MutableStateFlow(0)
     val perfectCatalogKey = MutableStateFlow<String?>("cat-1")
     val customMaskDigest = MutableStateFlow<String?>("mask-1")
@@ -210,7 +215,7 @@ class CompletionProbeCoordinatorTest {
       assertEquals(1, backend.packageLoads.get())
       assertEquals(1, backend.customReads.get())
 
-      // 5. perfectCatalogKey & customMaskDigest changes are ignored when fallback != perfect and completeConfig == false!
+      // 5. perfectCatalogKey & customMaskDigest changes are ignored when fallback != perfect and iconMaskMode == OFF!
       perfectCatalogKey.value = "cat-2"
       customMaskDigest.value = "mask-2"
       advanceUntilIdle()
@@ -227,7 +232,7 @@ class CompletionProbeCoordinatorTest {
     val pack = samplePack()
     val browserSource = MutableStateFlow<IconBrowserSource?>(matchingBrowserSource())
     val iconPacks = MutableStateFlow(IconPacksUiState(scanned = true))
-    val preferences = MutableStateFlow(AppPreferencesState(completeSystemIconConfig = false))
+    val preferences = MutableStateFlow(AppPreferencesState(iconMaskMode = IconMaskMode.OFF))
     val inventoryRevision = MutableStateFlow(0)
     val perfectCatalogKey = MutableStateFlow<String?>(null)
     val customMaskDigest = MutableStateFlow<String?>(null)
@@ -265,9 +270,9 @@ class CompletionProbeCoordinatorTest {
       assertEquals(0, backend.sessionOpens.get())
       assertFalse(coordinator.iconPackUpdateNeeded.value)
 
-      // Flip completeSystemIconConfig -> metadata mismatch short-circuits iconPackNeedsUpdate with 0 probe opens
+      // Flip iconMaskMode -> metadata mismatch short-circuits iconPackNeedsUpdate with 0 probe opens
       // AND reuses the cached PackageManager snapshot (still 1 package load)!
-      preferences.value = preferences.value.copy(completeSystemIconConfig = true)
+      preferences.value = preferences.value.copy(iconMaskMode = IconMaskMode.AUTO)
       advanceUntilIdle()
       assertTrue(coordinator.iconPackUpdateNeeded.value)
       assertEquals(1, backend.packageLoads.get())
@@ -292,7 +297,7 @@ class CompletionProbeCoordinatorTest {
     var activePack = pack
     val browserSource = MutableStateFlow<IconBrowserSource?>(matchingBrowserSource())
     val iconPacks = MutableStateFlow(IconPacksUiState(scanned = true))
-    val preferences = MutableStateFlow(AppPreferencesState(completeSystemIconConfig = false))
+    val preferences = MutableStateFlow(AppPreferencesState(iconMaskMode = IconMaskMode.OFF))
     val inventoryRevision = MutableStateFlow(0)
     val perfectCatalogKey = MutableStateFlow<String?>(null)
     val customMaskDigest = MutableStateFlow<String?>(null)
@@ -367,7 +372,7 @@ class CompletionProbeCoordinatorTest {
     val browserSource = MutableStateFlow<IconBrowserSource?>(sourceWithSelectors)
     val iconPacks = MutableStateFlow(IconPacksUiState(scanned = true))
     val preferences = MutableStateFlow(
-      AppPreferencesState(completeSystemIconConfig = false, staticAppearanceIcons = false),
+      AppPreferencesState(iconMaskMode = IconMaskMode.OFF, staticAppearanceIcons = false),
     )
     val staticMode = MutableStateFlow(os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.NONE)
     val backend = FakeBackend()

@@ -274,6 +274,7 @@ class IconPackUpdateNoticeTest {
     val preserved = setOf("os.test.preserved")
     val adaptations = mapOf(target.flattened to "a".repeat(64))
     val base = IconGenerationManifest(
+      schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,
       considered = setOf(target.flattened), nativeAdaptations = adaptations,
       installedOnly = true, completeSystemIconConfig = true,
       activeLauncherTargets = setOf(target.flattened), preservedIconPackages = preserved)
@@ -728,16 +729,16 @@ class IconPackUpdateNoticeTest {
       listOf(target), selected, emptySet()))
   }
 
-  @Test fun colorOsFallbackUpgradeRequiresReapplyBeforeSchema27() {
+  @Test fun colorOsFallbackUpgradeRequiresReapplyBeforeUnifiedMaskPolicySchema() {
     val colorOsPack = pack.copy(
       colorOsProfile = ColorOsPackProfile(file = null, maskPath = "coloros-mask.png", icons = emptyMap()),
     )
-    for (schema in listOf(24, 25, 26, IconGenerationManifest.COLOR_OS_PLATE_FALLBACK_SCHEMA)) {
+    for (schema in listOf(24, 25, 26, IconGenerationManifest.COLOR_OS_PLATE_FALLBACK_SCHEMA, 32, IconGenerationManifest.UNIFIED_MASK_POLICY_SCHEMA)) {
       val current = source.copy(generation = IconGenerationManifest(
         schemaVersion = schema,
         considered = setOf(target.flattened),
       ))
-      assertEquals("schema=$schema", schema < IconGenerationManifest.COLOR_OS_PLATE_FALLBACK_SCHEMA,
+      assertEquals("schema=$schema", schema < IconGenerationManifest.UNIFIED_MASK_POLICY_SCHEMA,
         iconPackNeedsUpdate(colorOsPack, current, listOf(target),
           SystemIconFallback.DEFAULT, emptySet(), monetUnadaptedIcons = false))
     }
@@ -800,7 +801,11 @@ class IconPackUpdateNoticeTest {
     ))
 
     val withColorOs = applied.copy(
-      generation = IconGenerationManifest(considered = setOf(target.flattened), installedOnly = true),
+      generation = IconGenerationManifest(
+        schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,
+        considered = setOf(target.flattened),
+        installedOnly = true,
+      ),
       systemFallback = SystemIconFallbackManifest(
         style = selectedPerfect,
         names = emptySet(),
@@ -890,6 +895,88 @@ class IconPackUpdateNoticeTest {
       fallback = SystemIconFallback.DEFAULT,
       systemPackages = emptySet(),
       preservedPackages = setOf(fork.packageName),
+    ))
+  }
+
+  @Test fun schema32ColorOsFallbackAndCustomMaskTriggerUpdateWhileNonColorOsUncoveredTargetDoesNotLoop() {
+    val fallbackSource = source.copy(
+      generation = IconGenerationManifest(
+        schemaVersion = 32,
+        considered = setOf(target.flattened),
+      ),
+      systemFallback = SystemIconFallbackManifest(
+        style = SystemIconFallback.DEFAULT,
+        names = emptySet(),
+        colorOsFallback = true,
+      ),
+    )
+    assertTrue(iconPackNeedsUpdate(
+      pack = pack,
+      source = fallbackSource,
+      targets = listOf(target),
+      fallback = SystemIconFallback.DEFAULT,
+      systemPackages = emptySet(),
+      colorOsForOtherPacks = true,
+    ))
+
+    val customMaskSchema32 = source.copy(
+      generation = IconGenerationManifest(
+        schemaVersion = 32,
+        considered = setOf(target.flattened),
+        iconMaskIdentity = "custom-deadbeef",
+      ),
+    )
+    assertTrue(iconPackNeedsUpdate(
+      pack = pack,
+      source = customMaskSchema32,
+      targets = listOf(target),
+      fallback = SystemIconFallback.DEFAULT,
+      systemPackages = emptySet(),
+      iconMaskIdentity = "custom-deadbeef",
+    ))
+    assertFalse(iconPackNeedsUpdate(
+      pack = pack,
+      source = customMaskSchema32.copy(
+        generation = customMaskSchema32.generation!!.copy(schemaVersion = IconGenerationManifest.CURRENT_SCHEMA),
+      ),
+      targets = listOf(target),
+      fallback = SystemIconFallback.DEFAULT,
+      systemPackages = emptySet(),
+      iconMaskIdentity = "custom-deadbeef",
+    ))
+
+    val uncoveredThirdParty = IconPackComponent("com.uncovered.generic", "com.uncovered.generic.Main")
+    val colorOsDonor = IconPackEntry(
+      "covered",
+      component = IconPackComponent("com.covered.only", "com.covered.only.Main"),
+      light = IconPackArtwork.Resource(IconDrawableName("covered")),
+    )
+    val colorOsFallback = IconPackDescriptor(
+      "asset:coloros-runtime-fallback",
+      "ColorOS Fallback",
+      IconPackFormat.CLASSIC_ZIP,
+      IconPackSource.Installed("fallback", 1, 1),
+      listOf(colorOsDonor),
+    )
+    val nonColorOsCurrent = source.copy(
+      generation = IconGenerationManifest(
+        schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,
+        considered = setOf(target.flattened),
+      ),
+      systemFallback = SystemIconFallbackManifest(
+        style = SystemIconFallback.DEFAULT,
+        names = emptySet(),
+        colorOsFallback = true,
+      ),
+    )
+    assertFalse(iconPackNeedsUpdate(
+      pack = pack,
+      source = nonColorOsCurrent,
+      targets = listOf(target, uncoveredThirdParty),
+      fallback = SystemIconFallback.DEFAULT,
+      systemPackages = emptySet(),
+      colorOsForOtherPacks = true,
+      colorOsFallback = colorOsFallback,
     ))
   }
 }

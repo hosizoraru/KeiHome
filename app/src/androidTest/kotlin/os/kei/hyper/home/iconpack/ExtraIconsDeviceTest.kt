@@ -63,7 +63,7 @@ class ExtraIconsDeviceTest {
     assumeTrue("Install Key Attestation, VPN Hotspot, and Fileyan", icons.all { icon -> installed.any(icon::accepts) })
     val targets = icons.associateWith { icon -> installed.first(icon::accepts) }
     val renderer = ColorOsFallbackRenderer(context)
-    val shape = IconMaskPolicy.hyperOs4Preview().resolve(null)
+    val shape = IconMaskPolicy.forceHyperOs4().resolve(null)
     val archiveFile = File.createTempFile("layered-dark-marks", ".zip", context.cacheDir)
     try {
       val dayImages = icons.associateWith { icon ->

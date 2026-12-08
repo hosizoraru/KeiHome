@@ -37,7 +37,7 @@ class IconMaskPreviewPipelineDeviceTest {
       val repository = IconPackPreviewRepository(context)
       val originalPolicy = IconMaskPolicy(false)
       val original = requireNotNull(repository.load(pack, entry, maskPolicy = originalPolicy).light)
-      val os4 = requireNotNull(repository.load(pack, entry, maskPolicy = IconMaskPolicy.hyperOs4Preview()).light)
+      val os4 = requireNotNull(repository.load(pack, entry, maskPolicy = IconMaskPolicy.forceHyperOs4()).light)
       val round = requireNotNull(repository.load(pack, entry, maskPolicy = IconMaskPolicy(true, custom(circle))).light)
       assertEquals(255, Color.alpha(original.getPixel(0, 0)))
       assertEquals(0, Color.alpha(os4.getPixel(0, 0)))

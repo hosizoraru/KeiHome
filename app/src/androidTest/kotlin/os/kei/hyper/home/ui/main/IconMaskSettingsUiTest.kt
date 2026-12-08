@@ -44,6 +44,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import os.kei.hyper.home.data.AppPreferences
+import os.kei.hyper.home.data.IconMaskMode
 import os.kei.hyper.home.data.SystemIconFallback
 import os.kei.hyper.home.iconpack.CustomIconMaskStore
 import os.kei.hyper.home.ui.theme.KeiHomeTheme
@@ -62,21 +63,28 @@ class IconMaskSettingsUiTest {
       fixture.preferences.setAutoApplyIconPack(true)
       val before = fixture.preferences.state.value
       val userBefore = AppPreferences.get(fixture.base).state.value
+      assertEquals("Mask adaptation defaults to AUTO", IconMaskMode.AUTO, before.iconMaskMode)
       assertTrue("Mask adaptation defaults on", before.completeSystemIconConfig)
       show(fixture)
-      compose.onNodeWithTag("icon-mask.complete").performScrollTo().assertIsDisplayed()
+      compose.onNodeWithTag("icon-mask.mode.auto").performScrollTo().assertIsDisplayed()
       compose.runOnIdle {
         assertEquals(before, fixture.preferences.state.value)
         assertEquals(0, fixture.notifications.get())
       }
-      compose.onNodeWithTag("icon-mask.complete").performClick()
+      compose.onNodeWithTag("icon-mask.mode.off").performScrollTo().performClick()
       compose.runOnIdle {
-        assertEquals(before.copy(completeSystemIconConfig = false), fixture.preferences.state.value)
+        assertEquals(before.copy(iconMaskMode = IconMaskMode.OFF), fixture.preferences.state.value)
+        assertFalse(fixture.preferences.state.value.completeSystemIconConfig)
         assertEquals(0, fixture.notifications.get())
       }
       val reopened = AppPreferences(fixture.sharedPreferences, listOf(SystemIconFallback.DEFAULT))
+      assertEquals("The explicit choice must survive reopening the store", IconMaskMode.OFF, reopened.state.value.iconMaskMode)
       assertFalse("The explicit choice must survive reopening the store", reopened.state.value.completeSystemIconConfig)
-      compose.onNodeWithTag("icon-mask.complete").performClick()
+      compose.onNodeWithTag("icon-mask.mode.hyperos4").performScrollTo().performClick()
+      compose.runOnIdle {
+        assertEquals(before.copy(iconMaskMode = IconMaskMode.HYPER_OS4), fixture.preferences.state.value)
+      }
+      compose.onNodeWithTag("icon-mask.mode.auto").performScrollTo().performClick()
       compose.runOnIdle {
         assertEquals(before, fixture.preferences.state.value)
         assertEquals("No user setting or automatic-apply preference may change",
@@ -97,6 +105,7 @@ class IconMaskSettingsUiTest {
       val downloadedResource = File(fixture.context.noBackupFilesDir, "retained-resource.zip").apply {
         writeBytes(byteArrayOf(10, 20, 30))
       }
+      assertEquals(IconMaskMode.CUSTOM, fixture.preferences.state.value.iconMaskMode)
       show(fixture)
       compose.onNodeWithTag("icon-mask.restore").performScrollTo().performClick()
       waitForDisplayed("icon-mask.restore-cancel")
@@ -119,7 +128,7 @@ class IconMaskSettingsUiTest {
       compose.runOnIdle {
         assertNull(fixture.controller.state.value.custom)
         assertEquals(2, fixture.notifications.get())
-        assertEquals(preferencesBefore, fixture.preferences.state.value)
+        assertEquals(IconMaskMode.AUTO, fixture.preferences.state.value.iconMaskMode)
         assertEquals(userBefore, AppPreferences.get(fixture.base).state.value)
       }
       assertNull(runBlocking { fixture.store.read() })
@@ -167,9 +176,12 @@ class IconMaskSettingsUiTest {
           val preferences by fixture.preferences.state.collectAsStateWithLifecycle()
           KeiHomeScaffold { insets ->
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(insets).padding(16.dp)) {
-              IconMaskSettingsContent(state, preferences.completeSystemIconConfig,
-                onCompleteSystemIconConfig = fixture.preferences::setCompleteSystemIconConfig,
-                onReset = fixture.controller::reset)
+              IconMaskSettingsContent(
+                state = state,
+                mode = preferences.iconMaskMode,
+                onSelectMode = fixture.preferences::setIconMaskMode,
+                onReset = fixture.controller::reset,
+              )
             }
           }
         }
@@ -224,7 +236,16 @@ class IconMaskSettingsUiTest {
     val record = File(context.filesDir, "icon-shape/custom-mask.json")
     val notifications = AtomicInteger()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    val controller = IconMaskController(context, scope) { notifications.incrementAndGet() }
+    val controller = IconMaskController(
+      context,
+      scope,
+      onImported = { preferences.setIconMaskMode(IconMaskMode.CUSTOM) },
+      onReset = {
+        if (preferences.state.value.iconMaskMode == IconMaskMode.CUSTOM) {
+          preferences.setIconMaskMode(IconMaskMode.AUTO)
+        }
+      },
+    ) { notifications.incrementAndGet() }
     override fun close() {
       scope.cancel()
       base.deleteSharedPreferences(id)

@@ -41,6 +41,8 @@ internal class MaskPreviewPolicyFixture : AutoCloseable {
   private val hadPreserved = preferences.contains(PreservedIcons.KEY)
   private val previousCompletion = preferences.getBoolean("complete_system_icon_config", true)
   private val hadCompletion = preferences.contains("complete_system_icon_config")
+  private val previousMaskMode = preferences.getString("icon_mask_mode", null)
+  private val hadMaskMode = preferences.contains("icon_mask_mode")
   private val file = File(root, "published.zip")
   private val artwork = IconPackArtwork.Archive(
     listOf(IconArchiveVariant("probe.png", IconResourceQualifiers("drawable", densityDpi = 0))))
@@ -55,7 +57,8 @@ internal class MaskPreviewPolicyFixture : AutoCloseable {
     pack = IconPackDescriptor("policy-probe", "Probe", IconPackFormat.MIUI_ICONS,
       IconPackSource.Imported(record), listOf(entry))
     preferences.edit().putStringSet(PreservedIcons.KEY, setOf(base.packageName))
-      .putBoolean("complete_system_icon_config", true).commit()
+      .putBoolean("complete_system_icon_config", true)
+      .putString("icon_mask_mode", "AUTO").commit()
     writePending(SQUARE)
   }
 
@@ -96,6 +99,8 @@ internal class MaskPreviewPolicyFixture : AutoCloseable {
       if (hadPreserved) putStringSet(PreservedIcons.KEY, previousPreserved) else remove(PreservedIcons.KEY)
       if (hadCompletion) putBoolean("complete_system_icon_config", previousCompletion)
       else remove("complete_system_icon_config")
+      if (hadMaskMode) putString("icon_mask_mode", previousMaskMode)
+      else remove("icon_mask_mode")
     }.commit()
     root.deleteRecursively()
   }

@@ -263,10 +263,6 @@ class DarkIconDimmingPolicyTest {
 
     assertTrue(ColorOsNativeDarkPolicy.dimsDynamicIconInSystemDark("classic"))
     assertFalse(ColorOsNativeDarkPolicy.dimsDynamicIconInSystemDark("material"))
-    assertTrue(ColorOsNativeDarkPolicy.requiresStyleMaskOnFallback("material", hasExternalMask = true))
-    assertTrue(ColorOsNativeDarkPolicy.requiresStyleMaskOnFallback("pebble", hasExternalMask = true))
-    assertFalse(ColorOsNativeDarkPolicy.requiresStyleMaskOnFallback("daylight", hasExternalMask = true))
-    assertTrue(ColorOsNativeDarkPolicy.requiresStyleMaskOnFallback("daylight", hasExternalMask = false))
 
     fun colorOsPack(style: String) = IconPackDescriptor(
       id = "coloros:$style:SYSTEM:sample",
@@ -365,11 +361,11 @@ class DarkIconDimmingPolicyTest {
       ),
     )
     val materialPack = colorOsPack("material")
-    val materialSchema32 = sourceAt(materialPack, IconGenerationManifest.CURRENT_SCHEMA)
+    val materialCurrent = sourceAt(materialPack, IconGenerationManifest.CURRENT_SCHEMA)
     // Global darkIconDimming = true never triggers an update loop on non-Monet ColorOS packs.
     assertFalse(iconPackNeedsUpdate(
       pack = materialPack,
-      source = materialSchema32,
+      source = materialCurrent,
       targets = listOf(IconPackComponent("com.covered.app", "com.covered.app.Main")),
       fallback = SystemIconFallback.DEFAULT,
       systemPackages = emptySet(),
@@ -378,10 +374,10 @@ class DarkIconDimmingPolicyTest {
       canComplete = { false },
     ))
 
-    val materialSchema31 = sourceAt(materialPack, IconGenerationManifest.COLOR_OS_NATIVE_DARK_SCHEMA - 1)
+    val materialSchema32 = sourceAt(materialPack, IconGenerationManifest.UNIFIED_MASK_POLICY_SCHEMA - 1)
     assertTrue(iconPackNeedsUpdate(
       pack = materialPack,
-      source = materialSchema31,
+      source = materialSchema32,
       targets = emptyList(),
       fallback = SystemIconFallback.DEFAULT,
       systemPackages = emptySet(),
@@ -389,9 +385,9 @@ class DarkIconDimmingPolicyTest {
       appearance = IconPackAppearance.SYSTEM,
       canComplete = { false },
     ))
-    assertFalse(iconPackNeedsUpdate(
+    assertTrue(iconPackNeedsUpdate(
       pack = materialPack,
-      source = materialSchema31,
+      source = materialSchema32,
       targets = emptyList(),
       fallback = SystemIconFallback.DEFAULT,
       systemPackages = emptySet(),
@@ -401,9 +397,19 @@ class DarkIconDimmingPolicyTest {
     ))
 
     val classicPack = colorOsPack("classic")
+    assertTrue(iconPackNeedsUpdate(
+      pack = classicPack,
+      source = sourceAt(classicPack, IconGenerationManifest.UNIFIED_MASK_POLICY_SCHEMA - 1),
+      targets = emptyList(),
+      fallback = SystemIconFallback.DEFAULT,
+      systemPackages = emptySet(),
+      completeSystemIconConfig = true,
+      appearance = IconPackAppearance.SYSTEM,
+      canComplete = { false },
+    ))
     assertFalse(iconPackNeedsUpdate(
       pack = classicPack,
-      source = sourceAt(classicPack, IconGenerationManifest.COLOR_OS_NATIVE_DARK_SCHEMA - 1),
+      source = sourceAt(classicPack, IconGenerationManifest.CURRENT_SCHEMA),
       targets = emptyList(),
       fallback = SystemIconFallback.DEFAULT,
       systemPackages = emptySet(),

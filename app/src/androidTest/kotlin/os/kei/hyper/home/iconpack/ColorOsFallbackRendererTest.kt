@@ -34,17 +34,17 @@ class ColorOsFallbackRendererTest {
   private val renderer = ColorOsFallbackRenderer(context)
 
   @Test
-  fun transparentFlatArtworkGetsTheSourcePlateAnd38DpForeground() {
+  fun transparentFlatArtworkRendersFullTransparentWithoutForcedBackplate() {
     val source = Bitmap.createBitmap(60, 60, Bitmap.Config.ARGB_8888)
     Canvas(source).drawRect(8f, 8f, 52f, 52f, Paint().apply { color = Color.RED })
     val drawable = BitmapDrawable(context.resources, source)
     val light = renderer.rasterize(drawable, false, 60, density = 1f)
     val dark = renderer.rasterize(drawable, true, 60, density = 1f)
     try {
-      assertEquals(0xfffbfbfb.toInt(), light.getPixel(0, 30))
-      assertEquals(0xfffbfbfb.toInt(), light.getPixel(15, 30))
+      assertEquals(Color.TRANSPARENT, light.getPixel(0, 30))
+      assertEquals(Color.TRANSPARENT, light.getPixel(4, 30))
       assertEquals(Color.RED, light.getPixel(30, 30))
-      assertEquals(0xffd3d3d3.toInt(), dark.getPixel(0, 30))
+      assertEquals(Color.TRANSPARENT, dark.getPixel(0, 30))
       assertEquals(0xffd60000.toInt(), dark.getPixel(30, 30))
       assertEquals(Color.TRANSPARENT, source.getPixel(0, 0))
     } finally {
@@ -120,23 +120,30 @@ class ColorOsFallbackRendererTest {
   }
 
   @Test
-  fun materialStyleAppliesMaskToInsetContentBounds() {
+  fun materialStyleInsetsOnlyWhenStyleGeometryIsEnabledAndRendersFullBleedUnderExternalMask() {
     val size = 240
     val mask = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     Canvas(mask).drawRoundRect(0f, 0f, size.toFloat(), size.toFloat(), 13f, 13f,
       Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-    val materialRenderer = ColorOsFallbackRenderer(context, style = "material")
-    val result = materialRenderer.rasterize(ColorDrawable(Color.BLUE), false, size, mask)
+    val insetRenderer = ColorOsFallbackRenderer(context, style = "material", useStyleGeometry = true)
+    val fullBleedRenderer = ColorOsFallbackRenderer(context, style = "material", useStyleGeometry = false)
+    val insetResult = insetRenderer.rasterize(ColorDrawable(Color.BLUE), false, size, mask)
+    val fullBleedResult = fullBleedRenderer.rasterize(ColorDrawable(Color.BLUE), false, size, mask)
     try {
-      assertEquals(0, Color.alpha(result.getPixel(0, 0)))
-      assertEquals(0, Color.alpha(result.getPixel(19, 19)))
-      assertEquals(0, Color.alpha(result.getPixel(219, 19)))
-      assertEquals(0, Color.alpha(result.getPixel(19, 219)))
-      assertEquals(0, Color.alpha(result.getPixel(219, 219)))
-      assertEquals(255, Color.alpha(result.getPixel(120, 120)))
-      assertEquals(255, Color.blue(result.getPixel(120, 120)))
+      assertEquals(0, Color.alpha(insetResult.getPixel(0, 0)))
+      assertEquals(0, Color.alpha(insetResult.getPixel(19, 19)))
+      assertEquals(0, Color.alpha(insetResult.getPixel(219, 19)))
+      assertEquals(0, Color.alpha(insetResult.getPixel(19, 219)))
+      assertEquals(0, Color.alpha(insetResult.getPixel(219, 219)))
+      assertEquals(255, Color.alpha(insetResult.getPixel(120, 120)))
+      assertEquals(255, Color.blue(insetResult.getPixel(120, 120)))
+
+      assertEquals(0, Color.alpha(fullBleedResult.getPixel(0, 0)))
+      assertEquals(255, Color.alpha(fullBleedResult.getPixel(19, 19)))
+      assertEquals(255, Color.blue(fullBleedResult.getPixel(19, 19)))
+      assertEquals(255, Color.alpha(fullBleedResult.getPixel(120, 120)))
     } finally {
-      result.recycle(); mask.recycle()
+      insetResult.recycle(); fullBleedResult.recycle(); mask.recycle()
     }
   }
 
@@ -261,12 +268,16 @@ class ColorOsFallbackRendererTest {
         light.recycle(); dark.recycle()
       }
     }
-    val material = ColorOsFallbackRenderer(context, style = "material").rasterize(layerIcon, false, 192)
+    val materialFullBleed = ColorOsFallbackRenderer(context, style = "material").rasterize(layerIcon, false, 192)
+    val materialInset = ColorOsFallbackRenderer(context, style = "material", useStyleGeometry = true).rasterize(layerIcon, false, 192)
     try {
-      assertEquals(Color.BLUE, material.getPixel(20, 96))
-      assertEquals(Color.WHITE, material.getPixel(96, 96))
+      assertEquals(Color.BLUE, materialFullBleed.getPixel(2, 96))
+      assertEquals(Color.WHITE, materialFullBleed.getPixel(96, 96))
+      assertEquals(Color.TRANSPARENT, materialInset.getPixel(2, 96))
+      assertEquals(Color.BLUE, materialInset.getPixel(20, 96))
+      assertEquals(Color.WHITE, materialInset.getPixel(96, 96))
     } finally {
-      material.recycle()
+      materialFullBleed.recycle(); materialInset.recycle()
     }
     val wrapped = InsetDrawable(layerIcon, 0)
     val wrappedResult = renderer.rasterize(wrapped, false, 192)
@@ -290,7 +301,8 @@ class ColorOsFallbackRendererTest {
     val drawable = BitmapDrawable(context.resources, source)
     val light = renderer.rasterize(drawable, false, 192)
     val dark = renderer.rasterize(drawable, true, 192)
-    val material = ColorOsFallbackRenderer(context, style = "material").rasterize(drawable, false, 192)
+    val materialFullBleed = ColorOsFallbackRenderer(context, style = "material").rasterize(drawable, false, 192)
+    val materialInset = ColorOsFallbackRenderer(context, style = "material", useStyleGeometry = true).rasterize(drawable, false, 192)
     try {
       // Mid-edges must be filled edge-to-edge with the icon's teal plate, NOT #FBFBFB / #D3D3D3.
       assertEquals(teal, light.getPixel(4, 96))
@@ -298,11 +310,13 @@ class ColorOsFallbackRendererTest {
       assertEquals(teal, light.getPixel(96, 4))
       assertEquals(teal, light.getPixel(96, 187))
       assertEquals(0xFF208B81.toInt(), dark.getPixel(4, 96))
-      // Material style fills its 0.8375 inset rect without adding a white border inside it.
-      assertEquals(teal, material.getPixel(22, 96))
-      assertEquals(Color.TRANSPARENT, material.getPixel(2, 96))
+      // Material style fills full-bleed under an external target mask, or keeps 0.8375 inset when useStyleGeometry = true.
+      assertEquals(teal, materialFullBleed.getPixel(4, 96))
+      assertEquals(teal, materialFullBleed.getPixel(187, 96))
+      assertEquals(teal, materialInset.getPixel(22, 96))
+      assertEquals(Color.TRANSPARENT, materialInset.getPixel(2, 96))
     } finally {
-      light.recycle(); dark.recycle(); material.recycle(); source.recycle()
+      light.recycle(); dark.recycle(); materialFullBleed.recycle(); materialInset.recycle(); source.recycle()
     }
   }
 

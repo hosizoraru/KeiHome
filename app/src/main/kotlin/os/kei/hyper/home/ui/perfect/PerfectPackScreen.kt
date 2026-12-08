@@ -62,6 +62,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import os.kei.hyper.home.ui.main.HomeViewModel
 import os.kei.hyper.home.ui.main.IconPackCard
 import os.kei.hyper.home.ui.main.IconPackImportFailureBanner
+import os.kei.hyper.home.ui.main.canAbandonPendingImport
 import os.kei.hyper.home.ui.main.IconPackImportReadinessBanner
 import os.kei.hyper.home.ui.main.MetadataPill
 import os.kei.hyper.home.ui.main.PackHelpAction
@@ -262,6 +263,15 @@ internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenReso
                   manualThemeFallback = prefs.manualThemeFallback,
                   onRecheck = vm::recheckNativeIconImport,
                   onDismiss = vm::dismissIconPackImportFailure,
+                  rechecking = packs.nativeRechecking,
+                  onAbandon = vm::abandonPendingNativeImport.takeIf {
+                    canAbandonPendingImport(
+                      packs.nativeImportingStartedAt,
+                      importAlert.result?.status,
+                      framework.connected,
+                      android.os.SystemClock.elapsedRealtime(),
+                    )
+                  },
                 )
               }
             }
@@ -319,6 +329,15 @@ internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenReso
                 manualThemeFallback = prefs.manualThemeFallback,
                 onRecheck = vm::recheckNativeIconImport,
                 onDismiss = vm::dismissIconPackImportFailure,
+                rechecking = packs.nativeRechecking,
+                onAbandon = vm::abandonPendingNativeImport.takeIf {
+                  canAbandonPendingImport(
+                    packs.nativeImportingStartedAt,
+                    importAlert.result?.status,
+                    framework.connected,
+                    android.os.SystemClock.elapsedRealtime(),
+                  )
+                },
               )
             }
             val sourceId = prefs.systemIconFallback.sourceId(card.pack.id)

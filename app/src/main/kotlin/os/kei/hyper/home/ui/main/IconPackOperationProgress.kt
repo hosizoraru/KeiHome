@@ -121,3 +121,22 @@ internal fun AppleGenerationProgress.operationProgress(operation: IconPackOperat
 
 private fun IntRange.progress(done: Int, total: Int): Int =
   if (total <= 0) first else first + (done.coerceIn(0, total).toLong() * (last - first) / total).toInt()
+
+/**
+ * Only offer abandoning a stalled pending import once automatic/native progress is unlikely or
+ * dead (legacy missing start timestamp, reboot/clock reset, >= 10m past native timeout, >= 60s
+ * in UNCERTAIN, or >= 30s disconnected from system framework).
+ */
+internal fun canAbandonPendingImport(
+  startedAt: Long?,
+  resultStatus: String?,
+  frameworkConnected: Boolean,
+  nowElapsed: Long,
+): Boolean {
+  if (startedAt == null || startedAt < 0L || nowElapsed < startedAt) return true
+  val elapsed = nowElapsed - startedAt
+  if (elapsed >= 600_000L) return true
+  if (resultStatus == "UNCERTAIN" && elapsed >= 60_000L) return true
+  if (!frameworkConnected && elapsed >= 30_000L) return true
+  return false
+}

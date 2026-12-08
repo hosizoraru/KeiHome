@@ -256,6 +256,11 @@ private fun StatusPage(model: HomeViewModel, onOpenApps: () -> Unit, onOpenMonet
     expectedBaseSourceId = activeSource?.id,
     expectedFingerprint = currentFingerprint,
   )
+  val statusImportAlert = activeIconPackImportAlert(
+    state = packs,
+    includeError = false,
+    activeLocalId = effectiveIconTheme?.localId,
+  )
   StatusBody(connected = framework.connected, snapshot = framework.snapshot, readFailed = framework.readFailed,
     frameworkChecking = framework.checking,
     monetSnapshot = monet.snapshot, monetReadFailed = monet.readFailed, monetLoading = monet.loading,
@@ -275,7 +280,29 @@ private fun StatusPage(model: HomeViewModel, onOpenApps: () -> Unit, onOpenMonet
     activation = activation ?: os.kei.hyper.home.data.InitialActivationStatus.COMPLETE,
     onOpenGuide = onOpenGuide,
     reloadingTargets = reloadingTargets,
-    onReloadTarget = model::reloadPendingTarget)
+    onReloadTarget = model::reloadPendingTarget,
+    importAlertContent = {
+      if (statusImportAlert.hasContent) {
+        IconPackImportFailureBanner(
+          state = packs,
+          result = statusImportAlert.result,
+          errorText = statusImportAlert.errorText,
+          autoApplyIssue = statusImportAlert.autoApplyIssue,
+          manualThemeFallback = preferences.manualThemeFallback,
+          onRecheck = model::recheckNativeIconImport,
+          onDismiss = model::dismissIconPackImportFailure,
+          rechecking = packs.nativeRechecking,
+          onAbandon = model::abandonPendingNativeImport.takeIf {
+            canAbandonPendingImport(
+              packs.nativeImportingStartedAt,
+              statusImportAlert.result?.status,
+              framework.connected,
+              android.os.SystemClock.elapsedRealtime(),
+            )
+          },
+        )
+      }
+    })
 }
 
 @Composable

@@ -352,6 +352,15 @@ internal fun ExtraIconsScreen(model: HomeViewModel, onBack: () -> Unit) {
                 manualThemeFallback = prefs.manualThemeFallback,
                 onRecheck = model::recheckNativeIconImport,
                 onDismiss = model::dismissIconPackImportFailure,
+                rechecking = packs.nativeRechecking,
+                onAbandon = model::abandonPendingNativeImport.takeIf {
+                  canAbandonPendingImport(
+                    packs.nativeImportingStartedAt,
+                    extraAlert.result?.status,
+                    framework.connected,
+                    android.os.SystemClock.elapsedRealtime(),
+                  )
+                },
               )
             }
           }

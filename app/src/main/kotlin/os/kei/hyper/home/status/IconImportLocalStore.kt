@@ -82,6 +82,29 @@ internal class IconImportLocalStore(
     return true
   }
 
+  @Synchronized
+  fun takeNavigationDecision(report: NativeIconImportReport, nowElapsedMillis: Long): AutoApplyNavigationStatus {
+    val current = snapshot()
+    val (next, decision) = current.consumeNavigationDecision(report, nowElapsedMillis)
+    if (next != current) persist(next)
+    return decision
+  }
+
+  @Synchronized
+  fun markNavigationHandled(report: NativeIconImportReport): Boolean {
+    val next = snapshot().markNavigationHandled(report) ?: return false
+    persist(next)
+    return true
+  }
+
+  @Synchronized
+  fun abandonPending(): String? {
+    val current = snapshot()
+    val token = current.pendingToken ?: return null
+    persist(current.abandonPending())
+    return token
+  }
+
   private fun legacy(name: String) = context.applicationContext.getSharedPreferences(legacyPrefix + name, Context.MODE_PRIVATE)
 
   private fun persist(state: IconImportLocalState) {
@@ -111,6 +134,8 @@ internal class IconImportLocalStore(
       .put("palette", request.preparedPalette ?: JSONObject.NULL)
       .put("staticAppearance", request.staticAppearance) } ?: JSONObject.NULL)
     put("componentPalette", JSONObject(state.componentPalette))
+    put("abandoned", JSONArray(state.abandoned.sorted()))
+    put("autoApplyAnchorAt", state.autoApplyAnchorAt ?: JSONObject.NULL)
   }.toString().also { check(it.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "Import receipt storage limit exceeded" } }
 
   private fun decode(raw: String): IconImportLocalState {
@@ -134,10 +159,16 @@ internal class IconImportLocalStore(
         staticAppearance = value.optBoolean("staticAppearance", false))
     }
     check(request == null || (request.token == token && request.sourceId == source))
+    val abandoned = root.optJSONArray("abandoned")?.let { entries ->
+      (0 until entries.length()).mapNotNullTo(linkedSetOf()) { entries.opt(it) as? String }
+    }.orEmpty()
+    val autoApplyAnchorAt = if (!root.has("autoApplyAnchorAt") || root.isNull("autoApplyAnchorAt")) null
+    else root.getLong("autoApplyAnchorAt")
     return IconImportLocalState(mapping("associations"), mapping("sources"), token, source, result,
       (0 until navigation.length()).mapTo(linkedSetOf()) { navigation.get(it) as? String ?: error("Invalid navigation receipt") }, request,
       root.getJSONObject("componentPalette").let { values -> values.keys().asSequence().associateWith { key ->
-        values.get(key) as? Boolean ?: error("Invalid component palette receipt") } })
+        values.get(key) as? Boolean ?: error("Invalid component palette receipt") } },
+      abandoned = abandoned, autoApplyAnchorAt = autoApplyAnchorAt)
   }
 
   companion object {

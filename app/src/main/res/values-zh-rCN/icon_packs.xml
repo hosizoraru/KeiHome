@@ -74,6 +74,10 @@
     <string name="icon_pack_native_eligibility_failed">已导入，但本地图标适配未就绪。请点右上角“？”查看说明，再重试更新。</string>
     <string name="icon_pack_native_note">APK/ZIP 导出已安装应用的深浅色静态图标，新增应用后需重新导入。MTZ 保留原始资源。请在系统主题页应用。</string>
     <string name="icon_pack_recheck">查询导入结果</string>
+    <string name="icon_pack_rechecking">正在查询…</string>
+    <string name="icon_pack_open_themes">打开系统主题</string>
+    <string name="icon_pack_abandon_pending">结束等待</string>
+    <string name="icon_pack_auto_apply_expired_detail">自动应用授权已超时，图标包已导入系统主题，请手动应用。</string>
     <string name="icon_pack_native_update">更新导入的图标</string>
     <string name="icon_pack_scope_needed">应用图标包需要在 LSPosed 中授权主题壁纸。新授权的主题进程需加载模块，授权不代表已经加载。</string>
     <string name="icon_pack_import_blocked_badge">暂不可导入</string>

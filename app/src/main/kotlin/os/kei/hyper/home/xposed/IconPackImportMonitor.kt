@@ -287,10 +287,14 @@ internal class IconPackImportMonitor(
     private var prefs: SharedPreferences? = null
     private var handled: IconPackImportRequest? = null
     private var authorization: IconAutoApplyAuthorization? = null
+    private var deliveryRetryToken: String? = null
+    private var deliveryRetries = 0
+    private val retryDelivery = Runnable { if (!closed) request() }
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> request() }
 
     fun request() {
       if (closed) return
+      handler.removeCallbacks(retryDelivery)
       handler.removeCallbacks(import)
       handler.postDelayed(import, 100)
     }
@@ -360,7 +364,7 @@ internal class IconPackImportMonitor(
       var retainedStage: String? = null
       var outcome: NativeIconImportReport? = null
       var convertedProof: ConvertedIconArchive.Proof? = null
-      var sendReport: ((NativeIconImportReport) -> Boolean)? = null
+      var sendReport: ((NativeIconImportReport) -> ReceiptDeliveryResult)? = null
       var requestContext: Context = base
       val receipt = IconImportReceipt()
       fun persist(report: NativeIconImportReport, mayHaveImported: Boolean, stage: String?) {
@@ -385,29 +389,65 @@ internal class IconPackImportMonitor(
           pause = { Thread.sleep(it) },
           onFailure = { failure -> if (!closed) onFailure(failure) })
       }
-      fun deliver(report: NativeIconImportReport): Boolean {
+      fun scheduleDeliveryRetryIfNeeded(report: NativeIconImportReport, result: ReceiptDeliveryResult) {
+        if (result == ReceiptDeliveryResult.DELIVERED) {
+          if (deliveryRetryToken == request.token) deliveryRetries = 0
+          return
+        }
+        val delayMs = nextDeliveryRetryDelay(
+          terminal = !report.pending,
+          transientFailure = result == ReceiptDeliveryResult.TRANSIENT_FAILURE,
+          retries = deliveryRetries,
+        ) ?: return
+        if (!isCurrent()) return
+        deliveryRetries++
+        handler.removeCallbacks(retryDelivery)
+        handler.postDelayed(retryDelivery, delayMs)
+      }
+      fun deliver(report: NativeIconImportReport, allowRetry: Boolean = false): Boolean {
         val send = sendReport ?: return false
         val notification = forDelivery(report) ?: return false
         if (!isCurrent()) return false
-        if (!send(notification)) throw IOException("App did not acknowledge the native import receipt")
-        return true
+        val result = send(notification)
+        if (result == ReceiptDeliveryResult.DELIVERED) {
+          if (deliveryRetryToken == request.token) deliveryRetries = 0
+          return true
+        }
+        if (allowRetry) scheduleDeliveryRetryIfNeeded(report, result)
+        if (result == ReceiptDeliveryResult.REJECTED) return false
+        throw IOException("App did not acknowledge the native import receipt")
       }
       fun finishExpiredRequest(): Boolean {
         val expired = request.expiredBeforeSubmission(SystemClock.elapsedRealtime()) ?: return false
         outcome = expired
         persist(expired, false, null)
-        if (deliver(expired)) handled = request
+        if (deliver(expired, allowRetry = true)) handled = request
         return true
       }
       try {
+        if (deliveryRetryToken != request.token) {
+          deliveryRetryToken = request.token
+          deliveryRetries = 0
+        }
         val user = ActivityManager::class.java.getMethod("getCurrentUser").invoke(null) as Int
         if (user != request.userId) return@Runnable
         val context = userContext(base, user)
         requestContext = context
         if (context.getSystemService(UserManager::class.java)?.isUserUnlocked != true) return@Runnable
         sendReport = { notification ->
-          context.contentResolver.call(RuntimeStatusInbox.AUTHORITY, IconPackImportProtocol.REPORT_METHOD,
-            null, notification.bundle())?.getBoolean("accepted") == true
+          try {
+            val reply = context.contentResolver.call(RuntimeStatusInbox.AUTHORITY, IconPackImportProtocol.REPORT_METHOD,
+              null, notification.bundle())
+            when {
+              reply == null -> ReceiptDeliveryResult.TRANSIENT_FAILURE
+              reply.getBoolean("accepted") -> ReceiptDeliveryResult.DELIVERED
+              else -> ReceiptDeliveryResult.REJECTED
+            }
+          } catch (cancelled: InterruptedException) {
+            throw cancelled
+          } catch (_: Exception) {
+            ReceiptDeliveryResult.TRANSIENT_FAILURE
+          }
         }
         val directory = File("/data/system/keihome-icon-imports")
         check(directory.isDirectory || directory.mkdir())
@@ -449,7 +489,7 @@ internal class IconPackImportMonitor(
             retainedStage = null
             persist(stored, previous?.optBoolean("mayHaveImported") ?: true, null)
           }
-          if (deliver(checkNotNull(outcome))) handled = request
+          if (deliver(checkNotNull(outcome), allowRetry = true)) handled = request
           return@Runnable
         }
         if (finishExpiredRequest()) return@Runnable
@@ -503,7 +543,7 @@ internal class IconPackImportMonitor(
         if (approved != null && approved.imported && approved.convertedReady != false && isCurrent()) {
           registerAppearanceVariants(context, input, request, result)
         }
-        if (deliver(report)) handled = request
+        if (deliver(report, allowRetry = true)) handled = request
       } catch (failure: Exception) {
         if (failure is InterruptedException) Thread.currentThread().interrupt()
         if (!submitted && outcome == null && (closed || failure is InterruptedException)) return@Runnable
@@ -517,11 +557,14 @@ internal class IconPackImportMonitor(
             runCatching { persist(report, submitted, retainedStage) }
               .onFailure { if (!closed) onFailure(it) }
           }
-        }
-        if (!closed) {
-          runCatching { deliver(checkNotNull(outcome)) }
-            .onSuccess { if (it) handled = request }
-            .onFailure(onFailure)
+          if (!closed && !Thread.currentThread().isInterrupted) {
+            runCatching { deliver(report, allowRetry = true) }
+              .onSuccess { if (it) handled = request }
+              .onFailure {
+                if (it is InterruptedException) Thread.currentThread().interrupt()
+                else onFailure(it)
+              }
+          }
         }
       } finally {
         receipt.releaseInput(input)
@@ -742,6 +785,13 @@ internal object ConvertedImportProofReceipt {
         it.sha1.matches(Regex("[0-9a-f]{40}")) && it.sha256.matches(Regex("[0-9a-f]{64}"))
       }
 }
+
+private val DELIVERY_RETRY_DELAYS_MS = longArrayOf(1_500L, 4_000L)
+
+internal enum class ReceiptDeliveryResult { DELIVERED, TRANSIENT_FAILURE, REJECTED }
+
+internal fun nextDeliveryRetryDelay(terminal: Boolean, transientFailure: Boolean, retries: Int): Long? =
+  if (!terminal || !transientFailure) null else DELIVERY_RETRY_DELAYS_MS.getOrNull(retries)
 
 private const val APPEARANCE_SYNC_DELAY_MS = 300L
 /** Coalesces Themes' write with our own rename events; a sync that changes nothing is cheap. */

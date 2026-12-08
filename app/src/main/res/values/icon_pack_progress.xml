@@ -20,6 +20,7 @@
   <string name="pack_progress_generated">Icon pack generated</string>
   <string name="pack_progress_local_complete">Icon pack imported</string>
   <string name="pack_progress_background">Continue in background</string>
+  <string name="pack_progress_system_long_wait_hint">Handed off to System Themes. If progress did not refresh after switching apps or locking the screen, check status below or continue in the background.</string>
   <string name="pack_progress_kib">Processed %1$d / %2$d KiB</string>
   <string name="pack_progress_kib_unknown">Read %1$d KiB</string>
 </resources>

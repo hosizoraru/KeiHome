@@ -228,6 +228,15 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
               manualThemeFallback = prefs.manualThemeFallback,
               onRecheck = model::recheckNativeIconImport,
               onDismiss = model::dismissIconPackImportFailure,
+              rechecking = packState.nativeRechecking,
+              onAbandon = model::abandonPendingNativeImport.takeIf {
+                canAbandonPendingImport(
+                  packState.nativeImportingStartedAt,
+                  alert.result?.status,
+                  framework.connected,
+                  android.os.SystemClock.elapsedRealtime(),
+                )
+              },
             )
           }
           IconFallbackSettingsContent(model, onOpenPerfectIcons = onNavigate)
@@ -279,6 +288,15 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
               manualThemeFallback = prefs.manualThemeFallback,
               onRecheck = model::recheckNativeIconImport,
               onDismiss = model::dismissIconPackImportFailure,
+              rechecking = packState.nativeRechecking,
+              onAbandon = model::abandonPendingNativeImport.takeIf {
+                canAbandonPendingImport(
+                  packState.nativeImportingStartedAt,
+                  alert.result?.status,
+                  framework.connected,
+                  android.os.SystemClock.elapsedRealtime(),
+                )
+              },
             )
           }
           Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {

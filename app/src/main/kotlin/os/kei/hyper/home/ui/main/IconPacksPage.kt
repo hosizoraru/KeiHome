@@ -201,6 +201,15 @@ internal fun IconPacksPage(
               manualThemeFallback = preferences.manualThemeFallback,
               onRecheck = model::recheckNativeIconImport,
               onDismiss = model::dismissIconPackImportFailure,
+              rechecking = state.nativeRechecking,
+              onAbandon = model::abandonPendingNativeImport.takeIf {
+                canAbandonPendingImport(
+                  state.nativeImportingStartedAt,
+                  homeAlert.result?.status,
+                  framework.connected,
+                  android.os.SystemClock.elapsedRealtime(),
+                )
+              },
             )
           }
         }
@@ -396,6 +405,15 @@ internal fun IconPacksPage(
                     manualThemeFallback = preferences.manualThemeFallback,
                     onRecheck = model::recheckNativeIconImport,
                     onDismiss = model::dismissIconPackImportFailure,
+                    rechecking = state.nativeRechecking,
+                    onAbandon = model::abandonPendingNativeImport.takeIf {
+                      canAbandonPendingImport(
+                        state.nativeImportingStartedAt,
+                        catalogAlert.result?.status,
+                        framework.connected,
+                        android.os.SystemClock.elapsedRealtime(),
+                      )
+                    },
                   )
                 }
               }

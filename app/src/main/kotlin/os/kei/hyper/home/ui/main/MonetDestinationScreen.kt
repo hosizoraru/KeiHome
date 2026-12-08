@@ -263,6 +263,15 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
       manualThemeFallback = preferences.manualThemeFallback,
       onRecheck = model::recheckNativeIconImport,
       onDismiss = model::dismissIconPackImportFailure,
+      rechecking = packs.nativeRechecking,
+      onAbandon = model::abandonPendingNativeImport.takeIf {
+        canAbandonPendingImport(
+          packs.nativeImportingStartedAt,
+          importAlert.result?.status,
+          framework.connected,
+          android.os.SystemClock.elapsedRealtime(),
+        )
+      },
     )
   }
   val theme = runtime.report?.iconTheme

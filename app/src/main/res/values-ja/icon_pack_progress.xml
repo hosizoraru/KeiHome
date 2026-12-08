@@ -20,6 +20,7 @@
   <string name="pack_progress_generated">アイコンパックを生成しました</string>
   <string name="pack_progress_local_complete">アイコンパックをインポートしました</string>
   <string name="pack_progress_background">バックグラウンドで続ける</string>
+  <string name="pack_progress_system_long_wait_hint">システムテーマへ引き継ぎました。アプリ切替や画面ロック後に進捗が更新されない場合は、状況を再確認するかバックグラウンドで続けられます。</string>
   <string name="pack_progress_kib">処理済み %1$d / %2$d KiB</string>
   <string name="pack_progress_kib_unknown">%1$d KiB を読み込み済み</string>
 </resources>

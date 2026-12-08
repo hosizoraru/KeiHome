@@ -42,6 +42,7 @@ import os.kei.hyper.home.ui.main.HomeViewModel
 import os.kei.hyper.home.ui.main.IconPackAppearancePreference
 import os.kei.hyper.home.ui.main.IconPackCard
 import os.kei.hyper.home.ui.main.IconPackImportFailureBanner
+import os.kei.hyper.home.ui.main.canAbandonPendingImport
 import os.kei.hyper.home.ui.main.IconPackImportReadinessBanner
 import os.kei.hyper.home.ui.main.IconPacksUiState
 import os.kei.hyper.home.ui.main.LocalSearchError
@@ -116,6 +117,15 @@ internal fun LazyListScope.appleMainSectionItems(
               manualThemeFallback = prefs.manualThemeFallback,
               onRecheck = model::recheckNativeIconImport,
               onDismiss = model::dismissIconPackImportFailure,
+              rechecking = packs.nativeRechecking,
+              onAbandon = model::abandonPendingNativeImport.takeIf {
+                canAbandonPendingImport(
+                  packs.nativeImportingStartedAt,
+                  importAlert.result?.status,
+                  framework.connected,
+                  android.os.SystemClock.elapsedRealtime(),
+                )
+              },
             )
           }
         }
@@ -266,6 +276,15 @@ internal fun LazyListScope.appleMainSectionItems(
             manualThemeFallback = prefs.manualThemeFallback,
             onRecheck = model::recheckNativeIconImport,
             onDismiss = model::dismissIconPackImportFailure,
+            rechecking = packs.nativeRechecking,
+            onAbandon = model::abandonPendingNativeImport.takeIf {
+              canAbandonPendingImport(
+                packs.nativeImportingStartedAt,
+                importAlert.result?.status,
+                framework.connected,
+                android.os.SystemClock.elapsedRealtime(),
+              )
+            },
           )
         }
         IconPackCard(

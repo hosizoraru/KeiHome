@@ -36,7 +36,14 @@ internal class NativeIconAutoApply(private val apply: Method, private val remove
       validAutoApplyTicket(token, id, store.getString("token", null), store.getString("local", null),
         store.getLong("at", -1), SystemClock.elapsedRealtime(), store.getBoolean("used", true))
     }
-    if (!ticketValid) return
+    if (!ticketValid) {
+      activity.intent.removeExtra(EXTRA)
+      if (!activity.isFinishing && !activity.isDestroyed) {
+        activity.setResult(Activity.RESULT_CANCELED)
+        activity.finish()
+      }
+      return
+    }
     // ApplyThemeTask mutates the existing ThemeStatus and emits nothing for a null value.
     val statusClass = Class.forName("com.android.thememanager.router.app.entity.ThemeStatus", false,
       resource.javaClass.classLoader)
@@ -109,6 +116,11 @@ internal class NativeIconAutoApply(private val apply: Method, private val remove
       }
       if (!consumed) {
         detach(entry)
+        activity.intent.removeExtra(EXTRA)
+        if (!activity.isFinishing && !activity.isDestroyed) {
+          activity.setResult(Activity.RESULT_CANCELED)
+          activity.finish()
+        }
         return
       }
       activity.intent.removeExtra(EXTRA)

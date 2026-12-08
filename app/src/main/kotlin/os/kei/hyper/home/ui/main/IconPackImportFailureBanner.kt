@@ -1,13 +1,19 @@
 package os.kei.hyper.home.ui.main
 
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,9 +68,13 @@ internal fun IconPackImportFailureBanner(
   onRecheck: () -> Unit,
   onDismiss: () -> Unit,
   autoApplyIssue: NativeAutoApplyIssue? = null,
+  rechecking: Boolean = false,
+  onOpenThemes: (() -> Unit)? = null,
+  onAbandon: (() -> Unit)? = null,
   modifier: Modifier = Modifier,
 ) {
   if (result == null && autoApplyIssue == null && errorText.isNullOrBlank()) return
+  val context = LocalContext.current
   val isPending = result?.pending == true
   val isEligibilityFailure = result?.imported == true && result.convertedReady == false
   val isAutoApplyOnly = result == null && autoApplyIssue != null
@@ -160,11 +170,29 @@ internal fun IconPackImportFailureBanner(
         )
       }
       if (isPending) {
-        TextButton(
-          text = stringResource(R.string.icon_pack_recheck),
-          onClick = onRecheck,
-          modifier = Modifier.testTag("icon-packs.home-import-alert.recheck"),
-        )
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          TextButton(
+            text = stringResource(if (rechecking) R.string.icon_pack_rechecking else R.string.icon_pack_recheck),
+            onClick = onRecheck,
+            enabled = !rechecking,
+            modifier = Modifier.testTag("icon-packs.home-import-alert.recheck"),
+          )
+          TextButton(
+            text = stringResource(R.string.icon_pack_open_themes),
+            onClick = { onOpenThemes?.invoke() ?: openSystemThemesIcons(context) },
+            modifier = Modifier.testTag("icon-packs.home-import-alert.open-themes"),
+          )
+          if (onAbandon != null) {
+            TextButton(
+              text = stringResource(R.string.icon_pack_abandon_pending),
+              onClick = onAbandon,
+              modifier = Modifier.testTag("icon-packs.home-import-alert.abandon"),
+            )
+          }
+        }
       } else if (isEligibilityFailure && manualThemeFallback) {
         NativeThemeLink(result, autoApply = false, enabled = true, manualFallback = true)
       } else if (isAutoApplyOnly) {
@@ -179,4 +207,29 @@ internal fun NativeAutoApplyIssue.reasonLabel(): Int = when (reason) {
   NativeAutoApplyFailureReason.LAUNCH_FAILED -> R.string.icon_pack_auto_apply_launch_failed
   NativeAutoApplyFailureReason.CANCELLED_OR_INCOMPLETE -> R.string.icon_pack_auto_apply_cancelled
   NativeAutoApplyFailureReason.TIMED_OUT -> R.string.icon_pack_auto_apply_timed_out
+}
+
+internal fun openSystemThemesIcons(context: Context) {
+  val iconsTab = Intent()
+    .setComponent(ComponentName("com.android.thememanager", "com.android.thememanager.activity.ThemeTabActivity"))
+    .putExtra("REQUEST_RESOURCE_CODE", "icons")
+    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+  val opened = try {
+    context.startActivity(iconsTab)
+    true
+  } catch (_: RuntimeException) {
+    val launcher = context.packageManager.getLaunchIntentForPackage("com.android.thememanager")
+      ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    if (launcher != null) {
+      try {
+        context.startActivity(launcher)
+        true
+      } catch (_: RuntimeException) {
+        false
+      }
+    } else false
+  }
+  if (!opened) {
+    Toast.makeText(context, R.string.pack_open_themes_failed, Toast.LENGTH_LONG).show()
+  }
 }

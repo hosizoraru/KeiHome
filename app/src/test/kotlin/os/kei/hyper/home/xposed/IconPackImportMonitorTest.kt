@@ -235,6 +235,15 @@ class IconPackImportMonitorTest {
     assertFalse(shouldRetryAppearanceSyncFailure(IOException("disk error"), retries = 0, maxRetries = 3))
   }
 
+  @Test
+  fun terminalTransientDeliverySchedulesBoundedHandlerRetriesOnly() {
+    assertEquals(1_500L, nextDeliveryRetryDelay(terminal = true, transientFailure = true, retries = 0))
+    assertEquals(4_000L, nextDeliveryRetryDelay(terminal = true, transientFailure = true, retries = 1))
+    assertEquals(null, nextDeliveryRetryDelay(terminal = true, transientFailure = true, retries = 2))
+    assertEquals(null, nextDeliveryRetryDelay(terminal = false, transientFailure = true, retries = 0))
+    assertEquals(null, nextDeliveryRetryDelay(terminal = true, transientFailure = false, retries = 0))
+  }
+
   private fun unexpectedFailure(failure: Throwable): Unit = throw AssertionError(failure)
 
   private fun withInput(action: (File) -> Unit) {

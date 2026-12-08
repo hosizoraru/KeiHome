@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import os.kei.hyper.home.BuildConfig
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import os.kei.hyper.home.data.AppPreferences
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.data.IconPreviewRepository
@@ -304,6 +305,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
       completionProbeCoordinator.computePreparedFingerprint(baseSourceId, appearance, selected, pack, includePalette)
     },
     disableMonetForNonMonetColorOs = monetController::disableForNonMonetColorOs,
+    onRefreshAppliedIconTheme = ::refreshAppliedIconTheme,
   )
 
   val iconPacks: StateFlow<IconPacksUiState> get() = packImportCoordinator.iconPacks
@@ -663,6 +665,13 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     }
   }
 
+  suspend fun awaitFreshAppliedIconTheme(timeoutMillis: Long = 2_000L): String? {
+    withTimeoutOrNull(timeoutMillis) {
+      readRuntimeStatus(includeIconTheme = true, force = true)
+    }
+    return runtime.value.report?.iconTheme?.localId
+  }
+
   fun clearPreviewCache() {
     previewCacheRevision++
     previews.clear()
@@ -725,6 +734,14 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   fun updateCurrentSystemFallback() = packImportCoordinator.updateCurrentSystemFallback()
 
   fun recheckNativeIconImport() = packImportCoordinator.recheckNativeIconImport()
+
+  fun backgroundNativeImport() = packImportCoordinator.backgroundNativeImport()
+
+  fun abandonPendingNativeImport() = packImportCoordinator.abandonPendingNativeImport()
+
+  fun onForegroundResumed() = packImportCoordinator.onForegroundResumed()
+
+  fun onForegroundPaused() = packImportCoordinator.onForegroundPaused()
 
   fun applyColorOs(inspiration: Boolean = false) = packImportCoordinator.applyColorOs(inspiration)
 

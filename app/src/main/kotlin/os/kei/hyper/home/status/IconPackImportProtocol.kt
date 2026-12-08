@@ -168,6 +168,54 @@ internal object IconPackImportProtocol {
     .putExtra("REQUEST_RES_GROUP", -1)
     .putExtra("REQUEST_RES_INDEX", -1)
 
+  sealed interface AutoApplyDecision {
+    data object AlreadyHandled : AutoApplyDecision
+    data object Expired : AutoApplyDecision
+    data class Launch(val intent: Intent) : AutoApplyDecision
+  }
+
+  fun takeAutoApplyDecision(
+    context: Context,
+    report: NativeIconImportReport,
+    nowElapsedMillis: Long = SystemClock.elapsedRealtime(),
+  ): AutoApplyDecision {
+    val token = report.autoApplyToken ?: return AutoApplyDecision.AlreadyHandled
+    if (!report.imported || token != report.token) return AutoApplyDecision.AlreadyHandled
+    val status = try {
+      local(context).takeNavigationDecision(report, nowElapsedMillis)
+    } catch (failure: Exception) {
+      android.util.Log.w("KeiHomePackImport", "Automatic navigation receipt is unconfirmed", failure)
+      AutoApplyNavigationStatus.ALREADY_HANDLED
+    }
+    return when (status) {
+      AutoApplyNavigationStatus.ALREADY_HANDLED -> AutoApplyDecision.AlreadyHandled
+      AutoApplyNavigationStatus.EXPIRED -> AutoApplyDecision.Expired
+      AutoApplyNavigationStatus.LAUNCH -> AutoApplyDecision.Launch(
+        nativeDetail(requireNotNull(report.localId)).putExtra("keihome.AUTO_APPLY_TOKEN", token),
+      )
+    }
+  }
+
+  fun markAutoApplyHandled(context: Context, report: NativeIconImportReport): Boolean = try {
+    local(context).markNavigationHandled(report)
+  } catch (failure: Exception) {
+    android.util.Log.w("KeiHomePackImport", "Cannot mark automatic apply handled", failure)
+    false
+  }
+
+  fun abandonPending(context: Context): Boolean {
+    val token = try {
+      local(context).abandonPending()
+    } catch (failure: Exception) {
+      android.util.Log.w("KeiHomePackImport", "Cannot clear pending native import", failure)
+      return false
+    } ?: return false
+    try {
+      IconPackHandoffs.file(context, token).delete()
+    } catch (_: Exception) {}
+    return true
+  }
+
   fun takeAutoApply(context: Context, report: NativeIconImportReport): Intent? {
     val token = report.autoApplyToken ?: return null
     if (!report.imported || token != report.token) return null

@@ -172,6 +172,15 @@ internal fun ColorOsSettings(model: HomeViewModel) {
           manualThemeFallback = preferences.manualThemeFallback,
           onRecheck = model::recheckNativeIconImport,
           onDismiss = model::dismissIconPackImportFailure,
+          rechecking = state.nativeRechecking,
+          onAbandon = model::abandonPendingNativeImport.takeIf {
+            canAbandonPendingImport(
+              state.nativeImportingStartedAt,
+              importAlert.result?.status,
+              framework.connected,
+              android.os.SystemClock.elapsedRealtime(),
+            )
+          },
         )
       }
     }

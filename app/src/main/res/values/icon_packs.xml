@@ -74,6 +74,10 @@
     <string name="icon_pack_dismiss_notice">Dismiss</string>
     <string name="icon_pack_native_note">APK/ZIP exports include light and dark static icons for installed apps. Re-import after installing more apps. MTZ resources are preserved. Apply from the system Themes screen.</string>
     <string name="icon_pack_recheck">Check import status</string>
+    <string name="icon_pack_rechecking">Checking…</string>
+    <string name="icon_pack_open_themes">Open System Themes</string>
+    <string name="icon_pack_abandon_pending">Stop waiting</string>
+    <string name="icon_pack_auto_apply_expired_detail">Automatic apply authorization expired. The icon pack is already imported in System Themes; please apply it manually.</string>
     <string name="icon_pack_native_update">Update imported icons</string>
     <string name="icon_pack_scope_needed">Applying packs needs Themes authorization in LSPosed. A newly authorized Themes process must load the module; authorization alone does not confirm loading.</string>
     <string name="icon_pack_import_blocked_badge">Import unavailable</string>

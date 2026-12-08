@@ -80,8 +80,10 @@ internal class NativePackImportCoordinator(
     String, IconPackAppearance, AppPreferencesState, IconPackDescriptor, Boolean,
   ) -> String,
   private val disableMonetForNonMonetColorOs: () -> Unit,
+  private val onRefreshAppliedIconTheme: () -> Unit = {},
 ) {
   private data class NativeReceiptVisibility(val observers: Int = 0, val generation: Long = 0)
+  private data class ForegroundResumeState(val active: Boolean = false, val epoch: Long = 0L)
 
   private val iconPacksMutex = Mutex()
   private val preparedFingerprintPrefs by lazy {
@@ -100,7 +102,12 @@ internal class NativePackImportCoordinator(
   private var nativeImportGeneration = 0L
   private var iconPackPreparationJob: Job? = null
   private val nativeReceiptVisibility = MutableStateFlow(NativeReceiptVisibility())
+  private val foregroundResume = MutableStateFlow(ForegroundResumeState())
   private val nativeReceiptRetries = NativeImportReceiptRetries(SystemClock::elapsedRealtime)
+  private val inSessionPendingTokens = mutableSetOf<String>()
+  private val submittedForegroundEpoch = mutableMapOf<String, Long>()
+  private val backgroundedTokens = mutableSetOf<String>()
+  @Volatile private var lastRecheckAtElapsed: Long = Long.MIN_VALUE
   @Volatile private var dismissedImportResultToken: String? = null
 
   init {
@@ -136,17 +143,26 @@ internal class NativePackImportCoordinator(
           dismissedToken = dismissedImportResultToken,
         )
         _iconPacks.update {
+          val token = stored.pendingToken
+          val restored = token != null && token !in inSessionPendingTokens
+          if (restored) backgroundedTokens += token
           val retainedIssue = it.autoApplyIssue?.takeIf { existing ->
             existing.token == stored.result?.token &&
               (existing.token.isEmpty() || existing.token != dismissedImportResultToken) &&
               (activeLocalId == null || existing.localId != activeLocalId)
           }
+          val activePending = stored.pendingSource ?: it.nativeImporting.takeIf { _ -> it.preparing }
           it.copy(
             nativeAssociations = stored.associations,
             nativeSources = stored.allSources,
             nativeResult = filtered,
             autoApplyIssue = retainedIssue ?: derivedAutoApplyIssue,
-            nativeImporting = stored.pendingSource ?: it.nativeImporting.takeIf { _ -> it.preparing },
+            nativeImporting = activePending,
+            nativeImportingToken = token ?: it.nativeImportingToken.takeIf { _ -> it.preparing },
+            nativeImportingStartedAt = if (token != null) stored.request?.startedAt
+              else it.nativeImportingStartedAt.takeIf { _ -> it.preparing },
+            nativeImportingRestored = restored,
+            nativeImportBackgrounded = token != null && token in backgroundedTokens,
           )
         }
       }
@@ -163,12 +179,60 @@ internal class NativePackImportCoordinator(
       }.distinctUntilChanged().collectLatest { observation ->
         val (operation, service, visibility) = observation ?: return@collectLatest
         nativeReceiptRetries.observe(operation) {
+          val now = SystemClock.elapsedRealtime()
+          if (lastRecheckAtElapsed != Long.MIN_VALUE && now - lastRecheckAtElapsed in 0L until FOREGROUND_RECHECK_COOLDOWN_MS) {
+            return@observe
+          }
+          lastRecheckAtElapsed = now
           IconPackImportProtocol.recheck(application, service, operation) {
             nativeReceiptVisibility.value == visibility && FrameworkConnection.service.value === service
           }
         }
       }
     }
+    scope.launch {
+      combine(
+        IconPackImportProtocol.states(application).map { it?.pendingReceiptOperation(Process.myUid() / 100_000) },
+        FrameworkConnection.service,
+        foregroundResume,
+        _iconPacks.map { it.preparing }.distinctUntilChanged(),
+      ) { operation, service, fg, preparing ->
+        if (fg.active && service != null && operation != null && !preparing) {
+          Triple(operation, service, fg.epoch)
+        } else null
+      }.distinctUntilChanged().collectLatest { resume ->
+        val (operation, service, fgEpoch) = resume ?: return@collectLatest
+        if (submittedForegroundEpoch[operation.token] == fgEpoch) return@collectLatest
+        val now = SystemClock.elapsedRealtime()
+        if (lastRecheckAtElapsed != Long.MIN_VALUE && now - lastRecheckAtElapsed in 0L until FOREGROUND_RECHECK_COOLDOWN_MS) {
+          return@collectLatest
+        }
+        lastRecheckAtElapsed = now
+        _iconPacks.update { it.copy(nativeRechecking = true) }
+        try {
+          IconPackImportProtocol.recheck(application, service, operation) {
+            foregroundResume.value.active && FrameworkConnection.service.value === service
+          }
+          onRefreshAppliedIconTheme()
+        } finally {
+          _iconPacks.update { it.copy(nativeRechecking = false) }
+        }
+      }
+    }
+  }
+
+  fun onForegroundResumed() {
+    foregroundResume.update { ForegroundResumeState(active = true, epoch = it.epoch + 1L) }
+  }
+
+  fun onForegroundPaused() {
+    foregroundResume.update { it.copy(active = false) }
+  }
+
+  fun backgroundNativeImport() {
+    val token = _iconPacks.value.nativeImportingToken
+    if (token != null) backgroundedTokens += token
+    _iconPacks.update { it.copy(nativeImportBackgrounded = true) }
   }
 
   fun markDirty() {
@@ -411,14 +475,21 @@ internal class NativePackImportCoordinator(
           .putString("token", handoff.token)
           .putString("fingerprint", preparedFp)
           .apply()
-        if (generation == nativeImportGeneration) _iconPacks.update {
-          it.copy(
-            preparing = false,
-            generationProgress = IconPackOperationProgress(
-              IconPackOperation.SYSTEM_IMPORT, IconPackStep.SYSTEM_IMPORT, 94,
-            ),
-            preparedBuildFingerprint = handoff.token to preparedFp,
-          )
+        if (generation == nativeImportGeneration) {
+          inSessionPendingTokens += handoff.token
+          submittedForegroundEpoch[handoff.token] = foregroundResume.value.epoch
+          _iconPacks.update {
+            it.copy(
+              preparing = false,
+              nativeImportingToken = handoff.token,
+              nativeImportingStartedAt = SystemClock.elapsedRealtime(),
+              nativeImportingRestored = false,
+              generationProgress = IconPackOperationProgress(
+                IconPackOperation.SYSTEM_IMPORT, IconPackStep.SYSTEM_IMPORT, 94,
+              ),
+              preparedBuildFingerprint = handoff.token to preparedFp,
+            )
+          }
         }
         val result = IconPackImportProtocol.submit(
           application, service, handoff, selected.autoApplyIconPack,
@@ -589,11 +660,45 @@ internal class NativePackImportCoordinator(
     val service = FrameworkConnection.service.value ?: return
     val operation = IconPackImportProtocol.states(application).value
       ?.pendingReceiptOperation(Process.myUid() / 100_000) ?: return
+    if (_iconPacks.value.nativeRechecking) return
+    lastRecheckAtElapsed = SystemClock.elapsedRealtime()
+    _iconPacks.update { it.copy(nativeRechecking = true) }
     scope.launch {
-      IconPackImportProtocol.recheck(application, service, operation) {
-        FrameworkConnection.service.value === service
+      try {
+        IconPackImportProtocol.recheck(application, service, operation) {
+          FrameworkConnection.service.value === service
+        }
+        onRefreshAppliedIconTheme()
+      } finally {
+        _iconPacks.update { it.copy(nativeRechecking = false) }
       }
     }
+  }
+
+  fun abandonPendingNativeImport() {
+    nativeImportGeneration++
+    iconPackPreparationJob?.cancel()
+    iconPackPreparationJob = null
+    _iconPacks.update { current ->
+      current.copy(
+        nativeImporting = null,
+        nativeImportingToken = null,
+        nativeImportingStartedAt = null,
+        nativeImportingRestored = false,
+        nativeImportBackgrounded = false,
+        nativeRechecking = false,
+        preparing = false,
+        generationProgress = null,
+        nativeResult = current.nativeResult?.takeUnless { it.pending || it.token == current.nativeImportingToken },
+      )
+    }
+    scope.launch(Dispatchers.IO) {
+      IconPackImportProtocol.abandonPending(application)
+    }
+  }
+
+  private companion object {
+    const val FOREGROUND_RECHECK_COOLDOWN_MS = 3_000L
   }
 
   suspend fun readIconPacks(families: Set<String> = iconPackCatalogFamilies) = iconPacksMutex.withLock {

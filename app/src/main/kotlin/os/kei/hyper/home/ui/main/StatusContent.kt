@@ -40,6 +40,7 @@ internal fun StatusBody(
   allowFallbackDeviceLoad: Boolean = true,
   reloadingTargets: Set<String> = emptySet(),
   onReloadTarget: ((String, Int) -> Unit)? = null,
+  importAlertContent: @Composable () -> Unit = {},
 ) {
   val framework = frameworkCardState(connected, readFailed, snapshot, frameworkChecking)
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -48,6 +49,7 @@ internal fun StatusBody(
       deviceEnvironment, allowFallbackDeviceLoad, reloadingTargets, onReloadTarget,
     )
     scopeContent()
+    importAlertContent()
     DashboardMonetCard(
       snapshot = monetSnapshot,
       readFailed = monetReadFailed,

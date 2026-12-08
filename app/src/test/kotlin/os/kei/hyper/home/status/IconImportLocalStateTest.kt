@@ -163,4 +163,55 @@ class IconImportLocalStateTest {
     assertEquals(true, second.componentPalette["component"])
     assertEquals(false, second.componentPalette["second"])
   }
+
+  @Test fun abandoningPendingClearsProgressAndSuppressesZombiePublication() {
+    val pending = IconImportLocalState().begin(request().copy(autoApply = true))
+      .accept(result(status = "UNCERTAIN")).state
+    val abandoned = pending.abandonPending()
+    assertNull(abandoned.pendingToken)
+    assertNull(abandoned.pendingSource)
+    assertNull(abandoned.request)
+    assertNull(abandoned.result)
+    assertTrue("new" in abandoned.abandoned)
+    assertTrue("new" in abandoned.navigated)
+
+    // Late receipt from system_server records unclaimed ownership & acknowledges without reviving banners/auto-apply.
+    val late = abandoned.accept(result())
+    assertTrue(late.accepted)
+    assertFalse(late.publish)
+    assertFalse(late.complete)
+    assertNull(late.state.result)
+    assertEquals("component", late.state.associations["source"])
+    assertEquals(abandoned.abandoned, late.state.abandoned)
+    assertNull(late.state.consumeNavigation(result()))
+  }
+
+  @Test fun navigationDecisionEnforcesTicketTtlWithoutFalseExpiryOnAlreadyHandledReceipts() {
+    val r = request().copy(autoApply = true) // startedAt = 10
+    val completed = IconImportLocalState().begin(r).accept(result()).state
+    assertEquals(10L, completed.autoApplyAnchorAt)
+
+    // Fresh decision within 580s -> LAUNCH
+    val (launched, decision1) = completed.consumeNavigationDecision(result(), nowElapsedMillis = 100_000L)
+    assertEquals(AutoApplyNavigationStatus.LAUNCH, decision1)
+    // Already navigated remains ALREADY_HANDLED even far past TTL!
+    val (_, decisionAfterExpiry) = launched.consumeNavigationDecision(result(), nowElapsedMillis = 900_000L)
+    assertEquals(AutoApplyNavigationStatus.ALREADY_HANDLED, decisionAfterExpiry)
+
+    // Unnavigated receipt past TTL -> EXPIRED and added to navigated
+    val (expired, decision2) = completed.consumeNavigationDecision(result(), nowElapsedMillis = 590_001L)
+    assertEquals(AutoApplyNavigationStatus.EXPIRED, decision2)
+    assertTrue("new" in expired.navigated)
+
+    // Clock reset (< anchor) also marks EXPIRED cleanly
+    val (_, decisionClockReset) = completed.consumeNavigationDecision(result(), nowElapsedMillis = 5L)
+    assertEquals(AutoApplyNavigationStatus.EXPIRED, decisionClockReset)
+  }
+
+  @Test fun markNavigationHandledSuppressesRedundantLaunchWhenUserAlreadyApplied() {
+    val completed = IconImportLocalState().begin(request().copy(autoApply = true)).accept(result()).state
+    val handled = requireNotNull(completed.markNavigationHandled(result()))
+    val (_, decision) = handled.consumeNavigationDecision(result(), nowElapsedMillis = 50L)
+    assertEquals(AutoApplyNavigationStatus.ALREADY_HANDLED, decision)
+  }
 }

@@ -94,4 +94,14 @@ class IconPackOperationProgressTest {
     assertEquals(100, iconPackProgress(IconPacksUiState(), null, false, IconPackStep.COMPLETE)?.percent)
     assertNull(iconPackProgress(IconPacksUiState(), null, false, null))
   }
+
+  @Test fun abandonPendingImportOnlyOpensAfterTimeoutOrLoss() {
+    assertTrue(canAbandonPendingImport(null, "IMPORTING", frameworkConnected = true, nowElapsed = 5_000L))
+    assertTrue(canAbandonPendingImport(1_000L, "IMPORTING", frameworkConnected = true, nowElapsed = 500L))
+    assertFalse(canAbandonPendingImport(1_000L, "IMPORTING", frameworkConnected = true, nowElapsed = 60_000L))
+    assertFalse(canAbandonPendingImport(1_000L, "UNCERTAIN", frameworkConnected = true, nowElapsed = 59_000L))
+    assertTrue(canAbandonPendingImport(1_000L, "UNCERTAIN", frameworkConnected = true, nowElapsed = 61_000L))
+    assertTrue(canAbandonPendingImport(1_000L, "IMPORTING", frameworkConnected = false, nowElapsed = 31_000L))
+    assertTrue(canAbandonPendingImport(1_000L, "IMPORTING", frameworkConnected = true, nowElapsed = 601_000L))
+  }
 }

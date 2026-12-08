@@ -17,6 +17,69 @@ import os.kei.hyper.home.data.SystemIconFallback
 import os.kei.hyper.home.iconpack.perfect.PerfectStaticNightRenderer
 import os.kei.hyper.home.iconpack.perfect.PerfectSystemFallback
 
+internal class NativeSystemAppEligibility(
+  private val context: Context,
+  private val lookupApp: (String) -> ApplicationInfo? = { packageName ->
+    try {
+      context.packageManager.getApplicationInfo(
+        packageName,
+        PackageManager.ApplicationInfoFlags.of(PackageManager.GET_META_DATA.toLong()),
+      )
+    } catch (_: PackageManager.NameNotFoundException) {
+      null
+    }
+  },
+) {
+  private val apps = mutableMapOf<String, ApplicationInfo?>()
+  private val systemPackages = mutableMapOf<String, Boolean>()
+  private val preinstalledPackages = mutableMapOf<String, Boolean>()
+  private val nativeSources = mutableMapOf<IconPackComponent, Boolean>()
+
+  fun application(packageName: String): ApplicationInfo? =
+    if (apps.containsKey(packageName)) apps[packageName]
+    else lookupApp(packageName).also { apps[packageName] = it }
+
+  fun isSystem(target: IconPackComponent): Boolean {
+    if (isSystem(target.packageName)) return true
+    val app = application(target.packageName) ?: return false
+    // A preload is not a system app. Admit it only to artwork fallback, with an actual stock source.
+    if (!nativeSources.getOrPut(target) {
+        nativeLauncherIconNames(target).any { name ->
+          val root = "/product/media/theme/miui_mod_icons"
+          readValidatedNativePng(File(root, "$name.png")) != null ||
+            (readValidatedNativePng(File(root, "dynamic/$name/0.png")) != null &&
+              readValidatedNativePng(File(root, "dynamic/$name/1.png")) != null)
+        }
+      }
+    ) return false
+    return preinstalledPackages.getOrPut(target.packageName) {
+      NativePreinstalledIcons.matches(context.packageManager, app)
+    }
+  }
+
+  private fun isSystem(packageName: String): Boolean = systemPackages.getOrPut(packageName) {
+    val app = application(packageName)
+    app != null && (app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0 ||
+      SystemIconCompanions.matches(packageName, ::isSystem) { ui, host ->
+        try { context.packageManager.checkSignatures(ui, host) == PackageManager.SIGNATURE_MATCH }
+        catch (_: SecurityException) { false }
+      })
+  }
+}
+
+private fun readValidatedNativePng(file: File): ByteArray? {
+  if (!file.isFile || !file.canRead() || file.length() !in 1..4 * 1024 * 1024) return null
+  return file.inputStream().use { it.readNBytes(4 * 1024 * 1024 + 1) }.takeIf(::isValidNativePngSource)
+}
+
+private fun isValidNativePngSource(bytes: ByteArray): Boolean {
+  if (bytes.size !in 24..4 * 1024 * 1024 ||
+    !bytes.copyOfRange(0, 8).contentEquals(byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10))) return false
+  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+  BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+  return bounds.outMimeType == "image/png" && bounds.outWidth in 1..512 && bounds.outWidth == bounds.outHeight
+}
+
 /**
  * Native system artwork is never inferred from a package-name prefix. Explicit Perfect resources
  * can complete third-party apps too; live clock/calendar icons keep their existing renderer.
@@ -27,10 +90,12 @@ internal class SystemIconFallbackRenderer(
   private val clipOutput: Boolean = true,
   perfectOpener: (String) -> PerfectSystemFallback.Source = { PerfectSystemFallback.open(context, it) },
 ) : java.io.Closeable {
-  private val apps = mutableMapOf<String, ApplicationInfo?>()
-  private val systemPackages = mutableMapOf<String, Boolean>()
-  private val preinstalledPackages = mutableMapOf<String, Boolean>()
-  private val nativeSources = mutableMapOf<IconPackComponent, Boolean>()
+  private val eligibility = NativeSystemAppEligibility(context) { packageName ->
+    if (style.isPerfect) installedApps[packageName] else try {
+      context.packageManager.getApplicationInfo(packageName,
+        PackageManager.ApplicationInfoFlags.of(PackageManager.GET_META_DATA.toLong()))
+    } catch (_: PackageManager.NameNotFoundException) { null }
+  }
   private val precustDataHolder = lazy {
     if (style == SystemIconFallback.DEFAULT || style.isPerfect) null
     else HyperOsPrecustFallbackStore.default.load(style)
@@ -100,40 +165,9 @@ internal class SystemIconFallbackRenderer(
     if (perfectSourceHolder.isInitialized()) perfectSource?.close()
   }
 
-  fun isSystem(target: IconPackComponent): Boolean {
-    if (isSystem(target.packageName)) return true
-    val app = apps[target.packageName] ?: return false
-    // A preload is not a system app. Admit it only to artwork fallback, with an actual stock source.
-    if (!nativeSources.getOrPut(target) {
-      nativeLauncherIconNames(target).any { name ->
-        val root = "/product/media/theme/miui_mod_icons"
-        readSource(File(root, "$name.png")) != null ||
-          (readSource(File(root, "dynamic/$name/0.png")) != null &&
-            readSource(File(root, "dynamic/$name/1.png")) != null)
-      }
-    }) return false
-    return preinstalledPackages.getOrPut(target.packageName) {
-      NativePreinstalledIcons.matches(context.packageManager, app)
-    }
-  }
+  fun isSystem(target: IconPackComponent): Boolean = eligibility.isSystem(target)
 
-  private fun isSystem(packageName: String): Boolean = systemPackages.getOrPut(packageName) {
-    val app = application(packageName)
-    app != null && (app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0 ||
-      SystemIconCompanions.matches(packageName, ::isSystem) { ui, host ->
-        try { context.packageManager.checkSignatures(ui, host) == PackageManager.SIGNATURE_MATCH }
-        catch (_: SecurityException) { false }
-      })
-  }
-
-  private fun application(packageName: String): ApplicationInfo? =
-    if (apps.containsKey(packageName)) apps[packageName] else {
-      (if (style.isPerfect) installedApps[packageName] else try {
-        context.packageManager.getApplicationInfo(packageName,
-          PackageManager.ApplicationInfoFlags.of(PackageManager.GET_META_DATA.toLong()))
-      } catch (_: PackageManager.NameNotFoundException) { null })
-        .also { apps[packageName] = it }
-    }
+  private fun application(packageName: String): ApplicationInfo? = eligibility.application(packageName)
 
   fun render(target: IconPackComponent, size: Int, check: () -> Unit): Bitmap? =
     render(target, size, false, check)
@@ -233,10 +267,7 @@ internal class SystemIconFallbackRenderer(
     } catch (failure: Throwable) { result.recycle(); throw failure }
   }
 
-  private fun readSource(file: File): ByteArray? {
-    if (!file.isFile || !file.canRead() || file.length() !in 1..4 * 1024 * 1024) return null
-    return file.inputStream().use { it.readNBytes(4 * 1024 * 1024 + 1) }.takeIf(::sourceSupported)
-  }
+  private fun readSource(file: File): ByteArray? = readValidatedNativePng(file)
 
   private fun renderBitmap(
     data: ByteArray, size: Int, mask: NativeAdaptiveIconMask?, check: () -> Unit,
@@ -257,15 +288,7 @@ internal class SystemIconFallbackRenderer(
   }
 
   private fun validateSource(bytes: ByteArray) {
-    require(sourceSupported(bytes))
-  }
-
-  private fun sourceSupported(bytes: ByteArray): Boolean {
-    if (bytes.size !in 24..4 * 1024 * 1024 ||
-      !bytes.copyOfRange(0, 8).contentEquals(byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10))) return false
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    return bounds.outMimeType == "image/png" && bounds.outWidth in 1..512 && bounds.outWidth == bounds.outHeight
+    require(isValidNativePngSource(bytes))
   }
 
   private fun live(target: IconPackComponent): Boolean {

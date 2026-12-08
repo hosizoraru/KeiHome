@@ -1,17 +1,25 @@
 package os.kei.hyper.home.iconpack
 
 /** HyperOS uses the component's namespace, rather than global class-name uniqueness. */
-internal fun nativeLauncherActivityName(target: IconPackComponent): String? {
+internal fun nativeLauncherActivityName(
+  target: IconPackComponent,
+  contestedForeignClasses: Set<String> = emptySet(),
+): String? {
   val activity = target.className ?: return null
   val fullName = if (activity.startsWith('.')) target.packageName + activity else activity
-  return if (fullName.startsWith(target.packageName) && ForeignLauncherClasses.isolatedForeignClass(target) == null)
-    fullName else "${target.packageName}#$fullName"
+  return if (fullName.startsWith(target.packageName) &&
+    ForeignLauncherClasses.isolatedForeignClass(target, contestedForeignClasses) == null
+  ) fullName else "${target.packageName}#$fullName"
 }
 
-internal fun nativeLauncherIconNames(target: IconPackComponent): List<String> {
+internal fun nativeLauncherIconNames(
+  target: IconPackComponent,
+  contestedForeignClasses: Set<String> = emptySet(),
+): List<String> {
   val legacy = target.className?.let { if (it.startsWith('.')) target.packageName + it else it }
-  return listOfNotNull(nativeLauncherActivityName(target),
-    legacy?.takeUnless { it == ForeignLauncherClasses.isolatedForeignClass(target) }, target.packageName).distinct()
+  val isolated = ForeignLauncherClasses.isolatedForeignClass(target, contestedForeignClasses)
+  return listOfNotNull(nativeLauncherActivityName(target, contestedForeignClasses),
+    legacy?.takeUnless { it == isolated }, target.packageName).distinct()
 }
 
 /** Qualified native stems are filenames, never Java component names or archive paths. */

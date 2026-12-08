@@ -43,4 +43,42 @@ internal object NativeArchivePaths {
     } ?: return null
     return candidate.takeIf(::isValidOwner)
   }
+
+  fun rekeyPath(path: String, source: String, target: String): String? {
+    if (path.isEmpty() || path.startsWith('/') ||
+      path.split('/').any { it.isEmpty() || it == "." || it == ".." || '\\' in it }
+    ) return null
+    val night = if (path.startsWith("nightmode/")) "nightmode/" else ""
+    val parts = path.removePrefix(night).split('/').toMutableList()
+    return when {
+      parts.size == 1 -> {
+        val ext = imageExtension(parts[0])
+        val stem = ext?.let { parts[0].removeSuffix(it) } ?: parts[0]
+        if (stem != source) null else "$night$target${ext.orEmpty()}"
+      }
+      parts.size >= 3 && parts[0] == "res" && (parts[1] == "drawable" || parts[1].startsWith("drawable-")) -> {
+        if (parts.size == 3) {
+          val ext = imageExtension(parts[2])
+          val stem = ext?.let { parts[2].removeSuffix(it) } ?: parts[2]
+          if (stem != source) null else "$night${parts[0]}/${parts[1]}/$target${ext.orEmpty()}"
+        } else {
+          if (parts[2] != source) null
+          else "$night${parts[0]}/${parts[1]}/$target/${parts.drop(3).joinToString("/")}"
+        }
+      }
+      parts.size >= 3 && parts[0] in PROGRAMS -> {
+        if (parts[1] != source) null else {
+          parts[1] = target
+          // LocalLayerIconValidator only admits an unreferenced Lottie sidecar when its filename matches the group name.
+          if (parts[0] == "layer_animating_icons" && parts.size >= 4 &&
+            parts[parts.lastIndex - 1] == "fancy" && parts.last() == "$source.json"
+          ) {
+            parts[parts.lastIndex] = "$target.json"
+          }
+          night + parts.joinToString("/")
+        }
+      }
+      else -> null
+    }
+  }
 }

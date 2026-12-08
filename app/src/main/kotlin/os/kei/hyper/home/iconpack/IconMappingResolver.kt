@@ -53,10 +53,46 @@ internal object ForeignLauncherClasses {
   fun isThirdPartyTelegramFork(target: IconPackComponent): Boolean =
     TelegramChannelIcons.foreignLauncherClass(target) != null
 
-  fun isolatedForeignClass(target: IconPackComponent): String? {
+  /**
+   * Finds foreign launcher classes claimed by multiple packages or colliding with another known
+   * package's namespace so clones/forks never emit or read bare un-namespaced class resources.
+   */
+  fun contestedForeignClasses(
+    targets: Iterable<IconPackComponent>,
+    knownPackages: Set<String> = emptySet(),
+  ): Set<String> {
+    val ownersByForeign = hashMapOf<String, MutableSet<String>>()
+    val allPackages = hashSetOf<String>().apply { addAll(knownPackages) }
+    targets.forEach { target ->
+      allPackages += target.packageName
+      foreignClass(target)?.let { foreign ->
+        ownersByForeign.getOrPut(foreign) { hashSetOf() } += target.packageName
+      }
+    }
+    return buildSet {
+      ownersByForeign.forEach { (foreign, owners) ->
+        if (owners.size >= 2 || allPackages.any { other ->
+            other !in owners && (foreign == other || foreign.startsWith("$other."))
+          }
+        ) {
+          add(foreign)
+        }
+      }
+    }
+  }
+
+  fun isolatedForeignClass(
+    target: IconPackComponent,
+    contestedForeignClasses: Set<String> = emptySet(),
+  ): String? {
     TelegramChannelIcons.foreignLauncherClass(target)?.let { return it }
-    if (target.packageName != RecommendedPackageIcons.MT_MANAGER_CANARY) return null
-    return foreignClass(target)?.takeIf { it.startsWith("${RecommendedPackageIcons.MT_MANAGER}.") }
+    val foreign = foreignClass(target) ?: return null
+    if (target.packageName == RecommendedPackageIcons.MT_MANAGER_CANARY &&
+      foreign.startsWith("${RecommendedPackageIcons.MT_MANAGER}.")
+    ) {
+      return foreign
+    }
+    return foreign.takeIf { it in contestedForeignClasses }
   }
 
   /**
@@ -71,20 +107,30 @@ internal object ForeignLauncherClasses {
 }
 
 /**
- * Single source of truth for resolving an installed/offline target against an icon pack and
- * its active [RecommendedIconMappings] policy.
+ * Resolves an installed/offline target against an icon pack and its active
+ * [RecommendedIconMappings] policy.
  *
  * Precedence:
  * 1. Exact source ownership (`IconPackEntryIndex`), preserving ColorOS theme-store opt-out.
  * 2. Optional one-way companion package rules (Phone companions, Weibo Lite, MT Manager Canary).
  * 3. Optional official Telegram channel sharing (Play / Web / Beta default aliases only).
  * 4. Optional system app name matching (never applied to third-party Telegram forks).
+ *
+ * [resolve] is the only entry point that applies the whole order. [baseMatch] is deliberately
+ * pre-donor (rule 1, then rule 4) and must never be passed to [completionDonor] as `existing`,
+ * because both donor rules return null when an entry already exists. `IconPackRenderer.Session`
+ * and the exporter still compose their own donor/label chain and are not covered by [resolve].
  */
+/** Label/role fallback consulted only after exact ownership and recommended donors. */
+internal fun interface IconNameMatcher {
+  fun match(target: IconPackComponent): IconPackEntry?
+}
+
 internal class IconMappingResolver(
   pack: IconPackDescriptor,
   private val recommendedMappings: RecommendedIconMappings,
   private val packageMappingExclusions: Set<String> = emptySet(),
-  private val nameMatcher: SystemAppNameMatcher? = null,
+  private val nameMatcher: IconNameMatcher? = null,
 ) {
   val effectivePack: IconPackDescriptor =
     BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores)
@@ -108,19 +154,25 @@ internal class IconMappingResolver(
 
   fun exactMatch(target: IconPackComponent): IconPackEntry? = allowedEntry(index.find(target), target)
 
-  fun baseMatch(target: IconPackComponent): IconMappingResolution? {
-    exactMatch(target)?.let { entry ->
-      val rule = if (entry.component in effectivePack.recommendedAliases) {
-        IconMappingRule.COLOROS_THEME_STORE
-      } else {
-        IconMappingRule.EXACT_MATCH
-      }
-      return IconMappingResolution(entry, rule)
+  private fun ownershipRule(entry: IconPackEntry): IconMappingRule =
+    if (entry.component in effectivePack.recommendedAliases) {
+      IconMappingRule.COLOROS_THEME_STORE
+    } else {
+      IconMappingRule.EXACT_MATCH
     }
+
+  /** Rule 1 only: the pack owns [target]. Recommended donors and label fallback never reach it. */
+  fun ownedMatch(target: IconPackComponent): IconMappingResolution? =
+    exactMatch(target)?.let { entry -> IconMappingResolution(entry, ownershipRule(entry)) }
+
+  /** Rule 4 only: label/role fallback, never applied to third-party Telegram forks. */
+  fun nameMatch(target: IconPackComponent): IconMappingResolution? {
     if (ForeignLauncherClasses.isThirdPartyTelegramFork(target)) return null
     val matchedByName = nameMatcher?.match(target) ?: return null
     return IconMappingResolution(matchedByName, IconMappingRule.SYSTEM_APP_NAME)
   }
+
+  fun baseMatch(target: IconPackComponent): IconMappingResolution? = ownedMatch(target) ?: nameMatch(target)
 
   fun packageDonor(target: IconPackComponent, existing: IconPackEntry? = exactMatch(target)): IconMappingResolution? {
     if (target.packageName in packageMappingExclusions) return null
@@ -167,21 +219,16 @@ internal class IconMappingResolver(
     useExplicitExisting: Boolean = false,
     supportsNight: (IconPackEntry) -> Boolean = TelegramChannelIcons::declaredNight,
   ): IconMappingResolution? {
-    val base = if (useExplicitExisting) {
+    // Only caller-selected or pack-owned artwork may suppress a recommended donor; a label
+    // fallback (rule 4) is the last resort and must never outrank rules 2 and 3.
+    val owned = if (useExplicitExisting) {
       val sanitized = if (isRejectedIsolatedForeignEntry(existing, target)) exactMatch(target)
         else allowedEntry(existing, target)
-      sanitized?.let { entry ->
-        val rule = if (entry.component in effectivePack.recommendedAliases) {
-          IconMappingRule.COLOROS_THEME_STORE
-        } else {
-          IconMappingRule.EXACT_MATCH
-        }
-        IconMappingResolution(entry, rule)
-      }
+      sanitized?.let { entry -> IconMappingResolution(entry, ownershipRule(entry)) }
     } else {
-      baseMatch(target)
+      ownedMatch(target)
     }
-    val donor = completionDonor(target, dark, base?.entry, supportsNight)
+    val donor = completionDonor(target, dark, owned?.entry, supportsNight)
     if (donor != null) {
       val resolvedEntry = if (target.packageName in RecommendedPackageIcons.TARGETS) {
         donor.entry.copy(component = target)
@@ -190,7 +237,7 @@ internal class IconMappingResolver(
       }
       return donor.copy(entry = resolvedEntry)
     }
-    return base
+    return owned ?: nameMatch(target)
   }
 }
 

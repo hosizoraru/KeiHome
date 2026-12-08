@@ -50,26 +50,10 @@ internal object CustomIconResources {
   fun rekey(path: String, bytes: ByteArray, source: String, target: String): Pair<String, ByteArray> =
     rename(path, source, target) to rewriteReferences(path, bytes, source, target)
 
-  private fun rename(path: String, source: String, target: String): String {
-    require(path.isNotEmpty() && !path.startsWith('/') &&
-      path.split('/').none { it.isEmpty() || it == "." || it == ".." || '\\' in it })
-    val parts = path.split('/').toMutableList()
-    val start = if (parts.first() == "nightmode") 1 else 0
-    val index = when {
-      parts[start] == "res" -> start + 2
-      parts[start] in programs -> start + 1
-      else -> start
+  private fun rename(path: String, source: String, target: String): String =
+    requireNotNull(NativeArchivePaths.rekeyPath(path, source, target)) {
+      "Unsupported native icon path for rekeying: $path"
     }
-    val ext = NativeArchivePaths.imageExtension(parts[index])
-    require(parts[index] == source || (ext != null && parts[index] == "$source$ext"))
-    parts[index] = if (ext != null) "$target$ext" else target
-    // LocalLayerIconValidator only admits an unreferenced Lottie sidecar when its filename matches the group name.
-    if (parts[start] == "layer_animating_icons" && parts.size >= start + 4 &&
-      parts[parts.lastIndex - 1] == "fancy" && parts.last() == "$source.json") {
-      parts[parts.lastIndex] = "$target.json"
-    }
-    return parts.joinToString("/")
-  }
 
   private fun rewriteReferences(path: String, bytes: ByteArray, source: String, target: String): ByteArray {
     if (!path.endsWith(".xml")) return bytes

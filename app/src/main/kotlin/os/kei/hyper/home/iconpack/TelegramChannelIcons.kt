@@ -135,24 +135,8 @@ internal class TelegramChannelIcons(entries: List<IconPackEntry>, private val en
     return if (copies.isEmpty()) null else NativeCopy(names, copies)
   }
 
-  private fun renameNativePath(path: String, source: String, target: String): String? {
-    val night = if (path.startsWith("nightmode/")) "nightmode/" else ""
-    val plain = path.removePrefix(night)
-    if (plain == "$source.png") return "$night$target.png"
-    for (root in listOf("fancy_icons", "animating_icons", "layer_animating_icons")) {
-      val prefix = "$root/$source/"
-      if (plain.startsWith(prefix)) return "$night$root/$target/${plain.removePrefix(prefix)}"
-    }
-    val parts = plain.split('/')
-    if (parts.size < 3 || parts[0] != "res" ||
-      (parts[1] != "drawable" && !parts[1].startsWith("drawable-"))) return null
-    return when {
-      parts.size == 3 && parts[2] == "$source.png" -> "$night${parts[0]}/${parts[1]}/$target.png"
-      parts.size >= 4 && parts[2] == source ->
-        "$night${parts[0]}/${parts[1]}/$target/" + parts.drop(3).joinToString("/")
-      else -> null
-    }
-  }
+  private fun renameNativePath(path: String, source: String, target: String): String? =
+    NativeArchivePaths.rekeyPath(path, source, target)
 
   companion object {
     const val NATIVE_REVISION = "telegram-native-closure-1"

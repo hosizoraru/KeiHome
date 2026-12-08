@@ -122,4 +122,31 @@ class IconPackResolutionAndCacheTest {
       }
     }
   }
+
+  @Test fun dotBoundaryInContestedDetectionIsolatesCollisionsAndPreservesHyperOsPrefixWhenUncontested() {
+    val gmail = IconPackComponent("com.google.android.gm", "com.google.android.gms.SharedEntry")
+    assertEquals("com.google.android.gms.SharedEntry", nativeLauncherActivityName(gmail))
+    assertEquals(listOf("com.google.android.gms.SharedEntry", "com.google.android.gm"),
+      nativeLauncherIconNames(gmail))
+
+    val gmailVsGms = ForeignLauncherClasses.contestedForeignClasses(listOf(gmail), setOf("com.google.android.gms"))
+    assertTrue("com.google.android.gms.SharedEntry" in gmailVsGms)
+    assertEquals("com.google.android.gm#com.google.android.gms.SharedEntry",
+      nativeLauncherActivityName(gmail, gmailVsGms))
+    assertEquals(listOf("com.google.android.gm#com.google.android.gms.SharedEntry", "com.google.android.gm"),
+      nativeLauncherIconNames(gmail, gmailVsGms))
+
+    val chrome = IconPackComponent("com.android.chrome", "com.google.android.apps.chrome.Main")
+    val chromeBeta = IconPackComponent("com.chrome.beta", "com.google.android.apps.chrome.Main")
+    val uncontested = ForeignLauncherClasses.contestedForeignClasses(listOf(chrome))
+    assertTrue(uncontested.isEmpty())
+    assertTrue("com.google.android.apps.chrome.Main" in nativeLauncherIconNames(chrome, uncontested))
+
+    val contested = ForeignLauncherClasses.contestedForeignClasses(listOf(chrome, chromeBeta))
+    assertTrue("com.google.android.apps.chrome.Main" in contested)
+    assertEquals(listOf("com.android.chrome#com.google.android.apps.chrome.Main", "com.android.chrome"),
+      nativeLauncherIconNames(chrome, contested))
+    assertEquals(listOf("com.chrome.beta#com.google.android.apps.chrome.Main", "com.chrome.beta"),
+      nativeLauncherIconNames(chromeBeta, contested))
+  }
 }

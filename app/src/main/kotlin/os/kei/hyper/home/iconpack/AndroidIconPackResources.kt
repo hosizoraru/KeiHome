@@ -122,7 +122,11 @@ internal class AndroidIconPackResources(
                 val key = parser.getAttributeName(i)
                 val reference = parser.getAttributeResourceValue(i, 0)
                 val value = if (key == "drawable" && reference != 0) {
-                  "${resources.getResourceTypeName(reference)}/${resources.getResourceEntryName(reference)}"
+                  try {
+                    "${resources.getResourceTypeName(reference)}/${resources.getResourceEntryName(reference)}"
+                  } catch (_: android.content.res.Resources.NotFoundException) {
+                    ""
+                  }
                 } else parser.getAttributeValue(i)
                 if (key.length > 128 || value.length > 4096) throw IconPackException("Appfilter attribute limit exceeded")
                 attributes[key] = value

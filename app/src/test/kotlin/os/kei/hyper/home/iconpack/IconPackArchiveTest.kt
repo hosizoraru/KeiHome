@@ -656,4 +656,33 @@ class IconPackArchiveTest {
       inspect(file(zipEntries("res/drawable-xxhdpi/com.example#../Main.png" to png)))
     }
   }
+
+  @Test fun nativeWebpRootRastersMipmapFallbackAndRekeyPathWorkCleanly() {
+    val vp8Payload = webp("VP8 " to vp8(7, 11))
+    val nativeZip = file(zipEntries(
+      "com.example.root.webp" to vp8Payload,
+      "res/drawable-xxhdpi/com.example.webp.webp" to vp8Payload,
+      "res/drawable-xxhdpi/com.example.layers/0.webp" to vp8Payload,
+      "res/drawable-xxhdpi/com.example.layers/1.webp" to vp8Payload,
+    ))
+    val nativeEntries = inspect(nativeZip).entries.associateBy { it.nativeName }
+    assertEquals(setOf("com.example.root", "com.example.webp", "com.example.layers"), nativeEntries.keys)
+    assertTrue((nativeEntries.getValue("com.example.layers").light as IconPackArtwork.Archive).nativeLayers)
+
+    val classicZip = file(zipEntries(
+      "res/xml/appfilter.xml" to filter("my_mipmap_icon"),
+      "res/mipmap-xxhdpi/my_mipmap_icon.png" to png,
+    ))
+    val classicEntry = inspect(classicZip).entries.single()
+    assertTrue(classicEntry.light != null)
+
+    assertEquals("nightmode/com.target.app.webp",
+      NativeArchivePaths.rekeyPath("nightmode/com.source.app.webp", "com.source.app", "com.target.app"))
+    assertEquals("layer_animating_icons/com.target.app/0/fancy/com.target.app.json",
+      NativeArchivePaths.rekeyPath("layer_animating_icons/com.source.app/0/fancy/com.source.app.json",
+        "com.source.app", "com.target.app"))
+    assertEquals("nightmode/res/drawable-xxhdpi/com.target.app/0.webp",
+      NativeArchivePaths.rekeyPath("nightmode/res/drawable-xxhdpi/com.source.app/0.webp",
+        "com.source.app", "com.target.app"))
+  }
 }

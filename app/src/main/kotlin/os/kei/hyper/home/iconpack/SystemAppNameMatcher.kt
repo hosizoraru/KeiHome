@@ -8,24 +8,22 @@ import java.util.Locale
 
 /** Optional label fallback for system/verified native factory apps, after exact appfilter matching. */
 internal class SystemAppNameMatcher(private val context: Context, entries: List<IconPackEntry>, private val enabled: Boolean,
-  private val excludedPackages: Set<String> = emptySet()) : java.io.Closeable {
+  private val excludedPackages: Set<String> = emptySet()) : java.io.Closeable, IconNameMatcher {
   private val pm = context.packageManager
   private val byArtworkName = HashMap<String, IconPackEntry>()
   private val ambiguousArtwork = HashSet<String>()
   private val byRole = HashMap<String, IconPackEntry>()
   private val ambiguousRole = HashSet<String>()
   private val labels = HashMap<IconPackComponent, String?>()
-  private val nativeEligibilityHolder = lazy {
-    SystemIconFallbackRenderer(context, os.kei.hyper.home.data.SystemIconFallback.DEFAULT)
-  }
-  private val nativeEligibility get() = nativeEligibilityHolder.value
+  private val nativeEligibility = NativeSystemAppEligibility(context)
 
-  override fun close() {
-    if (nativeEligibilityHolder.isInitialized()) nativeEligibility.close()
-  }
+  override fun close() = Unit
 
   init {
     if (enabled) entries.forEach { entry ->
+      val ownerPackage = entry.component?.packageName
+        ?: entry.nativeName?.substringBefore('#')
+      val systemOwnedEntry = ownerPackage != null && isSystemArtworkPackage(ownerPackage)
       val names = buildSet {
         listOfNotNull(entry.light, entry.dark).forEach { art -> when (art) {
           is IconPackArtwork.Resource -> add(normalize(art.drawable.name))
@@ -33,24 +31,22 @@ internal class SystemAppNameMatcher(private val context: Context, entries: List<
         }
         }
       }
-      names.filter { it.length >= 3 }.forEach { key ->
-        record(byArtworkName, ambiguousArtwork, key, entry)
-      }
+      names.filter { key -> key.length >= 3 && (systemOwnedEntry || key in KNOWN_ROLE_ARTWORK_NAMES) }
+        .forEach { key -> record(byArtworkName, ambiguousArtwork, key, entry) }
       entry.component?.packageName?.let(::knownRole)?.let { record(byRole, ambiguousRole, it, entry) }
     }
   }
 
-  fun match(target: IconPackComponent): IconPackEntry? {
+  override fun match(target: IconPackComponent): IconPackEntry? {
     if (!enabled || target.packageName in excludedPackages ||
-      TelegramChannelIcons.foreignLauncherClass(target) != null) return null
+      ForeignLauncherClasses.isolatedForeignClass(target) != null) return null
     val label = labels.getOrPut(target) {
-      val app = try { pm.getApplicationInfo(target.packageName, PackageManager.ApplicationInfoFlags.of(0)) }
-        catch (_: PackageManager.NameNotFoundException) { return@getOrPut null }
+      val app = nativeEligibility.application(target.packageName) ?: return@getOrPut null
       if (app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0 &&
         !nativeEligibility.isSystem(target)) return@getOrPut null
       val activityName = target.className ?: pm.getLaunchIntentForPackage(target.packageName)?.component?.className
       val activityLabel = activityName?.let { name ->
-        try { pm.getActivityInfo(ComponentName(target.packageName, name), PackageManager.ComponentInfoFlags.of(0))
+        try { pm.getActivityInfo(ComponentName.createRelative(target.packageName, name), PackageManager.ComponentInfoFlags.of(0))
           .loadLabel(pm).toString() } catch (_: PackageManager.NameNotFoundException) { null }
       }
       (activityLabel ?: app.loadLabel(pm).toString()).trim().takeIf { it.isNotEmpty() }
@@ -72,16 +68,38 @@ internal class SystemAppNameMatcher(private val context: Context, entries: List<
   }
 
   companion object {
+    private val SYSTEM_PACKAGE_PREFIXES = listOf(
+      "android.", "com.android.", "com.miui.", "com.xiaomi.", "com.coloros.",
+      "com.oplus.", "com.heytap.", "com.oppo.", "com.sec.android.",
+      "com.huawei.", "com.bbk.", "com.oneplus.",
+    )
+    private val KNOWN_ROLE_ARTWORK_NAMES = setOf(
+      "phonemanager", "phonesecurity", "securitycenter",
+      "themestore", "thememanager",
+      "appmarket", "softwarestore", "getapps",
+    )
+
+    private fun isSystemArtworkPackage(packageName: String): Boolean =
+      packageName == "android" || SYSTEM_PACKAGE_PREFIXES.any(packageName::startsWith)
+
     internal fun normalize(value: String): String = value.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
 
     internal fun keys(label: String): List<String> {
       val normalized = normalize(label)
+      val blockedMarket = normalized.contains("google") ||
+        normalized.contains("play") ||
+        normalized.contains("快应用") ||
+        normalized.contains("quickapp")
       val role = when {
-        normalized in setOf("手机管家", "phonemanager", "安全中心", "securitycenter") -> "phonemanager"
-        normalized in setOf("主题商店", "themestore", "主题壁纸") -> "themestore"
-        normalized in setOf("应用商店", "软件商店", "appstore", "softwarestore", "应用市场") ||
-          ((normalized.contains("商店") || normalized.contains("市场")) &&
-            (normalized.contains("应用") || normalized.contains("软件"))) -> "appmarket"
+        normalized in setOf("手机管家", "手機管家", "phonemanager", "安全中心", "securitycenter", "security") -> "phonemanager"
+        normalized in setOf("主题商店", "主題商店", "themestore", "主题壁纸", "主題壁紙", "themes") -> "themestore"
+        !blockedMarket && (
+          normalized in setOf("应用商店", "應用商店", "软件商店", "軟體商店", "appstore", "softwarestore",
+            "应用市场", "應用市場", "appmarket", "getapps") ||
+            ((normalized.contains("商店") || normalized.contains("市场") || normalized.contains("市場")) &&
+              (normalized.contains("应用") || normalized.contains("應用") ||
+                normalized.contains("软件") || normalized.contains("軟體")))
+          ) -> "appmarket"
         else -> null
       }
       return listOfNotNull(role, normalized).distinct()

@@ -20,7 +20,11 @@ internal data class IconPackComponent(val packageName: String, val className: St
       val pkg = parts[0]
       if (pkg != "android" && ('.' !in pkg || !validDottedName(pkg))) return null
       val activity = parts.getOrNull(1)?.takeIf { it.isNotEmpty() }?.let {
-        if (it.startsWith('.')) pkg + it else it
+        when {
+          it.startsWith('.') -> pkg + it
+          '.' !in it -> "$pkg.$it"
+          else -> it
+        }
       }
       if (activity != null && !validDottedName(activity)) return null
       return IconPackComponent(pkg, activity)

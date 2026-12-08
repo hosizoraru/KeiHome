@@ -129,4 +129,17 @@ class IconMappingResolverTest {
     assertTrue("xyz.nextalone.nnngram" in decoded.shieldedOriginal)
     assertTrue("org.telegram.messenger.beta" in decoded.shieldedAuthored)
   }
+
+  @Test fun systemAppNameMatcherBlocksGooglePlayStoresAndSupportsTraditionalChinese() {
+    for (blocked in listOf("Google Play 商店", "Google Play Store", "Google Play 服务", "快应用服务商店")) {
+      assertFalse(blocked, "appmarket" in SystemAppNameMatcher.keys(blocked))
+    }
+    assertTrue("appmarket" in SystemAppNameMatcher.keys("應用商店"))
+    assertTrue("appmarket" in SystemAppNameMatcher.keys("軟體商店"))
+    assertTrue("appmarket" in SystemAppNameMatcher.keys("GetApps"))
+    assertTrue("phonemanager" in SystemAppNameMatcher.keys("手機管家"))
+    assertTrue("phonemanager" in SystemAppNameMatcher.keys("Security"))
+    assertTrue("themestore" in SystemAppNameMatcher.keys("主題商店"))
+    assertTrue("themestore" in SystemAppNameMatcher.keys("Themes"))
+  }
 }

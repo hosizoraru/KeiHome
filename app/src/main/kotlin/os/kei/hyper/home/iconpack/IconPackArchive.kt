@@ -207,7 +207,9 @@ internal class IconPackArchive(private val limits: IconPackLimits = IconPackLimi
     }
     fun artwork(name: IconDrawableName?): IconPackArtwork? {
       if (name == null) return null
-      val variants = resources[name].orEmpty()
+      val variants = resources[name].orEmpty().ifEmpty {
+        if (name.type == "drawable") resources[name.copy(type = "mipmap")].orEmpty() else emptyList()
+      }
       if (variants.isEmpty()) { notices += IconPackNotice.MISSING_DRAWABLES; return null }
       if (variants.any { !it.isRaster }) notices += IconPackNotice.SOURCE_XML_PREVIEW_UNSUPPORTED
       if (variants.any { it.qualifiers.unsupported.isNotEmpty() }) notices += IconPackNotice.UNSUPPORTED_RESOURCE_QUALIFIERS
@@ -248,7 +250,8 @@ internal class IconPackArchive(private val limits: IconPackLimits = IconPackLimi
   private fun nativeIndex(file: File, paths: Set<String>, part: IconArchivePart, check: () -> Unit): IconPackArchiveIndex {
     val variants = linkedMapOf<String, MutableList<IconArchiveVariant>>()
     val staticLayers = linkedMapOf<Pair<String, Boolean>, MutableList<List<IconArchiveVariant>>>()
-    val snapshots = linkedMapOf<Pair<String, Boolean>, IconPackArtwork.Archive>()
+    val layerSnapshots = linkedMapOf<Pair<String, Boolean>, IconPackArtwork.Archive>()
+    val fancySnapshots = linkedMapOf<Pair<String, Boolean>, IconPackArtwork.Archive>()
     val pairedDarkFallbacks = linkedMapOf<String, IconPackArtwork.Archive>()
     val animated = linkedSetOf<String>()
     val notices = linkedSetOf<IconPackNotice>()
@@ -291,14 +294,25 @@ internal class IconPackArchive(private val limits: IconPackLimits = IconPackLimi
         check()
         val night = path.startsWith("nightmode/")
         val pieces = path.removePrefix("nightmode/").split('/')
-        if (pieces.size in 3..4 && pieces[0] == "res" && pieces[1].substringBefore('-') == "drawable") {
+        if (pieces.size == 1) {
+          val name = NativeArchivePaths.stripImageExtension(pieces[0])
+          if (name != null && nativeName(name)) {
+            val qualifiers = IconResourceQualifiers(
+              if (night) "drawable-night-nodpi" else "drawable-nodpi",
+              night = if (night) IconNightMode.DARK else IconNightMode.ANY,
+              densityDpi = 0,
+            )
+            variants.getOrPut(name) { mutableListOf() } += variant(path, qualifiers)
+          }
+        } else if (pieces.size in 3..4 && pieces[0] == "res" && pieces[1].substringBefore('-') == "drawable") {
           val parsed = IconResourceQualifiers.parse(pieces[1]) ?: continue
           val qualifiers = if (night) parsed.copy(night = IconNightMode.DARK) else parsed
-          if (pieces.size == 3 && path.endsWith(".png")) {
-            val name = pieces[2].removeSuffix(".png")
-            if (nativeName(name)) variants.getOrPut(name) { mutableListOf() } += variant(path, qualifiers)
-          } else if (pieces.size == 4 && pieces[3] == "0.png" && nativeName(pieces[2])) {
-            val foreground = path.removeSuffix("0.png") + "1.png"
+          val singleName = if (pieces.size == 3) NativeArchivePaths.stripImageExtension(pieces[2]) else null
+          if (singleName != null) {
+            if (nativeName(singleName)) variants.getOrPut(singleName) { mutableListOf() } += variant(path, qualifiers)
+          } else if (pieces.size == 4 && (pieces[3] == "0.png" || pieces[3] == "0.webp") && nativeName(pieces[2])) {
+            val fgLeaf = if (pieces[3].endsWith(".webp")) "1.webp" else "1.png"
+            val foreground = path.removeSuffix(pieces[3]) + fgLeaf
             // A partial source is never a flat icon and never borrows an inferred background.
             if (foreground !in paths) continue
             val key = pieces[2] to (qualifiers.night == IconNightMode.DARK)
@@ -337,7 +351,7 @@ internal class IconPackArchive(private val limits: IconPackLimits = IconPackLimi
               nativeLayers = quiet.nativeLayers, snapshot = true)
             break
           }
-          if (snapshot != null) snapshots[pieces[1] to night] = snapshot
+          if (snapshot != null) layerSnapshots[pieces[1] to night] = snapshot
           else firstFailure?.let { throw it }
           if (snapshot != null || manifests.any { it in paths && descriptor(it) }) animated += pieces[1]
         }
@@ -360,7 +374,7 @@ internal class IconPackArchive(private val limits: IconPackLimits = IconPackLimi
               // Explicit night resources win over the day program's dark fallback,
               // regardless of ZIP entry order. A night program never supplies light.
               if (dark && !night) pairedDarkFallbacks[dynamicName] = artwork
-              else snapshots[dynamicName to dark] = artwork
+              else fancySnapshots[dynamicName to dark] = artwork
             }
           } else if (descriptor.valid) animated += dynamicName
         }
@@ -370,7 +384,8 @@ internal class IconPackArchive(private val limits: IconPackLimits = IconPackLimi
       } else null
       if (animated.isNotEmpty()) notices += IconPackNotice.NATIVE_ANIMATION_PREVIEW_UNSUPPORTED
       fun artwork(name: String, night: Boolean): IconPackArtwork.Archive? {
-        snapshots[name to night]?.let { return it }
+        layerSnapshots[name to night]?.let { return it }
+        fancySnapshots[name to night]?.let { return it }
         staticLayers[name to night]?.let {
           return IconPackArtwork.Archive(it.flatten(), part, layers = it, nativeLayers = true)
         }
@@ -378,7 +393,8 @@ internal class IconPackArchive(private val limits: IconPackLimits = IconPackLimi
         if (night && candidates.none { it.qualifiers.night == IconNightMode.DARK }) return pairedDarkFallbacks[name]
         return candidates.takeIf { it.isNotEmpty() }?.let { IconPackArtwork.Archive(it, part) }
       }
-      val names = variants.keys + staticLayers.keys.map { it.first } + snapshots.keys.map { it.first } + animated
+      val names = variants.keys + staticLayers.keys.map { it.first } +
+        layerSnapshots.keys.map { it.first } + fancySnapshots.keys.map { it.first } + animated
       val entries = names.map { name ->
         val light = artwork(name, false)
         IconPackEntry(name, nativeName = name, light = light, dark = artwork(name, true) ?: light)

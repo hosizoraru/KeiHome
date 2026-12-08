@@ -321,7 +321,24 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     keepLatestGeneratedPacks = { preferences.state.value.keepLatestGeneratedPacks },
   ) { packImportCoordinator.bumpImportedRevisionAndRefresh() }
 
-  internal val iconMasks = IconMaskController(application, viewModelScope) {
+  internal val iconMasks = IconMaskController(
+    context = application,
+    scope = viewModelScope,
+    onLoaded = { custom ->
+      if (custom != null && !preferences.hasExplicitIconMaskMode() &&
+        preferences.state.value.iconMaskMode == os.kei.hyper.home.data.IconMaskMode.AUTO) {
+        preferences.setIconMaskMode(os.kei.hyper.home.data.IconMaskMode.CUSTOM)
+      }
+    },
+    onImported = {
+      preferences.setIconMaskMode(os.kei.hyper.home.data.IconMaskMode.CUSTOM)
+    },
+    onReset = {
+      if (preferences.state.value.iconMaskMode == os.kei.hyper.home.data.IconMaskMode.CUSTOM) {
+        preferences.setIconMaskMode(os.kei.hyper.home.data.IconMaskMode.AUTO)
+      }
+    },
+  ) {
     clearPreviewCache()
     perfectPacks.invalidateMaskPreview()
   }
@@ -446,7 +463,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
       }
     }
     viewModelScope.launch {
-      preferences.state.map { Triple(it.completeSystemIconConfig, it.recommendedIconMappings, it.systemAppNameMatching) }
+      preferences.state.map { Triple(it.iconMaskMode, it.recommendedIconMappings, it.systemAppNameMatching) }
         .distinctUntilChanged()
         .drop(1)
         .collect {

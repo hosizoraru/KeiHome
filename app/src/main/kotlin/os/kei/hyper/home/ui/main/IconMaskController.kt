@@ -30,6 +30,9 @@ internal data class IconMaskState(
 internal class IconMaskController(
   context: Context,
   private val scope: CoroutineScope,
+  private val onLoaded: (CustomIconMask?) -> Unit = {},
+  private val onImported: () -> Unit = {},
+  private val onReset: () -> Unit = {},
   private val onChanged: () -> Unit,
 ) {
   private val store = CustomIconMaskStore(context.applicationContext ?: context)
@@ -72,7 +75,17 @@ internal class IconMaskController(
           it.copy(custom = custom, defaultPathData = defaultPath, loaded = true,
             lastChange = operation.takeUnless { value -> value == IconMaskOperation.LOAD } ?: it.lastChange)
         }
-        changed = operation != IconMaskOperation.LOAD
+        when (operation) {
+          IconMaskOperation.LOAD -> onLoaded(custom)
+          IconMaskOperation.IMPORT -> {
+            onImported()
+            changed = true
+          }
+          IconMaskOperation.RESET -> {
+            onReset()
+            changed = true
+          }
+        }
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (_: Exception) {

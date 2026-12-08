@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -89,7 +90,8 @@ internal fun Os4ItemDropdownPreference(
       Row(Modifier.glassPopupAnchorValue(anchor), verticalAlignment = Alignment.CenterVertically) {
         items.getOrNull(selectedIndex)?.let {
           Text(it.text, Modifier.padding(end = 8.dp).weight(1f, fill = false),
-            fontSize = MiuixTheme.textStyles.body2.fontSize, color = actionColor, textAlign = TextAlign.End)
+            fontSize = MiuixTheme.textStyles.body2.fontSize, color = actionColor, textAlign = TextAlign.End,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         DropdownArrowEndAction(actionColor = actionColor)
       }

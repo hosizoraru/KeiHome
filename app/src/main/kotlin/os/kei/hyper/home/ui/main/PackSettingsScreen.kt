@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -21,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.AppPreferencesState
+import os.kei.hyper.home.data.IconMaskMode
 import os.kei.hyper.home.ui.components.BlurredBar
 import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
 import os.kei.hyper.home.ui.components.KeiHomeScaffold as Scaffold
@@ -44,6 +46,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun PackSettingsScreen(model: HomeViewModel, onBack: () -> Unit, onOpenMask: () -> Unit = {}) {
   val preferences by model.preferences.state.collectAsStateWithLifecycle()
+  val maskState by model.iconMasks.state.collectAsStateWithLifecycle()
+  LaunchedEffect(model.iconMasks) { model.iconMasks.load() }
   val behavior = MiuixScrollBehavior()
   val backdrop = rememberKeiHomeBlurBackdrop()
   Scaffold(modifier = Modifier.testTag("icon-packs.settings"), backdrop = backdrop, topBar = {
@@ -66,6 +70,7 @@ internal fun PackSettingsScreen(model: HomeViewModel, onBack: () -> Unit, onOpen
           model.preferences::setShowIconPreviews,
           onManualThemeFallback = model.preferences::setManualThemeFallback,
           onOpenMask = onOpenMask,
+          customMaskName = maskState.custom?.name,
           onOpenCurrentIconPack = model.preferences::setOpenCurrentIconPack,
           onKeepLatestGeneratedPacks = model.preferences::setKeepLatestGeneratedPacks)
       }
@@ -84,14 +89,13 @@ internal fun PackSettingsContent(
   showInstalledOnly: Boolean = true,
   showRememberMenus: Boolean = true,
   showPreviews: Boolean = true,
-  onCompleteSystemIconConfig: ((Boolean) -> Unit)? = null,
   onOpenMask: (() -> Unit)? = null,
+  customMaskName: String? = null,
   onOpenCurrentIconPack: ((Boolean) -> Unit)? = null,
   onKeepLatestGeneratedPacks: ((Boolean) -> Unit)? = null,
   onManualThemeFallback: ((Boolean) -> Unit)? = null,
 ) {
-  if (showAutoApply || onManualThemeFallback != null || showInstalledOnly ||
-    onCompleteSystemIconConfig != null || onOpenMask != null) {
+  if (showAutoApply || onManualThemeFallback != null || showInstalledOnly || onOpenMask != null) {
     SmallTitle(stringResource(R.string.pack_settings_generation))
     Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
       if (showAutoApply) SwitchPreference(title = stringResource(R.string.pack_auto_apply),
@@ -107,17 +111,18 @@ internal fun PackSettingsContent(
         summary = stringResource(R.string.pack_installed_icons_only_summary),
         explanation = stringResource(R.string.pack_installed_icons_only_help), checked = preferences.installedIconsOnly,
         onCheckedChange = onInstalledOnly, tag = "icon-packs.installed-only")
-      if (onCompleteSystemIconConfig != null) SwitchPreference(
-        title = stringResource(R.string.complete_system_icon_config_title),
-        summary = stringResource(R.string.complete_system_icon_config_summary),
-        checked = preferences.completeSystemIconConfig,
-        onCheckedChange = onCompleteSystemIconConfig,
-        modifier = Modifier.testTag("icon-packs.complete-system-icon-config"))
       if (onOpenMask != null) {
         val maskPress = rememberOs4PressSource()
+        val maskSummary = when (preferences.iconMaskMode) {
+          IconMaskMode.AUTO -> stringResource(R.string.icon_mask_entry_auto)
+          IconMaskMode.HYPER_OS4 -> stringResource(R.string.icon_mask_entry_hyperos4)
+          IconMaskMode.CUSTOM -> customMaskName?.let { stringResource(R.string.icon_mask_entry_custom, it) }
+            ?: stringResource(R.string.icon_mask_mode_custom)
+          IconMaskMode.OFF -> stringResource(R.string.icon_mask_entry_off)
+        }
         BasicComponent(
           title = stringResource(R.string.icon_mask_entry_title),
-          summary = stringResource(R.string.icon_mask_entry_summary),
+          summary = maskSummary,
           onClick = onOpenMask,
           interactionSource = maskPress,
           endActions = { Os4TrailingChevron() },

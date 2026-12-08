@@ -22,6 +22,7 @@ import os.kei.hyper.home.data.ThemeEffectsPreferences
 import os.kei.hyper.home.data.parseMonetPaletteJson
 import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.status.IconRefreshReceipt
+import os.kei.hyper.home.status.LauncherRuntimeCapabilities
 import os.kei.hyper.home.status.NativeRuntimeState
 import os.kei.hyper.home.status.NativeRuntimeDiagnostic
 import os.kei.hyper.home.status.RuntimeStatusInbox
@@ -263,6 +264,7 @@ internal class MonetColorSynchronizer(
   private var previousPolicy: Publication? = null
   private var acknowledgedReset = false
   private var lastResetProcess: NativeMonetProcessIdentity? = null
+  @Volatile private var lastLoggedLauncherHandshake: String? = null
   private val paletteQuery = AtomicReference<CancellationSignal?>()
 
   fun start(): Boolean = native.start()
@@ -276,6 +278,7 @@ internal class MonetColorSynchronizer(
   }
   fun stop() {
     paletteQuery.getAndSet(null)?.cancel()
+    lastLoggedLauncherHandshake = null
     native.stop()
   }
   fun awaitStopped(deadlineNanos: Long): Boolean = native.awaitStopped(deadlineNanos)
@@ -461,6 +464,11 @@ internal class MonetColorSynchronizer(
           recentBrokerFailure(), nativeBrokerInstallFailure())
       } else null,
     )
+    val handshake = formatLauncherHandshakeDiagnostic(state, process, greeting?.capabilities)
+    if (handshake != lastLoggedLauncherHandshake) {
+      lastLoggedLauncherHandshake = handshake
+      diagnostic(handshake)
+    }
     if (!isCurrent() || currentUserId() != activeUser) return false
     return context.contentResolver.call(
       RuntimeStatusInbox.AUTHORITY, RuntimeStatusInbox.REPORT_METHOD, report.encode(), null,
@@ -938,6 +946,15 @@ internal class MonetColorSynchronizer(
     const val AUTO_ENABLE_RETRY_COOLDOWN_MS = 60_000L
   }
 }
+
+internal fun formatLauncherHandshakeDiagnostic(
+  state: NativeRuntimeState,
+  process: NativeMonetProcessIdentity?,
+  capabilities: Int?,
+): String =
+  "launcher state=$state pid=${process?.pid ?: 0} start=${process?.startTicks ?: 0} " +
+    "caps=${capabilities?.let { "0x${it.toString(16)}" } ?: "none"} " +
+    "recentsWb=${capabilities?.let { (it and LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING) != 0 } ?: "unknown"}"
 
 internal fun composeUnavailableDiagnostic(
   activeUser: Int?,

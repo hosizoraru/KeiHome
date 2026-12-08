@@ -354,6 +354,8 @@ internal object IconPackHandoffs {
           var maskMs = 0L
           var monetMs = 0L
           var rawWriteMs = 0L
+          var hasLegacyShapeStyle = false
+          var hasFullMask = false
           os.kei.hyper.home.iconpack.SpoolIconEntries.open(context.cacheDir, repository.archiveLimits).use { spool ->
             var writeStage = ColorOsGenerationStage.STAMPING
             val overlay = ZipFile(baseIconsFile).use { sourceZip ->
@@ -468,7 +470,7 @@ internal object IconPackHandoffs {
               // Resolve legacy style & complete transform_config.xml BEFORE Stage 1 so custom icons,
               // Extra Icons, foreign shields, composite mask, dimming, and Monet share one contract.
               val prePaths = overlay.paths()
-              val hasLegacyShapeStyle = NativeIconShapeConfig.hasLegacyStyle(prePaths.asSequence())
+              hasLegacyShapeStyle = NativeIconShapeConfig.hasLegacyStyle(prePaths.asSequence())
               if (iconMask.enabled && !hasLegacyShapeStyle) {
                 val original = overlay.read(NativeIconShapeConfig.PATH, NativeIconShapeConfig.MAX_BYTES) {
                   caller.ensureActive()
@@ -487,6 +489,7 @@ internal object IconPackHandoffs {
               ) { caller.ensureActive() }
               val shieldMask = if (hasLegacyShapeStyle) null
               else os.kei.hyper.home.iconpack.IconMaskPolicy.fromConfig(effectiveArchiveConfig)
+              hasFullMask = shieldMask != null
 
               // Stage 1: Overlay custom icons FIRST so foreign shielding, composite shape masking,
               // and generic Monet operate on a single consistent archive state.
@@ -916,11 +919,12 @@ internal object IconPackHandoffs {
           }
           val validateMs = (System.nanoTime() - validateStartNs) / 1_000_000L
           val totalMs = (System.nanoTime() - prepareStartNs) / 1_000_000L
-          android.util.Log.i(
-            "KeiHomePackImport",
-            "Prepared ${pack.format} size=${mtzResult.archiveSize}B total=${totalMs}ms " +
-              "(mask=${maskMs}ms monet=${monetMs}ms rawWrite=${rawWriteMs}ms mtz=${mtzMs}ms validate=${validateMs}ms)",
-          )
+          val summary = "Prepared ${pack.format} maskMode=${iconMask.effectiveMode} " +
+            "legacyStyle=$hasLegacyShapeStyle fullMask=$hasFullMask appearance=$sourceAppearance " +
+            "size=${mtzResult.archiveSize}B total=${totalMs}ms " +
+            "(mask=${maskMs}ms monet=${monetMs}ms rawWrite=${rawWriteMs}ms mtz=${mtzMs}ms validate=${validateMs}ms)"
+          val _ = runCatching { android.util.Log.i("KeiHomePackImport", summary) }
+          val _ = runCatching { AppLogStore.record(context, AppLogStore.Level.INFO, summary) }
           return@withContext IconPackHandoff(token, target, pack.id, pack.displayName, convertedOrigin)
         } finally { publishedIcons.delete() }
       }

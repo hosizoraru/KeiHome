@@ -22,6 +22,12 @@ internal object RuntimeStatusInbox {
   private val pending = ConcurrentHashMap<String, CompletableDeferred<RuntimeStatusReport>>()
   private val logLock = Any()
   private var lastLoggedSummary: String? = null
+  private var lastLoggedThemeSummary: String? = null
+  @Volatile private var cachedModuleLastUpdateMs: Long? = null
+  private val ticksPerSecond: Long by lazy {
+    runCatching { android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK) }
+      .getOrDefault(100L).takeIf { it > 0L } ?: 100L
+  }
   val reports = latest.asStateFlow()
 
   fun register(requestId: String): CompletableDeferred<RuntimeStatusReport> {
@@ -43,39 +49,85 @@ internal object RuntimeStatusInbox {
         waiter.complete(report)
       }
     }
-    if (context != null) logStatusChange(report) { summary ->
-      val level = if (report.nativeState == NativeRuntimeState.READY) AppLogStore.Level.INFO else AppLogStore.Level.WARN
+    if (context != null) {
+      val nativeStale = if (report.launcherStartTicks != null) {
+        launcherNeedsRestartAfterUpdate(
+          launcherStartTicks = report.launcherStartTicks,
+          ticksPerSecond = ticksPerSecond,
+          moduleLastUpdateTimeMs = moduleLastUpdateTimeMs(context),
+          nowWallMs = System.currentTimeMillis(),
+          nowElapsedMs = SystemClock.elapsedRealtime(),
+        )
+      } else false
       val configured = AppLogStore.level(context)
-      if (configured == AppLogStore.Level.OFF || level.priority < configured.priority) false
-      else {
-        AppLogStore.record(context, level, summary)
-        true
+      logStatusChange(report, record = { summary ->
+        val level = if (report.nativeState == NativeRuntimeState.READY) AppLogStore.Level.INFO else AppLogStore.Level.WARN
+        if (configured == AppLogStore.Level.OFF || level.priority < configured.priority) false
+        else {
+          AppLogStore.record(context, level, summary)
+          true
+        }
+      }, nativeStale = nativeStale)
+      report.iconTheme?.let { theme ->
+        logThemeChange(theme) { summary ->
+          if (configured == AppLogStore.Level.OFF || AppLogStore.Level.INFO.priority < configured.priority) false
+          else {
+            AppLogStore.record(context, AppLogStore.Level.INFO, summary)
+            true
+          }
+        }
       }
     }
     return true
   }
 
-  internal fun logStatusChange(report: RuntimeStatusReport, record: (String) -> Boolean) {
-    val summary = formatStatusLogLine(report)
+  private fun moduleLastUpdateTimeMs(context: Context): Long =
+    cachedModuleLastUpdateMs ?: runCatching {
+      context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+    }.getOrDefault(0L).also { if (it > 0L) cachedModuleLastUpdateMs = it }
+
+  internal fun logStatusChange(
+    report: RuntimeStatusReport,
+    record: (String) -> Boolean,
+    nativeStale: Boolean? = null,
+  ) {
+    val summary = formatStatusLogLine(report, nativeStale)
     synchronized(logLock) {
       if (summary == lastLoggedSummary) return
       if (record(summary)) lastLoggedSummary = summary
     }
   }
 
-  internal fun resetLogForTests() = synchronized(logLock) { lastLoggedSummary = null }
+  internal fun logThemeChange(theme: SystemIconThemeReport, record: (String) -> Boolean) {
+    val summary = formatIconThemeLogLine(theme)
+    synchronized(logLock) {
+      if (summary == lastLoggedThemeSummary) return
+      if (record(summary)) lastLoggedThemeSummary = summary
+    }
+  }
+
+  internal fun resetLogForTests() = synchronized(logLock) {
+    lastLoggedSummary = null
+    lastLoggedThemeSummary = null
+  }
 }
 
-internal fun formatStatusLogLine(report: RuntimeStatusReport): String = buildString {
+internal fun formatStatusLogLine(report: RuntimeStatusReport, nativeStale: Boolean? = null): String = buildString {
   append("Launcher runtime ${report.nativeState} user=${report.userId} module=${report.moduleVersion}")
   report.launcherPid?.let { append(" pid=$it") }
   report.launcherStartTicks?.let { append(" start=$it") }
   report.launcherCapabilities?.let { append(" capabilities=0x${it.toString(16)}") }
+  if (nativeStale == true) append(" nativeStale=true")
   report.detail?.take(256)
     ?.map { if (it.isISOControl() || it == '\u2028' || it == '\u2029') ' ' else it }
     ?.joinToString("")?.trim()?.takeIf { it.isNotEmpty() }
     ?.let { append(" detail=$it") }
 }
+
+internal fun formatIconThemeLogLine(theme: SystemIconThemeReport): String =
+  "Active icon theme source=${theme.source} resources=${theme.resourceCount}" +
+    " night=${theme.nightResourceCount} mask=${theme.maskKind}" +
+    " static=${theme.staticAppearanceMode} complete=${theme.complete}"
 
 /** System UID may reach an unexported provider; other apps cannot publish a health receipt. */
 class RuntimeStatusProvider : ContentProvider() {

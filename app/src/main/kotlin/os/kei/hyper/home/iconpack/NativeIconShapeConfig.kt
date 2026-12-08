@@ -18,7 +18,9 @@ internal object NativeIconShapeConfig {
   private val legacyAsset = Regex(
     "(?:nightmode/)?(?:res/drawable(?:-[A-Za-z0-9]+)*/)?icon_(?:mask|pattern|border|background)(?:\\.9)?\\.png")
 
-  fun hasLegacyStyle(names: Sequence<String>): Boolean = names.any(legacyAsset::matches)
+  fun isLegacyStyleAsset(name: String): Boolean = name.contains("icon_") && legacyAsset.matches(name)
+
+  fun hasLegacyStyle(names: Sequence<String>): Boolean = names.any(::isLegacyStyleAsset)
 
   fun complete(original: ByteArray?, systemMask: String, customMask: String? = null): ByteArray? {
     require(systemMask.length in 1..4096)

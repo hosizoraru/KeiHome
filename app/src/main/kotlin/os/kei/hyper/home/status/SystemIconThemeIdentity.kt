@@ -13,5 +13,6 @@ internal fun SystemIconThemeReport.withIdentity(
   return copy(source = identifiedSource,
     title = title?.takeIf { it.isNotBlank() } ?: this.title.takeIf { sameSource },
     version = version.takeIf { sameSource },
+    maskKind = if (sameSource) maskKind else SystemIconThemeReport.MaskKind.UNKNOWN,
     localId = localId, nativeHash = nativeHash)
 }

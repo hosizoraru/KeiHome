@@ -109,6 +109,11 @@ internal object IconPackImportProtocol {
       if (!report.imported || report.convertedReady == false) {
         AppLogStore.record(context, AppLogStore.Level.ERROR,
           "System icon import ${report.status}, token=${report.token}: ${report.message.orEmpty().take(512)}")
+      } else {
+        val _ = runCatching {
+          AppLogStore.record(context, AppLogStore.Level.INFO,
+            "System icon import ${report.status}, token=${report.token}")
+        }
       }
     }
     return mutation.accepted

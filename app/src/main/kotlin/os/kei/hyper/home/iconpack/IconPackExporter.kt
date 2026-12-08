@@ -150,7 +150,7 @@ internal class IconPackExporter(private val context: Context, private val limits
         val flags = android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS.toLong()
         context.packageManager.queryIntentActivities(
           intent, android.content.pm.PackageManager.ResolveInfoFlags.of(flags),
-        ).mapNotNull { it.activityInfo?.name }.map { IconPackComponent(pkg, it) }
+        ).mapNotNull { it.activityInfo?.name }.mapNotNull { IconPackComponent.parse("$pkg/$it") }
       } catch (_: android.content.pm.PackageManager.NameNotFoundException) { emptyList()
       } catch (_: SecurityException) { emptyList() }
     }
@@ -302,7 +302,11 @@ internal class IconPackExporter(private val context: Context, private val limits
     if (mandatory.size > maxTargets) throw IconPackException("Export target limit exceeded")
     val candidates = mandatory + offline.take((maxTargets - mandatory.size).coerceAtLeast(0))
     return candidates.map { target ->
-      IconPackComponent.parse(target.flattened) ?: throw IconPackException("Invalid launcher component")
+      IconPackComponent.parse(target.flattened) ?: throw IconPackException(
+        "Invalid launcher component: ${
+          target.flattened.take(160).map { if (it.isISOControl()) ' ' else it }.joinToString("").trim()
+        }",
+      )
     }.distinct().filterNot { it.packageName in preservedPackages }
   }
 

@@ -19,11 +19,13 @@ internal object CustomIconResources {
     targets: Iterable<IconPackComponent>,
     launcherClassNames: Iterable<String> = emptyList(),
   ): Set<String> = buildSet {
-    add(packageName)
+    if (validNativeIconName(packageName)) add(packageName)
     targets.filter { it.packageName == packageName }
-      .mapNotNullTo(this, ::nativeLauncherActivityName)
-    launcherClassNames.map { IconPackComponent(packageName, it) }
-      .mapNotNullTo(this, ::nativeLauncherActivityName)
+      .mapNotNull(::nativeLauncherActivityName)
+      .filterTo(this, ::validNativeIconName)
+    launcherClassNames.mapNotNull { IconPackComponent.parse("$packageName/$it") }
+      .mapNotNull(::nativeLauncherActivityName)
+      .filterTo(this, ::validNativeIconName)
   }
 
   fun owner(path: String): String? = NativeArchivePaths.owner(path)

@@ -57,7 +57,7 @@ internal class PreservedIconResources(
           val flags = android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS.toLong()
           pm.queryIntentActivities(intent, android.content.pm.PackageManager.ResolveInfoFlags.of(flags))
             .mapNotNull { it.activityInfo?.name }
-            .map { IconPackComponent(pkg, it) }
+            .mapNotNull { IconPackComponent.parse("$pkg/$it") }
         } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
           emptyList()
         } catch (_: SecurityException) {

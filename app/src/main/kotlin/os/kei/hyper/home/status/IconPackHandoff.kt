@@ -533,7 +533,7 @@ internal object IconPackHandoffs {
                   val launcherClasses = launcherByPkg[packageName].orEmpty()
                   val names = plannedNamesByPkg.getValue(packageName)
                   val pkgComponents = targets.filter { it.packageName == packageName } +
-                    launcherClasses.map { IconPackComponent(packageName, it) }
+                    launcherClasses.mapNotNull { IconPackComponent.parse("$packageName/$it") }
                   val needsForeignDescriptor = pkgComponents.any {
                     os.kei.hyper.home.iconpack.ForeignLauncherClasses.needsArchiveShield(it, combinedOwners)
                   }

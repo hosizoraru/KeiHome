@@ -85,4 +85,19 @@ class CustomIconResourcesTest {
   @Test(expected = IconPackException::class) fun missingSourceCannotSilentlyFallBackToAnotherApp() {
     CustomIconResources.select(mapOf("res/drawable/com.other.png" to byteArrayOf(1)), listOf("com.source"))
   }
+
+  @Test fun nativeNamesFilterNonStandardLauncherClassesBeforeRetargeting() {
+    val names = CustomIconResources.nativeNames(
+      packageName = "com.target",
+      targets = listOf(
+        IconPackComponent("com.target", "com.target.Main"),
+        IconPackComponent("com.target", "com.target.Alien-Target"),
+      ),
+      launcherClassNames = listOf("com.target.Welcome", "com.target.Main-Bad", "com.target.123Bad"),
+    )
+    assertEquals(setOf("com.target", "com.target.Main", "com.target.Welcome"), names)
+    val captured = CustomIconResources.select(mapOf("res/drawable/com.source.png" to byteArrayOf(5)), listOf("com.source"))
+    val retargeted = CustomIconResources.retarget(captured, names)
+    assertEquals(3, retargeted.size)
+  }
 }

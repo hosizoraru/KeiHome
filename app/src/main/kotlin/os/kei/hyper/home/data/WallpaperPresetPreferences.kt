@@ -12,12 +12,10 @@ internal object WallpaperPresetPreferences {
   private const val LIGHT_MEDIA = "light_media"
   private const val DARK_MEDIA = "dark_media"
 
-  fun read(prefs: SharedPreferences): WallpaperPresetChoices = prefs.all.let { values ->
-    WallpaperPresetChoices(
-      light = readBinding(values, LIGHT, LIGHT_MEDIA),
-      dark = readBinding(values, DARK, DARK_MEDIA),
-    )
-  }
+  fun read(prefs: SharedPreferences): WallpaperPresetChoices = WallpaperPresetChoices(
+    light = readBinding(prefs, LIGHT, LIGHT_MEDIA),
+    dark = readBinding(prefs, DARK, DARK_MEDIA),
+  )
 
   suspend fun read(service: XposedService): WallpaperPresetChoices = withContext(Dispatchers.IO) {
     read(service.getRemotePreferences(GROUP))
@@ -40,12 +38,18 @@ internal object WallpaperPresetPreferences {
     }
 
   private fun readBinding(
-    values: Map<String, *>,
+    prefs: SharedPreferences,
     keyName: String,
     mediaKeyName: String,
   ): WallpaperPresetBinding? {
-    val key = (values[keyName] as? String)?.takeIf { it.isNotBlank() } ?: return null
-    val mediaKey = (values[mediaKeyName] as? String)?.takeIf { it.isNotBlank() }
+    val key = safeGetString(prefs, keyName)?.takeIf { it.isNotBlank() } ?: return null
+    val mediaKey = safeGetString(prefs, mediaKeyName)?.takeIf { it.isNotBlank() }
     return WallpaperPresetBinding(key = key, mediaKey = mediaKey)
+  }
+
+  private fun safeGetString(prefs: SharedPreferences, name: String): String? = try {
+    prefs.getString(name, null)
+  } catch (_: ClassCastException) {
+    null
   }
 }

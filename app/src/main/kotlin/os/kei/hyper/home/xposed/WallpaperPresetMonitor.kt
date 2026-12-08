@@ -38,13 +38,12 @@ internal class WallpaperPresetMonitor(
     override val thread = HandlerThread("KeiHomeWallpaperPresets", Process.THREAD_PRIORITY_BACKGROUND).apply {
       contextClassLoader = ClassLoader.getSystemClassLoader()
     }
-    private val applyThread = HandlerThread("KeiHomeWallpaperPresetApply", Process.THREAD_PRIORITY_BACKGROUND).apply {
-      contextClassLoader = ClassLoader.getSystemClassLoader()
-    }
-    override val auxiliaryThreads: List<Thread> get() = listOf(applyThread)
+    private val applyThreadLock = Any()
+    private var applyThread: HandlerThread? = null
+    private var applyHandler: Handler? = null
+    override val auxiliaryThreads: List<Thread> get() = synchronized(applyThreadLock) { listOfNotNull(applyThread) }
 
     private val handler by lazy { Handler(thread.looper) }
-    private val applyHandler by lazy { Handler(applyThread.looper) }
     private val registrations = MonitorRegistrations()
     private val presets = HyperOsWallpaperPresets(context, onLog)
     private val policy = WallpaperPresetSyncPolicy()
@@ -134,10 +133,24 @@ internal class WallpaperPresetMonitor(
       dispatchApply(dark, target)
     }
 
+    private fun ensureApplyHandler(): Handler? = synchronized(applyThreadLock) {
+      if (closed) return@synchronized null
+      applyHandler?.let { return@synchronized it }
+      val nextThread = HandlerThread("KeiHomeWallpaperPresetApply", Process.THREAD_PRIORITY_BACKGROUND).apply {
+        contextClassLoader = ClassLoader.getSystemClassLoader()
+        start()
+      }
+      val nextHandler = Handler(nextThread.looper)
+      applyThread = nextThread
+      applyHandler = nextHandler
+      nextHandler
+    }
+
     private fun dispatchApply(darkMode: Boolean, target: WallpaperPresetBinding) {
       if (closed || !available() || policy.inFlight) return
+      val workerHandler = ensureApplyHandler() ?: return
       policy.beginApply(darkMode, target)
-      applyHandler.post { executeApply(darkMode, target) }
+      workerHandler.post { executeApply(darkMode, target) }
     }
 
     private fun executeApply(darkMode: Boolean, target: WallpaperPresetBinding) {
@@ -231,7 +244,7 @@ internal class WallpaperPresetMonitor(
             invalidateInventoryCache()
             onLog(
               if (verified) Log.INFO else Log.WARN,
-              "Apply finished dark=$darkMode id=${entry.id} outcome=${outcome.javaClass.simpleName} " +
+              "Apply finished dark=$darkMode id=${entry.id} outcome=${outcome.diagnosticName} " +
                 "verified=$verified elapsed=${elapsedMs}ms",
             )
             if (outcome is HyperOsWallpaperPresets.ApplyOutcome.Unavailable && outcome.cause != null && !closed) {
@@ -373,7 +386,6 @@ internal class WallpaperPresetMonitor(
     }
 
     override fun start() {
-      applyThread.start()
       thread.start()
       handler.post {
         if (closed) return@post
@@ -482,7 +494,10 @@ internal class WallpaperPresetMonitor(
       if (cleanupQueued || closed && registrations.complete) return
       closed = true
       handler.removeCallbacksAndMessages(null)
-      val _ = runCatching { applyHandler.removeCallbacksAndMessages(null) }
+      val activeApply = synchronized(applyThreadLock) {
+        applyHandler?.removeCallbacksAndMessages(null)
+        applyThread
+      }
       cleanupQueued = true
       val posted = handler.post {
         try {
@@ -492,7 +507,7 @@ internal class WallpaperPresetMonitor(
             cleanupQueued = false
             if (registrations.complete) {
               thread.quitSafely()
-              applyThread.quitSafely()
+              synchronized(applyThreadLock) { applyThread }?.quitSafely()
             }
           }
         }
@@ -502,7 +517,7 @@ internal class WallpaperPresetMonitor(
         onFailure(IllegalStateException("Wallpaper preset cleanup queue unavailable"))
       }
       thread.interrupt()
-      applyThread.interrupt()
+      activeApply?.interrupt()
     }
 
     private fun shortKey(key: String?): String = when {

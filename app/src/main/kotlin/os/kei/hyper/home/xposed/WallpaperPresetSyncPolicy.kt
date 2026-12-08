@@ -56,6 +56,8 @@ internal class WallpaperPresetSyncPolicy {
   private var applyingMode: Boolean? = null
   private var applyingTargetKey: String? = null
   private var settled: Pair<Boolean, String>? = null
+  private var lastEvaluatedDarkMode: Boolean? = null
+  private var userPresentRecovered: Pair<Boolean, String>? = null
   private var lightState: PresetModeState = PresetModeState.IDLE
   private var darkState: PresetModeState = PresetModeState.IDLE
   private var lightStateKey: String? = null
@@ -63,7 +65,6 @@ internal class WallpaperPresetSyncPolicy {
   private var applyFailureCount: Int = 0
   private var missingRetryCount: Int = 0
   private var pendingReevaluation: Boolean = false
-  private var pendingForce: Boolean = false
   private var lastApplyCompletedAtMs: Long = -1L
   private var lastWallpaperChangedAtMs: Long = -1L
 
@@ -85,11 +86,14 @@ internal class WallpaperPresetSyncPolicy {
   ): TriggerDecision {
     if (trigger == SyncTrigger.WALLPAPER_CHANGED) {
       lastWallpaperChangedAtMs = nowMs
+      userPresentRecovered = null
     }
 
     if (target == null) {
+      lastEvaluatedDarkMode = darkMode
       setModeState(darkMode, PresetModeState.IDLE, null)
       if (settled?.first == darkMode) settled = null
+      if (userPresentRecovered?.first == darkMode) userPresentRecovered = null
       applyFailureCount = 0
       missingRetryCount = 0
       if (inFlight && trigger != SyncTrigger.WALLPAPER_CHANGED) {
@@ -100,17 +104,12 @@ internal class WallpaperPresetSyncPolicy {
 
     if (inFlight) {
       pendingReevaluation = true
-      if (trigger == SyncTrigger.MANUAL_APPLY ||
-        trigger == SyncTrigger.PREFS_CHANGED ||
-        trigger == SyncTrigger.UI_MODE_CHANGED
-      ) {
-        pendingForce = true
-      }
       return TriggerDecision.DeferWhileApplying
     }
 
     val selection = darkMode to target.key
     val isSettledForSelection = settled == selection
+    val isTerminalSameMode = lastEvaluatedDarkMode == darkMode && isTerminalForSelection(darkMode, target.key)
 
     return when (trigger) {
       SyncTrigger.WALLPAPER_CHANGED -> {
@@ -120,7 +119,12 @@ internal class WallpaperPresetSyncPolicy {
 
       SyncTrigger.USER_PRESENT -> {
         val currentState = stateFor(darkMode)
-        if (!isSettledForSelection && (currentState == PresetModeState.APPLY_FAILED || currentState == PresetModeState.MISSING)) {
+        if (!isSettledForSelection &&
+          currentState == PresetModeState.APPLY_FAILED &&
+          stateKeyFor(darkMode) == target.key &&
+          userPresentRecovered != selection
+        ) {
+          userPresentRecovered = selection
           applyFailureCount = 0
           missingRetryCount = 0
           TriggerDecision.Run(debounceMs = 150L, darkMode = darkMode, target = target)
@@ -131,6 +135,7 @@ internal class WallpaperPresetSyncPolicy {
 
       SyncTrigger.MANUAL_APPLY -> {
         settled = null
+        userPresentRecovered = null
         applyFailureCount = 0
         missingRetryCount = 0
         TriggerDecision.Run(debounceMs = 0L, darkMode = darkMode, target = target)
@@ -139,27 +144,44 @@ internal class WallpaperPresetSyncPolicy {
       SyncTrigger.CONFIG_CHANGED,
       SyncTrigger.USER_UNLOCKED,
       SyncTrigger.STARTUP -> {
-        if (isSettledForSelection) TriggerDecision.NoOp
-        else TriggerDecision.Run(
-          debounceMs = if (trigger == SyncTrigger.STARTUP) 0L else 150L,
-          darkMode = darkMode,
-          target = target,
-        )
-      }
-
-      SyncTrigger.UI_MODE_CHANGED,
-      SyncTrigger.PREFS_CHANGED -> {
-        if (!isSettledForSelection) {
-          settled = null
-          applyFailureCount = 0
-          missingRetryCount = 0
+        if (isTerminalSameMode) {
+          TriggerDecision.NoOp
+        } else {
+          if (lastEvaluatedDarkMode != darkMode) {
+            settled = null
+            userPresentRecovered = null
+            applyFailureCount = 0
+            missingRetryCount = 0
+          }
           TriggerDecision.Run(
-            debounceMs = if (trigger == SyncTrigger.UI_MODE_CHANGED) 150L else 100L,
+            debounceMs = if (trigger == SyncTrigger.STARTUP) 0L else 150L,
             darkMode = darkMode,
             target = target,
           )
-        } else {
+        }
+      }
+
+      SyncTrigger.UI_MODE_CHANGED -> {
+        if (isTerminalSameMode) {
           TriggerDecision.NoOp
+        } else {
+          settled = null
+          userPresentRecovered = null
+          applyFailureCount = 0
+          missingRetryCount = 0
+          TriggerDecision.Run(debounceMs = 150L, darkMode = darkMode, target = target)
+        }
+      }
+
+      SyncTrigger.PREFS_CHANGED -> {
+        if (isSettledForSelection) {
+          TriggerDecision.NoOp
+        } else {
+          settled = null
+          userPresentRecovered = null
+          applyFailureCount = 0
+          missingRetryCount = 0
+          TriggerDecision.Run(debounceMs = 100L, darkMode = darkMode, target = target)
         }
       }
 
@@ -171,12 +193,16 @@ internal class WallpaperPresetSyncPolicy {
   }
 
   fun beginApply(darkMode: Boolean, target: WallpaperPresetBinding) {
+    val previousMode = lastEvaluatedDarkMode
+    lastEvaluatedDarkMode = darkMode
+    if (previousMode != null && previousMode != darkMode) {
+      userPresentRecovered = null
+    }
     inFlight = true
     applyingMode = darkMode
     applyingTargetKey = target.key
     setModeState(darkMode, PresetModeState.APPLYING, target.key)
     pendingReevaluation = false
-    pendingForce = false
   }
 
   fun onAlreadyActive(darkMode: Boolean, target: WallpaperPresetBinding): CompletionDecision {
@@ -261,10 +287,11 @@ internal class WallpaperPresetSyncPolicy {
     val wasInFlight = inFlight
     val rerun = finishApply()
     settled = null
+    lastEvaluatedDarkMode = null
+    userPresentRecovered = null
     applyFailureCount = 0
     missingRetryCount = 0
     pendingReevaluation = false
-    pendingForce = false
     if (wasInFlight && mode != null) {
       if (recordFailure) {
         setModeState(mode, PresetModeState.APPLY_FAILED, key)
@@ -275,11 +302,10 @@ internal class WallpaperPresetSyncPolicy {
     return rerun
   }
 
-  fun onModeTargetUpdatedKey(darkMode: Boolean, newKey: String) {
-    val modeState = stateFor(darkMode)
-    if (settled?.first == darkMode) settled = darkMode to newKey
-    if (modeState != PresetModeState.IDLE) setModeState(darkMode, modeState, newKey)
-    if (applyingMode == darkMode) applyingTargetKey = newKey
+  private fun isTerminalForSelection(darkMode: Boolean, key: String): Boolean {
+    if (settled == (darkMode to key)) return true
+    if (stateKeyFor(darkMode) != key) return false
+    return stateFor(darkMode) in TERMINAL_STATES
   }
 
   private fun finishApply(): Boolean {
@@ -288,7 +314,6 @@ internal class WallpaperPresetSyncPolicy {
     applyingMode = null
     applyingTargetKey = null
     pendingReevaluation = false
-    pendingForce = false
     return rerun
   }
 
@@ -313,5 +338,11 @@ internal class WallpaperPresetSyncPolicy {
     val APPLY_RETRY_DELAYS = longArrayOf(800L, 2_000L, 4_000L)
     val MISSING_RETRY_DELAYS = longArrayOf(800L, 1_500L)
     const val RECENT_MUTATION_WINDOW_MS = 4_000L
+    private val TERMINAL_STATES = setOf(
+      PresetModeState.SETTLED,
+      PresetModeState.MISSING,
+      PresetModeState.AMBIGUOUS,
+      PresetModeState.APPLY_FAILED,
+    )
   }
 }

@@ -53,13 +53,23 @@ internal class HyperOsWallpaperPresets(
   )
 
   sealed interface ApplyOutcome {
-    data object Applied : ApplyOutcome
-    data object Rejected : ApplyOutcome
-    data class Unavailable(val cause: Throwable?) : ApplyOutcome
+    val diagnosticName: String
+
+    data object Applied : ApplyOutcome {
+      override val diagnosticName: String get() = "applied"
+    }
+
+    data object Rejected : ApplyOutcome {
+      override val diagnosticName: String get() = "rejected"
+    }
+
+    data class Unavailable(val cause: Throwable?) : ApplyOutcome {
+      override val diagnosticName: String get() = "unavailable"
+    }
   }
 
   private val resolver = context.contentResolver
-  private val digests = android.util.LruCache<String, String>(64)
+  private val digests = android.util.LruCache<String, String>(128)
   private val adapterLock = Any()
   private var dto: Dto? = null
 
@@ -102,7 +112,7 @@ internal class HyperOsWallpaperPresets(
           isCurrent = false,
         )
       }
-    val currentState = readCurrentState()
+    val currentState = readCurrentState(checkArchivable = true)
     return Catalog(
       current = currentState.entry,
       history = history,
@@ -111,7 +121,7 @@ internal class HyperOsWallpaperPresets(
     )
   }
 
-  fun readCurrent(): Entry? = readCurrentState().entry
+  fun readCurrent(): Entry? = readCurrentState(checkArchivable = false).entry
 
   fun apply(entry: Entry): ApplyOutcome {
     check(entry.id > 0 && historyConfig.matches(entry.config))
@@ -147,7 +157,7 @@ internal class HyperOsWallpaperPresets(
     val unsupported: Boolean,
   )
 
-  private fun readCurrentState(): CurrentState {
+  private fun readCurrentState(checkArchivable: Boolean): CurrentState {
     val rawConfig = withSystemIdentity {
       Settings.Secure.getString(resolver, WallpaperPresetProtocol.SYSTEM_CONFIG)
     }?.takeIf(String::isNotBlank) ?: return CurrentState(null, archivable = true, unsupported = false)
@@ -175,8 +185,12 @@ internal class HyperOsWallpaperPresets(
       homePreviews = homePreviews,
       isCurrent = true,
     )
-    val archivable = fileExists("$currentFolder/small_screenshot") ||
-      (fileExists("$currentFolder/large_portrait_screenshot") && fileExists("$currentFolder/large_landscape_screenshot"))
+    val archivable = if (checkArchivable) {
+      fileExists("$currentFolder/small_screenshot") ||
+        (fileExists("$currentFolder/large_portrait_screenshot") && fileExists("$currentFolder/large_landscape_screenshot"))
+    } else {
+      true
+    }
     return CurrentState(entry = entry, archivable = archivable, unsupported = false)
   }
 
@@ -270,16 +284,16 @@ internal class HyperOsWallpaperPresets(
     val imageDigest = defaultImage ?: digestSafeAsset(source) ?: return null
     val isVideo = info.optBoolean("isDepthVideo") ||
       info.optString("resourceType").equals("video", ignoreCase = true)
+    val defaultVideo = if (isVideo) digestTemplateFile("$folder/$videoName") else null
     val media = if (isVideo) {
-      val videoDigest = digestTemplateFile("$folder/$videoName")
-        ?: digestSafeAsset(info.optString("depthVideo"))
+      val videoDigest = defaultVideo ?: digestSafeAsset(info.optString("depthVideo"))
       if (videoDigest != null) "$imageDigest:$videoDigest" else imageDigest
     } else {
       imageDigest
     }
     val legacy = if (legacyTemplateAsset.matches(source) && defaultImage != null) {
       if (info.optBoolean("isDepthVideo")) {
-        digestTemplateFile("$folder/$videoName")?.let { "$defaultImage:$it" }
+        defaultVideo?.let { "$defaultImage:$it" }
       } else {
         defaultImage
       }
@@ -403,17 +417,15 @@ internal class HyperOsWallpaperPresets(
     for (attempt in 0..1) {
       try {
         bundle = withSystemIdentity { resolver.call(uri, "callGetFileDescriptor", path, null) }
-        if (bundle != null) break
+        break
       } catch (failure: Exception) {
         val transient = failure is DeadObjectException || failure is IllegalStateException
         if (!transient || attempt == 1) throw failure
       }
-      if (attempt == 0) {
-        if (Thread.currentThread().isInterrupted) {
-          throw InterruptedException("Wallpaper preset file read interrupted")
-        }
-        Thread.sleep(250L)
+      if (Thread.currentThread().isInterrupted) {
+        throw InterruptedException("Wallpaper preset file read interrupted")
       }
+      Thread.sleep(250L)
     }
     val file = bundle?.getParcelable("parcelFileDescriptor", ParcelFileDescriptor::class.java) ?: return null
     return try {

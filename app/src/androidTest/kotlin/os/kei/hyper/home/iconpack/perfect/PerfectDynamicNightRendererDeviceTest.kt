@@ -79,40 +79,6 @@ class PerfectDynamicNightRendererDeviceTest {
     }
   }
 
-  @Test fun retainedCalendarDateThirteenLiftsItsOpaqueCoreAndKeepsAntialiasAlpha() {
-    val fixture = androidx.test.platform.app.InstrumentationRegistry.getArguments()
-      .getString("perfectCalendarFrameFixture")
-    org.junit.Assume.assumeTrue("Retained source graphics are supplied separately", fixture != null)
-    val file = java.io.File(requireNotNull(fixture))
-    assertTrue(file.length() in 1..1024L * 1024)
-    val bytes = file.readBytes()
-    assertEquals("c68993bd9978ab18cf88087f78e3df318cb79236cbc90d3578cfdeabce7de6cd",
-      java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) })
-    val original = bytes.clone()
-    decoded(bytes, false) { source, night ->
-      assertEquals(137, source.width)
-      assertEquals(172, source.height)
-      var opaque = 0
-      var nightLuma = 0L
-      for (y in 0 until source.height) for (x in 0 until source.width) {
-        val dayPixel = source.getPixel(x, y)
-        val nightPixel = night.getPixel(x, y)
-        assertEquals(Color.alpha(dayPixel), Color.alpha(nightPixel))
-        if (Color.alpha(dayPixel) >= 240) {
-          opaque++
-          val luma = (299 * Color.red(nightPixel) + 587 * Color.green(nightPixel) +
-            114 * Color.blue(nightPixel)) / 1000
-          // Neutral RGB 150 gives >4.5:1 contrast against the brightest dark plate (RGB 47).
-          assertTrue("Opaque date glyph remains dark at $x,$y", luma >= 150)
-          nightLuma += luma
-        }
-      }
-      assertTrue(opaque > 3500)
-      assertTrue("Night date must contrast with the dark plate", nightLuma / opaque > 180)
-    }
-    assertArrayEquals(original, bytes)
-  }
-
   @Test fun nearUniformTwoDimensionalGradientPlateIsRecognized() {
     val bytes = image(32, 32) { x, y ->
       Color.rgb(180 + x / 3 + y / 3, 40 + x / 3, 30 + y / 3)

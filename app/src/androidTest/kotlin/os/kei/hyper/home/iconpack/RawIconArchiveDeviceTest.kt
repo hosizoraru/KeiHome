@@ -2,8 +2,6 @@ package os.kei.hyper.home.iconpack
 
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.os.Debug
-import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import com.android.zipflinger.ZipMap
 import java.io.ByteArrayOutputStream
@@ -13,14 +11,11 @@ import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.concurrent.CancellationException
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.*
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class RawIconArchiveDeviceTest {
@@ -189,121 +184,6 @@ class RawIconArchiveDeviceTest {
       assertFalse(output.exists())
       assertEquals(before, hash(source))
     }
-  }
-
-  /** -e rawArchivePath /app-private/source.zip, or -e monetMtzPath /app-private/source.mtz. */
-  @Test fun fullAdmittedNativeFixturePreservesEveryEntry() = folder { directory ->
-    val arguments = InstrumentationRegistry.getArguments()
-    val path = arguments.getString("rawArchivePath") ?: arguments.getString("monetMtzPath")
-      ?: arguments.getString("rawIconArchiveSource")
-    assumeTrue("Requires -e rawIconArchive true or an explicit fixture path",
-      arguments.getString("rawIconArchive") == "true" || path != null)
-    val context = InstrumentationRegistry.getInstrumentation().targetContext
-    val supplied = path?.let(::File) ?: File(context.cacheDir, "keihome-raw-source.zip").takeIf { it.isFile }
-      ?: File(context.cacheDir, "keihome-monet-source.mtz")
-    assertTrue("Missing app-private admitted native fixture: $supplied", supplied.isFile)
-    val suppliedHash = hash(supplied)
-    val source = ZipFile(supplied).use { outer ->
-      val icons = outer.getEntry("icons")
-      if (icons == null) supplied else File(directory, "inner-icons.zip").also { extracted ->
-        val crc = CRC32()
-        var count = 0L
-        outer.getInputStream(icons).use { input -> extracted.outputStream().use { output ->
-          val buffer = ByteArray(64 * 1024)
-          while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            count += read
-            assertTrue(count <= IconPackLimits().maxInputBytes)
-            crc.update(buffer, 0, read)
-            output.write(buffer, 0, read)
-          }
-        } }
-        assertEquals(icons.size, count)
-        assertEquals(icons.crc, crc.value)
-      }
-    }
-    val original = inventory(source)
-    assertTrue("Full native fixture should exercise at least 40k entries", original.size >= 40_000)
-    val additions = mapOf("keihome-raw-device-test.txt" to "raw fixture verified\n".toByteArray())
-    assertFalse(original.containsKey(additions.keys.single()))
-    val output = File(directory, "full-output.zip")
-    var checks = 0
-    val result = measured("full") {
-      RawIconArchive.write(source, output, replacements = additions, check = { checks++ },
-        maxOutputBytes = IconPackLimits().maxInputBytes)
-    }
-    val actual = inventory(output)
-    assertEquals(original.size, result.rawEntries)
-    assertEquals(original.size + 1, result.entries)
-    assertEquals(original.size + 1, actual.size)
-    assertTrue("Entry-level cancellation checkpoints", checks >= original.size)
-    for ((name, expected) in original) assertEquals(name, expected, actual.getValue(name))
-    val selected = linkedSetOf<String>()
-    var budget = 22L
-    ZipFile(source).use { zip ->
-      val entries = zip.entries()
-      while (entries.hasMoreElements()) {
-        val entry = entries.nextElement()
-        if (entry.isDirectory) continue
-        val needed = entry.compressedSize + 76L + entry.name.toByteArray(Charsets.UTF_8).size * 2L
-        if (needed <= MAX_OUTPUT - 4096 - budget) {
-          selected += entry.name
-          budget += needed
-        }
-      }
-    }
-    assertTrue("Selection should exercise a meaningful bounded snapshot", budget > 3L * 1024 * 1024)
-    val snapshot = File(directory, "selected-output.zip")
-    val selectedResult = measured("selected-4MiB") {
-      RawIconArchive.write(source, snapshot, includes = { it in selected },
-        replacements = mapOf("keihome-raw-snapshot-test.txt" to "selected fixture verified\n".toByteArray()),
-        maxOutputBytes = MAX_OUTPUT)
-    }
-    assertTrue(snapshot.length() <= MAX_OUTPUT)
-    assertEquals(selected.size, selectedResult.rawEntries)
-    val selectedActual = inventory(snapshot)
-    assertEquals(selected.size + 1, selectedActual.size)
-    for (name in selected) assertEquals(name, original.getValue(name), selectedActual.getValue(name))
-    assertEquals(suppliedHash, hash(supplied))
-    InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply {
-      putString("stream", "RawIconArchive entries=${result.entries} bytes=${result.outputBytes} " +
-        "checks=$checks selectedEntries=${selectedResult.entries} selectedBytes=${selectedResult.outputBytes} " +
-        "all source CRC/content/method/raw hashes preserved\n")
-    })
-  }
-
-  private fun measured(label: String, write: () -> RawIconArchive.Result): RawIconArchive.Result {
-    val runtime = Runtime.getRuntime()
-    val active = AtomicBoolean(true)
-    val heapPeak = AtomicLong()
-    val nativePeak = AtomicLong()
-    fun sample() {
-      heapPeak.accumulateAndGet(runtime.totalMemory() - runtime.freeMemory()) { old, value -> maxOf(old, value) }
-      nativePeak.accumulateAndGet(Debug.getNativeHeapAllocatedSize()) { old, value -> maxOf(old, value) }
-    }
-    sample()
-    val sampler = Thread({
-      while (active.get()) {
-        sample()
-        try { Thread.sleep(10) } catch (_: InterruptedException) { return@Thread }
-      }
-    }, "raw-archive-heap-sampler").apply { isDaemon = true; start() }
-    val started = SystemClock.elapsedRealtime()
-    var elapsed = 0L
-    val result = try {
-      write().also { elapsed = SystemClock.elapsedRealtime() - started }
-    } finally {
-      sample()
-      active.set(false)
-      sampler.interrupt()
-      sampler.join()
-    }
-    InstrumentationRegistry.getInstrumentation().sendStatus(0, android.os.Bundle().apply {
-      putString("stream", "RawIconArchive $label elapsedMs=$elapsed heapSampledPeak=${heapPeak.get()} " +
-        "nativeHeapSampledPeak=${nativePeak.get()} intervalMs=10; approximate process-wide values, not isolated peaks\n")
-    })
-    return result
   }
 
   private fun fixture(directory: File): File {

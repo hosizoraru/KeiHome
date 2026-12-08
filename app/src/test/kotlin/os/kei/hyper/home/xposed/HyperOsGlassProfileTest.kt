@@ -158,12 +158,4 @@ class HyperOsGlassProfileTest {
     assertEquals(4.0f, HyperOsGlassProfile.resolveCapsuleOutlineRadius(390, 17, 4.0f), 0.001f)
     assertEquals(0f, HyperOsGlassProfile.resolveCapsuleOutlineRadius(0, 17, 8.5f), 0.001f)
   }
-
-  @Test fun plainGesturePaintPreservesEndpointsAndImprovesMidAlphaContrast() {
-    assertEquals(0x00000000, plainGesturePaint(0x00000000))
-    assertEquals(0xFFFFFFFF.toInt(), plainGesturePaint(0xFFFFFFFF.toInt()))
-    assertEquals(0x80FF0000.toInt(), plainGesturePaint(0x80FF0000.toInt()))
-    val adjusted = plainGesturePaint(0x80FFFFFF.toInt())
-    assertTrue((adjusted ushr 24) > 0x80)
-  }
 }

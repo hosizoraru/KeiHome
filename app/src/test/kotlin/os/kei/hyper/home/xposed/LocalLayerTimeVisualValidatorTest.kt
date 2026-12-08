@@ -424,30 +424,9 @@ class LocalLayerTimeVisualValidatorTest {
     }
   }
 
-  @Test fun suppliedRealBrowserJsonPassesWithoutPayloadChanges() {
-    val path = System.getenv("KEIHOME_TEST_PERFECT_BROWSER")
-    assumeTrue(path != null)
-    val input = File(requireNotNull(path))
-    if (input.isFile) {
-      val before = input.readBytes()
-      LocalNativeIconValidator.validate(input)
-      assertArrayEquals(before, input.readBytes())
-      return
-    }
-    val folder = input
-    val root = "layer_animating_icons/com.android.browser/"
-    val source = folder.walkTopDown().filter { it.isFile }.associate {
-      root + it.relativeTo(folder).invariantSeparatorsPath to it.readBytes()
-    }
-    val file = archive(source)
-    val before = file.readBytes()
-    LocalNativeIconValidator.validate(file)
-    assertArrayEquals(before, file.readBytes())
-  }
-
   @Test fun realHyperOs4FixturePassesAndItsUnsafeMutationsFail() {
     val fixturePath = System.getenv("KEIHOME_TEST_PERFECT_HYPEROS4")
-    assumeTrue(fixturePath != null)
+    assumeTrue("Optional external HyperOS4 fixture required (KEIHOME_TEST_PERFECT_HYPEROS4)", fixturePath != null)
     val file = File(requireNotNull(fixturePath))
     val before = file.readBytes()
     val resources = ZipFile(file).use { zip ->

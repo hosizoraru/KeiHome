@@ -99,10 +99,13 @@ class SystemUiStatusBarIconProfileTest {
     val a = EqualOwner(); val b = EqualOwner(); val c = EqualOwner()
     assertTrue(budget.claim(a))
     assertFalse(budget.claim(a))
+    assertTrue(budget.contains(a))
     assertTrue(budget.claim(b))
     assertFalse(budget.claim(c))
+    assertFalse(budget.contains(c))
     assertFalse(budget.claim(a))
     budget.clear()
+    assertFalse(budget.contains(a))
     assertTrue(budget.claim(a))
     assertThrows(IllegalArgumentException::class.java) { SystemUiStatusBarProbeBudget(65) }
   }

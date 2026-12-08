@@ -233,7 +233,7 @@ class NavigationRuleOverlayTest {
     assertEquals(153, over(dark, 255))
     assertEquals(207, over(light, 255))
     assertEquals(48, over(dark, 0))
-    for (color in listOf(0x00ffffff, 0xff888888.toInt(), 0x80654321.toInt())) {
+    for (color in listOf(0x00000000, 0x00ffffff, 0xffffffff.toInt(), 0xff888888.toInt(), 0x80ff0000.toInt(), 0x80654321.toInt())) {
       assertEquals(color, plainGesturePaint(color))
     }
   }

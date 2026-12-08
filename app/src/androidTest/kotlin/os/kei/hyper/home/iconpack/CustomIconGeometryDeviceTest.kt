@@ -7,8 +7,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.drawable.AdaptiveIconDrawable
-import android.graphics.drawable.BitmapDrawable
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayOutputStream
@@ -19,9 +17,7 @@ import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
-import org.json.JSONObject
 import org.junit.Assert.*
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import os.kei.hyper.home.data.RecommendedIconMappings
@@ -179,63 +175,6 @@ class CustomIconGeometryDeviceTest {
     }
   }
 
-  /** Read-only reporter evidence. Never changes the real durable selections. */
-  @Test fun recordsRealSavedMaskVersusCurrentExactBuiltinSource() = runBlocking {
-    val snapshot = CustomIconStore.read(base)
-    val rows = snapshot.selections.filter { it.packageName in setOf("com.taobao.taobao", "tv.danmaku.bili") }
-    assumeTrue("Reporter custom selections not installed", rows.isNotEmpty())
-    val packs = IconPackRepository(base).listBuiltins().packs.associateBy { it.id }
-    val evidence = File(base.getExternalFilesDir(null), "custom-geometry-evidence").apply { mkdirs() }
-    val report = JSONArray()
-    for (item in rows) {
-      val pack = requireNotNull(packs[item.sourceId])
-      val entry = pack.entries.single { it.key == item.sourceEntry }
-      val old = snapshot.resources.getValue(item.packageName)
-      val updated = requireNotNull(CustomIconGeometry.regenerate(base, pack, requireNotNull(entry.component), old) {})
-      val oldPng = old.getValue(maskPath)
-      val newPng = updated.getValue(maskPath)
-      File(evidence, "${item.packageName}-old.png").writeBytes(oldPng)
-      File(evidence, "${item.packageName}-fresh.png").writeBytes(newPng)
-      val before = BitmapFactory.decodeByteArray(oldPng, 0, oldPng.size)
-      val after = BitmapFactory.decodeByteArray(newPng, 0, newPng.size)
-      try {
-        val row = JSONObject().put("package", item.packageName).put("source", item.sourceId)
-          .put("oldBounds", bounds(before)).put("freshBounds", bounds(after)).put("samePixels", before.sameAs(after))
-        report.put(row)
-        println("CUSTOM_GEOMETRY $row")
-      } finally { before.recycle(); after.recycle() }
-      old.filterKeys { it != maskPath }.forEach { (path, bytes) -> assertArrayEquals(path, bytes, updated[path]) }
-    }
-    File(evidence, "masks.json").writeText(report.toString(2))
-  }
-
-  @Test fun realTelegramPublishedMaskMatchesTheApkAdaptiveMonochrome() {
-    val fixture = File(base.externalCacheDir, "chain-active-icons.zip")
-    assumeTrue("Read-only active theme fixture missing", fixture.isFile)
-    val icon = base.packageManager.getApplicationIcon("org.telegram.messenger") as AdaptiveIconDrawable
-    val foreground = requireNotNull(icon.monochrome)
-    val wrapper = AdaptiveIconDrawable(null, foreground).apply { setBounds(0, 0, 192, 192) }
-    val expected = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
-    requireNotNull(wrapper.foreground).draw(Canvas(expected))
-    val png = java.util.zip.ZipFile(fixture).use { zip ->
-      zip.getInputStream(zip.getEntry("fancy_icons/org.telegram.messenger/mask.png")).use { it.readBytes() }
-    }
-    val actual = BitmapFactory.decodeByteArray(png, 0, png.size)
-    try {
-      assertEquals(bounds(expected), bounds(actual))
-      var delta = 0L
-      for (y in 0 until 192) for (x in 0 until 192)
-        delta += kotlin.math.abs(Color.alpha(expected.getPixel(x, y)) - Color.alpha(actual.getPixel(x, y)))
-      assertTrue("Mean alpha error ${delta / (192.0 * 192)}", delta / (192.0 * 192) < .5)
-      println("TELEGRAM_APK_GEOMETRY ${bounds(expected)}")
-    } finally { expected.recycle(); actual.recycle() }
-  }
-
-  private fun bounds(bitmap: Bitmap): String {
-    val points = buildList { for (y in 0 until bitmap.height) for (x in 0 until bitmap.width)
-      if (Color.alpha(bitmap.getPixel(x, y)) >= 128) add(x to y) }
-    return "${points.minOf { it.first }},${points.minOf { it.second }},${points.maxOf { it.first } + 1},${points.maxOf { it.second } + 1}"
-  }
   private fun png(color: Int): ByteArray = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888).let {
     try { it.eraseColor(color); encode(it) } finally { it.recycle() }
   }

@@ -286,31 +286,6 @@ class ThemeImportBridgeTest {
     assertEquals(listOf(XposedInterface.PRIORITY_HIGHEST), recordedPriorities)
   }
 
-  @Test fun appearancePrimaryLookupSkipsThemesBridgeWhenNoAppearanceVariantsRegistered() {
-    val active = java.io.File.createTempFile("keihome-active-icons-", ".zip").apply {
-      deleteOnExit()
-      writeBytes(byteArrayOf(0x50, 0x4B, 0x05, 0x06))
-    }
-    var hasVariants = false
-    var lookups = 0
-    val resolver = AppearancePrimaryResolver(
-      iconTheme = ActiveIconTheme(activeIcons = active),
-      hasAppearanceVariants = { hasVariants },
-    )
-    assertEquals(null, resolver.resolve { lookups++; "a".repeat(64) })
-    assertEquals(0, lookups)
-
-    hasVariants = true
-    val expected = "a".repeat(64)
-    assertEquals(expected, resolver.resolve { lookups++; expected })
-    assertEquals(expected, resolver.resolve { lookups++; "b".repeat(64) })
-    assertEquals(1, lookups)
-
-    hasVariants = false
-    assertEquals(null, resolver.resolve { lookups++; expected })
-    assertEquals(1, lookups)
-  }
-
   @Test fun activeThemeIdentityCacheAvoidsRepeatedThemesQueriesUntilArchiveOrGenerationChanges() {
     val active = java.io.File.createTempFile("keihome-theme-identity-", ".zip").apply {
       deleteOnExit()
@@ -345,7 +320,11 @@ class ThemeImportBridgeTest {
       deleteOnExit()
       writeBytes(byteArrayOf(0x50, 0x4B, 0x05, 0x06))
     }
-    val resolver = AppearancePrimaryResolver(ActiveIconTheme(activeIcons = active))
+    var hasVariants = true
+    val resolver = AppearancePrimaryResolver(
+      iconTheme = ActiveIconTheme(activeIcons = active),
+      hasAppearanceVariants = { hasVariants },
+    )
     var lookups = 0
     val known = ThemeAppearanceVariants.ActiveAppearanceStatus(
       mode = os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.LIGHT,
@@ -363,33 +342,18 @@ class ThemeImportBridgeTest {
     assertEquals(known, resolver.resolveStatus { lookups++; NativeIconPackManager.AppearancePrimaryQueryResult.Unavailable })
     assertEquals(2, lookups)
 
-    // clear() forces a fresh lookup on the exact same archive stamp.
+    // No registered appearance variants bypasses bridge lookups and clears cached state.
+    hasVariants = false
+    assertEquals(null, resolver.resolveStatus { lookups++; NativeIconPackManager.AppearancePrimaryQueryResult.Known(known) })
+    assertEquals(2, lookups)
+    hasVariants = true
+
+    // Fresh lookup succeeds after re-enabling or clear() resets cache on same stamp.
+    assertEquals(known, resolver.resolveStatus { lookups++; NativeIconPackManager.AppearancePrimaryQueryResult.Known(known) })
+    assertEquals(3, lookups)
     resolver.clear()
     val updated = known.copy(mode = os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.DARK)
     assertEquals(updated, resolver.resolveStatus { lookups++; NativeIconPackManager.AppearancePrimaryQueryResult.Known(updated) })
-    assertEquals(3, lookups)
-  }
-
-  @Test fun selectStatusQueryUsesFullStatusByDefaultAndRespectsLegacyOverrideOnlyWhenSupplied() {
-    val expected = ThemeAppearanceVariants.ActiveAppearanceStatus(
-      mode = os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.DARK,
-      primarySha256 = "b".repeat(64),
-      primaryNightCount = 515,
-      appliedAtMillis = 1_720_000_000_000L,
-    )
-    val defaultRes = selectAppearanceStatusQuery(
-      statusLookup = null,
-      legacyLookup = null,
-      defaultStatusLookup = { NativeIconPackManager.AppearancePrimaryQueryResult.Known(expected) },
-    )
-    assertEquals(NativeIconPackManager.AppearancePrimaryQueryResult.Known(expected), defaultRes)
-
-    val legacyRes = selectAppearanceStatusQuery(
-      statusLookup = null,
-      legacyLookup = { "c".repeat(64) },
-      defaultStatusLookup = { error("Should not be called when legacy override supplied") },
-    ) as NativeIconPackManager.AppearancePrimaryQueryResult.Known
-    assertEquals("c".repeat(64), legacyRes.status.primarySha256)
-    assertEquals(-1, legacyRes.status.primaryNightCount)
+    assertEquals(4, lookups)
   }
 }

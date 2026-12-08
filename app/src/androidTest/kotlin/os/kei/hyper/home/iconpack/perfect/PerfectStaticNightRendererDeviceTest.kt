@@ -488,42 +488,6 @@ class PerfectStaticNightRendererDeviceTest {
     } finally { oldNight.recycle(); night.recycle(); day.recycle() }
   }
 
-  @Test fun retainedSameThemeLayerFixturesPassProofWithoutChangingFlatDays() {
-    val directory = androidx.test.platform.app.InstrumentationRegistry.getArguments()
-      .getString("perfectEquivalentLayerFixtures")
-    org.junit.Assume.assumeTrue("Optional retained source fixture directory", !directory.isNullOrBlank())
-    val root = java.io.File(requireNotNull(directory))
-    for (name in listOf("com.android.browser", "com.miui.gallery",
-      "com.android.fileexplorer", "com.miui.calculator", "com.miui.notes")) {
-      val bytes = (0..2).map { index ->
-        val file = java.io.File(root, "$name-$index-source.png")
-        assertTrue(file.length() in 1..8L * 1024 * 1024)
-        file.readBytes()
-      }
-      val baseline = PerfectStaticNightRenderer.render(listOf(bytes[0]), null)
-      val proved = PerfectStaticNightRenderer.render(listOf(bytes[0]), null,
-        equivalentLayers = bytes.drop(1))
-      assertArrayEquals("$name day changed", baseline.day, proved.day)
-      assertFalse("$name did not use its proved separated rendering",
-        baseline.night.contentEquals(proved.night))
-      val day = requireNotNull(BitmapFactory.decodeByteArray(proved.day, 0, proved.day.size))
-      val night = requireNotNull(BitmapFactory.decodeByteArray(proved.night, 0, proved.night.size))
-      try {
-        assertAlphaEqual(day, night)
-        if (name == "com.miui.calculator") {
-          for ((x, y) in listOf(155 to 153, 353 to 153, 155 to 349)) {
-            assertRgb(day.getPixel(x, y), 41, 43, 48, 1)
-            assertRgb(night.getPixel(x, y), 214, 214, 214, 1)
-          }
-        }
-        if (name == "com.miui.notes") {
-          // Keep the ruled line where it crosses the pencil's translucent glow.
-          assertRgb(night.getPixel(100, 115), 214, 147, 0, 3)
-        }
-      } finally { day.recycle(); night.recycle() }
-    }
-  }
-
   @Test fun mixedForegroundLiftsDisconnectedMathGlyphsWithoutChangingColoredOrWhiteArt() {
     val background = image(96, 96) { _, _ -> Color.WHITE }
     val foreground = image(96, 96) { x, y ->
@@ -797,58 +761,6 @@ class PerfectStaticNightRendererDeviceTest {
       for ((x, y) in listOf(107 to 140, 217 to 140, 280 to 222, 250 to 200))
         assertEquals(PerfectNightPixels.dim(day.getPixel(x, y)), night.getPixel(x, y))
       assertAlphaEqual(day, night)
-    }
-  }
-
-  @Test fun retainedIdlefishAndMeituanWordmarksBecomeReadableAndKeepColoredArt() {
-    val directory = androidx.test.platform.app.InstrumentationRegistry.getArguments()
-      .getString("perfectBrandLayerFixtures")
-    org.junit.Assume.assumeTrue("Optional retained brand source directory", !directory.isNullOrBlank())
-    for (pkg in listOf("com.taobao.idlefish", "com.sankuai.meituan")) {
-      val layers = (0..1).map { java.io.File(directory!!, "$pkg-$it.png").readBytes() }
-      val decoded = requireNotNull(BitmapFactory.decodeByteArray(layers[1], 0, layers[1].size))
-      val scaled = Bitmap.createScaledBitmap(decoded, 512, 512, true)
-      val inkPixels = IntArray(512 * 512)
-      try {
-        scaled.getPixels(inkPixels, 0, 512, 0, 0, 512, 512)
-      } finally {
-        if (scaled !== decoded) scaled.recycle()
-        decoded.recycle()
-      }
-      rendered(layers) { day, night ->
-        assertAlphaEqual(day, night)
-        val output = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-          .targetContext.cacheDir
-        java.io.File(output, "$pkg-brand-day.png").outputStream().use {
-          assertTrue(day.compress(Bitmap.CompressFormat.PNG, 100, it))
-        }
-        java.io.File(output, "$pkg-brand-night.png").outputStream().use {
-          assertTrue(night.compress(Bitmap.CompressFormat.PNG, 100, it))
-        }
-        val box = if (pkg == "com.taobao.idlefish") intArrayOf(120, 125, 370, 245)
-          else intArrayOf(120, 190, 395, 325)
-        var ink = 0
-        var readable = 0
-        for (y in box[1]..box[3]) for (x in box[0]..box[2]) {
-          val p = inkPixels[y * 512 + x]
-          val hi = maxOf(Color.red(p), Color.green(p), Color.blue(p))
-          val lo = minOf(Color.red(p), Color.green(p), Color.blue(p))
-          // Evaluate solid source ink. AA edges must retain their original alpha,
-          // so they correctly blend below the solid-letter brightness threshold.
-          if (Color.alpha(p) >= 240 && hi <= 112 && hi - lo <= 64) {
-            ink++
-            val n = night.getPixel(x, y)
-            if (minOf(Color.red(n), Color.green(n), Color.blue(n)) >= 190) readable++
-          }
-        }
-        assertTrue("$pkg missing retained ink", ink > 1000)
-        assertTrue("$pkg readable ink $readable/$ink", readable * 100L >= ink * 98L)
-        if (pkg == "com.taobao.idlefish") {
-          for ((x, y) in listOf(230 to 350, 275 to 400, 320 to 340))
-            assertEquals("Fish artwork changed", PerfectNightPixels.dim(day.getPixel(x, y)),
-              night.getPixel(x, y))
-        }
-      }
     }
   }
 

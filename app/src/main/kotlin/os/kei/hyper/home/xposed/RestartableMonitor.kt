@@ -5,6 +5,7 @@ import java.util.concurrent.TimeUnit
 
 internal interface MonitorWorker {
   val thread: Thread
+  val auxiliaryThreads: List<Thread> get() = emptyList()
   val closed: Boolean
   /** Cheap, thread-safe snapshot; thread exit must also be confirmed before accepting retirement. */
   val cleanupComplete: Boolean get() = true
@@ -12,6 +13,8 @@ internal interface MonitorWorker {
   /** Must permit an explicit retry when closed with cleanup still incomplete. */
   fun stop()
 }
+
+private fun MonitorWorker.allThreads(): List<Thread> = (listOf(thread) + auxiliaryThreads).distinct()
 
 /** Registration and cleanup run on the owning worker, without a monitor held over framework calls. */
 internal class MonitorRegistrations {
@@ -99,7 +102,7 @@ internal class RestartableMonitor<T : Any>(
         val remaining = (deadlineNanos - System.nanoTime()).coerceAtLeast(0)
         if (remaining == 0L || !pending.await(remaining, TimeUnit.NANOSECONDS)) return false
       }
-      val threads = synchronized(lock) { (listOfNotNull(worker?.thread) + ownedWaiters).distinct() }
+      val threads = synchronized(lock) { (worker?.allThreads().orEmpty() + ownedWaiters).distinct() }
       for (thread in threads) {
         if (thread === Thread.currentThread()) return false
         val remaining = (deadlineNanos - System.nanoTime()).coerceAtLeast(0)
@@ -115,7 +118,7 @@ internal class RestartableMonitor<T : Any>(
     }
     return synchronized(lock) {
       desired == null && starting == null && stopping == null && !stopRequested &&
-        worker?.thread?.isAlive != true && worker?.cleanupComplete != false &&
+        worker?.allThreads()?.none(Thread::isAlive) != false && worker?.cleanupComplete != false &&
         ownedWaiters.all { it.state == Thread.State.TERMINATED }
     }
   }
@@ -126,15 +129,18 @@ internal class RestartableMonitor<T : Any>(
     val value = desired ?: return null
     if (starting != null || stopping != null || stopRequested) return null
     val previous = worker
-    if (previous != null && previous.thread.isAlive) {
+    val previousThreads = previous?.allThreads().orEmpty()
+    if (previous != null && previousThreads.any(Thread::isAlive)) {
       if (previous.closed && waiter == null) {
         val nextWaiter = Thread({
           var interrupted = false
-          while (previous.thread.isAlive) {
-            try {
-              previous.thread.join()
-            } catch (_: InterruptedException) {
-              interrupted = true
+          for (prevThread in previousThreads) {
+            while (prevThread.isAlive) {
+              try {
+                prevThread.join()
+              } catch (_: InterruptedException) {
+                interrupted = true
+              }
             }
           }
           try {

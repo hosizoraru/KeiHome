@@ -471,6 +471,70 @@ class RestartableMonitorTest {
     }
   }
 
+  @Test
+  fun awaitStoppedAndDeferredRestartWaitForAuxiliaryThreads() {
+    val auxRelease = CountDownLatch(1)
+    val auxStarted = CountDownLatch(1)
+    val secondStarted = CountDownLatch(1)
+    val created = CopyOnWriteArrayList<AuxWorker>()
+    val monitor = RestartableMonitor<Int>(
+      createWorker = { value ->
+        AuxWorker(
+          value = value,
+          auxStarted = if (value == 1) auxStarted else null,
+          auxRelease = if (value == 1) auxRelease else CountDownLatch(0),
+          notified = if (value == 2) secondStarted else null,
+        ).also(created::add)
+      },
+      onFailure = { throw AssertionError(it) },
+    )
+    try {
+      monitor.start(1)
+      assertTrue(auxStarted.await(2, TimeUnit.SECONDS))
+      monitor.stop()
+      created[0].thread.join(2_000)
+      assertFalse(created[0].thread.isAlive)
+      assertTrue(created[0].auxThread.isAlive)
+      assertFalse(monitor.awaitStopped(deadline(30)))
+
+      monitor.start(2)
+      assertEquals(1, created.size)
+      auxRelease.countDown()
+      assertTrue(secondStarted.await(2, TimeUnit.SECONDS))
+      assertFalse(created[0].auxThread.isAlive)
+      assertEquals(listOf(1, 2), created.map(AuxWorker::value))
+    } finally {
+      auxRelease.countDown()
+      monitor.stop()
+      assertTrue(monitor.awaitStopped(deadline(2_000)))
+    }
+  }
+
+  private class AuxWorker(
+    val value: Int,
+    auxStarted: CountDownLatch?,
+    auxRelease: CountDownLatch,
+    notified: CountDownLatch?,
+  ) : MonitorWorker {
+    override val thread = Thread({ notified?.countDown() }, "test-main-$value").apply { isDaemon = true }
+    val auxThread = Thread({
+      auxStarted?.countDown()
+      auxRelease.await()
+    }, "test-aux-$value").apply { isDaemon = true }
+    override val auxiliaryThreads: List<Thread> get() = listOf(auxThread)
+    @Volatile override var closed = false
+      private set
+
+    override fun start() {
+      thread.start()
+      auxThread.start()
+    }
+
+    override fun stop() {
+      closed = true
+    }
+  }
+
   private fun <T> inBackground(action: () -> T): FutureTask<T> =
     FutureTask<T> { action() }.also {
       Thread(it, "test-monitor-call").apply { isDaemon = true }.start()

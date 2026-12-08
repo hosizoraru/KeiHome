@@ -29,6 +29,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -50,6 +51,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.WallpaperPresetBinding
 import os.kei.hyper.home.data.WallpaperPresetChoices
@@ -123,6 +126,7 @@ private fun WallpaperPresetSheet(show: Boolean, onDismiss: () -> Unit) {
   val scope = rememberCoroutineScope()
   val refresh = remember { Channel<Boolean>(Channel.CONFLATED) }
   val thumbnails = remember { LruCache<String, PresetThumbnail>(24) }
+  val previewPermits = remember { Semaphore(2) }
   val systemDark = isSystemInDarkTheme()
   var mode by rememberSaveable { mutableIntStateOf(if (systemDark) 1 else 0) }
   var catalog by remember { mutableStateOf<Protocol.Catalog?>(null) }
@@ -171,13 +175,14 @@ private fun WallpaperPresetSheet(show: Boolean, onDismiss: () -> Unit) {
     selectedBinding != null &&
     catalog?.stateKeyFor(isDarkTab) in setOfNotNull(selectedKey, selectedBinding.key)
   val activeApplying = (catalog?.applying == true && isSystemActiveTab) || (applyingRequested && isSystemActiveTab)
+  val isApplyingAny by rememberUpdatedState(applyingRequested || catalog?.applying == true)
 
   LaunchedEffect(show, context, lifecycle, activeService) {
     if (!show) return@LaunchedEffect
     lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
       val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean) {
-          refresh.trySend(true)
+          if (!isApplyingAny) refresh.trySend(true)
         }
       }
       val resolver = context.contentResolver
@@ -251,7 +256,6 @@ private fun WallpaperPresetSheet(show: Boolean, onDismiss: () -> Unit) {
       catalog = polled
       if (!polled.applying) {
         applyingRequested = false
-        refresh.trySend(true)
         return@LaunchedEffect
       }
     }
@@ -295,9 +299,12 @@ private fun WallpaperPresetSheet(show: Boolean, onDismiss: () -> Unit) {
         WallpaperPresetPreferences.save(activeService, dark, binding)
         choices = WallpaperPresetPreferences.read(activeService)
         if (shouldApplyNow) {
-          Protocol.applyNow(context)
-          applyingRequested = true
-        } else {
+          if (Protocol.applyNow(context)) {
+            applyingRequested = true
+          } else {
+            refresh.trySend(true)
+          }
+        } else if ((item == null && dark == systemActiveDark) || tabState != Protocol.PresetSyncState.IDLE) {
           refresh.trySend(false)
         }
       } catch (failure: CancellationException) {
@@ -413,7 +420,7 @@ private fun WallpaperPresetSheet(show: Boolean, onDismiss: () -> Unit) {
           var thumbnail by remember(item.key) { mutableStateOf(thumbnails[item.key]) }
           LaunchedEffect(show, item.key, previewToken) {
             if (!show || thumbnail?.token == previewToken) return@LaunchedEffect
-            val image = Protocol.preview(context, item.key) ?: return@LaunchedEffect
+            val image = previewPermits.withPermit { Protocol.preview(context, item.key) } ?: return@LaunchedEffect
             thumbnail = PresetThumbnail(previewToken, image).also { thumbnails.put(item.key, it) }
           }
           PresetPreview(thumbnail?.image)

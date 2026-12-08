@@ -9,6 +9,7 @@ import java.nio.file.NoSuchFileException
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
+import java.time.Instant
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipFile
 import javax.xml.parsers.DocumentBuilderFactory
@@ -96,7 +97,12 @@ internal class ActiveIconTheme(
 
   /** Uses the same cached source inventory as the native-selection policy. */
   @Synchronized
-  fun describe(primaryIdentity: String? = null): SystemIconThemeReport {
+  fun describe(
+    primaryIdentity: String? = null,
+    staticAppearanceMode: SystemIconThemeReport.StaticAppearanceMode = SystemIconThemeReport.StaticAppearanceMode.NONE,
+    nightResourceCountOverride: Int? = null,
+    appliedAtMillisOverride: Long? = null,
+  ): SystemIconThemeReport {
     val generation = revision.get()
     val active = index(activeIcons, directory = false, generation)
     val primary = if (active.stamp.kind == Kind.MISSING) index(stockIcons, directory = false, generation) else active
@@ -105,6 +111,11 @@ internal class ActiveIconTheme(
     val names = if (complete) sources.flatMap { it.inventory?.names.orEmpty() }.toSet() else emptySet()
     val nightNames = if (complete) sources.flatMap { it.inventory?.nightNames.orEmpty() }.toSet() else emptySet()
     val stablePrimary = primaryIdentity?.takeIf { active.stamp.kind == Kind.FILE }
+    val resolvedNightCount = if (complete) {
+      (nightResourceCountOverride ?: nightNames.size).coerceIn(0, names.size)
+    } else 0
+    val resolvedAppliedAt = appliedAtMillisOverride?.takeIf { it > 0L }
+      ?: parseIsoMillis(primary.stamp.modified)
     return SystemIconThemeReport(
       source = when (active.stamp.kind) {
         Kind.MISSING -> SystemIconThemeReport.Source.DEFAULT
@@ -114,15 +125,27 @@ internal class ActiveIconTheme(
       title = primary.inventory?.title,
       archivePath = primary.stamp.path.takeIf { primary.stamp.kind == Kind.FILE },
       resourceCount = if (complete) names.size else 0,
-      nightResourceCount = if (complete) nightNames.size else 0,
+      nightResourceCount = resolvedNightCount,
       complete = complete,
       revision = sources.mapIndexed { index, source ->
-        if (index == 0 && stablePrimary != null) "appearance-primary:$stablePrimary:$generation"
+        if (index == 0 && stablePrimary != null) "appearance-primary:$stablePrimary"
         else "${source.stamp.identity}:${source.stamp.size}:${source.stamp.modified}:$generation"
       }.joinToString(";"),
       version = primary.inventory?.version,
+      staticAppearanceMode = if (active.stamp.kind == Kind.FILE) staticAppearanceMode
+      else SystemIconThemeReport.StaticAppearanceMode.NONE,
+      appliedAtMillisOverride = resolvedAppliedAt.takeIf { active.stamp.kind == Kind.FILE },
     )
   }
+
+  /** Counts actual distinct night-mode icons inside [file] using the same bounds and rules as [describe]. */
+  fun countArchiveNightResources(file: File): Int? = try {
+    val s = stamp(file)
+    if (s.kind != Kind.FILE || s.size !in 1..maxArchiveBytes) null
+    else readArchive(file).takeIf { it.complete }?.nightNames?.size
+  } catch (_: IOException) { null
+  } catch (_: SecurityException) { null
+  } catch (_: IllegalArgumentException) { null }
 
   /**
    * components maps each launcher package to its ActivityInfo.name values (full or relative).
@@ -244,9 +267,11 @@ internal class ActiveIconTheme(
         }
         if (!declared) continue
       }
+      var descriptorBytes: ByteArray? = null
       val valid = zip.getInputStream(entry).use { input ->
         if (resource.descriptor) {
           val bytes = input.readNBytes(MAX_DESCRIPTOR_BYTES + 1)
+          descriptorBytes = bytes
           os.kei.hyper.home.iconpack.NativeColorOsDynamicIcon.kindOfManifest(bytes)?.let { time[resource.name] = it }
           descriptor(bytes)
         }
@@ -254,7 +279,41 @@ internal class ActiveIconTheme(
       }
       if (valid) {
         result += resource.name
-        if (isNightResource(entry.name)) night += resource.name
+        val hasNight = when {
+          isNightResource(entry.name) -> {
+            if (resource.descriptor) {
+              true
+            } else {
+              val dayPath = dayCounterpartPath(entry.name)
+              val dayEntry = dayPath?.let(zip::getEntry)
+              val selfDiffers = dayEntry == null || dayEntry.size != entry.size || dayEntry.crc != entry.crc
+              val companionDiffers = resource.staticCompanion?.let { compPath ->
+                val compEntry = zip.getEntry(compPath)
+                val compDayPath = dayCounterpartPath(compPath)
+                val compDayEntry = compDayPath?.let(zip::getEntry)
+                compEntry != null &&
+                  (compDayEntry == null || compDayEntry.size != compEntry.size || compDayEntry.crc != compEntry.crc)
+              } == true
+              selfDiffers || companionDiffers
+            }
+          }
+          resource.fancyManifest -> {
+            val day = zip.getEntry("fancy_icons/${resource.name}/day.png")
+            val fancyNight = zip.getEntry("fancy_icons/${resource.name}/night.png")
+            val fancyDiffers = day != null && fancyNight != null &&
+              (day.size != fancyNight.size || day.crc != fancyNight.crc)
+            val xml = descriptorBytes?.toString(Charsets.UTF_8).orEmpty()
+            val dynamicDark = resource.name in time ||
+              (descriptorBytes?.let(os.kei.hyper.home.iconpack.NativeAppleDynamicIcon::kindOfManifest) != null)
+            fancyDiffers || (dynamicDark && (xml.contains("#__darkmode") || xml.contains("\"night.png\"")))
+          }
+          resource.layer != null -> {
+            val xml = descriptorBytes?.toString(Charsets.UTF_8).orEmpty()
+            xml.contains("__darkmode", ignoreCase = true) || xml.contains("keihome_night", ignoreCase = true)
+          }
+          else -> false
+        }
+        if (hasNight) night += resource.name
       }
     }
     Inventory(result, night, metadata.title, time, metadata.version, complete)
@@ -334,13 +393,54 @@ internal class ActiveIconTheme(
           }
           if (!declared) return FileVisitResult.CONTINUE
         }
+        var descriptorBytes: ByteArray? = null
         val valid = Files.newInputStream(path).use { input ->
-          if (resource.descriptor) descriptor(input.readNBytes(MAX_DESCRIPTOR_BYTES + 1))
+          if (resource.descriptor) {
+            descriptorBytes = input.readNBytes(MAX_DESCRIPTOR_BYTES + 1)
+            descriptor(descriptorBytes!!)
+          }
           else png(input.readNBytes(24))
         }
         if (valid) {
           result += resource.name
-          if (isNightResource(relativePath)) night += resource.name
+          val hasNight = when {
+            isNightResource(relativePath) -> {
+              if (resource.descriptor) true
+              else {
+                val dayRel = dayCounterpartPath(relativePath)
+                val dayFile = dayRel?.let { root.resolve(it) }
+                val selfDiffers = dayFile == null || !Files.isRegularFile(dayFile) ||
+                  !sameFileContents(path, dayFile)
+                val companionDiffers = resource.staticCompanion?.let { compRel ->
+                  val compFile = root.resolve(compRel)
+                  val compDayRel = dayCounterpartPath(compRel)
+                  val compDayFile = compDayRel?.let { root.resolve(it) }
+                  Files.isRegularFile(compFile) && (compDayFile == null || !Files.isRegularFile(compDayFile) ||
+                    !sameFileContents(compFile, compDayFile))
+                } == true
+                selfDiffers || companionDiffers
+              }
+            }
+            resource.fancyManifest -> {
+              val dayFile = root.resolve("fancy_icons/${resource.name}/day.png")
+              val nightFile = root.resolve("fancy_icons/${resource.name}/night.png")
+              val fancyDiffers = Files.isRegularFile(dayFile) && Files.isRegularFile(nightFile) &&
+                !sameFileContents(dayFile, nightFile)
+              val bytes = descriptorBytes
+              val dynamicDark = bytes != null && (
+                os.kei.hyper.home.iconpack.NativeColorOsDynamicIcon.kindOfManifest(bytes) != null ||
+                  os.kei.hyper.home.iconpack.NativeAppleDynamicIcon.kindOfManifest(bytes) != null
+                )
+              val xml = bytes?.toString(Charsets.UTF_8).orEmpty()
+              fancyDiffers || (dynamicDark && (xml.contains("#__darkmode") || xml.contains("\"night.png\"")))
+            }
+            resource.layer != null -> {
+              val xml = descriptorBytes?.toString(Charsets.UTF_8).orEmpty()
+              xml.contains("__darkmode", ignoreCase = true) || xml.contains("keihome_night", ignoreCase = true)
+            }
+            else -> false
+          }
+          if (hasNight) night += resource.name
         }
         return FileVisitResult.CONTINUE
       }
@@ -348,12 +448,37 @@ internal class ActiveIconTheme(
     return Inventory(result, night, complete = complete)
   }
 
+  private fun parseIsoMillis(modified: String?): Long? = modified?.let { raw ->
+    runCatching { Instant.parse(raw).toEpochMilli() }.getOrNull()?.takeIf { it > 0L }
+  }
+
+  private fun sameFileContents(a: Path, b: Path): Boolean = try {
+    Files.size(a) == Files.size(b) && Files.readAllBytes(a).contentEquals(Files.readAllBytes(b))
+  } catch (_: IOException) { false }
+
+  private fun dayCounterpartPath(nightPath: String): String? {
+    if (nightPath.startsWith("nightmode/")) return nightPath.removePrefix("nightmode/")
+    val segments = nightPath.split('/').toMutableList()
+    var changed = false
+    for (i in segments.indices) {
+      val s = segments[i]
+      if (s.startsWith("drawable-")) {
+        val parts = s.split('-').filterNot { it == "night" }
+        if (parts.size != s.split('-').size) {
+          segments[i] = parts.joinToString("-")
+          changed = true
+        }
+      }
+    }
+    return if (changed) segments.joinToString("/") else null
+  }
+
   private fun isNightResource(path: String) = path.startsWith("nightmode/") || path.split('/').any {
     it.startsWith("drawable-") && "night" in it.split('-')
   }
 
   private data class Resource(val name: String, val descriptor: Boolean, val layer: String? = null,
-    val prefix: String = "", val staticCompanion: String? = null) {
+    val prefix: String = "", val staticCompanion: String? = null, val fancyManifest: Boolean = false) {
     val layerConfig get() = "${prefix}layer_animating_icons/$name/config.xml"
   }
 
@@ -383,7 +508,7 @@ internal class ActiveIconTheme(
     }
     return when {
       parts.size == 3 && parts[0] == "fancy_icons" && parts[2] == "manifest.xml" ->
-        Resource(parts[1], descriptor = true)
+        Resource(parts[1], descriptor = true, fancyManifest = true)
       parts.size == 4 && parts[0] == "animating_icons" &&
         parts[2] == "fancy" && parts[3] == "manifest.xml" -> Resource(parts[1], descriptor = true)
       parts.size == 5 && parts[0] == "layer_animating_icons" &&

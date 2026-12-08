@@ -21,6 +21,7 @@ import os.kei.hyper.home.iconpack.IconPackArchive
 import os.kei.hyper.home.iconpack.IconPackLimits
 import os.kei.hyper.home.iconpack.NativeAppearanceVariants
 import os.kei.hyper.home.iconpack.nativeFallbackProtectedNames
+import os.kei.hyper.home.status.SystemIconThemeReport
 
 /**
  * Themes-owned fixed light and dark copies of converted icon archives.
@@ -57,6 +58,17 @@ internal class ThemeAppearanceVariants(private val context: Context) {
 
   data class SyncResult(val status: String, val prepared: Prepared?)
 
+  data class ActiveAppearanceStatus(
+    val mode: SystemIconThemeReport.StaticAppearanceMode,
+    val primarySha256: String?,
+    val primaryNightCount: Int,
+    val appliedAtMillis: Long,
+  )
+
+  private val nightCountCache = object : LinkedHashMap<String, Int>(8, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Int>) = size > 8
+  }
+
   /**
    * Guards the receipt, the copy directories and the theme directory files this store writes.
    * The receipt is read on every use: it holds at most [MAX_RECORDS] rows, and a cached copy
@@ -92,6 +104,54 @@ internal class ThemeAppearanceVariants(private val context: Context) {
     val primaryFile = File(record.primaryContent)
     statKey(primaryFile) ?: return null
     record.primary.sha256
+  }
+
+  /**
+   * Full active static-appearance status for `/data/system/theme/icons`:
+   * matches against [Record.light], [Record.dark], and [Record.primary] (`PAUSED_PRIMARY` when Monet is active),
+   * and preserves the primary's accurate night icon count even when `dark.icons` is active.
+   */
+  fun activeAppearanceStatus(): ActiveAppearanceStatus = synchronized(lock) {
+    val active = File(ACTIVE)
+    val key = statKey(active)
+      ?: return ActiveAppearanceStatus(SystemIconThemeReport.StaticAppearanceMode.NONE, null, -1, 0L)
+    val current = currentDigest(active, key)
+    val record = records().lastOrNull {
+      current == it.primary || current == it.light || current == it.dark
+    } ?: return ActiveAppearanceStatus(SystemIconThemeReport.StaticAppearanceMode.NONE, null, -1, 0L)
+    val mode = when (current) {
+      record.light -> SystemIconThemeReport.StaticAppearanceMode.LIGHT
+      record.dark -> SystemIconThemeReport.StaticAppearanceMode.DARK
+      record.primary -> SystemIconThemeReport.StaticAppearanceMode.PAUSED_PRIMARY
+      else -> SystemIconThemeReport.StaticAppearanceMode.NONE
+    }
+    val primaryFile = File(record.primaryContent)
+    val primaryExists = statKey(primaryFile) != null
+    val lightCopy = sourceFor(record, NativeAppearanceVariants.Role.LIGHT)
+    val lightExists = statKey(lightCopy) != null
+    val darkCopy = sourceFor(record, NativeAppearanceVariants.Role.DARK)
+    val darkExists = statKey(darkCopy) != null
+    val nightCount = nightCountCache[record.primary.sha256] ?: run {
+      val counted = resolvePrimaryNightCount(
+        primaryFile = primaryFile.takeIf { primaryExists },
+        lightCopy = lightCopy.takeIf { lightExists },
+        mode = mode,
+        active = active,
+        countArchive = { file -> ActiveIconTheme().countArchiveNightResources(file) },
+      )
+      if (counted >= 0) nightCountCache[record.primary.sha256] = counted
+      counted
+    }
+    val appliedAt = primaryFile.takeIf { primaryExists }?.lastModified()?.takeIf { it > 0L }
+      ?: lightCopy.takeIf { lightExists }?.lastModified()?.takeIf { it > 0L }
+      ?: active.lastModified().takeIf { it > 0L }
+      ?: 0L
+    ActiveAppearanceStatus(
+      mode = mode,
+      primarySha256 = record.primary.sha256.takeIf { primaryExists || (lightExists && darkExists) },
+      primaryNightCount = nightCount,
+      appliedAtMillis = appliedAt,
+    )
   }
 
   /**
@@ -133,7 +193,9 @@ internal class ThemeAppearanceVariants(private val context: Context) {
   ): Unit = synchronized(lock) {
     sweepTemporaries()
     require(localId.length in 1..128 && localId.none(Char::isISOControl)) { "Invalid converted local ID" }
-    require(setOf(primary, light, dark).size == 3) { "Appearance copies must differ from the original" }
+    require(primary != light && primary != dark && (paletteFlattened || light != dark)) {
+      "Appearance copies must differ from the original"
+    }
     require(ConvertedIconArchive.digest(primaryContent) == primary) { "Native Icon bytes do not match conversion" }
     for (stage in listOf(lightStage, darkStage)) requireSystemStage(stage)
     val directory = File(root(), primary.sha256).apply { check(isDirectory || mkdirs()) }
@@ -145,11 +207,14 @@ internal class ThemeAppearanceVariants(private val context: Context) {
     val darkTemp = File(directory, ".dark.$id.tmp")
     val lightTarget = copyFile(directory, light)
     val darkTarget = copyFile(directory, dark)
+    val sameCopy = light == dark
     try {
       copyVerified(lightStage, lightTemp, light)
-      copyVerified(darkStage, darkTemp, dark)
       Os.rename(lightTemp.path, lightTarget.path)
-      Os.rename(darkTemp.path, darkTarget.path)
+      if (!sameCopy) {
+        copyVerified(darkStage, darkTemp, dark)
+        Os.rename(darkTemp.path, darkTarget.path)
+      }
       persist(kept)
     } catch (failure: Throwable) {
       try { removeUnreferencedCopies(previous) } catch (_: Exception) {}
@@ -174,10 +239,15 @@ internal class ThemeAppearanceVariants(private val context: Context) {
     val before = statKey(active)
     val current = before?.let { currentDigest(active, it) }
     val status = if (current == record.light || current == record.dark) {
-      if (replaceActive(File(record.primaryContent), record.primary, active, checkNotNull(before)) == null) {
-        return SyncResult("theme-changed", null)
+      val primaryFile = File(record.primaryContent)
+      if (!primaryFile.isFile) {
+        "missing-primary; unregistered"
+      } else {
+        if (replaceActive(primaryFile, record.primary, active, checkNotNull(before)) == null) {
+          return SyncResult("theme-changed", null)
+        }
+        "applied primary; unregistered"
       }
-      "applied primary; unregistered"
     } else "unregistered"
     val kept = records - record
     persist(kept)
@@ -220,6 +290,9 @@ internal class ThemeAppearanceVariants(private val context: Context) {
     // A palette-backed original changes through this slower path only.
     if (role == NativeAppearanceVariants.Role.PRIMARY) {
       savePaletteKey(activeKey)
+      return clearStaging(status)
+    }
+    if (record.light == record.dark) {
       return clearStaging(status)
     }
     val next = if (role == NativeAppearanceVariants.Role.DARK) NativeAppearanceVariants.Role.LIGHT
@@ -493,14 +566,31 @@ internal class ThemeAppearanceVariants(private val context: Context) {
   }
 
   companion object {
+    internal fun resolvePrimaryNightCount(
+      primaryFile: File?,
+      lightCopy: File?,
+      mode: SystemIconThemeReport.StaticAppearanceMode,
+      active: File,
+      countArchive: (File) -> Int?,
+    ): Int =
+      (primaryFile?.let(countArchive))
+        ?: (lightCopy?.let(countArchive))
+        ?: (if (mode != SystemIconThemeReport.StaticAppearanceMode.DARK) countArchive(active) else null)
+        ?: -1
+
     /**
-     * The newest records within [MAX_RECORDS], replacing any earlier record of the same primary.
+     * The newest records within [maxRecords], replacing any earlier record of the same primary.
      * The applied archive may be a copy of an older import; its record outlives newer imports.
      */
-    internal fun retain(previous: List<Record>, applied: Record?, added: Record): List<Record> {
+    internal fun retain(
+      previous: List<Record>,
+      applied: Record?,
+      added: Record,
+      maxRecords: Int = MAX_RECORDS,
+    ): List<Record> {
       val others = previous.filter { it.primary != added.primary }
       val pinned = applied?.takeIf { it in others }
-      val room = MAX_RECORDS - 1 - (if (pinned == null) 0 else 1)
+      val room = (maxRecords - 1 - (if (pinned == null) 0 else 1)).coerceAtLeast(0)
       return others.filter { it != pinned }.takeLast(room) + listOfNotNull(pinned) + added
     }
 
@@ -594,7 +684,7 @@ internal class ThemeAppearanceVariants(private val context: Context) {
     private const val PALETTE_KEY = "palette-primary-key"
     private const val LIGHT = "light.icons"
     private const val DARK = "dark.icons"
-    private const val MAX_RECORDS = 2
+    private const val MAX_RECORDS = 6
     private const val PREVIEW_SWEEP_AGE_MS = 60_000L
     private val HEX_40 = Regex("[0-9a-f]{40}")
     private val HEX_64 = Regex("[0-9a-f]{64}")

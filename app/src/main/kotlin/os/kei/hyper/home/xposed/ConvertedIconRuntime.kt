@@ -259,7 +259,7 @@ internal data class AppearanceVariantRegistration(
 internal data class ConvertedAppearanceVariants(val primary: String, val light: String, val dark: String) {
   fun validate() {
     val hex = Regex("[0-9a-f]{64}")
-    require(listOf(primary, light, dark).all(hex::matches) && setOf(primary, light, dark).size == 3) {
+    require(listOf(primary, light, dark).all(hex::matches) && primary != light && primary != dark) {
       "Invalid appearance variant digests"
     }
   }

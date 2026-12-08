@@ -43,6 +43,9 @@ import os.kei.hyper.home.iconpack.IconPackPreviewRepository
 import os.kei.hyper.home.iconpack.IconPackRepository
 import os.kei.hyper.home.iconpack.IconPackScanResult
 import os.kei.hyper.home.iconpack.IconPackSource
+import os.kei.hyper.home.iconpack.effectiveDarkIconDimming
+import os.kei.hyper.home.iconpack.effectiveStaticAppearanceEnabled
+import os.kei.hyper.home.iconpack.resolvedPackAppearance
 import os.kei.hyper.home.iconpack.apple.AppleIconRepository
 import os.kei.hyper.home.iconpack.resolveBuiltinIconPack
 import os.kei.hyper.home.status.AppLogStore
@@ -73,7 +76,9 @@ internal class NativePackImportCoordinator(
   private val applePacks: () -> ApplePackController,
   private val runtime: StateFlow<RuntimeStatusUiState>,
   private val launcherIconTargets: suspend () -> List<IconPackComponent>,
-  private val computePreparedFingerprint: suspend (String, IconPackAppearance, AppPreferencesState) -> String,
+  private val computePreparedFingerprint: suspend (
+    String, IconPackAppearance, AppPreferencesState, IconPackDescriptor, Boolean,
+  ) -> String,
   private val disableMonetForNonMonetColorOs: () -> Unit,
 ) {
   private data class NativeReceiptVisibility(val observers: Int = 0, val generation: Long = 0)
@@ -375,6 +380,7 @@ internal class NativePackImportCoordinator(
       try {
         if (pack.builtinKey != null) preferences.prepareColorOsComponent(pack.id, includePalette)
         val caller = currentCoroutineContext()
+        val effectiveDim = effectiveDarkIconDimming(pack, appearance, selected.darkIconDimmingConfig, includePalette)
         val progressPlan = IconPackGenerationProgressPlan(
           nativeArchive = pack.format == IconPackFormat.MIUI_MTZ || pack.format == IconPackFormat.MIUI_ICONS,
           monet = selected.monetUnadaptedIcons || selected.monetFullBleedIconPadding,
@@ -400,7 +406,7 @@ internal class NativePackImportCoordinator(
           onProgress = progress::update,
         )
         caller.ensureActive()
-        val preparedFp = computePreparedFingerprint(original.id, appearance, selected)
+        val preparedFp = computePreparedFingerprint(original.id, appearance, selected, pack, includePalette)
         preparedFingerprintPrefs.edit()
           .putString("token", handoff.token)
           .putString("fingerprint", preparedFp)
@@ -417,8 +423,9 @@ internal class NativePackImportCoordinator(
         val result = IconPackImportProtocol.submit(
           application, service, handoff, selected.autoApplyIconPack,
           preparedPalette = if (pack.builtinKey != null) includePalette else null,
-          staticAppearance = selected.staticAppearanceIcons &&
-            (appearance == IconPackAppearance.SYSTEM || selected.darkIconDimming || appearance == IconPackAppearance.DIM_AT_NIGHT),
+          staticAppearance = effectiveStaticAppearanceEnabled(
+            pack, appearance, selected.staticAppearanceIcons, effectiveDim,
+          ),
         ) ?: NativeIconImportReport(handoff.token, Process.myUid() / 100_000, pack.id, "UNCERTAIN")
         readImportState()?.let { stored ->
           _iconPacks.update { it.copy(nativeAssociations = stored.associations, nativeSources = stored.allSources) }
@@ -568,9 +575,9 @@ internal class NativePackImportCoordinator(
     val pack = currentFallbackSource() ?: return
     val active = runtime.value.report?.iconTheme?.localId
     val colorOs = pack.id.startsWith("coloros:")
-    val appearance = if (colorOs) runCatching {
-      IconPackAppearance.valueOf(pack.id.split(':', limit = 4)[2])
-    }.getOrNull() else null
+    val appearance = if (colorOs) {
+      resolvedPackAppearance(pack.id, preferences.state.value.iconPackAppearance)
+    } else null
     importNativeIconPack(
       pack,
       includePalette = !colorOs || preferences.state.value.colorOsComponents[active] == true,

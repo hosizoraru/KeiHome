@@ -317,7 +317,10 @@ internal object NativeIconPackManager {
       )
       val lightDigest = ConvertedIconArchive.digest(light)
       val darkDigest = ConvertedIconArchive.digest(dark)
-      if (setOf(proof.icons.sha256, lightDigest.sha256, darkDigest.sha256).size != 3) {
+      if (proof.icons.sha256 == lightDigest.sha256 ||
+        proof.icons.sha256 == darkDigest.sha256 ||
+        (result.paletteFlattened == 0 && lightDigest.sha256 == darkDigest.sha256)
+      ) {
         throw NativeAppearanceVariants.NothingToFlatten()
       }
       val digests = ConvertedAppearanceVariants(proof.icons.sha256, lightDigest.sha256, darkDigest.sha256)
@@ -411,27 +414,78 @@ internal object NativeIconPackManager {
     }
   }
 
+  sealed interface AppearancePrimaryQueryResult {
+    data class Known(val status: ThemeAppearanceVariants.ActiveAppearanceStatus) : AppearancePrimaryQueryResult
+    data object Unavailable : AppearancePrimaryQueryResult
+  }
+
   /**
    * Returns the authoritative primary SHA-256 when `/data/system/theme/icons` is a flattened
    * fixed-appearance copy (`light.icons` or `dark.icons`), or null when unmanaged.
    */
-  fun activeAppearancePrimarySha256(context: Context): String? = try {
+  fun activeAppearancePrimarySha256(context: Context): String? =
+    when (val res = activeAppearanceStatus(context)) {
+      is AppearancePrimaryQueryResult.Known -> res.status.primarySha256?.takeIf {
+        res.status.mode == os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.LIGHT ||
+          res.status.mode == os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.DARK
+      }
+      AppearancePrimaryQueryResult.Unavailable -> null
+    }
+
+  /** Queries the active static-appearance variant state; never collapses transient failures into NONE. */
+  fun activeAppearanceStatus(context: Context): AppearancePrimaryQueryResult = try {
     asSystemWorker {
       ThemePcBridge.verifyInstalledContract(context)
       ThemePcBridge.withNativeImporter(context, bindTimeoutMs = 2_000L, retry = false) { pc ->
         ThemePcBridge.grantTransactOrNull(
           binder = pc,
           code = ThemeIconImportRuntime.OPEN_APPEARANCE_PRIMARY,
-          write = { it.writeInt(0) },
+          write = { it.writeInt(2) },
           read = { reply ->
-            if (reply.readInt() != 1) null else reply.readString()?.takeIf { it.length == 64 }
+            when (reply.readInt()) {
+              2 -> {
+                val modeName = reply.readString()
+                val sha = reply.readString()?.takeIf { it.length == 64 }
+                val nightCount = reply.readInt()
+                val appliedAt = reply.readLong()
+                val mode = modeName?.let {
+                  runCatching {
+                    os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.valueOf(it)
+                  }.getOrNull()
+                } ?: os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.NONE
+                AppearancePrimaryQueryResult.Known(
+                  ThemeAppearanceVariants.ActiveAppearanceStatus(mode, sha, nightCount, appliedAt),
+                )
+              }
+              1 -> {
+                val sha = reply.readString()?.takeIf { it.length == 64 }
+                AppearancePrimaryQueryResult.Known(
+                  ThemeAppearanceVariants.ActiveAppearanceStatus(
+                    mode = if (sha != null) os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.LIGHT
+                    else os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.NONE,
+                    primarySha256 = sha,
+                    primaryNightCount = -1,
+                    appliedAtMillis = 0L,
+                  ),
+                )
+              }
+              0 -> AppearancePrimaryQueryResult.Known(
+                ThemeAppearanceVariants.ActiveAppearanceStatus(
+                  mode = os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.NONE,
+                  primarySha256 = null,
+                  primaryNightCount = -1,
+                  appliedAtMillis = 0L,
+                ),
+              )
+              else -> null
+            }
           },
         )
       }
-    }
+    } ?: AppearancePrimaryQueryResult.Unavailable
   } catch (failure: Exception) {
     if (failure is InterruptedException) Thread.currentThread().interrupt()
-    null
+    AppearancePrimaryQueryResult.Unavailable
   }
 
   /**

@@ -297,8 +297,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     applePacks = { applePacks },
     runtime = runtime,
     launcherIconTargets = ::launcherIconTargets,
-    computePreparedFingerprint = { baseSourceId, appearance, selected ->
-      completionProbeCoordinator.computePreparedFingerprint(baseSourceId, appearance, selected)
+    computePreparedFingerprint = { baseSourceId, appearance, selected, pack, includePalette ->
+      completionProbeCoordinator.computePreparedFingerprint(baseSourceId, appearance, selected, pack, includePalette)
     },
     disableMonetForNonMonetColorOs = monetController::disableForNonMonetColorOs,
   )
@@ -362,6 +362,10 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     customMaskDigest = iconMasks.state.map { it.custom?.digest },
     customIconRevision = CustomIconStore.revision,
     runtimeThemeKey = runtime.map { it.report?.iconTheme?.let { t -> t.localId to t.title } },
+    staticAppearanceMode = runtime.map {
+      it.report?.iconTheme?.staticAppearanceMode
+        ?: os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.NONE
+    },
     resolveActivePack = { packImportCoordinator.currentFallbackSource() },
     backend = AndroidCompletionProbeBackend(
       application = application,

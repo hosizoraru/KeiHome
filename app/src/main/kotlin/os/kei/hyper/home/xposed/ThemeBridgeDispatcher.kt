@@ -175,7 +175,9 @@ internal class ThemeBridgeDispatcher(
 
   private fun handleOpenAppearancePrimary(context: Context, data: Parcel, reply: Parcel?, flags: Int): Boolean {
     val out = requireSyncGrant(flags, data, reply)
-    val exportPreview = data.readInt() == 1
+    val mode = data.readInt()
+    val exportPreview = mode == 1
+    val queryStatus = mode == 2
     val expectedSha256 = if (exportPreview) requireNotNull(data.readString()) else null
     val selectionNames = if (exportPreview) {
       val count = data.readInt()
@@ -185,6 +187,26 @@ internal class ThemeBridgeDispatcher(
       }
     } else null
     require(data.dataAvail() == 0)
+    if (queryStatus) {
+      val status = try {
+        appearance(context).activeAppearanceStatus()
+      } catch (failure: Exception) {
+        if (failure is InterruptedException) Thread.currentThread().interrupt()
+        log(Log.WARN, "Active appearance status unavailable", failure)
+        null
+      }
+      out.writeNoException()
+      if (status == null) {
+        out.writeInt(0)
+      } else {
+        out.writeInt(2)
+        out.writeString(status.mode.name)
+        out.writeString(status.primarySha256)
+        out.writeInt(status.primaryNightCount)
+        out.writeLong(status.appliedAtMillis)
+      }
+      return true
+    }
     val result = try {
       if (!exportPreview) appearance(context).activePrimarySha256()
       else appearance(context).exportActivePrimaryPreview(

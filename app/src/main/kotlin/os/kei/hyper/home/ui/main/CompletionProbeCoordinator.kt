@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import os.kei.hyper.home.data.AppPreferencesState
+import os.kei.hyper.home.data.DarkIconDimmingConfig
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.data.RecommendedIconMappings
 import os.kei.hyper.home.data.SystemIconFallback
@@ -36,7 +37,12 @@ import os.kei.hyper.home.iconpack.IconPackFormat
 import os.kei.hyper.home.iconpack.IconPackLimits
 import os.kei.hyper.home.iconpack.IconPackRepository
 import os.kei.hyper.home.iconpack.NativeIconAdaptations
+import os.kei.hyper.home.iconpack.RecommendedPackageIcons
+import os.kei.hyper.home.iconpack.effectiveDarkIconDimming
+import os.kei.hyper.home.iconpack.effectiveStaticAppearanceEnabled
 import os.kei.hyper.home.iconpack.perfect.PerfectIconRepository
+import os.kei.hyper.home.iconpack.resolvedPackAppearance
+import os.kei.hyper.home.status.SystemIconThemeReport
 
 /** Projection of only the preference fields that affect icon completion / update detection. */
 internal data class CompletionProbePrefs(
@@ -114,29 +120,43 @@ internal data class BuildFingerprintBase(
   val extraIconStyle: os.kei.hyper.home.iconpack.ExtraIconStyle =
     os.kei.hyper.home.iconpack.ExtraIconStyle.DEFAULT,
   val dynamicIconIdleRate: Boolean = false,
+  val colorOsComponents: Map<String, Boolean> = emptyMap(),
+  val packForPolicy: IconPackDescriptor? = null,
+  val includePalette: Boolean = false,
 ) {
-  fun fingerprintFor(appearance: AppearanceFingerprintPrefs): String = computeIconPackBuildFingerprint(
-    baseSourceId = baseSourceId,
-    appearance = appearance.iconPackAppearance,
-    fallback = fallback,
-    perfectSourceHash = perfectSourceHash,
-    systemAppNameMatching = systemAppNameMatching,
-    colorOsForOtherPacks = colorOsForOtherPacks,
-    installedIconsOnly = installedIconsOnly,
-    completeSystemIconConfig = completeSystemIconConfig,
-    iconMaskIdentity = iconMaskIdentity,
-    preservedPackages = preservedPackages,
-    recommendedMappings = recommendedMappings,
-    customIconIdentity = customIconIdentity,
-    extraIconPackages = extraIconPackages,
-    monetUnadaptedIcons = monetUnadaptedIcons,
-    monetFullBleedIconPadding = monetFullBleedIconPadding,
-    staticAppearanceIcons = appearance.staticAppearanceIcons,
-    darkIconDimming = darkIconDimming,
-    darkIconDimmingScope = darkIconDimmingScope,
-    extraIconStyle = extraIconStyle,
-    dynamicIconIdleRate = dynamicIconIdleRate,
-  )
+  fun fingerprintFor(appearance: AppearanceFingerprintPrefs): String {
+    val resolvedAppearance = resolvedPackAppearance(baseSourceId, appearance.iconPackAppearance)
+    val policyPack = packForPolicy
+    val rawDimConfig = DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope)
+    val effectiveDim = if (policyPack != null) {
+      effectiveDarkIconDimming(policyPack, resolvedAppearance, rawDimConfig, includePalette)
+    } else rawDimConfig
+    val effectiveStatic = if (policyPack != null) {
+      effectiveStaticAppearanceEnabled(policyPack, resolvedAppearance, appearance.staticAppearanceIcons, effectiveDim)
+    } else appearance.staticAppearanceIcons
+    return computeIconPackBuildFingerprint(
+      baseSourceId = baseSourceId,
+      appearance = resolvedAppearance,
+      fallback = fallback,
+      perfectSourceHash = perfectSourceHash,
+      systemAppNameMatching = systemAppNameMatching,
+      colorOsForOtherPacks = colorOsForOtherPacks,
+      installedIconsOnly = installedIconsOnly,
+      completeSystemIconConfig = completeSystemIconConfig,
+      iconMaskIdentity = iconMaskIdentity,
+      preservedPackages = preservedPackages,
+      recommendedMappings = recommendedMappings,
+      customIconIdentity = customIconIdentity,
+      extraIconPackages = extraIconPackages,
+      monetUnadaptedIcons = monetUnadaptedIcons,
+      monetFullBleedIconPadding = monetFullBleedIconPadding,
+      staticAppearanceIcons = effectiveStatic,
+      darkIconDimming = effectiveDim.enabled,
+      darkIconDimmingScope = effectiveDim.scope,
+      extraIconStyle = extraIconStyle,
+      dynamicIconIdleRate = dynamicIconIdleRate,
+    )
+  }
 }
 
 internal interface CompletionProbeSession : Closeable {
@@ -262,6 +282,8 @@ internal class CompletionProbeCoordinator(
   customMaskDigest: Flow<String?>,
   customIconRevision: Flow<Long>,
   runtimeThemeKey: Flow<Pair<String?, String?>?> = MutableStateFlow(null),
+  staticAppearanceMode: Flow<SystemIconThemeReport.StaticAppearanceMode> =
+    MutableStateFlow(SystemIconThemeReport.StaticAppearanceMode.NONE),
   private val resolveActivePack: () -> IconPackDescriptor?,
   private val backend: CompletionProbeBackend,
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -284,6 +306,7 @@ internal class CompletionProbeCoordinator(
     val perfectCatalogKey: String?,
     val customMaskDigest: String?,
     val customIconRevision: Long,
+    val activeLocalId: String? = null,
   )
 
   private data class CachedPackageSnapshot(
@@ -308,6 +331,7 @@ internal class CompletionProbeCoordinator(
   val currentPackBuildFingerprint: StateFlow<String?> = _currentPackBuildFingerprint
 
   private val fingerprintBase = MutableStateFlow<BuildFingerprintBase?>(null)
+  private val stageAState = MutableStateFlow<ProbeEvaluation?>(null)
   private var lastCompletedKey: ProbeKey? = null
   @Volatile private var cachedPackageSnapshot: CachedPackageSnapshot? = null
   @Volatile private var cachedNativeAdaptations: CachedNativeAdaptations? = null
@@ -316,12 +340,45 @@ internal class CompletionProbeCoordinator(
     val probePrefsFlow = preferences.map(CompletionProbePrefs::from).distinctUntilChanged()
     val appearancePrefsFlow = preferences.map(AppearanceFingerprintPrefs::from).distinctUntilChanged()
 
-    // Stage B: Pure CPU fingerprint derivation (zero debounce, zero IO on appearance/static toggles).
+    // Stage B: Pure CPU fingerprint & static-mode update derivation (zero debounce, zero IO on appearance/static toggles).
     scope.launch {
       combine(fingerprintBase, appearancePrefsFlow) { base, appearance ->
         base?.fingerprintFor(appearance)
       }.distinctUntilChanged().collect { fingerprint ->
         _currentPackBuildFingerprint.value = fingerprint
+      }
+    }
+    scope.launch {
+      combine(stageAState, appearancePrefsFlow, staticAppearanceMode.distinctUntilChanged()) { eval, appearance, staticMode ->
+        if (eval == null) false
+        else if (eval.updateNeeded) true
+        else {
+          val resolvedAppearance = resolvedPackAppearance(eval.fingerprintBase.baseSourceId, appearance.iconPackAppearance)
+          val pack = eval.fingerprintBase.packForPolicy
+          val rawDim = DarkIconDimmingConfig(
+            eval.fingerprintBase.darkIconDimming,
+            eval.fingerprintBase.darkIconDimmingScope,
+          )
+          val effectiveDim = if (pack != null) {
+            effectiveDarkIconDimming(pack, resolvedAppearance, rawDim, eval.fingerprintBase.includePalette)
+          } else rawDim
+          val darkModeDimMismatch = pack?.colorOsProfile == null &&
+            pack?.format !in setOf(IconPackFormat.MIUI_MTZ, IconPackFormat.MIUI_ICONS) &&
+            resolvedAppearance.normalized() == IconPackAppearance.DARK &&
+            eval.generatedDarkIconDimming
+          val effectiveStaticWant = if (pack != null) {
+            effectiveStaticAppearanceEnabled(pack, resolvedAppearance, appearance.staticAppearanceIcons, effectiveDim)
+          } else appearance.staticAppearanceIcons
+          val registered = staticMode != SystemIconThemeReport.StaticAppearanceMode.NONE
+          val staticMismatch = if (effectiveStaticWant) {
+            !registered && eval.hasFlattenableSelectors
+          } else {
+            registered
+          }
+          darkModeDimMismatch || staticMismatch
+        }
+      }.distinctUntilChanged().collect { needed ->
+        _iconPackUpdateNeeded.value = needed
       }
     }
 
@@ -350,7 +407,7 @@ internal class CompletionProbeCoordinator(
       probePrefsFlow,
       packageInventoryRevision,
       runtimeThemeKey.distinctUntilChanged(),
-    ) { browserRev, gate, prefs, invRev, _ ->
+    ) { browserRev, gate, prefs, invRev, themeKey ->
       val activePack = if (gate.loading || browserRev == null || gate.importing) null else resolveActivePack()
       when {
         gate.loading -> ProbeInput.Suspended
@@ -364,6 +421,7 @@ internal class CompletionProbeCoordinator(
             perfectCatalogKey = null,
             customMaskDigest = null,
             customIconRevision = 0L,
+            activeLocalId = themeKey?.first,
           ),
         )
       }
@@ -393,6 +451,7 @@ internal class CompletionProbeCoordinator(
           ProbeInput.Suspended -> return@collectLatest
           ProbeInput.Empty -> {
             lastCompletedKey = null
+            stageAState.value = null
             _iconPackUpdateNeeded.value = false
             _activeInstalledPackUpdated.value = false
             fingerprintBase.value = null
@@ -406,6 +465,7 @@ internal class CompletionProbeCoordinator(
             if (source == null) {
               if (currentSource == null) {
                 lastCompletedKey = null
+                stageAState.value = null
                 _iconPackUpdateNeeded.value = false
                 _activeInstalledPackUpdated.value = false
                 fingerprintBase.value = null
@@ -420,13 +480,14 @@ internal class CompletionProbeCoordinator(
             } catch (failure: Exception) {
               onWarning(failure)
               lastCompletedKey = null
+              stageAState.value = null
               _iconPackUpdateNeeded.value = false
               _activeInstalledPackUpdated.value = false
               fingerprintBase.value = null
               return@collectLatest
             }
             lastCompletedKey = key
-            _iconPackUpdateNeeded.value = result.updateNeeded
+            stageAState.value = result
             _activeInstalledPackUpdated.value = result.sourceUpdated
             fingerprintBase.value = result.fingerprintBase
           }
@@ -439,6 +500,8 @@ internal class CompletionProbeCoordinator(
     val updateNeeded: Boolean,
     val sourceUpdated: Boolean,
     val fingerprintBase: BuildFingerprintBase,
+    val hasFlattenableSelectors: Boolean,
+    val generatedDarkIconDimming: Boolean,
   )
 
   private suspend fun evaluate(key: ProbeKey, source: IconBrowserSource): ProbeEvaluation =
@@ -447,6 +510,11 @@ internal class CompletionProbeCoordinator(
       val mappings = prefs.recommendedIconMappings
       val pack = BuiltinColorOsMappings.selected(key.activePack, mappings.colorOsThemeStores)
       val fallback = prefs.systemIconFallback
+      val resolvedAppearance = resolvedPackAppearance(pack.id, IconPackAppearance.SYSTEM)
+      val includePalette = pack.colorOsProfile != null && (
+        key.activeLocalId?.let { prefs.colorOsComponents[it] } == true ||
+          pack.id.startsWith("coloros:inspiration:", ignoreCase = true)
+        )
       val apkSourceUpdated = iconPackSourceUpdated(pack, source, fallback)
 
       val snapshot = cachedPackageSnapshot?.takeIf { it.revision == key.packageInventoryRevision }
@@ -490,6 +558,9 @@ internal class CompletionProbeCoordinator(
         darkIconDimmingScope = prefs.darkIconDimmingScope,
         extraIconStyle = prefs.extraIconStyle,
         dynamicIconIdleRate = prefs.dynamicIconIdleRate,
+        colorOsComponents = prefs.colorOsComponents,
+        packForPolicy = pack,
+        includePalette = includePalette,
       )
 
       val update = if (apkSourceUpdated) {
@@ -523,6 +594,8 @@ internal class CompletionProbeCoordinator(
             darkIconDimmingScope = prefs.darkIconDimmingScope,
             dynamicIconIdleRate = prefs.dynamicIconIdleRate,
             colorOsFallback = colorOsFallback,
+            appearance = resolvedAppearance,
+            includePalette = includePalette,
           ) { component ->
             val session = lazySession ?: backend.openSession(
               pack = pack,
@@ -539,7 +612,23 @@ internal class CompletionProbeCoordinator(
           lazySession?.close()
         }
       }
-      ProbeEvaluation(updateNeeded = update, sourceUpdated = apkSourceUpdated, fingerprintBase = base)
+      val protectedSystem = source.systemFallback?.names.orEmpty()
+      val shielded = source.shieldedOriginalNames + source.shieldedAuthoredNames
+      val hasFlattenableSelectors = source.resourceFormats.any { (name, fmt) ->
+        (fmt == IconResourceFormat.DAY_NIGHT_MAML || fmt == IconResourceFormat.PALETTE_MAML) &&
+          name !in protectedSystem &&
+          name !in shielded &&
+          RecommendedPackageIcons.PHONE_TARGETS.none { target ->
+            name == target || name.startsWith("$target.") || name.startsWith("$target#")
+          }
+      }
+      ProbeEvaluation(
+        updateNeeded = update,
+        sourceUpdated = apkSourceUpdated,
+        fingerprintBase = base,
+        hasFlattenableSelectors = hasFlattenableSelectors,
+        generatedDarkIconDimming = source.generation?.darkIconDimming == true,
+      )
     }
 
   /** Shared fingerprint computation reused by [NativePackImportCoordinator] during pack preparation. */
@@ -547,10 +636,19 @@ internal class CompletionProbeCoordinator(
     baseSourceId: String,
     appearance: IconPackAppearance,
     selected: AppPreferencesState,
+    pack: IconPackDescriptor? = null,
+    includePalette: Boolean = false,
   ): String = withContext(ioDispatcher) {
     val customSnap = backend.readCustomSnapshot()
     val perfectHash = backend.readPerfectSourceHash(selected.systemIconFallback)
     val maskIdentity = backend.readMaskIdentity(selected.completeSystemIconConfig)
+    val rawDim = selected.darkIconDimmingConfig
+    val effectiveDim = if (pack != null) {
+      effectiveDarkIconDimming(pack, appearance, rawDim, includePalette)
+    } else rawDim
+    val effectiveStatic = if (pack != null) {
+      effectiveStaticAppearanceEnabled(pack, appearance, selected.staticAppearanceIcons, effectiveDim)
+    } else selected.staticAppearanceIcons
     computeIconPackBuildFingerprint(
       baseSourceId = baseSourceId,
       appearance = appearance,
@@ -567,9 +665,9 @@ internal class CompletionProbeCoordinator(
       extraIconPackages = selected.extraIconPackages,
       monetUnadaptedIcons = selected.monetUnadaptedIcons,
       monetFullBleedIconPadding = selected.monetFullBleedIconPadding,
-      staticAppearanceIcons = selected.staticAppearanceIcons,
-      darkIconDimming = selected.darkIconDimming,
-      darkIconDimmingScope = selected.darkIconDimmingScope,
+      staticAppearanceIcons = effectiveStatic,
+      darkIconDimming = effectiveDim.enabled,
+      darkIconDimmingScope = effectiveDim.scope,
       extraIconStyle = selected.extraIconStyle,
       dynamicIconIdleRate = selected.dynamicIconIdleRate,
     )

@@ -64,9 +64,9 @@ internal class IconPackImportMonitor(
   fun request() = importLifecycle.withWorker { (it as ImportWatch).request() }
 
   /** Coalesced on the dedicated appearance worker so slow native imports never starve night swaps. */
-  fun requestAppearanceSync() {
+  fun requestAppearanceSync(delayMs: Long = APPEARANCE_SYNC_DELAY_MS) {
     if (hasAppearanceVariants()) {
-      appearanceLifecycle.withWorker { (it as AppearanceWatch).requestAppearanceSync() }
+      appearanceLifecycle.withWorker { (it as AppearanceWatch).requestAppearanceSync(delayMs) }
     }
   }
 
@@ -189,7 +189,12 @@ internal class IconPackImportMonitor(
     }
 
     private val appearanceSync = Runnable {
-      if (closed || !hasAppearanceVariants()) return@Runnable
+      if (closed) return@Runnable
+      if (!hasAppearanceVariants()) {
+        ownKeys = emptySet()
+        onAppearancePrepared(null)
+        return@Runnable
+      }
       try {
         val user = ActivityManager::class.java.getMethod("getCurrentUser").invoke(null) as Int
         val context = userContext(base, user)
@@ -433,7 +438,12 @@ internal class IconPackImportMonitor(
               title = result.title, message = result.message, convertedReady = result.convertedReady)
             outcome = report
             persist(report, result.mayHaveImported, retainedStage)
-            if (report.imported && isCurrent()) registerAppearanceVariants(context, input, request, result)
+            val approved = if (isCurrent()) {
+              receipt.forDelivery(report, onConvertedImport) { failure -> if (!closed) onFailure(failure) }
+            } else null
+            if (approved != null && approved.imported && approved.convertedReady != false && isCurrent()) {
+              registerAppearanceVariants(context, input, request, result)
+            }
           } else if (stored.imported && retainedStage != null) {
             NativeIconPackManager.cleanupConfirmedImport(input.path, retainedStage)
             retainedStage = null
@@ -485,8 +495,14 @@ internal class IconPackImportMonitor(
           result.localId, result.title, result.message, result.convertedReady)
         outcome = report
         persist(report, result.mayHaveImported, retainedStage)
-        // Before delivery: automatic application then finds the copies already registered.
-        if (report.imported && isCurrent()) registerAppearanceVariants(context, input, request, result)
+        // Commit primary DRM approval BEFORE registering appearance copies, while still
+        // registering copies BEFORE auto-apply authorization in deliver(report).
+        val approved = if (isCurrent()) {
+          receipt.forDelivery(report, onConvertedImport) { failure -> if (!closed) onFailure(failure) }
+        } else null
+        if (approved != null && approved.imported && approved.convertedReady != false && isCurrent()) {
+          registerAppearanceVariants(context, input, request, result)
+        }
         if (deliver(report)) handled = request
       } catch (failure: Exception) {
         if (failure is InterruptedException) Thread.currentThread().interrupt()

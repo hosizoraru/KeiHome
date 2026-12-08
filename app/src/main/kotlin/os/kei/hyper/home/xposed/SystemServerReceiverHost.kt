@@ -140,14 +140,14 @@ internal class SystemServerReceiverHost(
             val _ = onPokeLauncher("monet palette changed")
             onSchedulePaletteRefresh()
           }
-          iconPackImportMonitor.requestAppearanceSync()
+          iconPackImportMonitor.requestAppearanceSync(delayMs = 0L)
         }
         is MonetColorSynchronizer.SynchronizationResult.WriteFailed ->
           xposed.log(Log.WARN, LauncherAppsDispatchCoordinator.TAG, "Monet icon background could not be written")
         is MonetColorSynchronizer.SynchronizationResult.Restored -> {
           val _ = onPokeLauncher("monet palette restored")
           onSchedulePaletteRefresh()
-          iconPackImportMonitor.requestAppearanceSync()
+          iconPackImportMonitor.requestAppearanceSync(delayMs = 0L)
         }
         else -> Unit
       }

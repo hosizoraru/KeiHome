@@ -31,7 +31,7 @@ gpr.key=<github-token-with-read-packages>
 ### Clean checkouts vs. optional local built-in icon packs
 
 - **Default clean checkout (CI behavior)**: Builds without `.artifacts/` skip Python packaging (`prepareBuiltinIconStore`) and omit `assets/builtin-icon-store/`. All unit tests, lint, Debug/Release builds, and non-ColorOS features work cleanly; the ColorOS settings page shows the missing-resource notice.
-- **Including ColorOS built-ins locally**: Populate `.artifacts/generated/assets/builtin-icon-packs/*.zip` using `scripts/sync-coloros-resources.py` and `scripts/prepare-coloros-builtins.py` (see [package refresh](docs/package-icon-refresh.md) and [built-in storage](docs/builtin-icon-storage.md)).
+- **Including ColorOS built-ins locally**: Populate `.artifacts/generated/assets/builtin-icon-packs/*.zip` using `scripts/sync-coloros-resources.py` and `scripts/prepare-coloros-builtins.py` (see [package refresh](../docs/package-icon-refresh.md) and [built-in storage](../docs/builtin-icon-storage.md)).
 - **Git worktrees**: Reuse the main checkout's generated assets via `-Pkeihome.generatedAssetsDir=/absolute/path/to/.artifacts/generated/assets` (setting this property requires `builtin-icon-packs/*.zip` to exist).
 
 ### Build, verify, and deploy

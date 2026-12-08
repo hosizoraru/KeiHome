@@ -2,9 +2,9 @@
 
 ## Navigation
 
-The MIUIX bottom bar is ordered Status, Apps, Icon packs, Monet, Settings.
-Icon packs contains the current native component, the library entry and the
-system-material preference. The library is a secondary page with three sources:
+The MIUIX bottom bar is ordered Status, Apps, Icon packs, Desktop, Settings (Monet
+is opened from Icon packs). Icon packs contains the current native component,
+the library entry and the system-material preference. The library is a secondary page with three sources:
 
 - Built-in styles: native HyperOS settings and locally generated ColorOS profiles.
 - APK packs: installed packages and APKs copied through the document picker.
@@ -12,8 +12,10 @@ system-material preference. The library is a secondary page with three sources:
 
 Back navigation uses NavigationEvent. Source lists use lazy items; preview bitmaps
 share the existing bounded cache. Candidate color schemes are generated off the UI
-thread. Bundled profiles are regenerated into an app-version-specific cache and
-do not consume the user's private imported-pack quota.
+thread. Bundled ColorOS profiles read directly from the signed APK's shared
+`builtin-icon-store/` assets via `AssetFileDescriptor` (removing any legacy
+`cache/builtin-icon-packs` directory on first scan) and do not consume the user's
+private imported-pack quota.
 
 ## Source policy
 
@@ -47,10 +49,12 @@ ColorOS source `isDarkModeEnable()` is restricted to the Classic position. Its
 Original application resources are still resolved separately for light/night.
 An explicit night-dim appearance applies the requested 214/255 treatment.
 
-The four appearance choices affect source selection and the published palette:
-follow system, always light, always dark, and dim the light artwork at night.
-Forced-appearance choices persist in the backward-compatible v3 customization
-encoding; v1/v2 values remain readable.
+The three selectable appearance choices affect source selection and the published
+palette: follow system, always light, and always dark. Dark-mode dimming
+(`darkIconDimming` and scope `UNADAPTED_ONLY` / `ALL`, Schema 27+) is configured
+independently from appearance selection; legacy `DIM_AT_NIGHT` v2/v3 values
+auto-migrate on upgrade. Forced-appearance choices persist in the backward-compatible
+encoding; historical v1/v2 values remain readable.
 
 ColorOS Inspiration is an independently implemented two-tone interpretation,
 not a claim of a byte-identical port of the proprietary color engine. HCT tonal
@@ -66,17 +70,24 @@ MIUIX editor continues to expose tonal-family and explicit icon-role overrides.
 
 ## Local built-in assets
 
-Run the following with the inspected user-owned firmware inputs:
+Run the following with the inspected user-owned firmware inputs (refreshing
+runtime artwork first with `scripts/sync-coloros-resources.py` when targeting an
+authorized ColorOS AVD; see [package refresh](package-icon-refresh.md)):
 
 ```bash
 uv run --with pillow --with resvg-py python scripts/prepare-coloros-builtins.py
 ```
 
-Ten standalone appfilter ZIPs (five styles, ART+ on/off) are generated under
-`.artifacts/generated/assets/builtin-icon-packs`. The optional Gradle asset source
-includes them in local APKs. OEM inputs and generated artwork remain ignored by
-Git. A build without these inputs shows the missing-resource message in the
-ColorOS settings, and ColorOS generation cannot proceed.
+Eleven appfilter ZIPs (ten selectable profiles across five styles with ART+
+on/off, plus the hidden `coloros-runtime-fallback.zip` when `runtime-uxicons` is
+present) are staged under `.artifacts/generated/assets/builtin-icon-packs`.
+Gradle's `prepareBuiltinIconStore` deduplicates them into APK assets
+`builtin-icon-store/{catalog.json,objects.kicons}` for local APKs. OEM inputs
+and generated artwork remain ignored by Git. A build without these inputs shows
+the missing-resource message in the ColorOS settings, and ColorOS generation
+cannot proceed. (HyperOS Classic/Boundless fallback reads firmware theme
+archives at runtime, with optional `.artifacts/generated/assets/system-icon-fallback/`
+for secondary local fallback builds.)
 
 For a worktree build, pass
 `-Pkeihome.generatedAssetsDir=/absolute/path/to/.artifacts/generated/assets`

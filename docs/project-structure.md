@@ -4,8 +4,9 @@
 | --- | --- |
 | `settings.gradle.kts` | Repository policy, the `build-logic` included build, and application module registration |
 | `gradle/libs.versions.toml` | Application dependency versions and aliases |
-| `build-logic/` | Android and Compose conventions, versioning, signing configuration, and generated asset tasks |
+| `build-logic/` | Android, Baseline Profile, and Compose conventions (JDK 17 toolchain), versioning, signing configuration, and generated asset tasks |
 | `app/build.gradle.kts` | The application convention plugin, app-specific options, and dependencies |
+| `baselineprofile/` | Macrobenchmark / Baseline Profile generator module (`keihome.baselineprofile`) for release startup and scroll profiles |
 | `app/src/main/kotlin/os/kei/hyper/home/` | Android entry points, UI, persistence, and runtime integration |
 | `app/src/main/cpp/` | JNI and native runtime integration |
 | `app/src/main/res/` | UI resources and localized text |

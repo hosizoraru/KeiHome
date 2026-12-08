@@ -181,7 +181,7 @@ flowchart LR
 
 ## ローカルビルドとドキュメント
 
-**JDK 21**・**Python 3**・**Gradle 9.9.3** および Android NDK / CMake を使用します。`ANDROID_HOME` または `local.properties` の `sdk.dir` に以下のパッケージを含む Android SDK を指定してください（詳細は [アプリのビルド手順](../app/README.md)）：
+**JDK 21**（`:build-logic` は **JDK 17** ツールチェーン）・**Python 3**・**Gradle 9.9.3** および Android NDK / CMake を使用します。`ANDROID_HOME` または `local.properties` の `sdk.dir` に以下のパッケージを含む Android SDK を指定し、MIUIX スナップショット取得用に GitHub Packages の認証情報（`gpr.user` / `gpr.key` または `GITHUB_ACTOR` / `GITHUB_TOKEN`、要 `read:packages`）を設定してください。オプションの `.artifacts/` ColorOS パックが無いクリーンなチェックアウトでもそのままビルド可能です（詳細は [アプリのビルド手順](../app/README.md)）。
 
 ```sh
 sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.0.0" \
@@ -191,9 +191,9 @@ sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.0.0" \
 リポジトリルートからの主なコマンド：
 
 ```sh
-./gradlew :app:assembleDebug          # app/build/outputs/apk/debug/app-debug.apk を生成
-./gradlew :app:testDebugUnitTest      # JVM ユニットテストを実行
-python3 scripts/checks.py i18n --run  # en / zh-CN / ja リソース・フォーマット検証
+./gradlew :build-logic:check :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+python3 scripts/checks.py i18n --run            # en / zh-CN / ja リソース・フォーマット検証
+python3 scripts/checks.py scripts-stdlib --run  # 標準ライブラリのみの検証・キュレーションテスト
 ```
 
 | 項目 | ドキュメント |

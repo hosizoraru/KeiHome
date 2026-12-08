@@ -7,12 +7,15 @@ page makes review validation and main-branch packaging easy to distinguish.
 (`synchronize`) pull requests. A contributor can push more commits to the same
 PR branch and GitHub starts a new run for that commit. The workflow also has a
 manual `workflow_dispatch` entry, so a standalone feature branch can be checked
-without opening a temporary PR. It runs the same wrapper, resources,
-build-logic, JVM and Debug checks as a PR.
+without opening a temporary PR. It runs the same wrapper, resources (`i18n` and
+`scripts-stdlib` Python unit checks), `build-logic`, JVM and Debug checks as a PR.
 
 `Main build` runs for pushes to `main` and manual dispatches. It runs the same
 validation gates and builds the Release APK. Pushes to feature branches use
-the PR workflow once a pull request is open.
+the PR workflow once a pull request is open. Both workflows run on a clean
+checkout without `.artifacts/` OEM built-in icon inputs; `prepareBuiltinIconStore`
+skips Python cleanly and `verify*BuiltinIconStore` accepts APKs without
+`builtin-icon-store/`.
 
 ## Documentation changes
 

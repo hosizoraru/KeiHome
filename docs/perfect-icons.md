@@ -40,8 +40,8 @@ continue through the default HyperOS fallback.
 The source snapshot, bounded two-style plan cache and content-addressed image
 cache are reused. No network request or extra full publication is made by the
 fallback renderer. Export pins the source hash, rejecting a concurrent source
-change instead of mixing snapshots. Manifest versions 5–8 record that hash
-alongside the selected style; versions 1–4 remain byte-compatible. Updating the
+change instead of mixing snapshots. Manifest version `5+` (currently schema `31`) records
+that hash alongside the selected style; historical schemas 1–4 remain byte-compatible. Updating the
 local repository can therefore invalidate applied fallback resources, while
 unchanged sources and previously considered targets do not continually request
 another update.
@@ -127,8 +127,12 @@ well as the shared static rendering paths.
 - Standalone native ZIPs and MTZ icon components can contain these structures.
   Importing a Magisk/KernelSU module ZIP is not the workflow.
 
-The local-native validator checks bounded images, local visual XML and the
-exact native weather program schemas. With original dynamic icons enabled,
+Standalone Perfect packs suppress Perfect self-fallback (`SystemIconFallback.effectiveFor`),
+so installed-only generation is not inflated back with offline Perfect entries;
+`perfectInstalledIconNames` also includes active recommended donor keys (Telegram,
+Weibo, MT Manager, Phone). The local-native validator (`PerfectDynamicIconValidator`
+converged onto `LocalLayerIconValidator` and `LocalStaticImageValidator`) checks bounded
+images, local visual XML and the exact native weather program schemas. With original dynamic icons enabled,
 the generator keeps the recognized `com.miui.weather2` resources so Home can
 draw the live temperature. Validation checks the weather query, refresh
 schedule, glyph layout, and all required textures. An unrecognized
@@ -137,9 +141,12 @@ apply a pack made under an earlier contract to restore its live temperature.
 
 ## Download and storage behavior
 
-Production acquisition uses JGit, with no GitHub REST API, account, token,
+Production acquisition uses JGit through `PerfectIconRepository.shared(context)` (one process-wide
+singleton per canonical store path), with no GitHub REST API, account, token,
 external Git executable, checkout, installer scripts or source ZIP repacking.
-A remote check reads the advertised branch and filtered metadata. Explicit sync
+Corrupt or invalid upstream/custom items are isolated per item (recorded in `AppLogStore`)
+and single-icon static/dynamic night render failures fall back cleanly rather than
+aborting batch generation. A remote check reads the advertised branch and filtered metadata. Explicit sync
 fetches only missing Git blob identities for the selected styles' dependency
 graph. Previously downloaded styles stay available offline. Identical objects
 are shared between styles and revisions; upstream deletions and renames are
@@ -231,8 +238,8 @@ structural validator. The resource closure, provider names, refresh behavior,
 temperature expression, image set, and XML bounds remain checked. No general
 provider or external-script admission was added.
 
-The change increments the derived dynamic revision to
-`perfect-dynamic-night-10`, so already generated packs are regenerated when
+The change increments the derived dynamic revision (historically `perfect-dynamic-night-10`,
+currently `perfect-dynamic-night-11`), so already generated packs are regenerated when
 the dynamic dark-artwork option is enabled. The complete import, generator,
 MTZ preparation, and native admission checks remain separate. This scan did
 not claim Theme application or visual animation acceptance on a physical
@@ -293,7 +300,7 @@ mattes with cycle, depth, node and surface budgets. Referenced vector files and
 an icon's same-name vector export beside a Folme manifest pass the same checks
 and keep their source bytes. Errors name the failing resource.
 
-The current derivation keys are `perfect-static-night-9` and `perfect-dynamic-night-7`. Older generated publications need regeneration and application; downloaded Git objects remain reusable. A generated pack's **Dark layered** count describes dynamic groups only, not total static dark coverage. The retained HyperOS4 audit and current acceptance evidence are under `.artifacts/research/perfect-night-statusbar-20261113/`.
+The current derivation keys are `perfect-static-night-15` and `perfect-dynamic-night-11` (up from historical `perfect-static-night-9` and `perfect-dynamic-night-7`). Older generated publications need regeneration and application; downloaded Git objects remain reusable. A generated pack's **Dark layered** count describes dynamic groups only, not total static dark coverage. The retained HyperOS4 audit and current acceptance evidence are under `.artifacts/research/perfect-night-statusbar-20261113/`.
 
 The default-off fixed-dark mode is an explicit performance tradeoff for
 ordinary launcher entries. It removes the ordinary MAML descriptor from the

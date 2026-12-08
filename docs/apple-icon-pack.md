@@ -4,11 +4,11 @@ The expanded system presets, new Siri artwork, locale-aware storefront defaults,
 shared-versus-incomplete dark-resource presentation, and incremental batch/backoff
 policy are documented in [Apple system mappings](apple-system-mappings.md).
 
-Checkpoint: 2026-11-08. The source is available at Icon packs > Available icon
-packs > Apple. Ordinary mappings use static light/dark artwork. Mobile Calendar
-and Clock additionally have bounded native-layer dynamic templates, described
-below; their actual launcher acceptance is still in progress. Clear and Tint
-remain research, not advertised runtime effects.
+Checkpoint: 2026-11-08 (updated with dual-activity `componentKey` support and
+Google Play Store `store` exclusion). The source is available at Icon packs >
+Available icon packs > Apple. Ordinary mappings use static light/dark artwork;
+shipped styles cover `STANDARD`, `LIQUID_GLASS`, and `MONOCHROME`. Mobile Calendar
+and Clock additionally have bounded native-layer dynamic templates, accepted in AVD checks below.
 
 ## Selection and mapping
 
@@ -316,7 +316,7 @@ made across those global configuration changes. Time-zone rendering is covered
 by injected device tests; switching the live launcher's time zone was not part
 of this checkpoint.
 
-The [dynamic acceptance receipt](../.artifacts/research/apple-dynamic-20261108/acceptance.json)
+The `.artifacts/research/apple-dynamic-20261108/acceptance.json` receipt
 records the final artifact, normal-install/API 102 identity gate, screenshots,
 background lifecycle sample and restored user state separately. These are AVD
 checks, with no physical-device or general performance claim.

@@ -23,6 +23,9 @@ Launcher SHA-256:
 
 ## Complete available native catalog
 
+> [!NOTE]
+> The 575-package / 9,842-image figures below are the **2026-11-03** initial baseline. They are superseded by the **2026-12-08** `UxMorphCheckService` (`bizVersion=70117`) capture of **1,285** deduplicated packages and **17,603** static images documented in [package-icon-refresh.md](package-icon-refresh.md).
+
 The whitelist has 672 rows, with 619 nonempty unique package strings. It is
 not the complete artwork catalog: Via and Apple Music are absent. The native
 `com.oplus.uxdesign` icon database supplies additional package names.
@@ -129,7 +132,7 @@ method comparisons and the repeatable device matrix without adding version gates
 uv run --with pillow --with resvg-py python scripts/sync-coloros-resources.py sync --serial emulator-5574
 ```
 
-`--audit-only` on the fetch tool reads current state without requesting new
+`--audit-only` on `sync-coloros-resources.py fetch` reads current state without requesting new
 downloads. The fetch tool authenticates the inspected source downloader and
 framework; those source-script fingerprints are provenance checks, not a
 production system-App version table.

@@ -23,7 +23,12 @@ generation/capture scripts and their full source provenance remain unchanged.
 
 The build uses stdlib-only `scripts/pack-builtin-icons.py`. It sorts its inputs
 and objects, preserves every file's complete bytes, verifies stored objects
-before publication, and never changes the originals. Profiles must be classic
+before publication, enforces Android store limits (`MAX_PACKS = 32`,
+`MAX_ENTRIES = 100,000`, `MAX_COMPRESSION_RATIO = 512`, `MAX_CATALOG_BYTES = 16 MiB`),
+and never changes the originals. Before packing, `scripts/prepare-coloros-builtins.py`
+verifies `oplus-framework-res.apk` SHA-256, non-null manifest fallbacks,
+live classic dynamic templates, `coloros-runtime-fallback` entries (`<= 4,500`),
+and compact `coloros-source-manifest.json` sizes (`<= 8 MiB`). Profiles must be classic
 appfilter archives; imported APK/MTZ/native modules keep their existing readers.
 Other local assets, including HyperOS fallback profiles, retain their paths.
 Builds without optional OEM pack inputs skip Python and have an empty catalog.
@@ -73,10 +78,18 @@ assets, so private-cache eviction does not require recreating whole packs.
 
 ## Verification checkpoint
 
-The 2026-11-04 source set contains 11 profiles (10 selectable and one hidden
-runtime fallback), 11,826 path references and 3,121 unique original objects.
-Independent original ZIPs total 125,157,499 bytes. Shared object ZIP payload is
-52,911,031 bytes; the 1,733,564-byte catalog is outer-APK compressed.
+- **2026-12-08 (`bizVersion=70117`, 1,285 ColorOS packages)**:
+  11 profiles (10 selectable and one hidden `coloros-runtime-fallback`), **21,139**
+  path references, and **5,833** unique original objects (**124,178,436** raw unique
+  bytes). Independent original ZIPs total **244,137,542** bytes (`232.8 MiB`); the
+  deduplicated `objects.kicons` payload is **100,479,814** bytes (`95.8 MiB`) and
+  the uncompressed `catalog.json` index is **3,118,518** bytes (`3.0 MiB`).
+- **Historical 2026-11-04 baseline (575 ColorOS packages)**:
+  11 profiles, 11,826 path references, and 3,121 unique original objects
+  (89,675,089 raw bytes). Independent original ZIPs totaled 125,157,499 bytes;
+  the shared `objects.kicons` payload was 52,911,031 bytes and `catalog.json` was
+  1,733,564 bytes.
+
 The final APK's actual stored contribution must include both entries, rather
 than counting only object payload. No PNG/WebP transcoding is used.
 

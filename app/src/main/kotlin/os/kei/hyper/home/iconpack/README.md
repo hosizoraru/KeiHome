@@ -1,10 +1,17 @@
 # Icon-pack integration
 
 This package supplies the app-process catalog, SAF import, source-artwork previews,
-and a native icons archive handoff. The main UI owns tab index 3 (status, apps,
-Monet, icon packs, settings); the native bridge owns observing and applying the
-system theme. Importing a pack does not select it or change any system files.
+and a native icons archive handoff. The main bottom navigation is Status, Apps,
+Icon packs (route ID `3`), Desktop, Settings; Monet is nested under Icon packs,
+while the native bridge owns observing and applying the system theme. Importing a pack does not select it or change any system files.
 All Kotlin types are `internal`, accessible to the rest of the app module.
+
+Converged contracts in this package:
+- `IconMappingResolver.resolve()` + `ForeignLauncherClasses`: single resolution
+  precedence across preview, export, and probes with isolated foreign activity stems.
+- `NativeLauncherIconNames`: 240-byte UTF-8 filename cap and `package#class` isolation.
+- `BuiltinIconPackStore`: zero-copy positional reads of `builtin-icon-store/` APK assets.
+- `PerfectIconRepository.shared(context)`: canonical process-wide singleton per path.
 
 ## Entry points
 
@@ -110,9 +117,10 @@ establishes the current theme; a saved preference or completed import does not.
 - Imports are copied unchanged beneath `Context.noBackupFilesDir/icon-packs`,
   keyed by SHA-256, with private versioned Properties metadata. Display names and
   URI paths never choose storage paths. No document-provider root is assumed.
-- Default bounds: 256 MiB input, 512 MiB combined outer/inner expansion,
-  96 MiB ordinary entry, 100,000 total ZIP entries, compression ratio 512,
-  16 MiB text appfilter, 100,000 filter items, 32 stored packs, 1 GiB stored data.
+- Default bounds (`IconPackBudgets` / `IconPackLimits`): 1 GiB input, 2 GiB combined
+  outer/inner expansion, 96 MiB ordinary entry, 100,000 total ZIP entries,
+  compression ratio 512, 16 MiB text appfilter, 100,000 filter items, 32 stored
+  packs, 4 GiB stored data.
   MTZ `icons` can occupy up to the input bound. CRCs and actual streamed lengths
   are checked, including unrelated outer entries. Nested arbitrary archives
   are not recursively expanded. DTDs/entities, unsafe/duplicate paths, deep XML,

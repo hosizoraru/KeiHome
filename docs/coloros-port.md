@@ -65,9 +65,9 @@ the "currently used" association.
 
 ## Display policy
 
-The icon-pack page offers follow-system, always-light, always-dark and night-dim
-for converted APK/classic ZIP artwork. Preferences persist and preview the next
-import. The user updates the imported copy and applies it in system Themes.
+The icon-pack page offers follow-system, always-light and always-dark appearances
+(with independent dark-mode dimming policy) for converted APK/classic ZIP artwork.
+Preferences persist and preview the next import. The user updates the imported copy and applies it in system Themes.
 Existing native MTZ/icons modules keep their complete original behavior.
 
 Converted pairs use HyperOS's original MAML dark-mode observer and zero-rate
@@ -156,13 +156,18 @@ With the inspected source firmware, resource dump and mask in ignored local
 inputs:
 
 ```bash
-uv run --with pillow python scripts/import-coloros-icons.py \
+uv run --with pillow --with resvg-py python scripts/import-coloros-icons.py \
   --styles classic --art both \
   --aliases docs/coloros-hyperos-aliases.json \
+  --exclude-packages docs/coloros-hyperos-exclusions.json \
   --resource-dump .artifacts/research/coloros/framework-resources.txt \
   --mask .artifacts/inputs/coloros/mask-rectangle.png \
   --output .artifacts/exports/coloros
 ```
+
+Or use `scripts/sync-coloros-resources.py` + `scripts/prepare-coloros-builtins.py`
+(see [package refresh](package-icon-refresh.md)) to regenerate the full 11-profile
+built-in set with runtime artwork and curations.
 
 Import the resulting ZIP through KeiHome's Icon packs page, choose its display
 policy, then import/apply the converted Icon component in system Themes.

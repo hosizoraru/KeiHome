@@ -132,7 +132,7 @@ dependency. Static rendering geometry is obtained from Android's own
 `AdaptiveIconDrawable` child bounds. Original artwork retains its existing
 rights; the packer's GPL-3.0 license does not grant rights to that artwork.
 
-The `keihome-perfect-layers-6` generator retains the source weather animation
+The `keihome-perfect-layers-6` (currently `keihome-perfect-layers-7`) generator retains the source weather animation
 when it passes the native weather schema check. Its original manifest reads
 `content://weather/actualWeatherData/4` and declares the minute updater.
 Unrecognized provider-backed descriptors use their complete static `0.png`

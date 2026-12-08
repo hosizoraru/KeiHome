@@ -17,8 +17,8 @@ Perfect completion passes the requested appearance through both converted and
 native export paths. It reuses the same static night renderer and bounded
 derived-resource cache as generated Perfect/custom artwork, including equivalent
 layers for flat icons. Native archives write distinct day/night completion
-resources. The v5 fallback source identity invalidates previously generated
-outputs; existing fallback preferences and v1-v4 source associations still parse.
+resources. The `:system-fallback-v6:` fallback source identity invalidates previously generated
+outputs; existing fallback preferences and v1-v5 source associations still parse.
 
 The optional sharing/name rules are configured in [Recommended mappings](recommended-icon-mappings.md).
 
@@ -57,18 +57,23 @@ from the library. Native HyperOS themes retain their own behavior.
 
 ## Resource precedence
 
-1. Exact component or package artwork supplied by the pack wins.
-2. For an uncovered installed system app in an APK or converted ColorOS pack,
-   optionally try the pack's artwork by application name. This is enabled by
-   default under Icon packs > Completion and fallback. The app or launcher activity label
-   is compared with resource names and a small set of equivalent OEM roles
-   (phone manager, theme store, app/software store). Ambiguous artwork is rejected.
-3. When enabled, use explicit ColorOS supplemental artwork for remaining targets.
-4. Use the selected Perfect style's explicit static resources for remaining targets,
+`IconMappingResolver.resolve()` owns the single precedence order across preview,
+export, and completion probes:
+
+1. Exact component or package artwork (and `COLOROS_THEME_STORE` aliases when enabled)
+   supplied by the pack wins. Standalone Perfect packs suppress Perfect self-fallback via
+   `SystemIconFallback.effectiveFor(pack)`.
+2. Explicit donor rules (`PHONE_COMPANION`, `WEIBO_LITE`, `MT_MANAGER_CANARY`, then
+   `TELEGRAM_CHANNEL`).
+3. For an uncovered installed system app (excluding isolated foreign launcher classes),
+   optionally try the pack's artwork by application name (`SYSTEM_APP_NAME`) when
+   enabled under Icon packs > Completion and fallback. Ambiguous artwork is rejected.
+4. When enabled, use explicit ColorOS supplemental artwork for remaining targets.
+5. Use the selected Perfect style's explicit static resources for remaining targets,
    or the selected native fallback for eligible system apps when Perfect is off.
-5. ColorOS generic synthesis can still handle a Perfect miss. If a selected native
+6. ColorOS generic synthesis can still handle a Perfect miss. If a selected native
    preset has no supported resource, use native Default resources.
-6. If no safe resource can be rendered, retain the existing launcher fallback.
+7. If no safe resource can be rendered, retain the existing launcher fallback.
 
 Existing native light/dark and Monet adaptation, live clock/calendar handling,
 explicit primary mappings, and original-icon exclusions keep their protection.
@@ -105,7 +110,7 @@ End validation checks the catalog/source identity again and closes the reader.
 Cancellation and unsuccessful generation close it too. Source changes do not
 silently combine old and new icons in a published archive.
 
-The generation source identity is now `system-fallback-v4`. Older v1/v2/v3 IDs
+The generation source identity is now `:system-fallback-v6:`. Older v1–v5 IDs
 still resolve to their original imported source, but an existing generated pack
 requires one regeneration/application to acquire the wider completion policy.
 Changing a preference does not retroactively modify the applied theme.

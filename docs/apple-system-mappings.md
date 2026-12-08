@@ -32,11 +32,12 @@ The mobile Siri preset uses App Store ID `6758482875`, bundle
 own native Siri source. Mobile-only public products are not presented as macOS
 products.
 
-Phone and Contacts can share one Android package. Package-based mappings use the
-actual launcher activity label to choose the role; they do not promise two
-independent icons for activities sharing one package. Calendar/Clock now have a
-bounded mobile dynamic path; their generation tests and pending actual launcher
-acceptance are distinguished below.
+Phone and Contacts can share one Android package (`com.android.contacts`).
+`AppleAppTarget` and `AppleIconRepository` key multi-activity targets by
+`componentKey` (`packageName/activityName`), enabling independent Phone and
+Contacts icons on the same package, while `com.android.vending` (`Google Play` /
+`Play Store`) is explicitly excluded from automatic `store` -> App Store matching.
+Calendar/Clock now have a bounded mobile dynamic path; acceptance evidence is below.
 
 ## Resource evidence
 
@@ -195,7 +196,7 @@ PID. Global locale changes caused graceful native exits and slow cold startup;
 those transitions are explicitly separate from the normal-install/API 102 gate.
 Time-zone rendering has injected device-test coverage, without a live
 time-zone-switch claim. See
-[the dynamic acceptance receipt](../.artifacts/research/apple-dynamic-20261108/acceptance.json)
+`.artifacts/research/apple-dynamic-20261108/acceptance.json`
 for the final artifact, lifecycle sample, identity gate and restored state.
 Detailed source, update and preview bounds are in
 [Apple icon pack](apple-icon-pack.md#native-calendar-and-clock-2026-11-08).

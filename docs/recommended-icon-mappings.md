@@ -14,9 +14,8 @@ also discoverable through Settings search. It contains six independent rules:
 | Map ColorOS theme-store icons | The built-in ColorOS resources (excluding `coloros-runtime-fallback`) can supply HeyTap theme-store artwork for missing `com.android.thememanager` and `com.miui.themestore` entries. Authored target mappings win. Disabling this rule also prevents the ColorOS name-matching path from immediately restoring the same recommendation. |
 
 The Telegram and ColorOS theme-store preferences default to enabled, preserving
-the previous automatic behavior. The new Phone recommendation also defaults to
-enabled. It is pending work for 1.10.0, **not part of the published 1.9.0 build**.
-Turning them off does not delete preferences, source resources or
+the previous automatic behavior. The Phone recommendation also defaults to
+enabled. Turning them off does not delete preferences, source resources or
 explicit icon mappings. The original-icon preservation list takes precedence
 over every supplemental rule.
 
@@ -28,7 +27,7 @@ after a change.
 - Mapping options are captured once per generation. Static exports, native
   recommended supplementation, ColorOS supplementation, both appearances, cover
   artwork and the final handoff use that snapshot.
-- Pending preview cache keys include both options. Changing any mapping rule
+- Pending preview cache keys include all active mapping options. Changing any mapping rule
   invalidates relevant previews and refreshes the cached built-in catalog. A
   rendering session uses its immutable snapshot without per-icon preference
   lookups inside the batch.
@@ -92,7 +91,8 @@ navigation, preserved search text, independent persistence and import gating.
 Stable selectors include `icon-packs.open-recommended-mappings`,
 `settings.entry.recommended-mappings`, `recommended-mappings.page`,
 `icon-packs.system-name-matching`, `recommended-mappings.telegram`,
-`recommended-mappings.coloros-theme-store`, `recommended-mappings.phone-companions`.
+`recommended-mappings.coloros-theme-store`, `recommended-mappings.phone-companions`,
+`recommended-mappings.weibo-lite`, `recommended-mappings.mt-manager-canary`.
 
 For the 1.10.0 preparation, 103 focused JVM cases and 15 grouped AVD cases
 passed, covering independent ownership, imported native bytes, installed-only

@@ -90,20 +90,33 @@ does not automatically run navigation, color editing or native tests.
 | Desktop capability and acknowledgement summaries | `desktop-state` |
 | Dock/search materials, persistence, leases and protocol | `desktop-materials` |
 | Appearance preferences/recovery | `ui-settings` |
+| Wallpaper dimming strengths, AOD states and SystemUI depth | `wallpaper-dimming` |
+| Monet state machine, custom colors, palette JSON and masks | `monet` |
+| Pack filters and Perfect resource/preview ordering | `list-menus` |
+| Recommended mapping rules, update identity and UI generation | `recommended-mappings`; `ui-recommended-mappings` for switches, navigation and device exports |
+| Preserved packages, Telegram channels and provenance | `icon-preservation`; `ui-preserved-icons` and `telegram-icons-device` for UI and device exports |
+| Shared resolver precedence, viewport geometry and foreign classes | `icon-precedence` |
+| Installed/imported pack previews, cache identity and Monet parity | `icon-preview-device` |
+| Apple automatic matching, system presets and dual-activity selection | `apple-matching`; `apple-matching-device` for persisted history and cached retries |
+| Archive receipts, bounded reuse and progressive catalog loading | `icon-pack-read`; `ui-pack-read` for Apple row loading and invalidation |
+| Versioned pack guidance, retention ownership and cover routing | `pack-guidance-retention`; `ui-pack-guidance-retention` and `generated-pack-retention` on device |
 | Date/time display | `pack-time`; pill test only if its layout changes |
-| Perfect source/sync/history/health | `perfect-sync` |
+| Perfect source/sync/history/health | `perfect-sync`; `ui-perfect` for resource-manager UI |
 | Perfect static plates, live layered selectors and complete local admission | `perfect-night`; `perfect-night-device` for raster/alpha rendering and shared masked snapshots |
 | Status-bar app-artwork role resolution and cached-view adoption | `statusbar-icons`; `statusbar-icons-device` for branch preservation, replay and retirement; real existing notifications still need visual acceptance |
 | Native default launcher aliases using the same application artwork | `native-default-aliases`; `native-default-aliases-device` for package-manager identity and unchanged resource closures |
 | Native PNG-named raster content, original MAML and local publication recovery | `native-artwork-import`; `native-artwork-import-device` for Android decoding, isolated import/export/admission and same-process retry |
 | Perfect/ColorOS completion priority, source lifetime and choice restoration | `icon-completion`; `icon-completion-device` for archive and OS4 enable/disable flows |
-| Scope requests and authorization state | `scope`; manual onboarding check if wording/flow changes |
+| Scope requests and authorization state | `scope`; `ui-scope` for OS4 scope cards and grant states |
 | Native icon config completion, generation flags and import boundaries | `icon-shape`; `icon-shape-device` for archive and raster checks |
 | Custom mask XML, policy and regeneration identity | `icon-mask` |
 | Mask import, alpha edges and source/export preservation | `icon-mask-device` |
 | Mask child page, real comparison and restore confirmation | `ui-icon-mask`; affected preview screenshot |
+| Startup pending state, status dashboard and upgrade advice | `startup-status`, `status-pack-shortcut`; `ui-startup-status`, `ui-status`, `ui-upgrade-restart`, `ui-miuix-migration` on device |
+| Third-party notices and license categories | `notice-categories`; `ui-notices` on device |
 | Reload retirement bookkeeping | `hook-lifecycle`; normal deployment/handoff checks when runtime changes |
 | SystemUI startup isolation and retry | `hook-initialization`; verify fresh feature-ready logs as well as normal API 102 handoff |
+| Localization resources, ColorOS curations and Python build tooling | `i18n`, `scripts-stdlib`, `coloros-tools` (requires Pillow); `ui-i18n` on device |
 | Broad infrastructure/dependency changes or release gate | `release-jvm`, appropriate lint and affected device/native suites |
 
 Examples:
@@ -174,6 +187,3 @@ test APKs, then run `python3 scripts/checks.py ui-i18n --serial DEVICE --run`.
 This checks English, Simplified Chinese and Japanese clear descriptions,
 decorative search semantics, disabled input, text entry and IME callbacks.
 Translation-only changes do not require unrelated native or full app suites.
-
-- `recommended-mappings`: mapping choices, legacy generation metadata, synthetic alias ownership and update identity.
-- `ui-recommended-mappings`: OS4 switches/navigation, previews, native/static exports and snapshot handoffs; uses private fixtures without applying a theme.

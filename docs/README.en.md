@@ -181,7 +181,7 @@ When packing or rendering rules gain fixes—such as Manifest Schema 27 preventi
 
 ## Local Build & Documentation
 
-KeiHome builds Kotlin + Jetpack Compose + C++/ARM64 assembly using **JDK 21**, **Python 3**, and **Gradle 9.9.3**. Set `ANDROID_HOME` or `sdk.dir` in `local.properties` with the SDK packages below (see the [app build guide](../app/README.md)):
+KeiHome builds Kotlin + Jetpack Compose + C++/ARM64 assembly using **JDK 21** (**JDK 17** toolchain for `:build-logic`), **Python 3**, and **Gradle 9.9.3**. Set `ANDROID_HOME` or `sdk.dir` in `local.properties` with the SDK packages below, and configure GitHub Packages credentials (`gpr.user` / `gpr.key` or `GITHUB_ACTOR` / `GITHUB_TOKEN` with `read:packages`) to resolve MIUIX snapshots. Clean checkouts build directly without optional `.artifacts/` ColorOS packs; see the [app build guide](../app/README.md) for optional built-in packing and worktree flags.
 
 ```sh
 sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.0.0" \
@@ -191,9 +191,9 @@ sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.0.0" \
 Common commands from the repository root:
 
 ```sh
-./gradlew :app:assembleDebug          # Build app/build/outputs/apk/debug/app-debug.apk
-./gradlew :app:testDebugUnitTest      # Run JVM unit tests
-python3 scripts/checks.py i18n --run  # Audit en / zh-CN / ja localization resources
+./gradlew :build-logic:check :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+python3 scripts/checks.py i18n --run            # Audit en / zh-CN / ja localization resources
+python3 scripts/checks.py scripts-stdlib --run  # Run stdlib script and curation unit checks
 ```
 
 | Topic | Documentation |

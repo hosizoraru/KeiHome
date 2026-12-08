@@ -204,3 +204,24 @@ loading can be added cleanly if new built-in styles push the APK too high again:
 - **Hybrid built-in core (~86 firmware presets) + online extension merging**:
   breaks single immutable `builtinKey -> id` receipts and adds full network +
   dual-layer merge state complexity just to shave ~20 MiB after v2 deduplication.
+
+---
+
+## 5. Implemented v2 results (Phase 1–3 complete, 2026-12-08)
+
+Signed KeiOS Release APK (`app-release.apk`, `versionCode 121001188`):
+**`64,075,251 B` (`61.11 MiB`)**, down **`-59.96 MiB` (`-49.5%`)** from `121.07 MiB` (`126,952,171 B`), with all five ColorOS styles, ART+ on/off, `coloros-runtime-fallback`, `extra-icons/`, and `apple-*` offline inside one APK:
+
+| Entry / Component | APK Stored / Compressed | Uncompressed | Notes |
+| --- | ---: | ---: | --- |
+| `assets/builtin-icon-store/objects.kicons` | `38,385,598 B` (`36.61 MiB`) | `36.61 MiB` | `STORED`; 4,690 objects (4,649 `STORED` WebP/PNG + 41 `DEFLATED` XML/JSON) |
+| `assets/builtin-icon-store/catalog.json` | `624,469 B` (`0.60 MiB`) | `1,729,745 B` | Schema 2; integer `objectId` indices + `family`/`role`/`styleKey`/`revision`/`legacyIds` |
+| `assets/apple-system-icons/` | `10,696,354 B` (`10.20 MiB`) | `10,712,806 B` | `STORED` via `noCompress("webp")` (kept in Git; `prepare-apple-system-icons.py` uses `-z 9`) |
+| `assets/apple-dynamic-icons/` | `974,591 B` (`0.93 MiB`) | `980,682 B` | `STORED` via `noCompress("webp")` (kept in Git) |
+| `assets/extra-icons/` | `658,460 B` (`0.63 MiB`) | `658,460 B` | `STORED` via `noCompress("webp")` (lossy `VP8`/`VP8X` preserved) |
+
+Implemented choices vs. exploratory plan notes:
+- **Lossless WebP encoder**: Switched `scripts/import-coloros-icons.py` to 12-core parallel Pillow (`lossless=True, exact=True, quality=100, method=6`) with disk caching under `.artifacts/generated/webp-lossless-cache/` (`4,637` unique images), matching `cwebp -lossless -exact -z 9` byte efficiency while eliminating subprocess overhead.
+- **Pragmatic on-device composition scope**: Shipped single-layer unmasked sharing (`--unmasked-rectangle-fallback` on `classic`, `daylight`, `pebble`, and `coloros-runtime-fallback`) paired with `coloros-source-manifest.json` schema 2 (`109–178 KiB` per pack, full provenance retained in `.artifacts/generated/coloros-manifests/`) and sRGB `DST_IN` masking via `coloros-mask.png` inside `IconPackPreviewRepository`. Omitted `Material` 2-layer synthesis and `Classic rec_night` runtime synthesis per YAGNI/ROI triage.
+- **Upgrade continuity & FD reuse**: Recorded all 11 v1 `2026-12-08` ZIP SHA-256 digests in `legacyIds`, wired matching across `IconBuildInventory.matchesSourceIdentity`, `IconPackUpdateNotice`, `IconPackCatalogState`, `StatusIconPackDestination`, `ActiveIconPackPresentation`, `ColorOsSettings`, `MonetDestinationScreen`, and `CustomIconGeometry`, and added `reuseBuiltinFd` (`KiconsReadSession`) for batch export in `IconPackExporter`.
+- **Verification**: `checks.py` (`i18n`, `117` stdlib script tests, `55` ColorOS tool tests), `:build-logic:check :app:testDebugUnitTest :app:lintDebug` (`2,547` JVM unit tests), clean-checkout CI `:app:assembleDebug` without `.artifacts/`, and `:app:assembleRelease :app:lintRelease` + APK inspection all passed. Check in-place upgrade behavior on `pandora` (`192.168.31.48:5325`, offline during release verification) once reconnected before tagging any public release.

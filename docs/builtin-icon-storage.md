@@ -13,23 +13,29 @@ User-owned, ignored originals stay under
 generation/capture scripts and their full source provenance remain unchanged.
 `PrepareBuiltinIconStore` replaces their packaging with these generated assets:
 
-- `builtin-icon-store/objects.kicons`: a standard ZIP of independent raw-DEFLATE
-  objects named `objects/<SHA-256>`. This asset is **STORED in the outer APK**,
-  enforced by `androidResources.noCompress`, so its offsets remain seekable.
-- `builtin-icon-store/catalog.json`: schema 1, blob length/digest, object
-  `[relative payload offset, compressed bytes, raw bytes]`, and each profile's
-  original ZIP digest plus original-path-to-object mapping. This small index
-  can use ordinary outer-APK compression.
+- `builtin-icon-store/objects.kicons`: a standard ZIP of independent per-object
+  `STORED` (PNG/WebP/JPEG >= 12B) or raw-`DEFLATED` (XML/JSON/empty) objects
+  named `objects/<SHA-256>`. This asset is **STORED in the outer APK**, enforced
+  by `androidResources.noCompress`, so its offsets remain seekable.
+- `builtin-icon-store/catalog.json`: schema 2, `blobBytes`, `blobSha256`,
+  ordered `objects` array (`[relative payload offset, stored bytes, raw bytes,
+  method, sha256]`), and each profile's original ZIP digest (`id`), `family`,
+  `role` (`PRIMARY` | `COMPLETION_ONLY` | `FALLBACK`), `styleKey`, `revision`,
+  `legacyIds`, plus original-path-to-integer-objectId mapping. This small index
+  uses ordinary outer-APK compression.
 
 The build uses stdlib-only `scripts/pack-builtin-icons.py`. It sorts its inputs
 and objects, preserves every file's complete bytes, verifies stored objects
 before publication, enforces Android store limits (`MAX_PACKS = 32`,
-`MAX_ENTRIES = 100,000`, `MAX_COMPRESSION_RATIO = 512`, `MAX_CATALOG_BYTES = 16 MiB`),
+`MAX_ENTRIES = 100,000`, `MAX_COMPRESSION_RATIO = 512`, `MAX_CATALOG_BYTES = 16 MiB`,
+`MAX_LEGACY_IDS = 16`),
 and never changes the originals. Before packing, `scripts/prepare-coloros-builtins.py`
-verifies `oplus-framework-res.apk` SHA-256, non-null manifest fallbacks,
+verifies `oplus-framework-res.apk` SHA-256, slim-vs-full manifest parity,
 live classic dynamic templates, `coloros-runtime-fallback` entries (`<= 4,500`),
-and compact `coloros-source-manifest.json` sizes (`<= 8 MiB`). Profiles must be classic
-appfilter archives; imported APK/MTZ/native modules keep their existing readers.
+and compact `coloros-source-manifest.json` sizes (`<= 8 MiB`, actual slim runtime
+manifests `109–178 KiB`). Profiles must be classic
+appfilter archives (including dark-only `res/xml-night/appfilter.xml` completion
+packs); imported APK/MTZ/native modules keep their existing readers.
 Other local assets, including HyperOS fallback profiles, retain their paths.
 Builds without optional OEM pack inputs skip Python and have an empty catalog.
 With those inputs, Python 3.11+ is required at build time. There is no new
@@ -42,19 +48,22 @@ store still pass this check.
 
 ## Reader, bounds and ownership
 
-`BuiltinIconPackStore` validates the catalog schema, names, paths, file/parent
-collisions, object references, lengths, offset arithmetic and existing expansion
-bounds. Each read opens `AssetFileDescriptor`, performs bounded positional reads
-at `asset.startOffset + object.offset`, inflates one object, checks its exact
-length/end-of-stream and SHA-256, then closes its stream and descriptor.
+`BuiltinIconPackStore` validates the catalog schema (`2`), names, family/role/
+styleKey/revision/`legacyIds` bounds, paths, file/parent collisions, integer
+object references, storage method (`STORED` or `DEFLATED`), lengths, offset
+arithmetic and existing expansion bounds. By default, single-read calls open
+`AssetFileDescriptor`, perform bounded positional reads at
+`asset.startOffset + object.offset`, pass through `STORED` payloads or inflate
+raw-`DEFLATED` objects, verify exact length and SHA-256, then close the
+descriptor. Batch export (`IconPackExporter`) passes `reuseBuiltinFd = true` to
+reuse a scoped `KiconsReadSession` across layers.
 
-Descriptors retain the catalog and object references, not open descriptors,
-copied archives or decoded-image byte caches. Reads use independent descriptors
-and are safe across concurrent previews. Cancellation is checked during catalog
-parsing, positional reads and inflation. App repository methods run on their
-injected worker dispatcher; a coroutine mutex coalesces concurrent built-in
-scans and the hidden runtime-fallback load. Cancelled work cannot publish a
-partial catalog/result.
+Descriptors retain the catalog, metadata, `legacyIds`, and object references, not
+open descriptors, copied archives or decoded-image byte caches. Single-preview
+calls keep independent short-lived descriptors safe across concurrent previews.
+Cancellation is checked during catalog parsing, positional reads and inflation.
+`IconPackRepository.listBuiltins()` exposes `BuiltinPackRole.PRIMARY` packs and
+filters `runtimeFallback()` by `BuiltinPackRole.FALLBACK`.
 
 `IconPackSource.Builtin` shares the existing appfilter/description parser with
 imports. Static rendering, ColorOS masks/provenance, official icon preference
@@ -65,11 +74,14 @@ OEM-owned storage contracts are unchanged.
 
 ## Identity and migration
 
-Both descriptor ID and `IconBuildInventory.sourceIdentity` retain each original
-ZIP digest, rather than the shared blob digest or App version code. Changing
-packaging alone therefore does not invalidate selections, active-source
-associations, or applied-generation receipts. Actual regenerated source ZIP
-changes still change identity through the existing update flow.
+Descriptor ID and `IconBuildInventory.sourceIdentity` retain each pack's SHA-256
+ZIP digest, while schema 2 `legacyIds` carries prior shipped built-in ZIP
+digests (including all 11 v1 `2026-12-08` IDs). `IconBuildInventory.matchesSourceIdentity`,
+`IconPackUpdateNotice`, `IconPackCatalogState`, `StatusIconPackDestination`,
+`ActiveIconPackPresentation`, `ColorOsSettings`, `MonetDestinationScreen`, and
+`CustomIconGeometry` match both current and `legacyIds` so v1-to-v2 in-place
+upgrades retain active `ColorOS · ART+` state, Status routing, and saved custom
+icon geometry without false update prompts.
 
 The first scan removes only `cache/builtin-icon-packs`, the old regenerable
 per-version copies. It does not touch `noBackupFilesDir/icon-packs`, app settings,
@@ -78,20 +90,32 @@ assets, so private-cache eviction does not require recreating whole packs.
 
 ## Verification checkpoint
 
-- **2026-12-08 (`bizVersion=70117`, 1,285 ColorOS packages)**:
+- **2026-12-08 v2 Schema 2 (`bizVersion=70117`, 1,285 ColorOS packages)**:
+  11 profiles (10 `PRIMARY` + 1 `FALLBACK`), `4,690` unique objects (`4,649`
+  `STORED` lossless WebP/PNG + `41` `DEFLATED` XML/JSON) packed into
+  `objects.kicons` = **`38,385,598 B` (`36.61 MiB`, `STORED`)** and
+  `catalog.json` = `1,729,745 B` raw / **`624,469 B` (`0.60 MiB`) compressed**.
+  Signed Release APK drops from **`121.07 MiB`** (`126,952,171 B`) to
+  **`61.11 MiB`** (`64,075,251 B`, **`-59.96 MiB` / `-49.5%`**), verified by
+  `checks.py` (`i18n`, `117` stdlib script tests, `55` ColorOS tool tests),
+  `2,547` host JVM tests (`:build-logic:check`, `:app:testDebugUnitTest`),
+  `:app:lintDebug`, clean-checkout `:app:assembleDebug` without `.artifacts/`,
+  and `:app:assembleRelease :app:lintRelease`.
+- **2026-12-08 v1 baseline (`bizVersion=70117`, 1,285 ColorOS packages)**:
   11 profiles (10 selectable and one hidden `coloros-runtime-fallback`), **21,139**
   path references, and **5,833** unique original objects (**124,178,436** raw unique
   bytes). Independent original ZIPs total **244,137,542** bytes (`232.8 MiB`); the
-  deduplicated `objects.kicons` payload is **100,479,814** bytes (`95.8 MiB`) and
-  the uncompressed `catalog.json` index is **3,118,518** bytes (`3.0 MiB`).
+  deduplicated `objects.kicons` payload was **100,479,814** bytes (`95.8 MiB`) and
+  the uncompressed `catalog.json` index was **3,118,518** bytes (`3.0 MiB`).
 - **Historical 2026-11-04 baseline (575 ColorOS packages)**:
   11 profiles, 11,826 path references, and 3,121 unique original objects
   (89,675,089 raw bytes). Independent original ZIPs totaled 125,157,499 bytes;
   the shared `objects.kicons` payload was 52,911,031 bytes and `catalog.json` was
   1,733,564 bytes.
 
-The final APK's actual stored contribution must include both entries, rather
-than counting only object payload. No PNG/WebP transcoding is used.
+The final APK's actual stored contribution includes both entries; lossless WebP
+uses exact RGBA preservation (`Pillow lossless=True, exact=True, quality=100,
+method=6`), byte-equivalent in ratio to `cwebp -lossless -exact -z 9`.
 
 Host tests cover byte-exact per-path roundtrips, cross-profile deduplication,
 determinism and unchanged originals, optional empty input, unsafe/duplicate

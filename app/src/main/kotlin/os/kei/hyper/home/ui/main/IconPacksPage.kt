@@ -166,10 +166,19 @@ internal fun IconPacksPage(
             expectedBaseSourceId = activeFallbackSource?.id,
             expectedFingerprint = currentFingerprint,
           )
+          val staticModeBadge = when (activeTheme?.staticAppearanceMode) {
+            os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.LIGHT,
+            os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.DARK ->
+              stringResource(R.string.icon_pack_static_appearance_active_badge)
+            os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.PAUSED_PRIMARY ->
+              stringResource(R.string.icon_pack_static_appearance_paused_badge)
+            else -> null
+          }
           SystemIconThemeCard(
             runtime = runtime,
             activePack = activePack,
             statusBadge = statusBadge,
+            staticAppearanceBadge = staticModeBadge,
             colorOsFallbackCount = colorOsFallbackCount,
             appliedFallback = source?.systemFallback,
             selectedFallback = preferences.systemIconFallback,
@@ -333,6 +342,11 @@ internal fun IconPacksPage(
         }
         item("appearance") {
           Column(Modifier.fillMaxWidth().os4ContentSize()) {
+            val hasNativePackInSection = section == "imported" && state.packs.any {
+              it.pack.source is IconPackSource.Imported &&
+                (it.pack.format == os.kei.hyper.home.iconpack.IconPackFormat.MIUI_MTZ ||
+                  it.pack.format == os.kei.hyper.home.iconpack.IconPackFormat.MIUI_ICONS)
+            }
             IconPackAppearancePreference(
               preferences.iconPackAppearance,
               model.preferences::setIconPackAppearance,
@@ -344,6 +358,7 @@ internal fun IconPacksPage(
               darkIconDimmingScope = preferences.darkIconDimmingScope,
               onDarkIconDimmingChange = model.preferences::setDarkIconDimming,
               onDarkIconDimmingScopeChange = model.preferences::setDarkIconDimmingScope,
+              forceShowStatic = hasNativePackInSection,
             )
             Os4AnimatedVisibility(!state.importing && state.importName != null) {
               PackInfoCard(

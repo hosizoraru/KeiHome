@@ -5,9 +5,22 @@ import org.junit.Test
 
 class SystemIconThemeReportTest {
   @Test fun snapshotKeySurvivesTheRuntimeTransport() {
-    val report = SystemIconThemeReport(SystemIconThemeReport.Source.THEME, "ColorOS", "/data/system/theme/icons",
-      4, 2, true, "revision", "local", "hash", "a".repeat(64), "2.3:night | \u7248")
-    assertEquals(11, report.encode().split(':').size)
+    val report = SystemIconThemeReport(
+      SystemIconThemeReport.Source.THEME,
+      "ColorOS",
+      "/data/system/theme/icons",
+      4,
+      2,
+      true,
+      "revision",
+      "local",
+      "hash",
+      "a".repeat(64),
+      "2.3:night | \u7248",
+      SystemIconThemeReport.StaticAppearanceMode.LIGHT,
+      1_700_000_000_000L,
+    )
+    assertEquals(13, report.encode().split(':').size)
     assertEquals(report, SystemIconThemeReport.decode(report.encode()))
   }
   @Test fun olderJavaTargetsRemainReadableDuringHotReload() {
@@ -74,5 +87,35 @@ class SystemIconThemeReportTest {
     assertEquals(SystemIconThemeReport.Source.DEFAULT, result.source)
     assertNull(result.title)
     assertNull(result.version)
+  }
+
+  @Test fun decodePreservesBackwardCompatibilityAcrossLegacyFieldCountsAndAppliedOverride() {
+    val full = SystemIconThemeReport(
+      source = SystemIconThemeReport.Source.THEME,
+      title = "Pebble",
+      archivePath = "/data/system/theme/icons",
+      resourceCount = 10,
+      nightResourceCount = 4,
+      complete = true,
+      revision = "ino=1:2:2026-01-01T00:00:00Z:1",
+      localId = "local",
+      nativeHash = "hash",
+      previewKey = "b".repeat(64),
+      version = "1.0",
+      staticAppearanceMode = SystemIconThemeReport.StaticAppearanceMode.PAUSED_PRIMARY,
+      appliedAtMillisOverride = 1_750_000_000_000L,
+    )
+    assertEquals(1_750_000_000_000L, full.appliedAtMillis)
+    val fields = full.encode().split(':')
+    assertEquals(13, fields.size)
+    assertEquals(SystemIconThemeReport.StaticAppearanceMode.NONE,
+      SystemIconThemeReport.decode(fields.take(7).joinToString(":"))?.staticAppearanceMode)
+    assertEquals("hash", SystemIconThemeReport.decode(fields.take(9).joinToString(":"))?.nativeHash)
+    assertEquals("b".repeat(64), SystemIconThemeReport.decode(fields.take(10).joinToString(":"))?.previewKey)
+    assertEquals("1.0", SystemIconThemeReport.decode(fields.take(11).joinToString(":"))?.version)
+    assertEquals(SystemIconThemeReport.StaticAppearanceMode.PAUSED_PRIMARY,
+      SystemIconThemeReport.decode(fields.take(12).joinToString(":"))?.staticAppearanceMode)
+    assertNull(SystemIconThemeReport.decode(fields.take(12).joinToString(":"))?.appliedAtMillisOverride)
+    assertEquals(full, SystemIconThemeReport.decode(full.encode()))
   }
 }

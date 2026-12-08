@@ -339,4 +339,57 @@ class ThemeImportBridgeTest {
     assertEquals(null, cache.resolve(userId = 0, generation = 2L) { lookups++; null })
     assertEquals(4, lookups)
   }
+
+  @Test fun appearancePrimaryResolverDoesNotCacheUnavailableAndClearResetsSameStampCache() {
+    val active = java.io.File.createTempFile("keihome-appearance-resolver-", ".zip").apply {
+      deleteOnExit()
+      writeBytes(byteArrayOf(0x50, 0x4B, 0x05, 0x06))
+    }
+    val resolver = AppearancePrimaryResolver(ActiveIconTheme(activeIcons = active))
+    var lookups = 0
+    val known = ThemeAppearanceVariants.ActiveAppearanceStatus(
+      mode = os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.LIGHT,
+      primarySha256 = "a".repeat(64),
+      primaryNightCount = 5,
+      appliedAtMillis = 1_700_000_000_000L,
+    )
+
+    // Unavailable must never be negatively cached for the archive stamp.
+    assertEquals(null, resolver.resolveStatus { lookups++; NativeIconPackManager.AppearancePrimaryQueryResult.Unavailable })
+    assertEquals(known, resolver.resolveStatus { lookups++; NativeIconPackManager.AppearancePrimaryQueryResult.Known(known) })
+    assertEquals(2, lookups)
+
+    // Known is cached while stamp is unchanged.
+    assertEquals(known, resolver.resolveStatus { lookups++; NativeIconPackManager.AppearancePrimaryQueryResult.Unavailable })
+    assertEquals(2, lookups)
+
+    // clear() forces a fresh lookup on the exact same archive stamp.
+    resolver.clear()
+    val updated = known.copy(mode = os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.DARK)
+    assertEquals(updated, resolver.resolveStatus { lookups++; NativeIconPackManager.AppearancePrimaryQueryResult.Known(updated) })
+    assertEquals(3, lookups)
+  }
+
+  @Test fun selectStatusQueryUsesFullStatusByDefaultAndRespectsLegacyOverrideOnlyWhenSupplied() {
+    val expected = ThemeAppearanceVariants.ActiveAppearanceStatus(
+      mode = os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.DARK,
+      primarySha256 = "b".repeat(64),
+      primaryNightCount = 515,
+      appliedAtMillis = 1_720_000_000_000L,
+    )
+    val defaultRes = selectAppearanceStatusQuery(
+      statusLookup = null,
+      legacyLookup = null,
+      defaultStatusLookup = { NativeIconPackManager.AppearancePrimaryQueryResult.Known(expected) },
+    )
+    assertEquals(NativeIconPackManager.AppearancePrimaryQueryResult.Known(expected), defaultRes)
+
+    val legacyRes = selectAppearanceStatusQuery(
+      statusLookup = null,
+      legacyLookup = { "c".repeat(64) },
+      defaultStatusLookup = { error("Should not be called when legacy override supplied") },
+    ) as NativeIconPackManager.AppearancePrimaryQueryResult.Known
+    assertEquals("c".repeat(64), legacyRes.status.primarySha256)
+    assertEquals(-1, legacyRes.status.primaryNightCount)
+  }
 }

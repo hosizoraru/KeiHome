@@ -26,4 +26,12 @@
     <string name="icon_pack_appearance_dim_note">使用浅色资源，夜间按 ColorOS 默认风格调暗至 214/255，不使用深色资源；明暗切换需桌面支持。</string>
     <string name="icon_pack_appearance_preview_note">下次导入预览：上为系统浅色，下为系统深色，按当前选项显示。</string>
     <string name="icon_pack_appearance_snapshot_note">支持的 ColorOS 日期、时钟与 Monet 配色可实时更新。其他图标按已安装应用转换；新增应用或来源更新后需重新导入。</string>
+    <string name="icon_pack_coloros_brightness_title">亮暗色显示</string>
+    <string name="icon_pack_coloros_brightness_summary">跟随 ColorOS 原生风格控制日夜显示与暗色调暗</string>
+    <string name="icon_pack_coloros_brightness_system">暗色模式下调暗</string>
+    <string name="icon_pack_coloros_brightness_light">始终亮色</string>
+    <string name="icon_pack_coloros_brightness_dark">始终暗色</string>
+    <string name="icon_pack_coloros_night_shadow_note">夜影为固定深色风格，无需切换亮暗色。</string>
+    <string name="icon_pack_static_appearance_active_badge">静态双副本生效中</string>
+    <string name="icon_pack_static_appearance_paused_badge">Monet 暂用动态主包</string>
 </resources>

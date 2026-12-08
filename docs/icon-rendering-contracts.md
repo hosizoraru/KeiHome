@@ -147,6 +147,32 @@ snapshots and the switch to finished 72dp Classic system fallback artwork.
 The update notice requests regeneration for older Classic fallback or native
 generic Monet output. Schema 31 uses the same manifest rows as schema 30.
 
+Generation schema 32 marks `ColorOsNativeDarkPolicy` across the three light-only
+ColorOS styles (`material`, `pebble`, `daylight`) for non-`LIGHT` appearances:
+- `IconPackEntry.hasDedicatedNightArtwork()` unifies dark detection across
+  `TelegramChannelIcons` and `IconPackRenderer`.
+- `ColorSpace` (including Display P3) is preserved across `IconMaskPolicy.clip()`,
+  `IconPackPreviewRepository` (`applyColorOsStyleMask` / `dimBitmap`), and
+  `PublishedDarkIconDimming.dimPngBytes()`.
+- `PublishedDarkIconDimming.apply()` checks `nativelyDimmedNames` unconditionally
+  across both `UNADAPTED_ONLY` and `ALL`, verifies `NativePaletteIcon.isKnownManifest()`
+  before flattening `PALETTE_SELECTOR`, and removes replaced selector/pair files
+  (including orphan `night.png` / `{0,1}.png`) via `onReplaced` -> `excludeReplaced`.
+- `PublishedExtraIcons`, `PublishedGenericMonet`, and `IconPackHandoff` thread
+  ColorOS style masks, `customDarkAdaptedNames`, and `dimmedAnimatingNames`
+  uniformly.
+- `ActiveIconTheme.countArchiveNightResources` excludes byte-identical
+  `nightmode/` pairs while counting differing `fancy_icons/`, dynamic
+  `#__darkmode`, and dark `layer_animating_icons/` entries; `ThemeAppearanceVariants`
+  and `MonetColorSynchronizer` preserve `primarySha256`, `appliedAtMillis`, and
+  `nightResourceCount` across Light/Dark `dark.icons` swaps (falling back to
+  private `lightCopy` in `DARK` mode when primary FUSE metadata is unavailable).
+- Verified end-to-end on Xiaomi 17 Pro (`pandora`, `OS4.0.8.0.XBLCNXM`, signed
+  Release `121001200` via API 102 hot reload): ColorOS `Pebble` and `Material`
+  achieved crisp edges (0 white-rim/square-corner defects), `29–35ms` Light/Dark
+  fast-swaps without launcher restart, exact `0.839` (`214/255`) single-pass
+  archive dim ratios, and identical `581 / 515` counts across Dark and Light modes.
+
 Historical generation schemas remain readable.
 
 ## Monet coverage and application

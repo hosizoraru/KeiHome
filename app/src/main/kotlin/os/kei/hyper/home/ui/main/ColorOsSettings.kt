@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.ColorOsStyle
+import os.kei.hyper.home.data.DarkIconDimmingConfig
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4Motion
 import os.kei.hyper.home.ui.components.os4Clickable
@@ -86,7 +87,7 @@ internal fun ColorOsSettings(model: HomeViewModel) {
             (preview?.pack?.entries?.firstOrNull { it.component?.packageName == "com.android.camera" }
               ?: preview?.previewEntries?.firstOrNull())?.let {
               PackStyleThumbnail(preview!!.pack, it, model.packPreviews, preferences.iconPackAppearance,
-                preferences.darkIconDimmingConfig)
+                DarkIconDimmingConfig.OFF)
             }
             Text(stringResource(colorOsStyleLabel(option)), style = MiuixTheme.textStyles.footnote2,
               color = labelColor)
@@ -102,7 +103,7 @@ internal fun ColorOsSettings(model: HomeViewModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
               previewCard.previewEntries.forEach { entry ->
                 PackIconPair(previewCard.pack, entry, model.packPreviews, preferences.iconPackAppearance, Modifier.weight(1f), compact = true,
-                  darkIconDimming = preferences.darkIconDimmingConfig)
+                  darkIconDimming = DarkIconDimmingConfig.OFF)
               }
             }
           }
@@ -115,14 +116,26 @@ internal fun ColorOsSettings(model: HomeViewModel) {
           color = MiuixTheme.colorScheme.onSurfaceSecondary)
       }
     }
-    IconPackAppearancePreference(preferences.iconPackAppearance,
-      model.preferences::setIconPackAppearance, !busy, compact = true,
-      staticAppearance = preferences.staticAppearanceIcons,
-      onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons,
-      darkIconDimming = preferences.darkIconDimming,
-      darkIconDimmingScope = preferences.darkIconDimmingScope,
-      onDarkIconDimmingChange = model.preferences::setDarkIconDimming,
-      onDarkIconDimmingScopeChange = model.preferences::setDarkIconDimmingScope)
+    Os4AnimatedVisibility(style != ColorOsStyle.NIGHT_SHADOW) {
+      IconPackAppearancePreference(
+        appearance = preferences.iconPackAppearance,
+        onChange = model.preferences::setIconPackAppearance,
+        enabled = !busy,
+        compact = true,
+        staticAppearance = preferences.staticAppearanceIcons,
+        onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons,
+        colorOsNativeLabels = true,
+      )
+    }
+    Os4AnimatedVisibility(style == ColorOsStyle.NIGHT_SHADOW) {
+      Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+        Text(
+          stringResource(R.string.icon_pack_coloros_night_shadow_note),
+          style = MiuixTheme.textStyles.footnote1,
+          color = MiuixTheme.colorScheme.onSurfaceSecondary,
+        )
+      }
+    }
     Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
       SwitchPreference(title = stringResource(R.string.pack_art_plus),
         summary = stringResource(R.string.pack_art_summary), checked = preferences.colorOsArtPlus,

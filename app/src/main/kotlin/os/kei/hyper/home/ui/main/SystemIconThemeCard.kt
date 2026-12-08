@@ -72,6 +72,7 @@ internal fun SystemIconThemeCard(
   runtime: RuntimeStatusUiState,
   activePack: ActiveIconPackSummary = ActiveIconPackSummary(),
   statusBadge: String? = null,
+  staticAppearanceBadge: String? = null,
   colorOsFallbackCount: Int = 0,
   appliedFallback: SystemIconFallbackManifest? = null,
   selectedFallback: SystemIconFallback = SystemIconFallback.DEFAULT,
@@ -205,6 +206,14 @@ internal fun SystemIconThemeCard(
                   color = contentColor,
                   compact = true,
                   modifier = Modifier.align(Alignment.CenterVertically).testTag("status.overview.version"),
+                )
+              }
+              if (staticAppearanceBadge != null) {
+                MetadataPill(
+                  label = staticAppearanceBadge,
+                  color = contentColor,
+                  compact = true,
+                  modifier = Modifier.align(Alignment.CenterVertically),
                 )
               }
               if (statusBadge != null) {

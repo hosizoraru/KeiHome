@@ -44,6 +44,7 @@ import os.kei.hyper.home.iconpack.IconPackFormat
 import os.kei.hyper.home.iconpack.IconPackPreviewRepository
 import os.kei.hyper.home.iconpack.IconPackPreviews
 import os.kei.hyper.home.iconpack.IconPackSource
+import os.kei.hyper.home.iconpack.effectiveDarkIconDimming
 import os.kei.hyper.home.status.NativeIconImportReport
 import os.kei.hyper.home.status.openNativeThemeDetail
 import os.kei.hyper.home.ui.components.KeiHomeIconButton
@@ -348,12 +349,19 @@ internal fun PackIconPair(
   val darkArtwork = if (appearance.sourceDarkMode(true)) preview?.dark else preview?.light
   val light = remember(lightArtwork) { lightArtwork?.asImageBitmap() }
   val dark = remember(darkArtwork) { darkArtwork?.asImageBitmap() }
-  val hasDedicatedDark = appearance.normalized() != IconPackAppearance.LIGHT &&
-    entry.dark != null && entry.dark != entry.light
-  val shouldDimAtNight = appearance == IconPackAppearance.DIM_AT_NIGHT ||
-    darkIconDimming.shouldDim(hasDedicatedDark)
-  val nightFilter = remember(shouldDimAtNight) {
-    if (shouldDimAtNight) {
+  val effectiveDim = effectiveDarkIconDimming(pack, appearance, darkIconDimming)
+  val hasDedicatedDark = preview?.hasDedicatedDark ?: (
+    appearance.normalized() != IconPackAppearance.LIGHT &&
+      (entry.hasDedicatedNightArtwork() || pack.colorOsProfile?.isIntrinsicallyDark == true)
+    )
+  val darkNativelyDimmed = preview?.darkNativelyDimmed == true
+  val applyExtraDimFilter = if (appearance.sourceDarkMode(true) && darkNativelyDimmed) {
+    false
+  } else {
+    appearance == IconPackAppearance.DIM_AT_NIGHT || effectiveDim.shouldDim(hasDedicatedDark)
+  }
+  val nightFilter = remember(applyExtraDimFilter) {
+    if (applyExtraDimFilter) {
       ColorFilter.lighting(Color(IconPackAppearance.DIM_COLOR_MULTIPLY).copy(alpha = 1f), Color.Black)
     } else null
   }
@@ -362,8 +370,9 @@ internal fun PackIconPair(
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    val appearances = if (distinctOnly && entry.light == entry.dark && !shouldDimAtNight) listOf(light to false)
-    else listOf(light to false, dark to true)
+    val appearances = if (distinctOnly && !hasDedicatedDark && !darkNativelyDimmed && !applyExtraDimFilter) {
+      listOf(light to false)
+    } else listOf(light to false, dark to true)
     val appDark = LocalKeiHomeDarkTheme.current
     appearances.forEach { (bitmap, isDark) ->
       val iconSize = if (compact) 32.dp else 50.dp
@@ -411,16 +420,21 @@ internal fun PackStyleThumbnail(
   val configuration = LocalConfiguration.current
   val appDark = LocalKeiHomeDarkTheme.current
   val dark = appearance.sourceDarkMode(appDark)
-  val hasDedicatedDark = appearance.normalized() != IconPackAppearance.LIGHT &&
-    entry.dark != null && entry.dark != entry.light
-  val dimFilter = remember(appDark, appearance, darkIconDimming, hasDedicatedDark) {
-    if (appDark && (appearance == IconPackAppearance.DIM_AT_NIGHT || darkIconDimming.shouldDim(hasDedicatedDark))) {
-      ColorFilter.lighting(Color(IconPackAppearance.DIM_COLOR_MULTIPLY).copy(alpha = 1f), Color.Black)
-    } else null
-  }
   val maskRevision by repository.revision.collectAsStateWithLifecycle()
   val preview by key(pack.id, pack.source, entry, configuration.toString(), maskRevision) {
     produceState<IconPackPreviews?>(null) { value = repository.load(pack, entry, 144) }
+  }
+  val effectiveDim = effectiveDarkIconDimming(pack, appearance, darkIconDimming)
+  val hasDedicatedDark = preview?.hasDedicatedDark ?: (
+    appearance.normalized() != IconPackAppearance.LIGHT &&
+      (entry.hasDedicatedNightArtwork() || pack.colorOsProfile?.isIntrinsicallyDark == true)
+    )
+  val darkNativelyDimmed = preview?.darkNativelyDimmed == true
+  val dimFilter = remember(appDark, appearance, effectiveDim, hasDedicatedDark, darkNativelyDimmed) {
+    val alreadyDimmed = dark && darkNativelyDimmed
+    if (appDark && !alreadyDimmed && (appearance == IconPackAppearance.DIM_AT_NIGHT || effectiveDim.shouldDim(hasDedicatedDark))) {
+      ColorFilter.lighting(Color(IconPackAppearance.DIM_COLOR_MULTIPLY).copy(alpha = 1f), Color.Black)
+    } else null
   }
   val artwork = if (dark) preview?.dark else preview?.light
   val bitmap = remember(artwork) { artwork?.asImageBitmap() }

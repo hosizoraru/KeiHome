@@ -278,4 +278,28 @@ class TelegramChannelIconsTest {
 
   private fun archive(path: String, night: IconNightMode = IconNightMode.ANY) =
     IconPackArtwork.Archive(listOf(variant(path, night)))
+
+  @Test fun schema2SharedArchiveReportsDedicatedNightArtworkOnlyWhenNightVariantPresent() {
+    val withNight = IconPackEntry(
+      key = "com.example.shared",
+      light = archive("res/drawable/icon.png", IconNightMode.ANY),
+      dark = archive("res/drawable-night/icon.png", IconNightMode.DARK),
+    )
+    val anyOnly = IconPackEntry(
+      key = "com.example.anyonly",
+      light = archive("res/drawable/icon.png", IconNightMode.ANY),
+      dark = archive("res/drawable/icon.png", IconNightMode.ANY),
+    )
+    val missingDark = IconPackEntry(
+      key = "com.example.dayonly",
+      light = archive("res/drawable/icon.png", IconNightMode.ANY),
+      dark = null,
+    )
+    assertTrue(withNight.hasDedicatedNightArtwork())
+    assertTrue(TelegramChannelIcons.declaredNight(withNight))
+    assertFalse(anyOnly.hasDedicatedNightArtwork())
+    assertFalse(TelegramChannelIcons.declaredNight(anyOnly))
+    assertFalse(missingDark.hasDedicatedNightArtwork())
+    assertFalse(TelegramChannelIcons.declaredNight(missingDark))
+  }
 }

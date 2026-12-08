@@ -19,14 +19,29 @@ class ThemeAppearanceVariantsTest {
   private val third = record('g')
 
   @Test fun keepsTheNewestRecordsWhenNoneIsApplied() {
-    assertEquals(listOf(second, third), ThemeAppearanceVariants.retain(listOf(first, second), null, third))
+    assertEquals(
+      listOf(second, third),
+      ThemeAppearanceVariants.retain(listOf(first, second), null, third, maxRecords = 2),
+    )
   }
 
   @Test fun anAppliedOlderImportOutlivesNewerOnes() {
     // Pack one is applied; packs two and three were only imported.
-    val afterSecond = ThemeAppearanceVariants.retain(listOf(first), first, second)
+    val afterSecond = ThemeAppearanceVariants.retain(listOf(first), first, second, maxRecords = 2)
     assertEquals(listOf(first, second), afterSecond)
-    assertEquals(listOf(first, third), ThemeAppearanceVariants.retain(afterSecond, first, third))
+    assertEquals(
+      listOf(first, third),
+      ThemeAppearanceVariants.retain(afterSecond, first, third, maxRecords = 2),
+    )
+  }
+
+  @Test fun defaultCapacityRetainsSixRecordsWithAppliedPinned() {
+    val r4 = record('j')
+    val r5 = record('m')
+    val r6 = record('p')
+    val r7 = record('s')
+    val retained = ThemeAppearanceVariants.retain(listOf(first, second, third, r4, r5, r6), first, r7)
+    assertEquals(listOf(third, r4, r5, r6, first, r7), retained)
   }
 
   @Test fun reimportReplacesTheEarlierRecordOfTheSamePrimary() {
@@ -136,6 +151,36 @@ class ThemeAppearanceVariantsTest {
       assertEquals(3, removedSecond) // protectedMtz, protectedUuid, legacyImport
       assertFalse(legacyImport.exists())
       assertTrue(activeIcons.exists())
+    } finally {
+      root.deleteRecursively()
+    }
+  }
+
+  @Test fun nightCountFallsBackToLightCopyInDarkModeWhenPrimaryUnreadableAndNeverCachesDarkIcons() {
+    val root = Files.createTempDirectory("night-count-fallback").toFile()
+    try {
+      val primary = File(root, "primary.mrc")
+      val light = File(root, "light.icons").apply { writeText("light") }
+      val activeDark = File(root, "dark.icons").apply { writeText("dark") }
+
+      val fromLight = ThemeAppearanceVariants.resolvePrimaryNightCount(
+        primaryFile = null,
+        lightCopy = light,
+        mode = os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.DARK,
+        active = activeDark,
+        countArchive = { file -> if (file == light) 515 else 30 },
+      )
+      assertEquals(515, fromLight)
+
+      // When both primary and lightCopy are absent in DARK mode, never return active dark.icons count.
+      val darkWithoutLight = ThemeAppearanceVariants.resolvePrimaryNightCount(
+        primaryFile = primary,
+        lightCopy = null,
+        mode = os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.DARK,
+        active = activeDark,
+        countArchive = { file -> if (file == primary) null else 30 },
+      )
+      assertEquals(-1, darkWithoutLight)
     } finally {
       root.deleteRecursively()
     }

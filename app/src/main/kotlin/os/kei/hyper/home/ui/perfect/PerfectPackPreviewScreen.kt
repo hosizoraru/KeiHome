@@ -148,7 +148,7 @@ internal fun PerfectPackPreviewScreen(vm: HomeViewModel, onBack: () -> Unit, onO
       val label = labels[identity] ?: entry.component?.packageName?.let(labels::get)
       PerfectPreviewListItem(entry.key, identity, label,
         listOfNotNull(entry.component?.packageName, entry.component?.className),
-        label != null, entry.quietSnapshot, entry.dark != null && entry.dark != entry.light)
+        label != null, entry.quietSnapshot, entry.hasDedicatedNightArtwork())
     }
   }
   val projectionScope = remember(SnapshotIdentity(pack), SnapshotIdentity(rows)) { Any() }
@@ -238,7 +238,7 @@ internal fun PerfectPackPreviewScreen(vm: HomeViewModel, onBack: () -> Unit, onO
               }
               MetadataPill(stringResource(if (entry.quietSnapshot) R.string.perfect_icons_preview_snapshot
                 else R.string.perfect_icons_preview_static), MiuixTheme.colorScheme.onSurfaceSecondary)
-              if (entry.dark != null && entry.dark != entry.light)
+              if (entry.hasDedicatedNightArtwork())
                 MetadataPill(stringResource(R.string.perfect_icons_preview_dark), MiuixTheme.colorScheme.primary)
             }) { mode ->
             IconPreviewComparison(mode) { dark, slotModifier ->
@@ -279,7 +279,7 @@ internal fun PerfectPackPreviewScreen(vm: HomeViewModel, onBack: () -> Unit, onO
               MetadataPill(stringResource(perfectNightModeLabel(state.options)), MiuixTheme.colorScheme.onSurfaceSecondary)
             }
             pack?.let { current ->
-              (visible.firstOrNull { !it.quietSnapshot && it.dark != null && it.dark != it.light }
+              (visible.firstOrNull { !it.quietSnapshot && it.hasDedicatedNightArtwork() }
                 ?: visible.firstOrNull { !it.quietSnapshot && it.light != null })?.let { sample ->
                 PackIconPair(current, sample, vm.packPreviews, IconPackAppearance.SYSTEM,
                   Modifier.width(58.dp), distinctOnly = true)
@@ -333,7 +333,7 @@ internal fun PerfectPackPreviewScreen(vm: HomeViewModel, onBack: () -> Unit, onO
                 color = MiuixTheme.colorScheme.onSurfaceSecondary)
               MetadataPill(stringResource(if (entry.quietSnapshot) R.string.perfect_icons_preview_snapshot
                 else R.string.perfect_icons_preview_static), MiuixTheme.colorScheme.onSurfaceSecondary)
-              if (entry.dark != null && entry.dark != entry.light)
+              if (entry.hasDedicatedNightArtwork())
                 MetadataPill(stringResource(R.string.perfect_icons_preview_dark),
                   MiuixTheme.colorScheme.primary)
             }

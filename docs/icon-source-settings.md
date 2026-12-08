@@ -44,17 +44,19 @@ or a different appearance, cannot become the Apply button for Inspiration.
 
 ## Color behavior
 
-ColorOS source `isDarkModeEnable()` is restricted to the Classic position. Its
-0xD6 multiplier must not be indiscriminately applied to every other style.
-Original application resources are still resolved separately for light/night.
-An explicit night-dim appearance applies the requested 214/255 treatment.
-
-The three selectable appearance choices affect source selection and the published
-palette: follow system, always light, and always dark. Dark-mode dimming
-(`darkIconDimming` and scope `UNADAPTED_ONLY` / `ALL`, Schema 27+) is configured
-independently from appearance selection; legacy `DIM_AT_NIGHT` v2/v3 values
-auto-migrate on upgrade. Forced-appearance choices persist in the backward-compatible
-encoding; historical v1/v2 values remain readable.
+ColorOS native styles use `ColorOsNativeDarkPolicy` rather than piggybacking on
+generic `darkIconDimming`: `Classic` ships dedicated dark redraws (with `0xD6`
+night dimming on fallbacks and day-only entries), `Daylight`, `Material`, and
+`Pebble` apply single-pass `214/255` dark dimming under `"暗色模式下调暗"` without
+double-dimming in publication, and `Night Shadow` stays fixed dark. On Monet
+`Inspiration` (`includePalette = true`) and non-ColorOS converted/native packs,
+`darkIconDimming` (`UNADAPTED_ONLY` / `ALL`, Schema 27+) applies independently;
+in `"始终深色"` (`DARK`), converted packs keep `effectiveDarkIconDimming = OFF`
+unless native (`MIUI_MTZ`/`MIUI_ICONS`), and native `.mtz`/`.icons` packs retain
+`"静态明暗切换"` under `LIGHT`/`DARK` as well. Legacy `DIM_AT_NIGHT` v2/v3 values
+auto-migrate on upgrade, and `effectiveStaticAppearanceEnabled` keeps `Stage B`
+update detection synchronized with `ActiveIconTheme` / `ThemeAppearanceVariants`
+`staticAppearanceMode` (`NONE`, `LIGHT`, `DARK`, `PAUSED_PRIMARY`).
 
 ColorOS Inspiration is an independently implemented two-tone interpretation,
 not a claim of a byte-identical port of the proprietary color engine. HCT tonal

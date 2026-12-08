@@ -132,12 +132,18 @@ class ConvertedAppearanceVariantsTest {
     assertEquals(writes, store.writes)
   }
 
-  @Test fun rejectsMalformedOrDegenerateDigests() {
+  @Test fun rejectsMalformedOrPrimaryAliasDigestsAndAcceptsSingleStaticCopy() {
     val runtime = runtime(Variants()) { variants.primary }
-    for (bad in listOf(variants.copy(light = "XYZ"), variants.copy(dark = variants.light),
-      variants.copy(primary = variants.dark))) {
+    for (bad in listOf(
+      variants.copy(light = "XYZ"),
+      variants.copy(light = variants.primary),
+      variants.copy(dark = variants.primary),
+    )) {
       assertThrows(IllegalArgumentException::class.java) { runtime.registerAppearanceVariants(bad) }
     }
     assertFalse(runtime.hasAppearanceVariants())
+
+    runtime.registerAppearanceVariants(variants.copy(dark = variants.light))
+    assertTrue(runtime.hasAppearanceVariants())
   }
 }

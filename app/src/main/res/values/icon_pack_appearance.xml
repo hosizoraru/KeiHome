@@ -26,4 +26,12 @@
     <string name="icon_pack_appearance_dim_note">Uses light artwork, dimmed to 214/255 at night like ColorOS Default style. This is separate from dark artwork; night switching needs launcher support.</string>
     <string name="icon_pack_appearance_preview_note">Next import preview: light system above, dark system below, using the selected brightness.</string>
     <string name="icon_pack_appearance_snapshot_note">Supported ColorOS calendars, clocks and Monet colors update live. Other artwork is converted for installed apps. Import again after adding apps or updating a pack.</string>
+    <string name="icon_pack_coloros_brightness_title">Bright/Dark display</string>
+    <string name="icon_pack_coloros_brightness_summary">ColorOS native day/night appearance and dark-mode dimming</string>
+    <string name="icon_pack_coloros_brightness_system">Dim in dark mode</string>
+    <string name="icon_pack_coloros_brightness_light">Always bright</string>
+    <string name="icon_pack_coloros_brightness_dark">Always dark</string>
+    <string name="icon_pack_coloros_night_shadow_note">Night Shadow uses fixed dark artwork; bright/dark display switching is not needed.</string>
+    <string name="icon_pack_static_appearance_active_badge">Static day/night</string>
+    <string name="icon_pack_static_appearance_paused_badge">Dynamic (Monet)</string>
 </resources>

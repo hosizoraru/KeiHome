@@ -54,7 +54,6 @@ private data class AppsPreviewConfigKey(val densityDpi: Int, val locales: String
 @Immutable
 private data class AppsPrefsSlice(
   val showIconPreviews: Boolean,
-  val staticAppearanceIcons: Boolean,
   val preservedIconPackages: Set<String>,
 )
 
@@ -76,14 +75,22 @@ internal fun AppsPage(
   val colors by monetColorsFlow.collectAsStateWithLifecycle(initialValue = remember(model.monet) { previewColors(model.monet.value.snapshot) })
   val prefsFlow = remember(model.preferences) {
     model.preferences.state.map {
-      AppsPrefsSlice(it.showIconPreviews, it.staticAppearanceIcons, it.preservedIconPackages)
+      AppsPrefsSlice(it.showIconPreviews, it.preservedIconPackages)
     }.distinctUntilChanged()
   }
   val initialPrefs = remember(model.preferences) {
     val cur = model.preferences.state.value
-    AppsPrefsSlice(cur.showIconPreviews, cur.staticAppearanceIcons, cur.preservedIconPackages)
+    AppsPrefsSlice(cur.showIconPreviews, cur.preservedIconPackages)
   }
   val preferences by prefsFlow.collectAsStateWithLifecycle(initialValue = initialPrefs)
+  val staticAppearanceActiveFlow = remember(model.runtime) {
+    model.runtime.map {
+      val mode = it.report?.iconTheme?.staticAppearanceMode
+      mode == os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.LIGHT ||
+        mode == os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.DARK
+    }.distinctUntilChanged()
+  }
+  val staticAppearanceActive by staticAppearanceActiveFlow.collectAsStateWithLifecycle(initialValue = false)
   val options by model.browserOptions.collectAsStateWithLifecycle()
   val frameworkCheckingFlow = remember(model.framework) {
     model.framework.map { it.checking }.distinctUntilChanged()
@@ -191,12 +198,12 @@ internal fun AppsPage(
       }
     }
     items(visible, key = { it.key }, contentType = { "application" }) { row ->
-      val provenance = remember(row, source?.revision, customSelections[row.app.packageName], preferences.staticAppearanceIcons) {
+      val provenance = remember(row, source?.revision, customSelections[row.app.packageName], staticAppearanceActive) {
         resolveAppIconProvenance(
           row = row,
           source = source,
           customSelection = customSelections[row.app.packageName],
-          staticAppearanceEnabled = preferences.staticAppearanceIcons,
+          staticAppearanceEnabled = staticAppearanceActive,
         )
       }
       AppCapabilityCard(
@@ -226,7 +233,7 @@ internal fun AppsPage(
     previewGeneration = scan.previewGeneration,
     configKey = configKey,
     colors = colors,
-    staticAppearanceIcons = preferences.staticAppearanceIcons,
+    staticAppearanceIcons = staticAppearanceActive,
     preservedIconPackages = preferences.preservedIconPackages,
     customSelections = customSelections,
     storeCustomSelections = storeCustomSelections,

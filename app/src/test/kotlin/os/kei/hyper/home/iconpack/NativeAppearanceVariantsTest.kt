@@ -180,4 +180,61 @@ class NativeAppearanceVariantsTest {
     assertEquals(NativeAppearanceVariants.Role.PRIMARY, NativeAppearanceVariants.target(true, true, true))
     assertEquals(NativeAppearanceVariants.Role.LIGHT, NativeAppearanceVariants.target(false, true, false))
   }
+
+  @Test fun singleStaticCopySupportsIdenticalLightAndDarkPaletteOutput() {
+    val identical = linkedMapOf<String, ByteArray>().apply {
+      putAll(NativePaletteIcon.entries(palette, light, light, mono, shape))
+    }
+    val lightOut = File(folder.root, "identical-light.icons")
+    val darkOut = File(folder.root, "identical-dark.icons")
+    val result = NativeAppearanceVariants.write(
+      archive(identical, "identical-source.zip"),
+      lightOut,
+      darkOut,
+      verifyDerived = true,
+    )
+    assertEquals(1, result.flattened)
+    assertArrayEquals(light, read(lightOut).getValue("res/drawable-xxhdpi/$palette.png"))
+    assertArrayEquals(light, read(darkOut).getValue("res/drawable-xxhdpi/$palette.png"))
+  }
+
+  @Test fun excludeReplacedDropsOrphanSelectorAndPairFilesBeforeAppearanceFlattening() {
+    val replacedPaths = listOf(
+      "fancy_icons/$palette/manifest.xml",
+      "fancy_icons/$palette/day.png",
+      "fancy_icons/$palette/night.png",
+      "fancy_icons/$palette/mask.png",
+      "fancy_icons/$palette/bg.png",
+      "res/drawable-xxhdpi/$palette/0.png",
+      "res/drawable-xxhdpi/$palette/1.png",
+    )
+    val written = mapOf(
+      "res/drawable-xxhdpi/$palette.png" to light,
+      "nightmode/res/drawable-xxhdpi/$palette.png" to dark,
+    )
+    val remainingEntries = SpoolIconEntries.open(File(folder.root, "spool").apply { mkdirs() }).use { spool ->
+      ZipFile(archive(generated(), "overlay-base.zip")).use { baseZip ->
+        val overlay = os.kei.hyper.home.status.HandoffArchiveOverlay(baseZip, spool)
+        overlay.putAllInMemory(written)
+        overlay.excludeReplaced(replacedPaths, written.keys)
+        val remaining = overlay.paths().toList()
+        assertTrue("fancy_icons/$palette/night.png" !in remaining)
+        assertTrue("fancy_icons/$palette/manifest.xml" !in remaining)
+        assertTrue("res/drawable-xxhdpi/$palette/0.png" !in remaining)
+        assertTrue("res/drawable-xxhdpi/$palette/1.png" !in remaining)
+        assertTrue("res/drawable-xxhdpi/$palette.png" in remaining)
+        assertTrue("nightmode/res/drawable-xxhdpi/$palette.png" in remaining)
+        remaining.associateWith { path -> overlay.read(path, 1_000_000) {}!! }
+      }
+    }
+    val lightOut = File(folder.root, "post-replace-light.icons")
+    val darkOut = File(folder.root, "post-replace-dark.icons")
+    val writeResult = NativeAppearanceVariants.write(
+      archive(remainingEntries, "clean-replaced.zip"),
+      lightOut,
+      darkOut,
+      verifyDerived = true,
+    )
+    assertEquals(1, writeResult.flattened)
+  }
 }

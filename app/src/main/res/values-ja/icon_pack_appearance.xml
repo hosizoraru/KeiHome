@@ -26,4 +26,12 @@
     <string name="icon_pack_appearance_dim_note">ライト素材を夜間に 214/255 へ減光します（ColorOS の標準スタイル相当）。ダーク素材とは別です。切り替えにはホーム側の対応が必要です。</string>
     <string name="icon_pack_appearance_preview_note">次回取り込みのプレビューです。上段はシステムがライト時、下段はダーク時。選択した明暗で表示します。</string>
     <string name="icon_pack_appearance_snapshot_note">対応する ColorOS の日付・時計・Monet 配色はリアルタイムに更新します。その他はインストール済みアプリ用に変換するため、アプリ追加や元パック更新後は再インポートしてください。</string>
+    <string name="icon_pack_coloros_brightness_title">明暗表示</string>
+    <string name="icon_pack_coloros_brightness_summary">ColorOS ネイティブの明暗表示とダーク時減光を制御します</string>
+    <string name="icon_pack_coloros_brightness_system">ダークモードで暗くする</string>
+    <string name="icon_pack_coloros_brightness_light">常にライト</string>
+    <string name="icon_pack_coloros_brightness_dark">常にダーク</string>
+    <string name="icon_pack_coloros_night_shadow_note">ナイトシャドウは常時ダークスタイルのため、明暗の切り替えは不要です。</string>
+    <string name="icon_pack_static_appearance_active_badge">静的ライト/ダーク有効</string>
+    <string name="icon_pack_static_appearance_paused_badge">Monetのため動的版</string>
 </resources>

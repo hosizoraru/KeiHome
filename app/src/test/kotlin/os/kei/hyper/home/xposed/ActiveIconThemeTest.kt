@@ -233,7 +233,7 @@ class ActiveIconThemeTest {
     requireNotNull(day.parentFile).mkdirs()
     requireNotNull(night.parentFile).mkdirs()
     day.writeBytes(png())
-    night.writeBytes(png())
+    night.writeBytes(png(tag = 1))
     val report = reader().describe()
     assertTrue(report.complete)
     assertEquals(1, report.resourceCount)
@@ -247,7 +247,7 @@ class ActiveIconThemeTest {
     archive(active, mapOf(
       "description.xml" to "<MIUI-Theme><title>Community icons</title></MIUI-Theme>".toByteArray(),
       "res/drawable/com.sample.app.png" to png(),
-      "nightmode/res/drawable/com.sample.app.png" to png(),
+      "nightmode/res/drawable/com.sample.app.png" to png(tag = 2),
     ))
     val report = index.describe()
     assertEquals(os.kei.hyper.home.status.SystemIconThemeReport.Source.THEME, report.source)
@@ -482,9 +482,9 @@ class ActiveIconThemeTest {
     "<MIUI-Theme><title>$title</title><version>$version</version></MIUI-Theme>".toByteArray()
 
   // Only header recognition is in scope; pixel decoding remains the launcher's responsibility.
-  private fun png(): ByteArray = byteArrayOf(
+  private fun png(tag: Byte = 0): ByteArray = byteArrayOf(
     137.toByte(), 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82,
-    0, 0, 0, 1, 0, 0, 0, 1,
+    0, 0, 0, 1, 0, 0, 0, 1, tag,
   )
 
 
@@ -520,15 +520,74 @@ class ActiveIconThemeTest {
     val primaryHash = "a".repeat(64)
     archive(active, mapOf("res/drawable-xxhdpi/com.sample.app.png" to png()))
     val index = reader()
-    val lightReport = index.describe(primaryIdentity = primaryHash)
+    val lightReport = index.describe(
+      primaryIdentity = primaryHash,
+      staticAppearanceMode = SystemIconThemeReport.StaticAppearanceMode.LIGHT,
+      nightResourceCountOverride = 1,
+      appliedAtMillisOverride = 1_710_000_000_000L,
+    )
+    assertEquals("appearance-primary:$primaryHash", lightReport.revision.substringBefore(';'))
+    assertEquals(1, lightReport.nightResourceCount)
+    assertEquals(SystemIconThemeReport.StaticAppearanceMode.LIGHT, lightReport.staticAppearanceMode)
+    assertEquals(1_710_000_000_000L, lightReport.appliedAtMillisOverride)
+
     val modified = Files.getLastModifiedTime(active.toPath())
     archive(active, mapOf(
       "res/drawable-xxhdpi/com.sample.app.png" to png(),
-      "nightmode/res/drawable-xxhdpi/com.sample.app.png" to png(),
+      "nightmode/res/drawable-xxhdpi/com.sample.app.png" to png(tag = 1),
     ))
     Files.setLastModifiedTime(active.toPath(), FileTime.fromMillis(modified.toMillis() + 5_000))
-    val darkReport = index.describe(primaryIdentity = primaryHash)
+    val darkReport = index.describe(
+      primaryIdentity = primaryHash,
+      staticAppearanceMode = SystemIconThemeReport.StaticAppearanceMode.DARK,
+      nightResourceCountOverride = 1,
+      appliedAtMillisOverride = 1_710_000_000_000L,
+    )
     assertEquals(lightReport.revision, darkReport.revision)
+    assertEquals(1, darkReport.nightResourceCount)
     assertNotEquals(darkReport.revision, index.describe().revision)
+  }
+
+  @Test fun nightCountIgnoresByteIdenticalCopiesAndCountsDistinctDarkMechanisms() {
+    val validDay = os.kei.hyper.home.iconpack.NativeIconPngFixtures.rgba()
+    val validNight = os.kei.hyper.home.iconpack.NativeIconPngFixtures.rgba { _, _ -> 128 }
+    val clockManifest = os.kei.hyper.home.iconpack.NativeColorOsDynamicIcon.entries(
+      nativeName = "com.android.deskclock",
+      kind = os.kei.hyper.home.iconpack.NativeColorOsDynamicIcon.Kind.CLOCK,
+      assets = listOf(
+        "day.png", "night.png",
+        "clock_day_bg.png", "night_clock_day_bg.png",
+        "clock_day_hour_rectangle.png", "night_clock_day_hour_rectangle.png",
+        "clock_day_minute_rectangle.png", "night_clock_day_minute_rectangle.png",
+      ).associateWith { name ->
+        if (name.startsWith("night")) validNight else validDay
+      },
+      fixedDark = null,
+      dim = true,
+    )
+    val iconManifest = "<Icon version=\"1\"><Image src=\"day.png\"/></Icon>".toByteArray()
+    val layerConfig = "<Config><Variable name=\"layer0\" value=\"0\"/></Config>".toByteArray()
+    val layerManifest = "<Icon version=\"1\"><Image src=\"day.png\" visibility=\"1-#__darkmode\"/></Icon>"
+    val sameBytes = png(tag = 1)
+    archive(active, mapOf(
+      "res/drawable-xxhdpi/com.identical.png" to sameBytes,
+      "nightmode/res/drawable-xxhdpi/com.identical.png" to sameBytes,
+      "res/drawable-xxhdpi/com.distinct.png" to sameBytes,
+      "nightmode/res/drawable-xxhdpi/com.distinct.png" to png(tag = 2),
+      "fancy_icons/com.fancy.same/manifest.xml" to iconManifest,
+      "fancy_icons/com.fancy.same/day.png" to sameBytes,
+      "fancy_icons/com.fancy.same/night.png" to sameBytes,
+      "fancy_icons/com.fancy.diff/manifest.xml" to iconManifest,
+      "fancy_icons/com.fancy.diff/day.png" to sameBytes,
+      "fancy_icons/com.fancy.diff/night.png" to png(tag = 5),
+      "layer_animating_icons/com.anim.dark/config.xml" to layerConfig,
+      "layer_animating_icons/com.anim.dark/0/fancy/manifest.xml" to layerManifest.toByteArray(),
+    ) + clockManifest)
+
+    val index = reader()
+    val report = index.describe()
+    assertEquals(6, report.resourceCount)
+    assertEquals(4, report.nightResourceCount)
+    assertEquals(4, index.countArchiveNightResources(active))
   }
 }

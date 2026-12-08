@@ -353,4 +353,79 @@ class CompletionProbeCoordinatorTest {
       scope.cancel()
     }
   }
+
+  @Test
+  fun stageBStaticAppearanceToggleDerivesUpdateWithoutBackendReprobe() = runTest {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val pack = samplePack()
+    val sourceWithSelectors = matchingBrowserSource(pack = pack).copy(
+      nativeNames = setOf(sampleTarget.packageName),
+      resourceFormats = mapOf(
+        sampleTarget.packageName to IconResourceFormat.PALETTE_MAML,
+      ),
+    )
+    val browserSource = MutableStateFlow<IconBrowserSource?>(sourceWithSelectors)
+    val iconPacks = MutableStateFlow(IconPacksUiState(scanned = true))
+    val preferences = MutableStateFlow(
+      AppPreferencesState(completeSystemIconConfig = false, staticAppearanceIcons = false),
+    )
+    val staticMode = MutableStateFlow(os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.NONE)
+    val backend = FakeBackend()
+    val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    try {
+      val coordinator = CompletionProbeCoordinator(
+        scope = scope,
+        browserSource = browserSource,
+        iconPacks = iconPacks,
+        preferences = preferences,
+        packageInventoryRevision = MutableStateFlow(0),
+        perfectCatalogKey = MutableStateFlow<String?>(null),
+        customMaskDigest = MutableStateFlow<String?>(null),
+        customIconRevision = MutableStateFlow(0L),
+        runtimeThemeKey = MutableStateFlow<Pair<String?, String?>?>("theme-a" to "Theme A"),
+        staticAppearanceMode = staticMode,
+        resolveActivePack = { pack },
+        backend = backend,
+        ioDispatcher = dispatcher,
+        debounceMs = 50L,
+      )
+      advanceUntilIdle()
+      assertEquals(1, backend.packageLoads.get())
+      assertFalse(coordinator.iconPackUpdateNeeded.value)
+
+      // Toggle static ON while runtime mode is NONE and selectors exist -> prompts update without reprobe.
+      preferences.value = preferences.value.copy(staticAppearanceIcons = true)
+      advanceUntilIdle()
+      assertTrue(coordinator.iconPackUpdateNeeded.value)
+      assertEquals(1, backend.packageLoads.get())
+      assertEquals(0, backend.sessionOpens.get())
+
+      // Runtime switches to PAUSED_PRIMARY / LIGHT -> matches ON, update prompt clears.
+      staticMode.value = os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.PAUSED_PRIMARY
+      advanceUntilIdle()
+      assertFalse(coordinator.iconPackUpdateNeeded.value)
+      staticMode.value = os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.LIGHT
+      advanceUntilIdle()
+      assertFalse(coordinator.iconPackUpdateNeeded.value)
+
+      // Toggle static OFF while runtime is registered -> prompts update immediately.
+      preferences.value = preferences.value.copy(staticAppearanceIcons = false)
+      advanceUntilIdle()
+      assertTrue(coordinator.iconPackUpdateNeeded.value)
+
+      // No flattenable selectors -> enabling static never asks for an update while NONE.
+      browserSource.value = sourceWithSelectors.copy(
+        revision = "rev-2",
+        resourceFormats = mapOf(
+          sampleTarget.packageName to IconResourceFormat.STATIC_PNG,
+        ),
+      )
+      staticMode.value = os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.NONE
+      preferences.value = preferences.value.copy(staticAppearanceIcons = true)
+      advanceUntilIdle()
+      assertFalse(coordinator.iconPackUpdateNeeded.value)
+    } finally {
+      scope.cancel()
+    }
+  }
 }

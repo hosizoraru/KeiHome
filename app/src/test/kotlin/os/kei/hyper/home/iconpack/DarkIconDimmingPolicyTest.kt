@@ -89,12 +89,20 @@ class DarkIconDimmingPolicyTest {
       </Icon>
     """.trimIndent().toByteArray(Charsets.UTF_8)
 
+    val paletteManifest = NativePaletteIcon.entries(
+      "com.palette.app",
+      NativeIconPngFixtures.rgba(),
+      NativeIconPngFixtures.rgba { _, _ -> 128 },
+      NativeIconPngFixtures.mask(),
+      NativeIconPngFixtures.rgba { x, _ -> if (x == 0) 0 else 255 },
+    ).getValue("fancy_icons/com.palette.app/manifest.xml")
+
     val blobs = mapOf(
       "res/drawable-xxhdpi/com.flat.app.png" to byteArrayOf(1),
       "fancy_icons/com.selector.app/manifest.xml" to pairManifest,
       "fancy_icons/com.selector.app/day.png" to byteArrayOf(1),
       "fancy_icons/com.selector.app/night.png" to byteArrayOf(2),
-      "fancy_icons/com.palette.app/manifest.xml" to pairManifest,
+      "fancy_icons/com.palette.app/manifest.xml" to paletteManifest,
       "fancy_icons/com.palette.app/day.png" to byteArrayOf(1),
       "fancy_icons/com.palette.app/night.png" to byteArrayOf(2),
       "fancy_icons/com.palette.app/mask.png" to byteArrayOf(3),
@@ -239,5 +247,167 @@ class DarkIconDimmingPolicyTest {
         canComplete = { false },
       ),
     )
+  }
+
+  @Test fun colorOsNativeDarkPolicyAndEffectiveDimmingRespectStyleAndMonetContracts() {
+    for (style in listOf("classic", "material", "pebble", "daylight")) {
+      assertTrue(ColorOsNativeDarkPolicy.dimsFallbackInDark(style))
+      assertTrue(ColorOsNativeDarkPolicy.dimsUnadaptedPackIconInDark(style))
+      assertFalse(ColorOsNativeDarkPolicy.isIntrinsicallyDark(style))
+      assertTrue(ColorOsNativeDarkPolicy.supportsNativeBrightnessModes(style))
+    }
+    assertFalse(ColorOsNativeDarkPolicy.dimsFallbackInDark("nightshadow"))
+    assertFalse(ColorOsNativeDarkPolicy.dimsUnadaptedPackIconInDark("nightshadow"))
+    assertTrue(ColorOsNativeDarkPolicy.isIntrinsicallyDark("nightshadow"))
+    assertFalse(ColorOsNativeDarkPolicy.supportsNativeBrightnessModes("nightshadow"))
+
+    assertTrue(ColorOsNativeDarkPolicy.dimsDynamicIconInSystemDark("classic"))
+    assertFalse(ColorOsNativeDarkPolicy.dimsDynamicIconInSystemDark("material"))
+    assertTrue(ColorOsNativeDarkPolicy.requiresStyleMaskOnFallback("material", hasExternalMask = true))
+    assertTrue(ColorOsNativeDarkPolicy.requiresStyleMaskOnFallback("pebble", hasExternalMask = true))
+    assertFalse(ColorOsNativeDarkPolicy.requiresStyleMaskOnFallback("daylight", hasExternalMask = true))
+    assertTrue(ColorOsNativeDarkPolicy.requiresStyleMaskOnFallback("daylight", hasExternalMask = false))
+
+    fun colorOsPack(style: String) = IconPackDescriptor(
+      id = "coloros:$style:SYSTEM:sample",
+      displayName = "ColorOS $style",
+      format = IconPackFormat.CLASSIC_ZIP,
+      source = IconPackSource.Generated(java.io.File("coloros-$style.zip"), "digest", 1L),
+      entries = emptyList(),
+      colorOsProfile = ColorOsPackProfile(null, "mask.png", emptyMap(), style = style),
+    )
+    val materialPack = colorOsPack("material")
+    val nightShadowPack = colorOsPack("nightshadow")
+    val apkPack = IconPackDescriptor(
+      id = "installed:apk.pack",
+      displayName = "APK",
+      format = IconPackFormat.INSTALLED_APK,
+      source = IconPackSource.Installed("apk.pack", 1L, 1L),
+      entries = emptyList(),
+    )
+    val mtzPack = IconPackDescriptor(
+      id = "local:mtz.pack",
+      displayName = "MTZ",
+      format = IconPackFormat.MIUI_MTZ,
+      source = IconPackSource.Generated(java.io.File("mtz.zip"), "digest", 1L),
+      entries = emptyList(),
+    )
+
+    val alwaysOn = DarkIconDimmingConfig(enabled = true, scope = DarkIconDimmingScope.ALL)
+    assertEquals(DarkIconDimmingConfig.OFF,
+      effectiveDarkIconDimming(materialPack, IconPackAppearance.SYSTEM, alwaysOn, includePalette = false))
+    assertEquals(DarkIconDimmingConfig.OFF,
+      effectiveDarkIconDimming(materialPack, IconPackAppearance.DIM_AT_NIGHT, DarkIconDimmingConfig.OFF, includePalette = false))
+    assertEquals(alwaysOn,
+      effectiveDarkIconDimming(materialPack, IconPackAppearance.DIM_AT_NIGHT, DarkIconDimmingConfig.OFF, includePalette = true))
+    assertEquals(DarkIconDimmingConfig.OFF,
+      effectiveDarkIconDimming(apkPack, IconPackAppearance.DARK, alwaysOn, includePalette = false))
+    assertEquals(alwaysOn,
+      effectiveDarkIconDimming(mtzPack, IconPackAppearance.DARK, alwaysOn, includePalette = false))
+
+    assertEquals(IconPackAppearance.LIGHT,
+      resolvedPackAppearance("coloros:pebble:LIGHT:sample", IconPackAppearance.SYSTEM))
+    assertEquals(IconPackAppearance.SYSTEM,
+      resolvedPackAppearance("installed:apk.pack", IconPackAppearance.SYSTEM))
+
+    assertTrue(effectiveStaticAppearanceEnabled(mtzPack, IconPackAppearance.LIGHT, true, DarkIconDimmingConfig.OFF))
+    assertTrue(effectiveStaticAppearanceEnabled(mtzPack, IconPackAppearance.DARK, true, DarkIconDimmingConfig.OFF))
+    assertFalse(effectiveStaticAppearanceEnabled(nightShadowPack, IconPackAppearance.SYSTEM, true, DarkIconDimmingConfig.OFF))
+    assertTrue(effectiveStaticAppearanceEnabled(nightShadowPack, IconPackAppearance.SYSTEM, true, alwaysOn))
+    assertTrue(effectiveStaticAppearanceEnabled(materialPack, IconPackAppearance.SYSTEM, true, DarkIconDimmingConfig.OFF))
+    assertFalse(effectiveStaticAppearanceEnabled(materialPack, IconPackAppearance.LIGHT, true, DarkIconDimmingConfig.OFF))
+  }
+
+  @Test fun nonPaletteMamlWithMaskAndBgStaysProtectedAndColorOsNoticeTracksSchema32() {
+    val customMamlManifest = """
+      <?xml version="1.0" encoding="utf-8"?>
+      <Icon version="1" width="192" height="192" screenWidth="1080" resDensity="480" frameRate="0">
+        <Image x="0" y="0" w="192" h="192" src="bg.png" />
+      </Icon>
+    """.trimIndent().toByteArray(Charsets.UTF_8)
+    val blobs = mapOf(
+      "fancy_icons/com.custom.maml/manifest.xml" to customMamlManifest,
+      "fancy_icons/com.custom.maml/day.png" to byteArrayOf(1),
+      "fancy_icons/com.custom.maml/night.png" to byteArrayOf(2),
+      "fancy_icons/com.custom.maml/mask.png" to byteArrayOf(3),
+      "fancy_icons/com.custom.maml/bg.png" to byteArrayOf(4),
+    )
+    val planned = PublishedDarkIconDimming.planArchiveCandidates(
+      paths = blobs.keys,
+      excluded = PreservedIconResources(emptySet(), emptyList()),
+      read = { path, _ -> blobs[path] },
+    ).associateBy { it.name }
+    assertFalse("Authored MAML sharing mask.png+bg.png filenames must not be reclassified as palette",
+      "com.custom.maml" in planned)
+
+    fun colorOsPack(style: String) = IconPackDescriptor(
+      id = "coloros:$style:SYSTEM:sample",
+      displayName = "ColorOS",
+      format = IconPackFormat.CLASSIC_ZIP,
+      source = IconPackSource.Generated(java.io.File("coloros-$style.zip"), "digest", 1L),
+      entries = emptyList(),
+      colorOsProfile = ColorOsPackProfile(null, "mask.png", emptyMap(), style = style),
+    )
+    fun sourceAt(pack: IconPackDescriptor, schema: Int) = IconBrowserSource(
+      revision = "rev",
+      pack = pack,
+      entries = emptyMap(),
+      paletteNames = emptySet(),
+      dynamicNames = emptySet(),
+      nativeNames = setOf("com.covered.app"),
+      generation = IconGenerationManifest(
+        considered = setOf("com.covered.app/com.covered.app.Main"),
+        schemaVersion = schema,
+        completeSystemIconConfig = true,
+        darkIconDimming = false,
+      ),
+    )
+    val materialPack = colorOsPack("material")
+    val materialSchema32 = sourceAt(materialPack, IconGenerationManifest.CURRENT_SCHEMA)
+    // Global darkIconDimming = true never triggers an update loop on non-Monet ColorOS packs.
+    assertFalse(iconPackNeedsUpdate(
+      pack = materialPack,
+      source = materialSchema32,
+      targets = listOf(IconPackComponent("com.covered.app", "com.covered.app.Main")),
+      fallback = SystemIconFallback.DEFAULT,
+      systemPackages = emptySet(),
+      completeSystemIconConfig = true,
+      darkIconDimming = true,
+      canComplete = { false },
+    ))
+
+    val materialSchema31 = sourceAt(materialPack, IconGenerationManifest.COLOR_OS_NATIVE_DARK_SCHEMA - 1)
+    assertTrue(iconPackNeedsUpdate(
+      pack = materialPack,
+      source = materialSchema31,
+      targets = emptyList(),
+      fallback = SystemIconFallback.DEFAULT,
+      systemPackages = emptySet(),
+      completeSystemIconConfig = true,
+      appearance = IconPackAppearance.SYSTEM,
+      canComplete = { false },
+    ))
+    assertFalse(iconPackNeedsUpdate(
+      pack = materialPack,
+      source = materialSchema31,
+      targets = emptyList(),
+      fallback = SystemIconFallback.DEFAULT,
+      systemPackages = emptySet(),
+      completeSystemIconConfig = true,
+      appearance = IconPackAppearance.LIGHT,
+      canComplete = { false },
+    ))
+
+    val classicPack = colorOsPack("classic")
+    assertFalse(iconPackNeedsUpdate(
+      pack = classicPack,
+      source = sourceAt(classicPack, IconGenerationManifest.COLOR_OS_NATIVE_DARK_SCHEMA - 1),
+      targets = emptyList(),
+      fallback = SystemIconFallback.DEFAULT,
+      systemPackages = emptySet(),
+      completeSystemIconConfig = true,
+      appearance = IconPackAppearance.SYSTEM,
+      canComplete = { false },
+    ))
   }
 }

@@ -23,6 +23,7 @@ import os.kei.hyper.home.iconpack.CustomIconSelection
 import os.kei.hyper.home.iconpack.ExtraIcon
 import os.kei.hyper.home.iconpack.IconMappingRule
 import os.kei.hyper.home.iconpack.IconMaskPolicy
+import os.kei.hyper.home.iconpack.RecommendedPackageIcons
 import os.kei.hyper.home.xposed.MonochromeMaskQuality
 
 internal enum class IconResourceFormat {
@@ -178,8 +179,13 @@ internal fun resolveAppIconProvenance(
       generation.iconMaskIdentity != "original" && source?.hasShapeMaskConfig != false) {
       add(KeiHomeTriggeredRule.ICON_SHAPE_MASK)
     }
-    if (staticAppearanceEnabled && (format == IconResourceFormat.PALETTE_MAML ||
-        format == IconResourceFormat.DAY_NIGHT_MAML)) {
+    if (staticAppearanceEnabled &&
+      (format == IconResourceFormat.PALETTE_MAML || format == IconResourceFormat.DAY_NIGHT_MAML) &&
+      row.systemFallback == null &&
+      !shieldedOriginal &&
+      !shieldedAuthored &&
+      pkg !in RecommendedPackageIcons.PHONE_TARGETS
+    ) {
       add(KeiHomeTriggeredRule.STATIC_APPEARANCE_DUAL_COPY)
     }
     if (row.apkApp.monochromeFallbackRecommended) {

@@ -38,10 +38,19 @@ internal fun IconPackAppearancePreference(
   darkIconDimmingScope: DarkIconDimmingScope = DarkIconDimmingScope.UNADAPTED_ONLY,
   onDarkIconDimmingChange: ((Boolean) -> Unit)? = null,
   onDarkIconDimmingScopeChange: ((DarkIconDimmingScope) -> Unit)? = null,
+  colorOsNativeLabels: Boolean = false,
+  forceShowStatic: Boolean = false,
 ) {
   Card(modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
     Column {
-      IconPackAppearanceControl(appearance, onChange, enabled, compact, compactNote = compact)
+      IconPackAppearanceControl(
+        appearance = appearance,
+        onChange = onChange,
+        enabled = enabled,
+        compact = compact,
+        compactNote = compact,
+        colorOsNativeLabels = colorOsNativeLabels,
+      )
       if (onDarkIconDimmingChange != null && onDarkIconDimmingScopeChange != null) {
         Os4InsetDivider(start = 16.dp)
         DarkIconDimmingControls(
@@ -52,7 +61,9 @@ internal fun IconPackAppearancePreference(
           onScopeChange = onDarkIconDimmingScopeChange,
         )
       }
-      val showStatic = (appearance.normalized() == IconPackAppearance.SYSTEM || darkIconDimming) &&
+      val normalized = appearance.normalized()
+      val showStatic = (forceShowStatic || normalized == IconPackAppearance.SYSTEM ||
+        (normalized != IconPackAppearance.DARK && darkIconDimming && onDarkIconDimmingChange != null)) &&
         onStaticAppearanceChange != null
       Os4AnimatedVisibility(showStatic) {
         onStaticAppearanceChange?.let { onChangeStatic ->
@@ -185,19 +196,21 @@ internal fun IconPackAppearanceControl(
   enabled: Boolean,
   compact: Boolean = false,
   compactNote: Boolean = false,
+  colorOsNativeLabels: Boolean = false,
 ) {
-  val system = stringResource(R.string.icon_pack_appearance_system)
-  val light = stringResource(R.string.icon_pack_appearance_light)
-  val dark = stringResource(R.string.icon_pack_appearance_dark)
+  val system = stringResource(if (colorOsNativeLabels) R.string.icon_pack_coloros_brightness_system else R.string.icon_pack_appearance_system)
+  val light = stringResource(if (colorOsNativeLabels) R.string.icon_pack_coloros_brightness_light else R.string.icon_pack_appearance_light)
+  val dark = stringResource(if (colorOsNativeLabels) R.string.icon_pack_coloros_brightness_dark else R.string.icon_pack_appearance_dark)
   val items = remember(system, light, dark) {
     listOf(system, light, dark).map { DropdownItem(text = it) }
   }
   val selectable = IconPackAppearance.selectableEntries
   val selectedIndex = selectable.indexOf(appearance.normalized()).coerceAtLeast(0)
   OverlaySpinnerPreference(
-    title = stringResource(R.string.icon_pack_appearance_title),
+    title = stringResource(if (colorOsNativeLabels) R.string.icon_pack_coloros_brightness_title else R.string.icon_pack_appearance_title),
     summary = when {
-      compactNote -> stringResource(R.string.icon_pack_appearance_short_note)
+      colorOsNativeLabels && !compact -> stringResource(R.string.icon_pack_coloros_brightness_summary)
+      compactNote -> stringResource(if (colorOsNativeLabels) R.string.icon_pack_coloros_brightness_summary else R.string.icon_pack_appearance_short_note)
       compact -> null
       else -> stringResource(R.string.icon_pack_appearance_summary)
     },

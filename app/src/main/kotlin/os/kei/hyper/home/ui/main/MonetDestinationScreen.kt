@@ -265,11 +265,27 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
       onDismiss = model::dismissIconPackImportFailure,
     )
   }
+  val theme = runtime.report?.iconTheme
+  val source = model.currentFallbackSource(theme, packs, preferences.colorOsComponents)
+  val isNativeSource = source?.format in setOf(
+    os.kei.hyper.home.iconpack.IconPackFormat.MIUI_MTZ,
+    os.kei.hyper.home.iconpack.IconPackFormat.MIUI_ICONS,
+  )
+  val normalizedAppearance = preferences.iconPackAppearance.normalized()
+  val showStaticSwitch = isNativeSource ||
+    (source?.colorOsProfile?.isIntrinsicallyDark != true &&
+      normalizedAppearance == os.kei.hyper.home.data.IconPackAppearance.SYSTEM) ||
+    (normalizedAppearance != os.kei.hyper.home.data.IconPackAppearance.DARK && preferences.darkIconDimming)
   Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
     Os4AnimatedVisibility(visible = inspiration, label = "monet-inspiration-appearance") {
       Column {
-        IconPackAppearanceControl(preferences.iconPackAppearance,
-          model.preferences::setIconPackAppearance, editable, compact = true)
+        IconPackAppearanceControl(
+          preferences.iconPackAppearance,
+          model.preferences::setIconPackAppearance,
+          editable,
+          compact = true,
+          colorOsNativeLabels = true,
+        )
         os.kei.hyper.home.ui.components.Os4InsetDivider(start = 16.dp)
       }
     }
@@ -280,6 +296,20 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
       onCheckedChange = model.preferences::setDarkIconDimming,
       onScopeChange = model.preferences::setDarkIconDimmingScope,
     )
+    Os4AnimatedVisibility(visible = showStaticSwitch, label = "monet-static-appearance") {
+      Column {
+        os.kei.hyper.home.ui.components.Os4InsetDivider(start = 16.dp)
+        os.kei.hyper.home.ui.components.Os4ExplainedSwitchPreference(
+          title = stringResource(R.string.icon_pack_static_appearance),
+          summary = stringResource(R.string.icon_pack_static_appearance_summary),
+          explanation = stringResource(R.string.icon_pack_static_appearance_help),
+          checked = preferences.staticAppearanceIcons,
+          enabled = editable,
+          tag = "icon-packs.static-appearance",
+          onCheckedChange = model.preferences::setStaticAppearanceIcons,
+        )
+      }
+    }
     os.kei.hyper.home.ui.components.Os4InsetDivider(start = 16.dp)
     MonetArtworkPreferences(
       enabled = preferences.monetUnadaptedIcons,
@@ -288,8 +318,6 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
       onEnabledChange = model.preferences::setMonetUnadaptedIcons,
       onPaddingChange = model.preferences::setMonetFullBleedIconPadding)
   }
-  val theme = runtime.report?.iconTheme
-  val source = model.currentFallbackSource(theme, packs, preferences.colorOsComponents)
   val sourceId = source?.let { preferences.systemIconFallback.sourceId(it.id) }
   val currentFingerprint by model.currentPackBuildFingerprint.collectAsStateWithLifecycle()
   val pending = pendingNativeApplication(

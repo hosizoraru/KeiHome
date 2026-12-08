@@ -65,10 +65,12 @@ the "currently used" association.
 
 ## Display policy
 
-The icon-pack page offers follow-system, always-light and always-dark appearances
-(with independent dark-mode dimming policy) for converted APK/classic ZIP artwork.
-Preferences persist and preview the next import. The user updates the imported copy and applies it in system Themes.
-Existing native MTZ/icons modules keep their complete original behavior.
+- **Bright styles (`Classic`, `Daylight`, `Material`, `Pebble`)**: Expose ColorOS's native `"亮暗色显示"` selector (`SYSTEM` = "暗色模式下调暗", `LIGHT` = "始终亮色", `DARK` = "始终暗色") alongside `"静态明暗切换"`, decoupled from pack-agnostic generic `darkIconDimming`.
+  - Only `Classic` ships dedicated dark artwork for redraws (`Dark` uses dedicated dark PNGs without re-dimming; unadapted fallback/day-only entries receive single-pass `LightingColorFilter(0x00D6D6D6, 0)`).
+  - `Daylight`, `Material`, and `Pebble` have no dedicated dark artwork: `ColorOsNativeDarkPolicy` applies single-pass `214/255` dimming in dark mode (`ColorOsFallbackRenderer`, `IconPackPreviewRepository`, `IconPackExporter`) and marks dimmed entries in `nativelyDimmedNames` so `PublishedDarkIconDimming` never double-dims them (`ColorOsPackProfile` forces `effectiveDarkIconDimming = OFF` when `!includePalette`).
+  - `Material` and `Pebble` always enforce their style masks on fallbacks and paint `Color.BLACK` behind inset adaptive icons before masking (`rx = 8` for Material), preserving wide-gamut `ColorSpace` (e.g. Display P3) across `IconMaskPolicy`, `IconPackPreviewRepository`, and `PublishedDarkIconDimming`.
+- **`Night Shadow` (`夜影`)**: Fixed dark aesthetic with white monoline glyphs; hides `"亮暗色显示"` (`supportsNativeBrightnessModes = false`), disables unrequested dark dimming (`dimsFallbackInDark = false`, `dimsUnadaptedPackIconInDark = false`), and enables static swaps only if external generic dimming is active.
+- **Monet `Inspiration` (`灵感`)**: Retains `"亮暗色显示"` alongside independent `"深色模式下调暗图标"` (`includePalette = true`) and `"静态明暗切换"`.
 
 Converted pairs use HyperOS's original MAML dark-mode observer and zero-rate
 images. The ordinary PNG and nightmode trees remain available to other native

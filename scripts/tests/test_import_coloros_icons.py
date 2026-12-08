@@ -122,10 +122,10 @@ class ImportColorOSIconsTest(unittest.TestCase):
     def tree(self):
         return IMPORTER.SourceTree(self.source, self.root / "allApps.xml", self.root / "oplus-framework.jar")
 
-    def export(self, style="classic", art="on", extra=()):
+    def export(self, style="classic", art="on", extra=(), pack_meta=None):
         args = IMPORTER.argument_parser().parse_args(
             ["--input", str(self.root), "--output", str(self.root / "out"), "--size", "16", *extra])
-        path, manifest = IMPORTER.export_pack(self.tree(), args, style, art)
+        path, manifest = IMPORTER.export_pack(self.tree(), args, style, art, pack_meta=pack_meta)
         return path, manifest
 
     def record(self, manifest, component="com.vendor.preset"):
@@ -634,6 +634,48 @@ class ImportColorOSIconsTest(unittest.TestCase):
         with patch.object(IMPORTER, "MAX_MANIFEST_BYTES", 1024):
             with self.assertRaisesRegex(ValueError, "ColorOsPackProfile limit"):
                 self.export()
+
+    def test_slim_manifest_webp_unmasked_fallback_and_pack_meta(self):
+        self.save("com.third.party", "recfg", (20, 40, 60, 255))
+        mask = self.root / "mask.png"
+        Image.new("RGBA", (16, 16), (255, 255, 255, 255)).save(mask)
+        meta = {
+            "family": "coloros",
+            "role": "PRIMARY",
+            "styleKey": "classic",
+            "revision": "rev-1",
+            "legacyIds": ["0" * 64],
+        }
+        audit_dir = self.root / "audit"
+        path, full_manifest = self.export(
+            extra=[
+                "--mask", str(mask),
+                "--image-format", "webp",
+                "--slim-manifest",
+                "--audit-manifest-dir", str(audit_dir),
+                "--unmasked-rectangle-fallback",
+            ],
+            pack_meta=meta,
+        )
+        with zipfile.ZipFile(path) as archive:
+            names = set(archive.namelist())
+            self.assertIn("coloros-mask.png", names)
+            self.assertIn("keihome-pack-meta.json", names)
+            self.assertEqual("rev-1", json.loads(archive.read("keihome-pack-meta.json"))["revision"])
+            slim = json.loads(archive.read("coloros-source-manifest.json"))
+            self.assertEqual(2, slim["schema_version"])
+            self.assertTrue(any(row.get("c") == "com.third.party" for row in slim["entries"]))
+            self.assertTrue(len(slim["unmasked_paths"]) >= 1)
+            for p in slim["unmasked_paths"]:
+                self.assertTrue(p.endswith(".webp"))
+                payload = archive.read(p)
+                self.assertEqual(b"RIFF", payload[:4])
+                self.assertEqual(b"VP8L", payload[12:16])
+                img = Image.open(io.BytesIO(payload))
+                self.assertEqual((16, 16), img.size)
+        audit_file = audit_dir / f"{path.stem}.json"
+        self.assertTrue(audit_file.is_file())
+        self.assertEqual(full_manifest, json.loads(audit_file.read_text(encoding="utf-8")))
 
 
 if __name__ == "__main__":

@@ -84,7 +84,7 @@ class BuiltinIconStoreTasksTest {
     verify.verify()
 
     val storeBytes = byteArrayOf(10, 20, 30, 40)
-    val catalogBytes = """{"schema":1}""".toByteArray()
+    val catalogBytes = """{"schema":2,"blobBytes":${storeBytes.size}}""".toByteArray()
     val generatedStore = assetsDir.resolve("builtin-icon-store")
     Files.createDirectories(generatedStore)
     Files.write(generatedStore.resolve("objects.kicons"), storeBytes)
@@ -93,7 +93,7 @@ class BuiltinIconStoreTasksTest {
     // Generated store present, APK omits it -> fail.
     assertThrows(IllegalStateException::class.java) { verify.verify() }
 
-    // Stored uncompressed at matching size + catalog present -> pass.
+    // Stored uncompressed at matching size + schema 2 catalog present -> pass.
     writeZip(
       apkFile,
       listOf(
@@ -102,6 +102,25 @@ class BuiltinIconStoreTasksTest {
       ),
     )
     verify.verify()
+
+    // Schema 1 catalog or mismatched blobBytes -> fail.
+    writeZip(
+      apkFile,
+      listOf(
+        "assets/builtin-icon-store/catalog.json" to (ZipEntry.DEFLATED to """{"schema":1,"blobBytes":4}""".toByteArray()),
+        "assets/builtin-icon-store/objects.kicons" to (ZipEntry.STORED to storeBytes),
+      ),
+    )
+    assertThrows(IllegalStateException::class.java) { verify.verify() }
+
+    writeZip(
+      apkFile,
+      listOf(
+        "assets/builtin-icon-store/catalog.json" to (ZipEntry.DEFLATED to """{"schema":2,"blobBytes":999}""".toByteArray()),
+        "assets/builtin-icon-store/objects.kicons" to (ZipEntry.STORED to storeBytes),
+      ),
+    )
+    assertThrows(IllegalStateException::class.java) { verify.verify() }
 
     // Deflated objects.kicons -> fail.
     writeZip(

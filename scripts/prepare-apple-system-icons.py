@@ -75,7 +75,7 @@ def main():
                     base = f"{role}-{platform}-{appearance}"
                     png = temp / f"{base}.png"
                     out = args.output / f"{base}.webp"
-                    subprocess.run(["cwebp", "-quiet", "-lossless", "-exact", "-z", "6",
+                    subprocess.run(["cwebp", "-quiet", "-lossless", "-exact", "-z", "9",
                                     str(png), "-o", str(out)], check=True)
                     records.append(dict(file=out.name, role=role, platform=platform, appearance=appearance,
                         sourcePlatform=source, sourceCatalogSha256=catalog_hash, sourceName=name,
@@ -97,7 +97,7 @@ def main():
             for appearance in ["light", "dark"]:
                 png = snapshot / f"{app_id}-{appearance}.png"
                 out = args.output / f"{role}-ios{'-original' if corners == 'original' else ''}-{appearance}.webp"
-                subprocess.run(["cwebp", "-quiet", "-lossless", "-exact", "-z", "6",
+                subprocess.run(["cwebp", "-quiet", "-lossless", "-exact", "-z", "9",
                                 str(png), "-o", str(out)], check=True)
                 records.append(dict(file=out.name, role=role, platform="ios", appearance=appearance,
                     corners=corners, sourcePlatform="Apple App Store CDN", appId=app_id,

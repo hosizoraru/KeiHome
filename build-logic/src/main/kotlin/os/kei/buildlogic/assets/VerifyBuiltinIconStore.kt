@@ -34,6 +34,13 @@ abstract class VerifyBuiltinIconStore : DefaultTask() {
         check(expected.isFile && objects.method == ZipEntry.STORED && objects.size == expected.length()) {
           "${apk.name}: assets/$STORE/objects.kicons must be stored uncompressed at its generated size"
         }
+        val catalogText = zip.getInputStream(catalog).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        check(catalogText.contains("\"schema\":2")) {
+          "${apk.name}: assets/$STORE/catalog.json must use schema 2"
+        }
+        check(catalogText.contains("\"blobBytes\":${expected.length()}")) {
+          "${apk.name}: assets/$STORE/catalog.json blobBytes must match objects.kicons size (${expected.length()})"
+        }
       }
     }
   }

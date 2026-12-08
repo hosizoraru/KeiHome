@@ -109,8 +109,8 @@ class KeiHomeAndroidApplicationPlugin : Plugin<Project> {
         shaders = false
       }
 
-      // The store already compresses each object. AssetManager.openFd needs a seekable APK entry.
-      androidResources.noCompress.add("kicons")
+      // The store and bundled WebPs are already compressed. AssetManager.openFd needs seekable entries.
+      androidResources.noCompress.addAll(listOf("kicons", "webp"))
 
       packaging {
         jniLibs {

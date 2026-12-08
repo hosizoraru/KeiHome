@@ -25,6 +25,7 @@ clock parts for fixed host-owned live templates, with source-member provenance.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import hashlib
 import io
@@ -33,7 +34,9 @@ import math
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
@@ -131,6 +134,60 @@ def png_bytes(image: Image.Image) -> bytes:
     output = io.BytesIO()
     image.save(output, format="PNG")
     return output.getvalue()
+
+
+def image_cache_key(image: Image.Image) -> tuple[Image.Image, str]:
+    rgba = image if image.mode == "RGBA" else image.convert("RGBA")
+    return rgba, sha256(f"{rgba.width}x{rgba.height}:".encode("ascii") + rgba.tobytes())
+
+
+def _webp_disk_path(cache_dir: Path, cache_key: str) -> Path:
+    return cache_dir / f"{cache_key}.webp"
+
+
+def _encode_lossless_webp(rgba: Image.Image) -> bytes:
+    output = io.BytesIO()
+    rgba.save(output, format="WEBP", lossless=True, exact=True, quality=100, method=6)
+    return output.getvalue()
+
+
+def webp_bytes(
+    image: Image.Image,
+    cache: dict[str, bytes] | None = None,
+    cache_dir: Path | None = None,
+) -> bytes:
+    rgba, cache_key = image_cache_key(image)
+    if cache is not None and cache_key in cache:
+        return cache[cache_key]
+    if cache_dir is not None:
+        cached_file = _webp_disk_path(cache_dir, cache_key)
+        if cached_file.is_file():
+            encoded = cached_file.read_bytes()
+            if cache is not None:
+                cache[cache_key] = encoded
+            return encoded
+    encoded = _encode_lossless_webp(rgba)
+    if cache_dir is not None:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cached_file = _webp_disk_path(cache_dir, cache_key)
+        with tempfile.NamedTemporaryFile(dir=cache_dir, prefix=f".{cache_key}-", suffix=".tmp", delete=False) as tmp:
+            tmp.write(encoded)
+            tmp_path = Path(tmp.name)
+        os.replace(tmp_path, cached_file)
+    if cache is not None:
+        cache[cache_key] = encoded
+    return encoded
+
+
+def encode_static_image(
+    image: Image.Image,
+    image_format: str,
+    cache: dict[str, bytes] | None = None,
+    cache_dir: Path | None = None,
+) -> bytes:
+    if image_format == "webp":
+        return webp_bytes(image, cache, cache_dir)
+    return png_bytes(image)
 
 
 def resize_rgba(image: Image.Image, size: tuple[int, int]) -> Image.Image:
@@ -475,6 +532,7 @@ def compose(
     tree: SourceTree, package: str, prefix: str, style_id: str, art: str, mode: str,
     size: int, icon_scale: float, foreground_scale: float, presets: set[str] | None,
     mask: Image.Image | None, content_scale: float,
+    unmasked_rectangle_fallback: bool = False,
 ) -> tuple[Image.Image | None, dict]:
     style = STYLES[style_id]
     base = f"{package}/{prefix}"
@@ -551,7 +609,17 @@ def compose(
             record["scale_fg_content_scale"] = content_scale
         draw_layer(canvas, foreground, extent, offset)
         record["foreground_bounds"] = [offset, offset, offset + extent, offset + extent]
-    if mask is not None:
+    skip_mask = bool(
+        unmasked_rectangle_fallback
+        and mask is not None
+        and icon_scale == 1.0
+        and foreground_ratio == 1.0
+        and (
+            (style_id == "classic" and mode == "light")
+            or (style_id in ("daylight", "pebble") and record.get("operation") == "rectangle_fallback")
+        )
+    )
+    if mask is not None and not skip_mask:
         # buildAdaptiveIconDrawableForThirdParty passes backgroundSize as customIconSize,
         # so AdaptiveIconDrawableExtImpl.updateMaskBounds scales and offsets the mask to
         # background_scale (identical to icon_scale for direct style/classic artwork).
@@ -559,6 +627,8 @@ def compose(
         positioned_mask = Image.new("L", (size, size))
         positioned_mask.paste(mask.resize((extent, extent), Image.Resampling.BILINEAR), (offset, offset))
         canvas.putalpha(ImageChops.multiply(canvas.getchannel("A"), positioned_mask))
+    elif skip_mask:
+        record["unmasked"] = True
     record["status"] = "exported"
     return canvas, record
 
@@ -716,7 +786,55 @@ def dynamic_sidecars(
     return files, templates
 
 
-def export_pack(tree: SourceTree, args: argparse.Namespace, style_id: str, art: str) -> tuple[Path, dict]:
+def slim_manifest_bytes(
+    manifest: dict,
+    tree: SourceTree,
+    style_id: str,
+    art: str,
+    unmasked_paths: set[str],
+) -> bytes:
+    slim_entries = []
+    for row in manifest["entries"]:
+        r_bits = 0
+        modes = row["modes"]
+        if any(tree.files.get(k, {}).get("origin") == "runtime" for k in modes["light"].get("source_keys", ())):
+            r_bits |= 1
+        if any(tree.files.get(k, {}).get("origin") == "runtime" for k in modes["dark"].get("source_keys", ())):
+            r_bits |= 2
+        mono_info = row.get("monochrome")
+        if mono_info and tree.files.get(mono_info.get("source_key", ""), {}).get("origin") == "runtime":
+            r_bits |= 4
+        item: dict = {"c": row["component"]}
+        if mono_info:
+            item["m"] = mono_info["path"]
+        dyn_names = row.get("dynamic_source", {}).get("icon_names")
+        if dyn_names:
+            item["d"] = dyn_names
+        if r_bits:
+            item["r"] = r_bits
+        slim_entries.append(item)
+    payload: dict = {
+        "schema_version": 2,
+        "style": style_id,
+        "art": art,
+        "entries": slim_entries,
+    }
+    if "fallback" in manifest:
+        payload["fallback"] = manifest["fallback"]
+    if unmasked_paths:
+        payload["unmasked_paths"] = sorted(unmasked_paths)
+    return json_bytes(payload)
+
+
+def export_pack(
+    tree: SourceTree,
+    args: argparse.Namespace,
+    style_id: str,
+    art: str,
+    webp_cache: dict[str, bytes] | None = None,
+    webp_cache_dir: Path | None = None,
+    pack_meta: dict | None = None,
+) -> tuple[Path, dict]:
     presets, preset_proof = read_presets(args.preset_packages)
     arrays, resource_proof = resource_arrays(args.resource_dump)
     if presets is None and arrays:
@@ -752,7 +870,15 @@ def export_pack(tree: SourceTree, args: argparse.Namespace, style_id: str, art: 
         data = png_bytes(mask_image)
         files["coloros-mask.png"] = data
         mask_asset = {"path": "coloros-mask.png", "sha256": sha256(data), "size": list(mask.size)}
+    image_format = getattr(args, "image_format", "png")
+    slim_manifest = bool(getattr(args, "slim_manifest", False))
+    unmasked_fallback = bool(getattr(args, "unmasked_rectangle_fallback", False))
+    audit_manifest_dir = getattr(args, "audit_manifest_dir", None)
+    unmasked_paths: set[str] = set()
     records = []
+    pending_encode: list[tuple[str, Image.Image]] = []
+    pending_mono: list[tuple[dict, str, Image.Image]] = []
+    pending_modes: list[tuple[dict, str, str, str, Image.Image, dict]] = []
     originals = [item for item in tree.candidates() if item[1] not in excluded_packages]
     alias_components = {component for component, _, _ in aliases}
     for component, package, prefix in originals + aliases:
@@ -782,14 +908,26 @@ def export_pack(tree: SourceTree, args: argparse.Namespace, style_id: str, art: 
             # Source metadata chunks are not part of an alpha mask or our canonical
             # generated format. Decode/re-encode pixels, retaining the original hash below.
             mono_image.info.clear()
-            data = png_bytes(mono_image)
-            path = f"coloros-monochrome/{drawable}.png"
-            files[path] = data
-            record["monochrome"] = {
-                "path": path, "sha256": sha256(data), "size": mono_size,
-                "source_key": monochrome_key, "source_sha256": source["sha256"],
-                "square_viewport_normalized": normalized_mono,
-            }
+            path = f"coloros-monochrome/{drawable}.{image_format}"
+            if image_format == "webp":
+                rgba, cache_key = image_cache_key(mono_image)
+                if webp_cache is None or cache_key not in webp_cache:
+                    pending_encode.append((cache_key, rgba))
+                pending_mono.append((record, path, mono_image))
+            else:
+                data = png_bytes(mono_image)
+                files[path] = data
+                record["monochrome"] = {
+                    "path": path, "sha256": sha256(data), "size": mono_size,
+                    "source_key": monochrome_key, "source_sha256": source["sha256"],
+                    "square_viewport_normalized": normalized_mono,
+                }
+            if image_format == "webp":
+                record["monochrome"] = {
+                    "path": path, "size": mono_size,
+                    "source_key": monochrome_key, "source_sha256": source["sha256"],
+                    "square_viewport_normalized": normalized_mono,
+                }
         for mode, directory in (("light", "drawable"), ("dark", "drawable-night")):
             if dynamic_names and not args.include_static_dynamic:
                 image, provenance = None, {
@@ -798,22 +936,76 @@ def export_pack(tree: SourceTree, args: argparse.Namespace, style_id: str, art: 
                 }
             else:
                 image, provenance = compose(tree, package, prefix, style_id, art, mode, args.size,
-                                            args.icon_scale, foreground_scale, presets, mask, args.rec_content_scale)
+                                            args.icon_scale, foreground_scale, presets, mask, args.rec_content_scale,
+                                            unmasked_rectangle_fallback=unmasked_fallback)
                 if dynamic_names:
                     provenance["static_dynamic_snapshot_opt_in"] = True
             if image is not None:
-                path = f"res/{directory}/{drawable}.png"
-                data = png_bytes(image)
-                # Both appfilters explicitly select this artwork. Share identical bytes
-                # across modes instead of duplicating every unchanged style PNG.
-                shared = record["modes"].get("light", {}).get("path")
-                if mode == "dark" and shared and files.get(shared) == data:
-                    path = shared
-                files[path] = data
-                provenance.update(path=path, sha256=sha256(data), size=list(image.size))
+                path = f"res/{directory}/{drawable}.{image_format}"
+                if image_format == "webp":
+                    rgba, cache_key = image_cache_key(image)
+                    if webp_cache is None or cache_key not in webp_cache:
+                        pending_encode.append((cache_key, rgba))
+                    pending_modes.append((record, mode, path, cache_key, image, provenance))
+                else:
+                    data = png_bytes(image)
+                    # Both appfilters explicitly select this artwork. Share identical bytes
+                    # across modes instead of duplicating every unchanged style PNG.
+                    shared = record["modes"].get("light", {}).get("path")
+                    if mode == "dark" and shared and files.get(shared) == data:
+                        path = shared
+                    files[path] = data
+                    if provenance.get("unmasked"):
+                        unmasked_paths.add(path)
+                    provenance.update(path=path, sha256=sha256(data), size=list(image.size))
             record["modes"][mode] = provenance
         record["supported_modes"] = [mode for mode, value in record["modes"].items() if value["status"] == "exported"]
         records.append(record)
+    if image_format == "webp" and (pending_mono or pending_modes):
+        encoded_map: dict[str, bytes] = dict(webp_cache or {})
+        to_encode: dict[str, Image.Image] = {}
+        for cache_key, rgba in pending_encode:
+            if cache_key in encoded_map or cache_key in to_encode:
+                continue
+            if webp_cache_dir is not None:
+                disk_file = _webp_disk_path(webp_cache_dir, cache_key)
+                if disk_file.is_file():
+                    encoded_map[cache_key] = disk_file.read_bytes()
+                    continue
+            to_encode[cache_key] = rgba
+        if to_encode:
+            items = list(to_encode.items())
+            if webp_cache_dir is not None:
+                webp_cache_dir.mkdir(parents=True, exist_ok=True)
+            def _worker(item: tuple[str, Image.Image]) -> tuple[str, bytes]:
+                k, rgba = item
+                encoded = _encode_lossless_webp(rgba)
+                if webp_cache_dir is not None:
+                    with tempfile.NamedTemporaryFile(dir=webp_cache_dir, prefix=f".{k}-", suffix=".tmp", delete=False) as tmp:
+                        tmp.write(encoded)
+                        tmp_path = Path(tmp.name)
+                    os.replace(tmp_path, _webp_disk_path(webp_cache_dir, k))
+                return k, encoded
+            workers = min(12, os.cpu_count() or 4, len(items))
+            with ThreadPoolExecutor(max_workers=workers) as executor:
+                for k, encoded in executor.map(_worker, items):
+                    encoded_map[k] = encoded
+        if webp_cache is not None:
+            webp_cache.update(encoded_map)
+        for record, path, mono_image in pending_mono:
+            _, cache_key = image_cache_key(mono_image)
+            data = encoded_map[cache_key]
+            files[path] = data
+            record["monochrome"]["sha256"] = sha256(data)
+        for record, mode, path, cache_key, image, provenance in pending_modes:
+            data = encoded_map[cache_key]
+            shared = record["modes"].get("light", {}).get("path")
+            if mode == "dark" and shared and files.get(shared) == data:
+                path = shared
+            files[path] = data
+            if provenance.get("unmasked"):
+                unmasked_paths.add(path)
+            provenance.update(path=path, sha256=sha256(data), size=list(image.size))
     counts = {mode: sum(r["modes"][mode]["status"] == "exported" for r in records) for mode in ("light", "dark")}
     if not any(counts.values()):
         raise ValueError(f"{style_id} ART {art}: no exportable resources "
@@ -882,14 +1074,25 @@ def export_pack(tree: SourceTree, args: argparse.Namespace, style_id: str, art: 
                                source_proof.get("sourceSha256") == FRAMEWORK_RES_SHA256):
         manifest["fallback"] = {"kind": "coloros-classic-v1" if style_id == "classic" else "coloros-style-v1",
                                 "mask": "coloros-mask.png"}
+    if unmasked_paths:
+        manifest["unmasked_paths"] = sorted(unmasked_paths)
     if len(records) > MAX_MANIFEST_ENTRIES:
         raise ValueError(f"Manifest entries ({len(records)}) exceed ColorOsPackProfile limit ({MAX_MANIFEST_ENTRIES})")
-    manifest_bytes = json_bytes(manifest)
+    full_manifest_bytes = json_bytes(manifest)
+    manifest_bytes = (
+        slim_manifest_bytes(manifest, tree, style_id, art, unmasked_paths)
+        if slim_manifest else full_manifest_bytes
+    )
     if len(manifest_bytes) > MAX_MANIFEST_BYTES:
         raise ValueError(f"coloros-source-manifest.json ({len(manifest_bytes)} B) exceeds 8 MiB ColorOsPackProfile limit")
     files["coloros-source-manifest.json"] = manifest_bytes
+    if pack_meta is not None:
+        files["keihome-pack-meta.json"] = json_bytes(pack_meta)
     suffix = f"-{args.name_suffix}" if args.name_suffix else ""
     name = f"coloros-{style_id}-art-{'on' if art == 'on' else 'off'}{suffix}.zip"
+    if audit_manifest_dir is not None:
+        audit_manifest_dir.mkdir(parents=True, exist_ok=True)
+        (audit_manifest_dir / f"{Path(name).stem}.json").write_bytes(full_manifest_bytes)
     path = args.output / name
     write_zip(path, files)
     return path, manifest
@@ -920,6 +1123,14 @@ def argument_parser() -> argparse.ArgumentParser:
                         help="Opt into frozen snapshots for packages backed by source fancy manifests (date/time will not update)")
     parser.add_argument("--rec-content-scale", type=float, choices=(1.0, 0.89, 0.82), default=1.0,
                         help="Verified OS>=40 scale_fg ratio: 1, hyperellipse 0.89, circle 0.82")
+    parser.add_argument("--image-format", choices=("png", "webp"), default="png",
+                        help="Static and monochrome raster encoding (default: png; webp uses lossless exact -z 9)")
+    parser.add_argument("--slim-manifest", action="store_true",
+                        help="Emit compact runtime-only coloros-source-manifest.json (schema_version=2)")
+    parser.add_argument("--audit-manifest-dir", type=Path,
+                        help="Optional directory to write full provenance manifests alongside packed ZIPs")
+    parser.add_argument("--unmasked-rectangle-fallback", action="store_true",
+                        help="Leave foreground_scale=1.0 Classic/Daylight/Pebble rectangle composites unmasked for on-device alpha masking")
     return parser
 
 

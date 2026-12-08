@@ -383,11 +383,13 @@ internal class IconPackExporter(private val context: Context, private val limits
           }
         } else null
         val systemNames = linkedSetOf<String>()
-        val mask = colorOs?.read(colorOs.maskPath, check)?.let { bytes ->
-          GeneratedIconPng.squareSize(bytes)
-          BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw IconPackException("Invalid ColorOS shape mask")
-        }
-        val colorOsFallbackMask = mask?.takeIf { maskShape == null }
+        val mask = if (maskShape == null) {
+          colorOs?.read(colorOs.maskPath, check)?.let { bytes ->
+            GeneratedIconPng.squareSize(bytes)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw IconPackException("Invalid ColorOS shape mask")
+          }
+        } else null
+        val colorOsFallbackMask = mask
         fun encodePng(bitmap: Bitmap): ByteArray = try {
           ByteArrayOutputStream().also {
             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IconPackException("PNG encoding failed")

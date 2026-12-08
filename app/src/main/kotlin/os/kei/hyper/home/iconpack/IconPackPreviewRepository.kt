@@ -609,16 +609,24 @@ internal class IconPackRenderer(
       return computed
     }
 
+    private fun hasNativeDayNightCached(
+      fallbackRenderer: ColorOsFallbackRenderer,
+      target: IconPackComponent,
+      check: () -> Unit,
+    ): Boolean {
+      nativePairs[target]?.let { return it }
+      val computed = fallbackRenderer.hasNativeDayNight(target, check)
+      nativePairs.putIfAbsent(target, computed)
+      return computed
+    }
+
     fun prefersAppIcon(target: IconPackComponent, entry: IconPackEntry?, check: () -> Unit): Boolean {
       if (!allowRuntimeOverride || !allowColorOsGeneric) return false
       val source = pack.colorOsProfile?.source(target)
       val fallbackRenderer = originals ?: return false
       if (entry?.artwork(dark) == null || source?.runtimeArtwork(dark) != true) return false
       if (trackUsage) nativeConsulted += target
-      nativePairs[target]?.let { return it }
-      val computed = fallbackRenderer.hasNativeDayNight(target, check)
-      nativePairs.putIfAbsent(target, computed)
-      return computed
+      return hasNativeDayNightCached(fallbackRenderer, target, check)
     }
 
     fun resolve(target: IconPackComponent): IconMappingResolution? =
@@ -728,7 +736,7 @@ internal class IconPackRenderer(
             bitmap = raw,
             resolvedRule = null,
             fromSupplement = false,
-            hasDistinctDarkSource = dark && fallbackRenderer.hasNativeDayNight(target, check),
+            hasDistinctDarkSource = dark,
             usedOriginalAppIcon = true,
             usedNativeColorOsDimming = dark && pack.colorOsProfile?.dimsFallbackInDark == true,
           )
@@ -741,7 +749,7 @@ internal class IconPackRenderer(
           profile.source(target)?.runtimeArtwork(false) == true
         ) {
           val fallbackRenderer = originals
-          if (fallbackRenderer != null && fallbackRenderer.hasNativeDayNight(target, check)) {
+          if (fallbackRenderer != null && hasNativeDayNightCached(fallbackRenderer, target, check)) {
             val raw = fallbackRenderer.render(target, true, sizePx, mask = colorOsFallbackMask(check), check = check)
             if (raw != null) {
               if (trackUsage) nativeConsulted += target

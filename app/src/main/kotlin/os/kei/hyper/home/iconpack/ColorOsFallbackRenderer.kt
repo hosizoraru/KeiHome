@@ -30,7 +30,10 @@ import android.os.Bundle
 import android.util.TypedValue
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
+import java.io.BufferedInputStream
+import java.lang.reflect.Field
 import java.util.concurrent.CancellationException
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ceil
 import org.xmlpull.v1.XmlPullParser
 import os.kei.hyper.home.xposed.MonochromeMaskQuality
@@ -304,12 +307,17 @@ internal class ColorOsFallbackRenderer(
           val plate = if (adaptive == null) analyzeFlatArtwork(drawable, check).plateBounds else null
           if (plate != null) drawCroppedPlate(layer, drawable, plate, Rect(0, 0, sizePx, sizePx), dark, check)
           else drawLayer(layer, drawable, Rect(0, 0, sizePx, sizePx), dark, check)
-          val circle = createBitmap(sizePx, sizePx)
-          try {
-            Canvas(circle).drawCircle(sizePx / 2f, sizePx / 2f, sizePx / 2f,
-              Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
-            applyMask(layer, circle, sizePx)
-          } finally { circle.recycle() }
+          val inverseCircle = android.graphics.Path().apply {
+            fillType = android.graphics.Path.FillType.INVERSE_EVEN_ODD
+            addCircle(sizePx / 2f, sizePx / 2f, sizePx / 2f, android.graphics.Path.Direction.CW)
+          }
+          layer.drawPath(
+            inverseCircle,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+              color = Color.WHITE
+              xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+            },
+          )
           val inset = sizePx * 0.125f
           canvas.drawBitmap(foreground, null,
             android.graphics.RectF(inset, inset, sizePx - inset, sizePx - inset), Paint(Paint.FILTER_BITMAP_FLAG))
@@ -415,21 +423,14 @@ internal class ColorOsFallbackRenderer(
 
   private fun hasDeclaredTint(drawable: Drawable): Boolean {
     val state = drawable.constantState ?: return false
-    var cls: Class<*>? = state.javaClass
-    while (cls != null && cls != Any::class.java) {
-      try {
-        val field = cls.getDeclaredField("mTint")
-        field.isAccessible = true
-        return field.get(state) != null
-      } catch (_: NoSuchFieldException) {
-        cls = cls.superclass
-      } catch (_: ReflectiveOperationException) {
-        return false
-      } catch (_: SecurityException) {
-        return false
-      }
+    val field = resolveTintField(state.javaClass) ?: return false
+    return try {
+      field.get(state) != null
+    } catch (_: ReflectiveOperationException) {
+      false
+    } catch (_: SecurityException) {
+      false
     }
-    return false
   }
 
   private fun drawCroppedPlate(
@@ -541,18 +542,24 @@ internal class ColorOsFallbackRenderer(
       resources.getValue(id, value, true)
       val path = value.string?.toString() ?: return
       if (!path.endsWith(".xml")) {
-        resources.openRawResource(id).use { input ->
-          val header = input.readNBytes(21)
-          val gif = header.size >= 6 && String(header, 0, 3, Charsets.US_ASCII) == "GIF"
-          val animatedWebp = header.size == 21 &&
-            String(header, 8, 8, Charsets.US_ASCII) == "WEBPVP8X" && header[20].toInt() and 2 != 0
-          if (gif || animatedWebp) throw Unavailable(SkipReason.ANIMATED_DRAWABLE)
+        resources.openRawResource(id).use { raw ->
+          val buffered = BufferedInputStream(raw, 64)
+          buffered.mark(32)
+          val header = ByteArray(21)
+          var readTotal = 0
+          while (readTotal < header.size) {
+            val count = buffered.read(header, readTotal, header.size - readTotal)
+            if (count < 0) break
+            readTotal += count
+          }
+          if (isAnimatedRasterHeader(header, readTotal)) throw Unavailable(SkipReason.ANIMATED_DRAWABLE)
+          buffered.reset()
+          val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+          BitmapFactory.decodeStream(buffered, null, options)
+          if (options.outWidth <= 0 || options.outHeight <= 0) throw Unavailable(SkipReason.UNSUPPORTED_RESOURCE)
+          budget.pixels += options.outWidth.toLong() * options.outHeight
+          if (budget.pixels > MAX_PIXELS) throw Unavailable(SkipReason.RESOURCE_LIMIT)
         }
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        resources.openRawResource(id).use { BitmapFactory.decodeStream(it, null, options) }
-        if (options.outWidth <= 0 || options.outHeight <= 0) throw Unavailable(SkipReason.UNSUPPORTED_RESOURCE)
-        budget.pixels += options.outWidth.toLong() * options.outHeight
-        if (budget.pixels > MAX_PIXELS) throw Unavailable(SkipReason.RESOURCE_LIMIT)
         return
       }
       resources.getXml(id).use { xml ->
@@ -599,6 +606,45 @@ internal class ColorOsFallbackRenderer(
   internal companion object {
     private const val MAX_PIXELS = 4L * 1024 * 1024
     private const val ANALYSIS_MAX_DIM = 256
+    private const val MAX_TINT_FIELD_CACHE = 64
+    private class CachedTintField(val field: Field?)
+    private val tintFields = ConcurrentHashMap<Class<*>, CachedTintField>()
+
+    internal fun resolveTintField(stateClass: Class<*>): Field? {
+      tintFields[stateClass]?.let { return it.field }
+      var found: Field? = null
+      var cls: Class<*>? = stateClass
+      while (cls != null && cls != Any::class.java) {
+        try {
+          val field = cls.getDeclaredField("mTint")
+          field.isAccessible = true
+          found = field
+          break
+        } catch (_: NoSuchFieldException) {
+          cls = cls.superclass
+        } catch (_: ReflectiveOperationException) {
+          return null
+        } catch (_: SecurityException) {
+          return null
+        }
+      }
+      if (tintFields.size < MAX_TINT_FIELD_CACHE) {
+        tintFields.putIfAbsent(stateClass, CachedTintField(found))
+      }
+      return found
+    }
+
+    internal fun isAnimatedRasterHeader(header: ByteArray, length: Int = header.size): Boolean {
+      val gif = length >= 6 &&
+        header[0] == 'G'.code.toByte() && header[1] == 'I'.code.toByte() && header[2] == 'F'.code.toByte()
+      val animatedWebp = length >= 21 &&
+        header[8] == 'W'.code.toByte() && header[9] == 'E'.code.toByte() &&
+        header[10] == 'B'.code.toByte() && header[11] == 'P'.code.toByte() &&
+        header[12] == 'V'.code.toByte() && header[13] == 'P'.code.toByte() &&
+        header[14] == '8'.code.toByte() && header[15] == 'X'.code.toByte() &&
+        (header[20].toInt() and 2) != 0
+      return gif || animatedWebp
+    }
     private val FILTER_BITMAP_DRAW_FILTER = PaintFlagsDrawFilter(0, Paint.FILTER_BITMAP_FLAG)
     private val ANIMATED_TAGS = setOf("animated-vector", "animated-selector", "animated-rotate",
       "animated-image", "animation-list", "transition")

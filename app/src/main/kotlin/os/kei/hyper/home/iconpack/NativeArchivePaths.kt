@@ -8,10 +8,7 @@ internal object NativeArchivePaths {
   val PROGRAMS = setOf("fancy_icons", "animating_icons", "layer_animating_icons")
   private val LAYER_FILES = setOf("0.png", "1.png", "0.webp", "1.webp")
 
-  fun isValidOwner(name: String): Boolean =
-    name == "android" ||
-      (name.startsWith("android#") && '.' in name.substringAfter('#') && validDottedName(name.substringAfter('#'))) ||
-      ('.' in name && validNativeIconName(name))
+  fun isValidOwner(name: String): Boolean = validNativeIconName(name)
 
   fun stripImageExtension(fileName: String): String? = when {
     fileName.endsWith(".png") -> fileName.removeSuffix(".png")

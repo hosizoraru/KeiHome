@@ -18,7 +18,7 @@ internal data class IconPackComponent(val packageName: String, val className: St
       if (text.length > 1024 || text.count { it == '/' } > 1) return null
       val parts = text.split('/', limit = 2)
       val pkg = parts[0]
-      if (!validDottedName(pkg)) return null
+      if (pkg != "android" && ('.' !in pkg || !validDottedName(pkg))) return null
       val activity = parts.getOrNull(1)?.takeIf { it.isNotEmpty() }?.let {
         if (it.startsWith('.')) pkg + it else it
       }

@@ -16,8 +16,12 @@ internal fun nativeLauncherIconNames(target: IconPackComponent): List<String> {
 
 /** Qualified native stems are filenames, never Java component names or archive paths. */
 internal fun validNativeIconName(value: String): Boolean {
+  if (value.isEmpty() || value.length > 240 || value.toByteArray(Charsets.UTF_8).size > 240) return false
   val separator = value.indexOf('#')
-  if (separator < 0) return validDottedName(value)
-  return value.indexOf('#', separator + 1) < 0 &&
-    validDottedName(value.substring(0, separator)) && validDottedName(value.substring(separator + 1))
+  if (separator < 0) return value == "android" || ('.' in value && validDottedName(value))
+  if (value.indexOf('#', separator + 1) >= 0) return false
+  val owner = value.substring(0, separator)
+  val activity = value.substring(separator + 1)
+  return (owner == "android" || ('.' in owner && validDottedName(owner))) &&
+    '.' in activity && validDottedName(activity)
 }

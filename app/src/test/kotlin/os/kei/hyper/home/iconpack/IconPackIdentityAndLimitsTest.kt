@@ -123,10 +123,24 @@ class IconPackIdentityAndLimitsTest {
   @Test fun qualifiedFilenamesDoNotRelaxJavaNamesOrZipPathSafety() {
     assertTrue(validNativeIconName("com.example.debug#com.example.Main"))
     assertTrue(validNativeIconName("com.example.Main"))
+    assertTrue(validNativeIconName("android"))
+    assertTrue(validNativeIconName("android#com.android.internal.app.ResolverActivity"))
     assertFalse(validDottedName("com.example.debug#com.example.Main"))
     listOf("#com.example.Main", "com.example#", "a.b#c.d#e.f",
       "a.b#../c.d", "a.b#/c.d", "/a.b#c.d", "a.b#c\\d",
-      "a.b#c\u0000d").forEach { assertFalse(it, validNativeIconName(it)) }
+      "a.b#c\u0000d", "Wenet", "icon_mask", "icon_background", "status_bar_toggle_wifi",
+      "sym_def_app_icon", "Wenet#com.example.Main", "com.example#Main", "android#Resolver",
+      "a.".padEnd(241, 'a')).forEach {
+      assertFalse(it, validNativeIconName(it))
+      assertFalse(it, NativeArchivePaths.isValidOwner(it))
+      assertNull(it, NativeArchivePaths.owner("res/drawable-xxhdpi/$it.png"))
+    }
+    listOf("Wenet", "icon_mask", "icon_background", "status_bar_toggle_wifi",
+      "sym_def_app_icon", "Wenet/com.example.Main").forEach {
+      assertNull(it, IconPackComponent.parse(it))
+    }
+    assertNotNull(IconPackComponent.parse("android"))
+    assertNotNull(IconPackComponent.parse("android/com.android.internal.app.ResolverActivity"))
   }
 
   @Test fun formatsAppVersionWithTimestampAndOptionalRevision() {

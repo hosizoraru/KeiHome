@@ -390,7 +390,7 @@ internal class IconPackArchive(private val limits: IconPackLimits = IconPackLimi
     }
   }
 
-  private fun nativeName(name: String) = validNativeIconName(name) && ('.' in name || name == "android")
+  private fun nativeName(name: String) = validNativeIconName(name)
 
   private fun description(file: File, check: () -> Unit): IconPackDescription {
     return description(readEntry(file, "description.xml", 64 * 1024, check), check)

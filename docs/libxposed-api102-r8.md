@@ -119,6 +119,34 @@ reflects the original automatic dispatch. The later service callback establishes
 recovery independently. The observation is specific to 7944. A separate b0602
 install lost Security `:cache` to `umms_selfcheck` (4, `PROCESS_DIED`).
 
+### Frozen optional targets and `status=3` (`HOT_RELOAD_IN_PROGRESS`)
+
+On 2026-12-08 on physical `pandora` running LSPosed `2.2.2-log (7961)`, two
+consecutive in-place updates (`22:38:40` and `23:08:48`) reported 9 core hosts
+succeeding and 3 Bilibili processes (`tv.danmaku.bili/10669`,
+`tv.danmaku.bili:web/1931`, `tv.danmaku.bili:download/32472`) failing with
+`status=3, message=null` (`IXposedService.HOT_RELOAD_IN_PROGRESS`). First-hand
+inspection of the device cgroups, verbose logs, and LSPosed `daemon.apk` showed
+that Android's cached-app freezer had frozen all three `uid=10346` processes
+(`cgroup.freeze=1`, `do_freezer_trap`): the `20:53` auto-update set each
+target's in-flight callback slot (`target.f != null` → `RELOADING`) and issued a
+`FLAG_ONEWAY` Binder call into the frozen processes, so subsequent updates
+immediately rejected with `status=3` before dispatching into the target.
+
+KeiHome preserves `autoHotReload=true`, zero-hook passive sentinels without
+`detach()`, and kernel freezer boundaries. Instead of pushing `hotReloadModule`
+requests into optional `tv.danmaku.bili`, `ModuleUpdateReceiver.kt` skips
+`tv.danmaku.bili` in both background and manual recovery and limits automatic
+retry via `shouldRetryHotReload` to core targets with uncertain callbacks or
+null-message transient refusals (capped at 3 attempts per `VERSION_CODE`).
+`FrameworkConnection.kt` restricts `pendingTargets` and the `待交接 · N` pill to
+active core system hosts (with explicit manual retry for `STALE`/`FAILED` core
+hosts), while projecting any pending optional `tv.danmaku.bili` target to a
+separate `bilibiliPending` boolean for a calm cold-start hint inside the
+Runtime Sheet and Bilibili settings (without degrading Hero status, nagging
+pills, subprocess clutter, or polling). `scripts/lsposed_reload_parser.py`
+classifies `status=3` as `failureReason="reload_in_progress"`.
+
 The disposable patch, first failure, callback, framework generation assertion
 and post-recovery notification are in
 `.artifacts/research/gesture-reload-acceptance-20261119/`. For a subsequent

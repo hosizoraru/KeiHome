@@ -39,7 +39,8 @@
   <string name="nav_backdrop_limits_summary">System color matching may have little effect on app-drawn bars, enforced edge-to-edge layouts and some video screens. Bilibili home tabs have a separate setting.</string>
   <string name="nav_backdrop_bilibili">Bilibili home tabs</string>
   <string name="nav_backdrop_bilibili_summary">Extend the home tab background. Fully reopen Bilibili to apply.</string>
-  <string name="nav_backdrop_bilibili_help">Extend supported tab artwork or a solid tab color to the screen edge. The handle picks up the background hue and turns darker on light backgrounds or lighter on dark backgrounds. Bilibili scope is requested on demand and removed automatically when turned off. While enabled, if Bilibili is frozen in the background during a module update, the LSPosed hot-reload notification waits until Bilibili wakes or returns to the foreground. Fully reopen Bilibili after changes.</string>
+  <string name="nav_backdrop_bilibili_cold_start_summary">Module updated while Bilibili was frozen in the background. Cold-starting Bilibili next time applies the latest build; core features are unaffected.</string>
+  <string name="nav_backdrop_bilibili_help">Extend supported tab artwork or a solid tab color to the screen edge. The handle picks up the background hue and turns darker on light backgrounds or lighter on dark backgrounds. Bilibili scope is requested on demand and removed automatically when turned off. KeiHome does not wait on frozen background Bilibili processes during module updates; LSPosed may report hot-reload failures for those idle processes without affecting core system features. Cold-starting Bilibili later applies the latest module build.</string>
   <string name="nav_backdrop_bilibili_scope">Request the optional Bilibili scope below before enabling.</string>
   <string name="nav_backdrop_bilibili_request_scope">Request Bilibili scope</string>
   <string name="nav_backdrop_bilibili_request_scope_summary">Requested on demand and removed automatically when turned off.</string>
@@ -54,6 +55,7 @@
   <string name="nav_backdrop_artwork_needs_scope">Scope required</string>
   <string name="nav_backdrop_artwork_off">Artwork off</string>
   <string name="nav_backdrop_artwork_waiting">Waiting for artwork</string>
+  <string name="nav_backdrop_artwork_cold_start">Cold start to apply</string>
   <string name="nav_backdrop_artwork_drawn">Theme artwork drawn</string>
   <string name="nav_backdrop_artwork_fallback">Artwork not extended</string>
   <string name="nav_backdrop_artwork_unsupported">Artwork profile unavailable</string>

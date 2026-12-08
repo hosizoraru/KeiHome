@@ -71,11 +71,11 @@ class BilibiliArtworkStatusProvider : ContentProvider() {
 
   override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
     val host = requireNotNull(context)
-    if (method != BilibiliArtworkInbox.METHOD || callingPackage != BILIBILI_PACKAGE || extras == null ||
-      extras.getInt("module") != BuildConfig.VERSION_CODE) return null
+    if (method != BilibiliArtworkInbox.METHOD || callingPackage != BILIBILI_PACKAGE || extras == null) return null
     val uid = try { host.packageManager.getPackageUid(BILIBILI_PACKAGE, 0) }
     catch (_: PackageManager.NameNotFoundException) { return null }
     if (Binder.getCallingUid() != uid) return null
+    if (extras.getInt("module") != BuildConfig.VERSION_CODE) return null
     val installation = BilibiliInstallation.read(host) ?: return null
     val token = extras.getBinder("process") ?: return null
     val outcome = BilibiliArtworkOutcome.entries.firstOrNull { it.name == extras.getString("outcome") } ?: return null

@@ -164,7 +164,7 @@ internal class BilibiliFooterRetirement<T>(
 
   companion object {
     const val DEFAULT_TIMEOUT_MS = 750L
-    private const val CLAIM_FINISH_GRACE_MS = 250L
+    private const val CLAIM_FINISH_GRACE_MS = 1_500L
     private val STATE_ACTIVE = Any()
     private val STATE_CLAIMED = Any()
     private val STATE_RETIRED = Any()

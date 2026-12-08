@@ -39,7 +39,8 @@
   <string name="nav_backdrop_limits_summary">通用适配由系统为底栏取色。应用自绘的底栏、强制边到边布局及部分视频页面可能看不到变化。哔哩哔哩首页可另外开启专属适配。</string>
   <string name="nav_backdrop_bilibili">哔哩哔哩专属适配</string>
   <string name="nav_backdrop_bilibili_summary">延伸首页底栏背景，完全重启哔哩哔哩后生效。</string>
-  <string name="nav_backdrop_bilibili_help">将首页的主题原图或纯色底栏延伸至屏幕底边。手势条随下方背景取色，在亮处加深、暗处提亮。哔哩哔哩作用域仅按需申请，关闭本开关后会自动移除；开启期间若更新模块时哔哩哔哩在后台被冻结，LSPosed 热重载通知会等待其唤醒或切回前台后再完成。更改后请完全重启哔哩哔哩。</string>
+  <string name="nav_backdrop_bilibili_cold_start_summary">模块更新期间哔哩哔哩在后台被系统冻结，KeiHome 已跳过后台等待；下次正常冷启动哔哩哔哩即可生效，不影响核心功能。</string>
+  <string name="nav_backdrop_bilibili_help">将首页的主题原图或纯色底栏延伸至屏幕底边。手势条随下方背景取色，在亮处加深、暗处提亮。哔哩哔哩作用域仅按需申请，关闭本开关后会自动移除；模块更新时若哔哩哔哩在后台被冻结，LSPosed 可能提示其进程热重载失败。KeiHome 不会阻塞等待后台应用，不影响桌面与系统核心功能，下次正常冷启动哔哩哔哩即可生效。</string>
   <string name="nav_backdrop_bilibili_scope">开启前请先在下方按需申请可选的哔哩哔哩作用域。</string>
   <string name="nav_backdrop_bilibili_request_scope">申请哔哩哔哩作用域</string>
   <string name="nav_backdrop_bilibili_request_scope_summary">仅按需申请，关闭专属适配后自动移除。</string>
@@ -54,6 +55,7 @@
   <string name="nav_backdrop_artwork_needs_scope">需要作用域</string>
   <string name="nav_backdrop_artwork_off">专属适配已关闭</string>
   <string name="nav_backdrop_artwork_waiting">等待主题原图</string>
+  <string name="nav_backdrop_artwork_cold_start">冷启动后生效</string>
   <string name="nav_backdrop_artwork_drawn">主题原图已绘制</string>
   <string name="nav_backdrop_artwork_fallback">主题原图未延伸</string>
   <string name="nav_backdrop_artwork_unsupported">暂不支持此布局</string>

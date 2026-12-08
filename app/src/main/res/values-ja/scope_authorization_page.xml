@@ -28,6 +28,6 @@
   <string name="scope_page_purpose_share">HyperOS の共有パネルのアプリアイコン</string>
   <string name="scope_page_purpose_security">サイドバーとセキュリティアプリのアイコン</string>
   <string name="scope_page_purpose_settings">アプリ管理とアプリ情報のアイコン</string>
-  <string name="scope_page_purpose_bilibili">オプション。ビリビリ専用設定の有効化時に必要時のみ申請し、オフにすると自動解除されます。有効中はモジュール更新時にバックグラウンド凍結でホットリロード通知が待機する場合があります。</string>
+  <string name="scope_page_purpose_bilibili">オプション。ビリビリ専用設定の有効化時に必要時のみ申請し、オフにすると自動解除されます。更新時にバックグラウンド凍結でホットリロード失敗と表示されてもコア機能には影響せず、次回コールドスタートで反映されます。</string>
   <string name="scope_page_purpose_other">モジュールで宣言されたその他の対象</string>
 </resources>

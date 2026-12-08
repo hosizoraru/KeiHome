@@ -174,6 +174,34 @@ class ReloadParserTest(unittest.TestCase):
         self.assertEqual(10, len(report["targets"]))
         self.assertEqual("complete", report["observedCompleteness"])
 
+    def test_status_three_in_progress_marks_reload_in_progress_and_keeps_missing_start(self):
+        log = "\n".join([
+            "[ 2026-12-08T23:08:48.118        0:  3493:  6580 W/LSPosedService  ] "
+            "Auto hot reload failed for os.kei.hyper.home in tv.danmaku.bili/10669: status=3, message=null",
+            "[ 2026-12-08T23:08:48.120        0:  3493:  6580 W/LSPosedService  ] "
+            "Auto hot reload failed for os.kei.hyper.home in tv.danmaku.bili:web/1931: status=3, message=null",
+        ])
+        report = self.parse(log)
+        self.assertEqual("failed", report["result"])
+        self.assertEqual({"success": 0, "failed": 2, "unknown": 0}, report["counts"])
+        self.assertEqual("unknown", report["observedCompleteness"])
+        for row in report["targets"]:
+            self.assertEqual("failed", row["status"])
+            self.assertEqual("reload_in_progress", row["failureReason"])
+            self.assertIn(f"missing start: {row['process']}/{row['pid']}", report["issues"])
+
+    def test_mixed_status_three_and_status_one_does_not_mask_module_refusal(self):
+        mixed = "\n".join([
+            "[ 2026-12-08T23:08:48.118        0:  3493:  6580 W/LSPosedService  ] "
+            "Auto hot reload failed for os.kei.hyper.home in tv.danmaku.bili/10669: status=3, message=null",
+            "[ 2026-12-08T23:08:49.118        0:  3493:  6580 W/LSPosedService  ] "
+            "Auto hot reload failed for os.kei.hyper.home in tv.danmaku.bili/10669: status=1, message=null",
+        ])
+        report = self.parse(mixed)
+        row = report["targets"][0]
+        self.assertEqual("failed", row["status"])
+        self.assertEqual("unknown", row["failureReason"])
+
 
 class LogRangeTest(unittest.TestCase):
     def test_unchanged_stream_does_not_replay_preinstall_records(self):

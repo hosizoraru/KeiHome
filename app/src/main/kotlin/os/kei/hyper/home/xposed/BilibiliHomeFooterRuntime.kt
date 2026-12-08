@@ -221,7 +221,7 @@ internal class BilibiliHomeFooterRuntime(
   fun retire(publish: (ClassLoader, BilibiliFooterHandoff) -> Unit): Boolean {
     lastRetirementFailure = null
     val isMain = Looper.myLooper() == main.looper
-    if (!reporter.stopAndAwait(timeoutMillis = if (isMain) 0L else 400L)) {
+    if (!reporter.stopAndAwait(timeoutMillis = if (isMain) 50L else 400L)) {
       reporter.reopen()
       lastRetirementFailure = "artwork reporter worker still active"
       return false

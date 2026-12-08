@@ -4,6 +4,7 @@ import io.github.libxposed.service.HookedTarget
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.R
@@ -283,5 +284,20 @@ class RuntimeStatusDashboardTest {
       ),
       launcherCapabilityLabelResIds(0xFF),
     )
+  }
+
+  @Test
+  fun pendingBilibiliHintDoesNotDegradeHeroStatusOrPopulateCorePendingList() {
+    val frameworkSnapshot = snapshot().copy(
+      grantedScope = setOf("system", "com.miui.home", "tv.danmaku.bili"),
+      pendingTargets = emptyList(),
+      bilibiliPending = true,
+    )
+    val cardState = frameworkCardState(true, false, frameworkSnapshot)
+    assertTrue(cardState.pendingTargets.isEmpty())
+    assertTrue(cardState.bilibiliPending)
+    val result = presentation(framework = frameworkSnapshot)
+    assertEquals(R.string.runtime_module_ready, result.title)
+    assertEquals(StatusTone.READY, result.tone)
   }
 }

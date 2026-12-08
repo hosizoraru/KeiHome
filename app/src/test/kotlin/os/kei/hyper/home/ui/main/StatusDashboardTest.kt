@@ -7,6 +7,7 @@ import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.R
 import os.kei.hyper.home.status.FrameworkSnapshot
 import os.kei.hyper.home.status.FrameworkTarget
+import os.kei.hyper.home.status.PendingFrameworkTarget
 import os.kei.hyper.home.status.RuntimeStatusUiState
 import os.kei.hyper.home.status.StaticScopeUiState
 
@@ -162,5 +163,26 @@ class StatusDashboardTest {
     assertEquals(StatusTone.ERROR, scopeStatusPresentation(
       StaticScopeUiState(connected = true, checking = true, readFailed = true)).tone)
     assertFalse(StaticScopeUiState(checking = true).needsAttention)
+  }
+
+  @Test fun pendingCoreTargetsAndBilibiliHintClearOnDisconnectOrReadFailure() {
+    val pending = listOf(
+      PendingFrameworkTarget("com.android.systemui", 6355, HookedTarget.State.RELOADING, installedVersion - 1, true),
+      PendingFrameworkTarget("system", 3920, HookedTarget.State.STALE, installedVersion - 1, true),
+    )
+    val connected = frameworkCardState(true, false, snapshot().copy(
+      grantedScope = setOf("system", "com.android.systemui", "tv.danmaku.bili"),
+      pendingTargets = pending,
+      bilibiliPending = true,
+    ))
+    assertEquals(pending, connected.pendingTargets)
+    assertTrue(connected.bilibiliPending)
+
+    val disconnected = frameworkCardState(false, false, snapshot().copy(pendingTargets = pending, bilibiliPending = true))
+    assertTrue(disconnected.pendingTargets.isEmpty())
+    assertFalse(disconnected.bilibiliPending)
+    val failed = frameworkCardState(true, true, snapshot().copy(pendingTargets = pending, bilibiliPending = true))
+    assertTrue(failed.pendingTargets.isEmpty())
+    assertFalse(failed.bilibiliPending)
   }
 }

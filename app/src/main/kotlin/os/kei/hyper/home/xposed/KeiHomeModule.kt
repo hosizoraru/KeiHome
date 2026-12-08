@@ -27,6 +27,7 @@ class KeiHomeModule : XposedModule() {
   @Volatile private var bilibiliRetired = false
   @Volatile private var bilibiliScanning = false
   @Volatile private var bilibiliScanThread: Thread? = null
+  @Volatile private var acceptedFooterHandoff: BilibiliFooterHandoff? = null
   private val bilibiliLock = Any()
   @Volatile private var processName: String = ""
   @Volatile private var inactiveWorker = false
@@ -100,7 +101,7 @@ class KeiHomeModule : XposedModule() {
     if (inactiveWorker) return true
     var footerHandoff: BilibiliFooterHandoff? = null
     return reloadState.retire({ state ->
-      val handoff = footerHandoff
+      val handoff = footerHandoff ?: acceptedFooterHandoff
       param.setSavedInstanceState(handoff?.encode(state) ?: state)
     }) { publish ->
       val scanThread = synchronized(bilibiliLock) {
@@ -129,7 +130,11 @@ class KeiHomeModule : XposedModule() {
       val runtime = activeReloadableRuntime()
       when {
         footer != null -> {
-          val retired = footer.retire { loader, handoff -> footerHandoff = handoff; publish(loader) }
+          val retired = footer.retire { loader, handoff ->
+            footerHandoff = handoff
+            acceptedFooterHandoff = handoff
+            publish(loader)
+          }
           if (retired) synchronized(bilibiliLock) { bilibiliRetired = true }
           retired
         }
@@ -155,7 +160,7 @@ class KeiHomeModule : XposedModule() {
     inactiveWorker = !param.isSystemServer && !ownsReloadableJava(processName, Process.myUid())
     if (inactiveWorker) {
       // Retire any inherited registration when upgrading from a version with different ownership.
-      param.oldHookHandles.forEach { it.unhook() }
+      unhookAllSafely(param.oldHookHandles)
       return
     }
     val footerHandoff = if (processName == BilibiliHomeFooterRuntime.PACKAGE) {
@@ -284,9 +289,10 @@ class KeiHomeModule : XposedModule() {
           .takeIf { BilibiliHomeFooterRuntime.findLifecycleResume(it).returnType == Void.TYPE }
       }.getOrNull()
       if (fastHome != null) {
-        bilibiliFooter = BilibiliHomeFooterRuntime(this, fastHome, loader, apk).also {
+        val runtime = BilibiliHomeFooterRuntime(this, fastHome, loader, apk).also {
           it.install(null, remaining)
         }
+        synchronized(bilibiliLock) { if (!bilibiliRetired) bilibiliFooter = runtime }
       }
       val main = Handler(Looper.getMainLooper())
       synchronized(bilibiliLock) {
@@ -363,7 +369,7 @@ class KeiHomeModule : XposedModule() {
       reportUnsupportedBilibiliArtwork(apk)
     } finally {
       // API 102 keeps every inherited handle that the successor neither replaces nor removes.
-      remaining.forEach { it.unhook() }
+      unhookAllSafely(remaining)
     }
   }
 

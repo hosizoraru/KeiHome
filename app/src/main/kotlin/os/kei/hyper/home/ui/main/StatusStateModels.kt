@@ -19,8 +19,10 @@ import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.R
 import os.kei.hyper.home.status.FrameworkSnapshot
 import os.kei.hyper.home.status.NativeRuntimeState
+import os.kei.hyper.home.status.PendingFrameworkTarget
 import os.kei.hyper.home.status.RuntimeStatusReport
 import os.kei.hyper.home.status.RuntimeStatusUiState
+import os.kei.hyper.home.status.effectiveTargetState
 
 internal enum class StatusTone {
   CHECKING,
@@ -66,6 +68,8 @@ internal data class FrameworkCardState(
   val launcherState: HookedTarget.State?,
   val launcherVersion: Long?,
   val checking: Boolean = false,
+  val pendingTargets: List<PendingFrameworkTarget> = emptyList(),
+  val bilibiliPending: Boolean = false,
 )
 
 internal fun frameworkCardState(
@@ -90,6 +94,8 @@ internal fun frameworkCardState(
     launcherState = loadedState(current?.launcherTarget?.state, current?.launcherTarget?.loadedVersionCode),
     launcherVersion = current?.launcherTarget?.loadedVersionCode,
     checking = !readFailed && current == null && (checking || connected),
+    pendingTargets = current?.pendingTargets.orEmpty(),
+    bilibiliPending = current?.bilibiliPending == true,
   )
 }
 
@@ -97,12 +103,7 @@ internal fun loadedState(
   state: HookedTarget.State?,
   version: Long?,
   installedVersion: Long = BuildConfig.VERSION_CODE.toLong(),
-): HookedTarget.State? = when {
-  state != HookedTarget.State.UP_TO_DATE -> state
-  version == null -> null
-  version != installedVersion -> HookedTarget.State.STALE
-  else -> state
-}
+): HookedTarget.State? = effectiveTargetState(state, version, installedVersion)
 
 internal enum class NativeStatusKind(@param:StringRes val label: Int) {
   READY(R.string.runtime_native_ready),

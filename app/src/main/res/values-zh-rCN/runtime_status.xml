@@ -40,4 +40,13 @@
         <item quantity="other">已派发 %1$d 个回调 · %2$s</item>
     </plurals>
     <string name="runtime_native_note">就绪表示桌面取色与回退接口可用。</string>
+    <string name="runtime_pending_pill">待交接 · %1$d</string>
+    <string name="runtime_pending_targets_title">待收敛核心进程</string>
+    <string name="runtime_pending_targets_note">处于“重载中”的核心进程会在恢复活跃后完成交接；若停留在旧版本或加载失败，可在下方手动重试。</string>
+    <string name="runtime_pending_process_pid">%1$s (PID %2$d)</string>
+    <string name="runtime_pending_reload_action">重新加载</string>
+    <string name="runtime_pending_reloading">正在重载…</string>
+    <string name="runtime_bilibili_optional_title">哔哩哔哩</string>
+    <string name="runtime_bilibili_optional_value">冷启动后生效</string>
+    <string name="runtime_bilibili_optional_note">哔哩哔哩属于可选第三方后台应用，模块更新时若其已被系统冻结，LSPosed 可能提示其进程热重载失败。KeiHome 不会阻塞等待后台应用，不影响桌面与系统核心功能；下次正常冷启动哔哩哔哩即可生效。</string>
 </resources>

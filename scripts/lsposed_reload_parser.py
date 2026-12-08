@@ -15,7 +15,8 @@ OUTCOME = re.compile(
     r"(?P<process>[^/\s]+)/(?P<pid>\d+)(?::\s*(?P<detail>.*))?$"
 )
 RECLAIM_REASON = r"umms_(?:selfcheck|pressure|launch)"
-# io.github.libxposed.service.IXposedService.HOT_RELOAD_PROCESS_DIED (API 102).
+# io.github.libxposed.service.IXposedService.HOT_RELOAD_IN_PROGRESS / HOT_RELOAD_PROCESS_DIED (API 102).
+IN_PROGRESS = 3
 PROCESS_DIED = 4
 KILL = re.compile(
     r"^(?P<time>\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\.\d+)\s+"
@@ -141,6 +142,10 @@ def parse_reloads(text, module, *, capture_issues=(), system_log=""):
                         "process": kill["process"], "reason": kill["reason"],
                         "line": line,
                     }
+            if row["failureReason"] == "unknown" and all(
+                failure["status"] == IN_PROGRESS for failure in failures
+            ):
+                row["failureReason"] = "reload_in_progress"
         elif len(row["outcomes"]) == len(row["starts"]) == 1:
             if row["starts"][0]["time"] <= row["outcomes"][0]["time"]:
                 row["status"] = "success"

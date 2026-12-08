@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import io.github.libxposed.service.HookedTarget
 import java.text.Collator
 import java.util.Locale
 import os.kei.hyper.home.BuildConfig
@@ -274,6 +275,9 @@ internal fun NavigationBackdropContent(
                     receipt?.outcome == BilibiliArtworkOutcome.DRAWN -> R.string.nav_backdrop_artwork_drawn
                     receipt?.outcome == BilibiliArtworkOutcome.FALLBACK -> R.string.nav_backdrop_artwork_fallback
                     receipt?.outcome == BilibiliArtworkOutcome.UNSUPPORTED -> R.string.nav_backdrop_artwork_unsupported
+                    state.bilibiliTargetState == HookedTarget.State.RELOADING ||
+                      state.bilibiliTargetState == HookedTarget.State.FAILED ||
+                      state.bilibiliTargetState == HookedTarget.State.STALE -> R.string.nav_backdrop_artwork_cold_start
                     else -> R.string.nav_backdrop_artwork_waiting
                   }
                   MetadataPill(stringResource(R.string.nav_backdrop_bilibili_version,
@@ -328,6 +332,11 @@ internal fun NavigationBackdropContent(
               val summary = when {
                 state.bilibiliInScope == false -> R.string.nav_backdrop_bilibili_scope
                 !hasRoom -> R.string.nav_backdrop_bilibili_limit
+                artworkOn && (
+                  state.bilibiliTargetState == HookedTarget.State.RELOADING ||
+                    state.bilibiliTargetState == HookedTarget.State.FAILED ||
+                    state.bilibiliTargetState == HookedTarget.State.STALE
+                  ) -> R.string.nav_backdrop_bilibili_cold_start_summary
                 else -> R.string.nav_backdrop_bilibili_summary
               }
               Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {

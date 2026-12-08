@@ -235,6 +235,7 @@ private fun StatusPage(model: HomeViewModel, onOpenApps: () -> Unit, onOpenMonet
   val activation by model.initialActivation.state.collectAsStateWithLifecycle()
   val framework by model.framework.collectAsStateWithLifecycle()
   val runtime by model.runtime.collectAsStateWithLifecycle()
+  val reloadingTargets by model.reloadingTargets.collectAsStateWithLifecycle()
   val monet by model.monet.collectAsStateWithLifecycle()
   val appSummary by model.statusAppSummary.collectAsStateWithLifecycle()
   val deviceEnvironment by model.deviceEnvironment.collectAsStateWithLifecycle()
@@ -272,7 +273,9 @@ private fun StatusPage(model: HomeViewModel, onOpenApps: () -> Unit, onOpenMonet
     onOpenPacks = onOpenPacks, onOpenEnvironment = onOpenEnvironment,
     scopeContent = { StaticScopeCard(model, attentionOnly = true) },
     activation = activation ?: os.kei.hyper.home.data.InitialActivationStatus.COMPLETE,
-    onOpenGuide = onOpenGuide)
+    onOpenGuide = onOpenGuide,
+    reloadingTargets = reloadingTargets,
+    onReloadTarget = model::reloadPendingTarget)
 }
 
 @Composable

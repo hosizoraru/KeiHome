@@ -36,6 +36,7 @@ import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.InitialActivationStatus
 import os.kei.hyper.home.status.IconRefreshReceipt
+import os.kei.hyper.home.status.PendingFrameworkTarget
 import os.kei.hyper.home.status.RuntimeStatusReport
 import os.kei.hyper.home.status.RuntimeStatusUiState
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
@@ -59,6 +60,8 @@ internal fun RuntimeStatusSection(
   onOpenGuide: () -> Unit,
   deviceEnvironment: AboutDeviceDetails? = null,
   allowFallbackDeviceLoad: Boolean = true,
+  reloadingTargets: Set<String> = emptySet(),
+  onReloadTarget: ((String, Int) -> Unit)? = null,
 ) {
   val current = when {
     framework.connected && !framework.readFailed -> runtime
@@ -103,7 +106,7 @@ internal fun RuntimeStatusSection(
       }
     }
   }
-  RuntimeStatusCard(framework, native, activation)
+  RuntimeStatusCard(framework, native, activation, reloadingTargets, onReloadTarget)
 }
 
 @Composable
@@ -197,6 +200,8 @@ private fun RuntimeStatusCard(
   state: FrameworkCardState,
   runtime: RuntimeCardState,
   activation: InitialActivationStatus,
+  reloadingTargets: Set<String>,
+  onReloadTarget: ((String, Int) -> Unit)?,
 ) {
   val report = runtime.report
   val loadedAccent = colorResource(if (LocalKeiHomeDarkTheme.current)
@@ -212,6 +217,8 @@ private fun RuntimeStatusCard(
     StatusTone.ERROR -> MiuixTheme.colorScheme.error
     StatusTone.CHECKING -> MiuixTheme.colorScheme.onSurfaceSecondary
   }
+  val hasActiveFailure = state.pendingTargets.any { it.state == HookedTarget.State.FAILED }
+  val pendingColor = if (hasActiveFailure) MiuixTheme.colorScheme.error else warningAccent
   val launcherPidLabel = report?.launcherPid?.let { stringResource(R.string.runtime_launcher_pid, it) }
   val apiLabel = state.apiVersion?.let { "API $it" }
   DashboardSheetCard(
@@ -289,6 +296,13 @@ private fun RuntimeStatusCard(
           "status.runtime.launcher$suffix",
         )
         DashboardCallbackReceipt(report?.refresh, compact = !sheet)
+        if (state.pendingTargets.isNotEmpty()) {
+          MetadataPill(
+            stringResource(R.string.runtime_pending_pill, state.pendingTargets.size),
+            pendingColor,
+            Modifier.testTag("status.runtime.pending$suffix"),
+          )
+        }
       }
     },
     footnote = stringResource(R.string.runtime_native_note),
@@ -369,6 +383,70 @@ private fun RuntimeStatusCard(
         state.reported,
       )
     }
+    if (state.pendingTargets.isNotEmpty()) {
+      DashboardDetailDivider()
+      DashboardDetail(
+        title = stringResource(R.string.runtime_pending_targets_title),
+        value = state.pendingTargets.size.toString(),
+        pillColor = pendingColor,
+        modifier = Modifier.testTag("status.runtime.pending.header"),
+      )
+      DashboardFootnote(
+        stringResource(R.string.runtime_pending_targets_note),
+        Modifier.padding(bottom = 4.dp),
+      )
+      state.pendingTargets.forEach { target ->
+        DashboardDetailDivider()
+        PendingTargetRow(
+          target = target,
+          reloading = "${target.processName}#${target.pid}" in reloadingTargets,
+          onReloadTarget = onReloadTarget,
+        )
+      }
+    }
+    if (state.bilibiliPending) {
+      DashboardDetailDivider()
+      DashboardDetail(
+        title = stringResource(R.string.runtime_bilibili_optional_title),
+        value = stringResource(R.string.runtime_bilibili_optional_value),
+        modifier = Modifier.testTag("status.runtime.bilibili.hint"),
+      )
+      DashboardFootnote(
+        stringResource(R.string.runtime_bilibili_optional_note),
+        Modifier.padding(top = 4.dp),
+      )
+    }
+  }
+}
+
+@Composable
+private fun PendingTargetRow(
+  target: PendingFrameworkTarget,
+  reloading: Boolean,
+  onReloadTarget: ((String, Int) -> Unit)?,
+) {
+  val status = targetLabel(target.state, reported = true)
+  val title = stringResource(R.string.runtime_pending_process_pid, target.processName, target.pid)
+  val value = if (target.loadedVersionCode > 0 && target.loadedVersionCode != BuildConfig.VERSION_CODE.toLong()) {
+    stringResource(R.string.polish_target_version, status, target.loadedVersionCode)
+  } else {
+    status
+  }
+  DashboardDetail(
+    title = title,
+    value = value,
+    modifier = Modifier.testTag("status.runtime.target.${target.processName}.${target.pid}"),
+  )
+  if ((target.state == HookedTarget.State.STALE || target.state == HookedTarget.State.FAILED) &&
+    onReloadTarget != null
+  ) {
+    Os4DialogButton(
+      text = stringResource(if (reloading) R.string.runtime_pending_reloading else R.string.runtime_pending_reload_action),
+      onClick = { onReloadTarget(target.processName, target.pid) },
+      enabled = !reloading,
+      modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+        .testTag("status.runtime.reload.${target.processName}.${target.pid}"),
+    )
   }
 }
 

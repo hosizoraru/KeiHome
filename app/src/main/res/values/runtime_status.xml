@@ -42,4 +42,13 @@
         <item quantity="other">%1$d callbacks dispatched · %2$s</item>
     </plurals>
     <string name="runtime_native_note">Ready means the launcher color and fallback hooks are available.</string>
+    <string name="runtime_pending_pill">Pending · %1$d</string>
+    <string name="runtime_pending_targets_title">Pending core targets</string>
+    <string name="runtime_pending_targets_note">Reloading targets finish handoff when active; stale or failed active targets can be retried below.</string>
+    <string name="runtime_pending_process_pid">%1$s (PID %2$d)</string>
+    <string name="runtime_pending_reload_action">Retry reload</string>
+    <string name="runtime_pending_reloading">Reloading…</string>
+    <string name="runtime_bilibili_optional_title">Bilibili</string>
+    <string name="runtime_bilibili_optional_value">Cold start to apply</string>
+    <string name="runtime_bilibili_optional_note">Bilibili is an optional third-party background app. If Android freezes it during a module update, LSPosed may report its hot reload as failed. KeiHome does not wait on background apps and core system hooks are unaffected; cold-starting Bilibili later applies normally.</string>
 </resources>

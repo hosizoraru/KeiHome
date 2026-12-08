@@ -40,4 +40,13 @@
         <item quantity="other">コールバック %1$d 件を送出 · %2$s</item>
     </plurals>
     <string name="runtime_native_note">準備完了は、ホームの配色とフォールバックのフックが利用できる状態です。</string>
+    <string name="runtime_pending_pill">引継ぎ待ち · %1$d</string>
+    <string name="runtime_pending_targets_title">未収束のコア対象</string>
+    <string name="runtime_pending_targets_note">「再読み込み中」のコアプロセスは復帰後に引継ぎを完了します。旧バージョンまたは失敗のまま残る場合は下から再試行できます。</string>
+    <string name="runtime_pending_process_pid">%1$s (PID %2$d)</string>
+    <string name="runtime_pending_reload_action">再読み込み</string>
+    <string name="runtime_pending_reloading">再読み込み中…</string>
+    <string name="runtime_bilibili_optional_title">ビリビリ</string>
+    <string name="runtime_bilibili_optional_value">再起動後に反映</string>
+    <string name="runtime_bilibili_optional_note">ビリビリは任意のサードパーティアプリです。モジュール更新時にバックグラウンドで凍結されていると、LSPosed がホットリロード失敗と表示する場合があります。KeiHome は待機せずコア機能にも影響しません。次回コールドスタートすると正常に反映されます。</string>
 </resources>

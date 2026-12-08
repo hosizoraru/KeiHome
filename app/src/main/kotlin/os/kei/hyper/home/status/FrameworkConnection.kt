@@ -1,5 +1,7 @@
 package os.kei.hyper.home.status
 
+import android.os.Process
+import androidx.compose.runtime.Immutable
 import io.github.libxposed.service.HookedTarget
 import io.github.libxposed.service.XposedService
 import io.github.libxposed.service.XposedServiceHelper
@@ -7,6 +9,9 @@ import java.util.Collections
 import java.util.WeakHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import os.kei.hyper.home.BuildConfig
+import os.kei.hyper.home.data.BILIBILI_PACKAGE
+import os.kei.hyper.home.xposed.ownsReloadableJava
 
 internal object FrameworkConnection : XposedServiceHelper.OnServiceListener {
   private val lock = Any()
@@ -33,6 +38,16 @@ internal object FrameworkConnection : XposedServiceHelper.OnServiceListener {
   }
 }
 
+@Immutable
+internal data class PendingFrameworkTarget(
+  val processName: String,
+  val pid: Int,
+  val state: HookedTarget.State,
+  val loadedVersionCode: Long,
+  val activeJavaOwner: Boolean,
+)
+
+@Immutable
 internal data class FrameworkSnapshot(
   val name: String,
   val apiVersion: Int,
@@ -46,23 +61,107 @@ internal data class FrameworkSnapshot(
   val systemUiTarget: FrameworkTarget? = null,
   val grantedScope: Set<String> = emptySet(),
   val frameworkProperties: Long = 0,
+  val pendingTargets: List<PendingFrameworkTarget> = emptyList(),
+  val bilibiliPending: Boolean = false,
 )
 
 internal data class FrameworkTarget(val state: HookedTarget.State, val loadedVersionCode: Long)
 
+internal fun effectiveTargetState(
+  state: HookedTarget.State?,
+  loadedVersionCode: Long?,
+  installedVersion: Long = BuildConfig.VERSION_CODE.toLong(),
+): HookedTarget.State? = when {
+  state != HookedTarget.State.UP_TO_DATE -> state
+  loadedVersionCode == null -> null
+  loadedVersionCode != installedVersion -> HookedTarget.State.STALE
+  else -> state
+}
+
+private fun pendingTargetSortOrder(state: HookedTarget.State): Int = when (state) {
+  HookedTarget.State.FAILED -> 0
+  HookedTarget.State.STALE -> 1
+  HookedTarget.State.RELOADING -> 2
+  HookedTarget.State.UP_TO_DATE -> 3
+}
+
+internal fun pendingCoreTarget(
+  processName: String,
+  pid: Int,
+  uid: Int,
+  userId: Int,
+  state: HookedTarget.State,
+  loadedVersionCode: Long,
+  installedVersion: Long = BuildConfig.VERSION_CODE.toLong(),
+): PendingFrameworkTarget? {
+  if (uid != Process.SYSTEM_UID && uid / 100_000 != userId) return null
+  if (processName == "com.miui.home" && uid / 100_000 == userId) return null
+  if (processName.substringBefore(':') == BILIBILI_PACKAGE) return null
+  if (!ownsReloadableJava(processName, uid)) return null
+  val effective = effectiveTargetState(state, loadedVersionCode, installedVersion) ?: state
+  if (effective == HookedTarget.State.UP_TO_DATE) return null
+  return PendingFrameworkTarget(
+    processName = processName,
+    pid = pid,
+    state = effective,
+    loadedVersionCode = loadedVersionCode,
+    activeJavaOwner = true,
+  )
+}
+
+internal fun isBilibiliTargetPending(
+  processName: String,
+  uid: Int,
+  userId: Int,
+  state: HookedTarget.State,
+  loadedVersionCode: Long,
+  installedVersion: Long = BuildConfig.VERSION_CODE.toLong(),
+): Boolean {
+  if (uid / 100_000 != userId) return false
+  if (processName.substringBefore(':') != BILIBILI_PACKAGE) return false
+  val effective = effectiveTargetState(state, loadedVersionCode, installedVersion) ?: state
+  return effective != HookedTarget.State.UP_TO_DATE
+}
+
 internal fun XposedService.readFrameworkSnapshot(): FrameworkSnapshot {
   val targets = runningTargets
   val target = targets.firstOrNull {
-    it.uid == android.os.Process.SYSTEM_UID &&
+    it.uid == Process.SYSTEM_UID &&
       (it.processName == "system_server" || it.processName == "system")
   }
-  val user = android.os.Process.myUid() / 100_000
+  val user = Process.myUid() / 100_000
   val launcherTarget = targets.firstOrNull {
     // A launcher subprocess or another user's launcher does not report this user's visible launcher.
     it.processName == "com.miui.home" && it.uid / 100_000 == user
   }
   val systemUiTarget = targets.firstOrNull {
     it.processName == "com.android.systemui" && it.uid / 100_000 == user
+  }
+  val installedVersion = BuildConfig.VERSION_CODE.toLong()
+  val pendingTargets = targets.mapNotNull { entry ->
+    pendingCoreTarget(
+      processName = entry.processName,
+      pid = entry.pid,
+      uid = entry.uid,
+      userId = user,
+      state = entry.state,
+      loadedVersionCode = entry.loadedVersionCode,
+      installedVersion = installedVersion,
+    )
+  }.sortedWith(
+    compareBy<PendingFrameworkTarget> { pendingTargetSortOrder(it.state) }
+      .thenBy { it.processName }
+      .thenBy { it.pid },
+  )
+  val bilibiliPending = targets.any { entry ->
+    isBilibiliTargetPending(
+      processName = entry.processName,
+      uid = entry.uid,
+      userId = user,
+      state = entry.state,
+      loadedVersionCode = entry.loadedVersionCode,
+      installedVersion = installedVersion,
+    )
   }
   val currentScope = scope
   return FrameworkSnapshot(
@@ -80,5 +179,7 @@ internal fun XposedService.readFrameworkSnapshot(): FrameworkSnapshot {
     systemUiTarget = systemUiTarget?.let { FrameworkTarget(it.state, it.loadedVersionCode) },
     grantedScope = currentScope.toSet(),
     frameworkProperties = frameworkProperties,
+    pendingTargets = pendingTargets,
+    bilibiliPending = bilibiliPending,
   )
 }

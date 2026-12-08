@@ -1625,3 +1625,28 @@ background when ownership changes or the handle has yet to be verified.
 The local evidence folder `.artifacts/research/plain-page-return/` contains
 synchronized recordings, traces, samples and the upgrade receipt. The release
 upgrade kept SystemUI PID 31827 and reported seven successful target reloads.
+
+## Bilibili frozen-target recovery and status visibility (December 8)
+
+When optional `tv.danmaku.bili` scope is enabled and Android's cached-app freezer
+freezes Bilibili (`tv.danmaku.bili`, `:web`, `:download`) in the background,
+an earlier update's oneway hot-reload Binder transaction remains queued until
+unfreeze (`RELOADING`), causing subsequent consecutive updates on LSPosed `7961`
+to report `status=3` (`HOT_RELOAD_IN_PROGRESS`) for those three processes while
+all core system hosts succeed.
+
+- Background and manual recovery (`ModuleUpdateReceiver.kt`) skip optional
+  `tv.danmaku.bili` so KeiHome never waits on or pushes `hotReloadModule` into
+  frozen background Bilibili processes.
+- Core pending hosts remain isolated in `pendingTargets` (`RuntimeStatusCard`
+  pill + OS4 Glass Sheet), while any non-`UP_TO_DATE` `tv.danmaku.bili`
+  process raises only a separate `bilibiliPending` boolean that renders a calm
+  cold-start explanation inside the Runtime Sheet without nagging pills,
+  subprocess rows, or launcher buttons.
+- `NavigationBackdropSettings.read()` reads `tv.danmaku.bili` main-process
+  effective target state directly from `service.runningTargets` without
+  background polling and shows a concise cold-start note when `RELOADING`,
+  `STALE`, or `FAILED`.
+- `BilibiliFooterHandoff` extends `CLAIM_FINISH_GRACE_MS` to `1500 ms` and
+  `KeiHomeModule` retains `acceptedFooterHandoff` across idempotent retirement
+  calls while synchronizing `bilibiliFooter` initialization under `bilibiliLock`.

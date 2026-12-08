@@ -57,6 +57,7 @@ import os.kei.hyper.home.status.StaticScopeRequests
 import os.kei.hyper.home.status.SystemIconThemeReport
 import os.kei.hyper.home.status.frameworkBindings
 import os.kei.hyper.home.status.readFrameworkSnapshot
+import os.kei.hyper.home.status.reloadSingleJavaTarget
 import os.kei.hyper.home.status.reloadStaleJavaTargets
 import os.kei.hyper.home.ui.apple.ApplePackController
 import os.kei.hyper.home.ui.perfect.PerfectPackController
@@ -174,6 +175,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   val homeScreenRuntime: StateFlow<RuntimeStatusUiState>
     field = MutableStateFlow(RuntimeStatusUiState(checking = true))
   val refreshing: StateFlow<Set<Int>>
+    field = MutableStateFlow(emptySet())
+  val reloadingTargets: StateFlow<Set<String>>
     field = MutableStateFlow(emptySet())
   val refreshResults: StateFlow<Map<Int, PageRefreshResult>>
     field = MutableStateFlow(emptyMap())
@@ -481,12 +484,13 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
           // Run stale Java hot-reload check detached after initial status settles.
           launch {
             delay(1_500)
-            withContext(Dispatchers.IO) {
-              try {
-                service.reloadStaleJavaTargets()
-              } catch (failure: Exception) {
-                android.util.Log.w("KeiHomeReload", "Runtime upgrade unavailable", failure)
-              }
+            try {
+              withContext(Dispatchers.IO) { service.reloadStaleJavaTargets() }
+              if (FrameworkConnection.service.value === service) readFramework()
+            } catch (cancel: CancellationException) {
+              throw cancel
+            } catch (failure: Exception) {
+              android.util.Log.w("KeiHomeReload", "Runtime upgrade unavailable", failure)
             }
           }
         }
@@ -725,6 +729,31 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     withContext(Dispatchers.IO) {
       val caller = currentCoroutineContext()
       iconPackTargets(getApplication()) { caller.ensureActive() }
+    }
+  }
+
+  fun reloadPendingTarget(processName: String, pid: Int) {
+    val service = FrameworkConnection.service.value ?: return
+    val key = "$processName#$pid"
+    var claimed = false
+    reloadingTargets.update { current ->
+      if (key in current) current
+      else {
+        claimed = true
+        current + key
+      }
+    }
+    if (!claimed) return
+    viewModelScope.launch {
+      try {
+        withContext(Dispatchers.IO) {
+          runCatching { service.reloadSingleJavaTarget(processName, pid) }
+            .onFailure { if (it is CancellationException) throw it }
+        }
+        if (FrameworkConnection.service.value === service) readFramework()
+      } finally {
+        reloadingTargets.update { it - key }
+      }
     }
   }
 

@@ -6,6 +6,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Process
 import android.os.UserManager
+import io.github.libxposed.service.HookedTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +30,7 @@ import os.kei.hyper.home.status.LibxposedOptionalScopeClient
 import os.kei.hyper.home.status.NavigationBackdropInbox
 import os.kei.hyper.home.status.OptionalScopeController
 import os.kei.hyper.home.status.OptionalScopeUiState
+import os.kei.hyper.home.status.effectiveTargetState
 
 internal data class NavigationBackdropApp(
   val packageName: String,
@@ -45,6 +47,7 @@ internal data class NavigationBackdropUiState(
   val failed: Boolean = false,
   val bilibiliInScope: Boolean? = null,
   val bilibiliScope: OptionalScopeUiState = OptionalScopeUiState(),
+  val bilibiliTargetState: HookedTarget.State? = null,
 )
 
 internal class NavigationBackdropSettings(
@@ -125,8 +128,17 @@ internal class NavigationBackdropSettings(
     mutable.update { it.copy(loading = true) }
     try {
       val choice = NavigationBackdropPreferences.read(service)
-      val bilibiliInScope = withContext(Dispatchers.IO) {
-        runCatching { BILIBILI_PACKAGE in service.scope }.getOrNull()
+      val (bilibiliInScope, bilibiliTargetState) = withContext(Dispatchers.IO) {
+        val inScopeFlag = runCatching { BILIBILI_PACKAGE in service.scope }.getOrNull()
+        val targetState = runCatching {
+          val user = Process.myUid() / 100_000
+          service.runningTargets.firstOrNull { entry ->
+            entry.processName == BILIBILI_PACKAGE && entry.uid / 100_000 == user
+          }?.let { entry ->
+            effectiveTargetState(entry.state, entry.loadedVersionCode) ?: entry.state
+          }
+        }.getOrNull()
+        inScopeFlag to targetState
       }
       val apps = withContext(Dispatchers.IO) {
         NavigationBackdropInbox.read(context)
@@ -149,6 +161,7 @@ internal class NavigationBackdropSettings(
           loading = false,
           bilibiliInScope = scopeState.granted ?: bilibiliInScope,
           bilibiliScope = scopeState,
+          bilibiliTargetState = bilibiliTargetState,
         )
       }
     } catch (cancelled: CancellationException) { throw cancelled }

@@ -38,12 +38,14 @@ internal fun StatusBody(
   coverageLoading: Boolean = false,
   deviceEnvironment: AboutDeviceDetails? = null,
   allowFallbackDeviceLoad: Boolean = true,
+  reloadingTargets: Set<String> = emptySet(),
+  onReloadTarget: ((String, Int) -> Unit)? = null,
 ) {
   val framework = frameworkCardState(connected, readFailed, snapshot, frameworkChecking)
   Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
     RuntimeStatusSection(
       framework, runtime, onRefresh, onOpenEnvironment, activation, onOpenGuide,
-      deviceEnvironment, allowFallbackDeviceLoad,
+      deviceEnvironment, allowFallbackDeviceLoad, reloadingTargets, onReloadTarget,
     )
     scopeContent()
     DashboardMonetCard(

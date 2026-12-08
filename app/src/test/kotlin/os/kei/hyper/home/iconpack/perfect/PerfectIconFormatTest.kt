@@ -43,14 +43,14 @@ class PerfectIconFormatTest {
     assertEquals("themes/common/${prefix}config.xml", checked.files.getValue("${prefix}config.xml").source)
   }
 
-  @Test fun extraRootResourceIsPreservedAndThemedGroupWinsAsAWhole() {
-    val extra = byteArrayOf(0, 2, 3, -1)
+  @Test fun extraRootQuietResourceIsPreservedAndThemedGroupWinsAsAWhole() {
     val source = base() + dynamic(style = "common") + dynamic() +
-      mapOf("themes/default/${prefix}original.dat" to extra)
+      mapOf("themes/default/${prefix}quiet/quietImage.png" to png)
     val (plan, read) = plan(source)
     val checked = PerfectIconFormat.validate(plan, read)
-    assertArrayEquals(extra, read(checked.files.getValue("${prefix}original.dat")))
+    assertArrayEquals(png, read(checked.files.getValue("${prefix}quiet/quietImage.png")))
     assertTrue(checked.files.filterKeys { it.startsWith(prefix) }.values.all { "/default/" in it.source })
+    assertDynamicRejected(dynamic() + mapOf("themes/default/${prefix}original.dat" to byteArrayOf(0, 2, 3, -1)))
   }
 
   @Test fun namedLayerDirectoriesAndFancyOnlyWithoutQuietAreValid() {
@@ -90,37 +90,44 @@ class PerfectIconFormatTest {
     )
   }
 
-  @Test fun rootQuietSnapshotIsValidWithoutPerLayerQuietOrFancyResources() {
-    val source = mapOf(
+  @Test fun rootQuietRequiresDeclaredLayerDirectories() {
+    val bareRoot = mapOf(
       "themes/default/${prefix}config.xml" to config("layer0" to "background", "layer1" to "foreground").toByteArray(),
       "themes/default/${prefix}quiet/quietImage.png" to png,
     )
-    val checked = checked(source)
+    assertDynamicRejected(bareRoot)
+    val withLayers = bareRoot + mapOf(
+      "themes/default/${prefix}background/quiet/quietImage.png" to png,
+      "themes/default/${prefix}foreground/quiet/quietImage.png" to png,
+    )
+    val checked = checked(withLayers)
     assertEquals(setOf(id), checked.staticIds)
     assertTrue(checked.dynamicIds.isEmpty())
     assertTrue(checked.rejectedDynamic.isEmpty())
   }
 
-  @Test fun quietOnlyDoesNotReadCorruptUnusedFancyResources() {
-    val source = dynamic(config = config("layer0" to "0", "layer_only_quiet0" to "true"),
+  @Test fun quietOnlyAndFancyOnlyQuarantineCorruptUnusedResources() {
+    val corruptQuietOnly = dynamic(config = config("layer0" to "0", "layer_only_quiet0" to "true"),
       manifest = "<Image src='missing.png'/>", fancy = mapOf("corrupt.png" to byteArrayOf(1))) +
       ("themes/default/${prefix}0/fancy/manifest.xml" to "<broken".toByteArray())
-    assertEquals(setOf(id), checked(source).staticIds)
-  }
+    assertDynamicRejected(corruptQuietOnly)
+    assertFallback(base() + corruptQuietOnly)
 
-  @Test fun fancyOnlyDoesNotReadCorruptUnusedRootOrLayerQuietResources() {
-    val source = dynamic(config = config("layer0" to "0", "layer_only_fancy0" to "true")) + mapOf(
-      "themes/default/${prefix}0/quiet/quietImage.png" to byteArrayOf(1),
-      "themes/default/${prefix}quiet/quietImage.png" to byteArrayOf(2),
+    val validUnusedQuiet = dynamic(config = config("layer0" to "0", "layer_only_fancy0" to "true")) + mapOf(
+      "themes/default/${prefix}0/quiet/quietImage.png" to png,
+      "themes/default/${prefix}quiet/quietImage.png" to png,
     )
-    assertEquals(setOf(id), checked(source).dynamicIds)
+    assertEquals(setOf(id), checked(validUnusedQuiet).dynamicIds)
+    assertDynamicRejected(dynamic(config = config("layer0" to "0", "layer_only_fancy0" to "true")) + mapOf(
+      "themes/default/${prefix}quiet/quietImage.png" to byteArrayOf(2),
+    ))
   }
 
   @Test fun legacyModeFlagsArePreservedWithoutInventingOnlyModeSemantics() {
     val source = dynamic(config = config("layer0" to "0", "use_fancy_when_static_layer0" to "false",
       "use_quiet_when_anim_layer0" to "true"))
     assertEquals(setOf(id), checked(source).dynamicIds)
-    rejected { checked(source - "themes/default/${prefix}0/fancy/icon.png") }
+    assertDynamicRejected(source - "themes/default/${prefix}0/fancy/icon.png")
   }
 
   @Test fun originalBgAndFgManifestRootsRetainTheirResourceDependencies() {
@@ -130,7 +137,7 @@ class PerfectIconFormatTest {
           .replace("<Icon ", "<$root ").replace("</Icon>", "</$root>").toByteArray() else bytes
       }
       assertEquals(setOf(id), checked(source).dynamicIds)
-      rejected { checked(source - "themes/default/${prefix}0/fancy/icon.png") }
+      assertDynamicRejected(source - "themes/default/${prefix}0/fancy/icon.png")
     }
   }
 
@@ -159,9 +166,9 @@ class PerfectIconFormatTest {
     }
   }
 
-  @Test fun missingDeclaredLayerRejectsEvenWhenNoResourcesRevealThatLayer() {
+  @Test fun missingDeclaredLayerQuarantinesAndFallsBackWhenStaticPresent() {
     val source = dynamic(config = config("layer0" to "0", "layer1" to "foreground"))
-    rejected { checked(source) }
+    assertDynamicRejected(source)
     assertFallback(base() + source)
   }
 
@@ -175,15 +182,14 @@ class PerfectIconFormatTest {
       config("layer0" to "../0"),
       config("layer0" to "0", "layer8" to "8"),
     )
-    configs.forEach { vars -> rejected { checked(dynamic(config = vars)) } }
+    configs.forEach { vars -> assertDynamicRejected(dynamic(config = vars)) }
   }
 
   @Test fun quietOnlyAndFancyOnlyRequireTheirOwnRepresentation() {
-    rejected { checked(dynamic(config = config("layer0" to "0", "layer_only_quiet0" to "true"), quiet = false)) }
-    rejected {
-      checked(dynamic(config = config("layer0" to "0", "layer_only_fancy0" to "true"))
+    assertDynamicRejected(dynamic(config = config("layer0" to "0", "layer_only_quiet0" to "true"), quiet = false))
+    assertDynamicRejected(
+      dynamic(config = config("layer0" to "0", "layer_only_fancy0" to "true"))
         .filterKeys { "/fancy/" !in it })
-    }
   }
 
   @Test fun missingOrCorruptLiteralDependencyFallsBackToSameIdStatic() {
@@ -192,11 +198,14 @@ class PerfectIconFormatTest {
     assertFallback(source + ("themes/default/${prefix}0/fancy/icon.png" to byteArrayOf(1, 2)))
   }
 
-  @Test fun missingDependencyWithoutSameIdStaticIsExplicitFailure() {
+  @Test fun missingDependencyWithoutSameIdStaticQuarantinesDynamicGroup() {
     val source = dynamic() - "themes/default/${prefix}0/fancy/icon.png"
-    rejected { checked(source) }
+    assertDynamicRejected(source)
     val unrelated = base().mapKeys { it.key.replace(id, "com.other") }
-    rejected { checked(source + unrelated) }
+    val checked = checked(source + unrelated)
+    assertEquals(setOf("com.other"), checked.staticIds)
+    assertTrue(checked.dynamicIds.isEmpty())
+    assertTrue(id in checked.rejectedDynamic)
   }
 
   @Test fun fallbackDiagnosticsAndClassificationSurviveRepeatedValidation() {
@@ -205,7 +214,8 @@ class PerfectIconFormatTest {
     val checked = PerfectIconFormat.validate(plan, read)
     val again = PerfectIconFormat.validate(checked, read)
     assertEquals(checked, again)
-    assertTrue(checked.rejectedDynamic.getValue(id).contains("missing.png"))
+    val message = checked.rejectedDynamic.getValue(id)
+    assertTrue(message, message.contains("Missing layer image") && message.contains("missing.png"))
   }
 
   @Test fun cancellationNeverBecomesStaticFallback() {
@@ -219,71 +229,78 @@ class PerfectIconFormatTest {
     } catch (_: CancellationException) { }
   }
 
-  @Test fun dateAndWeekdayFramesNeedNoBaseFileButRequireEveryIndexedFrame() {
-    for ((selector, range) in listOf("#date" to (1..31), "#day_of_week" to (1..7))) {
-      val frames = range.associate { "num_$it.png" to png }
-      val source = dynamic(manifest = "<Image src='num.png' srcid='$selector'/>", fancy = frames)
-      assertEquals(setOf(id), checked(source).dynamicIds)
-      range.forEach { frame ->
-        rejected { checked(source - "themes/default/${prefix}0/fancy/num_$frame.png") }
-      }
+  @Test fun dateAndCalendarWeekdayFramesNeedNoBaseFileButRequireEveryIndexedFrame() {
+    val dateFrames = (1..31).associate { "num_$it.png" to png }
+    val dateSource = dynamic(manifest = "<Image src='num.png' srcid='#date'/>", fancy = dateFrames)
+    assertEquals(setOf(id), checked(dateSource).dynamicIds)
+    (1..31).forEach { frame ->
+      assertDynamicRejected(dateSource - "themes/default/${prefix}0/fancy/num_$frame.png")
+    }
+
+    val calendarFrames = (0..9).associate { "date_$it.png" to png } + (1..7).associate { "week_$it.png" to png }
+    val calendarSource = dynamic(
+      manifest = "<Time src='date.png' format='dd'/><Image src='week.png' srcid='#day_of_week'/>",
+      updater = "DateTime.Day",
+      fancy = calendarFrames,
+    )
+    assertEquals(setOf(id), checked(calendarSource).dynamicIds)
+    (1..7).forEach { frame ->
+      assertDynamicRejected(calendarSource - "themes/default/${prefix}0/fancy/week_$frame.png")
     }
   }
 
-  @Test fun unresolvedSelectorsAndUnsafeImagePathsAreNotSilentlyAccepted() {
+  @Test fun unresolvedSelectorsAndUnsafeImagePathsQuarantineCleanly() {
     for (body in listOf(
       "<Image src='icon.png' srcid='#month'/>", "<Image src='icon.png' srcid='#date+1'/>",
       "<Image src='../icon.png'/>", "<Image src='https://example.com/icon.png'/>",
       "<Image srcExp='@unknown'/>", "<Image srcid='#date'/>",
-    )) rejected { checked(dynamic(manifest = body)) }
+    )) assertDynamicRejected(dynamic(manifest = body))
   }
 
-  @Test fun boundedAnimationFramesRequireAllPrefixesAndIntermediateFrames() {
+  @Test fun keyframeAnimationRequiresOrderedTimesAndUnsupportedExpressionsAreQuarantined() {
     val body = """
-      <Var name="src_ani"><VariableAnimation><AniFrame value="0"/><AniFrame value="2"/></VariableAnimation></Var>
-      <Var name="srcStr" expression="ifelse(#ratio}0,'right','left')" type="string"/>
-      <Image srcExp="@srcStr+'_'+int(#src_ani)+'.png'"/>
+      <Image src='icon.png'>
+        <PositionAnimation><Item x='0' y='0' time='0'/><Item x='4' y='0' time='120'/></PositionAnimation>
+      </Image>
     """.trimIndent()
-    val frames = listOf("right", "left").flatMap { name -> (0..2).map { "${name}_$it.png" to png } }.toMap()
-    val source = dynamic(manifest = body, fancy = frames)
-    assertEquals(setOf(id), checked(source).dynamicIds)
-    rejected { checked(source - "themes/default/${prefix}0/fancy/right_1.png") }
-  }
-
-  @Test fun temperatureCharacterFamiliesHonorCharNameMapAndDoNotNeedNumPng() {
-    val body = "<ImageChars src='num.png' string=\"#weather_temperature+'°'\" charNameMap='°d,-m'/>"
-    val glyphs = ("0123456789".map { "num_$it.png" } + listOf("num_d.png", "num_m.png")).associateWith { png }
-    val source = dynamic(manifest = body, fancy = glyphs)
-    assertEquals(setOf(id), checked(source).dynamicIds)
-    rejected { checked(source - "themes/default/${prefix}0/fancy/num_m.png") }
+    assertEquals(setOf(id), checked(dynamic(manifest = body)).dynamicIds)
+    val unordered = """
+      <Image src='icon.png'>
+        <PositionAnimation><Item x='0' y='0' time='10'/><Item x='4' y='0' time='5'/></PositionAnimation>
+      </Image>
+    """.trimIndent()
+    assertDynamicRejected(dynamic(manifest = unordered))
+    assertDynamicRejected(dynamic(manifest = "<ImageChars src='num.png' string='#weather_temperature'/>"))
   }
 
   @Test fun timeImageFamilyRequiresDigitFrames() {
     val source = dynamic(manifest = "<Time src='date.png' format='dd'/>",
+      updater = "DateTime.Day",
       fancy = (0..9).associate { "date_$it.png" to png })
     assertEquals(setOf(id), checked(source).dynamicIds)
-    rejected { checked(source - "themes/default/${prefix}0/fancy/date_0.png") }
+    assertDynamicRejected(source - "themes/default/${prefix}0/fancy/date_0.png")
   }
 
-  @Test fun densityResourcesAreResolvedOnlyInsideDeclaredResourceDirectories() {
-    val source = dynamic(manifest = "<Image src='icon.png'/>",
+  @Test fun unsupportedRootAttributesAndUnclaimedDirectoriesAreQuarantined() {
+    assertDynamicRejected(dynamic(manifest = "<Image src='icon.png'/>",
       rootAttributes = "extraResourcesDensity='440,480'",
-      fancy = mapOf("den440/icon.png" to png, "den480/icon.png" to png, "den480/other.png" to png))
-    assertEquals(setOf(id), checked(source).dynamicIds)
-    rejected { checked(source - "themes/default/${prefix}0/fancy/den480/icon.png") }
-    rejected { checked(dynamic(fancy = mapOf("unrelated/icon.png" to png))) }
+      fancy = mapOf("den440/icon.png" to png)))
+    assertDynamicRejected(dynamic(fancy = mapOf("unrelated/icon.png" to png)) -
+      "themes/default/${prefix}0/fancy/icon.png")
   }
 
-  @Test fun lottieJsonAndItsLocalImagesAndAssetReferencesMustBeComplete() {
-    val json = """{"assets":[{"id":"image","u":"images/","p":"icon.png"}],"layers":[{"refId":"image"}]}"""
-    val source = dynamic(manifest = "<Lottie src='animation.json'/>",
-      fancy = mapOf("animation.json" to json.toByteArray(), "images/icon.png" to png))
+  @Test fun selfContainedVectorLottieIsAdmittedWhileInvalidOrExternalLottieIsQuarantined() {
+    val json = """{"v":"5.7.0","fr":30,"ip":0,"op":30,"w":100,"h":100,"layers":[{"ty":4,"ind":1,"ip":0,"op":30,"st":0,"ks":{},"shapes":[{"ty":"sh","ks":{"k":{}}}]}]}"""
+    val source = dynamic(manifest = "<Lottie name='iconLottie' src='animation.json'/>",
+      fancy = mapOf("animation.json" to json.toByteArray()))
     assertEquals(setOf(id), checked(source).dynamicIds)
-    rejected { checked(source - "themes/default/${prefix}0/fancy/animation.json") }
-    rejected { checked(source - "themes/default/${prefix}0/fancy/images/icon.png") }
-    for (invalid in listOf(json.replace("images/", "../"), json.replace("images/", "https://host/"),
-      json.replace("\"refId\":\"image\"", "\"refId\":\"missing\""), "{broken")) {
-      rejected { checked(source + ("themes/default/${prefix}0/fancy/animation.json" to invalid.toByteArray())) }
+    assertDynamicRejected(source - "themes/default/${prefix}0/fancy/animation.json")
+    for (invalid in listOf(
+      """{"assets":[{"id":"image","u":"../","p":"icon.png"}],"layers":[{"refId":"image"}]}""",
+      """{"v":"5.7.0","fr":30,"ip":0,"op":30,"w":100,"h":100,"layers":[{"ty":4,"ind":1,"ip":0,"op":30,"st":0,"ks":{},"shapes":[]}]}""",
+      "{broken",
+    )) {
+      assertDynamicRejected(source + ("themes/default/${prefix}0/fancy/animation.json" to invalid.toByteArray()))
     }
   }
 
@@ -375,6 +392,35 @@ class PerfectIconFormatTest {
     }
   }
 
+  @Test fun ignoresThemeChromeAndSingleSegmentNamesAndQuarantinesCorruptStaticItems() {
+    val chrome = listOf(
+      "themes/HyperOS4/icons/Wenet.png",
+      "themes/HyperOS4/icons/icon_mask.png",
+      "themes/HyperOS4/icons/icon_background.png",
+      "themes/HyperOS4/icons/icon_folder.png",
+      "themes/HyperOS4/icons/status_bar_toggle_wifi.png",
+      "themes/HyperOS4/icons/sym_def_app_icon.png",
+    )
+    val source = buildMap {
+      putAll(base())
+      put("icons/com.bad/0.png", byteArrayOf(0, 1))
+      put("icons/com.bad/1.png", png)
+      chrome.forEach { put(it, png) }
+    }
+    val plan = planBlobs(
+      source.map { (path, bytes) -> PerfectIconBlob(path, path, bytes.size.toLong()) },
+      "HyperOS4",
+    )
+    assertEquals(chrome.size, plan.ignoredUpstreamCount)
+    assertFalse("Wenet" in plan.staticIds)
+    assertTrue(chrome.none { "res/drawable-xxhdpi/${it.substringAfterLast('/')}" in plan.files })
+    assertTrue(PerfectIconSelection.paths(source.keys, setOf("HyperOS4")).none { it in chrome })
+
+    val checked = PerfectIconFormat.validate(plan) { source.getValue(it.source) }
+    assertEquals(setOf(id), checked.staticIds)
+    assertTrue("com.bad" in checked.rejectedStatic)
+  }
+
   private fun base() = mapOf("icons/$id/0.png" to png, "icons/$id/1.png" to png)
 
   private fun config(vararg variables: Pair<String, String>) = "<Config><Variables>" +
@@ -387,6 +433,7 @@ class PerfectIconFormatTest {
     layer: String = "0",
     quiet: Boolean = true,
     manifest: String = "<Image src='icon.png'/>",
+    updater: String = "none",
     rootAttributes: String = "",
     fancy: Map<String, ByteArray> = mapOf("icon.png" to png),
   ): Map<String, ByteArray> {
@@ -394,7 +441,9 @@ class PerfectIconFormatTest {
     return buildMap {
       put(base + "config.xml", config.toByteArray())
       if (quiet) put(base + "$layer/quiet/quietImage.png", png)
-      put(base + "$layer/fancy/manifest.xml", "<Icon $rootAttributes>$manifest</Icon>".toByteArray())
+      val header = "version='1' width='2' height='2' frameRate='0' useVariableUpdater='$updater'" +
+        if (rootAttributes.isNotBlank()) " $rootAttributes" else ""
+      put(base + "$layer/fancy/manifest.xml", "<Icon $header>$manifest</Icon>".toByteArray())
       fancy.forEach { (path, bytes) -> put(base + "$layer/fancy/$path", bytes) }
     }
   }
@@ -422,6 +471,14 @@ class PerfectIconFormatTest {
     val checked = checked(source)
     assertEquals(setOf(id), checked.staticIds)
     assertTrue(checked.dynamicIds.isEmpty())
+    assertTrue(checked.files.keys.none { it.startsWith(prefix) })
+    assertTrue(checked.rejectedDynamic.getValue(id).isNotBlank())
+  }
+
+  private fun assertDynamicRejected(source: Map<String, ByteArray>) {
+    val checked = checked(source)
+    assertTrue(checked.dynamicIds.isEmpty())
+    assertTrue(id !in checked.staticIds)
     assertTrue(checked.files.keys.none { it.startsWith(prefix) })
     assertTrue(checked.rejectedDynamic.getValue(id).isNotBlank())
   }

@@ -25,11 +25,10 @@ internal data class PerfectCustomStatic(val background: ByteArray, val foregroun
   companion object {
     const val SOURCE_PREFIX = "custom-static/"
 
-    fun validId(id: String) = PerfectIconFormat.id(id) && validNativeIconName(id) &&
-      ('.' in id || id == "android")
+    fun validId(id: String) = validNativeIconName(id)
 
     fun readLayer(input: InputStream): ByteArray =
-      input.use { it.readNBytes(PerfectIconFormat.MAX_BLOB + 1) }
+      input.use { it.readNBytes(os.kei.hyper.home.xposed.LocalStaticImageValidator.IMAGE_LIMIT.toInt() + 1) }
         .also { PerfectIconFormat.png(it, square = true) }
 
     fun read(file: File): PerfectCustomStatic = ZipFile(file).use { zip ->

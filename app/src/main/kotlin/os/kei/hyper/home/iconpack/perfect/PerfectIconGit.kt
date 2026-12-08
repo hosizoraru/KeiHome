@@ -93,6 +93,7 @@ internal interface PerfectIconGitBackend {
   fun stamp(store: String): String
   fun maintenanceNeeded(store: String, liveBytes: Long): Boolean = false
   fun published(store: String, revision: String)
+  fun clearCache() {}
 }
 
 internal val PerfectGitWorkers = Executors.newCachedThreadPool { runnable ->
@@ -145,7 +146,10 @@ internal class PerfectIconGit(
     styles.forEach { if (!safeStyle(it)) throw NonRetryableGitException("Unsafe Git style") }
     prepareRoot()
     val reuse = !repair && currentStore != null && exists(currentStore)
-    if (repair) clearStagingDirectories(keep = null)
+    if (repair) {
+      clearStagingDirectories(keep = null)
+      clearCache()
+    }
     val staging = if (!reuse && !repair) findResumableStaging() else null
     val store = when {
       reuse -> requireNotNull(currentStore)
@@ -352,6 +356,10 @@ internal class PerfectIconGit(
     }.forEach {
       if (!it.deleteRecursively()) throw IOException("Cannot remove superseded Git generation")
     }
+  }
+
+  override fun clearCache() {
+    val _ = runCatching { metadataCache.remove(root.canonicalPath) }
   }
 
   private fun storeDirectory(store: String): File {
@@ -714,9 +722,10 @@ internal class PerfectIconGit(
         // Only descend into icon-source subtrees (icons/, themes/) matching upstream PathSelector,
         // so unrelated repo files under /addition or /emui cannot break sync.
         var visited = 0
+        val treeVisitLimit = limits.entries.toLong() * 5L
         while (tree.next()) {
           check()
-          if (++visited > limits.entries) throw NonRetryableGitException("Too many Git tree entries")
+          if (++visited > treeVisitLimit) throw NonRetryableGitException("Too many Git tree entries")
           val path = try {
             Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(tree.rawPath)).toString()
           } catch (error: java.nio.charset.CharacterCodingException) {

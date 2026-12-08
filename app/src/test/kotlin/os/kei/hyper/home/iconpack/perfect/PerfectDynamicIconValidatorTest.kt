@@ -13,44 +13,47 @@ import os.kei.hyper.home.iconpack.NativeIconPngFixtures
 
 class PerfectDynamicIconValidatorTest {
   private val quiet = NativeIconPngFixtures.rgba()
-  private val ordinary = """<Config><Variable name="layer0" value="0"/></Config>"""
+  private val ordinary = """<Config><Variables><Variable name="layer0" value="0"/></Variables></Config>"""
   private val fancyOnly = """<Config><Variables><Variable name="layer0" value="0"/>
     <Variable name="layer_only_fancy0" value="true"/></Variables></Config>"""
-  private val quietOnly = """<Config><Variable name="layer0" value="0"/>
-    <Variable name="layer_only_quiet0" value="true"/></Config>"""
-  private val manifest = """<Icon><Image src="image.png"/></Icon>""".toByteArray()
+  private val quietOnly = """<Config><Variables><Variable name="layer0" value="0"/>
+    <Variable name="layer_only_quiet0" value="true"/></Variables></Config>"""
+  private val manifest =
+    """<Icon version="1" width="2" height="2" frameRate="0" useVariableUpdater="none"><Image src="image.png"/></Icon>""".toByteArray()
 
   @Test fun everyDynamicRootNeedsConfig() {
     rejects(mapOf("0/quiet/quietImage.png" to quiet))
   }
 
   @Test fun providerBackedManifestIsLaunchSensitive() {
-    val provider = """<Icon><VariableBinders><ContentProviderBinder name="weather_provider"
+    val provider = """<Icon version="1" width="2" height="2"><VariableBinders><ContentProviderBinder name="weather_provider"
       uri="content://weather/actualWeatherData/4"/></VariableBinders></Icon>""".toByteArray()
     val source = resources(
-      """<Config><Variable name="layer0" value="0"/><Variable name="layer1" value="1"/>
-        <Variable name="layer_only_quiet0" value="true"/></Config>""",
-      "quiet/quietImage.png" to quiet,
-      "0/fancy/manifest.xml" to provider,
+      """<Config><Variables><Variable name="layer0" value="0"/><Variable name="layer1" value="1"/></Variables></Config>""",
+      "0/quiet/quietImage.png" to quiet,
+      "1/quiet/quietImage.png" to quiet,
+      "1/fancy/image.png" to quiet,
       "1/fancy/manifest.xml" to
-        """<Icon><!-- <ContentProviderBinder uri="content://example"/> --></Icon>""".toByteArray(),
+        """<Icon version="1" width="2" height="2" frameRate="0" useVariableUpdater="none"><!-- <ContentProviderBinder uri="content://example"/> --><Image src="image.png"/></Icon>""".toByteArray(),
     )
     assertEquals(PerfectDynamicIconValidator.Rendering.FANCY, rendering(source))
     assertEquals(PerfectDynamicIconValidator.Rendering.OTHER_PROVIDER_BACKED_FANCY,
       rendering(source + ("1/fancy/manifest.xml" to provider)))
   }
 
-  @Test fun anOrdinaryFancyLayerStillNeedsQuiet() {
-    rejects(resources(ordinary, "0/fancy/manifest.xml" to manifest, "0/fancy/image.png" to quiet))
+  @Test fun ordinaryLayerAcceptsManifestWithoutQuietButRejectsEmptyLayer() {
+    assertTrue(validate(resources(ordinary, "0/fancy/manifest.xml" to manifest, "0/fancy/image.png" to quiet)))
+    rejects(resources(ordinary, "0/unrelated.png" to quiet))
   }
 
-  @Test fun eachDeclaredOrdinaryLayerNeedsQuiet() {
-    val config = """<Config><Variable name="layer0" value="0"/><Variable name="layer1" value="1"/></Config>"""
+  @Test fun eachDeclaredOrdinaryLayerNeedsQuietOrManifest() {
+    val config = """<Config><Variables><Variable name="layer0" value="0"/><Variable name="layer1" value="1"/></Variables></Config>"""
     rejects(resources(config, "0/quiet/quietImage.png" to quiet))
   }
 
-  @Test fun activeFancyDirectoryNeedsItsManifest() {
-    rejects(resources(ordinary, "0/quiet/quietImage.png" to quiet, "0/fancy/image.png" to quiet))
+  @Test fun fancyDirectoryWithoutManifestFallsBackToQuietWhileStrayResourcesReject() {
+    assertFalse(validate(resources(ordinary, "0/quiet/quietImage.png" to quiet, "0/fancy/image.png" to quiet)))
+    rejects(resources(ordinary, "0/quiet/quietImage.png" to quiet, "0/fancy/stray.txt" to quiet))
   }
 
   @Test fun explicitFancyOnlyCanOmitEveryQuietImage() {
@@ -61,20 +64,27 @@ class PerfectDynamicIconValidatorTest {
     rejects(resources(fancyOnly, "quiet/quietImage.png" to quiet))
   }
 
-  @Test fun unusedQuietDoesNotInvalidateAnExplicitFancyOnlyLayer() {
-    assertTrue(validate(resources(fancyOnly, "quiet/quietImage.png" to byteArrayOf(0),
-      "0/quiet/quietImage.png" to byteArrayOf(0), "0/fancy/manifest.xml" to manifest,
+  @Test fun validUnusedQuietCoexistsWithExplicitFancyOnlyWhileCorruptQuietIsRejected() {
+    assertTrue(validate(resources(fancyOnly, "quiet/quietImage.png" to quiet,
+      "0/quiet/quietImage.png" to quiet, "0/fancy/manifest.xml" to manifest,
       "0/fancy/image.png" to quiet)))
+    rejects(resources(fancyOnly, "quiet/quietImage.png" to byteArrayOf(0),
+      "0/quiet/quietImage.png" to quiet, "0/fancy/manifest.xml" to manifest,
+      "0/fancy/image.png" to quiet))
   }
 
-  @Test fun quietOnlyMayKeepUnusedIncompleteFancyResources() {
+  @Test fun quietOnlyMayKeepValidUnusedFancyResourcesWithoutManifest() {
     assertFalse(validate(resources(quietOnly, "0/quiet/quietImage.png" to quiet,
-      "0/fancy/image.png" to byteArrayOf(0))))
+      "0/fancy/image.png" to quiet)))
+    rejects(resources(quietOnly, "0/quiet/quietImage.png" to quiet,
+      "0/fancy/image.png" to byteArrayOf(0)))
   }
 
-  @Test fun legacyRootQuietStillSupportsMultipleDeclaredLayers() {
-    val config = """<Config><Variable name="layer0" value="0"/><Variable name="layer1" value="1"/></Config>"""
-    assertFalse(validate(resources(config, "quiet/quietImage.png" to quiet)))
+  @Test fun declaredLayersWithRootQuietMustSupplyPerLayerResources() {
+    val config = """<Config><Variables><Variable name="layer0" value="0"/><Variable name="layer1" value="1"/></Variables></Config>"""
+    rejects(resources(config, "quiet/quietImage.png" to quiet))
+    assertFalse(validate(resources(config, "quiet/quietImage.png" to quiet,
+      "0/quiet/quietImage.png" to quiet, "1/quiet/quietImage.png" to quiet)))
   }
 
   @Test fun rootQuietDoesNotHideACorruptSuppliedLayerQuiet() {
@@ -117,25 +127,21 @@ class PerfectDynamicIconValidatorTest {
     }
   }
 
-  @Test fun legacyEnvelopeCannotNormalizeAwayNamespaceAliases() {
-    val config = """<c:Config xmlns:c="urn:other"><c:Variable name="layer0" value="0"/></c:Config>"""
+  @Test fun legacyEnvelopeCannotNormalizeAwayDirectVariablesOrNamespaceAliases() {
+    val direct = """<Config><Variable value="0" name="layer0"/></Config>"""
+    rejects(resources(direct, "0/quiet/quietImage.png" to quiet, "0/fancy/manifest.xml" to manifest, "0/fancy/image.png" to quiet))
+    val config = """<c:Config xmlns:c="urn:other"><c:Variables><c:Variable name="layer0" value="0"/></c:Variables></c:Config>"""
     rejects(resources(config, "0/quiet/quietImage.png" to quiet))
   }
 
-  @Test fun validDirectAndWrappedSourceBytesAreNeverRewritten() {
-    for (config in listOf(
-      """<?xml version="1.0"?><Config><!-- retained --><Variable value="0" name="layer0" /></Config>""",
-      """<Config>
-        <Variables><Variable name="layer0" type="string" value="0"/></Variables>
-      </Config>""",
-    )) {
-      val input = resources(config, "0/quiet/quietImage.png" to quiet,
-        "0/fancy/manifest.xml" to manifest, "0/fancy/image.png" to quiet)
-      val originals = input.mapValues { it.value.copyOf() }
-      assertTrue(validate(input))
-      assertEquals(originals.keys, input.keys)
-      originals.forEach { (path, bytes) -> assertArrayEquals(path, bytes, input.getValue(path)) }
-    }
+  @Test fun validWrappedSourceBytesAreNeverRewritten() {
+    val config = """<?xml version="1.0"?><Config><!-- retained --><Variables><Variable name="layer0" type="string" value="0"/></Variables></Config>"""
+    val input = resources(config, "0/quiet/quietImage.png" to quiet,
+      "0/fancy/manifest.xml" to manifest, "0/fancy/image.png" to quiet)
+    val originals = input.mapValues { it.value.copyOf() }
+    assertTrue(validate(input))
+    assertEquals(originals.keys, input.keys)
+    originals.forEach { (path, bytes) -> assertArrayEquals(path, bytes, input.getValue(path)) }
   }
 
   @Test fun retainedSourceRejectsOnlyKnownIncompleteRoots() {

@@ -26,6 +26,83 @@ internal object LocalLayerIconValidator {
   )
   private val textSize = Regex("[0-9]{1,3}(?:\\.[0-9]{1,6})?")
 
+  /**
+   * Validates one `layer_animating_icons/<iconName>` directory using [relativePaths] rooted at
+   * that icon's directory, returning true when at least one active layer declares a `fancy` program.
+   */
+  internal fun validateDynamicGroup(
+    iconName: String,
+    relativePaths: Set<String>,
+    read: (String, Long) -> ByteArray,
+    image: (ByteArray) -> Unit,
+    pathPrefix: String = "",
+  ): Boolean {
+    require(validNativeIconName(iconName)) {
+      "Unsupported dynamic layer icon name: $iconName"
+    }
+    require("config.xml" in relativePaths) { "Missing dynamic layer config: ${pathPrefix}config.xml" }
+    val consumed = linkedSetOf("config.xml")
+    fun bitmap(path: String) {
+      try {
+        image(read(path, 8L * 1024 * 1024))
+      } catch (error: IllegalArgumentException) {
+        throw IllegalArgumentException("Invalid local layer image: $pathPrefix$path", error)
+      }
+      consumed += path
+    }
+    val fancyResources = relativePaths.filter { "/fancy/" in it }
+      .groupBy { it.substringBefore("/fancy/") + "/fancy/" }
+    val availableLayers = NativeLayerConfig.availableLayerDirectories("", relativePaths)
+    val config = NativeLayerConfig.parse(
+      read("config.xml", limits.maxXmlBytes.toLong()),
+      limits,
+      availableLayers = availableLayers,
+    )
+    var hasActiveFancy = false
+    val rootQuiet = "quiet/quietImage.png"
+    if (rootQuiet in relativePaths) bitmap(rootQuiet)
+    for (layer in config.layers) {
+      val prefix = "$layer/"
+      val quiet = prefix + "quiet/quietImage.png"
+      val manifest = prefix + "fancy/manifest.xml"
+      if (quiet in relativePaths) bitmap(quiet)
+      require(quiet in relativePaths || manifest in relativePaths) {
+        "Missing declared native layer: $pathPrefix$prefix"
+      }
+      if (layer in config.quietOnly) require(quiet in relativePaths) { "Missing quiet-only layer" }
+      if (layer in config.fancyOnly) require(manifest in relativePaths) { "Missing fancy-only layer" }
+      if (manifest in relativePaths) {
+        val program = read(manifest, limits.maxXmlBytes.toLong())
+        try {
+          val specializedImages = LocalWeatherLayerProgram.resources(program, prefix + "fancy/", relativePaths)
+            ?: LocalCalendarLayerProgram.resources(program, prefix + "fancy/", relativePaths)
+          if (specializedImages != null) specializedImages.forEach(::bitmap)
+          else consumed += visual(program, prefix + "fancy/", relativePaths, read)
+        } catch (failure: Exception) {
+          if (failure is InterruptedException || failure is java.util.concurrent.CancellationException) throw failure
+          val detail = (failure as? IconPackException)?.cause?.message?.takeIf { it.isNotBlank() } ?: failure.message
+          val message = "Invalid native layer program: $pathPrefix$manifest ($detail)"
+          if (failure is IconPackException) throw IconPackException(message, failure)
+          throw IllegalArgumentException(message, failure)
+        }
+        consumed += manifest
+        if (layer !in config.quietOnly) hasActiveFancy = true
+        // Some styles retain the icon's vector export beside a manifest that uses Folme instead.
+        val vector = "${prefix}fancy/$iconName.json"
+        if (vector in relativePaths && vector !in consumed) {
+          validateLottie(vector, read)
+          consumed += vector
+        }
+      }
+      fancyResources[prefix + "fancy/"].orEmpty().filter {
+        it !in consumed && imagePath.matches(it.removePrefix(prefix + "fancy/"))
+      }.forEach(::bitmap)
+    }
+    val unclaimed = relativePaths.firstOrNull { it !in consumed }
+    require(unclaimed == null) { "Undeclared or unsupported dynamic layer resource: $pathPrefix$unclaimed" }
+    return hasActiveFancy
+  }
+
   fun validate(
     paths: Set<String>,
     read: (String, Long) -> ByteArray,
@@ -41,57 +118,23 @@ internal object LocalLayerIconValidator {
       consumed += path
     }
     val dynamic = paths.filter { it.removePrefix("nightmode/").startsWith("layer_animating_icons/") }.toSet()
-    val fancyResources = dynamic.filter { "/fancy/" in it }.groupBy { it.substringBefore("/fancy/") + "/fancy/" }
     val configs = dynamic.filter { path ->
       val pieces = path.removePrefix("nightmode/").split('/')
-      pieces.size == 3 && pieces[2] == "config.xml" && validNativeIconName(pieces[1]) && '.' in pieces[1]
+      pieces.size == 3 && pieces[2] == "config.xml" && validNativeIconName(pieces[1])
     }
     for (configPath in configs) {
-      consumed += configPath
       val base = configPath.removeSuffix("config.xml")
       val iconName = base.trimEnd('/').substringAfterLast('/')
-      val availableLayers = NativeLayerConfig.availableLayerDirectories(base, paths)
-      val config = NativeLayerConfig.parse(
-        read(configPath, limits.maxXmlBytes.toLong()),
-        limits,
-        availableLayers = availableLayers,
+      val groupPaths = dynamic.filterTo(linkedSetOf()) { it.startsWith(base) }
+      val relativePaths = groupPaths.mapTo(linkedSetOf()) { it.removePrefix(base) }
+      validateDynamicGroup(
+        iconName = iconName,
+        relativePaths = relativePaths,
+        read = { rel, limit -> read(base + rel, limit) },
+        image = image,
+        pathPrefix = base,
       )
-      val rootQuiet = base + "quiet/quietImage.png"
-      if (rootQuiet in paths) bitmap(rootQuiet)
-      for (layer in config.layers) {
-        val prefix = "$base$layer/"
-        val quiet = prefix + "quiet/quietImage.png"
-        val manifest = prefix + "fancy/manifest.xml"
-        if (quiet in paths) bitmap(quiet)
-        require(quiet in paths || manifest in paths) { "Missing declared native layer: $prefix" }
-        if (layer in config.quietOnly) require(quiet in paths) { "Missing quiet-only layer" }
-        if (layer in config.fancyOnly) require(manifest in paths) { "Missing fancy-only layer" }
-        if (manifest in paths) {
-          val program = read(manifest, limits.maxXmlBytes.toLong())
-          try {
-            val specializedImages = LocalWeatherLayerProgram.resources(program, prefix + "fancy/", paths)
-              ?: LocalCalendarLayerProgram.resources(program, prefix + "fancy/", paths)
-            if (specializedImages != null) specializedImages.forEach(::bitmap)
-            else consumed += visual(program, prefix + "fancy/", paths, read)
-          } catch (failure: Exception) {
-            if (failure is InterruptedException || failure is java.util.concurrent.CancellationException) throw failure
-            val message = "Invalid native layer program: $manifest (${failure.message})"
-            if (failure is IconPackException) throw IconPackException(message, failure)
-            throw IllegalArgumentException(message, failure)
-          }
-          consumed += manifest
-          // Some styles retain the icon's vector export beside a manifest that uses Folme instead.
-          val vector = "${prefix}fancy/$iconName.json"
-          if (vector in paths && vector !in consumed) {
-            validateLottie(vector, read)
-            consumed += vector
-          }
-        }
-        fancyResources[prefix + "fancy/"].orEmpty().filter {
-          it !in consumed && imagePath.matches(it.removePrefix(prefix + "fancy/"))
-        }
-          .forEach(::bitmap)
-      }
+      consumed += groupPaths
     }
     val unclaimed = dynamic.firstOrNull { it !in consumed }
     require(unclaimed == null) { "Undeclared or unsupported dynamic layer resource: $unclaimed" }
@@ -407,7 +450,7 @@ internal object LocalLayerIconValidator {
           val src = requireNotNull(attrs["src"])
           if (attrs["srcid"] == "#date") {
             require((1..31).all { base + "num_$it.png" in paths }) { "Incomplete date image frames" }
-          } else require(base + src in paths) { "Missing layer image" }
+          } else require(base + src in paths) { "Missing layer image: $src" }
           visuals++
         }
         "Lottie" -> {

@@ -7,16 +7,13 @@ import java.io.ByteArrayOutputStream
 
 /** Offline texture conversion. Native coordinates, alpha and animation programs stay unchanged. */
 internal object PerfectDynamicNightRenderer {
-  private const val MAX_PIXELS = 4 * 1024 * 1024
-
   fun render(bytes: ByteArray, background: Boolean, check: () -> Unit): ByteArray? {
     check()
-    require(bytes.size in 1..PerfectIconFormat.MAX_BLOB)
+    if (bytes.isEmpty() || bytes.size > os.kei.hyper.home.xposed.LocalStaticImageValidator.IMAGE_LIMIT) return null
     if (animatedRaster(bytes, check)) return null
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-    require(options.outWidth in 1..8192 && options.outHeight in 1..8192 &&
-      options.outWidth.toLong() * options.outHeight <= MAX_PIXELS) { "Dynamic texture exceeds bounds" }
+    if (options.outWidth !in 1..2048 || options.outHeight !in 1..2048) return null
     options.apply {
       inJustDecodeBounds = false
       inScaled = false
@@ -25,7 +22,7 @@ internal object PerfectDynamicNightRenderer {
       inPreferredConfig = Bitmap.Config.ARGB_8888
       inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
     }
-    val source = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options))
+    val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
     try {
       val width = source.width
       val height = source.height

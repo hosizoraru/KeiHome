@@ -9,14 +9,58 @@ import os.kei.hyper.home.iconpack.IconRasterHeader
  */
 internal object LocalStaticImageValidator {
   const val IMAGE_LIMIT = 8L * 1024 * 1024
+  private val PNG_SIGNATURE = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10)
+
+  private fun u(bytes: ByteArray, i: Int) = bytes[i].toInt() and 255
+  private fun le(bytes: ByteArray, i: Int, count: Int): Long =
+    (0 until count).fold(0L) { v, n -> v or (u(bytes, i + n).toLong() shl (8 * n)) }
+  private fun be(bytes: ByteArray, i: Int): Long = (0..3).fold(0L) { v, n -> (v shl 8) or u(bytes, i + n).toLong() }
+  private fun dimensions(w: Long, h: Long) = require(w in 1..2048 && h in 1..2048) { "Local icon dimension limit" }
+
+  fun validatePng(bytes: ByteArray, square: Boolean = false): Pair<Int, Int> {
+    require(bytes.size.toLong() in 33..IMAGE_LIMIT &&
+      bytes.copyOfRange(0, 8).contentEquals(PNG_SIGNATURE)) { "Unsupported local image encoding" }
+    var offset = 8
+    var width = 0
+    var height = 0
+    var header = false
+    var pixels = false
+    while (offset <= bytes.size - 12) {
+      val size = be(bytes, offset)
+      require(size <= bytes.size - offset - 12L) { "Invalid local PNG chunk" }
+      val end = offset + 8 + size.toInt()
+      val type = String(bytes, offset + 4, 4, Charsets.US_ASCII)
+      require(CRC32().apply { update(bytes, offset + 4, size.toInt() + 4) }.value == be(bytes, end)) {
+        "Local PNG CRC mismatch"
+      }
+      require(header || type == "IHDR") { "Missing local PNG header" }
+      when (type) {
+        "IHDR" -> {
+          require(!header && size == 13L)
+          val w = be(bytes, offset + 8)
+          val h = be(bytes, offset + 12)
+          dimensions(w, h)
+          require(!square || w == h) { "Expected square local PNG" }
+          width = w.toInt()
+          height = h.toInt()
+          header = true
+        }
+        "IDAT" -> pixels = true
+        // Decoders stop at IEND; opaque trailing bytes stay inside the existing entry-size budget.
+        "IEND" -> {
+          require(size == 0L && pixels)
+          return width to height
+        }
+        "acTL", "fcTL", "fdAT" -> error("Animated PNG is not an admitted local bitmap")
+      }
+      offset = end + 4
+    }
+    error("Missing local PNG end")
+  }
 
   fun validate(bytes: ByteArray) {
     require(bytes.size.toLong() in 1..IMAGE_LIMIT) { "Local icon image size limit" }
-    fun u(i: Int) = bytes[i].toInt() and 255
-    fun le(i: Int, count: Int): Long = (0 until count).fold(0L) { v, n -> v or (u(i + n).toLong() shl (8 * n)) }
-    fun be(i: Int): Long = (0..3).fold(0L) { v, n -> (v shl 8) or u(i + n).toLong() }
-    fun dimensions(w: Long, h: Long) = require(w in 1..2048 && h in 1..2048) { "Local icon dimension limit" }
-    if (bytes.size >= 2 && u(0) == 0xff && u(1) == 0xd8) {
+    if (bytes.size >= 2 && u(bytes, 0) == 0xff && u(bytes, 1) == 0xd8) {
       val size = bytes.inputStream().use {
         IconRasterHeader.read(it, bytes.size.toLong()) {
           if (Thread.currentThread().isInterrupted) throw InterruptedException("Local JPEG inspection interrupted")
@@ -26,45 +70,39 @@ internal object LocalStaticImageValidator {
       validateJpeg(bytes)
       return
     }
-    if (bytes.size >= 33 && bytes.copyOfRange(0, 8).contentEquals(byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10))) {
-      var offset = 8
-      var header = false
-      var pixels = false
-      while (offset <= bytes.size - 12) {
-        val size = be(offset)
-        require(size <= bytes.size - offset - 12L) { "Invalid local PNG chunk" }
-        val end = offset + 8 + size.toInt()
-        val type = String(bytes, offset + 4, 4, Charsets.US_ASCII)
-        require(CRC32().apply { update(bytes, offset + 4, size.toInt() + 4) }.value == be(end)) { "Local PNG CRC mismatch" }
-        require(header || type == "IHDR") { "Missing local PNG header" }
-        when (type) {
-          "IHDR" -> { require(!header && size == 13L); dimensions(be(offset + 8), be(offset + 12)); header = true }
-          "IDAT" -> pixels = true
-          // Decoders stop at IEND; opaque trailing bytes stay inside the existing entry-size budget.
-          "IEND" -> { require(size == 0L && pixels); return }
-          "acTL", "fcTL", "fdAT" -> error("Animated PNG is not an admitted local bitmap")
-        }
-        offset = end + 4
-      }
-      error("Missing local PNG end")
+    if (bytes.size >= 33 && bytes.copyOfRange(0, 8).contentEquals(PNG_SIGNATURE)) {
+      validatePng(bytes, square = false)
+      return
     }
-    require(bytes.size >= 30 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
-      String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP" && le(4, 4) == bytes.size - 8L) { "Unsupported local image encoding" }
+    require(bytes.size >= 26 && String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
+      String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP" && le(bytes, 4, 4) == bytes.size - 8L) {
+      "Unsupported local image encoding"
+    }
     var offset = 12
     var canvas = false
     var pixels = false
     while (offset <= bytes.size - 8) {
       val type = String(bytes, offset, 4, Charsets.US_ASCII)
-      val size = le(offset + 4, 4)
+      val size = le(bytes, offset + 4, 4)
       require(size <= bytes.size - offset - 8L) { "Invalid local WebP chunk" }
       val data = offset + 8
       when (type) {
-        "VP8X" -> { require(size == 10L && !canvas && u(data) and 2 == 0); dimensions(le(data + 4, 3) + 1, le(data + 7, 3) + 1); canvas = true }
-        "VP8 " -> {
-          require(size >= 10 && u(data + 3) == 0x9d && u(data + 4) == 1 && u(data + 5) == 0x2a)
-          dimensions(le(data + 6, 2) and 0x3fff, le(data + 8, 2) and 0x3fff); pixels = true
+        "VP8X" -> {
+          require(size == 10L && !canvas && u(bytes, data) and 2 == 0)
+          dimensions(le(bytes, data + 4, 3) + 1, le(bytes, data + 7, 3) + 1)
+          canvas = true
         }
-        "VP8L" -> { require(size >= 5 && u(data) == 0x2f); val bits = le(data + 1, 4); dimensions((bits and 0x3fff) + 1, ((bits shr 14) and 0x3fff) + 1); pixels = true }
+        "VP8 " -> {
+          require(size >= 10 && u(bytes, data + 3) == 0x9d && u(bytes, data + 4) == 1 && u(bytes, data + 5) == 0x2a)
+          dimensions(le(bytes, data + 6, 2) and 0x3fff, le(bytes, data + 8, 2) and 0x3fff)
+          pixels = true
+        }
+        "VP8L" -> {
+          require(size >= 5 && u(bytes, data) == 0x2f)
+          val bits = le(bytes, data + 1, 4)
+          dimensions((bits and 0x3fff) + 1, ((bits shr 14) and 0x3fff) + 1)
+          pixels = true
+        }
         "ANIM", "ANMF" -> error("Animated WebP is not an admitted local bitmap")
         "ALPH", "ICCP", "EXIF", "XMP " -> Unit
         else -> error("Unsupported local WebP chunk")

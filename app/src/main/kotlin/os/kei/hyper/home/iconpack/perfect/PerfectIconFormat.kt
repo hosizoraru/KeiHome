@@ -1,19 +1,20 @@
 package os.kei.hyper.home.iconpack.perfect
 
-import java.io.ByteArrayInputStream
 import java.io.File
-import java.io.IOException
 import java.io.StringReader
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 import java.security.MessageDigest
-import java.util.zip.CRC32
 import java.util.concurrent.CancellationException
 import javax.xml.parsers.SAXParserFactory
 import org.xml.sax.Attributes
 import org.xml.sax.InputSource
 import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
+import os.kei.hyper.home.iconpack.IconPackArchive
+import os.kei.hyper.home.iconpack.IconPackException
+import os.kei.hyper.home.iconpack.validNativeIconName
+import os.kei.hyper.home.xposed.LocalStaticImageValidator
 
 internal data class PerfectIconBlob(val path: String, val sha: String, val size: Long, val source: String = path)
 
@@ -70,6 +71,8 @@ internal data class PerfectIconPlan(
   val staticIds: Set<String>,
   val dynamicIds: Set<String>,
   val rejectedDynamic: Map<String, String> = emptyMap(),
+  val rejectedStatic: Map<String, String> = emptyMap(),
+  val ignoredUpstreamCount: Int = 0,
 ) {
   val hasLayerDirectory: Boolean get() = dynamicGroups.isNotEmpty()
   val isEmpty: Boolean get() = staticIcons.isEmpty() && dynamicGroups.isEmpty()
@@ -109,15 +112,15 @@ internal object PerfectIconFormat {
   const val MAX_PACK = 512L * 1024 * 1024
 
   fun safePath(path: String) {
-    require(path.length in 1..1024 && !path.startsWith('/') && '\\' !in path)
-    require(path.none { it.code < 32 || it.code == 127 })
-    val parts = path.split('/')
-    require(parts.size <= 32 && parts.all { it.isNotEmpty() && it != "." && it != ".." })
+    require(!path.endsWith('/')) { "Unsafe archive path" }
+    try {
+      IconPackArchive.validatePath(path)
+    } catch (failure: IconPackException) {
+      throw IllegalArgumentException(failure.message, failure)
+    }
   }
 
-  fun id(value: String): Boolean =
-    value.length in 1..255 && !value.startsWith('.') && ".." !in value &&
-      value.all { it.isLetterOrDigit() || it in "._-$#" }
+  fun id(value: String): Boolean = validNativeIconName(value)
 
   fun style(value: String) {
     require(value.isEmpty() || (value != "common" && value.length <= 128 &&
@@ -163,6 +166,25 @@ internal object PerfectIconFormat {
     custom: List<PerfectIconBlob> = emptyList(),
   ): PerfectIconPlan {
     fun selected(name: String) = !options.installedOnly || name in installed
+    val ignoredIds = hashSetOf<String>()
+    (base + themed).forEach { blob ->
+      val parts = blob.path.split('/')
+      if (parts.size == 2 && parts[1] in setOf("0.png", "1.png") && !id(parts[0])) {
+        ignoredIds += parts[0]
+      }
+    }
+    themed.filter { '/' !in it.path && it.path.endsWith(".png") }.forEach { blob ->
+      val name = blob.path.removeSuffix(".png")
+      if (!id(name)) ignoredIds += name
+    }
+    if (options.dynamic) {
+      (commonDynamic + themedDynamic).forEach { blob ->
+        if ('/' in blob.path) {
+          val dir = blob.path.substringBefore('/')
+          if (!id(dir) && dir.isNotEmpty()) ignoredIds += dir
+        }
+      }
+    }
     val customPairs = staticGroups(custom)
     val pairs = staticGroups(base).toMutableMap().apply {
       putAll(staticGroups(themed))
@@ -220,116 +242,17 @@ internal object PerfectIconFormat {
     require(fileCount <= MAX_FILES) { "Perfect Icons file limit exceeded" }
     require(totalBytes <= MAX_PACK) { "Perfect Icons pack exceeds 512 MiB" }
     staticIds.removeAll(dynamicIds)
-    return PerfectIconPlan(staticIcons, dynamicGroups, staticIds, dynamicIds)
+    return PerfectIconPlan(staticIcons, dynamicGroups, staticIds, dynamicIds, ignoredUpstreamCount = ignoredIds.size)
   }
 
-  /** Verify chunks/CRC without decoding, scaling, composing or re-encoding upstream artwork. */
+  /** Validate PNG structure and dimensions through the shared native admission validator. */
   fun png(bytes: ByteArray, square: Boolean) {
-    require(bytes.size in 57..MAX_BLOB) { "Invalid Perfect Icons PNG size" }
-    val input = ByteBuffer.wrap(bytes)
-    require(input.long == 0x89504e470d0a1a0aUL.toLong()) { "Invalid PNG signature" }
-    var header = false
-    var data = false
-    var end = false
-    while (input.remaining() >= 12) {
-      val length = input.int
-      require(length >= 0 && length <= input.remaining() - 8) { "Invalid PNG chunk" }
-      val start = input.position()
-      val type = input.int
-      if (!header) {
-        require(type == 0x49484452 && length == 13)
-        val width = input.getInt(input.position())
-        val height = input.getInt(input.position() + 4)
-        require(width in 1..8192 && height in 1..8192 && (!square || width == height)) { "Invalid PNG dimensions" }
-        header = true
-      } else require(type != 0x49484452)
-      if (type == 0x49444154) data = true
-      input.position(start + 4 + length)
-      val crc = CRC32().apply { update(bytes, start, length + 4) }.value
-      require(input.int.toLong() and 0xffffffffL == crc) { "Invalid PNG CRC" }
-      if (type == 0x49454e44) {
-        require(length == 0 && data) { "Invalid PNG end chunk" }
-        end = true
-        break
-      }
-    }
-    require(header && data && end) { "Incomplete PNG" }
+    LocalStaticImageValidator.validatePng(bytes, square)
   }
 
-  /** Native image decoding follows content signatures, including JPEG/WebP stored as .png. */
+  /** Validate static raster envelope through the shared native admission validator. */
   fun raster(bytes: ByteArray) {
-    require(bytes.size in 12..MAX_BLOB) { "Invalid image resource size" }
-    fun dimensions(width: Int, height: Int) {
-      require(width in 1..8192 && height in 1..8192) { "Invalid image dimensions: ${width}x$height" }
-    }
-    fun u8(index: Int) = bytes[index].toInt() and 255
-    fun be16(index: Int) = (u8(index) shl 8) or u8(index + 1)
-    fun le(index: Int, count: Int): Long = (0 until count).sumOf { u8(index + it).toLong() shl (8 * it) }
-    when {
-      ByteBuffer.wrap(bytes).long == 0x89504e470d0a1a0aUL.toLong() -> png(bytes, square = false)
-      u8(0) == 255 && u8(1) == 216 -> {
-        var offset = 2
-        var frame = false
-        var scan = false
-        while (offset + 1 < bytes.size && !scan) {
-          require(u8(offset++) == 255) { "Invalid JPEG marker" }
-          while (offset < bytes.size && u8(offset) == 255) offset++
-          require(offset < bytes.size)
-          val marker = u8(offset++)
-          require(marker !in setOf(0, 216, 217) && marker !in 208..215) { "Unexpected JPEG marker" }
-          require(offset + 2 <= bytes.size)
-          val size = be16(offset)
-          require(size >= 2 && size <= bytes.size - offset) { "Truncated JPEG segment" }
-          if (marker in 192..207 && marker !in setOf(196, 200, 204)) {
-            require(size >= 8) { "Invalid JPEG frame" }
-            dimensions(be16(offset + 5), be16(offset + 3))
-            frame = true
-          }
-          if (marker == 218) {
-            require(frame) { "JPEG scan has no frame" }
-            scan = true
-          }
-          offset += size
-        }
-        require(scan && (offset until bytes.size - 1).any { u8(it) == 255 && u8(it + 1) == 217 }) {
-          "Incomplete JPEG image"
-        }
-      }
-      String(bytes, 0, 4, Charsets.US_ASCII) == "RIFF" &&
-        String(bytes, 8, 4, Charsets.US_ASCII) == "WEBP" -> {
-        val end = le(4, 4) + 8
-        require(end in 12L..bytes.size.toLong()) { "Invalid WebP container size" }
-        var offset = 12
-        var image = false
-        while (offset.toLong() < end) {
-          require(offset + 8L <= end) { "Truncated WebP chunk" }
-          val type = String(bytes, offset, 4, Charsets.US_ASCII)
-          val size = le(offset + 4, 4)
-          val payload = offset + 8
-          require(size <= end - payload) { "Truncated WebP payload" }
-          when (type) {
-            "VP8X" -> {
-              require(size == 10L)
-              dimensions((le(payload + 4, 3) + 1).toInt(), (le(payload + 7, 3) + 1).toInt())
-            }
-            "VP8 " -> {
-              require(size >= 10 && u8(payload + 3) == 157 && u8(payload + 4) == 1 && u8(payload + 5) == 42)
-              dimensions(le(payload + 6, 2).toInt() and 16383, le(payload + 8, 2).toInt() and 16383)
-              image = true
-            }
-            "VP8L" -> {
-              require(size >= 5 && u8(payload) == 47)
-              val packed = le(payload + 1, 4)
-              dimensions(((packed and 16383) + 1).toInt(), (((packed shr 14) and 16383) + 1).toInt())
-              image = true
-            }
-          }
-          offset = (payload + size + (size and 1)).toInt()
-        }
-        require(offset.toLong() == end && image) { "Incomplete WebP image" }
-      }
-      else -> error("Unsupported native image signature")
-    }
+    LocalStaticImageValidator.validate(bytes)
   }
 
   internal data class XmlElement(val name: String, val attributes: Map<String, String>, val depth: Int)
@@ -379,41 +302,67 @@ internal object PerfectIconFormat {
     return Xml(root, variables, elements)
   }
 
-  /** Use the returned plan: invalid dynamic groups may fall back to their validated static ID. */
+  /** Quarantine corrupt static/dynamic items per-icon so one dirty upstream entry never fails a pack. */
   fun validate(plan: PerfectIconPlan, read: (PerfectIconBlob) -> ByteArray): PerfectIconPlan {
-    fun validateStaticPng(path: String, blob: PerfectIconBlob) {
-      safePath(path)
-      try {
-        raster(read(blob))
-      } catch (failure: Exception) {
-        if (failure is CancellationException || failure is InterruptedException) throw failure
-        throw IOException("Invalid static PNG $path (source ${blob.source}): ${failure.message}", failure)
+    val keptStatic = sortedMapOf<String, StaticIconEntry>()
+    val rejectedStatic = plan.rejectedStatic.toSortedMap()
+    for ((id, entry) in plan.staticIcons) {
+      var flatError: String? = null
+      val validFlat = entry.flat?.let { blob ->
+        try {
+          safePath("res/drawable-xxhdpi/$id.png")
+          raster(read(blob))
+          blob
+        } catch (failure: Exception) {
+          if (failure is CancellationException || failure is InterruptedException) throw failure
+          flatError = failure.message ?: failure.javaClass.simpleName
+          null
+        }
+      }
+      var layersError: String? = null
+      val validLayers = entry.layers?.let { pair ->
+        try {
+          safePath("res/drawable-xxhdpi/$id/0.png")
+          safePath("res/drawable-xxhdpi/$id/1.png")
+          raster(read(pair.background))
+          raster(read(pair.foreground))
+          pair
+        } catch (failure: Exception) {
+          if (failure is CancellationException || failure is InterruptedException) throw failure
+          layersError = failure.message ?: failure.javaClass.simpleName
+          null
+        }
+      }
+      if (validFlat != null || validLayers != null) {
+        keptStatic[id] = StaticIconEntry(id, flat = validFlat, layers = validLayers)
+      } else {
+        rejectedStatic[id] = listOfNotNull(layersError, flatError).firstOrNull().orEmpty()
+          .ifBlank { "Invalid static artwork" }
       }
     }
-    plan.staticIcons.forEach { (id, entry) ->
-      entry.flat?.let { validateStaticPng("res/drawable-xxhdpi/$id.png", it) }
-      entry.layers?.let {
-        validateStaticPng("res/drawable-xxhdpi/$id/0.png", it.background)
-        validateStaticPng("res/drawable-xxhdpi/$id/1.png", it.foreground)
-      }
-    }
-    val staticIds = plan.staticIcons.keys.toSortedSet()
+    val staticIds = keptStatic.keys.toSortedSet()
     val dynamicIds = sortedSetOf<String>()
     val keptGroups = sortedMapOf<String, DynamicIconGroup>()
     val rejected = plan.rejectedDynamic.toSortedMap()
     plan.dynamicGroups.forEach { (name, group) ->
-      group.resources.keys.forEach { relative -> safePath("layer_animating_icons/$name/$relative") }
       try {
+        group.resources.keys.forEach { relative -> safePath("layer_animating_icons/$name/$relative") }
         val rendering = PerfectDynamicIconValidator.validate(
-          group.resources, preserveNativeWeather = name == "com.miui.weather2", read = read,
+          group.resources,
+          preserveNativeWeather = name == "com.miui.weather2",
+          iconName = name,
+          read = read,
         )
         when {
           rendering == PerfectDynamicIconValidator.Rendering.QUIET -> {
             keptGroups[name] = group.copy(quietOnly = true)
             staticIds += name
           }
-          rendering == PerfectDynamicIconValidator.Rendering.OTHER_PROVIDER_BACKED_FANCY && name in plan.staticIcons -> {
+          rendering == PerfectDynamicIconValidator.Rendering.OTHER_PROVIDER_BACKED_FANCY && name in keptStatic -> {
             rejected[name] = "external content provider is launch-sensitive; kept static fallback"
+          }
+          rendering == PerfectDynamicIconValidator.Rendering.OTHER_PROVIDER_BACKED_FANCY -> {
+            rejected[name] = "external content provider is launch-sensitive"
           }
           else -> {
             keptGroups[name] = group.copy(quietOnly = false)
@@ -422,12 +371,11 @@ internal object PerfectIconFormat {
         }
       } catch (failure: Exception) {
         if (failure is CancellationException || failure is InterruptedException) throw failure
-        if (name !in plan.staticIcons) throw IOException("Invalid dynamic icon $name: ${failure.message}", failure)
         rejected[name] = failure.message ?: failure.javaClass.simpleName
       }
     }
     staticIds.removeAll(dynamicIds)
-    return PerfectIconPlan(plan.staticIcons, keptGroups, staticIds, dynamicIds, rejected)
+    return PerfectIconPlan(keptStatic, keptGroups, staticIds, dynamicIds, rejected, rejectedStatic, plan.ignoredUpstreamCount)
   }
 
 }

@@ -221,6 +221,16 @@ internal fun currentIconPackSource(
     val id = if (base.startsWith("coloros:")) base.split(':', limit = 4).getOrNull(3) ?: return null else base
     val direct = state.packs.firstOrNull { it.pack.id == id }?.pack
     if (direct != null) return direct.copy(id = base, displayName = title ?: direct.displayName)
+    val byLegacy = state.packs.firstOrNull {
+      (it.pack.source as? IconPackSource.Builtin)?.record?.legacyIds?.contains(id) == true
+    }?.pack
+    if (byLegacy != null) {
+      val resolvedId = if (base.startsWith("coloros:")) {
+        val fields = base.split(':', limit = 4)
+        if (fields.size == 4) "coloros:${fields[1]}:${fields[2]}:${byLegacy.id}" else base
+      } else byLegacy.id
+      return byLegacy.copy(id = resolvedId, displayName = title ?: byLegacy.displayName)
+    }
     // Built-in bytes (and thus their store hash) change when new OEM mappings ship.
     // Recover only the exact known style/appearance/ART title; never substitute an APK.
     val fields = base.split(':', limit = 4)

@@ -419,6 +419,46 @@ class IconPackUpdateNoticeTest {
       emptySet(), colorOsForOtherPacks = true))
     assertTrue(iconPackNeedsUpdate(pack, enabled, listOf(target), SystemIconFallback.DEFAULT, emptySet()))
   }
+  @Test fun legacyBuiltinIdDoesNotTriggerFalseUpdateNoticeAfterStorageUpgrade() {
+    val legacyId = "b".repeat(64)
+    val currentId = "c".repeat(64)
+    val upgradedPack = pack.copy(
+      id = currentId,
+      format = IconPackFormat.CLASSIC_ZIP,
+      source = IconPackSource.Builtin(
+        BuiltinIconPack("coloros-classic-art-on", currentId, emptySet(), legacyIds = setOf(legacyId)) { _, _, _, _ -> byteArrayOf() },
+      ),
+      builtinKey = "coloros-classic-art-on",
+    )
+    val legacyPack = pack.copy(
+      id = legacyId,
+      format = IconPackFormat.CLASSIC_ZIP,
+      source = IconPackSource.Builtin(
+        BuiltinIconPack("coloros-classic-art-on", legacyId, emptySet()) { _, _, _, _ -> byteArrayOf() },
+      ),
+      builtinKey = "coloros-classic-art-on",
+    )
+    val legacyStamp = IconBuildInventory.sourceIdentity(legacyPack.copy(
+      id = SystemIconFallback.DEFAULT.sourceId(legacyId),
+    ))
+    val unrelatedStamp = IconBuildInventory.sourceIdentity(legacyPack.copy(
+      id = SystemIconFallback.DEFAULT.sourceId("d".repeat(64)),
+      source = IconPackSource.Builtin(
+        BuiltinIconPack("coloros-classic-art-on", "d".repeat(64), emptySet()) { _, _, _, _ -> byteArrayOf() },
+      ),
+    ))
+    val applied = source.copy(
+      pack = upgradedPack,
+      nativeNames = setOf(target.packageName),
+      buildSource = legacyStamp,
+      generation = IconGenerationManifest(
+        schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,
+        considered = setOf(target.flattened),
+      ),
+    )
+    assertFalse(iconPackNeedsUpdate(upgradedPack, applied, listOf(target), SystemIconFallback.DEFAULT, emptySet()))
+    assertTrue(iconPackNeedsUpdate(upgradedPack, applied.copy(buildSource = unrelatedStamp), listOf(target), SystemIconFallback.DEFAULT, emptySet()))
+  }
 
   @Test fun alreadyConsideredUnrenderableTargetsDoNotCauseAnEndlessUpdateNotice() {
     val applied = source.copy(generation = IconGenerationManifest(considered = setOf(target.flattened)))

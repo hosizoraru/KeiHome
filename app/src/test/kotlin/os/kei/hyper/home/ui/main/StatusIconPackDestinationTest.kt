@@ -223,4 +223,27 @@ class StatusIconPackDestinationTest {
 
   private fun applied(pack: IconPackDescriptor, source: String = pack.id) =
     catalog(pack).copy(nativeSources = mapOf("applied" to source))
+
+  @Test fun legacyBuiltinIdRoutesToColorOsSection() {
+    val legacyId = "e".repeat(64)
+    val currentId = "f".repeat(64)
+    val builtin = os.kei.hyper.home.iconpack.BuiltinIconPack(
+      "coloros-classic-art-on",
+      currentId,
+      emptySet(),
+      legacyIds = setOf(legacyId),
+    ) { _, _, _, _ -> byteArrayOf() }
+    val upgraded = IconPackDescriptor(
+      currentId,
+      "ColorOS",
+      IconPackFormat.CLASSIC_ZIP,
+      IconPackSource.Builtin(builtin),
+      emptyList(),
+      builtinKey = "coloros-classic-art-on",
+    )
+    assertEquals(
+      "coloros",
+      statusIconPackDestination(theme, applied(upgraded, source = "coloros:classic:SYSTEM:$legacyId")),
+    )
+  }
 }

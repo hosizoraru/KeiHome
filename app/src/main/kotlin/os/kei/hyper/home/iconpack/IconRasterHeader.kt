@@ -11,7 +11,23 @@ internal object IconRasterHeader {
   private const val MAX_WEBP_CHUNKS = 4096
   private val pngSignature = byteArrayOf(137.toByte(), 80, 78, 71, 13, 10, 26, 10)
 
-  fun read(input: InputStream, size: Long, check: () -> Unit = {}): Size {
+  fun read(input: InputStream, size: Long, check: () -> Unit = {}): Size =
+    inspect(input, size, check, requireLossless = false)
+
+  /** Strictly admits PNG or lossless VP8L WebP square artwork up to [maxDimension] pixels. */
+  fun requireSquareLossless(
+    bytes: ByteArray,
+    maxDimension: Int = 512,
+    maxBytes: Long = 4L * 1024 * 1024,
+    check: () -> Unit = {},
+  ): Int {
+    valid(bytes.size.toLong() in 24..maxBytes, "Invalid lossless raster size")
+    val size = inspect(bytes.inputStream(), bytes.size.toLong(), check, requireLossless = true)
+    valid(size.width in 1..maxDimension && size.width == size.height, "Expected square lossless raster up to $maxDimension px")
+    return size.width
+  }
+
+  private fun inspect(input: InputStream, size: Long, check: () -> Unit, requireLossless: Boolean): Size {
     val stream = PushbackInputStream(input, 12)
     val peek = Reader(stream, size, check).bytes(12)
     stream.unread(peek)
@@ -23,8 +39,11 @@ internal object IconRasterHeader {
         valid(be32(header, 8) == 13 && ascii(header, 12) == "IHDR", "Invalid PNG header")
         dimensions(be32(header, 16), be32(header, 20))
       }
-      u8(peek[0]) == 255 && u8(peek[1]) == 216 -> jpeg(reader)
-      ascii(peek, 0) == "RIFF" && ascii(peek, 8) == "WEBP" -> webp(reader)
+      u8(peek[0]) == 255 && u8(peek[1]) == 216 -> {
+        valid(!requireLossless, "JPEG is not allowed for lossless icon layers")
+        jpeg(reader)
+      }
+      ascii(peek, 0) == "RIFF" && ascii(peek, 8) == "WEBP" -> webp(reader, requireLossless)
       else -> throw IconPackException("Unsupported native raster header")
     }
   }
@@ -83,12 +102,13 @@ internal object IconRasterHeader {
     }
   }
 
-  private fun webp(reader: Reader): Size {
+  private fun webp(reader: Reader, requireLossless: Boolean = false): Size {
     val riff = reader.bytes(12)
     val end = le(riff, 4, 4) + 8
     valid(end == reader.size && end >= 20, "Invalid WebP container length")
     var canvas: Size? = null
     var image: Size? = null
+    var lossless = false
     var chunks = 0
     while (reader.position < end) {
       valid(++chunks <= MAX_WEBP_CHUNKS && end - reader.position >= 8, "Invalid WebP chunk header")
@@ -107,6 +127,7 @@ internal object IconRasterHeader {
           canvas = dimensions((le(header, 4, 3) + 1).toInt(), (le(header, 7, 3) + 1).toInt())
         }
         "VP8 " -> {
+          valid(!requireLossless, "Lossy VP8 WebP is not allowed")
           valid(image == null && length >= 10, "Invalid WebP VP8 header")
           val header = reader.bytes(10)
           valid(u8(header[0]) and 1 == 0 && (u8(header[0]) shr 1) and 7 <= 3 &&
@@ -120,12 +141,14 @@ internal object IconRasterHeader {
           val packed = le(header, 1, 4)
           valid(u8(header[0]) == 0x2f && packed shr 29 == 0L, "Invalid WebP lossless signature")
           image = dimensions(((packed and 0x3fff) + 1).toInt(), (((packed shr 14) and 0x3fff) + 1).toInt())
+          lossless = true
         }
       }
       reader.skip(length - (reader.position - start))
       if (length and 1 != 0L) valid(reader.byte() == 0, "Invalid WebP padding")
     }
     val result = image ?: throw IconPackException("WebP contains no image header")
+    valid(!requireLossless || lossless, "WebP must use lossless VP8L")
     valid(canvas == null || canvas == result, "WebP canvas and image dimensions differ")
     return canvas ?: result
   }

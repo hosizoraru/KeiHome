@@ -12,18 +12,26 @@ internal data class ColorOsPackProfile(
   val style: String = "classic",
   val builtin: BuiltinIconPack? = null,
   val artPlus: Boolean? = null,
+  val unmaskedPaths: Set<String> = emptySet(),
 ) {
   fun source(target: IconPackComponent): ColorOsIconSource? =
     icons[target] ?: icons[IconPackComponent(target.packageName)]
 
-  fun read(path: String, check: () -> Unit = {}): ByteArray = builtin?.read(path, 4 * 1024 * 1024, check)
-    ?: IconPackArchive.readEntry(requireNotNull(file), path, 4 * 1024 * 1024, check)
+  fun read(path: String, check: () -> Unit = {}): ByteArray = read(path, session = null, check = check)
+
+  fun read(path: String, session: KiconsReadSession?, check: () -> Unit = {}): ByteArray =
+    builtin?.read(path, 4 * 1024 * 1024, session, check)
+      ?: IconPackArchive.readEntry(requireNotNull(file), path, 4 * 1024 * 1024, check)
 
   fun paths(): Set<String> = builtin?.paths ?: ZipFile(requireNotNull(file)).use { zip ->
     zip.entries().asSequence().filterNot { it.isDirectory }.mapTo(hashSetOf()) { it.name }
   }
 
   companion object {
+    private val MONO_PATH = Regex("coloros-monochrome/[a-z0-9_]+\\.(?:png|webp)")
+    private val STYLES = setOf("classic", "daylight", "nightshadow", "material", "pebble")
+    private val FALLBACK_KINDS = setOf("coloros-classic-v1", "coloros-style-v1")
+
     fun load(record: StoredIconPack, check: () -> Unit): ColorOsPackProfile? {
       if (record.format != IconPackFormat.CLASSIC_ZIP) return null
       if (ZipFile(record.originalFile).use { it.getEntry("coloros-source-manifest.json") == null }) return null
@@ -40,35 +48,67 @@ internal data class ColorOsPackProfile(
       val root = JSONObject(bytes.toString(Charsets.UTF_8))
       val fallback = root.optJSONObject("fallback") ?: return null
       val style = root.optString("style")
-      if (root.optInt("schema_version") != 1 || style !in setOf("classic", "daylight", "nightshadow", "material", "pebble") ||
-        fallback.optString("kind") !in setOf("coloros-classic-v1", "coloros-style-v1") ||
+      val schemaVersion = root.optInt("schema_version")
+      if (schemaVersion !in 1..2 || style !in STYLES ||
+        fallback.optString("kind") !in FALLBACK_KINDS ||
         fallback.optString("mask") != "coloros-mask.png") return null
+      val unmasked = linkedSetOf<String>()
+      root.optJSONArray("unmasked_paths")?.let { array ->
+        require(array.length() <= 10000)
+        repeat(array.length()) { index ->
+          check()
+          val path = array.getString(index)
+          IconPackArchive.validatePath(path)
+          unmasked += path
+        }
+      }
       val icons = linkedMapOf<IconPackComponent, ColorOsIconSource>()
-      val sourceFiles = root.optJSONObject("source_files")
-      fun fromRuntime(key: String?) = key != null &&
-        sourceFiles?.optJSONObject(key)?.optString("origin") == "runtime"
       val rows = root.getJSONArray("entries")
       require(rows.length() <= 10000)
-      repeat(rows.length()) { index ->
-        check()
-        val row = rows.getJSONObject(index)
-        val component = IconPackComponent.parse(row.getString("component")) ?: return@repeat
-        val mono = row.optJSONObject("monochrome")?.optString("path")?.takeIf {
-          it.matches(Regex("coloros-monochrome/[a-z0-9_]+\\.png"))
+      if (schemaVersion == 1) {
+        val sourceFiles = root.optJSONObject("source_files")
+        fun fromRuntime(key: String?) = key != null &&
+          sourceFiles?.optJSONObject(key)?.optString("origin") == "runtime"
+        repeat(rows.length()) { index ->
+          check()
+          val row = rows.getJSONObject(index)
+          val component = IconPackComponent.parse(row.getString("component")) ?: return@repeat
+          val mono = row.optJSONObject("monochrome")?.optString("path")?.takeIf { MONO_PATH.matches(it) }
+          val dynamicNames = row.optJSONObject("dynamic_source")?.optJSONArray("icon_names")
+          val dynamic = dynamicNames?.let { names ->
+            (0 until names.length()).map { names.getString(it) }.singleOrNull()
+          }
+          fun runtimeMode(mode: String): Boolean {
+            val keys = row.optJSONObject("modes")?.optJSONObject(mode)?.optJSONArray("source_keys") ?: return false
+            return (0 until keys.length()).any { fromRuntime(keys.optString(it)) }
+          }
+          icons[component] = ColorOsIconSource(mono, dynamic, dynamicNames != null && dynamicNames.length() > 0,
+            runtimeMode("light"), runtimeMode("dark"), fromRuntime(row.optJSONObject("monochrome")?.optString("source_key")))
         }
-        val dynamicNames = row.optJSONObject("dynamic_source")?.optJSONArray("icon_names")
-        val dynamic = dynamicNames?.let { names ->
-          (0 until names.length()).map { names.getString(it) }.singleOrNull()
+      } else {
+        repeat(rows.length()) { index ->
+          check()
+          val row = rows.getJSONObject(index)
+          val component = IconPackComponent.parse(row.getString("c")) ?: return@repeat
+          val mono = row.optString("m").takeIf { MONO_PATH.matches(it) }
+          val dynamicNames = row.optJSONArray("d")
+          val dynamic = dynamicNames?.let { names ->
+            (0 until names.length()).map { names.getString(it) }.singleOrNull()
+          }
+          val rBits = row.optInt("r", 0)
+          icons[component] = ColorOsIconSource(
+            monochromePath = mono,
+            dynamicName = dynamic,
+            requiresLiveIcon = dynamicNames != null && dynamicNames.length() > 0,
+            runtimeLight = (rBits and 1) != 0,
+            runtimeDark = (rBits and 2) != 0,
+            runtimeMonochrome = (rBits and 4) != 0,
+          )
         }
-        fun runtimeMode(mode: String): Boolean {
-          val keys = row.optJSONObject("modes")?.optJSONObject(mode)?.optJSONArray("source_keys") ?: return false
-          return (0 until keys.length()).any { fromRuntime(keys.optString(it)) }
-        }
-        icons[component] = ColorOsIconSource(mono, dynamic, dynamicNames != null && dynamicNames.length() > 0,
-          runtimeMode("light"), runtimeMode("dark"), fromRuntime(row.optJSONObject("monochrome")?.optString("source_key")))
       }
       return ColorOsPackProfile(file, "coloros-mask.png", icons, style, builtin,
-        when (root.optString("art")) { "on" -> true; "off" -> false; else -> null })
+        when (root.optString("art")) { "on" -> true; "off" -> false; else -> null },
+        unmasked)
     }
   }
 }

@@ -339,11 +339,21 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
         importAlert.autoApplyIssue == null && it.sourceId != sourceId
     }?.takeIf {
       if (inspirationCard == null) it.sourceId.startsWith(inspirationPrefix)
-      else it.sourceId == preferences.systemIconFallback.sourceId(
-        os.kei.hyper.home.data.ColorOsStyle.INSPIRATION.importSourceId(
-          inspirationCard.pack.id, preferences.iconPackAppearance,
-        ),
-      )
+      else {
+        val legacyIds = (inspirationCard.pack.source as? os.kei.hyper.home.iconpack.IconPackSource.Builtin)
+          ?.record?.legacyIds.orEmpty()
+        it.sourceId == preferences.systemIconFallback.sourceId(
+          os.kei.hyper.home.data.ColorOsStyle.INSPIRATION.importSourceId(
+            inspirationCard.pack.id, preferences.iconPackAppearance,
+          ),
+        ) || legacyIds.any { legacyId ->
+          it.sourceId == preferences.systemIconFallback.sourceId(
+            os.kei.hyper.home.data.ColorOsStyle.INSPIRATION.importSourceId(
+              legacyId, preferences.iconPackAppearance,
+            ),
+          )
+        }
+      }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
       Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(16.dp)) {

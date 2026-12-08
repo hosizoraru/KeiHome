@@ -29,7 +29,8 @@ internal object BuiltinColorOsMappings {
   fun withAliases(pack: IconPackDescriptor): IconPackDescriptor {
     val profile = pack.colorOsProfile ?: return pack
     if (pack.source !is IconPackSource.Builtin ||
-      pack.builtinKey?.startsWith("coloros-") != true ||
+      pack.source.record.role != BuiltinPackRole.PRIMARY ||
+      (pack.source.record.family != "coloros" && pack.builtinKey?.startsWith("coloros-") != true) ||
       pack.builtinKey == "coloros-runtime-fallback"
     ) return pack
     // HeyTap has both modes in every builtin style; Oplus can be absent or use different art.

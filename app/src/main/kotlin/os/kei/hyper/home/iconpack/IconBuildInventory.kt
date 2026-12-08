@@ -25,10 +25,29 @@ internal object IconBuildInventory {
       (it.light as? IconPackArtwork.Archive)?.palettePair == true
     }) ":native-pair-1" else ""
     is IconPackSource.Builtin -> source.record.id +
-      if (pack.builtinKey?.startsWith("coloros-") == true) ":${BuiltinColorOsMappings.REVISION}" else ""
+      if (source.record.family == "coloros" || pack.builtinKey?.startsWith("coloros-") == true)
+        ":${BuiltinColorOsMappings.REVISION}" else ""
     is IconPackSource.Generated -> source.digest
   } + if (pack.format in setOf(IconPackFormat.MIUI_MTZ, IconPackFormat.MIUI_ICONS))
     ":${NativeDefaultAliasCompletion.REVISION}:${TelegramChannelIcons.NATIVE_REVISION}" else ""
+
+  fun matchesSourceIdentity(
+    built: String,
+    pack: IconPackDescriptor,
+    fallback: os.kei.hyper.home.data.SystemIconFallback,
+  ): Boolean {
+    val current = sourceIdentity(pack.copy(id = fallback.sourceId(pack.id)))
+    if (built == current) return true
+    val builtin = (pack.source as? IconPackSource.Builtin)?.record ?: return false
+    if (builtin.legacyIds.isEmpty()) return false
+    val suffix = current.substringAfter('\n')
+    val currentAssetId = builtin.id
+    return builtin.legacyIds.any { legacyId ->
+      val legacyPackId = if (currentAssetId in pack.id) pack.id.replace(currentAssetId, legacyId) else legacyId
+      val legacySuffix = if (suffix.startsWith(currentAssetId)) legacyId + suffix.removePrefix(currentAssetId) else suffix
+      built == "${fallback.sourceId(legacyPackId)}\n$legacySuffix"
+    }
+  }
 
   fun decodeSource(bytes: ByteArray): String {
     require(bytes.size in 1..4096)

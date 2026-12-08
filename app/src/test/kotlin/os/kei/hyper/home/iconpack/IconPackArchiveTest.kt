@@ -289,6 +289,24 @@ class IconPackArchiveTest {
       IconRasterHeader.read(pngDimensions(8192, 4096).inputStream(), png.size.toLong()))
   }
 
+  @Test fun requireSquareLosslessAcceptsPngAndVp8lAndRejectsLossyOrRectangular() {
+    assertEquals(1, IconRasterHeader.requireSquareLossless(png))
+    val losslessWebp = webp("VP8L" to vp8l(192, 192))
+    assertEquals(192, IconRasterHeader.requireSquareLossless(losslessWebp))
+    assertThrows(IOException::class.java) {
+      IconRasterHeader.requireSquareLossless(webp("VP8 " to vp8(192, 192)))
+    }
+    assertThrows(IOException::class.java) {
+      IconRasterHeader.requireSquareLossless(jpeg())
+    }
+    assertThrows(IOException::class.java) {
+      IconRasterHeader.requireSquareLossless(webp("VP8L" to vp8l(192, 128)))
+    }
+    assertThrows(IOException::class.java) {
+      IconRasterHeader.requireSquareLossless(webp("VP8L" to vp8l(513, 513)))
+    }
+  }
+
   @Test fun misnamedRastersStillObeyArchiveInputExpansionAndEntryLimits() {
     val bytes = zipEntries("res/drawable-xxhdpi/dev.example.png" to jpeg())
     assertThrows(IOException::class.java) { inspect(file(bytes), IconPackLimits(maxInputBytes = bytes.size - 1L)) }

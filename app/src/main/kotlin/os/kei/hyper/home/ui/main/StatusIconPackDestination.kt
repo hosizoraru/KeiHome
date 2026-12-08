@@ -51,8 +51,14 @@ internal suspend fun loadStatusIconPackDestination(
     if (!id.matches(Regex("[0-9a-f]{64}"))) return@withContext null
     val stored = IconPackStore(File(app.noBackupFilesDir, "icon-packs")).list().records
     caller.ensureActive()
-    val builtinKeys = BuiltinIconPackStore(app.assets).list { caller.ensureActive() }
-      .filter { it.key != "coloros-runtime-fallback" }.associate { it.id to it.key }
+    val builtinKeys = buildMap {
+      for (summary in BuiltinIconPackStore(app.assets).listSummaries { caller.ensureActive() }) {
+        if (summary.role == os.kei.hyper.home.iconpack.BuiltinPackRole.PRIMARY) {
+          put(summary.id, summary.key)
+          summary.legacyIds.forEach { legacyId -> put(legacyId, summary.key) }
+        }
+      }
+    }
     val saved = AppLocalStorage.open(app, PERFECT_PACK_UI_STORAGE_ID).getString("last_generated", null)
     val perfectId = saved?.takeIf { it.length <= 32_768 }?.let {
       try { JSONObject(it).optString("recordId").takeIf { value -> value.matches(Regex("[0-9a-f]{64}")) } }
@@ -103,9 +109,16 @@ internal fun statusIconPackDestination(
   catalog: IconPacksUiState,
   perfectPackId: String? = null,
 ): String? = statusIconPackDestination(theme, StatusIconPackMetadata(
-  sections = catalog.packs.groupBy { it.pack.id }.filterValues { it.size == 1 }.mapNotNull { (id, cards) ->
-    statusPackSection(cards.single().pack, perfectPackId)?.let { id to it }
-  }.toMap(),
+  sections = buildMap {
+    catalog.packs.groupBy { it.pack.id }.filterValues { it.size == 1 }.forEach { (id, cards) ->
+      val pack = cards.single().pack
+      val section = statusPackSection(pack, perfectPackId) ?: return@forEach
+      put(id, section)
+      (pack.source as? IconPackSource.Builtin)?.record?.legacyIds?.forEach { legacyId ->
+        putIfAbsent(legacyId, section)
+      }
+    }
+  },
   nativeAssociations = catalog.nativeAssociations,
   nativeSources = catalog.nativeSources,
   nativeHashes = catalog.packs.mapNotNull {

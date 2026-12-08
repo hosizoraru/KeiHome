@@ -260,6 +260,26 @@ class IconPackCatalogTest {
       mapOf("old" to false)) { _, art -> if (art) "Classic ART+" else "Classic" })
   }
 
+  @Test fun legacyBuiltinIdResolvesDirectlyToUpgradedBuiltinPack() {
+    val legacyId = "e".repeat(64)
+    val currentId = "f".repeat(64)
+    val builtin = os.kei.hyper.home.iconpack.BuiltinIconPack(
+      "coloros-classic-art-on",
+      currentId,
+      emptySet(),
+      legacyIds = setOf(legacyId),
+    ) { _, _, _, _ -> byteArrayOf() }
+    val upgraded = pack.copy(id = currentId, source = IconPackSource.Builtin(builtin))
+    val state = IconPacksUiState(
+      packs = listOf(IconPackCardData(upgraded, 0, emptyList())),
+      nativeSources = mapOf("old" to "coloros:classic:SYSTEM:$legacyId:system-fallback-v4:DEFAULT"),
+    )
+    // Title is deliberately mismatched so resolution proves legacyIds lookup rather than title fallback.
+    val resolved = currentIconPackSource("old", "Renamed", state, emptyMap()) { _, _ -> "Classic ART+" }
+    assertEquals("coloros:classic:SYSTEM:$currentId", resolved?.id)
+    assertEquals("coloros-classic-art-on", resolved?.builtinKey)
+  }
+
   @Test fun iconPackCardDataRespectsPreservedPackagesAndContestedForeignClasses() {
     val chrome = IconPackComponent("com.android.chrome", "com.google.android.apps.chrome.Main")
     val chromeBeta = IconPackComponent("com.chrome.beta", "com.google.android.apps.chrome.Main")

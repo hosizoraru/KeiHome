@@ -127,8 +127,8 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
     (source.generation?.installedOnly ?: false) != installedOnly) return true
   val effectiveNameMatching = nameMatching &&
     pack.format != IconPackFormat.MIUI_MTZ && pack.format != IconPackFormat.MIUI_ICONS
-  if (source.buildSource != null && source.buildSource != IconBuildInventory.sourceIdentity(
-      pack.copy(id = fallback.sourceId(pack.id)))) return true
+  if (source.buildSource != null &&
+    !os.kei.hyper.home.iconpack.IconBuildInventory.matchesSourceIdentity(source.buildSource, pack, fallback)) return true
   val expectedColorOs = colorOsForOtherPacks && pack.colorOsProfile == null
   if (source.systemFallback != null) {
     val validSuppressedColorOs = effectiveFallback == null && expectedColorOs &&

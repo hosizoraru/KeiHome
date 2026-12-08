@@ -157,8 +157,16 @@ internal fun ColorOsSettings(model: HomeViewModel) {
     }?.takeIf {
       if (card == null) {
         it.sourceId.startsWith(style.importSourceId("", preferences.iconPackAppearance))
-      } else it.sourceId == card.pack.id.let { id ->
-        preferences.systemIconFallback.sourceId(style.importSourceId(id, preferences.iconPackAppearance))
+      } else {
+        val legacyIds = (card.pack.source as? os.kei.hyper.home.iconpack.IconPackSource.Builtin)
+          ?.record?.legacyIds.orEmpty()
+        it.sourceId == preferences.systemIconFallback.sourceId(
+          style.importSourceId(card.pack.id, preferences.iconPackAppearance),
+        ) || legacyIds.any { legacyId ->
+          it.sourceId == preferences.systemIconFallback.sourceId(
+            style.importSourceId(legacyId, preferences.iconPackAppearance),
+          )
+        }
       }
     }
     Os4AnimatedVisibility(result != null) {

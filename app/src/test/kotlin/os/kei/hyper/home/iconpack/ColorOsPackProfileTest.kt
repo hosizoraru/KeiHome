@@ -61,4 +61,22 @@ class ColorOsPackProfileTest {
       ColorOsPackProfile.load(oversizedPack) {}
     }
   }
+
+  @Test fun loadParsesSchema2SlimManifestWithUnmaskedPathsAndWebpMonochrome() {
+    val slimManifest =
+      """{"schema_version":2,"style":"daylight","art":"off","fallback":{"kind":"coloros-style-v1","mask":"coloros-mask.png"},"unmasked_paths":["res/drawable-xxhdpi/com_example_app.webp"],"entries":[{"c":"com.example.app","m":"coloros-monochrome/com_example_app.webp","d":["clock"],"r":3}]}"""
+
+    val profile = requireNotNull(ColorOsPackProfile.load(builtinPack(slimManifest)) {})
+    assertEquals("daylight", profile.style)
+    assertEquals(false, profile.artPlus)
+    assertEquals(setOf("res/drawable-xxhdpi/com_example_app.webp"), profile.unmaskedPaths)
+
+    val app = requireNotNull(profile.source(IconPackComponent("com.example.app", "com.example.app.Main")))
+    assertEquals("coloros-monochrome/com_example_app.webp", app.monochromePath)
+    assertTrue(app.runtimeArtwork(dark = false))
+    assertTrue(app.runtimeArtwork(dark = true))
+    assertFalse(app.runtimeMonochrome)
+    assertEquals("clock", app.dynamicName)
+    assertTrue(app.requiresLiveIcon)
+  }
 }

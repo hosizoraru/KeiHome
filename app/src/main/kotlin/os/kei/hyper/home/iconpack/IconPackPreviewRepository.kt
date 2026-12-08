@@ -9,6 +9,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Animatable
@@ -391,7 +393,8 @@ internal class IconPackRenderer(
     allowColorOsGeneric: Boolean = true,
     allowRuntimeOverride: Boolean = true,
     fallbackForeignOriginal: Boolean = true,
-    trackUsage: Boolean = true): Session {
+    trackUsage: Boolean = true,
+    reuseBuiltinFd: Boolean = false): Session {
     val pack = BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores)
     val resources = when (val source = pack.source) {
       is IconPackSource.Installed -> {
@@ -408,7 +411,7 @@ internal class IconPackRenderer(
     return Session(pack, dark, resources, colorOsFallback, maskPolicy, clipOutput,
       preservedPackages, recommendedMappings, packageMappingExclusions,
       nameMatcher, contestedForeignClasses, allowColorOsGeneric, allowRuntimeOverride,
-      fallbackForeignOriginal, trackUsage)
+      fallbackForeignOriginal, trackUsage, reuseBuiltinFd)
   }
 
   inner class Session(
@@ -427,28 +430,62 @@ internal class IconPackRenderer(
     private val allowRuntimeOverride: Boolean = true,
     private val fallbackForeignOriginal: Boolean = true,
     private val trackUsage: Boolean = true,
+    private val reuseBuiltinFd: Boolean = false,
   ) : Closeable {
+    private val builtinSessionState = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+      if (reuseBuiltinFd) (pack.source as? IconPackSource.Builtin)?.record?.openReadSession() else null
+    }
+    private fun readBuiltinLayerBytes(record: BuiltinIconPack, path: String, maxBytes: Int, check: () -> Unit): ByteArray =
+      if (reuseBuiltinFd) record.read(path, maxBytes, builtinSessionState.value, check)
+      else record.read(path, maxBytes, check)
+
     private val nativeMask by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { NativeAdaptiveIconMask.load() }
     private val previewMask by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
       previewMask(pack, maskPolicy ?: IconMaskPolicy.snapshot(context))
     }
     private val originals = pack.colorOsProfile?.let { ColorOsFallbackRenderer(context, style = it.style,
       sources = colorOsSources ?: ColorOsFallbackRenderer.Sources(context)) }
-    private val materialMaskLock = Any()
-    private var materialMaskLoaded = false
-    private var materialMask: Bitmap? = null
+    private val styleMaskLock = Any()
+    private var styleMaskLoaded = false
+    private var styleMask: Bitmap? = null
+    private val styleMaskScaled = mutableMapOf<Int, Bitmap>()
+    private fun loadStyleMask(check: () -> Unit): Bitmap? {
+      val profile = pack.colorOsProfile ?: return null
+      if (profile.style != "material" && profile.unmaskedPaths.isEmpty()) return null
+      synchronized(styleMaskLock) {
+        if (!styleMaskLoaded) {
+          val bytes = when (val source = pack.source) {
+            is IconPackSource.Builtin -> readBuiltinLayerBytes(source.record, profile.maskPath, 4 * 1024 * 1024, check)
+            else -> profile.read(profile.maskPath, check)
+          }
+          IconRasterHeader.requireSquareLossless(bytes, check = check)
+          styleMask = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: throw IconPackException("Invalid ColorOS shape mask")
+          styleMaskLoaded = true
+        }
+        return styleMask
+      }
+    }
     private fun colorOsFallbackMask(check: () -> Unit): Bitmap? {
       val profile = pack.colorOsProfile?.takeIf { it.style == "material" } ?: return null
-      synchronized(materialMaskLock) {
-        if (!materialMaskLoaded) {
-          val bytes = profile.read(profile.maskPath, check)
-          GeneratedIconPng.squareSize(bytes)
-          materialMask = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-            ?: throw IconPackException("Invalid ColorOS shape mask")
-          materialMaskLoaded = true
+      return loadStyleMask(check)
+    }
+    private fun applyColorOsStyleMask(icon: Bitmap, sizePx: Int, check: () -> Unit): Bitmap {
+      val mask = loadStyleMask(check) ?: return icon
+      val scaledMask = synchronized(styleMaskLock) {
+        styleMaskScaled.getOrPut(sizePx) {
+          if (mask.width == sizePx && mask.height == sizePx) mask
+          else Bitmap.createScaledBitmap(mask, sizePx, sizePx, true)
         }
-        return materialMask
       }
+      val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+      val canvas = Canvas(out)
+      canvas.drawBitmap(icon, 0f, 0f, null)
+      val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+      }
+      canvas.drawBitmap(scaledMask, 0f, 0f, maskPaint)
+      return out
     }
     private val nativePairs = ConcurrentHashMap<IconPackComponent, Boolean>()
     private val supplementState = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -565,7 +602,12 @@ internal class IconPackRenderer(
     /** Final static outputs need the same shape even when the native loader bypasses MAML. */
     fun maskOutput(bitmap: Bitmap): Bitmap {
       return try {
-        IconMaskPolicy.clip(bitmap, previewMask).also { if (it !== bitmap) bitmap.recycle() }
+        val clipped = if (pack.colorOsProfile != null) {
+          IconMaskPolicy.clipIfExceeds(bitmap, previewMask)
+        } else {
+          IconMaskPolicy.clip(bitmap, previewMask)
+        }
+        clipped.also { if (it !== bitmap) bitmap.recycle() }
       } catch (failure: Throwable) {
         bitmap.recycle()
         throw failure
@@ -683,8 +725,11 @@ internal class IconPackRenderer(
       val sourceTarget = monochromeTarget(target)
       val source = profile.source(sourceTarget)
       fun supplied(): Bitmap? = source?.monochromePath?.let { path ->
-        val bytes = profile.read(path, check)
-        GeneratedIconPng.squareSize(bytes)
+        val bytes = when (val packSource = pack.source) {
+          is IconPackSource.Builtin -> readBuiltinLayerBytes(packSource.record, path, 4 * 1024 * 1024, check)
+          else -> profile.read(path, check)
+        }
+        IconRasterHeader.requireSquareLossless(bytes, check = check)
         val layer = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
           ?: throw IconPackException("Invalid ColorOS monochrome layer")
         try {
@@ -772,10 +817,11 @@ internal class IconPackRenderer(
           }
         }
         is IconPackArtwork.Archive -> {
+          val profile = pack.colorOsProfile
           ArchiveLayerRenderer.render(artwork, dark, context.resources.displayMetrics.densityDpi,
             Build.VERSION.SDK_INT, sizePx, check) { selected ->
             val bytes = when (val source = pack.source) {
-              is IconPackSource.Builtin -> source.record.read(selected.path, 16 * 1024 * 1024, check)
+              is IconPackSource.Builtin -> readBuiltinLayerBytes(source.record, selected.path, 16 * 1024 * 1024, check)
               is IconPackSource.Generated ->
                 readArchiveBytes(source.file, selected.path, 16 * 1024 * 1024, check)
               is IconPackSource.Imported -> {
@@ -784,7 +830,19 @@ internal class IconPackRenderer(
               }
               else -> throw IconPackException("Missing archive source")
             }
-            bitmap({ bytes.inputStream() }, sizePx, check)
+            val rawBitmap = bitmap(bytes, sizePx, check)
+            if (profile != null && selected.path in profile.unmaskedPaths) {
+              val masked = try {
+                applyColorOsStyleMask(rawBitmap, sizePx, check)
+              } catch (failure: Throwable) {
+                rawBitmap.recycle()
+                throw failure
+              }
+              if (masked !== rawBitmap) rawBitmap.recycle()
+              masked
+            } else {
+              rawBitmap
+            }
           }
         }
       }
@@ -792,8 +850,14 @@ internal class IconPackRenderer(
 
     override fun close() {
       if (nightResourceState.isInitialized()) nightResourceState.value?.takeIf { it !== android }?.close()
-      materialMask?.recycle()
-      materialMask = null
+      synchronized(styleMaskLock) {
+        styleMaskScaled.values.forEach { if (it !== styleMask) it.recycle() }
+        styleMaskScaled.clear()
+        styleMask?.recycle()
+        styleMask = null
+        styleMaskLoaded = false
+      }
+      if (builtinSessionState.isInitialized()) builtinSessionState.value?.close()
       android?.close()
       if (supplementState.isInitialized()) supplement?.close()
     }
@@ -807,6 +871,31 @@ internal class IconPackRenderer(
     if (options.outWidth !in 1..8192 || options.outHeight !in 1..8192 ||
       options.outWidth.toLong() * options.outHeight > 32L * 1024 * 1024
     ) throw IconPackException("Invalid or oversized raster artwork")
+  }
+
+  private fun bitmap(bytes: ByteArray, size: Int, check: () -> Unit): Bitmap {
+    val dimensions = try {
+      IconRasterHeader.read(bytes.inputStream(), bytes.size.toLong(), check)
+    } catch (_: IconPackException) {
+      throw IconPackException("Invalid or oversized raster artwork")
+    }
+    if (dimensions.width !in 1..8192 || dimensions.height !in 1..8192 ||
+      dimensions.width.toLong() * dimensions.height > 32L * 1024 * 1024
+    ) throw IconPackException("Invalid or oversized raster artwork")
+    var sample = 1
+    while (maxOf(dimensions.width, dimensions.height) / sample > size * 2) sample *= 2
+    check()
+    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+      inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888; inScaled = false
+    }) ?: throw IconPackException("Invalid raster artwork")
+    try {
+      check()
+      val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+      try {
+        Canvas(output).drawBitmap(decoded, null, fit(decoded.width, decoded.height, size), Paint(Paint.FILTER_BITMAP_FLAG))
+        return output
+      } catch (failure: Exception) { output.recycle(); throw failure }
+    } finally { decoded.recycle() }
   }
 
   private fun bitmap(input: () -> InputStream, size: Int, check: () -> Unit): Bitmap {

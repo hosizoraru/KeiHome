@@ -82,7 +82,7 @@ internal class IconPackRepository(
       val caller = currentCoroutineContext()
       val packs = mutableListOf<IconPackDescriptor>()
       val failures = mutableListOf<IconPackFailure>()
-      for (record in builtins.list { caller.ensureActive() }.filter { it.key != "coloros-runtime-fallback" }) {
+      for (record in builtins.list { caller.ensureActive() }.filter { it.role == BuiltinPackRole.PRIMARY }) {
         caller.ensureActive()
         try {
           packs += loadBuiltin(record) { caller.ensureActive() }
@@ -278,8 +278,9 @@ internal class IconPackRepository(
     builtinMutex.withLock {
       runtimeFallbackCache?.let { return@withLock it }
       val caller = currentCoroutineContext()
-      val record = builtins.list { caller.ensureActive() }.firstOrNull { it.key == "coloros-runtime-fallback" }
-        ?: return@withLock null
+      val record = builtins.list { caller.ensureActive() }.firstOrNull {
+        it.role == BuiltinPackRole.FALLBACK && it.key == "coloros-runtime-fallback"
+      } ?: return@withLock null
       loadBuiltin(record) { caller.ensureActive() }.also { runtimeFallbackCache = it }
     }
   }

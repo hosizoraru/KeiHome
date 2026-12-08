@@ -11,9 +11,19 @@ internal object CustomIconGeometry {
     val pending = CustomIconStore.selections(context)
       .filter { it.captureRevision < CustomIconStore.CAPTURE_REVISION }
     if (pending.isEmpty()) return
-    val hasBuiltinCandidates = pending.any { it.sourceId.startsWith("builtin:") }
+    val hasBuiltinCandidates = pending.any {
+      it.sourceId.startsWith("builtin:") || it.sourceId.matches(Regex("[0-9a-f]{64}"))
+    }
     val sources = if (hasBuiltinCandidates) {
-      repository.listBuiltins().packs.filter { it.colorOsProfile != null }.associateBy { it.id }
+      buildMap {
+        for (pack in repository.listBuiltins().packs) {
+          if (pack.colorOsProfile == null) continue
+          put(pack.id, pack)
+          (pack.source as? IconPackSource.Builtin)?.record?.legacyIds?.forEach { legacyId ->
+            put(legacyId, pack)
+          }
+        }
+      }
     } else emptyMap()
     for (selection in pending) {
       check()

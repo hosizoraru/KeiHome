@@ -95,7 +95,13 @@ private fun findActiveCatalogPack(
 ): IconPackDescriptor? {
   if (theme == null || packs.packs.isEmpty()) return null
   val byReceipt = activeCatalogPackId(theme.localId, packs)?.let { id ->
-    packs.packs.firstOrNull { it.pack.id == id }?.pack
+    val assetId = if (id.startsWith("coloros:")) id.split(':', limit = 4).getOrNull(3) else id
+    packs.packs.firstOrNull {
+      it.pack.id == id ||
+        it.pack.id == assetId ||
+        (assetId != null && (it.pack.source as? os.kei.hyper.home.iconpack.IconPackSource.Builtin)
+          ?.record?.legacyIds?.contains(assetId) == true)
+    }?.pack
   }
   if (byReceipt != null) return byReceipt
   val hash = theme.nativeHash?.takeIf { it.isNotBlank() } ?: return null

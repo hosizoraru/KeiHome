@@ -27,25 +27,28 @@ class BuiltinIconPackStoreDeviceTest {
     val started = SystemClock.elapsedRealtime()
     val store = BuiltinIconPackStore(context.assets)
     val catalog = JSONObject(context.assets.open("builtin-icon-store/catalog.json").bufferedReader().use { it.readText() })
+    assertEquals(2, catalog.getInt("schema"))
+    val objects = catalog.getJSONArray("objects")
     val rows = catalog.getJSONArray("packs")
     val expected = (0 until rows.length()).associate { index ->
       val row = rows.getJSONObject(index)
       row.getString("key") to row.getJSONObject("paths")
     }
-    val seen = hashSetOf<String>()
+    val seen = hashSetOf<Int>()
     var bytes = 0L
     val descriptorsBefore = File("/proc/self/fd").list()!!.size
     for (pack in store.list()) {
       val paths = expected.getValue(pack.key)
       for (path in pack.paths) {
-        val digest = paths.getString(path)
-        if (!seen.add(digest)) continue
+        val objectId = paths.getInt(path)
+        if (!seen.add(objectId)) continue
+        val digest = objects.getJSONArray(objectId).getString(4)
         val data = pack.read(path, 96 * 1024 * 1024)
         assertEquals(digest, HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data)))
         bytes += data.size
       }
     }
-    assertEquals(catalog.getJSONObject("objects").length(), seen.size)
+    assertEquals(objects.length(), seen.size)
     assertTrue("Read descriptors must close", File("/proc/self/fd").list()!!.size <= descriptorsBefore + 4)
     Log.i("KeiHomeBuiltinTest", "All ${seen.size} original objects / $bytes bytes read in ${SystemClock.elapsedRealtime() - started} ms")
   }
@@ -160,7 +163,7 @@ class BuiltinIconPackStoreDeviceTest {
 
   @Test fun cancelledAndOversizedReadsFailBeforeReturningData(): Unit = runBlocking(Dispatchers.IO) {
     val pack = BuiltinIconPackStore(context.assets).list().first()
-    val path = pack.paths.first { it.endsWith(".png") }
+    val path = pack.paths.first { it.endsWith(".png") || it.endsWith(".webp") }
     assertThrows(IconPackException::class.java) { pack.read(path, 1) }
     assertThrows(CancellationException::class.java) { pack.read(path, 1024 * 1024) { throw CancellationException() } }
     assertThrows(IllegalStateException::class.java) {

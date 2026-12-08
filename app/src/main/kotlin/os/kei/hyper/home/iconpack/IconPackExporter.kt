@@ -395,7 +395,8 @@ internal class IconPackExporter(private val context: Context, private val limits
           nameMatcher = nameMatcher,
           contestedForeignClasses = contestedForeignClasses,
           allowRuntimeOverride = allowRuntimeOverride,
-          fallbackForeignOriginal = false).use { renderer ->
+          fallbackForeignOriginal = false,
+          reuseBuiltinFd = true).use { renderer ->
           try {
           val sha256Digest = MessageDigest.getInstance("SHA-256")
           ZipOutputStream(java.io.BufferedOutputStream(LimitedOutput(archive.outputStream(), limits.maxInputBytes), 65536)).use { zip ->

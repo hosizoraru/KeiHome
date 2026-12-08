@@ -51,6 +51,6 @@
     <string name="setup_perfect_resources_body">Download selected styles and required shared resources; removal keeps resources other styles still need. Find styles with the top filter and sort menus.</string>
     <string name="setup_preserved_body">Search by app or package name, then filter by scope and sort. Switching between a custom icon and a kept original requires confirmation. Regenerate and apply as prompted to use the changes.</string>
     <string name="setup_cache_body">The cleanup reminder defaults to 520 MB, regardless of Perfect downloads. App logs count toward cache usage; open their entry in Cache to view or export them. The reminder does not delete resources.</string>
-    <string name="setup_recommended_mappings_body">Choose system name matching, sharing between official Telegram channels and ColorOS Theme Store mappings as needed. Per-app custom icons and kept originals take priority over these mappings.</string>
+    <string name="setup_recommended_mappings_body">Choose system name matching, companion app sharing (Phone, Weibo Lite, MT Manager Canary), official Telegram channels and ColorOS Theme Store mappings as needed. Per-app custom icons and kept originals take priority over these mappings.</string>
     <string name="setup_local_icons_summary">Learn about networking, cache reuse and generated archive retention</string>
 </resources>

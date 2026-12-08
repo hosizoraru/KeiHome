@@ -51,6 +51,6 @@
     <string name="setup_perfect_resources_body">按需下载所选风格及必需共享资源；移除时保留其他风格仍需的资源。顶部菜单可筛选、排序。</string>
     <string name="setup_preserved_body">按应用名或包名搜索，配合范围筛选与排序选择应用。与自定义图标切换时需确认，按页面提示重新生成并应用后生效。</string>
     <string name="setup_cache_body">清理提醒默认 520 MB，不随 Perfect 下载变化。应用日志计入缓存，可从缓存中的日志入口跳转查看或导出。提醒不会自动删除资源。</string>
-    <string name="setup_recommended_mappings_body">按需选择系统名称匹配、Telegram 官方渠道共享和 ColorOS 主题商店映射；逐应用自定义和保留原图的选择优先于这些映射。</string>
+    <string name="setup_recommended_mappings_body">按需选择系统名称匹配、伴随应用共享（电话服务、微博轻享版、MT 管理器共存版）、Telegram 官方渠道共享和 ColorOS 主题商店映射；逐应用自定义和保留原图的选择优先于这些映射。</string>
     <string name="setup_local_icons_summary">了解联网、缓存复用与生成包保留策略</string>
 </resources>

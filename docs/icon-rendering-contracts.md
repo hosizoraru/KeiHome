@@ -244,3 +244,27 @@ custom resource closures must not be replaced merely to equalize optical size.
 The device regression suite checks native layer previews, canonical mask
 migration, missing sources, cancellation, concurrent edits, mapping opt-outs,
 preserved targets and the reporter's actual installed source assets.
+
+## Unified resolver, ColorOS curation, and provenance
+
+- **Single precedence core**: `IconMappingResolver.resolve()` enforces `EXACT_MATCH`
+  / `COLOROS_THEME_STORE` -> companion donors (`PHONE_COMPANION`, `WEIBO_LITE`,
+  `MT_MANAGER_CANARY`) -> `TELEGRAM_CHANNEL` -> `SYSTEM_APP_NAME` uniformly across
+  `IconPackRenderer`, `IconPackExporter`, and `CompletionProbeSession`, preserving
+  non-ColorOS day/night same-origin fallback (partial night packs mirror their
+  own light artwork rather than stitching ColorOS or system fallback art).
+- **Dynamic foreign-class isolation**: `ForeignLauncherClasses.contestedForeignClasses()`
+  detects foreign launcher activity classes claimed by multiple packages or
+  colliding with known package namespaces, preventing un-namespaced resource collisions
+  while leaving uncontested legacy aliases intact.
+- **ColorOS built-in curation**: `docs/coloros-hyperos-exclusions.json` removes
+  colliding/placeholder `runtime-uxicons` entries (such as `com.google.android.gms`
+  and `com.android.phone`) from all ColorOS built-ins, `docs/coloros-runtime-fallback-exclusions.json`
+  additionally protects core HyperOS packages inside `coloros-runtime-fallback.zip`,
+  `select_runtime` replaces non-preset packages atomically per package, and
+  `docs/coloros-hyperos-aliases.json` pairs explicit activity splits (`com.android.contacts`)
+  with single-role HyperOS package aliases.
+- **Provenance records**: `MappingProvenance` records `dynamic-port` and
+  `custom-applied` entries alongside `rule`, `extra-applied`, and `shield-*`
+  records so UI diagnostics distinguish ported dynamic icons from static ColorOS
+  assets and unapplied custom drafts.

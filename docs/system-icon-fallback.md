@@ -20,7 +20,7 @@ layers for flat icons. Native archives write distinct day/night completion
 resources. The v5 fallback source identity invalidates previously generated
 outputs; existing fallback preferences and v1-v4 source associations still parse.
 
-The optional sharing/name rules are configured in [Recommended mappings](recommended-icon-mappings.md). Existing choices are preserved; generated themes require updating and reapplying after a change.
+The optional sharing/name rules are configured in [Recommended mappings](recommended-icon-mappings.md).
 
 Custom icon packs now have an independent HyperOS system-app fallback choice:
 Default (the default), Classic, or Boundless. It applies to ColorOS, APK, MTZ and

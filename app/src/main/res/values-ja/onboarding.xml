@@ -51,6 +51,6 @@
     <string name="setup_perfect_resources_body">選んだスタイルと必要な共有リソースだけを取得。削除時も他のスタイルが使うリソースは保持します。上部メニューで絞り込み・並べ替えができます。</string>
     <string name="setup_preserved_body">アプリ名・パッケージ名で検索し、対象別の絞り込みや並べ替えで選びます。カスタムアイコンと元のアイコン保持の切り替えには確認が必要です。案内に沿って再生成・適用すると反映されます。</string>
     <string name="setup_cache_body">整理の通知は既定で 520 MB。Perfect のダウンロード量には左右されません。アプリログもキャッシュに含まれ、キャッシュ画面のログ項目から確認・書き出しできます。通知による自動削除はありません。</string>
-    <string name="setup_recommended_mappings_body">必要に応じてシステム名の照合、Telegram 公式配信版間の共有、ColorOS テーマストアの対応を選べます。アプリ別カスタムアイコンと元のアイコン保持は、これらの対応より優先されます。</string>
+    <string name="setup_recommended_mappings_body">必要に応じてシステム名の照合、関連アプリ共有（電話サービス・Weibo Lite・MT Canary）、Telegram 公式配信版間の共有、ColorOS テーマストアの対応を選べます。アプリ別カスタムアイコンと元のアイコン保持は、これらの対応より優先されます。</string>
     <string name="setup_local_icons_summary">通信、キャッシュ再利用、生成パックの保持について</string>
 </resources>

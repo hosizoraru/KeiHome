@@ -581,7 +581,17 @@ def compose(
             if foreground is None and (style_id == "pebble" or background is None):
                 return None, record | {"reason": "missing_style_and_rectangle_fallback"}
             record["operation"] = "rectangle_fallback"
-            if style_id in ("material", "daylight"):
+            unmasked_material = bool(
+                unmasked_rectangle_fallback
+                and mask is not None
+                and icon_scale == 1.0
+                and style_id == "material"
+                and foreground_ratio in (1.0, style.foreground_scale)
+            )
+            if unmasked_material:
+                background_scale = 1.0
+                foreground_ratio = 1.0
+            elif style_id in ("material", "daylight"):
                 # buildAdaptiveIconDrawableForThirdParty(fgSize, fgSize * iconScale).
                 background_scale = foreground_scale * icon_scale
         else:
@@ -616,7 +626,7 @@ def compose(
         and foreground_ratio == 1.0
         and (
             (style_id == "classic" and mode == "light")
-            or (style_id in ("daylight", "pebble") and record.get("operation") == "rectangle_fallback")
+            or (style_id in ("daylight", "pebble", "material") and record.get("operation") == "rectangle_fallback")
         )
     )
     if mask is not None and not skip_mask:
@@ -1130,7 +1140,7 @@ def argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--audit-manifest-dir", type=Path,
                         help="Optional directory to write full provenance manifests alongside packed ZIPs")
     parser.add_argument("--unmasked-rectangle-fallback", action="store_true",
-                        help="Leave foreground_scale=1.0 Classic/Daylight/Pebble rectangle composites unmasked for on-device alpha masking")
+                        help="Leave rectangle-fallback composites unmasked at full 1.0 scale for on-device alpha masking")
     return parser
 
 

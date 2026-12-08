@@ -127,7 +127,7 @@ def build_builtins(
                     "--image-format", "webp", "--slim-manifest", "--audit-manifest-dir", str(audit_manifests),
                     "--output", str(stage),
                 ]
-                if style in ("classic", "daylight", "pebble"):
+                if style in ("classic", "daylight", "pebble", "material"):
                     cli_args.append("--unmasked-rectangle-fallback")
                 args = module.argument_parser().parse_args(cli_args)
                 path, manifest = module.export_pack(

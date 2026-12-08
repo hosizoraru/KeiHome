@@ -547,6 +547,30 @@ class ImportColorOSIconsTest(unittest.TestCase):
         self.assertEqual(0, fallback_img.getpixel((219, 219))[3])
         self.assertEqual(255, fallback_img.getpixel((120, 120))[3])
 
+    def test_material_unmasked_rectangle_fallback_exports_full_bleed_plates_while_keeping_direct_art(self):
+        mask = self.root / "material-mask.png"
+        image = Image.new("L", (240, 240), 255)
+        for x0, y0 in ((0, 0), (227, 0), (0, 227), (227, 227)):
+            image.paste(0, (x0, y0, x0 + 13, y0 + 13))
+        image.save(mask)
+        self.save("com.third.party", "mat", (40, 60, 80, 255), size=(240, 240))
+        path, manifest = self.export(
+            style="material",
+            extra=["--size", "240", "--mask", str(mask), "--unmasked-rectangle-fallback"],
+        )
+        direct = self.record(manifest, "com.third.party")
+        fallback = self.record(manifest)
+        self.assertEqual([0, 0, 240, 240], direct["modes"]["light"]["background_bounds"])
+        self.assertEqual([0, 0, 240, 240], fallback["modes"]["light"]["background_bounds"])
+        self.assertNotIn(direct["modes"]["light"]["path"], manifest["unmasked_paths"])
+        self.assertIn(fallback["modes"]["light"]["path"], manifest["unmasked_paths"])
+        direct_img = self.image(path, direct)
+        fallback_img = self.image(path, fallback)
+        # Authentic Material asset keeps its style mask corners; rectangle fallback is full-bleed unmasked.
+        self.assertEqual(0, direct_img.getpixel((0, 0))[3])
+        self.assertEqual(255, fallback_img.getpixel((0, 0))[3])
+        self.assertEqual(255, fallback_img.getpixel((239, 239))[3])
+
     def test_mask_provenance_is_retained_and_multiple_styles_are_rejected(self):
         mask = self.root / "mask.png"
         Image.new("L", (16, 16), 255).save(mask)

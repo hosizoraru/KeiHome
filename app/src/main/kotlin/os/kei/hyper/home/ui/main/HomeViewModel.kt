@@ -321,6 +321,14 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   internal val perfectPacks = PerfectPackController(
     application, viewModelScope, perfectRepository, packRepository,
     keepLatestGeneratedPacks = { preferences.state.value.keepLatestGeneratedPacks },
+    onResourcesRemoved = { removedStyles ->
+      if (os.kei.hyper.home.ui.perfect.affectedPerfectCompletionStyle(
+          preferences.state.value.systemIconFallback, removedStyles,
+        ) != null
+      ) {
+        preferences.setPerfectIconCompletion(null)
+      }
+    },
   ) { packImportCoordinator.bumpImportedRevisionAndRefresh() }
 
   internal val iconMasks = IconMaskController(

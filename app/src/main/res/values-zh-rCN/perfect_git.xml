@@ -31,6 +31,7 @@
   <string name="perfect_git_delete_proceed">删除资源</string>
   <string name="perfect_git_delete_size">约 %1$s · 保留已生成 ZIP 与已导入或应用的图标包</string>
   <string name="perfect_git_delete_confirm">将删除约 %1$s 的已下载源资源、Git 元数据与对象、解压文件、预览和衍生缓存。保留已生成的 ZIP，以及已导入或应用的图标包。之后需重新下载资源才能预览或生成。</string>
+  <string name="perfect_git_delete_resets_completion">当前「图标补全」正在使用 %1$s，删除后将自动切回系统回退。</string>
   <string name="perfect_git_deleting">正在删除已下载资源</string>
   <string name="perfect_git_deleted">资源已删除 · 释放 %1$s</string>
   <string name="perfect_git_delete_failed">无法删除资源，请检查本地存储后重试。</string>

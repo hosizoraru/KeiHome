@@ -132,13 +132,15 @@ internal fun PerfectResourceScreen(vm: HomeViewModel, onBack: () -> Unit,
   backdrop: LayerBackdrop?, bottomBar: @Composable () -> Unit, active: Boolean, onPreview: (String) -> Unit) {
   val state by vm.perfectPacks.state.collectAsStateWithLifecycle()
   val packs by vm.iconPacks.collectAsStateWithLifecycle()
+  val preferences by vm.preferences.state.collectAsStateWithLifecycle()
   PerfectResourceContent(state,
     busy = state.busy || packs.preparing || packs.importing || packs.nativeImporting != null,
     onBack = onBack, onCheck = vm.perfectPacks::checkUpdates,
     onDownload = vm.perfectPacks::downloadStyles, onRemove = vm.perfectPacks::removeStyles,
     onRepair = vm.perfectPacks::repairResources,
     onDelete = vm.perfectPacks::deleteResources, onClearCache = vm.perfectPacks::clearDownloads,
-    onPreview = onPreview, backdrop = backdrop, bottomBar = bottomBar, active = active)
+    onPreview = onPreview, backdrop = backdrop, bottomBar = bottomBar, active = active,
+    activeCompletionStyle = preferences.systemIconFallback.perfectStyle)
 }
 
 @Composable
@@ -147,7 +149,8 @@ internal fun PerfectResourceContent(state: PerfectPackState, busy: Boolean,
   onRemove: (Set<String>) -> Unit, onRepair: () -> Unit,
   onDelete: () -> Unit, onClearCache: () -> Unit, onPreview: (String) -> Unit = {},
   backdrop: LayerBackdrop? = rememberKeiHomeBlurBackdrop(),
-  bottomBar: (@Composable () -> Unit)? = null, active: Boolean = true) {
+  bottomBar: (@Composable () -> Unit)? = null, active: Boolean = true,
+  activeCompletionStyle: String? = null) {
   val context = LocalContext.current
   val uri = LocalUriHandler.current
   val cooling = state.retryAtMillis > System.currentTimeMillis()
@@ -198,13 +201,22 @@ internal fun PerfectResourceContent(state: PerfectPackState, busy: Boolean,
   val dialogs: @Composable () -> Unit = {
     PerfectResourceConfirmations(state, busy, showDelete, showClear,
       onDismissDelete = { showDelete = false }, onDismissClearCache = { showClear = false },
-      onDelete = onDelete, onClearCache = onClearCache)
+      onDelete = onDelete, onClearCache = onClearCache,
+      activeCompletionStyle = activeCompletionStyle)
+    val normalizedRemoval = removalTargets.mapTo(hashSetOf(), ::normalizePerfectStyleKey)
+    val affectedCompletionStyle = activeCompletionStyle?.let(::normalizePerfectStyleKey)
+      ?.takeIf { it in normalizedRemoval }
     Os4ActionDialog(show = showRemoveConfirm && removalTargets.isNotEmpty(),
       title = stringResource(R.string.perfect_git_remove_title, removalTargets.size),
       summary = stringResource(R.string.perfect_git_remove_confirm, removalTargets.size, removalTargets.joinToString { if (it == "default") defaultName else it },
         Formatter.formatFileSize(context, state.resourceBytes)) +
-        if (removalTargets.isNotEmpty() && removalTargets.containsAll(downloaded))
-          "\n" + stringResource(R.string.perfect_git_remove_all_scope) else "",
+        (if (removalTargets.isNotEmpty() && removalTargets.containsAll(downloaded))
+          "\n" + stringResource(R.string.perfect_git_remove_all_scope) else "") +
+        (if (affectedCompletionStyle != null)
+          "\n" + stringResource(
+            R.string.perfect_git_delete_resets_completion,
+            if (affectedCompletionStyle == "default") defaultName else affectedCompletionStyle,
+          ) else ""),
       onDismissRequest = { showRemoveConfirm = false },
       onDismissFinished = { if (!showRemoveConfirm) removalTargets = emptySet() },
       icon = actionIcon(PageActionIcon.CLEAR),
@@ -586,12 +598,21 @@ private fun ResourceToolbarButton(tag: String, label: String, icon: ImageVector,
 internal fun PerfectResourceConfirmations(state: PerfectPackState, busy: Boolean,
   confirmDelete: Boolean, confirmClearCache: Boolean,
   onDismissDelete: () -> Unit, onDismissClearCache: () -> Unit,
-  onDelete: () -> Unit, onClearCache: () -> Unit) {
+  onDelete: () -> Unit, onClearCache: () -> Unit,
+  activeCompletionStyle: String? = null) {
   val context = LocalContext.current
+  val affectedCompletionStyle = activeCompletionStyle?.let(::normalizePerfectStyleKey)
   Os4ActionDialog(show = confirmDelete,
     title = stringResource(R.string.perfect_git_delete),
     summary = stringResource(R.string.perfect_git_delete_confirm,
-      Formatter.formatFileSize(context, state.resourceBytes)),
+      Formatter.formatFileSize(context, state.resourceBytes)) +
+      if (affectedCompletionStyle != null) {
+        "\n" + stringResource(
+          R.string.perfect_git_delete_resets_completion,
+          if (affectedCompletionStyle == "default") stringResource(R.string.perfect_icons_style_default)
+          else affectedCompletionStyle,
+        )
+      } else "",
     onDismissRequest = onDismissDelete, icon = actionIcon(PageActionIcon.CLEAR),
     actions = listOf(
       Os4DialogAction(stringResource(R.string.logs_cancel), onClick = onDismissDelete,

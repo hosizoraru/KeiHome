@@ -43,6 +43,7 @@ internal class PerfectPackController(
   private val packs: IconPackRepository,
   storageId: String = PERFECT_PACK_UI_STORAGE_ID,
   private val keepLatestGeneratedPacks: () -> Boolean = { true },
+  private val onResourcesRemoved: (Set<String>?) -> Unit = {},
   private val onGenerated: () -> Unit,
 ) {
   private val app = context.applicationContext
@@ -225,12 +226,14 @@ internal class PerfectPackController(
     if (state.value.busy) return
     mutableState.update { it.copy(deletingResources = true, progress = null, error = null) }
     scope.launch {
+      var completed = false
       try {
         withContext(Dispatchers.IO) {
           if (styles == null) repository.deleteResources()
           else repository.removeStyles(styles) { progress ->
             mutableState.update { it.copy(progress = progress) }
           }
+          completed = true
         }
         mutableState.update { it.copy(progress = null) }
       } catch (cancelled: CancellationException) {
@@ -239,6 +242,12 @@ internal class PerfectPackController(
         mutableState.update { it.copy(error = PerfectPackError.DELETE) }
       } finally {
         withContext(NonCancellable) {
+          val shouldReset = completed || (styles == null && withContext(Dispatchers.IO) {
+            repository.catalog(refresh = false) == null
+          })
+          if (shouldReset) {
+            withContext(Dispatchers.IO) { onResourcesRemoved(styles) }
+          }
           invalidateMaskPreview()
           updateCache()
           mutableState.update { it.copy(deletingResources = false) }
@@ -518,4 +527,16 @@ internal class PerfectPackController(
       android.util.Log.w("KeiHomePerfectIcons", "Previous generated packs could not be cleaned", failure)
     }
   }
+}
+
+internal fun normalizePerfectStyleKey(style: String): String = style.ifEmpty { "default" }
+
+internal fun affectedPerfectCompletionStyle(
+  activeFallback: os.kei.hyper.home.data.SystemIconFallback,
+  removedStyles: Set<String>?,
+): String? {
+  val activeStyle = activeFallback.perfectStyle?.let(::normalizePerfectStyleKey) ?: return null
+  if (removedStyles == null) return activeStyle
+  val normalizedRemoved = removedStyles.mapTo(hashSetOf(), ::normalizePerfectStyleKey)
+  return activeStyle.takeIf { it in normalizedRemoved }
 }

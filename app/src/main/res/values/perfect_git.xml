@@ -31,6 +31,7 @@
   <string name="perfect_git_delete_proceed">Delete resources</string>
   <string name="perfect_git_delete_size">Approximately %1$s · Keeps generated ZIPs and imported or applied icon packs</string>
   <string name="perfect_git_delete_confirm">Delete approximately %1$s of downloaded source resources, Git metadata and objects, extracted files, previews and derived caches. Generated ZIPs and imported or applied icon packs are kept. Download resources again to preview or generate.</string>
+  <string name="perfect_git_delete_resets_completion">Icon completion is currently using %1$s. Deleting these resources will automatically switch back to system fallback.</string>
   <string name="perfect_git_deleting">Deleting downloaded resources</string>
   <string name="perfect_git_deleted">Resources deleted · Freed %1$s</string>
   <string name="perfect_git_delete_failed">Could not delete resources. Check local storage and try again.</string>

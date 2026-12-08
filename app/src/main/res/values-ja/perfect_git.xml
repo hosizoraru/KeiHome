@@ -31,6 +31,7 @@
   <string name="perfect_git_delete_proceed">リソースを削除</string>
   <string name="perfect_git_delete_size">約 %1$s · 生成済み ZIP とインポート済み・適用済みのアイコンパックを保持</string>
   <string name="perfect_git_delete_confirm">取得済みのソースリソース、Git メタデータとオブジェクト、展開済みファイル、プレビューと派生キャッシュを約 %1$s 削除します。生成済み ZIP とインポート済み・適用済みのアイコンパックは保持します。再びプレビューや生成を行うには、リソースの再取得が必要です。</string>
+  <string name="perfect_git_delete_resets_completion">現在「アイコン補完」で %1$s を使用中です。削除するとシステムフォールバックへ自動的に切り替わります。</string>
   <string name="perfect_git_deleting">取得済みリソースを削除中</string>
   <string name="perfect_git_deleted">リソースを削除しました · %1$s 解放</string>
   <string name="perfect_git_delete_failed">リソースを削除できませんでした。ローカルストレージを確認して再試行してください。</string>

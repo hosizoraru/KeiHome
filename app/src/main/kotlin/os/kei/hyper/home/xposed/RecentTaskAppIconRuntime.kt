@@ -78,6 +78,7 @@ internal class RecentTaskAppIconRuntime(
             // Each retained task can need both an entry check and a package snapshot.
             val candidate = CrossSurfaceIconCache(context, maxEntries = MAX_TASKS,
               maxIdentities = 2 * MAX_TASKS, refreshOnMinute = true, notifyOnMiss = true,
+              watchThemeArchive = true,
               acceptsComponent = ::isLauncherEntry,
               originalOnMiss = setOf(BuildConfig.APPLICATION_ID),
               onReady = { ready(profile) })
@@ -233,6 +234,7 @@ internal class RecentTaskAppIconRuntime(
       try {
         val controller = profile.controller(checkNotNull(chain.thisObject))
         val entry = remember(profile, original, controller) ?: return@hook original
+        synchronized(lock) { cache }?.checkArchiveChanged()
         replacement(profile, entry) ?: original
       } catch (failure: Throwable) {
         recoverableSystemUiFailure(failure)
@@ -255,6 +257,7 @@ internal class RecentTaskAppIconRuntime(
           val merged = profile.withDescription(previous.info, update)
           val entry = remember(profile, merged, controller, ownedInfo = true)
           if (entry != null) {
+            synchronized(lock) { cache }?.checkArchiveChanged()
             val snapshot = bitmap(entry)
             // Keep the native notification's concrete type and all its metadata.
             if (snapshot != null) notification = profile.withIcon(update, Icon.createWithBitmap(snapshot))

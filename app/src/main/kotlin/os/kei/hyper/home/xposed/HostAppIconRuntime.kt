@@ -126,6 +126,13 @@ internal class HostAppIconRuntime(
         if (stopped) return@Thread
         val icons = CrossSurfaceIconCache(
           application, maxEntries = 48, systemPaletteEvents = true, eagerReload = false, refreshOnMinute = true,
+          watchThemeArchive = true,
+          beforeAppearanceReload = {
+            replayGate.post {
+              val _ = runCatching { SystemUiNativeIconCaches.refreshSystemThemeResources() }
+              queueReplay()
+            }
+          },
           onReady = ::queueReplay,
         )
         cache = icons
@@ -138,8 +145,11 @@ internal class HostAppIconRuntime(
             try {
               val view = chain.thisObject?.let(grid::imageView)
               val identity = chain.getArg(0)?.let(grid::identity)
-              if (view != null) capture(view, identity?.takeIf { it.second / 100000 == currentUser }
-                ?.let { "pkg_icon://${it.first}" })
+              if (view != null) {
+                capture(view, identity?.takeIf { it.second / 100000 == currentUser }
+                  ?.let { "pkg_icon://${it.first}" })
+                cache?.checkArchiveChanged()
+              }
               val result = chain.proceed()
               if (view != null) views[view]?.let { apply(view, it) }
               result
@@ -158,6 +168,7 @@ internal class HostAppIconRuntime(
                   val identity = chain.thisObject?.let(profile.rail::identity)
                   capture(view, identity?.takeIf { it.second / 100000 == currentUser }
                     ?.let { "pkg_icon://${it.first}" })
+                  cache?.checkArchiveChanged()
                 }
               }
               chain.proceed()
@@ -172,7 +183,10 @@ internal class HostAppIconRuntime(
               !lifecycle.enter()) return@replace chain.proceed()
             try {
               val view = chain.getArg(1) as? ImageView
-              if (view != null) capture(view, chain.getArg(0) as? String)
+              if (view != null) {
+                capture(view, chain.getArg(0) as? String)
+                cache?.checkArchiveChanged()
+              }
               val prior = requesting.get()
               if (view != null) requesting.set(view)
               try {
@@ -279,7 +293,10 @@ internal class HostAppIconRuntime(
               val result = chain.proceed()
               val view = chain.thisObject as? ImageView
               if (view != null && Looper.myLooper() == Looper.getMainLooper() &&
-                view.getTag(TAG_KEY) != null) queueReplay()
+                view.getTag(TAG_KEY) != null) {
+                if (view.isShown && view.windowVisibility == View.VISIBLE) cache?.checkArchiveChanged()
+                queueReplay()
+              }
               result
             } finally { lifecycle.leave() }
           }

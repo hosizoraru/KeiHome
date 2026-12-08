@@ -114,12 +114,15 @@ internal class CrossSurfaceIconCache(
   }
   private var stamp: ThemeFileStamp? = null
   private var stampGeneration = -1L
+  private var lastLoadedDark: Boolean? = null
   // Worker-owned lease for one drain batch; releasing avoids retaining obsolete theme files.
   private var archiveLease: ProcessThemeArchive.Lease? = null
   private var archiveGeneration = -1L
   private var appearance: Appearance? = null
   private var drainScheduled = false
   private val drainWork = Runnable { drain() }
+  private var archiveCheckQueued = false
+  private val checkArchiveWork = Runnable { verifyArchiveAndAppearance() }
   private var warned = false
   private var notifyReady: Runnable? = null
 
@@ -257,6 +260,38 @@ internal class CrossSurfaceIconCache(
     if (notify) sharedStore?.notifyEpochChanged()
   }
 
+  /**
+   * Schedules a lightweight worker check for theme-archive file replacement or dark/light mode
+   * drift missed while a host window or process was idle or backgrounded.
+   */
+  fun checkArchiveChanged() {
+    synchronized(lock) {
+      if (!active || stopping || appearanceRefreshQueued || archiveCheckQueued) return
+      archiveCheckQueued = handler.post(checkArchiveWork)
+    }
+  }
+
+  private fun verifyArchiveAndAppearance() {
+    synchronized(lock) { archiveCheckQueued = false }
+    if (!active) return
+    val currentStamp = store.archive.currentStamp()
+    val stampChanged = stampGeneration >= 0L && currentStamp != stamp
+    val previousDark = lastLoadedDark
+    val darkChanged = previousDark != null && ThemeAppearanceResolver.resolveDarkMode(
+      context = context,
+      deliveredConfig = observers.snapshotConfiguration(),
+      preferHostResources = watchThemeArchive,
+      useNightModeOverride = false,
+    ) != previousDark
+    if (stampChanged || darkChanged) {
+      stamp = null
+      stampGeneration = -1L
+      closeArchive()
+      invalidate()
+      runBeforeAppearanceReload()
+    }
+  }
+
   fun invalidate() {
     val notify = synchronized(lock) {
       if (!active) return
@@ -276,6 +311,9 @@ internal class CrossSurfaceIconCache(
     pending.clear()
     misses.clear()
     retries.clear()
+    lastLoadedDark = null
+    archiveCheckQueued = false
+    handler.removeCallbacks(checkArchiveWork)
     handler.removeCallbacks(retryDue)
     notifyReady?.let { handler.removeCallbacks(it) }
     notifyReady = null
@@ -378,6 +416,7 @@ internal class CrossSurfaceIconCache(
           nightModeOverride = mode,
           useNightModeOverride = true,
         )
+        lastLoadedDark = dark
         val palette = paletteState()
         val previousPalette = observedPalette
         if (previousPalette != null && previousPalette != palette) {

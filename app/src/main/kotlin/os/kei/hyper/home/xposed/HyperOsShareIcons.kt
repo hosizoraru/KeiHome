@@ -246,7 +246,10 @@ internal class HyperOsShareIcons(
     }
     replace(Activity::class.java.getDeclaredMethod("onPostResume"), "resume") { chain ->
       val result = chain.proceed()
-      if (lifecycle.enter()) try { queueReplay() } finally { lifecycle.leave() }
+      if (lifecycle.enter()) try {
+        cache?.checkArchiveChanged()
+        queueReplay()
+      } finally { lifecycle.leave() }
       result
     }
     val application = Class.forName("android.app.ActivityThread")
@@ -267,7 +270,14 @@ internal class HyperOsShareIcons(
         activeProfile = profile
         val icons = CrossSurfaceIconCache(
           application, maxEntries = 64, maxIdentities = 128, systemPaletteEvents = true,
-          eagerReload = false, refreshOnMinute = true, onReady = ::queueReplay,
+          eagerReload = false, refreshOnMinute = true, watchThemeArchive = true,
+          beforeAppearanceReload = {
+            replayGate.post {
+              val _ = runCatching { SystemUiNativeIconCaches.refreshSystemThemeResources() }
+              queueReplay()
+            }
+          },
+          onReady = ::queueReplay,
         )
         cache = icons
         icons.start()
@@ -463,7 +473,10 @@ internal class HyperOsShareIcons(
     } ?: ShareIconPresentation(original)
     val bound = Bound(identity.first, identity.second, presentation, holderRef, targetRef)
     views[view] = bound
-    if (preload || (view.isAttachedToWindow && view.windowVisibility != View.GONE)) apply(view, bound)
+    if (preload || (view.isAttachedToWindow && view.windowVisibility != View.GONE)) {
+      cache?.checkArchiveChanged()
+      apply(view, bound)
+    }
   }
 
   /** Adopt attached OEM rows across all process windows (including bottom-sheet Dialogs). */

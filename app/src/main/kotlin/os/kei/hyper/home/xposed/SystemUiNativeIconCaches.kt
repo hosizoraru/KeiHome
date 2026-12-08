@@ -61,5 +61,10 @@ internal class SystemUiNativeIconCaches(
     private fun checkUpdate(type: Class<*>): Method = type.getMethod("checkUpdate").also {
       check(it.returnType == Long::class.javaPrimitiveType)
     }
+
+    /** Re-validates the host process's `ThemeResources` against `/data/system/theme/icons`. */
+    fun refreshSystemThemeResources() {
+      systemThemeResources()?.let { resources -> checkUpdate(resources.javaClass).invoke(resources) }
+    }
   }
 }

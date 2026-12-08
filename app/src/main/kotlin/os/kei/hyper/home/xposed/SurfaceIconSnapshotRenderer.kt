@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorSpace
+import android.graphics.LightingColorFilter
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
@@ -17,6 +19,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.WeakHashMap
 import java.util.zip.ZipFile
+import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.iconpack.BoundedPackXml
 import os.kei.hyper.home.iconpack.IconPackComponent
 import os.kei.hyper.home.iconpack.IconMaskPolicy
@@ -199,23 +202,30 @@ internal object SurfaceIconSnapshotRenderer {
         }
       }
     }
-    fun compositeNativeLayers(paths: List<String>): Bitmap? {
-      if (paths.isEmpty() || paths.size > NativeLayerConfig.MAX_LAYERS) return null
-      if (paths.any { zip.getEntry(it) == null }) return null
+    fun compositeLayerSources(sources: List<InlineLayerDarkSource>): Bitmap? {
+      if (sources.isEmpty() || sources.size > NativeLayerConfig.MAX_LAYERS) return null
+      if (sources.any { zip.getEntry(it.path) == null }) return null
       val result = Bitmap.createBitmap(SIZE, SIZE, Bitmap.Config.ARGB_8888)
       try {
         val canvas = Canvas(result)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val dimPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+          colorFilter = LightingColorFilter(IconPackAppearance.DIM_COLOR_MULTIPLY, 0)
+        }
         val bounds = NativeLayerViewport.bounds(Rect(0, 0, SIZE, SIZE))
-        for (path in paths) {
-          val bitmap = bytes(path)?.let {
+        for (source in sources) {
+          val bitmap = bytes(source.path)?.let {
             decode(it, bounds.width(), keepTexture = true)
           } ?: run { result.recycle(); return null }
-          try { canvas.drawBitmap(bitmap, null, bounds, paint) } finally { bitmap.recycle() }
+          try {
+            canvas.drawBitmap(bitmap, null, bounds, if (source.dimAtRender) dimPaint else paint)
+          } finally { bitmap.recycle() }
         }
         return result
       } catch (failure: Throwable) { result.recycle(); throw failure }
     }
+    fun compositeNativeLayers(paths: List<String>): Bitmap? =
+      compositeLayerSources(paths.map(::InlineLayerDarkSource))
     // A layer set must be complete in one appearance; never mix day and night layers.
     for (prefix in if (dark) listOf("nightmode/", "") else listOf("")) {
       val base = "${prefix}layer_animating_icons/$name/"
@@ -226,6 +236,7 @@ internal object SurfaceIconSnapshotRenderer {
           val availableLayers = (0 until NativeLayerConfig.MAX_LAYERS)
             .map(Int::toString).filterTo(linkedSetOf()) { layer ->
               zip.getEntry("$base$layer/quiet/quietImage.png") != null ||
+                zip.getEntry("$base$layer/quiet/manifest.xml") != null ||
                 zip.getEntry("$base$layer/fancy/manifest.xml") != null
             }
           NativeLayerConfig.parse(
@@ -272,6 +283,43 @@ internal object SurfaceIconSnapshotRenderer {
                   result.recycle()
                   throw failure
                 }
+              }
+            }
+          }
+          if (dark && prefix.isEmpty()) {
+            val inlineSources = layerConfig.layers.map { layer ->
+              resolveInlineLayerDarkSource(
+                layerDirectory = "$base$layer/",
+                dark = true,
+                hasEntry = { zip.getEntry(it) != null },
+                readManifest = { bytes(it, 64 * 1024) },
+                check = check,
+              )
+            }
+            val hasInlineDark = inlineSources.any { it != null } || layerConfig.layers.any { layer ->
+              listOf("fancy/", "quiet/").any { folder ->
+                bytes("$base$layer/${folder}manifest.xml", 64 * 1024)?.let { manifest ->
+                  hasInlineDarkAdaptation(manifest, check)
+                } == true
+              }
+            }
+            if (hasInlineDark) {
+              val resolved = layerConfig.layers.mapIndexedNotNull { index, layer ->
+                inlineSources[index] ?: "$base$layer/quiet/quietImage.png"
+                  .takeIf { zip.getEntry(it) != null }
+                  ?.let { InlineLayerDarkSource(it, dimAtRender = false) }
+              }
+              if (resolved.size == layerConfig.layers.size) {
+                if (resolved.size == 1) {
+                  val single = resolved.single()
+                  image(single.path)?.let { return if (single.dimAtRender) dimmedCopy(it) else it }
+                } else {
+                  compositeLayerSources(resolved)?.let { return it }
+                }
+              }
+              val completedQuiet = base + "quiet/quietImage.png"
+              if (zip.getEntry(completedQuiet) != null) {
+                image(completedQuiet)?.let { return dimmedCopy(it) }
               }
             }
           }
@@ -385,5 +433,62 @@ internal object SurfaceIconSnapshotRenderer {
         })
       return result
     } catch (failure: Throwable) { result.recycle(); throw failure }
+  }
+
+  internal data class InlineLayerDarkSource(
+    val path: String,
+    val dimAtRender: Boolean = false,
+  )
+
+  /**
+   * Resolves a layer's dark snapshot path inside `layer_animating_icons/<name>/` when inline
+   * `PerfectDynamicNightSwitch` (`quietSelector` or `keihome_night/`) assets exist without a
+   * `nightmode/` sibling tree.
+   */
+  private fun hasInlineDarkAdaptation(manifest: ByteArray, check: () -> Unit): Boolean {
+    val pair = runCatching { NativeMamlPair.parse(manifest, check) }.getOrNull()
+    return (pair != null && pair.dark != pair.light) ||
+      manifest.toString(Charsets.UTF_8).contains("keihome_night")
+  }
+
+  internal fun resolveInlineLayerDarkSource(
+    layerDirectory: String,
+    dark: Boolean,
+    hasEntry: (String) -> Boolean,
+    readManifest: (String) -> ByteArray?,
+    check: () -> Unit = {},
+  ): InlineLayerDarkSource? {
+    if (!dark) return null
+    for (folder in listOf("fancy/", "quiet/")) {
+      val manifest = readManifest(layerDirectory + folder + "manifest.xml") ?: continue
+      val pair = runCatching { NativeMamlPair.parse(manifest, check) }.getOrNull()
+      if (pair != null && pair.dark != pair.light) {
+        val target = layerDirectory + folder + pair.dark
+        if (hasEntry(target)) return InlineLayerDarkSource(target, dimAtRender = false)
+      }
+      if (folder == "fancy/" && manifest.toString(Charsets.UTF_8).contains("keihome_night")) {
+        val quiet = "${layerDirectory}quiet/quietImage.png"
+        if (hasEntry(quiet)) return InlineLayerDarkSource(quiet, dimAtRender = true)
+      }
+    }
+    return null
+  }
+
+  private fun dimmedCopy(source: Bitmap): Bitmap {
+    val cs = source.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB)
+    val out = Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888, true, cs)
+    out.density = source.density
+    return try {
+      val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = LightingColorFilter(IconPackAppearance.DIM_COLOR_MULTIPLY, 0)
+      }
+      Canvas(out).drawBitmap(source, 0f, 0f, paint)
+      out
+    } catch (failure: Throwable) {
+      out.recycle()
+      throw failure
+    } finally {
+      source.recycle()
+    }
   }
 }

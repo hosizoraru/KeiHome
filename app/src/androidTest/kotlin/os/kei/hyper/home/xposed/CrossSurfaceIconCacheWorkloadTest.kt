@@ -395,6 +395,51 @@ class CrossSurfaceIconCacheWorkloadTest {
     } finally { assertTrue(cache.stop()) }
   }
 
+  @Test fun checkArchiveChangedRefreshesWhenReplacementHappensWithoutObserver() {
+    val context = RecordingContext()
+    val file = File.createTempFile("surface-check-", ".zip", context.cacheDir)
+    fun writeSolidArchive(target: File, color: Int) {
+      val bitmap = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
+      val png = try {
+        bitmap.eraseColor(color)
+        ByteArrayOutputStream().use {
+          assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+          it.toByteArray()
+        }
+      } finally { bitmap.recycle() }
+      ZipOutputStream(target.outputStream()).use { zip ->
+        zip.putNextEntry(ZipEntry("res/drawable-xxhdpi/${name(0)}.png"))
+        zip.write(png)
+        zip.closeEntry()
+      }
+    }
+    try {
+      writeSolidArchive(file, Color.RED)
+      val ready = java.util.concurrent.LinkedBlockingQueue<Unit>()
+      val cache = CrossSurfaceIconCache(context, themeFile = file, paletteState = { 0L },
+        watchThemeArchive = false, onReady = { ready.offer(Unit) })
+      try {
+        cache.start()
+        assertNull(cache.get(name(0)))
+        awaitSettled(cache)
+        val original = requireNotNull(cache.get(name(0)))
+        assertEquals(Color.RED, original.getPixel(96, 96))
+        ready.clear()
+
+        val replacement = File(file.parentFile, "${file.name}.next")
+        writeSolidArchive(replacement, Color.GREEN)
+        java.nio.file.Files.move(replacement.toPath(), file.toPath(),
+          java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        cache.checkArchiveChanged()
+        assertNotNull("checkArchiveChanged must invalidate and reload", ready.poll(5, TimeUnit.SECONDS))
+        awaitSettled(cache)
+        val refreshed = requireNotNull(cache.get(name(0)))
+        assertNotSame(original, refreshed)
+        assertEquals(Color.GREEN, refreshed.getPixel(96, 96))
+      } finally { assertTrue(cache.stop()) }
+    } finally { file.delete() }
+  }
+
   private fun name(index: Int) = "com.keihome.workload.app$index"
 
   private fun fixture(body: (File) -> Unit) {

@@ -3,8 +3,10 @@ package os.kei.hyper.home.iconpack
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import os.kei.hyper.home.xposed.SurfaceIconSnapshotRenderer
 import os.kei.hyper.home.data.AppPreferencesState
 import os.kei.hyper.home.data.DarkIconDimmingConfig
 import os.kei.hyper.home.data.DarkIconDimmingScope
@@ -417,5 +419,121 @@ class DarkIconDimmingPolicyTest {
       appearance = IconPackAppearance.SYSTEM,
       canComplete = { false },
     ))
+  }
+
+  @Test fun nativeMamlPairRecognizesQuietSelectorAcrossLayerSizes() {
+    for (size in listOf(192, 540)) {
+      val xml = (
+        """<?xml version="1.0" encoding="UTF-8"?>""" +
+          """<Icon version="1" width="$size" height="$size" frameRate="0" useVariableUpdater="DarkMode">""" +
+          """<Image x="0" y="0" w="$size" h="$size" src="day.png" visibility="not(#__darkmode)"/>""" +
+          """<Image x="0" y="0" w="$size" h="$size" src="night.png" visibility="#__darkmode"/>""" +
+          """</Icon>"""
+        ).toByteArray(Charsets.UTF_8)
+      assertEquals(NativeMamlPair("day.png", "night.png"), NativeMamlPair.parse(xml))
+    }
+
+    val invalidVisibility = (
+      """<Icon version="1" width="192" height="192" frameRate="0" useVariableUpdater="DarkMode">""" +
+        """<Image x="0" y="0" w="192" h="192" src="day.png" visibility="1"/>""" +
+        """<Image x="0" y="0" w="192" h="192" src="night.png" visibility="#__darkmode"/>""" +
+        """</Icon>"""
+      ).toByteArray(Charsets.UTF_8)
+    assertNull(NativeMamlPair.parse(invalidVisibility))
+  }
+
+  @Test fun collectExistingDarkAnimatingPngPathsIncludesNightmodeKeihomeNightAndPairs() {
+    val name = "com.example.anim"
+    val selector = (
+      """<Icon version="1" width="192" height="192" frameRate="0" useVariableUpdater="DarkMode">""" +
+        """<Image x="0" y="0" w="192" h="192" src="day.png" visibility="not(#__darkmode)"/>""" +
+        """<Image x="0" y="0" w="192" h="192" src="night.png" visibility="#__darkmode"/>""" +
+        """</Icon>"""
+      ).toByteArray(Charsets.UTF_8)
+    val files = mapOf(
+      "layer_animating_icons/$name/0/fancy/manifest.xml" to selector,
+      "layer_animating_icons/$name/0/fancy/day.png" to byteArrayOf(1),
+      "layer_animating_icons/$name/0/fancy/night.png" to byteArrayOf(2),
+      "layer_animating_icons/$name/0/quiet/quietImage.png" to byteArrayOf(3),
+      "layer_animating_icons/$name/1/fancy/keihome_night/fg.png" to byteArrayOf(4),
+      "layer_animating_icons/$name/1/quiet/quietImage.png" to byteArrayOf(5),
+      "nightmode/layer_animating_icons/$name/0/quiet/quietImage.png" to byteArrayOf(6),
+    )
+    val darkPaths = PublishedDarkIconDimming.collectExistingDarkAnimatingPngPaths(
+      name = name,
+      paths = files.keys,
+      read = { path, _ -> files[path] },
+    ).toSet()
+    assertEquals(
+      setOf(
+        "layer_animating_icons/$name/0/fancy/night.png",
+        "layer_animating_icons/$name/1/fancy/keihome_night/fg.png",
+        "nightmode/layer_animating_icons/$name/0/quiet/quietImage.png",
+      ),
+      darkPaths,
+    )
+  }
+
+  @Test fun resolveInlineLayerDarkSourceHandlesQuietSelectorAndKeihomeNight() {
+    val selector = (
+      """<Icon version="1" width="192" height="192" frameRate="0" useVariableUpdater="DarkMode">""" +
+        """<Image x="0" y="0" w="192" h="192" src="day.png" visibility="not(#__darkmode)"/>""" +
+        """<Image x="0" y="0" w="192" h="192" src="night.png" visibility="#__darkmode"/>""" +
+        """</Icon>"""
+      ).toByteArray(Charsets.UTF_8)
+    val keihomeNightManifest = """<Icon><Image srcExp="ifelse(#__darkmode,'keihome_night/fg.png','fg.png')"/></Icon>"""
+      .toByteArray(Charsets.UTF_8)
+    val plainManifest = """<Icon><Image src="fg.png"/></Icon>""".toByteArray(Charsets.UTF_8)
+    val dir = "layer_animating_icons/com.example.anim/0/"
+
+    val selectorFiles = mapOf(
+      "${dir}fancy/manifest.xml" to selector,
+      "${dir}fancy/night.png" to byteArrayOf(2),
+      "${dir}quiet/quietImage.png" to byteArrayOf(1),
+    )
+    assertEquals(
+      SurfaceIconSnapshotRenderer.InlineLayerDarkSource("${dir}fancy/night.png", dimAtRender = false),
+      SurfaceIconSnapshotRenderer.resolveInlineLayerDarkSource(
+        layerDirectory = dir,
+        dark = true,
+        hasEntry = selectorFiles::containsKey,
+        readManifest = selectorFiles::get,
+      ),
+    )
+    assertNull(
+      SurfaceIconSnapshotRenderer.resolveInlineLayerDarkSource(
+        layerDirectory = dir,
+        dark = false,
+        hasEntry = selectorFiles::containsKey,
+        readManifest = selectorFiles::get,
+      ),
+    )
+
+    val nightFiles = mapOf(
+      "${dir}fancy/manifest.xml" to keihomeNightManifest,
+      "${dir}quiet/quietImage.png" to byteArrayOf(1),
+    )
+    assertEquals(
+      SurfaceIconSnapshotRenderer.InlineLayerDarkSource("${dir}quiet/quietImage.png", dimAtRender = true),
+      SurfaceIconSnapshotRenderer.resolveInlineLayerDarkSource(
+        layerDirectory = dir,
+        dark = true,
+        hasEntry = nightFiles::containsKey,
+        readManifest = nightFiles::get,
+      ),
+    )
+
+    val plainFiles = mapOf(
+      "${dir}fancy/manifest.xml" to plainManifest,
+      "${dir}quiet/quietImage.png" to byteArrayOf(1),
+    )
+    assertNull(
+      SurfaceIconSnapshotRenderer.resolveInlineLayerDarkSource(
+        layerDirectory = dir,
+        dark = true,
+        hasEntry = plainFiles::containsKey,
+        readManifest = plainFiles::get,
+      ),
+    )
   }
 }

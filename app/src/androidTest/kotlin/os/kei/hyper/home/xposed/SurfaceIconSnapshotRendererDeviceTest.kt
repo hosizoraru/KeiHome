@@ -22,7 +22,11 @@ import java.util.zip.ZipOutputStream
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import os.kei.hyper.home.data.DarkIconDimmingConfig
+import os.kei.hyper.home.data.DarkIconDimmingScope
 import os.kei.hyper.home.iconpack.IconMaskPolicy
+import os.kei.hyper.home.iconpack.PreservedIconResources
+import os.kei.hyper.home.iconpack.PublishedDarkIconDimming
 import os.kei.hyper.home.iconpack.LayerGeometryAssertions
 import os.kei.hyper.home.iconpack.NativeAdaptiveIconMask
 import os.kei.hyper.home.iconpack.NativeColorOsDynamicIcon
@@ -624,6 +628,137 @@ class SurfaceIconSnapshotRendererDeviceTest {
         assertEquals(Color.BLUE, original.getPixel(0, 0))
       } finally { original.recycle() }
     }
+  }
+
+  @Test fun inlineQuietSelectorLayerAnimatingIconSelectsDayAndNightSnapshots() {
+    val config = """
+      <Config><Variables>
+        <Variable name="layer0" type="string" value="0"/>
+        <Variable name="layer1" type="string" value="1"/>
+        <Variable name="layer_only_fancy0" type="string" value="true"/>
+        <Variable name="layer_only_quiet1" type="string" value="true"/>
+        <Variable name="fancy_work" type="string" value="true"/>
+      </Variables></Config>
+    """.trimIndent().toByteArray(Charsets.UTF_8)
+    val selector = (
+      """<Icon version="1" width="150" height="150" frameRate="0" useVariableUpdater="DarkMode">""" +
+        """<Image x="0" y="0" w="150" h="150" src="day.png" visibility="not(#__darkmode)"/>""" +
+        """<Image x="0" y="0" w="150" h="150" src="night.png" visibility="#__darkmode"/>""" +
+        """</Icon>"""
+      ).toByteArray(Charsets.UTF_8)
+    val base = "layer_animating_icons/$name/"
+    archive(mapOf(
+      "${base}config.xml" to config,
+      "${base}0/fancy/manifest.xml" to selector,
+      "${base}0/fancy/day.png" to png(Color.RED),
+      "${base}0/fancy/night.png" to png(Color.BLUE),
+      "${base}0/quiet/quietImage.png" to png(Color.RED),
+      "${base}1/quiet/quietImage.png" to png(Color.TRANSPARENT),
+    )) { zip ->
+      assertEquals(Color.RED, pixel(zip, dark = false))
+      assertEquals(Color.BLUE, pixel(zip, dark = true))
+    }
+  }
+
+  @Test fun inlineKeihomeNightLayerAnimatingIconDimsQuietSnapshotInDarkMode() {
+    val config = """
+      <Config><Variables>
+        <Variable name="layer0" type="string" value="0"/>
+        <Variable name="layer1" type="string" value="1"/>
+        <Variable name="layer_only_quiet0" type="string" value="true"/>
+        <Variable name="layer_only_fancy1" type="string" value="true"/>
+        <Variable name="fancy_work" type="string" value="true"/>
+      </Variables></Config>
+    """.trimIndent().toByteArray(Charsets.UTF_8)
+    val keihomeNight = (
+      """<Icon version="1" width="150" height="150" useVariableUpdater="DarkMode">""" +
+        """<Image x="0" y="0" w="150" h="150" src="fg.png" srcExp="ifelse(#__darkmode,'keihome_night/fg.png','fg.png')"/>""" +
+        """</Icon>"""
+      ).toByteArray(Charsets.UTF_8)
+    val base = "layer_animating_icons/$name/"
+    archive(mapOf(
+      "${base}config.xml" to config,
+      "${base}0/quiet/quietImage.png" to png(Color.WHITE),
+      "${base}1/fancy/manifest.xml" to keihomeNight,
+      "${base}1/quiet/quietImage.png" to png(Color.WHITE),
+    )) { zip ->
+      val dayPixel = pixel(zip, dark = false)
+      val nightPixel = pixel(zip, dark = true)
+      assertEquals(255, Color.red(dayPixel))
+      assertTrue("Expected dimmed night pixel, got $nightPixel", Color.red(nightPixel) in 180..225)
+    }
+  }
+
+  @Test fun publishedDarkIconDimmingEmitsNightmodeTreeAndDimsExistingDarkAnimatingForAllScope() {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val config = """
+      <Config><Variables>
+        <Variable name="layer0" type="string" value="0"/>
+        <Variable name="layer1" type="string" value="1"/>
+        <Variable name="layer_only_quiet0" type="string" value="true"/>
+        <Variable name="layer_only_fancy1" type="string" value="true"/>
+        <Variable name="fancy_work" type="string" value="true"/>
+      </Variables></Config>
+    """.trimIndent().toByteArray(Charsets.UTF_8)
+    val fgManifest = (
+      """<Icon version="1" width="150" height="150">""" +
+        """<Image x="0" y="0" w="150" h="150" src="fg.png"/>""" +
+        """</Icon>"""
+      ).toByteArray(Charsets.UTF_8)
+    val base = "layer_animating_icons/$name/"
+    val entries = linkedMapOf(
+      "${base}config.xml" to config,
+      "${base}0/quiet/quietImage.png" to png(Color.WHITE),
+      "${base}1/fancy/manifest.xml" to fgManifest,
+      "${base}1/fancy/fg.png" to marker(Color.WHITE, 40, 40, 110, 110),
+      "${base}1/quiet/quietImage.png" to marker(Color.WHITE, 40, 40, 110, 110),
+    )
+
+    val firstResult = PublishedDarkIconDimming.apply(
+      context = context,
+      config = DarkIconDimmingConfig(enabled = true, scope = DarkIconDimmingScope.UNADAPTED_ONLY),
+      paths = entries.keys.toSet(),
+      read = { path, _ -> entries[path] },
+      writeEntries = { entries.putAll(it) },
+      targets = emptyList(),
+      excluded = PreservedIconResources(emptySet(), emptyList()),
+      onReplaced = { replaced, written -> (replaced.toSet() - written).forEach(entries::remove) },
+    )
+    assertTrue(firstResult.modified)
+    assertTrue(name in firstResult.dimmedAnimatingNames)
+    assertTrue("${base}0/fancy/night.png" in entries)
+    assertTrue("nightmode/${base}0/quiet/quietImage.png" in entries)
+    assertTrue("${base}1/fancy/keihome_night/fg.png" in entries)
+
+    val firstNightBrightness = archive(entries) { zip -> Color.red(pixel(zip, dark = true)) }
+    assertTrue("Expected dimmed dark snapshot, got $firstNightBrightness", firstNightBrightness in 180..225)
+
+    val skippedSecond = PublishedDarkIconDimming.apply(
+      context = context,
+      config = DarkIconDimmingConfig(enabled = true, scope = DarkIconDimmingScope.UNADAPTED_ONLY),
+      paths = entries.keys.toSet(),
+      read = { path, _ -> entries[path] },
+      writeEntries = {},
+      targets = emptyList(),
+      excluded = PreservedIconResources(emptySet(), emptyList()),
+    )
+    assertFalse(skippedSecond.modified)
+
+    val allScopeResult = PublishedDarkIconDimming.apply(
+      context = context,
+      config = DarkIconDimmingConfig(enabled = true, scope = DarkIconDimmingScope.ALL),
+      paths = entries.keys.toSet(),
+      read = { path, _ -> entries[path] },
+      writeEntries = { entries.putAll(it) },
+      targets = emptyList(),
+      excluded = PreservedIconResources(emptySet(), emptyList()),
+      onReplaced = { replaced, written -> (replaced.toSet() - written).forEach(entries::remove) },
+    )
+    assertTrue(allScopeResult.modified)
+    assertTrue(name in allScopeResult.dimmedAnimatingNames)
+    val secondNightBrightness = archive(entries) { zip -> Color.red(pixel(zip, dark = true)) }
+    assertTrue("Expected ALL scope to dim further ($secondNightBrightness < $firstNightBrightness)",
+      secondNightBrightness < firstNightBrightness)
   }
 
   @Test fun cancellationStopsBeforeDecodingAndDoesNotPublishAnything() {

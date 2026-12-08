@@ -7,6 +7,8 @@ Run these commands from the repository root. Each script's `--help` or linked gu
 | List focused checks | `python3 scripts/checks.py --list` |
 | Preview a check | `python3 scripts/checks.py i18n` |
 | Run the localization audit | `python3 scripts/checks.py i18n --run` |
+| Run ColorOS tool unit checks | `python3 scripts/checks.py coloros-tools --run` |
+| Sync & audit ColorOS runtime icons | `uv run --with pillow --with resvg-py python scripts/sync-coloros-resources.py sync --serial emulator-5574` |
 | Generate branding assets | [`export-brand-icon.py`](export-brand-icon.py) · [Branding guide](../docs/branding/README.md) |
 | Package built-in icons | [`pack-builtin-icons.py`](pack-builtin-icons.py) · [Built-in icon storage](../docs/builtin-icon-storage.md) |
 | Bounded ADB inspection (`devices` / `status` / `logcat` / `lspd-log` / `prefs` / `screenshot`) | [`device-inspect.py`](device-inspect.py) · Tests in [`tests/test_device_inspect.py`](tests/test_device_inspect.py) |

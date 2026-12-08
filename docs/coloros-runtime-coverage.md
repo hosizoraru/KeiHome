@@ -1,6 +1,8 @@
 # ColorOS runtime artwork inventory
 
-Source: the inspected ColorOS AVD on 2026-11-03. Native download requests covered 1,006 valid package names from the morph whitelist and the resource database. All 575 published package resources were captured without installing their APKs; 431 requested names currently have no published redraw.
+> **Latest snapshot (`2026-12-08`, `bizVersion=70117`)**: `scripts/sync-coloros-resources.py` captured **1,285** deduplicated published packages (`1,294` raw `UxMorph.db` entries minus `9` superseded case-collision duplicates) and **17,603** static images. Rather than regenerating a multi-hundred-line table in Git on every sync, the authoritative machine-readable per-package and per-file inventory lives locally in `.artifacts/inputs/coloros/runtime-uxicons.snapshot.json` and `.artifacts/inputs/coloros/cloud-fetch.json`.
+
+Historical initial baseline (`2026-11-03`): the first `emulator-5574` acquisition covered 1,006 valid package names from the morph whitelist and initial resource database, capturing 575 published packages and 9,842 images before `UxMorphCheckService` (`Job 103999`) catalog sync was integrated. The table below is retained as that initial 575-package baseline.
 
 This is an inventory of available source files, not a promise that every application has every style. Night and monochrome are independent. The converter validates actual masks, excludes dynamic source artwork where required, and keeps original app adaptations ahead of downloaded fallback. Shortcut-only files do not become launcher icons.
 

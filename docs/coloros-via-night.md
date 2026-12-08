@@ -121,10 +121,12 @@ method comparisons and the repeatable device matrix without adding version gates
 
 ## Reproduction and evidence
 
+> [!NOTE]
+> The legacy `fetch-coloros-runtime-icons.py` and `capture-coloros-runtime-icons.py` two-script flow below has been unified into `scripts/sync-coloros-resources.py` (`fetch` / `capture` / `audit` / `sync`). See [package-icon-refresh.md](package-icon-refresh.md) for the current workflow.
+
 ```bash
-python3 scripts/fetch-coloros-runtime-icons.py --serial emulator-5574
-uv run --with pillow python scripts/capture-coloros-runtime-icons.py --serial emulator-5574
-uv run --with pillow --with resvg-py python scripts/prepare-coloros-builtins.py
+# Unified replacement (2026-12-08+):
+uv run --with pillow --with resvg-py python scripts/sync-coloros-resources.py sync --serial emulator-5574
 ```
 
 `--audit-only` on the fetch tool reads current state without requesting new

@@ -23,22 +23,31 @@ ZIPs in the APK. Profiles keep the original ZIP digests as their identities,
 including applied-source receipts. Details: [built-in storage](builtin-icon-storage.md).
 
 The source cache is a snapshot, not a complete catalog: ColorOS can add artwork
-after installation or a native download request. Fetch the union of the whitelist
-and native resource catalog without installing their apps, then capture the
-explicitly selected source AVD before regenerating the built-ins:
+after installation or a native download request. `sync-coloros-resources.py`
+unifies catalog sync (`UxMorphCheckService` Job `103999` + WAL-safe `UxMorph.db`
+and `icon.db` reads, resolving macOS case-insensitive duplicate package names),
+bounded serialized downloads, safe `/data/local/tmp` tar capture with 1-backup
+rotation, collision/anchor auditing, and built-in regeneration:
 
 ```bash
-python3 scripts/fetch-coloros-runtime-icons.py --serial emulator-5574
-uv run --with pillow python scripts/capture-coloros-runtime-icons.py --serial emulator-5574
+uv run --with pillow --with resvg-py python scripts/sync-coloros-resources.py sync --serial emulator-5574
+# Or step-by-step / read-only inspection:
+uv run --with pillow python scripts/sync-coloros-resources.py fetch --serial emulator-5574 --catalog-only
+uv run --with pillow python scripts/sync-coloros-resources.py capture --serial emulator-5574
+uv run --with pillow python scripts/sync-coloros-resources.py audit
 uv run --with pillow --with resvg-py python scripts/prepare-coloros-builtins.py
 ```
 
-The capture checks the exact inspected framework hash and reads the source
-device without writing to it. It admits only bounded package/static PNG, JPEG or WebP pairs,
-excludes staging files, records per-file hashes and added/changed/removed
-resources, and retains the previous local snapshot. Invalid or incomplete
-artwork cannot replace that snapshot. All captured artwork, provenance and
-generated packs remain under ignored `.artifacts/`.
+Each capture checks the exact inspected framework hash and quiesces
+`com.oplus.uxdesign`, stages its tar archive cleanly in `/data/local/tmp`
+(removed in `finally`), admits only bounded package/static PNG, JPEG or WebP pairs,
+excludes staging files, prevents case-insensitive clobbering, records per-file
+hashes and added/changed/removed resources, and retains one previous snapshot
+backup under an anti-shrink guard. Invalid or incomplete artwork cannot replace
+that snapshot. `import-coloros-icons.py` strips unused multi-cell (`_1x2`/`_2x1`/`_2x2`)
+runtime files from `source_files` and emits compact JSON to keep
+`coloros-source-manifest.json` well below the 8 MiB Android limit. All captured
+artwork, provenance and generated packs remain under ignored `.artifacts/`.
 
 See [the Via night-icon investigation](coloros-via-night.md) for a concrete
 case where newly available runtime art was absent from the bundled snapshot.
@@ -48,11 +57,14 @@ downloaded masks, including a real 241x240 source, are drawn into a square
 drawable viewport. Original source hashes remain in the manifest. Generated
 archive admission still enforces its existing PNG and alpha-mask rules.
 
-The 2026-11-03 bulk acquisition contains 575 published package resources and
-9,842 static images. Classic ART+ now has 602 light and 596 night mappings.
-See the [complete inventory](coloros-runtime-coverage.md) and
-[priority and generation policy](coloros-via-night.md). These are source mapping counts, not
-installed-app coverage or native filename counts.
+The **2026-12-08** `UxMorphCheckService` (`bizVersion=70117`) sync captures
+**1,285** deduplicated published packages (`1,294` raw `UxMorph.db` entries minus
+`9` superseded case-collision duplicates) and **17,603** static images.
+Classic ART+ exports **1,274** light and **1,010** night entries (including
+aliases), while the hidden runtime-fallback layer carries **1,238** light and
+**972** night entries. See the [inventory note](coloros-runtime-coverage.md) and
+[priority and generation policy](coloros-via-night.md). These are source mapping
+counts, not installed-app coverage or native filename counts.
 
 ## Export and upgrade behavior
 

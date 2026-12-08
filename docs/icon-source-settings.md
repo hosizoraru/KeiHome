@@ -48,7 +48,10 @@ ColorOS native styles use `ColorOsNativeDarkPolicy` rather than piggybacking on
 generic `darkIconDimming`: `Classic` ships dedicated dark redraws (with `0xD6`
 night dimming on fallbacks and day-only entries), `Daylight`, `Material`, and
 `Pebble` apply single-pass `214/255` dark dimming under `"暗色模式下调暗"` without
-double-dimming in publication, and `Night Shadow` stays fixed dark. On Monet
+double-dimming in publication, and `Night Shadow` stays fixed dark (hiding the
+brightness selector while keeping `"静态明暗切换"` active so companion native
+day/night fallbacks, Monet palette layers, or custom MAML selectors can still
+flatten cleanly). On Monet
 `Inspiration` (`includePalette = true`) and non-ColorOS converted/native packs,
 `darkIconDimming` (`UNADAPTED_ONLY` / `ALL`, Schema 27+) applies independently;
 in `"始终深色"` (`DARK`), converted packs keep `effectiveDarkIconDimming = OFF`

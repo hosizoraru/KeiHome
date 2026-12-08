@@ -32,6 +32,7 @@ import os.kei.hyper.home.R
 import os.kei.hyper.home.data.ColorOsStyle
 import os.kei.hyper.home.data.DarkIconDimmingConfig
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
+import os.kei.hyper.home.ui.components.Os4InsetDivider
 import os.kei.hyper.home.ui.components.Os4Motion
 import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.os4ContentSize
@@ -128,12 +129,21 @@ internal fun ColorOsSettings(model: HomeViewModel) {
       )
     }
     Os4AnimatedVisibility(style == ColorOsStyle.NIGHT_SHADOW) {
-      Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
-        Text(
-          stringResource(R.string.icon_pack_coloros_night_shadow_note),
-          style = MiuixTheme.textStyles.footnote1,
-          color = MiuixTheme.colorScheme.onSurfaceSecondary,
-        )
+      Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
+        Column {
+          Text(
+            stringResource(R.string.icon_pack_coloros_night_shadow_note),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceSecondary,
+          )
+          Os4InsetDivider(start = 16.dp)
+          StaticAppearanceSwitchPreference(
+            checked = preferences.staticAppearanceIcons,
+            enabled = !busy,
+            onCheckedChange = model.preferences::setStaticAppearanceIcons,
+          )
+        }
       }
     }
     Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {

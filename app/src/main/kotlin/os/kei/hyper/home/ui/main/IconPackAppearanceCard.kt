@@ -69,13 +69,9 @@ internal fun IconPackAppearancePreference(
         onStaticAppearanceChange?.let { onChangeStatic ->
           Column {
             Os4InsetDivider(start = 16.dp)
-            Os4ExplainedSwitchPreference(
-              title = stringResource(R.string.icon_pack_static_appearance),
-              summary = stringResource(R.string.icon_pack_static_appearance_summary),
-              explanation = stringResource(R.string.icon_pack_static_appearance_help),
+            StaticAppearanceSwitchPreference(
               checked = staticAppearance,
               enabled = enabled,
-              tag = "icon-packs.static-appearance",
               onCheckedChange = onChangeStatic,
             )
           }
@@ -116,13 +112,9 @@ internal fun DarkIconDimmingCard(
         onStaticAppearanceChange?.let { onChangeStatic ->
           Column {
             Os4InsetDivider(start = 16.dp)
-            Os4ExplainedSwitchPreference(
-              title = stringResource(R.string.icon_pack_static_appearance),
-              summary = stringResource(R.string.icon_pack_static_appearance_summary),
-              explanation = stringResource(R.string.icon_pack_static_appearance_help),
+            StaticAppearanceSwitchPreference(
               checked = staticAppearance,
               enabled = enabled,
-              tag = "icon-packs.static-appearance",
               onCheckedChange = onChangeStatic,
             )
           }
@@ -130,6 +122,23 @@ internal fun DarkIconDimmingCard(
       }
     }
   }
+}
+
+@Composable
+internal fun StaticAppearanceSwitchPreference(
+  checked: Boolean,
+  enabled: Boolean,
+  onCheckedChange: (Boolean) -> Unit,
+) {
+  Os4ExplainedSwitchPreference(
+    title = stringResource(R.string.icon_pack_static_appearance),
+    summary = stringResource(R.string.icon_pack_static_appearance_summary),
+    explanation = stringResource(R.string.icon_pack_static_appearance_help),
+    checked = checked,
+    enabled = enabled,
+    tag = "icon-packs.static-appearance",
+    onCheckedChange = onCheckedChange,
+  )
 }
 
 @Composable

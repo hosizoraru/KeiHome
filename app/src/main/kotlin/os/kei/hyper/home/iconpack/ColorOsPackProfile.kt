@@ -80,7 +80,7 @@ internal fun effectiveStaticAppearanceEnabled(
   if (!staticAppearanceIcons) return false
   val isNative = pack.format == IconPackFormat.MIUI_MTZ || pack.format == IconPackFormat.MIUI_ICONS
   if (isNative) return true
-  if (pack.colorOsProfile?.isIntrinsicallyDark == true) return effectiveDimming.enabled
+  if (pack.colorOsProfile?.isIntrinsicallyDark == true) return true
   return appearance == IconPackAppearance.SYSTEM ||
     appearance == IconPackAppearance.DIM_AT_NIGHT ||
     effectiveDimming.enabled

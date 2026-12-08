@@ -312,8 +312,10 @@ class DarkIconDimmingPolicyTest {
 
     assertTrue(effectiveStaticAppearanceEnabled(mtzPack, IconPackAppearance.LIGHT, true, DarkIconDimmingConfig.OFF))
     assertTrue(effectiveStaticAppearanceEnabled(mtzPack, IconPackAppearance.DARK, true, DarkIconDimmingConfig.OFF))
-    assertFalse(effectiveStaticAppearanceEnabled(nightShadowPack, IconPackAppearance.SYSTEM, true, DarkIconDimmingConfig.OFF))
-    assertTrue(effectiveStaticAppearanceEnabled(nightShadowPack, IconPackAppearance.SYSTEM, true, alwaysOn))
+    assertTrue(effectiveStaticAppearanceEnabled(nightShadowPack, IconPackAppearance.SYSTEM, true, DarkIconDimmingConfig.OFF))
+    assertTrue(effectiveStaticAppearanceEnabled(nightShadowPack, IconPackAppearance.LIGHT, true, DarkIconDimmingConfig.OFF))
+    assertTrue(effectiveStaticAppearanceEnabled(nightShadowPack, IconPackAppearance.DARK, true, DarkIconDimmingConfig.OFF))
+    assertFalse(effectiveStaticAppearanceEnabled(nightShadowPack, IconPackAppearance.SYSTEM, false, alwaysOn))
     assertTrue(effectiveStaticAppearanceEnabled(materialPack, IconPackAppearance.SYSTEM, true, DarkIconDimmingConfig.OFF))
     assertFalse(effectiveStaticAppearanceEnabled(materialPack, IconPackAppearance.LIGHT, true, DarkIconDimmingConfig.OFF))
   }

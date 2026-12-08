@@ -273,8 +273,8 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
   )
   val normalizedAppearance = preferences.iconPackAppearance.normalized()
   val showStaticSwitch = isNativeSource ||
-    (source?.colorOsProfile?.isIntrinsicallyDark != true &&
-      normalizedAppearance == os.kei.hyper.home.data.IconPackAppearance.SYSTEM) ||
+    source?.colorOsProfile?.isIntrinsicallyDark == true ||
+    normalizedAppearance == os.kei.hyper.home.data.IconPackAppearance.SYSTEM ||
     (normalizedAppearance != os.kei.hyper.home.data.IconPackAppearance.DARK && preferences.darkIconDimming)
   Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
     Os4AnimatedVisibility(visible = inspiration, label = "monet-inspiration-appearance") {
@@ -299,13 +299,9 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
     Os4AnimatedVisibility(visible = showStaticSwitch, label = "monet-static-appearance") {
       Column {
         os.kei.hyper.home.ui.components.Os4InsetDivider(start = 16.dp)
-        os.kei.hyper.home.ui.components.Os4ExplainedSwitchPreference(
-          title = stringResource(R.string.icon_pack_static_appearance),
-          summary = stringResource(R.string.icon_pack_static_appearance_summary),
-          explanation = stringResource(R.string.icon_pack_static_appearance_help),
+        StaticAppearanceSwitchPreference(
           checked = preferences.staticAppearanceIcons,
           enabled = editable,
-          tag = "icon-packs.static-appearance",
           onCheckedChange = model.preferences::setStaticAppearanceIcons,
         )
       }

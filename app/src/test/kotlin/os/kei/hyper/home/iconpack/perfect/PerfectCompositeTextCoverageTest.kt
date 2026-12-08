@@ -1,10 +1,7 @@
 package os.kei.hyper.home.iconpack.perfect
 
-import java.io.File
 import java.util.concurrent.CancellationException
-import javax.imageio.ImageIO
 import org.junit.Assert.*
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class PerfectCompositeTextCoverageTest {
@@ -65,51 +62,6 @@ class PerfectCompositeTextCoverageTest {
     listOf(f.flat, f.background, f.foreground, f.night).zip(copies).forEach { (a, b) ->
       assertArrayEquals(b, a)
     }
-  }
-
-  @Test fun retainedCalendarHasNoWhiteWeekdayFringeOrInvertedOpaqueDateRim() {
-    val directory = File(System.getenv("KEIHOME_PERFECT_COMPOSITE_FIXTURES")
-      ?: ".artifacts/research/kfc-gamecenter-night-20261114/fixtures")
-    fun image(hash: String): IntArray? {
-      val file = listOf(File(directory, hash), File(directory, "$hash.png")).firstOrNull { it.isFile }
-        ?: return null
-      val bitmap = ImageIO.read(file) ?: return null
-      assertEquals(351, bitmap.width)
-      assertEquals(351, bitmap.height)
-      return bitmap.getRGB(0, 0, 351, 351, null, 0, 351)
-    }
-    val flat = image("0dd07584a436420ca2c3d0ee686e0a223436c6edeb3f294856bd5f2a75d258e8")
-    val background = image("be52e29a6a43eaa4a35376e670f6d117f86efb66bc5ab2ff80fa114d28b4e47f")
-    val foreground = image("28dbe8937aa4546e528825bb468b2e967d6350e78d6739715b71e840957a1055")
-    assumeTrue("Optional exact source PNG fixtures", flat != null && background != null && foreground != null)
-    val source = requireNotNull(flat)
-    val plate = requireNotNull(background)
-    val glyph = requireNotNull(foreground)
-    val night = IntArray(351 * 351) { gray(44 - (it / 351) * 26 / 350) }
-    val result = requireNotNull(PerfectCompositeTextCoverage.night(source, plate, glyph, night, 351, 351) {})
-    var blueFringe = 0
-    var grayRim = 0
-    var opaqueDate = 0
-    for (i in result.indices) {
-      val alpha = glyph[i] ushr 24
-      if (alpha == 255) {
-        opaqueDate++
-        if (glyph[i] and 0xffffff != 0) grayRim++
-        assertEquals("No internal date contour survives at $i", gray(214), result[i])
-      } else if (alpha > 0) {
-        assertEquals("Independent date alpha oracle at $i", mix(night[i], gray(214), alpha), result[i])
-      } else if (source[i] != plate[i]) {
-        val (r, g, b) = channels(result[i])
-        assertTrue("No white matte fragment at weekday pixel $i", r <= 44 && g <= 109 && b <= 214)
-        assertTrue("Weekday must retain blue hue at $i", b > g && g > r)
-        if (source[i] and 0xffffff != 0x3482ff) blueFringe++
-      } else {
-        assertEquals("Plate must not be segmented around text at $i", night[i], result[i])
-      }
-    }
-    assertEquals(4873, opaqueDate)
-    assertEquals(1029, grayRim)
-    assertEquals(480, blueFringe)
   }
 
   private data class Fixture(

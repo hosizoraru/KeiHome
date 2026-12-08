@@ -100,20 +100,6 @@ class CurrentIconSnapshotTest {
     assertEquals(limits.maxInputBytes, sink.count)
   }
 
-  @Test fun unboundedStreamCopyEnforcesSharedEntryAndExpandedLimits() {
-    val budget = CurrentIconSnapshotBudget(IconPackLimits(maxEntryBytes = 4, maxExpandedBytes = 6))
-    val output = ByteArrayOutputStream()
-    assertEquals(3L, budget.copyUnbounded(byteArrayOf(1, 2, 3).inputStream(), output))
-    assertEquals(3L, budget.copyUnbounded(byteArrayOf(4, 5, 6).inputStream(), output))
-    assertThrows(IllegalArgumentException::class.java) {
-      budget.copyUnbounded(byteArrayOf(7).inputStream(), output)
-    }
-    assertThrows(IllegalArgumentException::class.java) {
-      CurrentIconSnapshotBudget(IconPackLimits(maxEntryBytes = 4, maxExpandedBytes = 10))
-        .copyUnbounded(byteArrayOf(1, 2, 3, 4, 5).inputStream(), ByteArrayOutputStream())
-    }
-  }
-
   @Test fun cancellationDuringEntryCopyStopsBeforeNextWrite() {
     var active = true
     val budget = CurrentIconSnapshotBudget { check(active) }

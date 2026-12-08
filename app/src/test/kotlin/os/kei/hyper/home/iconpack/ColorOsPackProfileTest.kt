@@ -6,12 +6,12 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ColorOsPackProfileTest {
-  private val sha256Regex = HexFormat.of()
+  private val sha256Hex = HexFormat.of()
 
   private fun builtinPack(manifestJson: String): BuiltinIconPack {
     val bytes = manifestJson.toByteArray(Charsets.UTF_8)
     val files = mapOf("coloros-source-manifest.json" to bytes)
-    val id = sha256Regex.formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
+    val id = sha256Hex.formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
     return BuiltinIconPack("coloros-classic-art-on", id, files.keys) { path, maxBytes, _ ->
       val content = files.getValue(path)
       require(content.size <= maxBytes)

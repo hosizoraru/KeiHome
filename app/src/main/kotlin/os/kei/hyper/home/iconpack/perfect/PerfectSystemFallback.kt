@@ -21,10 +21,4 @@ internal object PerfectSystemFallback {
   /** Pin one downloaded style for an off-main-thread preview/export batch; throws if unavailable. */
   fun open(context: Context, style: String): Source =
     runBlocking { Source(repository(context).openFallbackSession(style)) }
-
-  fun sourceHash(context: Context, style: String): String =
-    runBlocking { repository(context).fallbackSourceHash(style) }
-
-  fun icon(context: Context, style: String, names: List<String>, sourceHash: String): PerfectIconRepository.FallbackIcon? =
-    runBlocking { repository(context).fallbackIcon(style, names, sourceHash) }
 }

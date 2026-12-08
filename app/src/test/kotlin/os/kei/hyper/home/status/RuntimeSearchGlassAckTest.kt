@@ -16,7 +16,7 @@ class RuntimeSearchGlassAckTest {
     launcherGlassAvailable = true, launcherCapabilities = 80,
   )
 
-  @Test fun schemaEightRoundTripsEveryPairAndAppendsOnlyTheEffectiveSearchAck() {
+  @Test fun currentSchemaRoundTripsEveryPairAndReadsLegacySchemaEight() {
     for (dock in LauncherGlassStyle.entries) for (search in SearchGlassStyle.entries) {
       val choice = LauncherGlassChoice(dock, search)
       val report = ready.copy(launcherGlassStyle = dock.nativeValue,

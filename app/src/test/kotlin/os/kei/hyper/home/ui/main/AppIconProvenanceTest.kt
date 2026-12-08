@@ -2,6 +2,8 @@ package os.kei.hyper.home.ui.main
 
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import os.kei.hyper.home.data.IconCapabilityStatus
@@ -338,5 +340,32 @@ class AppIconProvenanceTest {
     val appliedRow = currentIconBrowserRow(capability(appliedCustomPkg), source)
     assertEquals(IconOriginKind.CUSTOM_ICON,
       resolveAppIconProvenance(appliedRow, source, customSelection = appliedSelection).origin)
+  }
+
+  @Test fun iconShapeMaskRuleTracksMaskIdentityModeAndShapeConfig() {
+    val pkg = "os.demo.pack"
+    fun provenance(identity: String, complete: Boolean = true, hasConfig: Boolean = true): AppIconProvenance {
+      val source = browserSource(
+        names = listOf(pkg),
+        generation = IconGenerationManifest(
+          schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,
+          completeSystemIconConfig = complete,
+          iconMaskIdentity = identity,
+        ),
+      ).copy(hasShapeMaskConfig = hasConfig)
+      return resolveAppIconProvenance(currentIconBrowserRow(capability(pkg), source), source)
+    }
+
+    val offProvenance = provenance("original", complete = true, hasConfig = true)
+    assertFalse(KeiHomeTriggeredRule.ICON_SHAPE_MASK in offProvenance.rules)
+    assertNull(offProvenance.maskIdentity)
+
+    val forceProvenance = provenance(IconMaskPolicy.FORCE_HYPER_OS4_IDENTITY, complete = true, hasConfig = true)
+    assertTrue(KeiHomeTriggeredRule.ICON_SHAPE_MASK in forceProvenance.rules)
+    assertEquals(IconMaskPolicy.FORCE_HYPER_OS4_IDENTITY, forceProvenance.maskIdentity)
+
+    val missingConfigProvenance = provenance(IconMaskPolicy.FORCE_HYPER_OS4_IDENTITY, complete = true, hasConfig = false)
+    assertFalse(KeiHomeTriggeredRule.ICON_SHAPE_MASK in missingConfigProvenance.rules)
+    assertNull(missingConfigProvenance.maskIdentity)
   }
 }

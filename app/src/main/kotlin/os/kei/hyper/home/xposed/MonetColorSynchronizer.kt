@@ -71,25 +71,6 @@ internal class AppearancePrimaryResolver(
     cached = null
   }
 
-  fun resolve(lookup: () -> String?): String? {
-    val status = resolveStatus {
-      val sha = lookup()
-      NativeIconPackManager.AppearancePrimaryQueryResult.Known(
-        ThemeAppearanceVariants.ActiveAppearanceStatus(
-          mode = if (sha != null) SystemIconThemeReport.StaticAppearanceMode.LIGHT
-          else SystemIconThemeReport.StaticAppearanceMode.NONE,
-          primarySha256 = sha,
-          primaryNightCount = -1,
-          appliedAtMillis = 0L,
-        ),
-      )
-    } ?: return null
-    return status.primarySha256?.takeIf {
-      status.mode == SystemIconThemeReport.StaticAppearanceMode.LIGHT ||
-        status.mode == SystemIconThemeReport.StaticAppearanceMode.DARK
-    }
-  }
-
   fun resolveStatus(
     lookup: () -> NativeIconPackManager.AppearancePrimaryQueryResult,
   ): ThemeAppearanceVariants.ActiveAppearanceStatus? {
@@ -124,7 +105,6 @@ internal class AppearancePrimaryResolver(
 internal class MonetColorSynchronizer(
   private val iconTheme: ActiveIconTheme,
   hasAppearanceVariants: () -> Boolean = { true },
-  private val activeAppearancePrimaryLookup: ((Context) -> String?)? = null,
   private val systemClassLoader: () -> ClassLoader? = { null },
   private val nativeBrokerInstallFailure: () -> String? = { null },
   private val recentBrokerFailure: () -> String? = { NativeMonetSocketBroker.recentFailure() },
@@ -149,11 +129,7 @@ internal class MonetColorSynchronizer(
 
   private fun resolveAppearanceStatus(context: Context): ThemeAppearanceVariants.ActiveAppearanceStatus? =
     appearancePrimary.resolveStatus {
-      selectAppearanceStatusQuery(
-        statusLookup = activeAppearanceStatusLookup?.let { lookup -> { lookup(context) } },
-        legacyLookup = activeAppearancePrimaryLookup?.let { lookup -> { lookup(context) } },
-        defaultStatusLookup = { NativeIconPackManager.activeAppearanceStatus(context) },
-      )
+      activeAppearanceStatusLookup?.invoke(context) ?: NativeIconPackManager.activeAppearanceStatus(context)
     }
 
   private fun resolveThemeIdentity(context: Context, userId: Int): NativeIconPackManager.Identity? =
@@ -962,24 +938,6 @@ internal class MonetColorSynchronizer(
     const val AUTO_ENABLE_RETRY_COOLDOWN_MS = 60_000L
   }
 }
-
-internal fun selectAppearanceStatusQuery(
-  statusLookup: (() -> NativeIconPackManager.AppearancePrimaryQueryResult)?,
-  legacyLookup: (() -> String?)?,
-  defaultStatusLookup: () -> NativeIconPackManager.AppearancePrimaryQueryResult,
-): NativeIconPackManager.AppearancePrimaryQueryResult =
-  statusLookup?.invoke() ?: legacyLookup?.let { fn ->
-    val sha = fn()
-    NativeIconPackManager.AppearancePrimaryQueryResult.Known(
-      ThemeAppearanceVariants.ActiveAppearanceStatus(
-        mode = if (sha != null) SystemIconThemeReport.StaticAppearanceMode.LIGHT
-        else SystemIconThemeReport.StaticAppearanceMode.NONE,
-        primarySha256 = sha,
-        primaryNightCount = -1,
-        appliedAtMillis = 0L,
-      ),
-    )
-  } ?: defaultStatusLookup()
 
 internal fun composeUnavailableDiagnostic(
   activeUser: Int?,

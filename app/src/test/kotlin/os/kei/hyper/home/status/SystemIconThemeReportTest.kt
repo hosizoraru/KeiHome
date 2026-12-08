@@ -23,19 +23,6 @@ class SystemIconThemeReportTest {
     assertEquals(13, report.encode().split(':').size)
     assertEquals(report, SystemIconThemeReport.decode(report.encode()))
   }
-  @Test fun olderJavaTargetsRemainReadableDuringHotReload() {
-    val report = SystemIconThemeReport(SystemIconThemeReport.Source.THEME, "Old theme", "/theme/icons",
-      3, 1, false, "old", "local", "hash", "a".repeat(64), "2")
-    for (count in listOf(7, 9, 10)) {
-      val old = report.encode().split(':').take(count).joinToString(":")
-      assertEquals(report.copy(
-        localId = report.localId.takeIf { count >= 9 },
-        nativeHash = report.nativeHash.takeIf { count >= 9 },
-        previewKey = report.previewKey.takeIf { count >= 10 },
-        version = null,
-      ), SystemIconThemeReport.decode(old))
-    }
-  }
 
   @Test fun absentVersionAndInvalidFieldCountsStayUnambiguous() {
     val report = SystemIconThemeReport(SystemIconThemeReport.Source.DEFAULT, null, null, 0, 0, true, "old")
@@ -108,10 +95,34 @@ class SystemIconThemeReportTest {
     assertEquals(1_750_000_000_000L, full.appliedAtMillis)
     val fields = full.encode().split(':')
     assertEquals(13, fields.size)
-    assertEquals(SystemIconThemeReport.StaticAppearanceMode.NONE,
-      SystemIconThemeReport.decode(fields.take(7).joinToString(":"))?.staticAppearanceMode)
-    assertEquals("hash", SystemIconThemeReport.decode(fields.take(9).joinToString(":"))?.nativeHash)
-    assertEquals("b".repeat(64), SystemIconThemeReport.decode(fields.take(10).joinToString(":"))?.previewKey)
+    assertEquals(
+      full.copy(
+        localId = null,
+        nativeHash = null,
+        previewKey = null,
+        version = null,
+        staticAppearanceMode = SystemIconThemeReport.StaticAppearanceMode.NONE,
+        appliedAtMillisOverride = null,
+      ),
+      SystemIconThemeReport.decode(fields.take(7).joinToString(":")),
+    )
+    assertEquals(
+      full.copy(
+        previewKey = null,
+        version = null,
+        staticAppearanceMode = SystemIconThemeReport.StaticAppearanceMode.NONE,
+        appliedAtMillisOverride = null,
+      ),
+      SystemIconThemeReport.decode(fields.take(9).joinToString(":")),
+    )
+    assertEquals(
+      full.copy(
+        version = null,
+        staticAppearanceMode = SystemIconThemeReport.StaticAppearanceMode.NONE,
+        appliedAtMillisOverride = null,
+      ),
+      SystemIconThemeReport.decode(fields.take(10).joinToString(":")),
+    )
     assertEquals("1.0", SystemIconThemeReport.decode(fields.take(11).joinToString(":"))?.version)
     assertEquals(SystemIconThemeReport.StaticAppearanceMode.PAUSED_PRIMARY,
       SystemIconThemeReport.decode(fields.take(12).joinToString(":"))?.staticAppearanceMode)

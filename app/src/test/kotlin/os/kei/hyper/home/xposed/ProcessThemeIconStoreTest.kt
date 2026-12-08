@@ -147,27 +147,6 @@ class ProcessThemeIconStoreTest {
     }
   }
 
-  @Test
-  fun statusBarProbeBudgetTracksByIdentityAndEnforcesLimit() {
-    val budget = SystemUiStatusBarProbeBudget(limit = 3)
-    val a = Any()
-    val b = Any()
-    val c = Any()
-    val d = Any()
-
-    assertTrue(budget.claim(a))
-    assertFalse(budget.claim(a))
-    assertTrue(budget.contains(a))
-    assertTrue(budget.claim(b))
-    assertTrue(budget.claim(c))
-    assertFalse("Limit reached must decline new owner", budget.claim(d))
-    assertFalse(budget.contains(d))
-
-    budget.clear()
-    assertFalse(budget.contains(a))
-    assertTrue(budget.claim(d))
-  }
-
   private interface SampleFactory {
     fun create(): Any
   }

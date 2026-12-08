@@ -18,7 +18,7 @@ class StatusIconPackDestinationTest {
   @Test fun currentAndHistoricalFallbackReceiptsRouteToTheOriginalPack() {
     val id = "a".repeat(64)
     val record = (imported(id).source as IconPackSource.Imported).record
-    for (version in 1..4) {
+    for (version in 1..6) {
       val metadata = statusIconPackMetadata(
         listOf(record), emptyMap(), mapOf("$id:system-fallback-v$version:DEFAULT" to "applied"),
         sources = emptyMap(), perfectPackId = id)

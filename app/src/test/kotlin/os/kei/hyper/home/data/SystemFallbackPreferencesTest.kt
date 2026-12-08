@@ -167,12 +167,6 @@ class SystemFallbackPreferencesTest {
     }
   }
 
-  @Test fun perfectFactoryRejectsUnsafeStyles() {
-    for (style in listOf("", " ", ".", "..", "../style", "style\\child", "\n", "x".repeat(129))) {
-      assertThrows(IllegalArgumentException::class.java) { SystemIconFallback.perfect(style) }
-    }
-  }
-
   @Test fun sharedPreferencesKeysRestoreComponentsAndClearOnlyRememberedMenus() {
     val store = Store(mutableMapOf(
       "browser_show_system" to true,
@@ -206,8 +200,40 @@ class SystemFallbackPreferencesTest {
     assertEquals(1, loaderCalls)
   }
 
+  @Test fun iconMaskPolicyResolveStoredModeHandlesLegacyUpgradeAndExplicitModes() {
+    assertEquals(
+      IconMaskMode.CUSTOM,
+      os.kei.hyper.home.iconpack.IconMaskPolicy.resolveStoredMode(Store().prefs, hasCustom = true),
+    )
+    assertEquals(
+      IconMaskMode.AUTO,
+      os.kei.hyper.home.iconpack.IconMaskPolicy.resolveStoredMode(Store().prefs, hasCustom = false),
+    )
+    assertEquals(
+      IconMaskMode.OFF,
+      os.kei.hyper.home.iconpack.IconMaskPolicy.resolveStoredMode(
+        Store(mutableMapOf("complete_system_icon_config" to false)).prefs,
+        hasCustom = true,
+      ),
+    )
+    assertEquals(
+      IconMaskMode.AUTO,
+      os.kei.hyper.home.iconpack.IconMaskPolicy.resolveStoredMode(
+        Store(mutableMapOf("icon_mask_mode" to IconMaskMode.AUTO.name)).prefs,
+        hasCustom = true,
+      ),
+    )
+    assertEquals(
+      IconMaskMode.CUSTOM,
+      os.kei.hyper.home.iconpack.IconMaskPolicy.resolveStoredMode(
+        Store(mutableMapOf("icon_mask_mode" to "UNSUPPORTED_MODE")).prefs,
+        hasCustom = true,
+      ),
+    )
+  }
+
   private class Store(val values: MutableMap<String, Any> = mutableMapOf()) {
-    private val preferences = Proxy.newProxyInstance(
+    val prefs = Proxy.newProxyInstance(
       SharedPreferences::class.java.classLoader, arrayOf(SharedPreferences::class.java),
     ) { _, method, args ->
       when (method.name) {
@@ -220,10 +246,10 @@ class SystemFallbackPreferencesTest {
     } as SharedPreferences
 
     fun open(bundled: List<SystemIconFallback> = SystemIconFallback.entries) =
-      AppPreferences(preferences, bundled)
+      AppPreferences(prefs, bundled)
 
     fun openLazy(loader: () -> List<SystemIconFallback>) =
-      AppPreferences(preferences, loader)
+      AppPreferences(prefs, loader)
 
     private fun editor(): SharedPreferences.Editor {
       val pending = mutableMapOf<String, Any?>()

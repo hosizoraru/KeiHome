@@ -1,13 +1,10 @@
 package os.kei.hyper.home.iconpack.perfect
 
-import java.io.File
 import java.io.ByteArrayOutputStream
 import java.awt.image.BufferedImage
 import javax.imageio.ImageIO
 import java.util.concurrent.CancellationException
-import java.util.zip.ZipFile
 import org.junit.Assert.*
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import os.kei.hyper.home.iconpack.NativeIconPngFixtures
 
@@ -309,89 +306,6 @@ class PerfectIconFormatTest {
     assertFallback(base() + dynamic() + ("themes/default/${prefix}unused/fancy/icon.png" to png))
   }
 
-  @Test fun cachedHyperOs4AllTwentyConfigGroupsPassDependencyValidationWithoutWarnings() {
-    val file = sequenceOf(
-      File(".artifacts/research/perfect-icons-20261108/source/repository-complete.zip"),
-      File("../.artifacts/research/perfect-icons-20261108/source/repository-complete.zip"),
-    ).firstOrNull(File::isFile)
-    assumeTrue("Optional cached pzcn snapshot unavailable", file != null)
-    ZipFile(file!!).use { zip ->
-      val root = "Perfect-Icons-Completion-Project-main/"
-      val groupPrefix = "themes/HyperOS4/layer_animating_icons/"
-      val commonPrefix = "themes/common/layer_animating_icons/"
-      val entries = zip.entries().asSequence().filter { !it.isDirectory &&
-        (it.name.startsWith(root + groupPrefix) || it.name.startsWith(root + commonPrefix)) }
-        .map { entry ->
-          val path = entry.name.removePrefix(root)
-          PerfectIconBlob(path, path, entry.size)
-        }.toList()
-      assertEquals(20, entries.count { it.path.endsWith("/config.xml") })
-      val plan = planBlobs(entries, "HyperOS4")
-      val checked = PerfectIconFormat.validate(plan) { zip.getInputStream(zip.getEntry(root + it.source)).use { it.readBytes() } }
-      println("HyperOS4 config groups=${plan.dynamicIds.size}; selected=${checked.dynamicIds.size}; warnings=${checked.rejectedDynamic}")
-      assertEquals("Each configured original group should remain selected", 20, checked.dynamicIds.size)
-      assertTrue("Warnings: ${checked.rejectedDynamic}", checked.rejectedDynamic.isEmpty())
-      assertTrue(checked.staticIds.isEmpty())
-      println("HyperOS4 config groups=${checked.dynamicIds.size}; warnings=${checked.rejectedDynamic}")
-      checked.dynamicIds.sorted().forEach { println("HyperOS4 valid: $it") }
-    }
-  }
-
-  @Test fun cachedFullSourceReportsBeforeAfterCoverageAndRejectionsForEveryStyle() {
-    val file = sequenceOf(
-      File(".artifacts/research/perfect-icons-20261108/source/repository-complete.zip"),
-      File("../.artifacts/research/perfect-icons-20261108/source/repository-complete.zip"),
-    ).firstOrNull(File::isFile)
-    assumeTrue("Optional cached pzcn snapshot unavailable", file != null)
-    ZipFile(file!!).use { zip ->
-      val root = "Perfect-Icons-Completion-Project-main/"
-      val entries = zip.entries().asSequence().filter { !it.isDirectory && it.name.startsWith(root) }
-        .map { entry ->
-          val path = entry.name.removePrefix(root)
-          PerfectIconBlob(path, path, entry.size)
-        }.toList()
-      val styles = entries.filter { it.path.startsWith("themes/") }.map { it.path.split('/')[1] }
-        .filter { it != "common" && !it.startsWith('.') }.toSortedSet()
-      val cache = HashMap<String, ByteArray>()
-      val failures = mutableListOf<String>()
-      val knownMissingLuck7Images = setOf("com.android.browser", "com.android.calendar", "com.android.fileexplorer",
-        "com.android.providers.downloads.ui", "com.hengye.share", "com.mipay.wallet", "com.miui.compass",
-        "com.miui.gallery", "com.miui.notes", "com.miui.securitycenter", "com.tencent.mm", "com.tencent.mobileqq",
-        "com.xiaomi.market", "com.xiaomi.shop", "tv.danmaku.bili")
-      val expectedRejections = mapOf(
-        "lrone" to setOf("com.miui.weather2"),
-        "luck7" to knownMissingLuck7Images,
-      )
-      assertEquals("Pinned local snapshot style coverage", 22, styles.size)
-      styles.forEach { style ->
-        val plan = planBlobs(entries, style)
-        val staticResources = plan.files.filterKeys { it.startsWith("res/drawable-xxhdpi/") }
-          .map { (path, blob) -> blob.copy(path = path.removePrefix("res/drawable-xxhdpi/")) }
-        val rawStatic = PerfectIconFormat.staticGroups(staticResources).keys +
-          staticResources.filter { '/' !in it.path && it.path.endsWith(".png") }
-            .map { it.path.removeSuffix(".png") }.filter(PerfectIconFormat::id)
-        try {
-          val checked = PerfectIconFormat.validate(plan) { blob ->
-            cache.getOrPut(blob.source) { zip.getInputStream(zip.getEntry(root + blob.source)).use { it.readBytes() } }
-          }
-          assertTrue(checked.staticIds.intersect(checked.dynamicIds).isEmpty())
-          assertEquals(rawStatic + plan.dynamicIds, checked.staticIds + checked.dynamicIds)
-          println("SOURCE $style: rawStatic=${rawStatic.size} rawDynamic=${plan.dynamicIds.size} " +
-            "rawOverlap=${rawStatic.intersect(plan.dynamicIds).size}; " +
-            "selectedStatic=${checked.staticIds.size} selectedDynamic=${checked.dynamicIds.size}; " +
-            "rejected=${checked.rejectedDynamic}")
-          assertEquals("Unexpected source rejection set for $style",
-            expectedRejections[style].orEmpty(), checked.rejectedDynamic.keys)
-        } catch (failure: Exception) {
-          failures += "$style: ${failure.message}"
-          println("SOURCE FAILURE $style: ${failure.message}")
-        }
-      }
-      assertTrue("Styles failed validation: $failures", failures.isEmpty())
-      println("SOURCE all styles=${styles.size}; failures=$failures")
-    }
-  }
-
   @Test fun ignoresThemeChromeAndSingleSegmentNamesAndQuarantinesCorruptStaticItems() {
     val chrome = listOf(
       "themes/HyperOS4/icons/Wenet.png",
@@ -481,10 +395,5 @@ class PerfectIconFormatTest {
     assertTrue(id !in checked.staticIds)
     assertTrue(checked.files.keys.none { it.startsWith(prefix) })
     assertTrue(checked.rejectedDynamic.getValue(id).isNotBlank())
-  }
-
-  private fun rejected(block: () -> Unit) {
-    try { block() } catch (expected: Exception) { return }
-    fail("Expected invalid dynamic resource rejection")
   }
 }

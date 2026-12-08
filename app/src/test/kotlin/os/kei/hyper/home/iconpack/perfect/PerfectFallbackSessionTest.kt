@@ -220,7 +220,7 @@ class PerfectFallbackSessionTest {
     f.files["themes/default/layer_animating_icons/dev.live/0/quiet/quietImage.png"] = testPng(70)
     f.acquire()
     val source = f.repo.openFallbackSession("default")
-    assertEquals(f.repo.fallbackSourceHash("default"), source.sourceHash)
+    assertEquals(JSONObject(f.catalog.readText()).getString("sourceHash"), source.sourceHash)
     assertEquals(setOf("dev.thirdparty.client", "dev.thirdparty.client.MainActivity",
       "com.android.settings"), source.nativeNames)
     assertArrayEquals(testPng(30), requireNotNull(source.icon(listOf("../invalid", "dev.absent",

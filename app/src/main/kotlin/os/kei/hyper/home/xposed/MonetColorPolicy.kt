@@ -17,13 +17,6 @@ internal object MonetColorPolicy {
         lastAutomatic != null && current == lastAutomatic
       )
 
-  /** A malformed stored selection is still a selection, never an unset value. */
-  fun mayReplaceRaw(enabled: Boolean, current: String?, lastAutomatic: String?): Boolean {
-    val parsed = parseColor(current)
-    return (current == null || parsed != null) &&
-      mayReplace(enabled, parsed, parseColor(lastAutomatic))
-  }
-
   /** Accept both signed Settings int32 values and unsigned decimal ARGB values. */
   fun parseColor(value: String?): Int? {
     val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null

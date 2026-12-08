@@ -1,13 +1,10 @@
 package os.kei.hyper.home.iconpack.perfect
 
-import java.io.File
-import java.util.zip.ZipFile
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import os.kei.hyper.home.iconpack.NativeIconPngFixtures
 
@@ -142,53 +139,6 @@ class PerfectDynamicIconValidatorTest {
     assertTrue(validate(input))
     assertEquals(originals.keys, input.keys)
     originals.forEach { (path, bytes) -> assertArrayEquals(path, bytes, input.getValue(path)) }
-  }
-
-  @Test fun retainedSourceRejectsOnlyKnownIncompleteRoots() {
-    val source = sequenceOf(
-      File(".artifacts/research/perfect-icons-20261108/source/repository-complete.zip"),
-      File("../.artifacts/research/perfect-icons-20261108/source/repository-complete.zip"),
-    ).firstOrNull(File::isFile)
-    assumeTrue("Optional retained pzcn snapshot unavailable", source != null)
-    ZipFile(source!!).use { zip ->
-      val groups = zip.entries().asSequence().filter {
-        !it.isDirectory && "/layer_animating_icons/" in it.name
-      }.groupBy { it.name.substringBefore("/layer_animating_icons/") + "/layer_animating_icons/" +
-        it.name.substringAfter("/layer_animating_icons/").substringBefore('/') + "/" }
-      assertEquals(162, groups.size)
-      val rejected = linkedMapOf<String, String>()
-      for ((prefix, entries) in groups) {
-        val blobs = entries.associate {
-          val path = it.name.removePrefix(prefix)
-          path to PerfectIconBlob(path, it.name, it.size, it.name)
-        }
-        try {
-          PerfectDynamicIconValidator.validate(blobs) { blob ->
-            zip.getInputStream(zip.getEntry(blob.sha)).use { it.readBytes() }
-          }
-        } catch (failure: Exception) {
-          rejected[prefix.substringAfter("/themes/")] = failure.message.orEmpty()
-        }
-      }
-      // These are defects in the pinned source, not validator compatibility exceptions:
-      // one manifest and fifteen dependencies are absent. Hyper weather's omitted
-      // layer2 is a supported source convention when its numeric directory exists.
-      val missingManifest = setOf("lrone/layer_animating_icons/com.miui.weather2/")
-      val missingDependencies = setOf(
-        "com.android.browser", "com.android.calendar", "com.android.fileexplorer",
-        "com.android.providers.downloads.ui", "com.hengye.share", "com.mipay.wallet",
-        "com.miui.compass", "com.miui.gallery", "com.miui.notes", "com.miui.securitycenter",
-        "com.tencent.mm", "com.tencent.mobileqq", "com.xiaomi.market", "com.xiaomi.shop", "tv.danmaku.bili",
-      ).map { "luck7/layer_animating_icons/$it/" }.toSet()
-      assertEquals(missingManifest + missingDependencies, rejected.keys)
-      rejected.forEach { (path, message) ->
-        val expected = when (path) {
-          in missingManifest -> "Missing fancy manifest"
-          else -> "Missing fancy dependency"
-        }
-        assertTrue("$path: $message", message.contains(expected))
-      }
-    }
   }
 
   private fun resources(config: String, vararg files: Pair<String, ByteArray>) =

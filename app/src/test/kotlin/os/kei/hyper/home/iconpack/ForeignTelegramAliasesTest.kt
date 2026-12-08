@@ -15,12 +15,12 @@ class ForeignTelegramAliasesTest {
   @Test fun suppliesBothModesForTheExactForeignComponent() {
     val light = png(1)
     val dark = png(2)
-    val additions = ForeignTelegramAliases.additions(sequenceOf(foreignPath),
+    val additions = ForeignTelegramAliases.build(sequenceOf(foreignPath),
       listOf(target, target, IconPackComponent("org.telegram.messenger", launcher)), nativeLayers = true, check = {},
       read = { error("Foreign artwork must never be copied") }) { component, night ->
       assertEquals(target, component)
       if (night) dark else light
-    }
+    }.resources
     assertTrue(additions.keys.all { CustomIconResources.owner(it) in setOf(exact, target.packageName) })
     assertArrayEquals(light, additions.getValue("res/drawable-xxhdpi/$exact.png"))
     assertArrayEquals(dark, additions.getValue("nightmode/res/drawable-xxhdpi/$exact.png"))
@@ -32,20 +32,20 @@ class ForeignTelegramAliasesTest {
     val packageRoot = "layer_animating_icons/${target.packageName}"
     val program = "<Icon src=\"$packageRoot/icon.png\"/>".toByteArray()
     val paths = sequenceOf(foreignPath, "$packageRoot/config.xml")
-    val additions = ForeignTelegramAliases.additions(paths, listOf(target), nativeLayers = true, check = {}, read = { path ->
+    val additions = ForeignTelegramAliases.build(paths, listOf(target), nativeLayers = true, check = {}, read = { path ->
       assertEquals("$packageRoot/config.xml", path)
       program
-    }) { _, _ -> error("Use authored artwork") }
+    }) { _, _ -> error("Use authored artwork") }.resources
     assertEquals(setOf("layer_animating_icons/$exact/config.xml"), additions.keys)
     assertEquals("<Icon src=\"layer_animating_icons/$exact/icon.png\"/>", additions.values.single().decodeToString())
-    assertTrue(ForeignTelegramAliases.additions(paths + "res/drawable/$exact.png", listOf(target), nativeLayers = true, check = {},
-      read = { error("Keep exact artwork") }) { _, _ -> error("Keep exact artwork") }.isEmpty())
+    assertTrue(ForeignTelegramAliases.build(paths + "res/drawable/$exact.png", listOf(target), nativeLayers = true, check = {},
+      read = { error("Keep exact artwork") }) { _, _ -> error("Keep exact artwork") }.resources.isEmpty())
   }
 
   @Test fun convertedArchivesReceiveTheClosedSelectorSupportedByLocalValidation() {
     val image = png(1)
-    val additions = ForeignTelegramAliases.additions(emptySequence(), listOf(target), nativeLayers = false, check = {},
-      read = { error("No authored resources") }) { _, _ -> image }
+    val additions = ForeignTelegramAliases.build(emptySequence(), listOf(target), nativeLayers = false, check = {},
+      read = { error("No authored resources") }) { _, _ -> image }.resources
     assertEquals(setOf(
       "res/drawable-xxhdpi/$exact.png",
       "nightmode/res/drawable-xxhdpi/$exact.png",

@@ -57,13 +57,6 @@ class PerfectIconRepositoryTest {
 
     fun update(revision: String = "1".repeat(40)) { backend.revision = revision }
 
-    fun fallbackStyle() {
-      files["icons/com.miui.gallery/0.png"] = testPng(2)
-      files["icons/com.miui.gallery/1.png"] = testPng(3)
-      files["themes/HyperOS4/icons/com.miui.gallery/0.png"] = testPng(2)
-      files["themes/HyperOS4/icons/com.miui.gallery/1.png"] = testPng(6)
-    }
-
     fun dynamic(id: String, style: String = "default", tint: Int = 1) {
       val prefix = "themes/$style/layer_animating_icons/$id/"
       files[prefix + "config.xml"] = """<Config><Variables><Variable name="layer0" value="0"/></Variables></Config>""".toByteArray()
@@ -530,71 +523,6 @@ class PerfectIconRepositoryTest {
     } catch (_: CancellationException) { }
     assertArrayEquals(bytes, previous.file.readBytes())
     assertFalse(File(f.root, "generated").listFiles().orEmpty().any { it.extension == "part" })
-  }
-
-  @Test fun fallbackUsesLocalStyleLayersAndSharesVerifiedBlobCacheWithoutNetwork() = runBlocking {
-    val f = Fixture(temporary.newFolder())
-    f.fallbackStyle()
-    val repo = f.repo
-    val catalog = f.sync(repo)!!
-    f.backend.failure = IOException("No network permitted for fallback")
-    assertEquals(catalog.sourceHash, repo.fallbackSourceHash("HyperOS4"))
-    val first = requireNotNull(repo.fallbackIcon("HyperOS4", listOf("missing.component", "com.miui.gallery")))
-    assertEquals(2, first.layers.size)
-    assertArrayEquals(f.files.getValue("icons/com.miui.gallery/0.png"), first.layers[0])
-    assertArrayEquals(f.files.getValue("themes/HyperOS4/icons/com.miui.gallery/1.png"), first.layers[1])
-    val cached = File(f.root, "blobs").listFiles()!!.first { it.readBytes().contentEquals(first.layers[1]) }
-    cached.writeBytes(byteArrayOf(0))
-    val repaired = requireNotNull(repo.fallbackIcon("HyperOS4", listOf("com.miui.gallery")))
-    assertArrayEquals(first.layers[1], repaired.layers[1])
-    assertNull(repo.fallbackIcon("HyperOS4", listOf("unknown.package")))
-    assertEquals(1, f.backend.fetches)
-    assertTrue(File(f.root, "generated").listFiles().isNullOrEmpty())
-  }
-
-  @Test fun fallbackPlansFollowLocalSnapshotChangesAndRejectMixedSourceGeneration() = runBlocking {
-    val f = Fixture(temporary.newFolder())
-    f.fallbackStyle()
-    val repo = f.repo
-    val old = f.sync(repo)!!
-    requireNotNull(repo.fallbackIcon("HyperOS4", listOf("com.miui.gallery"), old.sourceHash))
-    f.files["themes/HyperOS4/icons/com.miui.gallery/1.png"] = testPng(44)
-    f.files["themes/Extra/icons/com.miui.gallery/0.png"] = testPng(2)
-    f.files["themes/Extra/icons/com.miui.gallery/1.png"] = testPng(45)
-    f.update("2".repeat(40))
-    f.time += 5000
-    val updated = f.sync(repo)!!
-    assertNotEquals(old.sourceHash, updated.sourceHash)
-    val fresh = requireNotNull(repo.fallbackIcon("HyperOS4", listOf("com.miui.gallery"), updated.sourceHash))
-    assertArrayEquals(testPng(44), fresh.layers[1])
-    val extra = requireNotNull(repo.fallbackIcon("Extra", listOf("com.miui.gallery")))
-    assertArrayEquals(testPng(45), extra.layers[1])
-    assertTrue(runCatching { repo.fallbackIcon("HyperOS4", listOf("com.miui.gallery"), old.sourceHash) }.isFailure)
-  }
-
-  @Test fun missingFallbackResourcesFailWithoutFetchingOrInventingAStyle() = runBlocking {
-    val f = Fixture(temporary.newFolder())
-    f.fallbackStyle()
-    val repo = f.repo
-    assertTrue(runCatching { repo.fallbackSourceHash("HyperOS4") }.isFailure)
-    assertEquals(0, f.backend.fetches)
-    f.sync(repo)
-    assertTrue(runCatching { repo.fallbackIcon("Uncached", listOf("com.miui.gallery")) }.isFailure)
-    assertEquals(1, f.backend.fetches)
-  }
-
-  @Test fun fallbackRetainsLayerPairsAndHonorsFlatStyleOverrides() = runBlocking {
-    val f = Fixture(temporary.newFolder())
-    f.fallbackStyle()
-    f.files["themes/Flat/icons/com.miui.gallery.png"] = testPng(11)
-    val repo = f.repo
-    f.sync(repo)
-    val layered = requireNotNull(repo.fallbackIcon("HyperOS4", listOf("com.miui.gallery")))
-    assertEquals(2, layered.layers.size)
-    assertArrayEquals(testPng(6), layered.layers.last())
-    val flat = requireNotNull(repo.fallbackIcon("Flat", listOf("com.miui.gallery")))
-    assertEquals(1, flat.layers.size)
-    assertArrayEquals(testPng(11), flat.layers.single())
   }
 
   @Test fun nativeShapeChangesRebuildDerivedOutputsWithoutDownloadingTheSourceAgain() = runBlocking {

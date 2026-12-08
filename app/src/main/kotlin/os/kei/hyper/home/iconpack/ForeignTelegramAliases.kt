@@ -10,10 +10,6 @@ internal object ForeignTelegramAliases {
     val shieldedAuthoredNames: Set<String> = emptySet(),
   )
 
-  fun additions(archive: ZipFile, targets: List<IconPackComponent>, nativeLayers: Boolean, check: () -> Unit,
-    original: (IconPackComponent, dark: Boolean) -> ByteArray?): Map<String, ByteArray> =
-    build(archive, targets, nativeLayers, check, original).resources
-
   fun build(
     archive: ZipFile,
     targets: List<IconPackComponent>,
@@ -31,13 +27,6 @@ internal object ForeignTelegramAliases {
       },
       original = original,
     )
-
-  fun additions(
-    paths: Sequence<String>, targets: List<IconPackComponent>, nativeLayers: Boolean, check: () -> Unit,
-    read: (String) -> ByteArray,
-    original: (IconPackComponent, dark: Boolean) -> ByteArray?,
-  ): Map<String, ByteArray> =
-    build(paths, targets, nativeLayers, check, read, original).resources
 
   fun build(
     paths: Sequence<String>,

@@ -397,23 +397,6 @@ class PerfectIconRepository internal constructor(
     }
   }
 
-  /** Compatibility for one-off callers; batch callers should retain one lookup session. */
-  internal suspend fun fallbackIcon(style: String, names: List<String>, expectedSourceHash: String? = null): FallbackIcon? {
-    val source = openFallbackSession(style)
-    require(expectedSourceHash == null || expectedSourceHash == source.sourceHash) {
-      "Perfect Icons source changed during generation; retry with the current local resources"
-    }
-    return try {
-      source.icon(names).also { source.validate() }
-    } finally { source.close() }
-  }
-
-  internal suspend fun fallbackSourceHash(style: String): String = withContext(ioDispatcher) {
-    mutex.withLock {
-      fallbackIndex(style).snapshot.also { fallbackSourceStamp(it) }.sourceHash
-    }
-  }
-
   private fun fallbackIndex(style: String): FallbackIndex {
     PerfectIconFormat.style(style)
     val stamp = localFileStamp(snapshotFile)

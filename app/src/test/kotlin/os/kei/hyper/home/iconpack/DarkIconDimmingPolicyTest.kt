@@ -48,7 +48,7 @@ class DarkIconDimmingPolicyTest {
     )
   }
 
-  @Test fun generationManifestSchema27RoundTripsDimmingModesAndReadsLegacySchema26() {
+  @Test fun generationManifestRoundTripsDimmingModesAndReadsLegacySchema26() {
     for ((enabled, scope) in listOf(
       false to DarkIconDimmingScope.UNADAPTED_ONLY,
       true to DarkIconDimmingScope.UNADAPTED_ONLY,
@@ -316,7 +316,7 @@ class DarkIconDimmingPolicyTest {
     assertFalse(effectiveStaticAppearanceEnabled(materialPack, IconPackAppearance.LIGHT, true, DarkIconDimmingConfig.OFF))
   }
 
-  @Test fun nonPaletteMamlWithMaskAndBgStaysProtectedAndColorOsNoticeTracksSchema32() {
+  @Test fun nonPaletteMamlWithMaskAndBgStaysProtectedAndColorOsNoticeTracksUnifiedMaskSchema() {
     val customMamlManifest = """
       <?xml version="1.0" encoding="utf-8"?>
       <Icon version="1" width="192" height="192" screenWidth="1080" resDensity="480" frameRate="0">

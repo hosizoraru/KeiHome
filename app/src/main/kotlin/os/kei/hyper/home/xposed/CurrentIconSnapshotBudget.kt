@@ -35,27 +35,6 @@ internal class CurrentIconSnapshotBudget(
     return copied
   }
 
-  /** Copies a streamed ZIP entry whose local header omits uncompressed length, enforcing all shared limits. */
-  fun copyUnbounded(input: InputStream, output: OutputStream): Long {
-    check()
-    require(entries < limits.maxEntries) { "Snapshot entry limit exceeded" }
-    val limit = minOf(limits.maxEntryBytes, limits.maxExpandedBytes - expanded)
-    entries++
-    var copied = 0L
-    while (true) {
-      check()
-      val count = input.read(buffer)
-      check()
-      if (count < 0) break
-      require(count.toLong() <= limit - copied &&
-        count.toLong() <= limits.maxExpandedBytes - expanded) { "Snapshot expansion limit exceeded" }
-      output.write(buffer, 0, count)
-      copied += count
-      expanded += count
-    }
-    return copied
-  }
-
   /** Counts ZIP headers and the central directory as well as compressed payload bytes. */
   fun boundedOutput(output: OutputStream): OutputStream = object : OutputStream() {
     private var written = 0L

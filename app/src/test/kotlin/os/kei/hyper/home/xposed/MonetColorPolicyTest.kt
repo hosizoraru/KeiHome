@@ -47,22 +47,6 @@ class MonetColorPolicyTest {
   }
 
   @Test
-  fun rawOwnershipTreatsMalformedSelectionsAsManualAndComparesArgbBits() {
-    assertTrue(MonetColorPolicy.mayReplaceRaw(true, null, null))
-    assertTrue(MonetColorPolicy.mayReplaceRaw(true, "-1", "4294967295"))
-    assertTrue(MonetColorPolicy.mayReplaceRaw(true, " 4294967295 ", "-1"))
-    assertTrue(MonetColorPolicy.mayReplaceRaw(true, "0", "0"))
-    assertFalse(MonetColorPolicy.mayReplaceRaw(false, "-1", "-1"))
-    assertFalse(MonetColorPolicy.mayReplaceRaw(true, "0", null))
-    assertFalse(MonetColorPolicy.mayReplaceRaw(true, "-1", "broken"))
-    assertFalse(MonetColorPolicy.mayReplaceRaw(true, "-2", "-1"))
-    listOf("", " ", "broken", "4294967296", "#ffffff").forEach { selection ->
-      assertFalse(MonetColorPolicy.mayReplaceRaw(true, selection, null))
-      assertFalse(MonetColorPolicy.mayReplaceRaw(true, selection, selection))
-    }
-  }
-
-  @Test
   fun selectsExactAospPairsForLightAndDarkModes() {
     val palette = mapOf(
       "primary10" to 0xff21005d.toInt(),

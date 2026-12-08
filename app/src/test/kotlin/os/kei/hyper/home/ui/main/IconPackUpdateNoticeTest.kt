@@ -385,7 +385,7 @@ class IconPackUpdateNoticeTest {
     assertTrue(needed(current, pack.copy(source = IconPackSource.Installed("os.test.icons", 2, 200))))
   }
   @Test fun coveredLegacyFallbackNeedsOneRegenerationAfterNativeFallbackFixes() {
-    for (version in listOf(1, 2, 3)) {
+    for (version in 1..5) {
       val legacy = IconBuildInventory.sourceIdentity(pack.copy(
         id = "${pack.id}:system-fallback-v$version:DEFAULT"))
       val applied = source.copy(nativeNames = setOf(target.packageName), buildSource = legacy)

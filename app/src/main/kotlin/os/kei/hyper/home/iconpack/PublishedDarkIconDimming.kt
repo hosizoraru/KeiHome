@@ -346,7 +346,14 @@ internal object PublishedDarkIconDimming {
       name: String,
       val group: PerfectDynamicNight.Group,
       val originals: Map<String, ByteArray>,
-    ) : PreparedArchiveItem(name)
+      replacedPaths: List<String> = emptyList(),
+    ) : PreparedArchiveItem(name, replacedPaths)
+
+    class ExistingDarkAnimating(
+      name: String,
+      val darkPngs: Map<String, ByteArray>,
+      replacedPaths: List<String>,
+    ) : PreparedArchiveItem(name, replacedPaths)
   }
 
   private class ProcessedArchiveItem(
@@ -448,15 +455,30 @@ internal object PublishedDarkIconDimming {
           }
         }
         val hasDedicatedDark = hasNightFolder || hasInlineDarkMode
-        if (!config.shouldDim(hasDedicatedDark) || hasDedicatedDark) {
-          // Live/already-dark animated layer icons keep their authored dark animations intact.
-          return null
+        if (!config.shouldDim(hasDedicatedDark)) return null
+        if (hasDedicatedDark) {
+          val darkPngPaths = collectExistingDarkAnimatingPngPaths(
+            name = name,
+            paths = candidate.groupPaths,
+            read = { path, limit ->
+              if (path.startsWith(prefix)) originals[path.removePrefix(prefix)] else read(path, limit)
+            },
+            check = check,
+          )
+          if (darkPngPaths.isEmpty()) return null
+          val darkPngs = linkedMapOf<String, ByteArray>()
+          for (path in darkPngPaths) {
+            check()
+            val bytes = if (path.startsWith(prefix)) originals[path.removePrefix(prefix)] else read(path, MAX_IMAGE_BYTES)
+            darkPngs[path] = bytes ?: return null
+          }
+          return PreparedArchiveItem.ExistingDarkAnimating(name, darkPngs, darkPngs.keys.toList())
         }
         val blobs = originals.mapValues { (rel, bytes) ->
           PerfectIconBlob(rel, PerfectIconFormat.sha(bytes), bytes.size.toLong())
         }
         val group = PerfectDynamicNight.group(blobs, { originals.getValue(it.path) }, check) ?: return null
-        PreparedArchiveItem.StaticAnimating(name, group, originals)
+        PreparedArchiveItem.StaticAnimating(name, group, originals, dayPaths)
       }
     }
   }
@@ -511,11 +533,24 @@ internal object PublishedDarkIconDimming {
         }
         val rewritten = PerfectDynamicNightSwitch.systemFiles(item.group, item.originals, nightRasters) ?: return null
         val prefix = "layer_animating_icons/${item.name}/"
+        val nightPrefix = "nightmode/layer_animating_icons/${item.name}/"
         val entries = linkedMapOf<String, ByteArray>()
         for ((rel, bytes) in rewritten) {
           entries[prefix + rel] = bytes
         }
-        ProcessedArchiveItem(item.name, entries, emptyList(), isStaticAnimating = true)
+        for ((rel, bytes) in item.originals) {
+          entries[nightPrefix + rel] = nightRasters[rel] ?: bytes
+        }
+        ProcessedArchiveItem(item.name, entries, item.replacedPaths, isStaticAnimating = true)
+      }
+
+      is PreparedArchiveItem.ExistingDarkAnimating -> {
+        val entries = linkedMapOf<String, ByteArray>()
+        for ((path, raw) in item.darkPngs) {
+          check()
+          entries[path] = runCatching { dimPngBytes(raw, paint) }.getOrNull() ?: return null
+        }
+        ProcessedArchiveItem(item.name, entries, item.replacedPaths, isStaticAnimating = true)
       }
     }
   }
@@ -593,5 +628,41 @@ internal object PublishedDarkIconDimming {
   private fun encodePng(bitmap: Bitmap): ByteArray = ByteArrayOutputStream().use { buffer ->
     check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, buffer))
     buffer.toByteArray()
+  }
+
+  /**
+   * Collects existing dark-mode PNG entries for an already-adapted `layer_animating_icons/<name>/`
+   * entry across `nightmode/layer_animating_icons/`, inline `keihome_night/` subtrees, and inline
+   * `NativeMamlPair` selectors so [os.kei.hyper.home.data.DarkIconDimmingScope.ALL] dims every
+   * dark surface consistently.
+   */
+  internal fun collectExistingDarkAnimatingPngPaths(
+    name: String,
+    paths: Collection<String>,
+    read: (String, Int) -> ByteArray?,
+    check: () -> Unit = {},
+  ): List<String> {
+    val pathSet = paths.toSet()
+    val dayPrefix = "layer_animating_icons/$name/"
+    val nightPrefix = "nightmode/$dayPrefix"
+    val darkPaths = linkedSetOf<String>()
+    for (path in pathSet) {
+      when {
+        path.startsWith(nightPrefix) && path.endsWith(".png", ignoreCase = true) -> darkPaths += path
+        path.startsWith(dayPrefix) && path.contains("/keihome_night/") && path.endsWith(".png", ignoreCase = true) ->
+          darkPaths += path
+        path.startsWith(dayPrefix) && path.endsWith("/manifest.xml") -> {
+          val manifest = read(path, MAX_MANIFEST_BYTES) ?: continue
+          val pair = runCatching { NativeMamlPair.parse(manifest, check) }.getOrNull() ?: continue
+          if (pair.dark != pair.light) {
+            val target = path.substringBeforeLast('/') + "/" + pair.dark
+            if (target in pathSet && target.endsWith(".png", ignoreCase = true)) {
+              darkPaths += target
+            }
+          }
+        }
+      }
+    }
+    return darkPaths.toList()
   }
 }

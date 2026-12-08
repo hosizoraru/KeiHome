@@ -33,6 +33,16 @@ internal data class NativeMamlPair(val light: String, val dark: String) {
             image("night.png", "#__darkmode"))) return NativeMamlPair("day.png", "night.png")
         if (elements.drop(1) == listOf(image("day.png", "1"))) return NativeMamlPair("day.png", "day.png")
       }
+      val height = attrs["height"]?.toIntOrNull()
+      if (width in 32..2048 && height != null && height in 32..2048 && attrs == linkedMapOf(
+          "version" to "1", "width" to "$width", "height" to "$height",
+          "frameRate" to "0", "useVariableUpdater" to "DarkMode")) {
+        fun image(path: String, visibility: String) = Element("Image", linkedMapOf(
+          "x" to "0", "y" to "0", "w" to "$width", "h" to "$height",
+          "src" to path, "visibility" to visibility), 2)
+        if (elements.drop(1) == listOf(image("day.png", "not(#__darkmode)"),
+            image("night.png", "#__darkmode"))) return NativeMamlPair("day.png", "night.png")
+      }
       if (width !in 32..512 || attrs["height"] != "$width" ||
         attrs["version"] !in setOf("1", "2") || attrs.keys.any {
           it !in setOf("version", "width", "height", "screenWidth", "resDensity", "extraResources",

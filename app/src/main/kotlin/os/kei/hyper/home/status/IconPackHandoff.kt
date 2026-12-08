@@ -139,6 +139,7 @@ internal object IconPackHandoffs {
     var darkResult: IconPackExportResult? = null
     var merged: File? = null
     var dynamicPortedOwners: Set<String> = emptySet()
+    val preMaskedPaths = hashSetOf<String>()
     val colorOsFallback = if (isNative && colorOsForOtherPacks && pack.colorOsProfile == null) {
       repository.runtimeFallback()
     } else null
@@ -247,6 +248,12 @@ internal object IconPackHandoffs {
                         val name = if (night) "nightmode/${entry.name}" else entry.name
                         if (name in dynamic) return@forEach
                         ImageArchiveZip.copyEntry(output, zip, entry, name, time = 0) { current.ensureActive() }
+                        if (iconMask.enabled &&
+                          entry.name.startsWith("res/drawable-xxhdpi/") &&
+                          entry.name.endsWith(".png")
+                        ) {
+                          preMaskedPaths += name
+                        }
                       }
                     }
                     if (dayFallbackManifest == null && mergedFallbackManifest != null) {
@@ -273,6 +280,7 @@ internal object IconPackHandoffs {
                           val nightPath = "nightmode/${dayEntry.name}"
                           if (nightPath !in dynamic) {
                             ImageArchiveZip.copyEntry(output, dayZip, dayEntry, nightPath, time = 0) { current.ensureActive() }
+                            if (iconMask.enabled) preMaskedPaths += nightPath
                           }
                         }
                         if ((sameArchive || nightEntry == null) && (mask == null || background == null) &&
@@ -282,6 +290,7 @@ internal object IconPackHandoffs {
                         else nightZip.getInputStream(nightEntry).use { it.readBytes() }
                         // HYOS system frontends can ignore a flat PNG override. Their fallback
                         // needs an explicit descriptor even when day and night artwork is equal.
+                        val isDayNightSelector = mask == null || background == null
                         val generated = when {
                           mask != null && background != null ->
                             NativePaletteIcon.entries(name, dayBytes, nightBytes, mask, background)
@@ -292,6 +301,9 @@ internal object IconPackHandoffs {
                         for ((path, bytes) in generated) {
                           if (!path.startsWith("fancy_icons/")) continue
                           ImageArchiveZip.writeBytes(output, path, bytes) { current.ensureActive() }
+                          if (iconMask.enabled && isDayNightSelector && path.endsWith(".png")) {
+                            preMaskedPaths += path
+                          }
                         }
                       }
                     }
@@ -649,21 +661,29 @@ internal object IconPackHandoffs {
                 )
               } else null
               if (maskPlan != null) {
-                val maskingProgress = progress(ColorOsGenerationStage.MASKING)
-                var maskedAny = false
-                PublishedIconCompositeMask.maskBatchParallel(
-                  candidates = maskPlan.candidates.toList(),
-                  mask = maskPlan.mask,
-                  read = { path, limit -> overlay.read(path, limit) { caller.ensureActive() } },
-                  onMasked = { candidate, masked ->
-                    maskedAny = true
-                    if (candidate in overlay.inMemory) overlay.putInMemory(candidate, masked)
-                    else overlay.putSpooled(mapOf(candidate to masked)) { caller.ensureActive() }
-                  },
-                  onProgress = { done, total -> maskingProgress(done, total, "") },
-                  check = { caller.ensureActive() },
+                val stage4Candidates = selectStage4MaskCandidates(
+                  isNative = isNative,
+                  candidates = maskPlan.candidates,
+                  preMaskedPaths = preMaskedPaths,
+                  inMemoryOverlayPaths = overlay.inMemory.keys,
                 )
-                if (maskedAny && !runMonet) writeStage = ColorOsGenerationStage.MASKING
+                if (stage4Candidates.isNotEmpty()) {
+                  val maskingProgress = progress(ColorOsGenerationStage.MASKING)
+                  var maskedAny = false
+                  PublishedIconCompositeMask.maskBatchParallel(
+                    candidates = stage4Candidates,
+                    mask = maskPlan.mask,
+                    read = { path, limit -> overlay.read(path, limit) { caller.ensureActive() } },
+                    onMasked = { candidate, masked ->
+                      maskedAny = true
+                      if (candidate in overlay.inMemory) overlay.putInMemory(candidate, masked)
+                      else overlay.putSpooled(mapOf(candidate to masked)) { caller.ensureActive() }
+                    },
+                    onProgress = { done, total -> maskingProgress(done, total, "") },
+                    check = { caller.ensureActive() },
+                  )
+                  if (maskedAny && !runMonet) writeStage = ColorOsGenerationStage.MASKING
+                }
               }
               maskMs = (System.nanoTime() - maskStartNs) / 1_000_000L
 
@@ -1150,6 +1170,15 @@ internal object IconPackHandoffs {
       it.startsWith("nightmode/fancy_icons/") || it.startsWith("nightmode/layer_animating_icons/")
     }
   }
+
+  internal fun selectStage4MaskCandidates(
+    isNative: Boolean,
+    candidates: Set<String>,
+    preMaskedPaths: Set<String>,
+    inMemoryOverlayPaths: Set<String>,
+  ): List<String> =
+    if (isNative || preMaskedPaths.isEmpty()) candidates.toList()
+    else candidates.filterNot { it in preMaskedPaths && it !in inMemoryOverlayPaths }
 
   private fun xml(value: String) = value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 }

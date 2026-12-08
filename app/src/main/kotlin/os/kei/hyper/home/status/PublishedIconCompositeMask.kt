@@ -2,15 +2,11 @@ package os.kei.hyper.home.status
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Rect
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.OutputStream
 import java.nio.file.Files
 import java.util.concurrent.Callable
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -18,6 +14,7 @@ import os.kei.hyper.home.iconpack.GeneratedIconPng
 import os.kei.hyper.home.iconpack.IconMaskPolicy
 import os.kei.hyper.home.iconpack.IconPackException
 import os.kei.hyper.home.iconpack.IconPackLimits
+import os.kei.hyper.home.iconpack.MaskEdgeStencil
 import os.kei.hyper.home.iconpack.NativeAdaptiveIconMask
 import os.kei.hyper.home.iconpack.NativeIconShapeConfig
 import os.kei.hyper.home.iconpack.NativeLayerConfig
@@ -182,9 +179,8 @@ internal object PublishedIconCompositeMask {
   ) {
     if (candidates.isEmpty()) return
     val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
-    val sharedCoverages = ConcurrentHashMap<Int, EdgeStencil>()
     if (candidates.size < workers * 2) {
-      val scanner = MaskScanner(mask, sharedCoverages)
+      val scanner = MaskScanner(mask)
       var done = 0
       onProgress(0, candidates.size)
       for (candidate in candidates) {
@@ -199,7 +195,7 @@ internal object PublishedIconCompositeMask {
       return
     }
     val batchSize = workers * 4
-    val scanners = ThreadLocal.withInitial { MaskScanner(mask, sharedCoverages) }
+    val scanners = ThreadLocal.withInitial { MaskScanner(mask) }
     val pool = Executors.newFixedThreadPool(workers) { r ->
       Thread(r, "KeiHomeMaskWorker").apply { isDaemon = true }
     }
@@ -339,58 +335,22 @@ internal object PublishedIconCompositeMask {
     }
   }
 
-  internal class EdgeStencil(val indices: IntArray, val alphas: IntArray)
-
   internal class MaskScanner(
     private val mask: NativeAdaptiveIconMask,
-    private val sharedCoverages: ConcurrentHashMap<Int, EdgeStencil>? = null,
   ) {
     private var size = 0
-    private var stencil = EdgeStencil(IntArray(0), IntArray(0))
+    private var stencil: MaskEdgeStencil? = null
     private var pixels = IntArray(0)
 
     fun needsMask(bitmap: Bitmap, check: () -> Unit): Boolean {
       if (size != bitmap.width) {
         size = bitmap.width
         pixels = IntArray(size * size)
-        stencil = sharedCoverages?.computeIfAbsent(size) { rasterizeCoverage(it) }
-          ?: rasterizeCoverage(size)
+        stencil = IconMaskPolicy.edgeStencil(mask, size, size, check)
       }
+      val active = stencil ?: return false
       bitmap.getPixels(pixels, 0, size, 0, 0, size, size)
-      val indices = stencil.indices
-      val alphas = stencil.alphas
-      // Only pixels where mask coverage alpha < 255 can ever be exceeded by a pixel's alpha.
-      for (i in indices.indices) {
-        if ((i and 2047) == 0) check()
-        if ((pixels[indices[i]] ushr 24) > alphas[i]) return true
-      }
-      return false
-    }
-
-    private fun rasterizeCoverage(dimension: Int): EdgeStencil {
-      val array = IntArray(dimension * dimension)
-      val bitmap = Bitmap.createBitmap(dimension, dimension, Bitmap.Config.ARGB_8888)
-      try {
-        Canvas(bitmap).drawPath(mask.pathForBounds(Rect(0, 0, dimension, dimension)),
-          Paint(Paint.ANTI_ALIAS_FLAG))
-        bitmap.getPixels(array, 0, dimension, 0, 0, dimension, dimension)
-      } finally { bitmap.recycle() }
-      var edgeCount = 0
-      for (px in array) {
-        if ((px ushr 24) < 255) edgeCount++
-      }
-      val indices = IntArray(edgeCount)
-      val alphas = IntArray(edgeCount)
-      var out = 0
-      for (i in array.indices) {
-        val alpha = array[i] ushr 24
-        if (alpha < 255) {
-          indices[out] = i
-          alphas[out] = alpha
-          out++
-        }
-      }
-      return EdgeStencil(indices, alphas)
+      return active.exceeds(pixels, check)
     }
   }
 }

@@ -107,8 +107,33 @@ internal data class IconMaskPolicy(
       return output
     }
 
-    private class MaskCoverage(val alpha: IntArray?)
-    private val coverages = WeakHashMap<NativeAdaptiveIconMask, LinkedHashMap<Long, MaskCoverage>>()
+    private class CachedStencil(val stencil: MaskEdgeStencil?)
+    private val stencils = WeakHashMap<NativeAdaptiveIconMask, LinkedHashMap<Long, CachedStencil>>()
+    private const val MAX_SCRATCH_PIXELS = 512 * 512
+    private const val MAX_SCRATCH_SLOTS = 2
+    private val scratchLock = Any()
+    private val scratchPool = ArrayDeque<IntArray>(MAX_SCRATCH_SLOTS)
+
+    private inline fun <T> withScratchPixels(pixelCount: Int, block: (IntArray) -> T): T {
+      val buffer = if (pixelCount <= MAX_SCRATCH_PIXELS) {
+        synchronized(scratchLock) {
+          val index = scratchPool.indexOfFirst { it.size == pixelCount }
+          if (index >= 0) scratchPool.removeAt(index) else null
+        } ?: IntArray(pixelCount)
+      } else {
+        IntArray(pixelCount)
+      }
+      return try {
+        block(buffer)
+      } finally {
+        if (pixelCount <= MAX_SCRATCH_PIXELS) {
+          synchronized(scratchLock) {
+            if (scratchPool.size >= MAX_SCRATCH_SLOTS) scratchPool.removeFirst()
+            scratchPool.addLast(buffer)
+          }
+        }
+      }
+    }
 
     /** Alpha-only intersection; never adds a background or brightens edge pixels. */
     fun clip(bitmap: Bitmap, mask: NativeAdaptiveIconMask?): Bitmap {
@@ -129,7 +154,7 @@ internal data class IconMaskPolicy(
      * Clips [bitmap] to [mask] only when at least one pixel exceeds [mask]'s alpha coverage.
      * Already-shaped artwork (circles, authored transparent bounds, pre-masked PNGs, matching
      * adaptive icons) passes through unchanged without re-multiplying antialiased edges.
-     * When clipping is required, [bitmap] is recycled and the clipped bitmap is returned.
+     * When clipping is required and [recycleSource] is true, [bitmap] is recycled.
      */
     fun clipIfExceeds(
       bitmap: Bitmap,
@@ -139,46 +164,52 @@ internal data class IconMaskPolicy(
     ): Bitmap {
       if (mask == null) return bitmap
       check()
-      val alpha = coverage(mask, bitmap.width, bitmap.height, check) ?: return bitmap
-      val pixels = IntArray(bitmap.width * bitmap.height)
-      bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-      if (pixels.indices.none { Color.alpha(pixels[it]) > alpha[it] }) return bitmap
+      val stencil = edgeStencil(mask, bitmap.width, bitmap.height, check) ?: return bitmap
+      val exceeds = withScratchPixels(bitmap.width * bitmap.height) { pixels ->
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        stencil.exceeds(pixels, check)
+      }
+      if (!exceeds) return bitmap
       check()
       return clip(bitmap, mask).also { if (recycleSource && it !== bitmap) bitmap.recycle() }
     }
 
-    private fun coverage(
+    internal fun edgeStencil(
       mask: NativeAdaptiveIconMask,
       width: Int,
       height: Int,
-      check: () -> Unit,
-    ): IntArray? {
+      check: () -> Unit = {},
+    ): MaskEdgeStencil? {
       val sizeKey = (width.toLong() shl 32) or (height.toLong() and 0xFFFF_FFFFL)
-      synchronized(coverages) {
-        coverages[mask]?.get(sizeKey)?.let { return it.alpha }
+      synchronized(stencils) {
+        stencils[mask]?.get(sizeKey)?.let { return it.stencil }
       }
       check()
       val rendered = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-      val alpha = try {
-        Canvas(rendered).drawPath(mask.pathForBounds(Rect(0, 0, width, height)),
-          Paint(Paint.ANTI_ALIAS_FLAG))
-        IntArray(width * height).also { values ->
+      val stencil = try {
+        Canvas(rendered).drawPath(
+          mask.pathForBounds(Rect(0, 0, width, height)),
+          Paint(Paint.ANTI_ALIAS_FLAG),
+        )
+        withScratchPixels(width * height) { values ->
           rendered.getPixels(values, 0, width, 0, 0, width, height)
-          for (i in values.indices) values[i] = Color.alpha(values[i])
-        }.takeUnless { values -> values.all { it == 255 } }
-      } finally { rendered.recycle() }
-      check()
-      synchronized(coverages) {
-        if (coverages.size >= 8 && !coverages.containsKey(mask)) {
-          coverages.keys.firstOrNull()?.let(coverages::remove)
+          MaskEdgeStencil.build(values)
         }
-        val bySize = coverages.getOrPut(mask) { LinkedHashMap(4, 0.75f, true) }
+      } finally {
+        rendered.recycle()
+      }
+      check()
+      synchronized(stencils) {
+        if (stencils.size >= 8 && !stencils.containsKey(mask)) {
+          stencils.keys.firstOrNull()?.let(stencils::remove)
+        }
+        val bySize = stencils.getOrPut(mask) { LinkedHashMap(4, 0.75f, true) }
         if (bySize.size >= 4 && !bySize.containsKey(sizeKey)) {
           bySize.keys.firstOrNull()?.let(bySize::remove)
         }
-        bySize[sizeKey] = MaskCoverage(alpha)
+        bySize[sizeKey] = CachedStencil(stencil)
       }
-      return alpha
+      return stencil
     }
   }
 }

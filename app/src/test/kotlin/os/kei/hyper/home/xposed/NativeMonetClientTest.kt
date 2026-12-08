@@ -1010,7 +1010,7 @@ class NativeMonetClientTest {
     val input = ByteArrayInputStream(ack())
     val output = ByteArrayOutputStream()
     for ((bits, frame) in listOf(dockOnly to pair, dockOnly to request(),
-      (dockOnly or 16384) to pair, dockOnly to words(magic, 1, 100, 0, 0, 0))) {
+      (dockOnly or 32768) to pair, dockOnly to words(magic, 1, 100, 0, 0, 0))) {
       assertFalse(NativeMonetProtocol.exchangeOnEstablished(input, output, bits, frame,
         onWriteAttempt = { error("unexpected write") }))
     }
@@ -1043,6 +1043,36 @@ class NativeMonetClientTest {
       NativeMonetProtocol.exchangeOnEstablished(ByteArrayInputStream(ack().copyOf(11)),
         ByteArrayOutputStream(), 8193, request())
     }
+  }
+
+  @Test
+  fun launcherHandshakeDiagnosticReportsRecentsWhiteBackingBitCleanly() {
+    val process = NativeMonetProcessIdentity(pid = 1234, startTicks = 5678L)
+    assertEquals(
+      "launcher state=READY pid=1234 start=5678 caps=0x7fff recentsWb=true",
+      formatLauncherHandshakeDiagnostic(
+        os.kei.hyper.home.status.NativeRuntimeState.READY,
+        process,
+        os.kei.hyper.home.status.LauncherRuntimeCapabilities.KNOWN,
+      ),
+    )
+    assertEquals(
+      "launcher state=READY pid=1234 start=5678 caps=0x3fff recentsWb=false",
+      formatLauncherHandshakeDiagnostic(
+        os.kei.hyper.home.status.NativeRuntimeState.READY,
+        process,
+        os.kei.hyper.home.status.LauncherRuntimeCapabilities.KNOWN and
+          os.kei.hyper.home.status.LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING.inv(),
+      ),
+    )
+    assertEquals(
+      "launcher state=UNAVAILABLE pid=0 start=0 caps=none recentsWb=unknown",
+      formatLauncherHandshakeDiagnostic(
+        os.kei.hyper.home.status.NativeRuntimeState.UNAVAILABLE,
+        null,
+        null,
+      ),
+    )
   }
 
   private fun exchange(

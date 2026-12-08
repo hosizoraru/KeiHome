@@ -614,6 +614,7 @@ struct InstalledFlagSnapshot {
     const uint32_t dock = kh_dock_glass_installed;
     const uint32_t glass = kh_launcher_glass_installed;
     const uint32_t search_glass = kh_launcher_search_glass_installed;
+    const uint32_t recents_white_backing = kh_recents_white_backing_installed;
     ~InstalledFlagSnapshot() {
         __atomic_store_n(&kh_monet_installed, monet, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_theme_materials_installed, materials, __ATOMIC_RELEASE);
@@ -621,6 +622,7 @@ struct InstalledFlagSnapshot {
         __atomic_store_n(&kh_dock_glass_installed, dock, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_launcher_search_glass_installed, search_glass, __ATOMIC_RELAXED);
         __atomic_store_n(&kh_launcher_glass_installed, glass, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_recents_white_backing_installed, recents_white_backing, __ATOMIC_RELEASE);
     }
 };
 
@@ -1392,6 +1394,19 @@ int main() {
         assert(!ApplyRequest(&teardown, Request(kNativeMamlZipShareCommand, 1u, 0u, {}), 30u));
         assert(!ApplyRequest(&teardown, Request(kNativeMamlZipReleaseCommand, 1u, 0u, {}), 30u));
         assert(!ApplyRequest(&teardown, Request(kNativeBgThreadPriorityCommand, 1u, 0u, {}), 30u));
+    }
+    {
+        InstalledFlagSnapshot flags;
+        __atomic_store_n(&kh_monet_installed, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_recents_white_backing_installed, 1u, __ATOMIC_RELEASE);
+        assert(InstalledCapabilities() == kNativeRecentsWhiteBackingCapability);
+        assert(GreetingCapabilities() ==
+               (kNativeRecentsWhiteBackingCapability | kNativePersistentChannelCapability));
+        __atomic_store_n(&kh_monet_installed, 1u, __ATOMIC_RELEASE);
+        assert(InstalledCapabilities() ==
+               (kNativeMonetCapability | kNativeRecentsWhiteBackingCapability));
+        __atomic_store_n(&kh_recents_white_backing_installed, 0u, __ATOMIC_RELEASE);
+        assert(InstalledCapabilities() == kNativeMonetCapability);
     }
     TestConcurrentReaders();
     puts("monet identity, capabilities, command isolation, leases and reader lifetime tests passed");

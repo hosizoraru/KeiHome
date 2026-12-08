@@ -590,4 +590,36 @@ class ActiveIconThemeTest {
     assertEquals(4, report.nightResourceCount)
     assertEquals(4, index.countArchiveNightResources(active))
   }
+
+  @Test fun describeReportsActiveArchiveMaskKindAndUnknownWhenIncompleteOrDefault() {
+    val index = reader()
+    assertEquals(SystemIconThemeReport.MaskKind.UNKNOWN, index.describe().maskKind)
+
+    val validTransform = os.kei.hyper.home.iconpack.NativeIconShapeConfig.generated(
+      os.kei.hyper.home.iconpack.NativeAdaptiveIconMask.HYPER_OS4_PATH_DATA,
+    )
+    archive(active, mapOf(
+      "res/drawable-xxhdpi/com.sample.full.png" to png(),
+      os.kei.hyper.home.iconpack.NativeIconShapeConfig.PATH to validTransform,
+    ))
+    assertEquals(SystemIconThemeReport.MaskKind.FULL_MASK, index.describe().maskKind)
+
+    archive(active, mapOf(
+      "res/drawable-xxhdpi/com.sample.legacy.png" to png(),
+      "res/drawable-xxhdpi/icon_mask.png" to png(tag = 1),
+      os.kei.hyper.home.iconpack.NativeIconShapeConfig.PATH to validTransform,
+    ))
+    assertEquals(SystemIconThemeReport.MaskKind.LEGACY, index.describe().maskKind)
+
+    archive(active, mapOf("res/drawable-xxhdpi/com.sample.plain.png" to png()))
+    assertEquals(SystemIconThemeReport.MaskKind.NONE, index.describe().maskKind)
+
+    val bounded = ActiveIconTheme(active, stock, mod, maxEntries = 0.coerceAtLeast(1))
+    archive(active, mapOf(
+      "res/drawable-xxhdpi/com.sample.one.png" to png(),
+      "res/drawable-xxhdpi/com.sample.two.png" to png(tag = 1),
+      os.kei.hyper.home.iconpack.NativeIconShapeConfig.PATH to validTransform,
+    ))
+    assertEquals(SystemIconThemeReport.MaskKind.UNKNOWN, bounded.describe().maskKind)
+  }
 }

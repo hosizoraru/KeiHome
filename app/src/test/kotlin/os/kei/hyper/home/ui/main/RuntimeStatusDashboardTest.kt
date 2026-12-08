@@ -284,6 +284,23 @@ class RuntimeStatusDashboardTest {
       ),
       launcherCapabilityLabelResIds(0xFF),
     )
+    assertEquals(
+      listOf(R.string.runtime_cap_recents_white_backing),
+      launcherCapabilityLabelResIds(os.kei.hyper.home.status.LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING),
+    )
+    assertEquals(
+      listOf(
+        R.string.runtime_cap_monet,
+        R.string.runtime_cap_materials,
+        R.string.runtime_cap_labels,
+        R.string.runtime_cap_dock,
+        R.string.runtime_cap_glass,
+        R.string.runtime_cap_recents_white_backing,
+      ),
+      launcherCapabilityLabelResIds(
+        0xFF or os.kei.hyper.home.status.LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING,
+      ),
+    )
   }
 
   @Test

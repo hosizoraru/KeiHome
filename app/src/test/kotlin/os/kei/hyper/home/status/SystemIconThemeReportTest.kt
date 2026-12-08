@@ -19,8 +19,9 @@ class SystemIconThemeReportTest {
       "2.3:night | \u7248",
       SystemIconThemeReport.StaticAppearanceMode.LIGHT,
       1_700_000_000_000L,
+      SystemIconThemeReport.MaskKind.FULL_MASK,
     )
-    assertEquals(13, report.encode().split(':').size)
+    assertEquals(14, report.encode().split(':').size)
     assertEquals(report, SystemIconThemeReport.decode(report.encode()))
   }
 
@@ -70,10 +71,12 @@ class SystemIconThemeReportTest {
   }
 
   @Test fun providerDefaultMustNotReuseLabelsFromAThemeModule() {
-    val result = inventory.withIdentity(null, "default", true, null)
+    val result = inventory.copy(maskKind = SystemIconThemeReport.MaskKind.FULL_MASK)
+      .withIdentity(null, "default", true, null)
     assertEquals(SystemIconThemeReport.Source.DEFAULT, result.source)
     assertNull(result.title)
     assertNull(result.version)
+    assertEquals(SystemIconThemeReport.MaskKind.UNKNOWN, result.maskKind)
   }
 
   @Test fun decodePreservesBackwardCompatibilityAcrossLegacyFieldCountsAndAppliedOverride() {
@@ -91,10 +94,11 @@ class SystemIconThemeReportTest {
       version = "1.0",
       staticAppearanceMode = SystemIconThemeReport.StaticAppearanceMode.PAUSED_PRIMARY,
       appliedAtMillisOverride = 1_750_000_000_000L,
+      maskKind = SystemIconThemeReport.MaskKind.LEGACY,
     )
     assertEquals(1_750_000_000_000L, full.appliedAtMillis)
     val fields = full.encode().split(':')
-    assertEquals(13, fields.size)
+    assertEquals(14, fields.size)
     assertEquals(
       full.copy(
         localId = null,
@@ -103,6 +107,7 @@ class SystemIconThemeReportTest {
         version = null,
         staticAppearanceMode = SystemIconThemeReport.StaticAppearanceMode.NONE,
         appliedAtMillisOverride = null,
+        maskKind = SystemIconThemeReport.MaskKind.UNKNOWN,
       ),
       SystemIconThemeReport.decode(fields.take(7).joinToString(":")),
     )
@@ -112,6 +117,7 @@ class SystemIconThemeReportTest {
         version = null,
         staticAppearanceMode = SystemIconThemeReport.StaticAppearanceMode.NONE,
         appliedAtMillisOverride = null,
+        maskKind = SystemIconThemeReport.MaskKind.UNKNOWN,
       ),
       SystemIconThemeReport.decode(fields.take(9).joinToString(":")),
     )
@@ -120,6 +126,7 @@ class SystemIconThemeReportTest {
         version = null,
         staticAppearanceMode = SystemIconThemeReport.StaticAppearanceMode.NONE,
         appliedAtMillisOverride = null,
+        maskKind = SystemIconThemeReport.MaskKind.UNKNOWN,
       ),
       SystemIconThemeReport.decode(fields.take(10).joinToString(":")),
     )
@@ -127,6 +134,12 @@ class SystemIconThemeReportTest {
     assertEquals(SystemIconThemeReport.StaticAppearanceMode.PAUSED_PRIMARY,
       SystemIconThemeReport.decode(fields.take(12).joinToString(":"))?.staticAppearanceMode)
     assertNull(SystemIconThemeReport.decode(fields.take(12).joinToString(":"))?.appliedAtMillisOverride)
+    assertEquals(SystemIconThemeReport.MaskKind.UNKNOWN,
+      SystemIconThemeReport.decode(fields.take(13).joinToString(":"))?.maskKind)
     assertEquals(full, SystemIconThemeReport.decode(full.encode()))
+    for (kind in listOf(SystemIconThemeReport.MaskKind.FULL_MASK, SystemIconThemeReport.MaskKind.NONE)) {
+      val variant = full.copy(maskKind = kind)
+      assertEquals(variant, SystemIconThemeReport.decode(variant.encode()))
+    }
   }
 }

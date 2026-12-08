@@ -34,6 +34,52 @@ class RuntimeStatusReportTest {
       RuntimeStatusInbox.logStatusChange(unavailable, record)
       RuntimeStatusInbox.logStatusChange(ready, record)
       assertEquals(listOf(formatStatusLogLine(ready), summary, formatStatusLogLine(ready)), logged)
+      assertEquals(
+        "Launcher runtime READY user=${ready.userId} module=${ready.moduleVersion}" +
+          " pid=9700 start=3210 capabilities=0x4000 nativeStale=true",
+        formatStatusLogLine(ready.copy(launcherCapabilities = LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING),
+          nativeStale = true),
+      )
+      assertEquals(
+        "Launcher runtime READY user=${ready.userId} module=${ready.moduleVersion} pid=9700 start=3210",
+        formatStatusLogLine(ready, nativeStale = false),
+      )
+
+      val themeLogged = mutableListOf<String>()
+      var acceptThemes = false
+      val recordTheme: (String) -> Boolean = {
+        if (acceptThemes) {
+          themeLogged += it
+          true
+        } else false
+      }
+      val fullMaskTheme = SystemIconThemeReport(
+        source = SystemIconThemeReport.Source.THEME,
+        title = "Private Title",
+        archivePath = "/data/system/theme/icons",
+        resourceCount = 42,
+        nightResourceCount = 12,
+        complete = true,
+        revision = "rev:1",
+        localId = "secret-local-id",
+        staticAppearanceMode = SystemIconThemeReport.StaticAppearanceMode.LIGHT,
+        maskKind = SystemIconThemeReport.MaskKind.FULL_MASK,
+      )
+      RuntimeStatusInbox.logThemeChange(fullMaskTheme, recordTheme)
+      assertTrue(themeLogged.isEmpty())
+      acceptThemes = true
+      RuntimeStatusInbox.logThemeChange(fullMaskTheme, recordTheme)
+      RuntimeStatusInbox.logThemeChange(fullMaskTheme.copy(revision = "rev:2"), recordTheme)
+      val legacyTheme = fullMaskTheme.copy(maskKind = SystemIconThemeReport.MaskKind.LEGACY)
+      RuntimeStatusInbox.logThemeChange(legacyTheme, recordTheme)
+      assertEquals(
+        listOf(
+          "Active icon theme source=THEME resources=42 night=12 mask=FULL_MASK static=LIGHT complete=true",
+          "Active icon theme source=THEME resources=42 night=12 mask=LEGACY static=LIGHT complete=true",
+        ),
+        themeLogged,
+      )
+      assertFalse(themeLogged.any { it.contains("Private Title") || it.contains("secret-local-id") || it.contains("/data/") })
     } finally {
       RuntimeStatusInbox.resetLogForTests()
     }
@@ -93,15 +139,20 @@ class RuntimeStatusReportTest {
 
   @Test fun capabilitiesAllowZeroAndRequireKnownBitsAndAResidentLauncherIdentity() {
     assertEquals(8192, LauncherRuntimeCapabilities.PERSISTENT_CHANNEL)
-    assertEquals(16383, LauncherRuntimeCapabilities.KNOWN)
+    assertEquals(16384, LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING)
+    assertEquals(32767, LauncherRuntimeCapabilities.KNOWN)
     for (bits in 0..LauncherRuntimeCapabilities.KNOWN) {
       val report = ready.copy(launcherCapabilities = bits)
       if ((bits and 64 == 0 || bits and 16 != 0) && (bits and 128 == 0 || bits and 40 == 40))
         assertEquals(report, RuntimeStatusReport.decode(report.encode()))
       else assertNull("Extension capability needs its base capabilities: $bits", RuntimeStatusReport.decode(report.encode()))
     }
-    for (bits in listOf(-2, Int.MIN_VALUE, 64, 65, 128, 16384, Int.MAX_VALUE))
+    for (bits in listOf(-2, Int.MIN_VALUE, 64, 65, 128, 32768, Int.MAX_VALUE))
       assertNull(RuntimeStatusReport.decode(ready.copy(launcherCapabilities = bits).encode()))
+    val recentsReport = ready.copy(launcherCapabilities = LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING)
+    assertEquals(true, recentsReport.supportsLauncherCapability(LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING))
+    assertEquals(false, ready.copy(launcherCapabilities = 16383)
+      .supportsLauncherCapability(LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING))
     for (unbound in listOf(
       ready.copy(launcherPid = null, launcherStartTicks = null),
       ready.copy(launcherPid = 0), ready.copy(launcherStartTicks = 0),

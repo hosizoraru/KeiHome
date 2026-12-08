@@ -16,6 +16,12 @@ import tempfile
 import zipfile
 
 
+MAX_ENTRIES = 100_000
+MAX_COMPRESSION_RATIO = 512
+MAX_CATALOG_BYTES = 16 * 1024 * 1024
+MAX_PACKS = 32
+
+
 def digest_file(path):
     with path.open('rb') as source:
         return hashlib.file_digest(source, 'sha256').hexdigest()
@@ -79,10 +85,22 @@ def pack(inputs, output):
                     raise ValueError('Object roundtrip failed')
                 table[digest] = [entry.header_offset + 30 + name_len + extra_len,
                                  entry.compress_size, entry.file_size]
+        if len(profiles) > MAX_PACKS:
+            raise ValueError('Too many builtin packs')
+        if len(table) > MAX_ENTRIES:
+            raise ValueError('Builtin object count exceeds limit')
+        for profile in profiles:
+            if len(profile['paths']) > MAX_ENTRIES:
+                raise ValueError('Builtin pack path count exceeds limit')
+        for digest, (_, compressed, raw) in table.items():
+            if compressed <= 0 or raw > compressed * MAX_COMPRESSION_RATIO:
+                raise ValueError('Builtin object compression ratio exceeds limit')
         catalog = {'schema': 1, 'blobBytes': blob.stat().st_size,
                    'blobSha256': digest_file(blob),
                    'objects': table, 'packs': profiles}
         encoded = json.dumps(catalog, sort_keys=True, separators=(',', ':')).encode()
+        if len(encoded) > MAX_CATALOG_BYTES:
+            raise ValueError('Builtin catalog exceeds 16 MiB limit')
         (stage / 'catalog.json').write_bytes(encoded)
         # Gradle owns this output directory; never write back into original packs.
         output.mkdir(exist_ok=True)

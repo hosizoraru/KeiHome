@@ -88,6 +88,27 @@ class SharedBuiltinTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 module.pack([source], root / 'output')
 
+    def test_enforces_catalog_size_and_compression_ratio_limits(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = self.source(root, 'one.zip')
+            original_max_catalog = module.MAX_CATALOG_BYTES
+            try:
+                module.MAX_CATALOG_BYTES = 16
+                with self.assertRaisesRegex(ValueError, '16 MiB'):
+                    module.pack([source], root / 'output')
+            finally:
+                module.MAX_CATALOG_BYTES = original_max_catalog
+
+            compressible = self.source(root, 'ratio.zip', {'res/drawable/zeroes.png': b'\x00' * 4096})
+            original_ratio = module.MAX_COMPRESSION_RATIO
+            try:
+                module.MAX_COMPRESSION_RATIO = 2
+                with self.assertRaisesRegex(ValueError, 'compression ratio'):
+                    module.pack([compressible], root / 'output')
+            finally:
+                module.MAX_COMPRESSION_RATIO = original_ratio
+
 
 if __name__ == '__main__':
     unittest.main()

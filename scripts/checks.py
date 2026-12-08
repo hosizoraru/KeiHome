@@ -75,7 +75,11 @@ GROUPS = {
     "telegram-icons-device": ("device", "APK/native Telegram channel export and preservation", (
         "os.kei.hyper.home.iconpack.TelegramChannelCompletionDeviceTest",)),
     "ui-i18n": ("device", "Localized input semantics, clear behavior and search callbacks", (UI + "LocalizedInputFieldTest",)),
-    "i18n": ("python", "Resource XML, locale coverage and formatter compatibility (stdlib only)", ()),
+    "i18n": ("python", "Resource XML, locale coverage and formatter compatibility (stdlib only)", (
+        "scripts/i18n/check_resources.py",)),
+    "coloros-tools": ("python", "ColorOS sync, import, and builtin packing unit tests (Pillow)", (
+        "-m", "unittest", "scripts/tests/test_sync_coloros_resources.py",
+        "scripts/tests/test_import_coloros_icons.py", "scripts/tests/test_pack_builtin_icons.py")),
     "release-notes": ("jvm", "Fresh installs, real upgrades, skipped releases and acknowledgment", (
         "ReleaseNotesPolicyTest", "ReleaseNotesMarkdownTest")),
     "ui-release-notes": ("device", "Changelog navigation, persistence, disclosures and large text", (
@@ -224,8 +228,8 @@ def command_for(group, serial, method):
     kind, _, classes = GROUPS[group]
     if kind == "python":
         if method:
-            raise ValueError("--method is not supported for the i18n resource audit")
-        return [sys.executable, "scripts/i18n/check_resources.py"]
+            raise ValueError(f"--method is not supported for Python check group '{group}'")
+        return [sys.executable, *classes]
     if method and len(classes) != 1:
         raise ValueError("--method requires a group containing exactly one test class")
     if kind == "device":

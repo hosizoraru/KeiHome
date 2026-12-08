@@ -49,6 +49,9 @@ ROOT = Path(__file__).resolve().parents[1]
 FRAMEWORK_SHA256 = "52c4783bc6027756b56dcb7780d838dd4b36b9726b28f4db2f0a03d49237a0ae"
 FRAMEWORK_RES_SHA256 = "95c073a32364ac6eda8bad781f3fbd40aa968b750ccf2e9fecb72a9e3d467831"
 DOTTED_NAME = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*\Z")
+MULTI_CELL_RUNTIME_RE = re.compile(r"_(?:1x2|2x1|2x2)\Z")
+MAX_MANIFEST_ENTRIES = 10_000
+MAX_MANIFEST_BYTES = 8 * 1024 * 1024
 SOURCE_KEYS = ("recfg", "recbg", "rec_night", "mat", "peb", "day", "nsd", "cat")
 DARK_MULTIPLIER = 214
 
@@ -75,7 +78,7 @@ def sha256(data: bytes) -> str:
 
 
 def json_bytes(value: object) -> bytes:
-    return (json.dumps(value, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
+    return (json.dumps(value, ensure_ascii=True, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8")
 
 
 def xml_bytes(root: ET.Element) -> bytes:
@@ -195,20 +198,30 @@ class SourceTree:
                     record["decode_error"] = str(failure)
             self.files[key] = record
         self.firmware_files, self.firmware_images = dict(self.files), dict(self.images)
+        self.firmware_by_pkg: dict[str, list[str]] = {}
+        for key in self.firmware_files:
+            if "/" in key:
+                self.firmware_by_pkg.setdefault(key.split("/", 1)[0], []).append(key)
         self.runtime_files, self.runtime_images = {}, {}
         if runtime is not None:
+            runtime_pkgs: set[str] = set()
             for directory in sorted(runtime.iterdir()):
                 # Cache staging directories and macOS metadata are not icon packages.
                 if not directory.is_dir() or not DOTTED_NAME.fullmatch(directory.name):
                     continue
                 if directory.is_symlink():
                     raise ValueError("Symlink runtime package")
-                self.packages = sorted(set(self.packages) | {directory.name})
+                pkg_added = False
                 for path in sorted(directory.glob("*.png")):
                     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.]*", path.stem):
                         continue
+                    # 1x2 / 2x1 / 2x2 runtime artwork is never exported for 1x1 launcher tiles;
+                    # skipping them prevents bloating source_files past Android's 8 MiB manifest cap.
+                    if MULTI_CELL_RUNTIME_RE.search(path.stem):
+                        continue
                     if path.is_symlink() or not 24 <= path.stat().st_size <= 4 * 1024 * 1024:
                         raise ValueError("Unsupported runtime icon file")
+                    pkg_added = True
                     key = f"{directory.name}/{path.name}"
                     data = path.read_bytes()
                     with Image.open(io.BytesIO(data)) as image:
@@ -220,6 +233,10 @@ class SourceTree:
                     self.runtime_images[key] = path
                     if len(self.runtime_files) > 50000:
                         raise ValueError("Runtime icon count limit")
+                if pkg_added:
+                    runtime_pkgs.add(directory.name)
+            if runtime_pkgs:
+                self.packages = sorted(set(self.packages) | runtime_pkgs)
             self.inputs["runtime"] = {"directory": runtime.name, "file_count": len(self.runtime_files),
                                       "inventory_sha256": sha256(json_bytes(self.runtime_files))}
         self.fancy_manifests: dict[str, list[dict]] = {}
@@ -258,19 +275,19 @@ class SourceTree:
         for key, record in self.runtime_files.items():
             runtime_by_pkg.setdefault(key.split("/", 1)[0], []).append((key, record))
         for pkg, entries in runtime_by_pkg.items():
-            prefix = pkg + "/"
             # Atomic per-package override: a third-party package replaced by runtime cache
             # drops all firmware files (no mixed day=runtime / night=firmware sources).
             # A preset package uses firmware exclusively unless firmware has zero files for it.
+            firmware_keys = self.firmware_by_pkg.get(pkg, ())
             if pkg not in preset_set:
-                for old_key in [k for k in self.files if k.startswith(prefix)]:
+                for old_key in firmware_keys:
                     self.files.pop(old_key, None)
                     self.images.pop(old_key, None)
                 for key, record in entries:
                     self.files[key] = record
                     if key in self.runtime_images:
                         self.images[key] = self.runtime_images[key]
-            elif not any(k.startswith(prefix) for k in self.files):
+            elif not firmware_keys:
                 for key, record in entries:
                     self.files[key] = record
                     if key in self.runtime_images:
@@ -865,7 +882,12 @@ def export_pack(tree: SourceTree, args: argparse.Namespace, style_id: str, art: 
                                source_proof.get("sourceSha256") == FRAMEWORK_RES_SHA256):
         manifest["fallback"] = {"kind": "coloros-classic-v1" if style_id == "classic" else "coloros-style-v1",
                                 "mask": "coloros-mask.png"}
-    files["coloros-source-manifest.json"] = json_bytes(manifest)
+    if len(records) > MAX_MANIFEST_ENTRIES:
+        raise ValueError(f"Manifest entries ({len(records)}) exceed ColorOsPackProfile limit ({MAX_MANIFEST_ENTRIES})")
+    manifest_bytes = json_bytes(manifest)
+    if len(manifest_bytes) > MAX_MANIFEST_BYTES:
+        raise ValueError(f"coloros-source-manifest.json ({len(manifest_bytes)} B) exceeds 8 MiB ColorOsPackProfile limit")
+    files["coloros-source-manifest.json"] = manifest_bytes
     suffix = f"-{args.name_suffix}" if args.name_suffix else ""
     name = f"coloros-{style_id}-art-{'on' if art == 'on' else 'off'}{suffix}.zip"
     path = args.output / name

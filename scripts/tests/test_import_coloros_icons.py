@@ -621,6 +621,20 @@ class ImportColorOSIconsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "excluded package"):
             self.export(extra=["--exclude-packages", str(exclusions), "--aliases", str(bad_target_alias)])
 
+    def test_runtime_multicell_layouts_are_skipped_and_manifest_size_guard_enforced(self):
+        runtime = self.root / "runtime"
+        (runtime / "com.third.party").mkdir(parents=True)
+        for leaf in ("recfg.png", "recfg_1x2.png", "recfg_2x1.png", "recfg_2x2.png", "monochrome_2x2.png"):
+            Image.new("RGBA", (4, 4), (4, 5, 6, 255)).save(runtime / "com.third.party" / leaf)
+        tree = IMPORTER.SourceTree(self.source, self.root / "allApps.xml",
+                                   self.root / "oplus-framework.jar", runtime)
+        self.assertIn("com.third.party/recfg.png", tree.runtime_files)
+        for skipped in ("recfg_1x2.png", "recfg_2x1.png", "recfg_2x2.png", "monochrome_2x2.png"):
+            self.assertNotIn(f"com.third.party/{skipped}", tree.runtime_files)
+        with patch.object(IMPORTER, "MAX_MANIFEST_BYTES", 1024):
+            with self.assertRaisesRegex(ValueError, "ColorOsPackProfile limit"):
+                self.export()
+
 
 if __name__ == "__main__":
     unittest.main()

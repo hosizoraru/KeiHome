@@ -156,6 +156,20 @@ internal data class IconPackEntry(
   val dark: IconPackArtwork? = null,
 ) {
   fun artwork(darkMode: Boolean): IconPackArtwork? = if (darkMode) dark else light
+
+  /**
+   * True when this entry declares distinct dark artwork or a shared Archive variant explicitly
+   * targeting night mode (such as `res/drawable-night/` or `nightmode/`).
+   */
+  fun hasDedicatedNightArtwork(): Boolean {
+    val darkArtwork = dark ?: return false
+    if (darkArtwork != light) return true
+    return darkArtwork is IconPackArtwork.Archive &&
+      (darkArtwork.variants.asSequence() + darkArtwork.layers.asSequence().flatten()).any {
+        it.qualifiers.unsupported.isEmpty() &&
+          (it.qualifiers.night == IconNightMode.DARK || it.path.startsWith("nightmode/"))
+      }
+  }
 }
 
 internal data class IconPackDescription(

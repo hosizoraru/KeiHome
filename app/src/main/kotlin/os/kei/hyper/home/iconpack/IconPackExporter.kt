@@ -35,6 +35,7 @@ internal data class IconPackExportResult(
   val nativeAdaptationTargets: Set<IconPackComponent> = emptySet(),
   val mappedRules: Map<String, IconMappingRule> = emptyMap(),
   val darkAdaptedNames: Set<String> = emptySet(),
+  val nativelyDimmedNames: Set<String> = emptySet(),
 )
 
 internal class IconPackExporter(private val context: Context, private val limits: IconPackLimits,
@@ -185,6 +186,7 @@ internal class IconPackExporter(private val context: Context, private val limits
     val nativeAdaptationTargets: Set<IconPackComponent>,
     val fallbackPaletteNames: Set<String>,
     val mappedRules: Map<String, IconMappingRule>,
+    val nativelyDimmedNames: Set<String> = emptySet(),
   )
 
   internal fun nativeSourceFile(pack: IconPackDescriptor): File {
@@ -361,6 +363,7 @@ internal class IconPackExporter(private val context: Context, private val limits
         val monochromeBackgrounds = linkedMapOf<String, ByteArray>()
         val fallbackPaletteNames = linkedSetOf<String>()
         val darkAdaptedNames = linkedSetOf<String>()
+        val nativelyDimmedNames = linkedSetOf<String>()
         val colorOsPackages = linkedSetOf<String>()
         val nativeAdaptationTargets = linkedSetOf<IconPackComponent>()
         val mappedRules = linkedMapOf<String, IconMappingRule>()
@@ -368,19 +371,19 @@ internal class IconPackExporter(private val context: Context, private val limits
         val fallback = colorOs?.let { ColorOsFallbackRenderer(context, style = it.style,
           sources = colorOsSources ?: ColorOsFallbackRenderer.Sources(context)) }
         val systemNames = linkedSetOf<String>()
+        val maskShape = maskPolicy?.resolve(null)
         val mask = colorOs?.read(colorOs.maskPath, check)?.let { bytes ->
           GeneratedIconPng.squareSize(bytes)
           BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw IconPackException("Invalid ColorOS shape mask")
         }
-        // Material fallback artwork is inset to 0.8375 so the full-canvas maskOutput() shape never
-        // touches its corners; supply coloros-mask.png so ColorOsFallbackRenderer clips the inset rect.
-        val colorOsFallbackMask = mask?.takeIf { colorOs.style == "material" }
+        val colorOsFallbackMask = mask?.takeIf {
+          colorOs != null && ColorOsNativeDarkPolicy.requiresStyleMaskOnFallback(colorOs.style, hasExternalMask = maskShape != null)
+        }
         fun encodePng(bitmap: Bitmap): ByteArray = try {
           ByteArrayOutputStream().also {
             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IconPackException("PNG encoding failed")
           }.toByteArray()
         } finally { bitmap.recycle() }
-        val maskShape = maskPolicy?.resolve(null)
         fun scaledPng(bitmap: Bitmap): ByteArray {
           val scaled = Bitmap.createScaledBitmap(bitmap, sizePx, sizePx, true)
           val owned = if (scaled === bitmap) bitmap.copy(Bitmap.Config.ARGB_8888, false) else scaled
@@ -444,7 +447,8 @@ internal class IconPackExporter(private val context: Context, private val limits
                 val png = try {
                   outcome = renderer.renderResolved(resolutions[target], target, sizePx, check)
                   val missingMode = if (pack.colorOsProfile != null) {
-                    entry == null || entry.artwork(darkMode) == null
+                    entry == null || (entry.artwork(darkMode) == null &&
+                      !(darkMode && entry.light != null && pack.colorOsProfile.dimsUnadaptedPackIconInDark))
                   } else {
                     entry == null || (entry.light == null && entry.dark == null)
                   }
@@ -468,8 +472,11 @@ internal class IconPackExporter(private val context: Context, private val limits
                   skipped += IconPackExportSkip(target, "No static artwork for this mode")
                   continue
                 }
+                val fallbackDimmed = usedColorOsFallback && darkMode && colorOs != null &&
+                  ColorOsNativeDarkPolicy.dimsFallbackInDark(colorOs.style)
+                val nativelyDimmed = darkMode && (outcome?.usedNativeColorOsDimming == true || fallbackDimmed)
                 val hasDistinctDarkSource = darkMode && (
-                  outcome?.hasDistinctDarkSource == true || usedSystemFallback || usedColorOsFallback
+                  outcome?.hasDistinctDarkSource == true || usedSystemFallback || fallbackDimmed
                 )
                 val resolvedRule = (outcome?.resolvedRule ?: resolutions[target]?.rule)
                   ?.takeIf {
@@ -483,17 +490,20 @@ internal class IconPackExporter(private val context: Context, private val limits
                   write(name, png)
                   if (resolvedRule != null) mappedRules[name] = resolvedRule
                   if (hasDistinctDarkSource) darkAdaptedNames += name
+                  if (nativelyDimmed) nativelyDimmedNames += name
                 }
                 if (common != null && !packageWritten && validPkg) {
                   write(pkg, png)
                   if (resolvedRule != null) mappedRules[pkg] = resolvedRule
                   if (hasDistinctDarkSource) darkAdaptedNames += pkg
+                  if (nativelyDimmed) nativelyDimmedNames += pkg
                   packageWritten = true
                 }
                 if (target.className == null && !packageWritten && validPkg) {
                   write(pkg, png)
                   if (resolvedRule != null) mappedRules[pkg] = resolvedRule
                   if (hasDistinctDarkSource) darkAdaptedNames += pkg
+                  if (nativelyDimmed) nativelyDimmedNames += pkg
                 }
                 if (usedSystemFallback) {
                   validActivityName?.let(systemNames::add)
@@ -571,7 +581,7 @@ internal class IconPackExporter(private val context: Context, private val limits
           monochrome = monochrome, paletteBackground = paletteBackground, monochromeBackgrounds = monochromeBackgrounds,
           fallbackPaletteNames = fallbackPaletteNames, colorOsPackages = colorOsPackages,
           nativeAdaptationTargets = nativeAdaptationTargets, mappedRules = mappedRules,
-          darkAdaptedNames = darkAdaptedNames)
+          darkAdaptedNames = darkAdaptedNames, nativelyDimmedNames = nativelyDimmedNames)
       } finally {
         nested.delete()
         if (!success) archive.delete()
@@ -681,6 +691,7 @@ internal class IconPackExporter(private val context: Context, private val limits
       nativeAdaptationTargets = extra?.nativeAdaptationTargets.orEmpty(),
       fallbackPaletteNames = combinedPaletteNames,
       mappedRules = combinedRules,
+      nativelyDimmedNames = extra?.nativelyDimmedNames.orEmpty(),
     )
   }
 
@@ -758,6 +769,7 @@ internal class IconPackExporter(private val context: Context, private val limits
         nativeAdaptationTargets = overlayResult.nativeAdaptationTargets,
         fallbackPaletteNames = overlayResult.fallbackPaletteNames,
         mappedRules = overlayResult.mappedRules,
+        nativelyDimmedNames = overlayResult.nativelyDimmedNames,
       )
     } finally {
       nested.delete()
@@ -847,9 +859,13 @@ internal class IconPackExporter(private val context: Context, private val limits
       NativeMamlMonet.read(entry, check) { path ->
         overlay.read(path, 4 * 1024 * 1024, check) ?: byteArrayOf()
       }?.use { artwork ->
-        // The source is fancy-only. Do not duplicate its two PNGs into additional static trees.
-        val generated = NativePaletteIcon.entries(name, artwork.light, artwork.dark,
-          png(artwork.foreground), png(artwork.background)).filterKeys { it.startsWith(root) }
+        // Provide flat fallbacks only when absent in overlay so NativeAppearanceVariants can flatten without colliding.
+        val dayFlat = "res/drawable-xxhdpi/$name.png"
+        val nightFlat = "nightmode/$dayFlat"
+        val includeFlat = !overlay.contains(dayFlat) && !overlay.contains(nightFlat)
+        val rawEntries = NativePaletteIcon.entries(name, artwork.light, artwork.dark,
+          png(artwork.foreground), png(artwork.background))
+        val generated = if (includeFlat) rawEntries else rawEntries.filterKeys { it.startsWith(root) }
         overlay.excludeReplaced(originalPaths, generated.keys)
         overlay.putSpooled(generated, check)
         paletteNames += name
@@ -863,6 +879,7 @@ internal class IconPackExporter(private val context: Context, private val limits
     val nativeAdaptationTargets: Set<IconPackComponent>,
     val paletteNames: Set<String>,
     val mappedRules: Map<String, IconMappingRule> = emptyMap(),
+    val nativelyDimmedNames: Set<String> = emptySet(),
   )
 
   /** Add only uncovered names; supplied native animations, night trees and artwork stay authoritative. */
@@ -969,6 +986,7 @@ internal class IconPackExporter(private val context: Context, private val limits
         },
         paletteNames = addedPaletteNames,
         mappedRules = (night.mappedRules + day.mappedRules).filterKeys { it in addedNames },
+        nativelyDimmedNames = night.nativelyDimmedNames.filterTo(linkedSetOf()) { it in addedNames },
       )
     } finally { day.archive.delete(); night?.archive?.delete() }
   }

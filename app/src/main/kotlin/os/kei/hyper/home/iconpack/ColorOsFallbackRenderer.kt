@@ -96,11 +96,13 @@ internal class ColorOsFallbackRenderer(
   fun renderExtra(
     icon: ExtraIcon, target: IconPackComponent, sizePx: Int,
     mask: NativeAdaptiveIconMask? = null, original: Boolean = false,
-    extraStyle: ExtraIconStyle = ExtraIconStyle.DEFAULT, check: () -> Unit = {},
+    extraStyle: ExtraIconStyle = ExtraIconStyle.DEFAULT,
+    colorOsMask: Bitmap? = null,
+    check: () -> Unit = {},
   ): Bitmap? {
     if (!icon.accepts(target)) return null
     if (!original && extraStyle.assetDir != null) {
-      ExtraIcons.renderBundled(context, icon, extraStyle, sizePx, mask, check)?.let { return it }
+      ExtraIcons.renderBundled(context, icon, extraStyle, sizePx, mask, colorOsMask = colorOsMask, check = check)?.let { return it }
     }
     val resolved = target.copy(className = target.className ?: icon.activity)
     val flat = load(resolved, false, sizePx, null, false, check,
@@ -160,7 +162,7 @@ internal class ColorOsFallbackRenderer(
         layoutDirection = configuration.layoutDirection
       }
       if (extra != null) return renderExtraLayer(drawable, extra, sizePx, check)
-      return rasterize(drawable, dimAtNight && dark && style == "classic", sizePx, mask,
+      return rasterize(drawable, dimAtNight && dark && ColorOsNativeDarkPolicy.dimsFallbackInDark(style), sizePx, mask,
         resources.displayMetrics.density, monochrome, check)
     } catch (cancelled: CancellationException) {
       throw cancelled
@@ -332,7 +334,21 @@ internal class ColorOsFallbackRenderer(
             }
             ColorOsFlatArtworkGeometry.FlatKind.OPAQUE_FULL -> drawLayer(canvas, drawable, bounds, dark, check)
           }
-        } else drawLayer(canvas, drawable, bounds, dark, check)
+        } else {
+          if (adaptive.background == null && adaptive.foreground == null) {
+            throw Unavailable(SkipReason.MISSING_ICON)
+          }
+          val saved = canvas.save()
+          try {
+            canvas.clipRect(bounds)
+            canvas.drawColor(Color.BLACK)
+            val inner = adaptiveBounds(extent).apply { offset(offset, offset) }
+            adaptive.background?.let { drawLayer(canvas, it, inner, dark, check) }
+            adaptive.foreground?.let { drawLayer(canvas, it, inner, dark, check) }
+          } finally {
+            canvas.restoreToCount(saved)
+          }
+        }
       } else if (adaptive != null) {
         if (adaptive.background == null && adaptive.foreground == null) {
           throw Unavailable(SkipReason.MISSING_ICON)

@@ -159,13 +159,7 @@ internal class TelegramChannelIcons(entries: List<IconPackEntry>, private val en
     fun isDefaultTarget(target: IconPackComponent): Boolean = aliasPriority(target) != null
 
     /** A shared compiled drawable needs the caller's resource-aware proof instead. */
-    fun declaredNight(entry: IconPackEntry): Boolean =
-      (entry.dark != null && entry.dark != entry.light) ||
-        listOfNotNull(entry.light, entry.dark).filterIsInstance<IconPackArtwork.Archive>().any { artwork ->
-          (artwork.variants.asSequence() + artwork.layers.asSequence().flatten()).any {
-            it.qualifiers.night == IconNightMode.DARK || it.path.startsWith("nightmode/")
-          }
-        }
+    fun declaredNight(entry: IconPackEntry): Boolean = entry.hasDedicatedNightArtwork()
 
     private fun aliasPriority(target: IconPackComponent): Int? {
       if (!isFamily(target.packageName)) return null

@@ -3,6 +3,88 @@ package os.kei.hyper.home.iconpack
 import java.io.File
 import java.util.zip.ZipFile
 import org.json.JSONObject
+import os.kei.hyper.home.data.DarkIconDimmingConfig
+import os.kei.hyper.home.data.DarkIconDimmingScope
+import os.kei.hyper.home.data.IconPackAppearance
+
+/**
+ * Authoritative ColorOS native dark-mode & brightness behavior across all OEM styles.
+ *
+ * Mirrors verified ColorOS 17 framework behavior (`OplusUXIconLoaderImpl`, `DarkModeFilter`,
+ * `RectangleStyle`, `MaterialStyle`, `DaylightStyle`, `NightShadowStyle`).
+ */
+internal object ColorOsNativeDarkPolicy {
+  private val NATIVE_DARK_DIM_STYLES = setOf("classic", "material", "pebble", "daylight")
+
+  /** Fallback icons rendered from installed APKs are dimmed to 214/255 in dark mode for all bright styles. */
+  fun dimsFallbackInDark(style: String): Boolean = style in NATIVE_DARK_DIM_STYLES
+
+  /** Pack entries lacking dedicated night artwork are dimmed to 214/255 in dark mode for all bright styles. */
+  fun dimsUnadaptedPackIconInDark(style: String): Boolean = style in NATIVE_DARK_DIM_STYLES
+
+  /** Night Shadow uses dark backgrounds and white monoline glyphs by design. */
+  fun isIntrinsicallyDark(style: String): Boolean = style == "nightshadow"
+
+  fun supportsNativeBrightnessModes(style: String): Boolean = !isIntrinsicallyDark(style)
+
+  /** Only Classic ships dedicated ColorOS dynamic Clock/Calendar assets needing system-dark dimming. */
+  fun dimsDynamicIconInSystemDark(style: String): Boolean = style == "classic"
+
+  /** Material & Pebble must always keep their OEM mask; other styles need it when external mask is absent. */
+  fun requiresStyleMaskOnFallback(style: String, hasExternalMask: Boolean): Boolean =
+    style in setOf("material", "pebble") || !hasExternalMask
+}
+
+/**
+ * Resolves the effective archive dark-mode dimming configuration.
+ *
+ * Non-Monet ColorOS packs use [ColorOsNativeDarkPolicy] directly and never stack generic dimming;
+ * `DARK` ("始终深色") mode suppresses generic dimming on converted packs to keep day/night unified.
+ */
+internal fun effectiveDarkIconDimming(
+  pack: IconPackDescriptor,
+  appearance: IconPackAppearance,
+  config: DarkIconDimmingConfig,
+  includePalette: Boolean = false,
+): DarkIconDimmingConfig {
+  if (pack.colorOsProfile != null && !includePalette) {
+    return DarkIconDimmingConfig.OFF
+  }
+  if (appearance == IconPackAppearance.DIM_AT_NIGHT && !config.enabled) {
+    return DarkIconDimmingConfig(enabled = true, scope = DarkIconDimmingScope.ALL)
+  }
+  val isNative = pack.format == IconPackFormat.MIUI_MTZ || pack.format == IconPackFormat.MIUI_ICONS
+  if (!isNative && appearance.normalized() == IconPackAppearance.DARK) {
+    return DarkIconDimmingConfig.OFF
+  }
+  return config
+}
+
+/** Parses baked ColorOS appearance from `coloros:<style>:<appearance>:<id>` when present. */
+internal fun resolvedPackAppearance(
+  baseSourceId: String,
+  preferred: IconPackAppearance,
+): IconPackAppearance {
+  if (!baseSourceId.startsWith("coloros:")) return preferred
+  val token = baseSourceId.split(':', limit = 4).getOrNull(2) ?: return preferred
+  return runCatching { IconPackAppearance.valueOf(token) }.getOrNull() ?: preferred
+}
+
+/** Whether static day/night copy generation is active for [pack] under the given settings. */
+internal fun effectiveStaticAppearanceEnabled(
+  pack: IconPackDescriptor,
+  appearance: IconPackAppearance,
+  staticAppearanceIcons: Boolean,
+  effectiveDimming: DarkIconDimmingConfig,
+): Boolean {
+  if (!staticAppearanceIcons) return false
+  val isNative = pack.format == IconPackFormat.MIUI_MTZ || pack.format == IconPackFormat.MIUI_ICONS
+  if (isNative) return true
+  if (pack.colorOsProfile?.isIntrinsicallyDark == true) return effectiveDimming.enabled
+  return appearance == IconPackAppearance.SYSTEM ||
+    appearance == IconPackAppearance.DIM_AT_NIGHT ||
+    effectiveDimming.enabled
+}
 
 /** Local, resource-only conversion metadata; it never grants native import privileges. */
 internal data class ColorOsPackProfile(
@@ -14,6 +96,9 @@ internal data class ColorOsPackProfile(
   val artPlus: Boolean? = null,
   val unmaskedPaths: Set<String> = emptySet(),
 ) {
+  val dimsFallbackInDark: Boolean get() = ColorOsNativeDarkPolicy.dimsFallbackInDark(style)
+  val dimsUnadaptedPackIconInDark: Boolean get() = ColorOsNativeDarkPolicy.dimsUnadaptedPackIconInDark(style)
+  val isIntrinsicallyDark: Boolean get() = ColorOsNativeDarkPolicy.isIntrinsicallyDark(style)
   fun source(target: IconPackComponent): ColorOsIconSource? =
     icons[target] ?: icons[IconPackComponent(target.packageName)]
 

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorSpace
 import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
@@ -58,7 +59,8 @@ internal data class IconMaskPolicy(
     /** Alpha-only intersection; never adds a background or brightens edge pixels. */
     fun clip(bitmap: Bitmap, mask: NativeAdaptiveIconMask?): Bitmap {
       if (mask == null) return bitmap
-      val output = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+      val colorSpace = bitmap.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB)
+      val output = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888, true, colorSpace)
       output.density = bitmap.density
       val canvas = Canvas(output)
       val paint = Paint(Paint.ANTI_ALIAS_FLAG)

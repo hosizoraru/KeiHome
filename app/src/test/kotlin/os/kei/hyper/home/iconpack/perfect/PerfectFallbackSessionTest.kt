@@ -53,13 +53,44 @@ class PerfectFallbackSessionTest {
 
   @Test fun missingSourceAndUndownloadedStyleThrowWithoutNetwork() = runBlocking {
     val f = Fixture(temporary.newFolder(), availableStylesOverride = listOf("default", "missing"))
-    rejected { f.repo.openFallbackSession("default") }
+    val missingFailure = runCatching { f.repo.openFallbackSession("default") }.exceptionOrNull()
+    assertTrue(missingFailure is PerfectFallbackUnavailableException)
+    assertEquals("default", (missingFailure as PerfectFallbackUnavailableException).style)
+    assertEquals(PerfectFallbackUnavailableReason.MISSING_RESOURCES, missingFailure.reason)
+    assertFalse("Raw catalog path must not leak into UI errors",
+      missingFailure.message.orEmpty().contains("catalog.json"))
     assertEquals(0, f.downloads)
     f.acquire(setOf("default"))
-    rejected { f.repo.openFallbackSession("missing") }
-    rejected { f.repo.openFallbackSession("../default") }
+    val undownloadedFailure = runCatching { f.repo.openFallbackSession("missing") }.exceptionOrNull()
+    assertTrue(undownloadedFailure is PerfectFallbackUnavailableException)
+    assertEquals("missing", (undownloadedFailure as PerfectFallbackUnavailableException).style)
+    assertEquals(PerfectFallbackUnavailableReason.STYLE_NOT_DOWNLOADED, undownloadedFailure.reason)
+    val invalidFailure = runCatching { f.repo.openFallbackSession("../default") }.exceptionOrNull()
+    assertTrue(invalidFailure is IllegalArgumentException)
     assertEquals(0, f.backend.opens)
     assertEquals(1, f.downloads)
+  }
+
+  @Test fun corruptMarkedSourceThrowsCorruptReasonAndMidSessionChangesReportReasons() = runBlocking {
+    val f = Fixture(temporary.newFolder())
+    f.acquire()
+    val hash = JSONObject(f.catalog.readText()).getString("sourceHash")
+    f.settings.write("corruptSourceHash", hash)
+    val corruptFailure = runCatching { f.repo.openFallbackSession("default") }.exceptionOrNull()
+    assertTrue(corruptFailure is PerfectFallbackUnavailableException)
+    assertEquals("default", (corruptFailure as PerfectFallbackUnavailableException).style)
+    assertEquals(PerfectFallbackUnavailableReason.CORRUPT_SOURCE, corruptFailure.reason)
+    f.settings.write("corruptSourceHash", "")
+    val source = f.repo.openFallbackSession("default")
+    try {
+      val modified = Files.getLastModifiedTime(f.catalog.toPath())
+      f.catalog.writeText(JSONObject(f.catalog.readText()).put("revision", "3".repeat(40)).toString())
+      Files.setLastModifiedTime(f.catalog.toPath(), FileTime.fromMillis(modified.toMillis() + 2000))
+      val changedFailure = runCatching { source.icon(listOf("dev.thirdparty.client")) }.exceptionOrNull()
+      assertTrue(changedFailure is PerfectFallbackUnavailableException)
+      assertEquals(PerfectFallbackUnavailableReason.SOURCE_CHANGED,
+        (changedFailure as PerfectFallbackUnavailableException).reason)
+    } finally { source.close() }
   }
 
   @Test fun nightFallbackUsesSharedDerivedCacheWithoutChangingDayLayersOrDownloading() = runBlocking {

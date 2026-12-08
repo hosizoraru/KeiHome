@@ -234,8 +234,8 @@ GROUPS = {
         "PerfectGitNetworkOptionsTest", "PerfectIconGitHttpTest", "PerfectCatalogBootstrapTest")),
     "icon-completion": ("jvm", "Perfect completion, source sessions, native choice restoration and update detection", (
         "SystemFallbackPreferencesTest", "SystemIconFallbackManifestTest", "SystemFallbackChoicesTest",
-        "PerfectFallbackSessionTest", "PerfectIconRepositoryTest", "PerfectGitRepositoryTest",
-        "CompletionProbeCoordinatorTest", "IconPackUpdateNoticeTest")),
+        "PerfectFallbackSessionTest", "PerfectFallbackRecoveryTest", "PerfectIconRepositoryTest",
+        "PerfectGitRepositoryTest", "CompletionProbeCoordinatorTest", "IconPackUpdateNoticeTest")),
     "icon-completion-device": ("device", "Perfect/ColorOS export priority and local resource enable checks", (
         "os.kei.hyper.home.iconpack.PerfectCompletionExportDeviceTest",
         "os.kei.hyper.home.ui.main.PerfectCompletionUiTest")),

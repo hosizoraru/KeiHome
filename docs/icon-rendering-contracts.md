@@ -173,6 +173,25 @@ ColorOS styles (`material`, `pebble`, `daylight`) for non-`LIGHT` appearances:
   fast-swaps without launcher restart, exact `0.839` (`214/255`) single-pass
   archive dim ratios, and identical `581 / 515` counts across Dark and Light modes.
 
+Generation schema 33 (`UNIFIED_MASK_POLICY_SCHEMA = 33`) unifies the 4-mode
+`IconMaskMode` (`AUTO`, `HYPER_OS4`, `CUSTOM`, `OFF`) and `FORCE_HYPER_OS4_IDENTITY`
+across preview, export, and runtime snapshot consumers:
+- `IconPackHandoff.prepare()` resolves `hasLegacyShapeStyle` and completes
+  `transform_config.xml` before Stage 1 so Custom Icons, `PublishedExtraIcons`,
+  Foreign Shield, `PublishedIconCompositeMask`, `PublishedDarkIconDimming`, and
+  `PublishedGenericMonet` all share the final `shieldMask`.
+- `IconMaskPolicy.clipIfExceeds` replaces `canvas.clipPath(...)` in preview,
+  export, dynamic Clock/Calendar assets, and `PublishedExtraIcons.composeLayeredDay`
+  with single-pass destination alpha clipping (`ColorSpace` preserved).
+- `NativeIconShapeConfig.hasLegacyStyle` guards `PublishedGenericMonet`,
+  `SurfaceIconSnapshotRenderer`, `CurrentIconPreviewRepository`, and
+  `IconPackExporter` so `transform_config.xml` alone determines whether an
+  external mask is applied.
+- When an external target mask is active, `ColorOsFallbackRenderer` renders
+  `material`/`pebble` uncovered fallbacks full-bleed (`useStyleGeometry = false`)
+  and `TRANSPARENT_GLYPH` without forced `#FBFBFB` plates; builtin `material`
+  `rectangle_fallback` entries export as full-bleed `1.00` `unmasked_paths`.
+
 Historical generation schemas remain readable.
 
 ## Monet coverage and application

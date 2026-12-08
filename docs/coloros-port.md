@@ -41,6 +41,8 @@ source hashes, layers, aliases, mask provenance and missing modes. A
 Raw mask assets and the fixed clock/calendar sidecars accompany the profile.
 `description.xml` retains the title and author through the catalog/import path.
 
+- **Full-bleed uncovered fallback & Material builtin contract**: `prepare-coloros-builtins.py` includes `material` in `--unmasked-rectangle-fallback`, so synthesized `rectangle_fallback` entries export as full-bleed `1.00` `unmasked_paths` while genuine `mat.png` silhouettes remain baked. Whenever an external target mask (`AUTO` / `HYPER_OS4` / `CUSTOM`) is active (`useStyleGeometry = false`), `ColorOsFallbackRenderer` renders `material` and `pebble` uncovered fallbacks full-bleed (`1.00`) without forcing OEM inset/style masks, `TRANSPARENT_GLYPH` renders aspect-ratio-preserved on a transparent canvas without ColorOS's `#FBFBFB` backplate, and non-ColorOS packs using `colorOsFallback` do not invoke generic `ColorOsFallbackRenderer` on uncovered targets (instead letting the target mask shape the standard uncovered fallback directly). Schema 33 (`UNIFIED_MASK_POLICY_SCHEMA`) requests one update for older ColorOS/fallback archives.
+
 ## Explicit mappings
 
 `coloros-hyperos-aliases.json` maps the actual installed HyperOS launcher

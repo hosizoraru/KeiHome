@@ -1,20 +1,24 @@
 # Icon masks and preview parity
 
-Icon packs -> More settings -> Icon mask owns the automatic-completion switch,
-custom XML import, restore action and an isolated comparison. The switch remains
-on by default. Importing or comparing a mask does not apply a theme.
+Icon packs -> More settings -> Icon mask owns the 4-state `IconMaskMode`
+selector (`AUTO`, `HYPER_OS4`, `CUSTOM`, `OFF`), custom XML import, remove-custom
+action, and a dynamic comparison card. `AUTO` remains active by default.
+Importing or comparing a mask does not apply a theme.
 
 ## Selection and preservation
 
-`IconMaskPolicy` takes one immutable snapshot on a worker. An explicitly imported
-custom mask overrides a supported simple native mask configuration. Otherwise
-the pack's authored mask wins. A missing simple configuration uses the retained
-HyperOS 4 100-unit path, including when the product archive is unavailable.
+`IconMaskPolicy` takes one immutable snapshot (`snapshot(context, modeOverride)`)
+on a worker:
 
-Legacy bitmap plates, authored filters/matrices, unsupported XML programs and
-explicit layer/dynamic flags keep their existing preservation rules. The
-completion switch disables additions and custom overrides; it does not remove
-the pack's own mask or restore transparency already baked into source images.
+- `AUTO`: uses an imported custom mask when present; otherwise completes missing
+  or style-only ColorOS `transform_config.xml` shapes with HyperOS 4 (`defaultPath`),
+  while keeping genuine third-party full masks.
+- `HYPER_OS4`: forces `FORCE_HYPER_OS4_IDENTITY` across exported icons,
+  uncovered fallbacks, ExtraIcons, CustomIcons, Monet, and runtime snapshots
+  even when the pack ships its own `ConfigIconMask`.
+- `CUSTOM`: applies an imported custom mask (falling back to `AUTO` if cleared).
+- `OFF`: keeps the pack's own `ConfigIconMask` and disables system-mask
+  completion/overrides (though already-transparent artwork cannot be un-baked).
 
 `CustomIconMaskStore` uses an app-private atomic record and bounded SAF reads.
 Only a direct, unambiguous `IconTransform/Config[name=ConfigIconMask]` path is
@@ -60,12 +64,14 @@ retained HyperOS 4 path when the native mask is unavailable.
 
 ## Comparison
 
-The child page samples up to three real entries from a locally available pack.
-It compares the pack's own configuration (including no mask), HyperOS 4 and the
-imported custom mask, with a light/dark preview option. Comparison overrides are
-ephemeral; they neither change the saved choice nor start a download.
-Special legacy programs remain preserved and are identified in the explanation.
-Intrinsic transparency in a source image cannot be restored by another mask.
+The child page shows a unified dynamic sample comparison (an uncovered
+full-bleed app icon alongside a covered entry from a locally available
+localized/deduplicated pack selector) across 2 columns (`Original`, `HyperOS 4`)
+or 3 columns (adding `Custom` when imported), with a light/dark preview toggle.
+Comparison overrides are ephemeral; they neither change the saved choice nor
+start a download. Special legacy programs remain preserved and are identified
+in the explanation. Intrinsic transparency in a source image cannot be restored
+by another mask.
 
 ## Dynamic resource boundary
 

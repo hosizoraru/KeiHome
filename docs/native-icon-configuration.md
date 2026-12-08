@@ -26,10 +26,10 @@ hash, resource-address or per-application allowlists to the implementation.
 
 ## Policy and author intent
 
-Icon packs > More settings > Generation and application includes
-**Auto-complete icon configuration**, enabled by default. Shared final handoff
-preparation applies the policy to converted APK
-packs, built-in/Apple output, and preserved native MTZ/ZIP modules:
+Icon packs > More settings > Icon mask owns the single 4-state `IconMaskMode`
+entry (`AUTO` by default; legacy `complete_system_icon_config` reads migrate
+to `AUTO`/`OFF`). Shared final handoff preparation applies the policy to
+converted APK packs, built-in/Apple output, and preserved native MTZ/ZIP modules:
 
 - Missing configuration gets the system mask and the stock layer/dynamic flags.
 - Partial standard configuration gets only absent contracts. Explicit values,

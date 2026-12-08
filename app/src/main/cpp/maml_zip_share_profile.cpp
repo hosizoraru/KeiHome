@@ -123,7 +123,7 @@ long AddSp(uint32_t word, uint32_t rd) {
     return (word & 0xffc003ffu) == (0x910003e0u | rd) ? long((word >> 10) & 0xfffu) : -1;
 }
 bool Frame(const IconHighlightImage& im, size_t pc) {
-    return pc && Executable(im, pc, 16) && (Word(im, pc) & 0xffc07fffu) == 0xa9807bfdu;
+    return pc && Executable(im, pc, 16) && (Word(im, pc) & 0xffe07fffu) == 0xa9a07bfdu;
 }
 bool Disjoint(long a, size_t a_len, long b, size_t b_len) {
     return a + long(a_len) <= b || b + long(b_len) <= a;

@@ -204,3 +204,162 @@ bool ResolveMamlZipRelease(const IconHighlightImage& im, uintptr_t* address,
     *address = reinterpret_cast<uintptr_t>(im.base) + found;
     return true;
 }
+
+bool VerifyMamlZipReleaseCandidate(const IconHighlightImage& im, uintptr_t candidate,
+                                   const char** rejection) {
+    if (rejection) *rejection = nullptr;
+    if (!ValidateArm64DartImage(im))
+        return Reject(rejection, "invalid ZIP runtime ELF ranges");
+    const uintptr_t base = reinterpret_cast<uintptr_t>(im.base);
+    if (!candidate || candidate <= base || candidate - base >= im.size)
+        return Reject(rejection, "ZIP metadata release outside image");
+    const size_t root = static_cast<size_t>(candidate - base);
+    if ((root & 3u) != 0 || !Executable(im, root, 16))
+        return Reject(rejection, "ZIP metadata release prologue unexecutable");
+    // Require a negative pre-index frame push (`stp x29, x30, [sp, #-imm]!`).
+    if ((Word(im, root) & 0xffe07fffu) != 0xa9a07bfdu)
+        return Reject(rejection, "ZIP metadata release lacks frame prologue");
+    // Ensure the 16-byte inline-hook patch window does not clobber a shorter body.
+    for (size_t off = 0; off <= 8; off += 4) {
+        const uint32_t w = Word(im, root + off);
+        if ((w & 0xfc000000u) == 0x14000000u ||
+                (w & 0xff00001fu) == 0x5400000eu ||
+                w == 0xd65f03c0u) {
+            return Reject(rejection, "ZIP metadata release shorter than inline-hook window");
+        }
+    }
+    size_t free_got = 0;
+    if (!FreeImport(im, &free_got))
+        return Reject(rejection, "ZIP allocator import contract changed");
+
+    constexpr size_t kMaxInstructions = 1024;
+    constexpr size_t kHashSize = 2048; // Power of 2; 0 is an empty sentinel (offset 0 is ELF magic).
+    uint32_t seen[kHashSize]{};
+    uint32_t work[kMaxInstructions]{};
+    size_t visited_count = 0;
+    size_t work_count = 0;
+    size_t free_plt_hits = 0;
+    size_t atomic_hits = 0;
+    size_t ret_hits = 0;
+
+    const auto enqueue = [&](size_t pc, const char** err) -> bool {
+        if (pc == 0 || (pc & 3u) != 0 || !Executable(im, pc, 4))
+            return Reject(err, "ZIP metadata release jumps outside executable code");
+        size_t slot = ((static_cast<uint32_t>(pc >> 2) * 2654435761u)) & (kHashSize - 1u);
+        while (seen[slot] != 0u) {
+            if (seen[slot] == pc) return true;
+            slot = (slot + 1u) & (kHashSize - 1u);
+        }
+        if (visited_count >= kMaxInstructions)
+            return Reject(err, "ZIP metadata release graph exceeds instruction budget");
+        seen[slot] = static_cast<uint32_t>(pc);
+        work[work_count++] = static_cast<uint32_t>(pc);
+        ++visited_count;
+        return true;
+    };
+
+    const auto enqueue_branch = [&](uint32_t w, size_t pc, size_t* out_target, const char* oob_msg) -> bool {
+        int64_t raw_target = 0;
+        if (!kh::arm64::DecodeAnyBranchTarget(w, pc, &raw_target) ||
+                raw_target <= 0 || static_cast<uint64_t>(raw_target) >= im.size)
+            return Reject(rejection, oob_msg);
+        const size_t target = static_cast<size_t>(raw_target);
+        if (target >= root + 4 && target < root + 16)
+            return Reject(rejection, "ZIP metadata release branches into inline-hook prologue");
+        if (out_target) *out_target = target;
+        return enqueue(target, rejection);
+    };
+
+    if (!enqueue(root, rejection)) return false;
+
+    while (work_count > 0) {
+        const size_t pc = work[--work_count];
+        if (FreePlt(im, pc, free_got)) {
+            ++free_plt_hits;
+            continue;
+        }
+        const uint32_t w = Word(im, pc);
+        if ((w & 0xfc000000u) == 0x14000000u) { // B imm26
+            if (!enqueue_branch(w, pc, nullptr, "ZIP metadata release branch target out of bounds"))
+                return false;
+            continue;
+        }
+        if ((w & 0xfc000000u) == 0x94000000u) { // BL imm26
+            if (!enqueue_branch(w, pc, nullptr, "ZIP metadata release call target out of bounds") ||
+                    !enqueue(pc + 4, rejection))
+                return false;
+            continue;
+        }
+        if ((w & 0xff000010u) == 0x54000000u) { // B.cond
+            const uint32_t cond = w & 0xfu;
+            if (cond == 0xfu) // B.NV
+                return Reject(rejection, "ZIP metadata release contains B.NV");
+            if (!enqueue_branch(w, pc, nullptr, "ZIP metadata release cond branch target out of bounds"))
+                return false;
+            if (cond != 0xeu && !enqueue(pc + 4, rejection)) return false; // B.AL has no fallthrough.
+            continue;
+        }
+        if ((w & 0x7e000000u) == 0x34000000u || (w & 0x7e000000u) == 0x36000000u) { // CBZ/CBNZ/TBZ/TBNZ
+            if (!enqueue_branch(w, pc, nullptr, "ZIP metadata release test branch target out of bounds") ||
+                    !enqueue(pc + 4, rejection))
+                return false;
+            continue;
+        }
+        if (w == 0xd65f03c0u) { // RET (x30)
+            ++ret_hits;
+            continue;
+        }
+        if ((w & 0xfffff0ffu) == 0xd50330bfu || w == 0xd503201fu) { // DMB or NOP
+            if (!enqueue(pc + 4, rejection)) return false;
+            continue;
+        }
+        const uint32_t op0 = (w >> 25) & 0xfu;
+        if ((op0 & 0xeu) == 0x8u) { // Data processing - immediate (100x)
+            const uint32_t op1 = (w >> 23) & 0x7u;
+            // Strictly exclude ADR/ADRP (op1 in {0, 1}) and MTE ADDG/SUBG (op1 == 3).
+            if (op1 != 2u && op1 != 4u && op1 != 5u && op1 != 6u && op1 != 7u)
+                return Reject(rejection, "ZIP metadata release contains disallowed immediate op");
+            if (!enqueue(pc + 4, rejection)) return false;
+            continue;
+        }
+        if ((op0 & 0x7u) == 0x5u || (op0 & 0x7u) == 0x7u) { // DP-Register or SIMD/FP
+            if (!enqueue(pc + 4, rejection)) return false;
+            continue;
+        }
+        if ((op0 & 0x5u) == 0x4u) { // Loads and Stores (x1x0)
+            // Exclude PC-relative literal loads (both GPR V=0 and SIMD/FP V=1).
+            if ((w & 0x3b000000u) == 0x18000000u)
+                return Reject(rejection, "ZIP metadata release contains literal load");
+            // Exclude MTE tag & EL1 LDGM/STGM/STZGM instructions.
+            if ((w & 0x3f200000u) == 0x19200000u)
+                return Reject(rejection, "ZIP metadata release contains tag memory op");
+            const uint32_t bits29_24 = (w >> 24) & 0x3fu;
+            if (bits29_24 == 0x09u || bits29_24 == 0x1du)
+                return Reject(rejection, "ZIP metadata release contains unallocated memory op");
+            if ((w & 0x3f200c00u) == 0x38200000u) {
+                const uint32_t o3 = (w >> 15) & 1u;
+                const uint32_t opc2 = (w >> 12) & 7u;
+                if (o3 == 1u && opc2 != 0u && opc2 != 4u)
+                    return Reject(rejection, "ZIP metadata release contains disallowed atomic ext op");
+            }
+            // Count only genuine atomic RMW operations (LL/SC exclusives, CAS, LSE LD<op>, LSE SWP).
+            if ((w & 0x3f800000u) == 0x08000000u ||
+                    (w & 0x3fa07c00u) == 0x08a07c00u ||
+                    (w & 0x3f208c00u) == 0x38200000u ||
+                    (w & 0x3f20fc00u) == 0x38208000u) {
+                ++atomic_hits;
+            }
+            if (!enqueue(pc + 4, rejection)) return false;
+            continue;
+        }
+        return Reject(rejection, "ZIP metadata release contains disallowed instruction");
+    }
+
+    if (!free_plt_hits)
+        return Reject(rejection, "ZIP metadata release does not reach libc free");
+    if (!atomic_hits)
+        return Reject(rejection, "ZIP metadata release lacks atomic refcount cleanup");
+    if (!ret_hits)
+        return Reject(rejection, "ZIP metadata release lacks normal return");
+    return true;
+}

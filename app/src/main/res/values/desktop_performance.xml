@@ -38,14 +38,14 @@
     <string name="desktop_perf_maml_share_title">Share MAML theme ZIP directory</string>
     <string name="desktop_perf_maml_share_summary">Reuse one theme archive index across dynamic icons</string>
     <string name="desktop_perf_maml_share_restart">Restart Home screen to load the updated native module</string>
-    <string name="desktop_perf_maml_share_unavailable">Not supported by this launcher build or tablet layout</string>
+    <string name="desktop_perf_maml_share_unavailable">Not supported by this system MAML framework library or tablet layout</string>
     <string name="desktop_perf_maml_share_scope">Enable System Framework and Home screen in LSPosed scope</string>
     <string name="desktop_perf_maml_share_help">Stock HyperOS 4 Launcher opens /data/system/theme/icons separately for each MAML dynamic icon and reparses thousands of ZIP central-directory entries, adding cold-start and page-switch overhead especially on mid-range SoCs.\n\nWhen enabled, KeiHome shares one read-only parsed ZIP directory across dynamic icons from the same unchanged theme archive, reducing repeated parsing and memory churn. Turning it off immediately restores stock per-view parsing.</string>
 
     <string name="desktop_perf_maml_release_title">Async MAML archive metadata cleanup</string>
     <string name="desktop_perf_maml_release_summary">Move ZIP directory destruction off the UI thread</string>
     <string name="desktop_perf_maml_release_restart">Restart Home screen to load the updated native module</string>
-    <string name="desktop_perf_maml_release_unavailable">Not supported by this launcher build or tablet layout</string>
+    <string name="desktop_perf_maml_release_unavailable">Not supported by this system MAML framework library or tablet layout</string>
     <string name="desktop_perf_maml_release_help">When HyperOS 4 Launcher destroys MAML dynamic icon views on its main rendering thread (1.ui), synchronously freeing large ZIP directory metadata can stall frames when closing folders, scrolling pages, or switching themes.\n\nWhen enabled, KeiHome hands bounded ZIP metadata destruction to a low-priority background worker thread (falling back synchronously if the bounded queue fills), keeping 1.ui responsive. Turning it off immediately restores synchronous cleanup.</string>
 
     <string name="desktop_perf_bg_prio_title">Normalize background pool priority</string>

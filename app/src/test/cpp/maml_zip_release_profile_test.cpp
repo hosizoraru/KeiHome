@@ -231,5 +231,98 @@ int main(int argc, char** argv) {
     assert(!ResolveMamlZipRelease(image, &address) && address == 0);
     image = complete;
     assert(!ResolveMamlZipRelease(image, nullptr));
+
+    // VerifyMamlZipReleaseCandidate tests: outliner-resilient bounded safety verifier.
+    const uintptr_t expected_ptr = reinterpret_cast<uintptr_t>(mapped.data()) + expected;
+    assert(VerifyMamlZipReleaseCandidate(image, expected_ptr, &why) && why == nullptr);
+    ++tests;
+
+    // Outlined/relocated graph test: break exact pc+40 adjacency (so ResolveMamlZipRelease rejects)
+    // and swap an outlined helper call to an alternate pure direct helper -> verifier must admit.
+    {
+        std::vector<uint8_t> relocated = mapped;
+        const size_t scratch = expected + 0x1000;
+        const size_t alt_root = scratch;
+        const size_t alt_shared_drop = scratch + 0x100;
+        const size_t alt_helper = scratch + 0x200;
+        // Build alt_root: frame, call alt_shared_drop, call alt_helper, epilogue, B to node 3 (Weak drop)
+        Write(relocated, alt_root + 0, Read(mapped, expected + 0));   // stp x29, x30, [sp, #-0x20]!
+        Write(relocated, alt_root + 4, Read(mapped, expected + 4));   // stp x20, x19, [sp, #0x10]
+        Write(relocated, alt_root + 8, Read(mapped, expected + 8));   // mov x29, sp
+        Write(relocated, alt_root + 12, Read(mapped, expected + 12)); // mov x19, x0
+        Write(relocated, alt_root + 16, Read(mapped, expected + 16)); // add x0, x0, #0x10
+        Write(relocated, alt_root + 20, Redirect(0x94000000u, alt_root + 20, alt_shared_drop));
+        Write(relocated, alt_root + 24, Redirect(0x94000000u, alt_root + 24, alt_helper));
+        Write(relocated, alt_root + 28, Read(mapped, expected + 28)); // ldp x29, x30, [sp], #0x20
+        Write(relocated, alt_root + 32, Redirect(0x14000000u, alt_root + 32, nodes[3]));
+        // Copy node 1 (Shared::drop) to alt_shared_drop (+0x100 away from alt_root, NOT +40).
+        for (size_t off = 0; off < kZipNodes[1].span; off += 4) {
+            uint32_t w = Read(mapped, nodes[1] + off);
+            if ((w & 0x7c000000u) == 0x14000000u) {
+                w = Redirect(w, alt_shared_drop + off, Target(mapped, nodes[1] + off));
+            }
+            Write(relocated, alt_shared_drop + off, w);
+        }
+        // Alternate outlined helper with different pure instructions + ret.
+        Write(relocated, alt_helper + 0, 0xd503201fu); // nop
+        Write(relocated, alt_helper + 4, 0xaa1303e0u); // mov x0, x19
+        Write(relocated, alt_helper + 8, 0xa9414ff4u); // ldp x20, x19, [sp, #0x10]
+        Write(relocated, alt_helper + 12, 0xd65f03c0u); // ret
+        // Disable the original root so exact ResolveMamlZipRelease must rely on alt_root (and reject it).
+        Write(relocated, expected, 0xd503201fu);
+        IconHighlightImage rel_img{relocated.data(), relocated.size(), ranges.data(), ranges.size()};
+        assert(VerifyMamlZipReleaseCandidate(rel_img, reinterpret_cast<uintptr_t>(relocated.data()) + alt_root, &why));
+        assert(!ResolveMamlZipRelease(rel_img, &address) && address == 0);
+        ++tests;
+    }
+
+    const auto reject_candidate = [&](size_t offset_at_node, size_t abs_pc, uint32_t replacement_word) {
+        std::vector<uint8_t> mutated = mapped;
+        Write(mutated, abs_pc, replacement_word);
+        IconHighlightImage mut_img{mutated.data(), mutated.size(), ranges.data(), ranges.size()};
+        const char* rej = nullptr;
+        const bool ok = VerifyMamlZipReleaseCandidate(mut_img, reinterpret_cast<uintptr_t>(mutated.data()) + offset_at_node, &rej);
+        assert(!ok && rej != nullptr);
+        ++tests;
+    };
+    // Disallowed instructions inside reachable normal graph:
+    reject_candidate(expected, nodes[2] + 0, 0x10000000u); // adr x0, #0
+    reject_candidate(expected, nodes[2] + 0, 0x90000000u); // adrp x0, #0
+    reject_candidate(expected, nodes[2] + 0, 0x58000040u); // ldr x0, #8 (GPR literal)
+    reject_candidate(expected, nodes[2] + 0, 0x1c000040u); // ldr s0, #8 (SIMD literal)
+    reject_candidate(expected, nodes[2] + 0, 0xd61f0000u); // br x0
+    reject_candidate(expected, nodes[2] + 0, 0xd63f0000u); // blr x0
+    reject_candidate(expected, nodes[2] + 0, 0xd4000001u); // svc #0
+    reject_candidate(expected, nodes[2] + 0, 0xd53b0000u); // mrs x0, ctr_el0
+    reject_candidate(expected, nodes[2] + 0, 0xd4200000u); // brk #0
+    reject_candidate(expected, nodes[2] + 0, 0xd9200800u); // stg x0, [x0]
+    reject_candidate(expected, nodes[2] + 0, 0x5400000fu); // b.nv #0
+    reject_candidate(expected, nodes[2] + 0, 0xb820b000u); // o3=1, opc2=3 (FEAT_LS64/RCW, not SWP/LDAPR)
+    // Short function / prologue hazards:
+    reject_candidate(expected, expected + 0, 0xa9807bfdu); // stp x29, x30, [sp, #0]! (non-negative pre-index)
+    reject_candidate(expected, expected + 8, 0xd65f03c0u); // ret within 16-byte hook window
+    reject_candidate(expected, nodes[2] + 8, Redirect(0x14000000u, nodes[2] + 8, expected + 8)); // jump into hook window
+    // Missing free@plt (redirect every branch to free@plt toward a plain ret at node 2):
+    {
+        std::vector<uint8_t> mutated = mapped;
+        for (const size_t branch_pc : {nodes[7] + 4, nodes[21] + 4, nodes[28] + 60, nodes[30] + 8}) {
+            Write(mutated, branch_pc, Redirect(Read(mapped, branch_pc), branch_pc, nodes[2] + 8));
+        }
+        IconHighlightImage mut_img{mutated.data(), mutated.size(), ranges.data(), ranges.size()};
+        const char* rej = nullptr;
+        assert(!VerifyMamlZipReleaseCandidate(mut_img, reinterpret_cast<uintptr_t>(mutated.data()) + expected, &rej) && rej);
+        ++tests;
+    }
+    // Missing atomic RMW (replace ldaxr/stlxr in node 3 with plain ldar/stlr):
+    {
+        std::vector<uint8_t> mutated = mapped;
+        Write(mutated, nodes[3] + 12, 0xc8dffc09u); // ldar x9, [x8]
+        Write(mutated, nodes[3] + 20, 0xc89ffc09u); // stlr w9, [x8]
+        IconHighlightImage mut_img{mutated.data(), mutated.size(), ranges.data(), ranges.size()};
+        const char* rej = nullptr;
+        assert(!VerifyMamlZipReleaseCandidate(mut_img, reinterpret_cast<uintptr_t>(mutated.data()) + expected, &rej));
+        ++tests;
+    }
+
     printf("%zu native ZIP ownership contract checks passed: %s\n", tests + 2, argv[1]);
 }

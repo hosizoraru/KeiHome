@@ -38,14 +38,14 @@
     <string name="desktop_perf_maml_share_title">MAML テーマ ZIP 目録を共有</string>
     <string name="desktop_perf_maml_share_summary">解析済み目録を共有し起動・切替負荷を軽減</string>
     <string name="desktop_perf_maml_share_restart">ホーム画面を再起動して新版を読み込むと有効化できます</string>
-    <string name="desktop_perf_maml_share_unavailable">このランチャー版またはタブレット構成では利用できません</string>
+    <string name="desktop_perf_maml_share_unavailable">このシステムの MAML フレームワークまたはタブレット構成では利用できません</string>
     <string name="desktop_perf_maml_share_scope">LSPosed でシステムフレームワークとホーム画面を有効にしてください</string>
     <string name="desktop_perf_maml_share_help">標準の HyperOS 4 ランチャーは MAML 動的アイコンごとに /data/system/theme/icons を個別に開き、数千件の ZIP 中央目録を毎回解析するため、起動やページ切替時の負荷が大きくなります。\n\n有効にすると、同一の未変更テーマに対して解析済み目録を共有し、重複解析とメモリ変動を抑えます。オフにすると即座に標準動作へ戻ります。</string>
 
     <string name="desktop_perf_maml_release_title">MAML 目録メタデータを非同期解放</string>
     <string name="desktop_perf_maml_release_summary">ZIP 目録の破棄を UI スレッドから分離しカクつきを軽減</string>
     <string name="desktop_perf_maml_release_restart">ホーム画面を再起動して新版を読み込むと有効化できます</string>
-    <string name="desktop_perf_maml_release_unavailable">このランチャー版またはタブレット構成では利用できません</string>
+    <string name="desktop_perf_maml_release_unavailable">このシステムの MAML フレームワークまたはタブレット構成では利用できません</string>
     <string name="desktop_perf_maml_release_help">標準の HyperOS 4 ランチャーは描画スレッド（1.ui）上で MAML ビュー破棄時に大きな ZIP 目録を同期解放するため、フォルダ終了やページ移動時にフレーム落ちしやすくなります。\n\n有効にすると、有界キュー経由で低優先度のバックグラウンドスレッドへ解放処理を移し、1.ui の停滞を防ぎます。オフにすると即座に同期解放へ戻ります。</string>
 
     <string name="desktop_perf_bg_prio_title">バックグラウンドスレッド優先度を適正化</string>

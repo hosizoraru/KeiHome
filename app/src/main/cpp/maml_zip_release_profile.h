@@ -11,3 +11,12 @@
 // are outside this proof. Unknown graph shapes fail closed.
 bool ResolveMamlZipRelease(const IconHighlightImage& image, uintptr_t* address,
                            const char** rejection = nullptr);
+
+// Verifies deferred-execution safety ONLY for an Arc<zip::read::zip_archive::Shared>::drop_slow
+// candidate already authenticated by ResolveMamlZipShare's Option<ZipArchive> drop glue
+// (never type identity on its own). Proves the bounded reachable normal ARM64 CFG performs
+// only pure register/stack/heap/atomic metadata teardown ending in ret or authenticated
+// libc free@plt (no indirect calls, no PC-relative loads/addresses, no syscalls/system ops,
+// and safe for a 16-byte inline-hook prologue patch). Unknown shapes fail closed.
+bool VerifyMamlZipReleaseCandidate(const IconHighlightImage& image, uintptr_t candidate,
+                                   const char** rejection = nullptr);

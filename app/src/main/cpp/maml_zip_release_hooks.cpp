@@ -10,6 +10,7 @@
 #include <android/log.h>
 #include <link.h>
 #include <pthread.h>
+#include <sched.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -120,9 +121,11 @@ void InstallShare(const MamlZipShareTargets& share) {
 void Release(void* allocation) {
     // The native MAML finish/destroy sequence stays synchronous. Only final ZIP
     // entry metadata destruction moves; there are no Dart/GPU objects here.
+    ZipMetadataRelease orig = nullptr;
+    while (!(orig = __atomic_load_n(&original, __ATOMIC_ACQUIRE))) sched_yield();
     if (!__atomic_load_n(&kh_maml_zip_release_enabled, __ATOMIC_RELAXED) ||
-            !IsLauncherUi() || !TryDeferZipMetadata(allocation, original))
-        original(allocation);
+            !IsLauncherUi() || !TryDeferZipMetadata(allocation, orig))
+        orig(allocation);
 }
 }
 
@@ -134,32 +137,55 @@ void InstallMamlZipRelease() {
     dl_iterate_phdr(FindImage, &loaded);
     uintptr_t target = 0;
     const char* why = "missing or duplicate Rust MAML image";
-    if (loaded.matches != 1 ||
-            !ResolveMamlZipRelease(loaded.image, &target, &why)) {
+    const char* release_source = "exact";
+    bool release_ok = loaded.matches == 1 && ResolveMamlZipRelease(loaded.image, &target, &why);
+    // Both resolvers read the image before either hook patches it.
+    MamlZipShareTargets share{};
+    bool shared = false;
+    if (release_ok) {
+        shared = ResolveShare(loaded.image, target, &share);
+    } else if (loaded.matches == 1) {
+        shared = ResolveShare(loaded.image, 0, &share);
+        if (shared && share.release != 0) {
+            const char* verify_why = nullptr;
+            if (VerifyMamlZipReleaseCandidate(loaded.image, share.release, &verify_why)) {
+                target = share.release;
+                release_ok = true;
+                release_source = "share-verified";
+            } else if (verify_why) {
+                why = verify_why;
+            }
+        }
+    }
+    if (release_ok && shared && share.open == target) {
+        release_ok = false;
+        why = "ZIP release target collides with archive constructor";
+    }
+    if (!release_ok) {
         __atomic_store_n(&installed, uint32_t{3}, __ATOMIC_RELEASE);
         __android_log_print(ANDROID_LOG_INFO, "KeiHomeMamlRelease",
                            "native cleanup retained: %s", why);
-        MamlZipShareTargets share{};
-        if (loaded.matches == 1 && ResolveShare(loaded.image, 0, &share)) InstallShare(share);
+        if (shared) InstallShare(share);
         return;
     }
-    // Both resolvers read the image before either hook patches it.
-    MamlZipShareTargets share{};
-    const bool shared = ResolveShare(loaded.image, target, &share);
+    void* tramp = nullptr;
     if (InstallInlineHook(reinterpret_cast<void*>(target),
-            reinterpret_cast<void*>(Release), reinterpret_cast<void**>(&original))
-            != kHookSuccess) {
+            reinterpret_cast<void*>(Release), &tramp) != kHookSuccess) {
+        __atomic_store_n(&original, reinterpret_cast<ZipMetadataRelease>(target), __ATOMIC_RELEASE);
         __atomic_store_n(&installed, uint32_t{3}, __ATOMIC_RELEASE);
         __android_log_print(ANDROID_LOG_WARN, "KeiHomeMamlRelease",
                            "ZIP metadata release hook unavailable");
         if (shared) InstallShare(share);
         return;
     }
-    if (shared) InstallShare(share);
+    __atomic_store_n(&original, reinterpret_cast<ZipMetadataRelease>(tramp), __ATOMIC_RELEASE);
     __atomic_store_n(&installed, uint32_t{2}, __ATOMIC_RELEASE);
     __atomic_store_n(&kh_maml_zip_release_installed, uint32_t{1}, __ATOMIC_RELEASE);
     __android_log_print(ANDROID_LOG_INFO, "KeiHomeMamlRelease",
-                       "bounded ZIP metadata cleanup installed, capacity=64");
+                       "bounded ZIP metadata cleanup installed (%s), capacity=%zu",
+                       release_source, kDeferredZipReleaseCapacity);
+    // Install share only after drop_slow's inline hook and original trampoline are published.
+    if (shared) InstallShare(share);
 }
 
 void PrepareMamlZipReleaseWorker() {

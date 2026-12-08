@@ -69,6 +69,8 @@
     <string name="icon_pack_native_unsupported">このシステムのテーマインポートはまだ対応していません。</string>
     <string name="icon_pack_native_failed">システムテーマの操作を完了できませんでした。</string>
     <string name="icon_pack_native_preparation_failed">システムテーマに読み込むアイコンパックを準備できませんでした。詳細はアプリのログをエクスポートして確認できます。</string>
+    <string name="icon_pack_perfect_fallback_unavailable">Perfect Icons 補完（%1$s）が有効ですが、ローカルリソースがありません。Perfect Icons で再取得するか、アイコン補完設定でシステムフォールバックに戻してください。</string>
+    <string name="icon_pack_perfect_fallback_changed">準備中に Perfect Icons 補完リソースが変更されました。インポートを再試行してください。</string>
     <string name="icon_pack_native_failed_badge">インポート失敗</string>
     <string name="icon_pack_native_pending_badge">確認待ち</string>
     <string name="icon_pack_dismiss_notice">閉じる</string>

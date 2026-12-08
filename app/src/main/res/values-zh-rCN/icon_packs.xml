@@ -68,6 +68,8 @@
     <string name="icon_pack_native_unsupported">暂不支持当前系统的原生主题导入。</string>
     <string name="icon_pack_native_failed">未能完成系统主题操作。</string>
     <string name="icon_pack_native_preparation_failed">未能准备好要导入系统主题的图标包。可导出 App 日志查看原因。</string>
+    <string name="icon_pack_perfect_fallback_unavailable">当前已开启「完美图标补全（%1$s）」，但本地资源缺失。请前往完美图标重新下载，或在图标补全设置中切回系统回退。</string>
+    <string name="icon_pack_perfect_fallback_changed">完美图标补全资源在准备期间发生变化，请重试导入。</string>
     <string name="icon_pack_native_failed_badge">导入失败</string>
     <string name="icon_pack_native_pending_badge">状态待确认</string>
     <string name="icon_pack_dismiss_notice">忽略</string>

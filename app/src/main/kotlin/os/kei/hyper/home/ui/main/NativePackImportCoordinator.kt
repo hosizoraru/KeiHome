@@ -539,7 +539,17 @@ internal class NativePackImportCoordinator(
         withContext(Dispatchers.IO) { AppLogStore.record(application, AppLogStore.Level.ERROR, "$detail: $causes") }
         val stored = readImportState()
         if (generation != nativeImportGeneration) return@launch
-        val readable = failure.readableMessage()
+        val readable = formatImportFailureMessage(
+          failure = failure,
+          formatUnavailable = { style ->
+            val label = if (style == "default" || style.isEmpty()) {
+              application.getString(R.string.perfect_icons_style_default)
+            } else style
+            application.getString(R.string.icon_pack_perfect_fallback_unavailable, label)
+          },
+          formatChanged = { application.getString(R.string.icon_pack_perfect_fallback_changed) },
+          fallback = { it.readableMessage() },
+        )
         if (stored?.pendingSource == pack.id) _iconPacks.update { it.copy(error = readable) }
         else _iconPacks.update {
           it.copy(
@@ -852,4 +862,27 @@ internal fun deriveAutoApplyIssue(
     reason = NativeAutoApplyFailureReason.AUTHORIZATION_UNAVAILABLE,
     detail = report.message.trim().takeIf { it.isNotEmpty() },
   )
+}
+
+internal fun findPerfectFallbackUnavailable(
+  failure: Throwable,
+): os.kei.hyper.home.iconpack.perfect.PerfectFallbackUnavailableException? =
+  generateSequence<Throwable>(failure) { it.cause }
+    .take(8)
+    .filterIsInstance<os.kei.hyper.home.iconpack.perfect.PerfectFallbackUnavailableException>()
+    .firstOrNull()
+
+internal fun formatImportFailureMessage(
+  failure: Throwable,
+  formatUnavailable: (style: String) -> String,
+  formatChanged: () -> String,
+  fallback: (Throwable) -> String = {
+    it.message?.trim()?.takeIf { msg -> msg.isNotEmpty() } ?: it.javaClass.simpleName
+  },
+): String {
+  val unavailable = findPerfectFallbackUnavailable(failure) ?: return fallback(failure)
+  return when (unavailable.reason) {
+    os.kei.hyper.home.iconpack.perfect.PerfectFallbackUnavailableReason.SOURCE_CHANGED -> formatChanged()
+    else -> formatUnavailable(unavailable.style)
+  }
 }

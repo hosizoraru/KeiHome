@@ -74,6 +74,20 @@ internal fun PerfectIconOptions.nightContract(): String =
 class PerfectIconCooldownException(val retryAt: Long) :
   IOException("Perfect Icons requests paused until $retryAt")
 
+internal enum class PerfectFallbackUnavailableReason {
+  MISSING_RESOURCES,
+  STYLE_NOT_DOWNLOADED,
+  CORRUPT_SOURCE,
+  SOURCE_CHANGED,
+}
+
+internal class PerfectFallbackUnavailableException(
+  val style: String,
+  val reason: PerfectFallbackUnavailableReason,
+  detail: String,
+  cause: Throwable? = null,
+) : IOException(detail, cause)
+
 internal interface PerfectIconSettings {
   fun read(key: String): String?
   fun write(key: String, value: String)

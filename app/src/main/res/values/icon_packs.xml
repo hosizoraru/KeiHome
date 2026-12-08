@@ -69,6 +69,8 @@
     <string name="icon_pack_native_unsupported">Native theme import is not available on this system yet.</string>
     <string name="icon_pack_native_failed">Could not complete the native theme action.</string>
     <string name="icon_pack_native_preparation_failed">Could not prepare the icon pack for system import. Export the app logs for details.</string>
+    <string name="icon_pack_perfect_fallback_unavailable">Perfect Icons completion (%1$s) is enabled, but its local resources are missing. Download them again in Perfect Icons or switch back to system fallback in Icon completion settings.</string>
+    <string name="icon_pack_perfect_fallback_changed">Perfect Icons completion resources changed while preparing the pack. Retry the import.</string>
     <string name="icon_pack_native_failed_badge">Import failed</string>
     <string name="icon_pack_native_pending_badge">Import pending</string>
     <string name="icon_pack_dismiss_notice">Dismiss</string>

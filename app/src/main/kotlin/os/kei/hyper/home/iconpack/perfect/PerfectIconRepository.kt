@@ -11,6 +11,7 @@ import java.io.OutputStream
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
 import java.security.DigestOutputStream
@@ -196,20 +197,40 @@ class PerfectIconRepository internal constructor(
 
   private data class FallbackSourceStamp(val file: LocalFileStamp, val tip: LocalFileStamp? = null)
 
-  private fun fallbackSourceStamp(snapshot: Snapshot): FallbackSourceStamp {
-    require(settings.read("corruptSourceHash") != snapshot.sourceHash) {
-      "Perfect Icons local source is unavailable"
+  private fun fallbackSourceStamp(snapshot: Snapshot, style: String): FallbackSourceStamp {
+    if (settings.read("corruptSourceHash") == snapshot.sourceHash) {
+      throw PerfectFallbackUnavailableException(
+        style,
+        PerfectFallbackUnavailableReason.CORRUPT_SOURCE,
+        "Perfect Icons local source is unavailable ($style)",
+      )
     }
     // Packs live directly in this directory. No directory listing or Git/ref access on the lookup path.
     val directory = File(root, "git/${snapshot.gitStore}")
-    return FallbackSourceStamp(localFileStamp(directory, directory = true), localFileStamp(File(directory, "tip")))
+    return try {
+      FallbackSourceStamp(localFileStamp(directory, directory = true), localFileStamp(File(directory, "tip")))
+    } catch (missing: NoSuchFileException) {
+      throw PerfectFallbackUnavailableException(
+        style,
+        PerfectFallbackUnavailableReason.MISSING_RESOURCES,
+        "Perfect Icons local source is unavailable ($style)",
+        missing,
+      )
+    } catch (invalid: IllegalArgumentException) {
+      throw PerfectFallbackUnavailableException(
+        style,
+        PerfectFallbackUnavailableReason.MISSING_RESOURCES,
+        "Perfect Icons local source is unavailable ($style)",
+        invalid,
+      )
+    }
   }
 
   /** One immutable static ID index and one lazy reader; no network, generation, or decoded image cache. */
   internal suspend fun openFallbackSession(style: String): FallbackLookupSession = withContext(ioDispatcher) {
     mutex.withLock {
       val index = fallbackIndex(style)
-      val sourceStamp = fallbackSourceStamp(index.snapshot)
+      val sourceStamp = fallbackSourceStamp(index.snapshot, style)
       val gitStamp = git.stamp(index.snapshot.gitStore)
       val coroutine = currentCoroutineContext()
       val icons = index.plans.getOrPut(style) {
@@ -248,8 +269,30 @@ class PerfectIconRepository internal constructor(
       check(!closed) { "Perfect Icons lookup session is closed" }
       check(!invalidated) { "Perfect Icons lookup session is no longer valid; open a new session" }
       try {
-        require(localFileStamp(snapshotFile) == index.stamp && fallbackSourceStamp(index.snapshot) == sourceStamp) {
-          "Perfect Icons source changed during generation; retry with the current local resources"
+        val currentStamp = try {
+          localFileStamp(snapshotFile)
+        } catch (missing: NoSuchFileException) {
+          throw PerfectFallbackUnavailableException(
+            style,
+            PerfectFallbackUnavailableReason.MISSING_RESOURCES,
+            "Perfect Icons local resources are unavailable ($style)",
+            missing,
+          )
+        } catch (invalid: IllegalArgumentException) {
+          throw PerfectFallbackUnavailableException(
+            style,
+            PerfectFallbackUnavailableReason.MISSING_RESOURCES,
+            "Perfect Icons local resources are unavailable ($style)",
+            invalid,
+          )
+        }
+        val currentSourceStamp = fallbackSourceStamp(index.snapshot, style)
+        if (currentStamp != index.stamp || currentSourceStamp != sourceStamp) {
+          throw PerfectFallbackUnavailableException(
+            style,
+            PerfectFallbackUnavailableReason.SOURCE_CHANGED,
+            "Perfect Icons source changed during generation; retry with the current local resources",
+          )
         }
       } catch (cancelled: CancellationException) {
         throw cancelled
@@ -306,13 +349,21 @@ class PerfectIconRepository internal constructor(
         try {
           currentCoroutineContext().ensureActive()
           checkAvailable()
-          val current = localSnapshot() ?: throw IOException("Perfect Icons local resources are unavailable")
+          val current = localSnapshot() ?: throw PerfectFallbackUnavailableException(
+            style,
+            PerfectFallbackUnavailableReason.MISSING_RESOURCES,
+            "Perfect Icons local resources are unavailable ($style)",
+          )
           if (!(current.sourceHash == sourceHash && style in current.downloadedStyles &&
             current.revision == index.snapshot.revision && current.entries == index.snapshot.entries &&
             current.gitStore == index.snapshot.gitStore &&
             git.stamp(current.gitStore) == gitStamp)) {
             invalidated = true
-            throw IOException("Perfect Icons source changed during generation; retry with the current local resources")
+            throw PerfectFallbackUnavailableException(
+              style,
+              PerfectFallbackUnavailableReason.SOURCE_CHANGED,
+              "Perfect Icons source changed during generation; retry with the current local resources",
+            )
           }
           currentCoroutineContext().ensureActive()
           checkAvailable()
@@ -399,13 +450,45 @@ class PerfectIconRepository internal constructor(
 
   private fun fallbackIndex(style: String): FallbackIndex {
     PerfectIconFormat.style(style)
-    val stamp = localFileStamp(snapshotFile)
+    val stamp = try {
+      localFileStamp(snapshotFile)
+    } catch (missing: NoSuchFileException) {
+      throw PerfectFallbackUnavailableException(
+        style,
+        PerfectFallbackUnavailableReason.MISSING_RESOURCES,
+        "Perfect Icons local resources are unavailable ($style)",
+        missing,
+      )
+    } catch (invalid: IllegalArgumentException) {
+      throw PerfectFallbackUnavailableException(
+        style,
+        PerfectFallbackUnavailableReason.MISSING_RESOURCES,
+        "Perfect Icons local resources are unavailable ($style)",
+        invalid,
+      )
+    }
     val index = fallbackIndex?.takeIf { it.stamp == stamp } ?: run {
-      val snapshot = localSnapshot() ?: throw IOException("Perfect Icons local resources are unavailable")
+      val snapshot = localSnapshot() ?: throw PerfectFallbackUnavailableException(
+        style,
+        PerfectFallbackUnavailableReason.MISSING_RESOURCES,
+        "Perfect Icons local resources are unavailable ($style)",
+      )
       FallbackIndex(stamp, snapshot, snapshot.entries.associateBy { it.path }).also { fallbackIndex = it }
     }
-    require(style in index.snapshot.downloadedStyles) { "Download the Perfect Icons style first: $style" }
-    require(sourceExists(index.snapshot)) { "Perfect Icons local source is unavailable" }
+    if (style !in index.snapshot.downloadedStyles) {
+      throw PerfectFallbackUnavailableException(
+        style,
+        PerfectFallbackUnavailableReason.STYLE_NOT_DOWNLOADED,
+        "Download the Perfect Icons style first: $style",
+      )
+    }
+    if (!sourceExists(index.snapshot)) {
+      throw PerfectFallbackUnavailableException(
+        style,
+        PerfectFallbackUnavailableReason.MISSING_RESOURCES,
+        "Perfect Icons local source is unavailable ($style)",
+      )
+    }
     return index
   }
 

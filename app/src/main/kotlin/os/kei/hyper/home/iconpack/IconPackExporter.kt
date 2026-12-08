@@ -1114,12 +1114,12 @@ internal class IconPackExporter(private val context: Context, private val limits
         check()
         for ((prefix, image) in listOf("" to bytes.first, "nightmode/" to bytes.second)) {
           val path = "${prefix}res/drawable-xxhdpi/$name.png"
-          require(!overlay.contains(path))
+          require(!overlay.contains(path)) { "Fallback would overwrite supplied artwork: $path" }
           resources[path] = image
         }
         for ((path, data) in NativeDayNightIcon.entries(name, bytes.first, bytes.second)) {
           if (!path.startsWith("fancy_icons/")) continue
-          require(!overlay.contains(path))
+          require(!overlay.contains(path)) { "Fallback would overwrite supplied artwork: $path" }
           resources[path] = data
         }
       }

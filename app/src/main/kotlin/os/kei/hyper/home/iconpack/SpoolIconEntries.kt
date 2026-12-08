@@ -1,6 +1,5 @@
 package os.kei.hyper.home.iconpack
 
-import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 import java.io.RandomAccessFile
@@ -34,6 +33,7 @@ internal class SpoolIconEntries private constructor(
   val names: Set<String> get() = entries.keys
   val sizes: Map<String, Long> get() = entries.mapValues { it.value.length.toLong() }
   val isEmpty: Boolean get() = entries.isEmpty()
+  private val writeBuffer = ByteArray(STREAM_BUFFER_BYTES)
   private var expanded = 0L
 
   fun sizeOf(name: String): Long? = entries[name]?.length?.toLong()
@@ -54,57 +54,111 @@ internal class SpoolIconEntries private constructor(
 
   private fun writeEntries(layers: Map<String, ByteArray>, allowOverwrite: Boolean, check: () -> Unit) {
     if (layers.isEmpty()) return
-    val newKeys = if (allowOverwrite) layers.keys.count { it !in entries } else layers.size
-    if (entries.size.toLong() + newKeys > limits.maxEntries)
-      throw IconPackException("Generated icon entry limit exceeded")
-    val replacedBytes = if (allowOverwrite) layers.keys.sumOf { entries[it]?.length?.toLong() ?: 0L } else 0L
-    val bytes = layers.values.sumOf { it.size.toLong() } - replacedBytes
-    if (bytes > limits.maxExpandedBytes - expanded)
-      throw IconPackException("Generated icon archive byte budget exceeded")
-    val written = IdentityHashMap<ByteArray, Slice>()
-    val batch = ByteArrayOutputStream(minOf(65536, layers.values.sumOf { it.size }.coerceAtLeast(256)))
-    val batchStart = end
-    var batchOffset = 0L
+    var newKeys = 0
+    var replacedBytes = 0L
+    var incomingBytes = 0L
     for ((name, payload) in layers) {
       check()
-      if (!allowOverwrite) require(name !in entries) { "Duplicate generated icon entry: $name" }
+      val existing = entries[name]
+      require(allowOverwrite || existing == null) { "Duplicate generated icon entry: $name" }
       if (payload.size.toLong() > limits.maxEntryBytes)
         throw IconPackException("Generated icon entry size limit exceeded")
-      val previous = entries[name]
-      val slice = written[payload] ?: run {
-        if (payload.size <= MAX_DEDUPE_BLOB_BYTES) {
-          val key = BlobKey(payload)
-          smallDedupe[key]?.let { existing ->
-            written[payload] = existing
-            return@run existing
-          }
-          val copy = if (smallDedupe.size < MAX_DEDUPE_BLOBS &&
-            smallCachedBytes + payload.size <= MAX_DEDUPE_RAM_BYTES) payload.copyOf() else null
-          batch.write(payload)
-          val created = Slice(batchStart + batchOffset, payload.size, copy)
-          batchOffset += payload.size
-          if (copy != null) {
-            smallDedupe[BlobKey(copy)] = created
-            smallCachedBytes += copy.size
-          }
-          written[payload] = created
-          created
-        } else {
-          batch.write(payload)
-          val created = Slice(batchStart + batchOffset, payload.size)
-          batchOffset += payload.size
-          written[payload] = created
-          created
-        }
+      if (existing == null) {
+        newKeys++
+      } else {
+        replacedBytes += existing.length.toLong()
       }
+      incomingBytes += payload.size.toLong()
+    }
+    if (entries.size.toLong() + newKeys > limits.maxEntries)
+      throw IconPackException("Generated icon entry limit exceeded")
+    val deltaBytes = incomingBytes - replacedBytes
+    if (deltaBytes > limits.maxExpandedBytes - expanded)
+      throw IconPackException("Generated icon archive byte budget exceeded")
+
+    val written = IdentityHashMap<ByteArray, Slice>()
+    val stagedEntries = ArrayList<Pair<String, Slice>>(layers.size)
+    val stagedDedupe = HashMap<BlobKey, Slice>()
+    var stagedDedupeBytes = 0L
+    val batchStart = end
+    var batchOffset = 0L
+    var buffered = 0
+    var seeked = false
+
+    fun flushBuffer() {
+      if (buffered == 0) return
+      if (!seeked) {
+        storage.seek(batchStart)
+        seeked = true
+      }
+      storage.write(writeBuffer, 0, buffered)
+      buffered = 0
+    }
+
+    fun writePayload(payload: ByteArray) {
+      if (payload.isEmpty()) return
+      if (payload.size >= writeBuffer.size) {
+        flushBuffer()
+        if (!seeked) {
+          storage.seek(batchStart)
+          seeked = true
+        }
+        storage.write(payload)
+      } else {
+        if (buffered + payload.size > writeBuffer.size) flushBuffer()
+        payload.copyInto(writeBuffer, destinationOffset = buffered)
+        buffered += payload.size
+      }
+    }
+
+    try {
+      for ((name, payload) in layers) {
+        check()
+        val slice = written[payload] ?: run {
+          if (payload.size <= MAX_DEDUPE_BLOB_BYTES) {
+            val key = BlobKey(payload)
+            (smallDedupe[key] ?: stagedDedupe[key])?.let { existing ->
+              written[payload] = existing
+              return@run existing
+            }
+            val copy = if (smallDedupe.size + stagedDedupe.size < MAX_DEDUPE_BLOBS &&
+              smallCachedBytes + stagedDedupeBytes + payload.size <= MAX_DEDUPE_RAM_BYTES) payload.copyOf() else null
+            writePayload(payload)
+            val created = Slice(batchStart + batchOffset, payload.size, copy)
+            batchOffset += payload.size
+            if (copy != null) {
+              stagedDedupe[BlobKey(copy)] = created
+              stagedDedupeBytes += copy.size
+            }
+            written[payload] = created
+            created
+          } else {
+            writePayload(payload)
+            val created = Slice(batchStart + batchOffset, payload.size)
+            batchOffset += payload.size
+            written[payload] = created
+            created
+          }
+        }
+        stagedEntries += name to slice
+      }
+      flushBuffer()
+    } catch (failure: Throwable) {
+      if (seeked) {
+        val _ = runCatching { storage.setLength(batchStart) }
+      }
+      throw failure
+    }
+
+    if (stagedDedupe.isNotEmpty()) {
+      smallDedupe.putAll(stagedDedupe)
+      smallCachedBytes += stagedDedupeBytes
+    }
+    for ((name, slice) in stagedEntries) {
       entries[name] = slice
-      expanded += payload.size.toLong() - (previous?.length?.toLong() ?: 0L)
     }
-    if (batchOffset > 0L) {
-      storage.seek(batchStart)
-      storage.write(batch.toByteArray())
-      end = batchStart + batchOffset
-    }
+    expanded += deltaBytes
+    end = batchStart + batchOffset
   }
 
   fun read(name: String): ByteArray {
@@ -125,6 +179,7 @@ internal class SpoolIconEntries private constructor(
   }
 
   companion object {
+    private const val STREAM_BUFFER_BYTES = 64 * 1024
     private const val MAX_DEDUPE_BLOB_BYTES = 16 * 1024
     private const val MAX_DEDUPE_BLOBS = 128
     private const val MAX_DEDUPE_RAM_BYTES = 2 * 1024 * 1024L

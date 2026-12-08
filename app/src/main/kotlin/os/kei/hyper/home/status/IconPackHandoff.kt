@@ -135,6 +135,7 @@ internal object IconPackHandoffs {
     val token = UUID.randomUUID().toString()
     val target = file(context, token)
     var lightResult: IconPackExportResult? = null
+    var lightMonochromeKeys: Set<String> = emptySet()
     var darkFile: File? = null
     var darkResult: IconPackExportResult? = null
     var merged: File? = null
@@ -318,6 +319,12 @@ internal object IconPackHandoffs {
               }
             }
             light.archive.delete()
+            lightMonochromeKeys = light.monochrome.keys.toCollection(linkedSetOf())
+            lightResult = light.copy(
+              monochrome = emptyMap(),
+              paletteBackground = null,
+              monochromeBackgrounds = emptyMap(),
+            )
             if (sourceAppearance == IconPackAppearance.SYSTEM) {
               dark.delete()
             }
@@ -422,8 +429,8 @@ internal object IconPackHandoffs {
                   export.mappedRules.forEach(mappingProvenance::recordRule)
                 }
                 generatedPaletteNames = if (monetFullBleedIconPadding) buildSet {
+                  addAll(lightMonochromeKeys)
                   for (export in exports) {
-                    addAll(export.monochrome.keys)
                     addAll(export.fallbackPaletteNames)
                     addAll(export.colorOsPackages)
                   }

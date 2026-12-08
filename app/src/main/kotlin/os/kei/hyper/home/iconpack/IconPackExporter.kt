@@ -1043,25 +1043,25 @@ internal class IconPackExporter(private val context: Context, private val limits
         require(previous.style == style) { "Use the original pack source to change an already-generated fallback" }
       }
       val protected = covered + nativeFallbackProtectedNames(overlay.paths().asSequence())
-      val additions = linkedMapOf<String, Pair<ByteArray, ByteArray>>()
       var failedRenders = 0
       var firstFailureSample: String? = null
-      for ((pkg, group) in targets.groupBy { it.packageName }) {
-        for (target in group) {
-          check()
-          if (nativeLauncherIconNames(target).any { it in protected }) continue
-          fun render(dark: Boolean): ByteArray? {
-            val raw = renderer.render(target, size, dark, check) ?: return null
-            val bitmap = try { IconMaskPolicy.clip(raw, shape) } finally {
-              // clip returns its input only when no shape was selected.
-              if (shape != null) raw.recycle()
-            }
-            return try { ByteArrayOutputStream().also {
-              check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
-            }.toByteArray() } finally { bitmap.recycle() }
-          }
+      fun render(target: IconPackComponent, dark: Boolean): ByteArray? {
+        val raw = renderer.render(target, size, dark, check) ?: return null
+        val bitmap = try { IconMaskPolicy.clip(raw, shape) } finally {
+          // clip returns its input only when no shape was selected.
+          if (shape != null) raw.recycle()
+        }
+        return try { ByteArrayOutputStream().also {
+          check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }.toByteArray() } finally { bitmap.recycle() }
+      }
+      val addedNames = streamNativeFallbacksToOverlay(
+        overlay = overlay,
+        targets = targets,
+        protected = protected,
+        renderPair = { target ->
           val day = try {
-            render(false)
+            render(target, false)
           } catch (cancelled: CancellationException) {
             throw cancelled
           } catch (interrupted: InterruptedException) {
@@ -1072,9 +1072,9 @@ internal class IconPackExporter(private val context: Context, private val limits
               firstFailureSample = "${target.flattened} (day): ${failure.message ?: failure.javaClass.simpleName}"
             }
             null
-          } ?: continue
+          } ?: return@streamNativeFallbacksToOverlay null
           val night = try {
-            render(true)
+            render(target, true)
           } catch (cancelled: CancellationException) {
             throw cancelled
           } catch (interrupted: InterruptedException) {
@@ -1086,17 +1086,10 @@ internal class IconPackExporter(private val context: Context, private val limits
             }
             null
           } ?: day
-          val bytes = day to night
-          nativeLauncherActivityName(target)?.takeIf(::validNativeIconName)?.let { name ->
-            val prevBytes = additions[name]
-            require(prevBytes == null || prevBytes.first.contentEquals(day) && prevBytes.second.contentEquals(night)) {
-              "Native fallback filename collision: $name"
-            }
-            additions[name] = bytes
-          }
-          if ((group.size == 1 || target.className == null) && validNativeIconName(pkg)) additions[pkg] = bytes
-        }
-      }
+          day to night
+        },
+        check = check,
+      )
       if (failedRenders > 0) {
         val message = "Skipped/fallback $failedRenders native fallback icon render(s); first: $firstFailureSample"
         val _ = runCatching { android.util.Log.w("KeiHomeExporter", message) }
@@ -1107,27 +1100,12 @@ internal class IconPackExporter(private val context: Context, private val limits
         }
       }
       if (ownedRenderer != null) ownedRenderer.validateCompletionSource()
-      val mergedNames = previous?.names.orEmpty() + additions.keys
+      val mergedNames = previous?.names.orEmpty() + addedNames
       val manifestUnchanged = previous != null &&
         previous.names == mergedNames &&
         previous.perfectSource == renderer.perfectSourceHash &&
         !previous.colorOsFallback
-      if (additions.isEmpty() && manifestUnchanged) return
-      val resources = linkedMapOf<String, ByteArray>()
-      for ((name, bytes) in additions) {
-        check()
-        for ((prefix, image) in listOf("" to bytes.first, "nightmode/" to bytes.second)) {
-          val path = "${prefix}res/drawable-xxhdpi/$name.png"
-          require(!overlay.contains(path)) { "Fallback would overwrite supplied artwork: $path" }
-          resources[path] = image
-        }
-        for ((path, data) in NativeDayNightIcon.entries(name, bytes.first, bytes.second)) {
-          if (!path.startsWith("fancy_icons/")) continue
-          require(!overlay.contains(path)) { "Fallback would overwrite supplied artwork: $path" }
-          resources[path] = data
-        }
-      }
-      overlay.putSpooled(resources, check)
+      if (addedNames.isEmpty() && manifestUnchanged) return
       overlay.putInMemory(
         SystemIconFallbackManifest.PATH,
         SystemIconFallbackManifest(
@@ -1148,5 +1126,76 @@ internal class IconPackExporter(private val context: Context, private val limits
     private fun reserve(bytes: Int) { count += bytes; if (count > limit) throw IconPackException("Export size limit exceeded") }
     override fun write(value: Int) { reserve(1); out.write(value) }
     override fun write(bytes: ByteArray, offset: Int, length: Int) { reserve(length); out.write(bytes, offset, length) }
+  }
+
+  internal companion object {
+    /**
+     * Streams rendered fallback icon pairs directly to [HandoffArchiveOverlay.putSpooled] per
+     * target while retaining only 32-byte SHA-256 digests for collision/override validation.
+     */
+    internal fun streamNativeFallbacksToOverlay(
+      overlay: HandoffArchiveOverlay,
+      targets: List<IconPackComponent>,
+      protected: Set<String>,
+      renderPair: (IconPackComponent) -> Pair<ByteArray, ByteArray>?,
+      check: () -> Unit,
+    ): Set<String> {
+      val addedHashes = linkedMapOf<String, Pair<ByteArray, ByteArray>>()
+      val sha256Digest = MessageDigest.getInstance("SHA-256")
+      fun digest(bytes: ByteArray): ByteArray {
+        sha256Digest.reset()
+        return sha256Digest.digest(bytes)
+      }
+      for ((pkg, group) in targets.groupBy { it.packageName }) {
+        for (target in group) {
+          check()
+          if (nativeLauncherIconNames(target).any { it in protected }) continue
+          val (day, night) = renderPair(target) ?: continue
+          val sameDayNight = day === night || day.contentEquals(night)
+          val dayHash = digest(day)
+          val nightHash = if (sameDayNight) dayHash else digest(night)
+          val pairHashes = dayHash to nightHash
+          val activityName = nativeLauncherActivityName(target)?.takeIf(::validNativeIconName)
+          if (activityName != null) {
+            val prev = addedHashes[activityName]
+            require(prev == null || (prev.first.contentEquals(dayHash) && prev.second.contentEquals(nightHash))) {
+              "Native fallback filename collision: $activityName"
+            }
+          }
+          val pkgName = pkg.takeIf { (group.size == 1 || target.className == null) && validNativeIconName(pkg) }
+          val candidateNames = buildList(2) {
+            if (activityName != null) add(activityName)
+            if (pkgName != null && pkgName != activityName) add(pkgName)
+          }
+          val namesToWrite = candidateNames.filter { name ->
+            val prev = addedHashes[name]
+            prev == null || !prev.first.contentEquals(dayHash) || !prev.second.contentEquals(nightHash)
+          }
+          if (namesToWrite.isEmpty()) continue
+          val generated = NativeDayNightIcon.entriesForNames(namesToWrite, day, night)
+          for (name in namesToWrite) {
+            if (name !in addedHashes) {
+              val paths = buildList(5) {
+                add("res/drawable-xxhdpi/$name.png")
+                add("nightmode/res/drawable-xxhdpi/$name.png")
+                add("fancy_icons/$name/manifest.xml")
+                add("fancy_icons/$name/day.png")
+                if (!sameDayNight) add("fancy_icons/$name/night.png")
+              }
+              for (path in paths) {
+                require(!overlay.contains(path)) { "Fallback would overwrite supplied artwork: $path" }
+              }
+            } else if (sameDayNight) {
+              overlay.exclude("fancy_icons/$name/night.png")
+            }
+          }
+          overlay.putSpooled(generated, check)
+          for (name in namesToWrite) {
+            addedHashes[name] = pairHashes
+          }
+        }
+      }
+      return addedHashes.keys
+    }
   }
 }

@@ -34,22 +34,38 @@ internal object NativeDayNightIcon {
   fun entries(
     nativeName: String, lightPng: ByteArray, darkPng: ByteArray,
     legacyExpanded: Boolean = false,
+  ): Map<String, ByteArray> =
+    entriesForNames(listOf(nativeName), lightPng, darkPng, legacyExpanded)
+
+  /**
+   * Builds entries for all [nativeNames] sharing one validated day/night byte pair and manifest
+   * instance so callers spooling both activity and package aliases avoid duplicate allocations and
+   * preserve [SpoolIconEntries] identity deduplication.
+   */
+  internal fun entriesForNames(
+    nativeNames: Collection<String>,
+    lightPng: ByteArray,
+    darkPng: ByteArray,
+    legacyExpanded: Boolean = false,
   ): Map<String, ByteArray> {
-    validateName(nativeName)
+    if (nativeNames.isEmpty()) return emptyMap()
     val size = pngSize(lightPng)
     require(pngSize(darkPng) == size) { "Day/night PNG dimensions must match" }
-    val root = "fancy_icons/$nativeName"
     val identical = lightPng.contentEquals(darkPng)
     val compact = !legacyExpanded && identical
     val light = lightPng.copyOf()
     val dark = if (identical) light else darkPng.copyOf()
-    val result = linkedMapOf(
-      "res/drawable-xxhdpi/$nativeName.png" to light,
-      "nightmode/res/drawable-xxhdpi/$nativeName.png" to dark,
-      "$root/manifest.xml" to manifest(size, compact),
-      "$root/day.png" to light,
-    )
-    if (!compact) result["$root/night.png"] = dark
+    val manifestBytes = manifest(size, compact)
+    val result = LinkedHashMap<String, ByteArray>(nativeNames.size * if (compact) 4 else 5)
+    for (nativeName in nativeNames) {
+      validateName(nativeName)
+      val root = "fancy_icons/$nativeName"
+      result["res/drawable-xxhdpi/$nativeName.png"] = light
+      result["nightmode/res/drawable-xxhdpi/$nativeName.png"] = dark
+      result["$root/manifest.xml"] = manifestBytes
+      result["$root/day.png"] = light
+      if (!compact) result["$root/night.png"] = dark
+    }
     return result
   }
 

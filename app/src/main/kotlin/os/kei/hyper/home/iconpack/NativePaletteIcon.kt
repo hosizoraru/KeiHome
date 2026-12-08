@@ -52,6 +52,15 @@ internal object NativePaletteIcon {
     } else false
   } catch (_: IllegalArgumentException) { false }
 
+  fun isKnownManifest(manifest: ByteArray): Boolean {
+    val text = manifest.toString(Charsets.UTF_8)
+    val match = WIDTH_ATTR.find(text) ?: return false
+    val size = match.groupValues[1].toIntOrNull()?.takeIf { it in 1..512 } ?: return false
+    return matchesManifest(size, compact = true, manifest) || matchesManifest(size, compact = false, manifest)
+  }
+
+  private val WIDTH_ATTR = Regex("""<Icon\b[^>]*\bwidth="(\d+)"""")
+
   private fun matchesManifest(size: Int, compact: Boolean, bytes: ByteArray): Boolean =
     manifest(size, compact, false).contentEquals(bytes) || manifest(size, compact, true).contentEquals(bytes)
 

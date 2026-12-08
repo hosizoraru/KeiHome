@@ -17,6 +17,7 @@ import os.kei.hyper.home.iconpack.NativeMamlPair
 import os.kei.hyper.home.iconpack.NativePaletteIcon
 import os.kei.hyper.home.iconpack.OriginalIconShape
 import os.kei.hyper.home.iconpack.PreservedIconResources
+import os.kei.hyper.home.iconpack.PublishedDarkIconDimming
 import os.kei.hyper.home.iconpack.RawIconArchive
 import os.kei.hyper.home.iconpack.SpoolIconEntries
 
@@ -124,6 +125,7 @@ internal object PublishedGenericMonet {
     provenance: ProvenanceRecorder? = null,
     shieldedOriginalNames: Set<String> = emptySet(),
     context: Context? = null,
+    dimmedAnimatingNames: Set<String> = emptySet(),
     onProgress: (Int, Int) -> Unit = { _, _ -> },
     onReplaced: (Collection<String>, Set<String>) -> Unit = { _, _ -> },
     check: () -> Unit = {},
@@ -279,6 +281,9 @@ internal object PublishedGenericMonet {
           val nightLayerInput = when {
             pair == null && name in plan.nightGroups -> readNativePairInput(name, "nightmode/")
             pair == null && name in plan.staticAnimatingNames -> readAnimatingQuietInput(name, "nightmode/")
+              ?: if (name in dimmedAnimatingNames) dayLayerInput?.copy(
+                rawLayers = dayLayerInput.rawLayers.map { PublishedDarkIconDimming.dimPngBytes(it) },
+              ) else null
             else -> null
           }
           val sourceNight = if (nightLayerInput != null) null else nightPath?.let { read(it, MAX_IMAGE) }
@@ -322,7 +327,8 @@ internal object PublishedGenericMonet {
           if (name in writtenPackageRoots) continue
           val dayFallback = "res/drawable-xxhdpi/$name.png"
           val nightFallback = "nightmode/$dayFallback"
-          val includeFlat = dayFallback in paths || nightFallback in paths
+          val includeFlat = dayFallback in paths || nightFallback in paths ||
+            name in plan.staticAnimatingNames || name in plan.nativeGroups || plan.fancyGroups[name] != null
           val layers = try {
             NativePaletteIcon.entriesPrevalidated(
               nativeName = name,
@@ -365,7 +371,13 @@ internal object PublishedGenericMonet {
           val replacedNow = buildList {
             plan.fancyGroups[name]?.let(::addAll)
             plan.animatingGroups[name]?.let(::addAll)
-            mirroredPkgRoot?.let { plan.animatingGroups[it]?.let(::addAll) }
+            plan.nativeGroups[name]?.let(::addAll)
+            plan.nightGroups[name]?.let(::addAll)
+            mirroredPkgRoot?.let {
+              plan.animatingGroups[it]?.let(::addAll)
+              plan.nativeGroups[it]?.let(::addAll)
+              plan.nightGroups[it]?.let(::addAll)
+            }
           }
           replacedFancyPaths.addAll(replacedNow)
           onReplaced(replacedNow, layers.keys)

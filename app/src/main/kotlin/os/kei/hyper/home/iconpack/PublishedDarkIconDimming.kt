@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.ColorSpace
 import android.graphics.LightingColorFilter
 import android.graphics.Paint
 import android.graphics.Rect
@@ -51,6 +52,7 @@ internal object PublishedDarkIconDimming {
     val modified: Boolean,
     val dimmedArchiveNames: Set<String>,
     val dimmedUncoveredNames: Set<String>,
+    val dimmedAnimatingNames: Set<String> = emptySet(),
   )
 
   internal enum class ArchiveEntryKind {
@@ -75,7 +77,9 @@ internal object PublishedDarkIconDimming {
   fun dimPngBytes(bytes: ByteArray, paint: Paint = nightDimmingPaint()): ByteArray {
     val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: error("Cannot decode exported icon")
     return try {
-      val dimmed = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+      val cs = bitmap.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB)
+      val dimmed = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888, true, cs)
+      dimmed.density = bitmap.density
       try {
         Canvas(dimmed).drawBitmap(bitmap, 0f, 0f, paint)
         ByteArrayOutputStream().use { buffer ->
@@ -145,7 +149,7 @@ internal object PublishedDarkIconDimming {
         val hasMask = (root + "mask.png") in paths && (root + "bg.png") in paths
         if (hasMask) {
           val allowed = setOf(root + "manifest.xml", root + "day.png", root + "night.png", root + "mask.png", root + "bg.png")
-          if (fancy.all { it in allowed }) {
+          if (fancy.all { it in allowed } && NativePaletteIcon.isKnownManifest(manifest)) {
             planned += ArchiveCandidate(name, ArchiveEntryKind.PALETTE_SELECTOR, fancy)
           }
           continue
@@ -188,13 +192,17 @@ internal object PublishedDarkIconDimming {
     targets: List<IconPackComponent>,
     excluded: PreservedIconResources,
     darkAdaptedNames: Set<String> = emptySet(),
+    nativelyDimmedNames: Set<String> = emptySet(),
+    hasLegacyShapeStyle: Boolean = false,
+    onReplaced: (Collection<String>, Set<String>) -> Unit = { _, _ -> },
     onProgress: (Int, Int) -> Unit = { _, _ -> },
     check: () -> Unit = {},
   ): Result {
     if (!config.enabled) return Result(false, emptySet(), emptySet())
     check()
-    val shape = IconMaskPolicy.fromConfig(read(NativeIconShapeConfig.PATH, NativeIconShapeConfig.MAX_BYTES))
-      ?: OriginalIconShape.mask
+    val configBytes = read(NativeIconShapeConfig.PATH, NativeIconShapeConfig.MAX_BYTES)
+    val archiveShape = if (hasLegacyShapeStyle) null else IconMaskPolicy.fromConfig(configBytes)
+    val shape = archiveShape ?: OriginalIconShape.mask
     val archiveCandidates = planArchiveCandidates(paths, excluded, read, check)
     val uncoveredTargets = MonetCandidatePlanner.planUncoveredTargets(paths, targets, excluded, check)
     val totalWork = archiveCandidates.size + uncoveredTargets.size
@@ -204,6 +212,7 @@ internal object PublishedDarkIconDimming {
     onProgress(0, totalWork)
     val dimmedArchiveNames = linkedSetOf<String>()
     val dimmedUncoveredNames = linkedSetOf<String>()
+    val dimmedAnimatingNames = linkedSetOf<String>()
     val workers = (Runtime.getRuntime().availableProcessors() - 1).coerceIn(2, 6)
     val usePool = totalWork >= workers * 2
     val pool = if (usePool) {
@@ -222,14 +231,15 @@ internal object PublishedDarkIconDimming {
         val inputs = ArrayList<PreparedArchiveItem>(end - cursor)
         for (i in cursor until end) {
           check()
-          prepareArchiveItem(archiveCandidates[i], paths, read, darkAdaptedNames, config, check)?.let(inputs::add)
-            ?: onProgress(++done, totalWork)
+          prepareArchiveItem(
+            archiveCandidates[i], paths, read, darkAdaptedNames, nativelyDimmedNames, config, check,
+          )?.let(inputs::add) ?: onProgress(++done, totalWork)
         }
         val results = if (pool != null && inputs.size > 1) {
           val futures = inputs.map { item ->
             pool.submit(Callable {
               check()
-              processArchiveItem(item, shape, check)
+              processArchiveItem(item, archiveShape, check)
             })
           }
           try {
@@ -244,14 +254,18 @@ internal object PublishedDarkIconDimming {
         } else {
           inputs.map { item ->
             check()
-            processArchiveItem(item, shape, check)
+            processArchiveItem(item, archiveShape, check)
           }
         }
         for (output in results) {
           onProgress(++done, totalWork)
-          if (output != null && output.second.isNotEmpty()) {
-            writeEntries(output.second)
-            dimmedArchiveNames += output.first
+          if (output != null && output.entries.isNotEmpty()) {
+            if (output.replacedPaths.isNotEmpty()) {
+              onReplaced(output.replacedPaths, output.entries.keys)
+            }
+            writeEntries(output.entries)
+            dimmedArchiveNames += output.name
+            if (output.isStaticAnimating) dimmedAnimatingNames += output.name
           }
         }
         cursor = end
@@ -302,17 +316,22 @@ internal object PublishedDarkIconDimming {
       modified = dimmedArchiveNames.isNotEmpty() || dimmedUncoveredNames.isNotEmpty(),
       dimmedArchiveNames = dimmedArchiveNames,
       dimmedUncoveredNames = dimmedUncoveredNames,
+      dimmedAnimatingNames = dimmedAnimatingNames,
     )
   }
 
-  private sealed class PreparedArchiveItem(val name: String) {
+  private sealed class PreparedArchiveItem(val name: String, val replacedPaths: List<String> = emptyList()) {
     class FlatOrSelector(
       name: String,
       val dayBytes: ByteArray,
       val nightBytes: ByteArray,
       val maskBytes: ByteArray?,
       val bgBytes: ByteArray?,
-    ) : PreparedArchiveItem(name)
+      val hadSelector: Boolean,
+      val nightQuietPath: String? = null,
+      val nightQuietBytes: ByteArray? = null,
+      replacedPaths: List<String> = emptyList(),
+    ) : PreparedArchiveItem(name, replacedPaths)
 
     class NativeStaticPair(
       name: String,
@@ -320,7 +339,8 @@ internal object PublishedDarkIconDimming {
       val day1: ByteArray,
       val night0: ByteArray?,
       val night1: ByteArray?,
-    ) : PreparedArchiveItem(name)
+      replacedPaths: List<String>,
+    ) : PreparedArchiveItem(name, replacedPaths)
 
     class StaticAnimating(
       name: String,
@@ -329,24 +349,40 @@ internal object PublishedDarkIconDimming {
     ) : PreparedArchiveItem(name)
   }
 
+  private class ProcessedArchiveItem(
+    val name: String,
+    val entries: Map<String, ByteArray>,
+    val replacedPaths: List<String>,
+    val isStaticAnimating: Boolean = false,
+  )
+
   private fun prepareArchiveItem(
     candidate: ArchiveCandidate,
     paths: Set<String>,
     read: (String, Int) -> ByteArray?,
     darkAdaptedNames: Set<String>,
+    nativelyDimmedNames: Set<String>,
     config: DarkIconDimmingConfig,
     check: () -> Unit,
   ): PreparedArchiveItem? {
     val name = candidate.name
+    if (name in nativelyDimmedNames) return null
     return when (candidate.kind) {
       ArchiveEntryKind.FLAT,
       ArchiveEntryKind.DAY_NIGHT_SELECTOR,
       ArchiveEntryKind.PALETTE_SELECTOR -> {
         val root = "fancy_icons/$name/"
-        val dayBytes = read("res/drawable-xxhdpi/$name.png", MAX_IMAGE_BYTES)
-          ?: read(root + "day.png", MAX_IMAGE_BYTES) ?: return null
-        val nightBytes = read("nightmode/res/drawable-xxhdpi/$name.png", MAX_IMAGE_BYTES)
-          ?: read(root + "night.png", MAX_IMAGE_BYTES) ?: dayBytes
+        val hasSelector = candidate.kind != ArchiveEntryKind.FLAT
+        val dayBytes = if (hasSelector) {
+          read(root + "day.png", MAX_IMAGE_BYTES) ?: read("res/drawable-xxhdpi/$name.png", MAX_IMAGE_BYTES)
+        } else {
+          read("res/drawable-xxhdpi/$name.png", MAX_IMAGE_BYTES) ?: read(root + "day.png", MAX_IMAGE_BYTES)
+        } ?: return null
+        val nightBytes = if (hasSelector) {
+          read(root + "night.png", MAX_IMAGE_BYTES) ?: read("nightmode/res/drawable-xxhdpi/$name.png", MAX_IMAGE_BYTES)
+        } else {
+          read("nightmode/res/drawable-xxhdpi/$name.png", MAX_IMAGE_BYTES) ?: read(root + "night.png", MAX_IMAGE_BYTES)
+        } ?: dayBytes
         val hasDedicatedDark = name in darkAdaptedNames || !dayBytes.contentEquals(nightBytes)
         if (!config.shouldDim(hasDedicatedDark)) return null
         val maskBytes = if (candidate.kind == ArchiveEntryKind.PALETTE_SELECTOR) {
@@ -355,20 +391,42 @@ internal object PublishedDarkIconDimming {
         val bgBytes = if (candidate.kind == ArchiveEntryKind.PALETTE_SELECTOR) {
           read(root + "bg.png", MAX_IMAGE_BYTES) ?: return null
         } else null
-        PreparedArchiveItem.FlatOrSelector(name, dayBytes, nightBytes, maskBytes, bgBytes)
+        val nightQuietPath = "nightmode/layer_animating_icons/$name/0/quiet/quietImage.png"
+          .takeIf { candidate.kind == ArchiveEntryKind.DAY_NIGHT_SELECTOR && it in paths }
+        val nightQuietBytes = nightQuietPath?.let { read(it, MAX_IMAGE_BYTES) }
+        PreparedArchiveItem.FlatOrSelector(
+          name = name,
+          dayBytes = dayBytes,
+          nightBytes = nightBytes,
+          maskBytes = maskBytes,
+          bgBytes = bgBytes,
+          hadSelector = hasSelector,
+          nightQuietPath = nightQuietPath,
+          nightQuietBytes = nightQuietBytes,
+          replacedPaths = if (hasSelector) candidate.groupPaths else emptyList(),
+        )
       }
 
       ArchiveEntryKind.NATIVE_STATIC_PAIR -> {
-        val day0 = read("res/drawable-xxhdpi/$name/0.png", MAX_IMAGE_BYTES) ?: return null
-        val day1 = read("res/drawable-xxhdpi/$name/1.png", MAX_IMAGE_BYTES) ?: return null
-        val hasNightPair = "nightmode/res/drawable-xxhdpi/$name/0.png" in paths &&
-          "nightmode/res/drawable-xxhdpi/$name/1.png" in paths
-        val night0 = if (hasNightPair) read("nightmode/res/drawable-xxhdpi/$name/0.png", MAX_IMAGE_BYTES) else null
-        val night1 = if (hasNightPair) read("nightmode/res/drawable-xxhdpi/$name/1.png", MAX_IMAGE_BYTES) else null
+        val day0Path = "res/drawable-xxhdpi/$name/0.png"
+        val day1Path = "res/drawable-xxhdpi/$name/1.png"
+        val night0Path = "nightmode/res/drawable-xxhdpi/$name/0.png"
+        val night1Path = "nightmode/res/drawable-xxhdpi/$name/1.png"
+        val day0 = read(day0Path, MAX_IMAGE_BYTES) ?: return null
+        val day1 = read(day1Path, MAX_IMAGE_BYTES) ?: return null
+        val hasNightPair = night0Path in paths && night1Path in paths
+        val night0 = if (hasNightPair) read(night0Path, MAX_IMAGE_BYTES) else null
+        val night1 = if (hasNightPair) read(night1Path, MAX_IMAGE_BYTES) else null
         val hasDedicatedDark = (night0 != null && night1 != null) &&
           (!day0.contentEquals(night0) || !day1.contentEquals(night1))
         if (!config.shouldDim(hasDedicatedDark)) return null
-        PreparedArchiveItem.NativeStaticPair(name, day0, day1, night0, night1)
+        val replaced = listOfNotNull(
+          day0Path,
+          day1Path,
+          night0Path.takeIf { it in paths },
+          night1Path.takeIf { it in paths },
+        )
+        PreparedArchiveItem.NativeStaticPair(name, day0, day1, night0, night1, replaced)
       }
 
       ArchiveEntryKind.STATIC_ANIMATING -> {
@@ -407,7 +465,7 @@ internal object PublishedDarkIconDimming {
     item: PreparedArchiveItem,
     shape: NativeAdaptiveIconMask?,
     check: () -> Unit,
-  ): Pair<String, Map<String, ByteArray>>? {
+  ): ProcessedArchiveItem? {
     val paint = nightDimmingPaint()
     return when (item) {
       is PreparedArchiveItem.FlatOrSelector -> {
@@ -415,14 +473,21 @@ internal object PublishedDarkIconDimming {
         val nightSource = if (item.nightBytes === item.dayBytes) day
         else ImportedStaticPng.normalizeNearlySquare(item.nightBytes, check = check) ?: return null
         val dimmedNight = runCatching { dimPngBytes(nightSource, paint) }.getOrNull() ?: return null
-        val entries = runCatching {
+        if (!item.hadSelector && dimmedNight.contentEquals(day)) return null
+        val baseEntries = runCatching {
           if (item.maskBytes != null && item.bgBytes != null) {
             NativePaletteIcon.entries(item.name, day, dimmedNight, item.maskBytes, item.bgBytes)
           } else {
             NativeDayNightIcon.entries(item.name, day, dimmedNight)
           }
         }.getOrNull() ?: return null
-        item.name to entries
+        val quietDimmed = if (item.nightQuietPath != null && item.nightQuietBytes != null) {
+          runCatching { dimPngBytes(item.nightQuietBytes, paint) }.getOrNull()
+        } else null
+        val entries = if (item.nightQuietPath != null && quietDimmed != null) {
+          baseEntries + (item.nightQuietPath to quietDimmed)
+        } else baseEntries
+        ProcessedArchiveItem(item.name, entries, item.replacedPaths)
       }
 
       is PreparedArchiveItem.NativeStaticPair -> {
@@ -434,7 +499,7 @@ internal object PublishedDarkIconDimming {
         val entries = runCatching {
           NativeDayNightIcon.entries(item.name, day, dimmedNight)
         }.getOrNull() ?: return null
-        item.name to entries
+        ProcessedArchiveItem(item.name, entries, item.replacedPaths)
       }
 
       is PreparedArchiveItem.StaticAnimating -> {
@@ -450,7 +515,7 @@ internal object PublishedDarkIconDimming {
         for ((rel, bytes) in rewritten) {
           entries[prefix + rel] = bytes
         }
-        item.name to entries
+        ProcessedArchiveItem(item.name, entries, emptyList(), isStaticAnimating = true)
       }
     }
   }

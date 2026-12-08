@@ -6,6 +6,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import androidx.annotation.StringRes
 import os.kei.hyper.home.R
@@ -29,6 +31,12 @@ internal enum class ExtraIconStyle(
   /** Legacy dynamic synthesis from the installed APK's foreground and a dark gradient plate. */
   CLASSIC_ADAPTIVE("classic_adaptive", null),
   ;
+
+  val isLightToned: Boolean
+    get() = this == COLOR_OS_DAYLIGHT_ART_PLUS || this == COLOR_OS_MATERIAL_ART_PLUS || this == COLOR_OS_PEBBLE_ART_PLUS
+
+  val isDedicatedDark: Boolean
+    get() = !isLightToned
 
   companion object {
     val DEFAULT: ExtraIconStyle = COLOR_OS_CLASSIC_ART_PLUS
@@ -140,6 +148,7 @@ internal object ExtraIcons {
     style: ExtraIconStyle,
     sizePx: Int,
     mask: NativeAdaptiveIconMask? = null,
+    colorOsMask: Bitmap? = null,
     check: () -> Unit = {},
   ): Bitmap? {
     val dir = style.assetDir ?: return null
@@ -155,12 +164,23 @@ internal object ExtraIcons {
     check()
     val scaled = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     try {
-      Canvas(scaled).drawBitmap(
+      val canvas = Canvas(scaled)
+      canvas.drawBitmap(
         decoded,
         null,
         Rect(0, 0, sizePx, sizePx),
         Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG),
       )
+      if (colorOsMask != null && !colorOsMask.isRecycled) {
+        canvas.drawBitmap(
+          colorOsMask,
+          null,
+          Rect(0, 0, sizePx, sizePx),
+          Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+          },
+        )
+      }
     } catch (failure: Throwable) {
       scaled.recycle()
       throw failure
@@ -168,7 +188,7 @@ internal object ExtraIcons {
       decoded.recycle()
     }
     return try {
-      IconMaskPolicy.clip(scaled, mask).also { if (it !== scaled) scaled.recycle() }
+      IconMaskPolicy.clipIfExceeds(scaled, mask, check).also { if (it !== scaled) scaled.recycle() }
     } catch (failure: Throwable) {
       scaled.recycle()
       throw failure

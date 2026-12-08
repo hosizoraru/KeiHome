@@ -22,6 +22,7 @@ import os.kei.hyper.home.iconpack.NativeIconShapeConfig
 import os.kei.hyper.home.iconpack.NativeLayerViewport
 import os.kei.hyper.home.iconpack.NativeMamlPair
 import os.kei.hyper.home.iconpack.NativePaletteIcon
+import os.kei.hyper.home.iconpack.PublishedDarkIconDimming
 import os.kei.hyper.home.iconpack.nativeLauncherActivityName
 import os.kei.hyper.home.iconpack.nativeLauncherIconNames
 import os.kei.hyper.home.iconpack.validNativeIconName
@@ -54,13 +55,17 @@ internal object PublishedExtraIcons {
     fixedDark: Boolean = false,
     extraStyle: ExtraIconStyle = ExtraIconStyle.DEFAULT,
     onApplied: ((String) -> Unit)? = null,
+    colorOsStyle: String = "classic",
+    colorOsMask: Bitmap? = null,
+    dimLightTonedNight: Boolean = false,
+    onReplaced: ((Collection<String>, Set<String>) -> Unit)? = null,
   ): Map<String, ByteArray> {
     if (packages.isEmpty()) return emptyMap()
     val selected = ExtraIcon.entries.filter { it.packageName in packages }
       .associateWith { icon -> targets.filter(icon::accepts) }
       .filterValues { it.isNotEmpty() }
     if (selected.isEmpty()) return emptyMap()
-    val renderer = ColorOsFallbackRenderer(context)
+    val renderer = ColorOsFallbackRenderer(context, style = colorOsStyle)
     val wantedOwners = hashSetOf<String>()
     for ((_, applications) in selected) {
       for (target in applications) {
@@ -102,9 +107,12 @@ internal object PublishedExtraIcons {
           if (plans.any { it == null }) continue
           for (plan in plans.filterNotNull()) {
             if (plan.size !in rendered) {
-              rendered[plan.size] = renderer.renderExtra(
-                icon, target, plan.size, shape, extraStyle = extraStyle, check = check,
+              val rawDark = renderer.renderExtra(
+                icon, target, plan.size, shape, extraStyle = extraStyle, colorOsMask = colorOsMask, check = check,
               )?.toPng()
+              rendered[plan.size] = if (rawDark != null && dimLightTonedNight && extraStyle.isLightToned) {
+                PublishedDarkIconDimming.dimPngBytes(rawDark)
+              } else rawDark
             }
             val dark = rendered[plan.size] ?: continue
             val entries = when {
@@ -112,7 +120,7 @@ internal object PublishedExtraIcons {
                 val (mask, background) = plan.palette
                 val dayForPalette = if (fixedDark) dark else plan.day
                 NativePaletteIcon.entries(plan.name, dayForPalette, dark, mask, background,
-                  legacyExpanded = "fancy_icons/${plan.name}/night.png" in paths,
+                  legacyExpanded = onReplaced == null && "fancy_icons/${plan.name}/night.png" in paths,
                   legacyScalarBinders = plan.legacyScalarBinders)
               }
               fixedDark -> NativeDayNightIcon.artworkEntries(
@@ -126,9 +134,19 @@ internal object PublishedExtraIcons {
               }
               else -> NativeDayNightIcon.entries(plan.name, plan.day, dark)
             }
-            putAll(entries.filterKeys {
+            val filtered = entries.filterKeys {
               it.startsWith("fancy_icons/") || it !in paths || it.startsWith("nightmode/") || fixedDark
-            })
+            }
+            putAll(filtered)
+            if (plan.palette != null || fixedDark || plan.nightPath == null) {
+              val replaced = buildList {
+                if (plan.palette != null || fixedDark || plan.nightPath == null) addAll(plan.fancyPaths)
+                addAll(plan.layeredPaths)
+              }
+              if (replaced.isNotEmpty()) onReplaced?.invoke(replaced, filtered.keys)
+            } else if (plan.layeredPaths.isNotEmpty()) {
+              onReplaced?.invoke(plan.layeredPaths, filtered.keys)
+            }
             for (path in plan.flat) {
               val base = path.removePrefix("nightmode/")
               if (fixedDark) put(base, dark)
@@ -147,6 +165,8 @@ internal object PublishedExtraIcons {
     val day: ByteArray,
     val size: Int,
     val flat: List<String>,
+    val layeredPaths: List<String>,
+    val fancyPaths: List<String>,
     val nightPath: String?,
     val palette: Pair<ByteArray, ByteArray>?,
     val legacyScalarBinders: Boolean,
@@ -197,6 +217,8 @@ internal object PublishedExtraIcons {
       day = day,
       size = size,
       flat = flat,
+      layeredPaths = layered,
+      fancyPaths = fancy,
       nightPath = nightPath,
       palette = palette,
       legacyScalarBinders = palette != null && manifest!!.decodeToString().contains("#palette_enabled"),

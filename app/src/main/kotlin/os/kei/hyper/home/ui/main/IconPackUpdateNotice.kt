@@ -1,5 +1,7 @@
 package os.kei.hyper.home.ui.main
 
+import os.kei.hyper.home.data.DarkIconDimmingConfig
+import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.data.SystemIconFallback
 import os.kei.hyper.home.data.effectiveFor
 import os.kei.hyper.home.data.RecommendedIconMappings
@@ -16,6 +18,7 @@ import os.kei.hyper.home.iconpack.IconPackFormat
 import os.kei.hyper.home.iconpack.IconPackSource
 import os.kei.hyper.home.iconpack.RecommendedPackageIcons
 import os.kei.hyper.home.iconpack.TelegramChannelIcons
+import os.kei.hyper.home.iconpack.effectiveDarkIconDimming
 import os.kei.hyper.home.iconpack.nativeLauncherActivityName
 import os.kei.hyper.home.iconpack.nativeLauncherIconNames
 
@@ -54,17 +57,27 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
     os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
   dynamicIconIdleRate: Boolean = false,
   colorOsFallback: IconPackDescriptor? = null,
+  appearance: IconPackAppearance = IconPackAppearance.SYSTEM,
+  includePalette: Boolean = false,
   canComplete: (IconPackComponent) -> Boolean = { true }): Boolean {
   val effectiveFallback = fallback.effectiveFor(pack)
   val pack = BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores)
+  val effectiveDim = effectiveDarkIconDimming(
+    pack = pack,
+    appearance = appearance,
+    config = DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope),
+    includePalette = includePalette,
+  )
+  val effectiveDarkDimming = effectiveDim.enabled
+  val effectiveDimScope = effectiveDim.scope
   val previousMappings = source.generation?.recommendedMappings ?: RecommendedIconMappings()
   if (previousMappings.copy(weiboLite = recommendedMappings.weiboLite,
       mtManagerCanary = recommendedMappings.mtManagerCanary) != recommendedMappings) return true
   val resolver by lazy { IconMappingResolver(pack, recommendedMappings, customizedPackages) }
   if (source.generation?.customIconIdentity != customIconIdentity) return true
   if (source.generation?.extraIconPackages.orEmpty() != extraIconPackages) return true
-  if ((source.generation?.darkIconDimming ?: false) != darkIconDimming) return true
-  if (darkIconDimming && source.generation?.darkIconDimmingScope != darkIconDimmingScope) return true
+  if ((source.generation?.darkIconDimming ?: false) != effectiveDarkDimming) return true
+  if (effectiveDarkDimming && source.generation?.darkIconDimmingScope != effectiveDimScope) return true
   if ((source.generation?.dynamicIconIdleRate ?: false) != dynamicIconIdleRate) return true
   if ((source.generation?.monetUnadaptedIcons ?: false) != monetUnadaptedIcons) return true
   if ((source.generation?.monetFullBleedIconPadding ?: false) !=
@@ -79,6 +92,10 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
     source.generation?.schemaVersion?.let { it < 14 } == true) return true
   if (pack.colorOsProfile != null &&
     source.generation?.schemaVersion?.let { it < IconGenerationManifest.COLOR_OS_PLATE_FALLBACK_SCHEMA } == true) return true
+  if (pack.colorOsProfile != null &&
+    pack.colorOsProfile.style in setOf("material", "pebble", "daylight") &&
+    appearance.normalized() != IconPackAppearance.LIGHT &&
+    source.generation?.schemaVersion?.let { it < IconGenerationManifest.COLOR_OS_NATIVE_DARK_SCHEMA } == true) return true
   val effectivePreserved = preservedPackages - customizedPackages
   val effectiveExtra = extraIconPackages - effectivePreserved - customizedPackages
   if (effectiveExtra.isNotEmpty() && source.generation?.extraIconStyle != extraIconStyle &&
@@ -166,7 +183,7 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
     val perfect = effectiveFallback?.isPerfect == true
     if (aliases.any { it in names } || target.flattened in source.generation?.considered.orEmpty() ||
       pack.colorOsProfile?.source(target)?.requiresLiveIcon == true) false else {
-      if (darkIconDimming && !os.kei.hyper.home.iconpack.monet.MonetCandidatePlanner.isLiveDynamicPackage(target.packageName)) {
+      if (effectiveDarkDimming && !os.kei.hyper.home.iconpack.monet.MonetCandidatePlanner.isLiveDynamicPackage(target.packageName)) {
         return@any true
       }
       val exact = resolver.exactMatch(target)

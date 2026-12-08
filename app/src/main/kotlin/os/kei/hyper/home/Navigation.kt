@@ -298,6 +298,9 @@ private fun NativeIconAutoNavigation(model: HomeViewModel, lastResumedAt: Long):
   val activity = LocalActivity.current
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val latestResumedAt by androidx.compose.runtime.rememberUpdatedState(lastResumedAt)
+  val expiredDetail by androidx.compose.runtime.rememberUpdatedState(
+    stringResource(R.string.icon_pack_auto_apply_expired_detail),
+  )
   val windowState by model.nativeThemeApplyWindow.state.collectAsStateWithLifecycle()
   var applying by rememberSaveable { mutableStateOf(false) }
   var activeReport by remember { mutableStateOf<NativeIconImportReport?>(null) }
@@ -379,7 +382,7 @@ private fun NativeIconAutoNavigation(model: HomeViewModel, lastResumedAt: Long):
                 model.reportAutoApplyIssue(
                   report,
                   os.kei.hyper.home.ui.main.NativeAutoApplyFailureReason.AUTHORIZATION_UNAVAILABLE,
-                  context.getString(R.string.icon_pack_auto_apply_expired_detail),
+                  expiredDetail,
                 )
               }
               IconPackImportProtocol.AutoApplyDecision.AlreadyHandled -> {}

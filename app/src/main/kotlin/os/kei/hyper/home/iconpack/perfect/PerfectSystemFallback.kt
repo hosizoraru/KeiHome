@@ -6,11 +6,8 @@ import kotlinx.coroutines.runBlocking
 
 /** Called only by the app's existing off-main-thread preview/export workers. */
 internal object PerfectSystemFallback {
-  private var repository: PerfectIconRepository? = null
-
-  @Synchronized
   private fun repository(context: Context): PerfectIconRepository =
-    repository ?: PerfectIconRepository(context.applicationContext).also { repository = it }
+    PerfectIconRepository.shared(context)
 
   internal class Source internal constructor(private val session: PerfectIconRepository.FallbackLookupSession) : Closeable {
     val sourceHash: String get() = session.sourceHash

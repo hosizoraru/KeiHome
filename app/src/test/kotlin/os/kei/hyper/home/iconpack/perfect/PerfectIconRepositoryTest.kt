@@ -66,11 +66,11 @@ class PerfectIconRepositoryTest {
 
     fun dynamic(id: String, style: String = "default", tint: Int = 1) {
       val prefix = "themes/$style/layer_animating_icons/$id/"
-      files[prefix + "config.xml"] = """<Config><Variable name="layer0" value="0"/></Config>""".toByteArray()
+      files[prefix + "config.xml"] = """<Config><Variables><Variable name="layer0" value="0"/></Variables></Config>""".toByteArray()
       files[prefix + "0/quiet/quietImage.png"] = testPng(tint)
-      files[prefix + "0/fancy/manifest.xml"] = """<Icon version="1"><Image src="image.png"/></Icon>""".toByteArray()
+      files[prefix + "0/fancy/manifest.xml"] =
+        """<Icon version="1" width="2" height="2" frameRate="0" useVariableUpdater="none"><Image src="image.png"/></Icon>""".toByteArray()
       files[prefix + "0/fancy/image.png"] = testPng(tint)
-      files[prefix + "original.dat"] = byteArrayOf(0, 2, 3, -1)
     }
 
     fun bitmapDynamic(id: String) {
@@ -785,7 +785,7 @@ class PerfectIconRepositoryTest {
     ZipFile(result.file).use { zip ->
       assertArrayEquals(testPng(5), zip.getInputStream(zip.getEntry("res/drawable-xxhdpi/third.party/0.png")).readBytes())
       assertArrayEquals(testPng(3), zip.getInputStream(zip.getEntry("layer_animating_icons/com.miui.gallery/0/fancy/image.png")).readBytes())
-      assertArrayEquals(byteArrayOf(0, 2, 3, -1), zip.getInputStream(zip.getEntry("layer_animating_icons/com.miui.gallery/original.dat")).readBytes())
+      assertNull(zip.getEntry("layer_animating_icons/com.miui.gallery/original.dat"))
     }
     assertEquals(1, f.backend.fetches)
   }
@@ -1085,8 +1085,7 @@ class PerfectIconRepositoryTest {
     assertNotEquals(animated, static)
     assertEquals(animated, f.repo.previewArchive(PerfectIconOptions(dynamic = true, installedOnly = false), 1))
     ZipFile(animated).use { zip ->
-      assertArrayEquals(byteArrayOf(0, 2, 3, -1), zip.getInputStream(
-        zip.getEntry("layer_animating_icons/com.miui.gallery/original.dat")).readBytes())
+      assertNull(zip.getEntry("layer_animating_icons/com.miui.gallery/original.dat"))
       assertArrayEquals(testPng(7), zip.getInputStream(
         zip.getEntry("layer_animating_icons/com.miui.gallery/0/fancy/image.png")).readBytes())
     }
@@ -1118,8 +1117,8 @@ class PerfectIconRepositoryTest {
   @Test fun previewLimitIsClampedAndClearingCachePreservesFullPublicationAndSource() = runBlocking {
     val f = Fixture(temporary.newFolder())
     repeat(80) { index ->
-      f.files["icons/sample.$index/0.png"] = testPng(0)
-      f.files["icons/sample.$index/1.png"] = testPng(1)
+      f.files["icons/sample.icon$index/0.png"] = testPng(0)
+      f.files["icons/sample.icon$index/1.png"] = testPng(1)
     }
     val catalog = f.sync()
     val options = PerfectIconOptions(dynamic = false)
@@ -1158,6 +1157,22 @@ class PerfectIconRepositoryTest {
     assertFalse(File(f.root, "generated").exists())
     assertFalse(File(f.root, "previews").walkTopDown().any { it.isFile })
     assertEquals(1, f.backend.fetches)
+  }
+
+  @Test fun previewArchiveUsesFreshBatchCacheWhenFirstBatchIsQuarantined() = runBlocking {
+    val f = Fixture(temporary.newFolder())
+    f.files.clear()
+    repeat(5) { index ->
+      f.files["themes/default/icons/aaa.bad$index.png"] = ByteArray(6_000_000) { (0x10 + index).toByte() }
+    }
+    // 5 * 6 MB (30 MB) in batch 1 + 6 MB (< 8 MB image limit) in batch 2 = 36 MB > 33 MB shared cache cap.
+    f.files["themes/default/icons/zzz.good.png"] = testPng(12) + ByteArray(6_000_000) { 0x22 }
+    f.sync()
+    val preview = f.repo.previewArchive(PerfectIconOptions(dynamic = false), 5)
+    ZipFile(preview).use { zip ->
+      assertNotNull(zip.getEntry("res/drawable-xxhdpi/zzz.good.png"))
+      assertNull(zip.getEntry("res/drawable-xxhdpi/aaa.bad0.png"))
+    }
   }
 
   companion object {

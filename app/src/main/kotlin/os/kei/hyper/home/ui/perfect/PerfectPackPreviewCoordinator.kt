@@ -29,6 +29,7 @@ internal class PerfectPackPreviewCoordinator(
   private val cacheDir: File,
   private val buildDescriptor: suspend (options: PerfectIconOptions, scratch: File) -> IconPackDescriptor,
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+  private val onFailure: (Exception) -> Unit = {},
 ) {
   private val mutableState = MutableStateFlow(PerfectPackPreviewState())
   val state = mutableState.asStateFlow()
@@ -79,7 +80,9 @@ internal class PerfectPackPreviewCoordinator(
         if (epoch.get() == runEpoch) mutableState.update { it.copy(pack = descriptor) }
       } catch (cancelled: CancellationException) {
         throw cancelled
-      } catch (_: Exception) {
+      } catch (failure: Exception) {
+        val _ = runCatching { android.util.Log.w("KeiHomePerfect", "Perfect preview failed", failure) }
+        onFailure(failure)
         if (epoch.get() == runEpoch) mutableState.update { it.copy(failed = true) }
       } finally {
         withContext(NonCancellable) {

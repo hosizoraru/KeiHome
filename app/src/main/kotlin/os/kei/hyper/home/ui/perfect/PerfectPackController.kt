@@ -60,6 +60,13 @@ internal class PerfectPackController(
         caller.ensureActive()
       }
     },
+    onFailure = { failure ->
+      os.kei.hyper.home.status.AppLogStore.record(
+        app,
+        os.kei.hyper.home.status.AppLogStore.Level.WARN,
+        "Perfect preview failed: ${failure.message ?: failure.javaClass.simpleName}",
+      )
+    },
   )
   val previewState = previewCoordinator.state
   val customStaticPreviews = PerfectCustomStaticPreviewCache(repository::readCustomStatic)

@@ -108,6 +108,7 @@ class PerfectIconRepository internal constructor(
   private val nativeSnapshotRenderer:
     ((ByteArray, List<ByteArray>, () -> Unit) -> PerfectStaticPair)? = null,
   private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
+  private val log: (String) -> Unit = {},
 ) {
   constructor(context: Context) : this(
     File(context.applicationContext.filesDir, "perfect-icons"),
@@ -133,6 +134,13 @@ class PerfectIconRepository internal constructor(
     },
     git = PerfectIconGit(File(context.applicationContext.filesDir, "perfect-icons/git"),
       networkOptions = PerfectGitNetworkPreferences(context)::read),
+    log = { message ->
+      os.kei.hyper.home.status.AppLogStore.record(
+        context.applicationContext,
+        os.kei.hyper.home.status.AppLogStore.Level.WARN,
+        message,
+      )
+    },
   )
 
   private val mutex = locks.getOrPut(root.absolutePath) { Mutex() }
@@ -268,7 +276,7 @@ class PerfectIconRepository internal constructor(
               val source = reader ?: openSource(index.snapshot).also { reader = it }
               sourceBytes(source, blob, index.entries.getValue(blob.source)).also {
                 PerfectIconFormat.raster(it)
-                atomic(blobFile(blob.sha), it) { coroutine.ensureActive() }
+                atomic(blobFile(blob.sha), it, sync = false) { coroutine.ensureActive() }
                 extracted = true
               }
             }
@@ -626,12 +634,22 @@ class PerfectIconRepository internal constructor(
       val snapshot = localSnapshot()?.takeIf { style in it.downloadedStyles }
       val coroutine = currentCoroutineContext()
       val verifiedBlobs = VerifiedBlobCache(MAX_IN_MEMORY_BLOB_BYTES)
+      val customRejected = mutableListOf<String>()
       val custom = buildList {
         var size = 0L
         for (id in customStaticIds()) {
           if (options.installedOnly && id !in installed) continue
           coroutine.ensureActive()
-          val pair = PerfectCustomStatic.read(customStaticFile(id))
+          val pair = try {
+            PerfectCustomStatic.read(customStaticFile(id))
+          } catch (cancelled: CancellationException) {
+            throw cancelled
+          } catch (interrupted: InterruptedException) {
+            throw interrupted
+          } catch (failure: Exception) {
+            customRejected += "$id(${failure.message ?: failure.javaClass.simpleName})"
+            continue
+          }
           pair.layers().forEachIndexed { index, bytes ->
             size += bytes.size
             require(size <= PerfectIconFormat.MAX_PACK && this.size < PerfectIconFormat.MAX_FILES)
@@ -690,6 +708,14 @@ class PerfectIconRepository internal constructor(
         coroutine.ensureActive()
         readVerified(blob)
       }
+      if (validated.ignoredUpstreamCount > 0 || validated.rejectedStatic.isNotEmpty() ||
+        validated.rejectedDynamic.isNotEmpty() || customRejected.isNotEmpty()) {
+        val samples = (validated.rejectedStatic.keys + validated.rejectedDynamic.keys).distinct()
+          .take(5).joinToString(",")
+        log("PerfectIcons quarantined ignored=${validated.ignoredUpstreamCount} " +
+          "static=${validated.rejectedStatic.size} dynamic=${validated.rejectedDynamic.size} " +
+          "custom=${customRejected.size}" + if (samples.isNotEmpty()) " samples=[$samples]" else "")
+      }
       require(!validated.isEmpty) { "No complete Perfect Icons match the supplied installed IDs" }
       val mask = nativeMask()
       val transform = HyperOs4IconModule.transform(validated.hasLayerDirectory ||
@@ -742,47 +768,58 @@ class PerfectIconRepository internal constructor(
       val themed = branch("themes/$style/icons")
       val common = if (options.dynamic) branch("themes/common/layer_animating_icons") else emptyList()
       val dynamic = if (options.dynamic) branch("themes/$style/layer_animating_icons") else emptyList()
-      val ids = sortedSetOf<String>().apply {
-        addAll(PerfectIconFormat.staticGroups(base).keys)
-        addAll(PerfectIconFormat.staticGroups(themed).keys)
-        themed.filter { '/' !in it.path && it.path.endsWith(".png") }.forEach {
-          val id = it.path.removeSuffix(".png")
-          if (PerfectIconFormat.id(id)) add(id)
-        }
-        (common + dynamic).filter { '/' in it.path }.forEach {
-          val id = it.path.substringBefore('/')
-          if (PerfectIconFormat.id(id)) add(id)
-        }
-      }
+      val catalogPlan = PerfectIconFormat.plan(base, themed, common, dynamic,
+        options.copy(installedOnly = false), emptySet())
+      val ids = (catalogPlan.staticIcons.keys + catalogPlan.dynamicGroups.keys).toSortedSet()
       val preferred = listOf("com.miui.gallery", "com.android.settings", "com.android.contacts",
         "com.android.phone", "com.android.mms", "com.android.calendar", "com.android.deskclock", "com.xiaomi.calendar")
-      val selected = (preferred.filter { it in ids } + (ids - preferred.toSet())).take(sampleLimit).toSet()
-      val plan = PerfectIconFormat.plan(base, themed, common, dynamic,
-        options.copy(installedOnly = true), selected)
-      val previewBlobs = plan.allBlobs().toList()
-      require(previewBlobs.isNotEmpty()) { "No Perfect Icons are available for this preview" }
-      require(previewBlobs.size <= 2048 && previewBlobs.sumOf { it.size } <= MAX_PREVIEW_BYTES) {
-        "Perfect Icons preview exceeds the 32 MiB / 2048-resource limit"
-      }
+      val ordered = preferred.filter { it in ids } + (ids - preferred.toSet())
+      require(ordered.isNotEmpty()) { "No Perfect Icons are available for this preview" }
       previewDir.mkdirs()
-      // Preview is strictly bounded to 32 MiB; keep verified blobs in memory without temp-dir churn.
-      val previewBlobsMem = VerifiedBlobCache(MAX_PREVIEW_BYTES + 1024 * 1024)
+      // Preview is strictly bounded to 32 MiB; keep verified blobs in memory per candidate batch.
       val indexed = snapshot.entries.associateBy { it.path }
+      var cursor = 0
+      var selectedPlan: PerfectIconPlan? = null
+      var selectedCache: VerifiedBlobCache? = null
       openSource(snapshot).use { zip ->
-        previewBlobs.distinctBy { it.sha }.forEach { blob ->
-          coroutine.ensureActive()
-          val bytes = readVerifiedCachedBlob(blob) { coroutine.ensureActive() }
-            ?: sourceBytes(zip, blob, requireNotNull(indexed[blob.source]))
-          previewBlobsMem.putIfFits(blob.sha, bytes)
+        while (cursor < ordered.size) {
+          val batch = ordered.subList(cursor, minOf(ordered.size, cursor + sampleLimit)).toSet()
+          val firstBatch = cursor == 0
+          cursor += batch.size
+          val candidatePlan = PerfectIconFormat.plan(base, themed, common, dynamic,
+            options.copy(installedOnly = true), batch)
+          val previewBlobs = candidatePlan.allBlobs().toList()
+          if (previewBlobs.isEmpty()) continue
+          if (previewBlobs.size > 2048 || previewBlobs.sumOf { it.size } > MAX_PREVIEW_BYTES) {
+            if (firstBatch) throw IllegalArgumentException("Perfect Icons preview exceeds the 32 MiB / 2048-resource limit")
+            continue
+          }
+          val batchCache = VerifiedBlobCache(MAX_PREVIEW_BYTES + 1024 * 1024)
+          previewBlobs.distinctBy { it.sha }.forEach { blob ->
+            coroutine.ensureActive()
+            if (batchCache.get(blob.sha) == null) {
+              val bytes = readVerifiedCachedBlob(blob) { coroutine.ensureActive() }
+                ?: sourceBytes(zip, blob, requireNotNull(indexed[blob.source]))
+              batchCache.putIfFits(blob.sha, bytes)
+            }
+          }
+          fun batchRead(blob: PerfectIconBlob): ByteArray =
+            requireNotNull(batchCache.get(blob.sha)) { "Missing verified preview blob" }
+          val candidateValidated = PerfectIconFormat.validate(candidatePlan) { blob ->
+            coroutine.ensureActive()
+            batchRead(blob)
+          }
+          if (!candidateValidated.isEmpty) {
+            selectedPlan = candidateValidated
+            selectedCache = batchCache
+            break
+          }
         }
       }
+      val validated = selectedPlan ?: throw IllegalArgumentException("No complete Perfect Icons are available for this preview")
+      val activeCache = requireNotNull(selectedCache)
       fun read(blob: PerfectIconBlob): ByteArray =
-        requireNotNull(previewBlobsMem.get(blob.sha)) { "Missing verified preview blob" }
-      val validated = PerfectIconFormat.validate(plan) { blob ->
-        coroutine.ensureActive()
-        read(blob)
-      }
-      require(!validated.isEmpty) { "No complete Perfect Icons are available for this preview" }
+        requireNotNull(activeCache.get(blob.sha)) { "Missing verified preview blob" }
       val written = writeArchive(destination, validated, HyperOs4IconModule.transform(validated.hasLayerDirectory ||
         (options.staticNight && staticNightInputs(validated).isNotEmpty()), mask),
         maxFile = MAX_PREVIEW_FILE, options = options, read = ::read)
@@ -857,6 +894,7 @@ class PerfectIconRepository internal constructor(
     snapshotCache = null
     fallbackIndex = null
     localHealthProbe.invalidate()
+    git.clearCache()
     settings.write("knownSourceHash", "")
     settings.write("corruptSourceHash", "")
     settings.write("localCorruptAt", "0")
@@ -1434,13 +1472,32 @@ class PerfectIconRepository internal constructor(
                     renderPermits.withPermit {
                       val workerCtx = currentCoroutineContext()
                       workerCtx.ensureActive()
-                      name to staticPair(inputs, { workerCtx.ensureActive() }, read, renderLocks = renderLocks)
+                      try {
+                        name to staticPair(inputs, { workerCtx.ensureActive() }, read, renderLocks = renderLocks)
+                      } catch (cancelled: CancellationException) {
+                        throw cancelled
+                      } catch (interrupted: InterruptedException) {
+                        throw interrupted
+                      } catch (failure: Exception) {
+                        log("PerfectIcons static-night skipped for $name: ${failure.message}")
+                        name to null
+                      }
                     }
                   }
                 }.awaitAll()
               }
               for ((name, pair) in pairs) {
-                if (options.useFixedDark) {
+                if (pair == null) {
+                  val icon = plan.staticIcons.getValue(name)
+                  val root = "res/drawable-xxhdpi/$name"
+                  icon.flat?.let { entry("$root.png", read(it)) }
+                  if (options.useFixedDark) {
+                    icon.layers?.let {
+                      entry("$root/0.png", read(it.background))
+                      entry("$root/1.png", read(it.foreground))
+                    }
+                  }
+                } else if (options.useFixedDark) {
                   entry("res/drawable-xxhdpi/$name.png", pair.night)
                 } else {
                   NativeDayNightIcon.artworkEntries(name, pair.day, pair.night).forEach { (path, bytes) ->
@@ -1467,7 +1524,16 @@ class PerfectIconRepository internal constructor(
                     try {
                       val outputGroup = withContext(computeDispatcher) {
                         val worker = currentCoroutineContext()
-                        renderDynamicGroup(group.resources, { worker.ensureActive() }, read, renderLocks)
+                        try {
+                          renderDynamicGroup(group.resources, { worker.ensureActive() }, read, renderLocks)
+                        } catch (cancelled: CancellationException) {
+                          throw cancelled
+                        } catch (interrupted: InterruptedException) {
+                          throw interrupted
+                        } catch (failure: Exception) {
+                          log("PerfectIcons dynamic-night fallback for $name: ${failure.message}")
+                          DynamicGroupOutput.Original
+                        }
                       }
                       // Admission and publication follow plan order. Keep the reservation while waiting.
                       predecessor?.await()
@@ -1706,12 +1772,20 @@ class PerfectIconRepository internal constructor(
   companion object {
     private const val DYNAMIC_NIGHT_GROUP_BYTES = 32L * 1024 * 1024
     private const val DYNAMIC_NIGHT_SHARED_BUDGET_BYTES = 48L * 1024 * 1024
-    const val LAYER_CONTRACT = "keihome-perfect-layers-6"
+    const val LAYER_CONTRACT = "keihome-perfect-layers-7"
     private const val COOLDOWN_SOURCE = PerfectGitNetworkOptions.UPSTREAM
     private const val MAX_PREVIEW_BYTES = 32L * 1024 * 1024
     private const val MAX_PREVIEW_FILE = MAX_PREVIEW_BYTES + 1024 * 1024
     private const val MAX_IN_MEMORY_BLOB_BYTES = 48L * 1024 * 1024
     private const val MAX_META = 32 * 1024 * 1024
     private val locks = ConcurrentHashMap<String, Mutex>()
+    private val sharedInstances = HashMap<String, PerfectIconRepository>()
+
+    @Synchronized
+    fun shared(context: Context): PerfectIconRepository {
+      val app = context.applicationContext
+      val key = File(app.filesDir, "perfect-icons").canonicalPath
+      return sharedInstances.getOrPut(key) { PerfectIconRepository(app) }
+    }
   }
 }

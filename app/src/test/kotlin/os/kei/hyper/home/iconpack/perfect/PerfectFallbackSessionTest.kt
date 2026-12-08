@@ -154,8 +154,7 @@ class PerfectFallbackSessionTest {
     try {
       for ((name, bytes) in artwork) {
         val cached = File(blobs, PerfectIconFormat.sha(bytes))
-        val expected = if (name == "dev.fixture.nonraster") IllegalStateException::class.java
-          else IllegalArgumentException::class.java
+        val expected = IllegalArgumentException::class.java
         for (dark in listOf(false, true)) {
           val failure = runCatching { source.icon(listOf(name), darkMode = dark) }.exceptionOrNull()
           assertEquals("Expected invalid raster rejection for $name (dark=$dark)", expected, failure?.javaClass)
@@ -214,6 +213,9 @@ class PerfectFallbackSessionTest {
   @Test fun indexesArbitraryStaticNamesAndExcludesLiveOnlyAndIncompleteIcons() = runBlocking {
     val f = Fixture(temporary.newFolder())
     f.files["icons/dev.incomplete/0.png"] = testPng(60)
+    f.files["themes/default/icons/Wenet.png"] = testPng(75)
+    f.files["themes/default/icons/icon_mask.png"] = testPng(76)
+    f.files["themes/default/icons/status_bar_toggle_wifi.png"] = testPng(77)
     f.files["themes/default/layer_animating_icons/dev.live/config.xml"] = "<Config/>".toByteArray()
     f.files["themes/default/layer_animating_icons/dev.live/0/quiet/quietImage.png"] = testPng(70)
     f.acquire()
@@ -224,7 +226,7 @@ class PerfectFallbackSessionTest {
     assertArrayEquals(testPng(30), requireNotNull(source.icon(listOf("../invalid", "dev.absent",
       "dev.thirdparty.client.MainActivity", "dev.thirdparty.client"))).layers[0])
     assertArrayEquals(testPng(10), requireNotNull(source.icon(listOf("dev.thirdparty.client"))).layers[0])
-    assertNull(source.icon(listOf("dev.live", "dev.incomplete")))
+    assertNull(source.icon(listOf("dev.live", "dev.incomplete", "Wenet", "icon_mask", "status_bar_toggle_wifi")))
     rejected { (source.nativeNames as MutableSet<String>).add("dev.injected") }
     source.validate()
     source.close()

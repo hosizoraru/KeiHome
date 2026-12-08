@@ -181,7 +181,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   private var homeScreenConfirmation: Job? = null
   private var previewCacheRevision = 0L
   private val packRepository = IconPackRepository(application)
-  private val perfectRepository = PerfectIconRepository(application)
+  private val perfectRepository = PerfectIconRepository.shared(application)
   private val appleRepository by lazy { AppleIconRepository(application) }
   private val nativeIconAdaptations = NativeIconAdaptations(application)
 

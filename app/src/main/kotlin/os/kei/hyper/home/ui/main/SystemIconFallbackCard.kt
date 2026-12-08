@@ -338,7 +338,7 @@ internal fun IconFallbackSettingsContent(
 @Composable
 internal fun SystemIconFallbackCard(model: HomeViewModel, onOpenPerfectIcons: ((String) -> Unit)? = null) {
   val context = LocalContext.current.applicationContext
-  val repository = remember(context) { PerfectIconRepository(context) }
+  val repository = remember(context) { PerfectIconRepository.shared(context) }
   val preferences by model.preferences.state.collectAsStateWithLifecycle()
   val state by model.iconPacks.collectAsStateWithLifecycle()
   val runtime by model.runtime.collectAsStateWithLifecycle()

@@ -104,7 +104,6 @@ internal object AppleSystemMappings {
     "com.xiaomi.wearable" to "health",
     "com.miui.voiceassist" to "siri",
     "com.miui.voiceassistProxy" to "siri",
-    "com.android.vending" to "store",
     "com.xiaomi.market" to "store",
     "com.xiaomi.mipicks" to "store",
     "com.oppo.market" to "store",
@@ -287,8 +286,9 @@ internal object AppleSystemMappings {
 
   private fun role(target: AppleAppTarget): String? {
     val name = AppleIconPolicy.normalize(target.label)
-    if (("商店" in name && ("应用" in name || "软件" in name)) ||
-      name in setOf("应用市场", "软件市场", "appstore", "playstore", "googleplaystore")) return "store"
+    if ("google" !in name && "play" !in name &&
+      (("商店" in name && ("应用" in name || "软件" in name)) ||
+        name in setOf("应用市场", "软件市场", "appstore"))) return "store"
     return roleAliases[name]
   }
 

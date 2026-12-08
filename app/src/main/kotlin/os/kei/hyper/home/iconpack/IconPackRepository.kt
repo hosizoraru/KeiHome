@@ -256,6 +256,7 @@ internal class IconPackRepository(
     allowEmpty: Boolean = false,
     includeMonochrome: Boolean = true,
     verifyOutput: Boolean = true,
+    allowRuntimeOverride: Boolean = true,
     onProgress: ((Int, Int, String) -> Unit)? = null,
     onNativeProgress: ((ColorOsGenerationProgress) -> Unit)? = null,
   ): IconPackExportResult = withContext(worker) {
@@ -267,6 +268,7 @@ internal class IconPackRepository(
       packageMappingExclusions = packageMappingExclusions,
       colorOsSources = colorOsSources, allowEmpty = allowEmpty,
       includeMonochrome = includeMonochrome, verifyOutput = verifyOutput,
+      allowRuntimeOverride = allowRuntimeOverride,
       onProgress = onProgress,
       onNativeProgress = onNativeProgress) { caller.ensureActive() }
   }

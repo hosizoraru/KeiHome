@@ -251,21 +251,31 @@ internal fun currentIconPackSource(
     }.distinctBy { it.id }.singleOrNull()
 }
 
-internal fun iconPackCardData(pack: IconPackDescriptor, targets: List<IconPackComponent>): IconPackCardData {
-  val components = pack.entries.mapNotNull { entry -> entry.component?.let { it to entry } }.toMap()
-  val native = pack.entries.mapNotNull { entry -> entry.nativeName?.let { it to entry } }.toMap()
-  val matches = targets.mapNotNull { target ->
-    val entry = components[target] ?: components[IconPackComponent(target.packageName)] ?:
-      target.className?.let(native::get) ?: native[target.packageName]
-    entry?.let { target.packageName to it }
+internal fun iconPackCardData(
+  pack: IconPackDescriptor,
+  targets: List<IconPackComponent>,
+  recommendedMappings: os.kei.hyper.home.data.RecommendedIconMappings =
+    os.kei.hyper.home.data.RecommendedIconMappings(),
+  preservedPackages: Set<String> = emptySet(),
+): IconPackCardData {
+  val knownPackages = pack.entries.mapNotNullTo(hashSetOf()) {
+    it.component?.packageName ?: it.nativeName?.substringBefore('#')
   }
-  val dynamicPackages = if (pack.colorOsProfile == null) emptySet() else targets.filter {
-    pack.colorOsProfile.source(it)?.requiresLiveIcon == true
-  }.map { it.packageName }.toSet()
+  val contested = os.kei.hyper.home.iconpack.ForeignLauncherClasses.contestedForeignClasses(targets, knownPackages)
+  val resolver = os.kei.hyper.home.iconpack.IconMappingResolver(
+    pack, recommendedMappings, preservedPackages, contestedForeignClasses = contested,
+  )
+  val activeTargets = targets.filterNot { it.packageName in preservedPackages }
+  val matches = activeTargets.mapNotNull { target ->
+    resolver.resolve(target, dark = false)?.entry?.let { target.packageName to it }
+  }
+  val dynamicPackages = if (resolver.effectivePack.colorOsProfile == null) emptySet() else activeTargets.filter {
+    resolver.effectivePack.colorOsProfile.source(it)?.requiresLiveIcon == true
+  }.mapTo(hashSetOf()) { it.packageName }
   return IconPackCardData(pack, matches.map { it.first }.distinct().size,
     matches.map { it.second }.distinctBy { it.key }.take(6)
       .ifEmpty { pack.entries.filter { it.light != null || it.dark != null }.take(6) },
-    originalApps = if (pack.colorOsProfile == null) 0 else
-      (targets.map { it.packageName }.toSet() - matches.map { it.first }.toSet() - dynamicPackages).size,
+    originalApps = if (resolver.effectivePack.colorOsProfile == null) 0 else
+      (activeTargets.map { it.packageName }.toSet() - matches.map { it.first }.toSet() - dynamicPackages).size,
     dynamicApps = dynamicPackages.size)
 }

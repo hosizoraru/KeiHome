@@ -810,4 +810,46 @@ class IconPackUpdateNoticeTest {
       installedOnly = true,
     ))
   }
+
+  @Test fun weiboLiteToggleWithColorOsFallbackAndPreservedTelegramShieldTriggerUpdates() {
+    val lite = IconPackComponent(RecommendedPackageIcons.WEIBO_LITE)
+    val weiboDonor = IconPackEntry("weibo", component = IconPackComponent(RecommendedPackageIcons.WEIBO),
+      light = IconPackArtwork.Resource(IconDrawableName("weibo")))
+    val fallbackPack = IconPackDescriptor("asset:coloros-runtime-fallback", "ColorOS Fallback",
+      IconPackFormat.CLASSIC_ZIP, IconPackSource.Installed("fallback", 1, 1), listOf(weiboDonor))
+    val base = source.copy(generation = IconGenerationManifest(
+      schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,
+      considered = setOf(lite.flattened),
+      recommendedMappings = RecommendedIconMappings(weiboLite = false),
+    ))
+    assertTrue(iconPackNeedsUpdate(
+      pack = pack,
+      source = base,
+      targets = listOf(lite),
+      fallback = SystemIconFallback.DEFAULT,
+      systemPackages = emptySet(),
+      colorOsForOtherPacks = true,
+      recommendedMappings = RecommendedIconMappings(weiboLite = true),
+      colorOsFallback = fallbackPack,
+    ))
+
+    val forkAlias = "org.telegram.messenger.DefaultIcon"
+    val fork = IconPackComponent("xyz.nextalone.nnngram", forkAlias)
+    val forkApplied = source.copy(
+      nativeNames = setOf(forkAlias),
+      generation = IconGenerationManifest(
+        schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,
+        preservedIconPackages = setOf(fork.packageName),
+      ),
+    )
+    assertTrue(iconPackNeedsUpdate(
+      pack = pack.copy(entries = listOf(IconPackEntry("bare-tg", nativeName = forkAlias,
+        light = IconPackArtwork.Resource(IconDrawableName("tg"))))),
+      source = forkApplied,
+      targets = listOf(fork),
+      fallback = SystemIconFallback.DEFAULT,
+      systemPackages = emptySet(),
+      preservedPackages = setOf(fork.packageName),
+    ))
+  }
 }

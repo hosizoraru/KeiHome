@@ -175,11 +175,13 @@ class AppleSystemMappingsTest {
 
   @Test fun securityAndCloudServicePackagesDoNotGloballyBecomePasswordsOrFindMy() {
     for (system in listOf(false, true)) for (platform in ApplePlatform.entries) {
-      for ((pkg, label) in mapOf(
+      for ((pkg, label) in listOf(
         "com.miui.securitycenter" to "手机管家",
         "com.miui.securitymanager" to "手机管家",
         "com.miui.cloudservice" to "小米云服务",
         "com.miui.cloudservice.sysbase" to "Cloud service",
+        "com.android.vending" to "Google Play 商店",
+        "com.android.vending" to "Play Store",
       )) {
         assertNull("$pkg / $system / $platform",
           AppleSystemMappings.defaultFor(AppleAppTarget(pkg, label, system), platform))

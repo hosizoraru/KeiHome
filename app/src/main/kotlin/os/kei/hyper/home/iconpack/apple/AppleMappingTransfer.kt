@@ -141,7 +141,9 @@ internal object AppleMappingTransfer {
     require(choices.size <= MAX_MAPPINGS)
     require(choices.map { it.platform to it.packageName }.toSet().size == choices.size) { "Duplicate mapping" }
     choices.forEach { row ->
-      require(row.packageName.length in 1..255 && row.packageName.matches(packagePattern))
+      val validTarget = row.packageName.matches(packagePattern) ||
+        os.kei.hyper.home.iconpack.IconPackComponent.parse(row.packageName)?.flattened == row.packageName
+      require(row.packageName.length in 1..255 && validTarget)
       require(row.country.matches(Regex("[a-z]{2}")))
       row.app?.let { app ->
         require(app.country == null || app.country == row.country)

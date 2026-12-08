@@ -410,17 +410,17 @@ internal fun LazyListScope.appleSearchSectionItems(
   onBack: () -> Unit,
   maskPolicy: IconMaskPolicy?,
 ) {
-  state.editing?.packageName?.let { packageName ->
+  state.editing?.componentKey?.let { componentKey ->
     item("editing-package") {
       Text(
-        packageName,
+        componentKey,
         Modifier.padding(horizontal = 12.dp),
         style = MiuixTheme.textStyles.footnote2,
         color = MiuixTheme.colorScheme.onSurfaceSecondary,
       )
     }
   }
-  val current = state.rows.firstOrNull { it.target.packageName == state.editing?.packageName }
+  val current = state.rows.firstOrNull { it.target.componentKey == state.editing?.componentKey }
   if (current?.attempt?.status == AppleMatchAttemptStatus.REVIEW && state.candidates.isNotEmpty()) {
     item("batch-review-guidance") { PackInfoCard(stringResource(R.string.apple_batch_review_intro)) }
   }

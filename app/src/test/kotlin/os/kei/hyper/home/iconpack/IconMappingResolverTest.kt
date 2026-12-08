@@ -118,6 +118,8 @@ class IconMappingResolverTest {
     recorder.recordRule("org.telegram.messenger.beta", IconMappingRule.TELEGRAM_CHANNEL)
     recorder.recordRule("com.weico.international", IconMappingRule.WEIBO_LITE)
     recorder.recordRule("com.example.exact", IconMappingRule.EXACT_MATCH) // exact matches are omitted
+    recorder.dynamicPorted += "com.android.deskclock"
+    recorder.customApplied += "com.example.custom"
 
     val snapshot = recorder.snapshot()
     val encoded = MappingProvenance.encode(snapshot)
@@ -128,6 +130,8 @@ class IconMappingResolverTest {
     assertEquals(IconMappingRule.WEIBO_LITE, decoded.mappedRules["com.weico.international"])
     assertTrue("xyz.nextalone.nnngram" in decoded.shieldedOriginal)
     assertTrue("org.telegram.messenger.beta" in decoded.shieldedAuthored)
+    assertTrue("com.android.deskclock" in decoded.dynamicPorted)
+    assertTrue("com.example.custom" in decoded.customApplied)
   }
 
   @Test fun systemAppNameMatcherBlocksGooglePlayStoresAndSupportsTraditionalChinese() {

@@ -186,8 +186,8 @@ internal fun ApplePackScreen(
   var exportSelectionCount by rememberSaveable { mutableIntStateOf(0) }
   var selectedExportDocument by remember { mutableStateOf<ByteArray?>(null) }
   var showClearDownloads by rememberSaveable { mutableStateOf(false) }
-  var mappingConfirmation by rememberSaveable(state.editing?.packageName) { mutableStateOf<String?>(null) }
-  var showMappingConfirmation by rememberSaveable(state.editing?.packageName) { mutableStateOf(false) }
+  var mappingConfirmation by rememberSaveable(state.editing?.componentKey) { mutableStateOf<String?>(null) }
+  var showMappingConfirmation by rememberSaveable(state.editing?.componentKey) { mutableStateOf(false) }
 
   val exportMappings = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
     if (uri == null) {
@@ -240,7 +240,7 @@ internal fun ApplePackScreen(
   val rowsIdentity = SnapshotIdentity(state.rows)
   val eligiblePackages = remember(batchBrowser, rowsIdentity, batchClock) {
     if (batchBrowser) state.rows.asSequence().filter { appleBatchSelectable(it, now) }
-      .mapTo(hashSetOf()) { it.target.packageName } else emptySet()
+      .mapTo(hashSetOf()) { it.target.componentKey } else emptySet()
   }
   val savedFilter = AppleMappingFilter.entries.firstOrNull { it.name == filterName } ?: AppleMappingFilter.ALL
   val browserViews = if (matchedOnly) appleMatchedViews else appleMappingViews
@@ -270,7 +270,7 @@ internal fun ApplePackScreen(
   }
   val mappedCount = remember(batchBrowser, rowsIdentity) { if (batchBrowser) state.rows.count { it.app != null } else 0 }
   val visibleMatchEligible = remember(browserRowsIdentity, SnapshotIdentity(eligiblePackages)) {
-    browserRows.filter { it.target.packageName in eligiblePackages }.mapTo(linkedSetOf()) { it.target.packageName }
+    browserRows.filter { it.target.componentKey in eligiblePackages }.mapTo(linkedSetOf()) { it.target.componentKey }
   }
   val selection = remember(browserRowsIdentity, SnapshotIdentity(selectedPackages), batchBrowser, batchClock) {
     appleMappingSelection(browserRows, selectedPackages, batchBrowser, now)
@@ -299,7 +299,7 @@ internal fun ApplePackScreen(
       if (retained != selectedPackages) selectedPackages = retained
     }
   }
-  var query by rememberSaveable(state.editing?.packageName, state.options.platform) {
+  var query by rememberSaveable(state.editing?.componentKey, state.options.platform) {
     mutableStateOf(state.editing?.label.orEmpty())
   }
   val focus = LocalFocusManager.current

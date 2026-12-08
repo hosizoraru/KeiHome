@@ -257,8 +257,9 @@ internal class CustomIconsController(
       includePalette = true,
       installedOnly = true,
       completeSystemIconConfig = false,
-      recommendedMappings = os.kei.hyper.home.data.RecommendedIconMappings(colorOsThemeStores = true),
+      recommendedMappings = os.kei.hyper.home.data.RecommendedIconMappings.NONE.copy(colorOsThemeStores = true),
       applyCustomIcons = false,
+      allowRuntimeOverride = false,
     )
     val module = File(app.cacheDir, "custom-capture-${UUID.randomUUID()}.zip")
     return try {
@@ -288,7 +289,8 @@ internal class CustomIconsController(
       pack, entry, 96,
       maskPolicy = IconMaskPolicy(false),
       preservedPackages = emptySet(),
-      recommendedMappings = os.kei.hyper.home.data.RecommendedIconMappings(colorOsThemeStores = true),
+      recommendedMappings = os.kei.hyper.home.data.RecommendedIconMappings.NONE.copy(colorOsThemeStores = true),
+      allowRuntimeOverride = false,
     ).let { if (dark) it.dark ?: it.light else it.light }
 
   suspend fun preview(item: CustomIconSelection, dark: Boolean): android.graphics.Bitmap? {

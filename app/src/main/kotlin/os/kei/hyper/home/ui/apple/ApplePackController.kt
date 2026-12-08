@@ -138,7 +138,7 @@ internal class ApplePackController(
     search?.cancel()
     currentPreviewJob?.cancel()
     val snapshot = mutable.value
-    val current = snapshot.rows.firstOrNull { it.target.packageName == target.packageName }?.app
+    val current = snapshot.rows.firstOrNull { it.target.componentKey == target.componentKey }?.app
     val attempt = repository.matchAttempt(target, snapshot.options)
       ?.takeIf { current == null && it.status == AppleMatchAttemptStatus.REVIEW }
     searchCountryExplicit = current?.country != null || attempt != null

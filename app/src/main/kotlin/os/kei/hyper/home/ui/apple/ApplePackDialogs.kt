@@ -39,7 +39,7 @@ internal fun ApplePackDialogsHost(
   onClearTransferMessage: () -> Unit,
 ) {
   inspectionRow?.let { row ->
-    key(row.target.packageName, state.options.platform, state.options.country) {
+    key(row.target.componentKey, state.options.platform, state.options.country) {
       AppleMappingInspection(
         row = row,
         state = state,

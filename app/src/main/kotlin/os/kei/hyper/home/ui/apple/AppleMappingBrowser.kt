@@ -224,20 +224,20 @@ internal fun LazyListScope.appleMappingCards(rows: List<AppleMappingRow>, state:
   if (rows.isEmpty()) item("no-mapping-results", contentType = "message") {
     PackInfoCard(stringResource(R.string.apple_browser_empty))
   }
-  items(rows, key = { it.target.packageName }, contentType = { if (it.app == null) "unmapped" else "mapped" }) { row ->
+  items(rows, key = { it.target.componentKey }, contentType = { if (it.app == null) "unmapped" else "mapped" }) { row ->
     val preview by produceState<AppleArtworkPreview?>(null, row.app, state.options, state.previewRevision) {
       value = try { controller.cachedPreview(row) }
       catch (cancelled: CancellationException) { throw cancelled }
       catch (_: Exception) { null }
     }
     val cardInteraction = if (selectionMode) Modifier.os4Toggleable(
-      value = row.target.packageName in selectedPackages,
-      enabled = enabled && row.target.packageName in selectablePackages, role = Role.Checkbox,
-      onValueChange = { onToggleSelection(row.target.packageName) })
+      value = row.target.componentKey in selectedPackages,
+      enabled = enabled && row.target.componentKey in selectablePackages, role = Role.Checkbox,
+      onValueChange = { onToggleSelection(row.target.componentKey) })
     else Modifier.os4Clickable(enabled = enabled, role = Role.Button, cornerRadius = CardDefaults.CornerRadius,
       onClickLabel = stringResource(if (row.app == null) R.string.apple_choose_icon else R.string.apple_glass_inspect),
       onClick = { onSelect(row) })
-    Card(Modifier.fillMaxWidth().testTag("apple.mapping.${row.target.packageName}")
+    Card(Modifier.fillMaxWidth().testTag("apple.mapping.${row.target.componentKey}")
       .animateItem(fadeInSpec = tween(180), fadeOutSpec = tween(120), placementSpec = null).then(cardInteraction),
       insideMargin = PaddingValues(14.dp)) {
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -256,9 +256,9 @@ internal fun LazyListScope.appleMappingCards(rows: List<AppleMappingRow>, state:
             label = "apple-mapping-checkbox",
           ) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-              Checkbox(state = if (row.target.packageName in selectedPackages) ToggleableState.On else ToggleableState.Off,
+              Checkbox(state = if (row.target.componentKey in selectedPackages) ToggleableState.On else ToggleableState.Off,
                 onClick = null, modifier = Modifier.clearAndSetSemantics {},
-                enabled = enabled && row.target.packageName in selectablePackages)
+                enabled = enabled && row.target.componentKey in selectablePackages)
             }
           }
           Row(Modifier.weight(1f).clearAndSetSemantics { contentDescription = mappingDescription },

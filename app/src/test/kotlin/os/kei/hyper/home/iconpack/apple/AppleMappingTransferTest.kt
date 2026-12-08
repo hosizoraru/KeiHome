@@ -185,4 +185,11 @@ class AppleMappingTransferTest {
     assertEquals(AppleMappingTransfer.MAX_BYTES,
       AppleMappingTransfer.read(ByteArrayInputStream(ByteArray(AppleMappingTransfer.MAX_BYTES))).size)
   }
+
+  @Test fun componentKeyRoundTripsDualActivityTargets() {
+    val dialer = choice("com.android.contacts/com.android.contacts.activities.TwelveKeyDialer")
+    val people = choice("com.android.contacts/com.android.contacts.activities.PeopleActivity")
+    val bytes = AppleMappingTransfer.encode(listOf(dialer, people))
+    assertEquals(setOf(dialer, people), AppleMappingTransfer.decode(bytes).toSet())
+  }
 }

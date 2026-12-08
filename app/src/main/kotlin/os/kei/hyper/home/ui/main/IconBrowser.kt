@@ -37,6 +37,9 @@ internal data class IconBrowserSource(val revision: String, val pack: IconPackDe
   val mappedRules: Map<String, IconMappingRule> = emptyMap(),
   val extraAppliedNames: Set<String> = emptySet(),
   val extraProvenancePresent: Boolean = false,
+  val dynamicPortedNames: Set<String> = emptySet(),
+  val customAppliedNames: Set<String> = emptySet(),
+  val mappingProvenancePresent: Boolean = false,
   val hasShapeMaskConfig: Boolean = true)
 internal data class IconBrowserRow(val app: InstalledIconCapability, val entry: IconPackEntry?,
   val installed: Boolean = true, val dynamic: Boolean = false,
@@ -247,6 +250,9 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
         mappedRules = mappingProvenance?.mappedRules.orEmpty(),
         extraAppliedNames = mappingProvenance?.extraApplied.orEmpty(),
         extraProvenancePresent = mappingProvenance != null,
+        dynamicPortedNames = mappingProvenance?.dynamicPorted.orEmpty(),
+        customAppliedNames = mappingProvenance?.customApplied.orEmpty(),
+        mappingProvenancePresent = mappingProvenance != null,
         hasShapeMaskConfig = hasShapeMaskConfig,
       )
     }
@@ -261,9 +267,8 @@ internal fun browserRows(apps: List<InstalledIconCapability>, source: IconBrowse
     val used = installed.mapNotNull { it.entry?.key }.toSet()
     val preservedPkgs = source?.generation?.preservedIconPackages.orEmpty()
     installed.filter { it.entry != null } + source?.pack?.entries.orEmpty().filter { entry ->
-      entry.key !in used &&
-        entry.component?.packageName !in preservedPkgs &&
-        entry.nativeName?.substringBefore('#') !in preservedPkgs
+      val owner = entry.component?.packageName ?: entry.nativeName?.substringBefore('#')
+      entry.key !in used && preservedPkgs.none { p -> owner != null && (owner == p || owner.startsWith("$p.")) }
     }.map { entry ->
       val name = entry.component?.packageName ?: entry.nativeName ?: entry.key
       currentIconBrowserRow(InstalledIconCapability(name, name, -1, true, IconCapabilityStatus.UNKNOWN,
@@ -356,9 +361,17 @@ internal fun inferUncoveredMonetNames(
       if (name in packNames || name in fallbackNames) continue
       val ownerPkg = ownerByNativeName[name] ?: name.substringBefore('#')
       if (ownerPkg in packNames || ownerPkg in extra || ownerPkg in colorOs || ownerPkg in customPackages) continue
-      if (TelegramChannelIcons.isFamily(ownerPkg) && "org.telegram.messenger" in packNames) continue
-      if (ownerPkg == RecommendedPackageIcons.WEIBO_LITE && RecommendedPackageIcons.WEIBO in packNames) continue
-      if (generation.recommendedMappings.mtManagerCanary && ownerPkg == RecommendedPackageIcons.MT_MANAGER_CANARY &&
+      val rules = generation.recommendedMappings
+      if (rules.telegramChannels && TelegramChannelIcons.isFamily(ownerPkg) &&
+        TelegramChannelIcons.offlineTargets().any { it.packageName in packNames }
+      ) continue
+      if (rules.weiboLite && ownerPkg == RecommendedPackageIcons.WEIBO_LITE &&
+        RecommendedPackageIcons.WEIBO in packNames
+      ) continue
+      if (rules.phoneCompanions && ownerPkg in RecommendedPackageIcons.PHONE_TARGETS &&
+        RecommendedPackageIcons.PHONE in packNames
+      ) continue
+      if (rules.mtManagerCanary && ownerPkg == RecommendedPackageIcons.MT_MANAGER_CANARY &&
         RecommendedPackageIcons.hasMtManagerEntry(packNames)) continue
       add(name)
     }

@@ -249,8 +249,17 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
   val matches = rememberLocalSearch(gridScope, iconQuery, enabled = !root && packId != null) { request ->
     val ctx = currentCoroutineContext()
     val origins = CustomIconOrigins(state.origins, state.apps)
+    val colorOsProfile = pack?.colorOsProfile
+    val colorOsPaths = colorOsProfile?.paths().orEmpty()
     val filtered = pack?.entries.orEmpty().filter {
       ctx.ensureActive()
+      val source = it.component?.let { component -> colorOsProfile?.source(component) }
+      val exportableDynamic = source?.dynamicName?.let { name ->
+        colorOsPaths.any { path -> path.startsWith("coloros-dynamic/$name/") }
+      } == true
+      if (it.light == null && it.dark == null && source?.requiresLiveIcon == true && !exportableDynamic) {
+        return@filter false
+      }
       val label = labels[it.component?.packageName ?: it.nativeName?.substringBefore('#')]
       it.key.contains(request.query, true) || it.component?.flattened?.contains(request.query, true) == true ||
         it.nativeName?.contains(request.query, true) == true || label?.contains(request.query, true) == true

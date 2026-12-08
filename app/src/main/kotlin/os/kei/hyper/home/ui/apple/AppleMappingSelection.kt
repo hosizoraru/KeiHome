@@ -15,16 +15,16 @@ internal data class AppleMappingSelection(
 internal fun appleMappingSelection(
   rows: List<AppleMappingRow>, selection: Collection<String>, allowMatch: Boolean, now: Long,
 ): AppleMappingSelection {
-  val visible = rows.distinctBy { it.target.packageName }
+  val visible = rows.distinctBy { it.target.componentKey }
   val selectable = visible.filter { it.app != null || it.custom || allowMatch && appleBatchSelectable(it, now) }
-    .mapTo(linkedSetOf()) { it.target.packageName }
+    .mapTo(linkedSetOf()) { it.target.componentKey }
   val chosen = selection.toSet()
-  val selected = visible.filter { it.target.packageName in selectable && it.target.packageName in chosen }
+  val selected = visible.filter { it.target.componentKey in selectable && it.target.componentKey in chosen }
   return AppleMappingSelection(
     selectable,
-    selected.mapTo(linkedSetOf()) { it.target.packageName },
+    selected.mapTo(linkedSetOf()) { it.target.componentKey },
     if (allowMatch) selected.filter { appleBatchSelectable(it, now) }
-      .take(AppleAutoMatchPolicy.BATCH_SIZE).mapTo(linkedSetOf()) { it.target.packageName } else emptySet(),
+      .take(AppleAutoMatchPolicy.BATCH_SIZE).mapTo(linkedSetOf()) { it.target.componentKey } else emptySet(),
     selected.filter { it.app != null || it.custom },
   )
 }
@@ -35,8 +35,8 @@ internal fun retainedAppleSelection(selection: List<String>, selectable: Set<Str
 /** Export effective choices for this page's platform, using the existing validated transfer format. */
 internal fun appleSelectedMappingDocument(rows: List<AppleMappingRow>, options: AppleIconOptions): ByteArray {
   require(rows.isNotEmpty() && rows.all { it.app != null || it.custom })
-  return AppleMappingTransfer.encode(rows.distinctBy { it.target.packageName }.map { row ->
-    AppleTransferredMapping(row.target.packageName, options.platform,
+  return AppleMappingTransfer.encode(rows.distinctBy { it.target.componentKey }.map { row ->
+    AppleTransferredMapping(row.target.componentKey, options.platform,
       row.app?.country ?: options.country, row.app)
   })
 }

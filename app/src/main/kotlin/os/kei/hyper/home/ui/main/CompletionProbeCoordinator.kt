@@ -172,11 +172,21 @@ internal class AndroidCompletionProbeBackend(
 
   override suspend fun loadPackageSnapshot(): Pair<List<IconPackComponent>, Set<String>> {
     val targets = launcherIconTargets()
-    val system = application.packageManager.getInstalledApplications(
-      PackageManager.ApplicationInfoFlags.of(0),
-    ).filter {
+    val pm = application.packageManager
+    val installed = pm.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))
+    val system = installed.filter {
       it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
     }.mapTo(hashSetOf()) { it.packageName }
+    installed.forEach { app ->
+      if (app.packageName !in system &&
+        os.kei.hyper.home.iconpack.SystemIconCompanions.matches(app.packageName, { it in system }) { ui, host ->
+          try { pm.checkSignatures(ui, host) == PackageManager.SIGNATURE_MATCH }
+          catch (_: SecurityException) { false }
+        }
+      ) {
+        system += app.packageName
+      }
+    }
     return targets to system
   }
 
@@ -512,6 +522,7 @@ internal class CompletionProbeCoordinator(
             darkIconDimming = prefs.darkIconDimming,
             darkIconDimmingScope = prefs.darkIconDimmingScope,
             dynamicIconIdleRate = prefs.dynamicIconIdleRate,
+            colorOsFallback = colorOsFallback,
           ) { component ->
             val session = lazySession ?: backend.openSession(
               pack = pack,

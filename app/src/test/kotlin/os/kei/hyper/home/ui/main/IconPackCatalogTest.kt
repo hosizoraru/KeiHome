@@ -259,4 +259,27 @@ class IconPackCatalogTest {
     assertNull(currentIconPackSource("old", "Classic ART+", differentMode,
       mapOf("old" to false)) { _, art -> if (art) "Classic ART+" else "Classic" })
   }
+
+  @Test fun iconPackCardDataRespectsPreservedPackagesAndContestedForeignClasses() {
+    val chrome = IconPackComponent("com.android.chrome", "com.google.android.apps.chrome.Main")
+    val chromeBeta = IconPackComponent("com.chrome.beta", "com.google.android.apps.chrome.Main")
+    val kept = IconPackComponent("com.example.kept")
+    val descriptor = IconPackDescriptor(
+      "native", "Native", IconPackFormat.MIUI_ICONS,
+      IconPackSource.Imported(StoredIconPack("native", "native.zip", 10, IconPackFormat.MIUI_ICONS,
+        File("unused"), null, 0, null)),
+      listOf(
+        IconPackEntry("bare-foreign", nativeName = "com.google.android.apps.chrome.Main",
+          light = IconPackArtwork.Resource(IconDrawableName("chrome"))),
+        IconPackEntry("kept", nativeName = "com.example.kept",
+          light = IconPackArtwork.Resource(IconDrawableName("kept"))),
+      ),
+    )
+    val card = iconPackCardData(
+      pack = descriptor,
+      targets = listOf(chrome, chromeBeta, kept),
+      preservedPackages = setOf(kept.packageName),
+    )
+    assertEquals(0, card.matchedApps)
+  }
 }

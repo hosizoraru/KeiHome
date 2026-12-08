@@ -81,4 +81,19 @@ class CustomIconSelectionUiTest {
       app("com.android.user", false, "shared.Main")))
     assertNull(origins.system(IconPackEntry("alias", nativeName = "shared.Main")))
   }
+
+  @Test fun dualActivityPackageDoesNotCrossMatchUnmatchedLauncherActivity() {
+    val people = IconPackEntry("people", component = IconPackComponent("com.android.contacts",
+      "com.android.contacts.activities.PeopleActivity"))
+    val dialer = IconPackEntry("dialer", component = IconPackComponent("com.android.contacts",
+      "com.android.contacts.activities.TwelveKeyDialer"))
+    val onlyPeople = pack(people)
+    val singleSamePkg = customIconPreviewChoice(onlyPeople,
+      IconPackComponent("com.android.contacts", "com.android.contacts.activities.Other"))
+    assertEquals(people, singleSamePkg.match)
+    val bothActivities = pack(people, dialer)
+    assertEquals(dialer, customIconPreviewChoice(bothActivities, dialer.component!!).match)
+    assertNull(customIconPreviewChoice(bothActivities,
+      IconPackComponent("com.android.contacts", "com.android.contacts.activities.Other")).match)
+  }
 }

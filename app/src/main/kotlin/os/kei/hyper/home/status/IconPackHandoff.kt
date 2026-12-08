@@ -85,6 +85,7 @@ internal object IconPackHandoffs {
     monetFullBleedIconPadding: Boolean = false,
     darkIconDimming: DarkIconDimmingConfig = DarkIconDimmingConfig.OFF,
     dynamicIconIdleRate: Boolean = false,
+    allowRuntimeOverride: Boolean = true,
     onProgress: (ColorOsGenerationProgress) -> Unit = {}): IconPackHandoff {
     val sources = if (pack.colorOsProfile != null) ColorOsFallbackRenderer.Sources(context) else null
     fun progress(stage: ColorOsGenerationStage): (Int, Int, String) -> Unit = { done, total, name ->
@@ -133,6 +134,7 @@ internal object IconPackHandoffs {
     var darkFile: File? = null
     var darkResult: IconPackExportResult? = null
     var merged: File? = null
+    var dynamicPortedOwners: Set<String> = emptySet()
     val colorOsFallback = if (isNative && colorOsForOtherPacks && pack.colorOsProfile == null) {
       repository.runtimeFallback()
     } else null
@@ -149,6 +151,7 @@ internal object IconPackHandoffs {
           allowEmpty = allowEmptyBase,
           includeMonochrome = true,
           verifyOutput = false,
+          allowRuntimeOverride = allowRuntimeOverride,
           onProgress = progress(ColorOsGenerationStage.LIGHT),
           onNativeProgress = onProgress,
         ).also { lightResult = it }
@@ -163,6 +166,7 @@ internal object IconPackHandoffs {
               colorOsSources = sources, allowEmpty = allowEmptyBase,
               includeMonochrome = false,
               verifyOutput = false,
+              allowRuntimeOverride = allowRuntimeOverride,
               onProgress = progress(ColorOsGenerationStage.DARK),
             )
               .also { darkResult = it }
@@ -183,6 +187,7 @@ internal object IconPackHandoffs {
           val dynamic = (colorOsDynamicEntries(pack, exportTargets, sourceAppearance, effectiveDimming) { current.ensureActive() } +
             AppleDynamicIconArchive.entries(pack, exportTargets, installedOnly, sourceAppearance, effectiveDimming) { current.ensureActive() })
             .filterKeys { !exclusions.containsPath(it) }
+          dynamicPortedOwners = dynamic.keys.mapNotNullTo(linkedSetOf(), os.kei.hyper.home.iconpack.NativeArchivePaths::owner)
           File.createTempFile("paired-icons-", ".zip", context.cacheDir).also { paired ->
             merged = paired
             ZipFile(light.archive).use { dayZip ->
@@ -334,7 +339,9 @@ internal object IconPackHandoffs {
             var writeStage = ColorOsGenerationStage.STAMPING
             val overlay = ZipFile(baseIconsFile).use { sourceZip ->
               val overlay = HandoffArchiveOverlay(sourceZip, spool)
-              val mappingProvenance = os.kei.hyper.home.iconpack.MappingProvenance.Recorder()
+              val mappingProvenance = os.kei.hyper.home.iconpack.MappingProvenance.Recorder(
+                dynamicPorted = dynamicPortedOwners.toCollection(linkedSetOf()),
+              )
               val colorOsPackages: Set<String>
               val allExportedAndSkipped: Set<IconPackComponent>
               val nativeAdaptationTargets: Set<IconPackComponent>
@@ -498,6 +505,8 @@ internal object IconPackHandoffs {
                   )
                 }
                 overlay.putAllInMemory(customReplacements)
+                customReplacements.keys.mapNotNullTo(mappingProvenance.customApplied,
+                  os.kei.hyper.home.iconpack.CustomIconResources::owner)
                 writeStage = ColorOsGenerationStage.CUSTOM_ICONS
               }
 
@@ -543,7 +552,10 @@ internal object IconPackHandoffs {
                   useExplicitShape = true,
                   fixedDark = !isNative && sourceAppearance == IconPackAppearance.DARK,
                   extraStyle = extraIconStyle,
-                  onApplied = { mappingProvenance.extraApplied += it },
+                  onApplied = {
+                    mappingProvenance.extraApplied += it
+                    mappingProvenance.mappedRules.remove(it)
+                  },
                 )
                 if (extraReplacements.isNotEmpty()) {
                   overlay.putAllInMemory(extraReplacements)
@@ -709,6 +721,7 @@ internal object IconPackHandoffs {
                   shieldedAuthored = raw.shieldedAuthored.filterNotTo(linkedSetOf(), customExclusions::containsName),
                   mappedRules = raw.mappedRules.filterKeys { !customExclusions.containsName(it) },
                   extraApplied = raw.extraApplied.filterNotTo(linkedSetOf(), customExclusions::containsName),
+                  dynamicPorted = raw.dynamicPorted.filterNotTo(linkedSetOf(), customExclusions::containsName),
                 )
               }
               if (!mappingSnapshot.isEmpty) {

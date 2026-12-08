@@ -34,9 +34,10 @@ internal object AppleDynamicIconArchive {
     if (assignments.isEmpty()) return
     require(assignments.size <= 2000)
     val items = JSONObject()
-    assignments.toSortedMap().forEach { (pkg, value) ->
-      require(validDottedName(pkg) && value.second.matches(Regex("[0-9]+_[a-z]{2}")))
-      items.put(pkg, JSONObject().put("kind", value.first.name).put("resource", value.second))
+    assignments.toSortedMap().forEach { (componentKey, value) ->
+      require(os.kei.hyper.home.iconpack.IconPackComponent.parse(componentKey)?.flattened == componentKey &&
+        value.second.matches(Regex("[0-9]+_[a-z]{2}")))
+      items.put(componentKey, JSONObject().put("kind", value.first.name).put("resource", value.second))
     }
     ImageArchiveZip.writeBytes(output, INDEX,
       JSONObject().put("schema", 1).put("items", items).toString().toByteArray(), time = 0)
@@ -71,12 +72,14 @@ internal object AppleDynamicIconArchive {
     val sourceAssets = mutableMapOf<NativeAppleDynamicIcon.Kind, Map<String, ByteArray>>()
     val result = linkedMapOf<String, ByteArray>()
     var total = 0L
-    for (target in selected) {
-      check()
-      val item = items.optJSONObject(target.packageName) ?: continue
-      require(validDottedName(target.packageName) && pack.entries.any {
-        it.component?.packageName == target.packageName
-      })
+    for ((pkg, group) in selected.groupBy { it.packageName }) {
+      val singleOrBare = group.size == 1
+      for (target in group) {
+        check()
+        val item = items.optJSONObject(target.flattened) ?: items.optJSONObject(target.packageName) ?: continue
+        require(validDottedName(target.packageName) && pack.entries.any {
+          it.component?.packageName == target.packageName
+        })
       val kind = NativeAppleDynamicIcon.Kind.valueOf(item.getString("kind"))
       val resource = item.getString("resource")
       require(resource.matches(Regex("[0-9]+_[a-z]{2}")))
@@ -97,13 +100,15 @@ internal object AppleDynamicIconArchive {
       }
       val shouldDim = appearance == IconPackAppearance.DIM_AT_NIGHT ||
         darkIconDimming.shouldDim(hasDedicatedDarkArtwork = normalized != IconPackAppearance.LIGHT)
-      val aliases = listOfNotNull(target.packageName, nativeLauncherActivityName(target))
+      val aliases = listOfNotNull(nativeLauncherActivityName(target)) +
+        if (singleOrBare || target.className == null) listOf(pkg) else emptyList()
       for (name in aliases.distinct()) {
         if ("fancy_icons/$name/manifest.xml" in result) continue
         val entries = NativeAppleDynamicIcon.entries(name, kind, assets, fixed, shouldDim)
         total += entries.values.sumOf { it.size.toLong() }
         require(total <= 64L * 1024 * 1024) { "Apple dynamic icon resources exceed 64 MiB" }
         result.putAll(entries)
+      }
       }
     }
     return result

@@ -112,19 +112,19 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
   }
 
   fun match(target: AppleAppTarget, options: AppleIconOptions): AppleAppMatch? {
-    val saved = settings.getString(mappingKey(target.packageName, options), null)
+    val saved = settings.getString(mappingKey(target.componentKey, options), null)
     if (saved == "-") return null
     if (saved != null) return runCatching { JSONObject(saved).match() }.getOrNull()
     return AppleSystemMappings.defaultFor(target, options) ?: runCatching {
-      settings.getString(automaticKey(target.packageName, options), null)?.let { JSONObject(it).match() }
+      settings.getString(automaticKey(target.componentKey, options), null)?.let { JSONObject(it).match() }
     }.getOrNull()
   }
 
   fun custom(target: AppleAppTarget, options: AppleIconOptions): Boolean =
-    settings.contains(mappingKey(target.packageName, options))
+    settings.contains(mappingKey(target.componentKey, options))
 
   fun setMatch(target: AppleAppTarget, options: AppleIconOptions, app: AppleAppMatch?) {
-    settings.putString(mappingKey(target.packageName, options), app?.json()?.toString() ?: "-")
+    settings.putString(mappingKey(target.componentKey, options), app?.json()?.toString() ?: "-")
   }
 
   suspend fun exportMappings(): ByteArray = mutex.withLock {
@@ -158,8 +158,8 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
   }
 
   fun resetMatch(target: AppleAppTarget, options: AppleIconOptions) {
-    settings.remove(mappingKey(target.packageName, options))
-    settings.remove(automaticKey(target.packageName, options))
+    settings.remove(mappingKey(target.componentKey, options))
+    settings.remove(automaticKey(target.componentKey, options))
   }
 
   /** History is scoped to the searched storefront and label; changing either starts a new queue. */
@@ -182,8 +182,8 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
     AppleBatchResult = matchingMutex.withLock {
     withContext(Dispatchers.IO) {
       val now = System.currentTimeMillis()
-      val eligible = targets.distinctBy { it.packageName }.filter {
-        (packageNames == null || it.packageName in packageNames) &&
+      val eligible = targets.distinctBy { it.componentKey }.filter {
+        (packageNames == null || it.componentKey in packageNames || it.packageName in packageNames) &&
           !custom(it, options) && match(it, options) == null
       }
       // Untried apps always precede expired retries, including when a selection spans many batches.
@@ -227,7 +227,7 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
             val chosen = AppleAutoMatchPolicy.choose(target, listOf(entry.app)) ?: continue
             val time = System.currentTimeMillis()
             if (!custom(target, options) && match(target, options) == null) {
-              settings.putString(automaticKey(target.packageName, options), chosen.json().toString())
+              settings.putString(automaticKey(target.componentKey, options), chosen.json().toString())
               saveAttempt(target, options, AppleMatchAttempt(AppleMatchAttemptStatus.MATCHED, time,
                 time + AppleAutoMatchPolicy.HISTORY_TTL_MS, options.country, listOf(chosen)))
               result = result.copy(attempted = result.attempted + 1, matched = result.matched + 1)
@@ -258,7 +258,7 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
           }
           // A manual choice made while a request was running always wins.
           if (!custom(target, options) && match(target, options) == null) {
-            if (chosen != null) settings.putString(automaticKey(target.packageName, options), chosen.json().toString())
+            if (chosen != null) settings.putString(automaticKey(target.componentKey, options), chosen.json().toString())
             saveAttempt(target, options, AppleMatchAttempt(status, time,
               time + AppleAutoMatchPolicy.HISTORY_TTL_MS, options.country,
               if (chosen != null) listOf(chosen) else AppleAutoMatchPolicy.reviewCandidates(target, candidates)))
@@ -299,15 +299,24 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
   }
 
   suspend fun targets(): List<AppleAppTarget> = withContext(Dispatchers.IO) {
-    context.getSystemService(LauncherApps::class.java)
+    val activities = context.getSystemService(LauncherApps::class.java)
       ?.getActivityList(null, Process.myUserHandle()).orEmpty()
-      .distinctBy { it.applicationInfo.packageName }.mapNotNull {
-        currentCoroutineContext().ensureActive()
-        val app = it.applicationInfo
-        if (app.packageName == context.packageName) return@mapNotNull null
-        AppleAppTarget(app.packageName, it.label.toString(),
-          app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0)
-      }.sortedBy { it.label.lowercase(java.util.Locale.ROOT) }
+      .filter { it.applicationInfo.packageName != context.packageName }
+    activities.groupBy { it.applicationInfo.packageName }.values.flatMap { group ->
+      currentCoroutineContext().ensureActive()
+      val distinctActivities = group.distinctBy { it.componentName.className }
+      val multiActivity = distinctActivities.size > 1
+      distinctActivities.map { info ->
+        val app = info.applicationInfo
+        val system = app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+        AppleAppTarget(
+          packageName = app.packageName,
+          label = info.label.toString(),
+          system = system,
+          activityName = if (multiActivity) info.componentName.className else null,
+        )
+      }
+    }.sortedBy { it.label.lowercase(java.util.Locale.ROOT) }
   }
 
   suspend fun search(term: String, options: AppleIconOptions, includePresets: Boolean = true,
@@ -490,7 +499,7 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
         val outcome = resolvedResults[artworkId]
         val existing = resolved[artworkId]
         if (existing != null) {
-          assignments[target.packageName] = existing.id
+          assignments[target.componentKey] = existing.id
           continue
         }
         try {
@@ -499,15 +508,18 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
           if (sourceBytes > 300L * 1024 * 1024) throw ApplePackSizeException()
           resolved[artworkId] = pair
           if (pair.reused) reused++
-          assignments[target.packageName] = pair.id
+          assignments[target.componentKey] = pair.id
         } catch (cancelled: CancellationException) { throw cancelled
         } catch (failure: Exception) {
           if (failure is ApplePackSizeException) throw failure
           failed++
           failedUpdates += artworkId
           if (firstError == null) firstError = failure
-          val oldApp = previous?.optJSONObject("mappings")?.optString(target.packageName)
-            ?.let { publishedApp(it, previous) }?.takeIf { it.country == effective.country }
+          val oldApp = previous?.let { prev ->
+            (prev.optJSONObject("mappings")?.optString(target.componentKey)?.takeIf { it.isNotEmpty() }
+              ?: prev.optJSONObject("mappings")?.optString(target.packageName)?.takeIf { it.isNotEmpty() })
+              ?.let { publishedApp(it, prev) }
+          }?.takeIf { it.country == effective.country }
           val retained = oldApp?.let {
             resolved[it.artworkId(effective)] ?: previousPair(it, effective, previous, allowPending = true)
           }
@@ -518,7 +530,7 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
               reused++
             }
             resolved[retained.id] = retained.copy(stale = true)
-            assignments[target.packageName] = retained.id
+            assignments[target.componentKey] = retained.id
           }
         }
       }
@@ -547,8 +559,8 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
           require(maxBytes <= 300L * 1024 * 1024) { "Apple pack too large" }
           val dynamic = if (options.style == AppleIconStyle.STANDARD) {
             selected.mapNotNull { (target, app) ->
-              AppleDynamicArtwork.kind(app, options)?.takeIf { target.packageName in assignments }
-                ?.let { target.packageName to (it to assignments.getValue(target.packageName)) }
+              AppleDynamicArtwork.kind(app, options)?.takeIf { target.componentKey in assignments }
+                ?.let { target.componentKey to (it to assignments.getValue(target.componentKey)) }
             }.toMap()
           } else emptyMap()
           val total = 3 + resolved.size + if (dynamic.isNotEmpty()) 1 else 0
@@ -558,9 +570,9 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
           ZipOutputStream(temp.outputStream().buffered()).use { zip ->
             val appfilter = buildString {
               append("<?xml version=\"1.0\" encoding=\"utf-8\"?><resources>")
-              assignments.toSortedMap().forEach { (pkg, id) ->
-                require(pkg.matches(Regex("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")))
-                append("<item component=\"ComponentInfo{").append(pkg)
+              assignments.toSortedMap().forEach { (componentKey, id) ->
+                require(os.kei.hyper.home.iconpack.IconPackComponent.parse(componentKey)?.flattened == componentKey)
+                append("<item component=\"ComponentInfo{").append(componentKey)
                   .append("}\" drawable=\"apple_").append(id).append("\"/>")
               }
               append("</resources>")
@@ -1012,7 +1024,7 @@ internal class AppleIconRepository(context: Context, private val client: AppleIc
     private fun automaticKey(pkg: String, options: AppleIconOptions) = "automatic.${options.platform.name}.$pkg"
     private fun attemptKey(target: AppleAppTarget, options: AppleIconOptions) =
       "attempt.${options.platform.name}.${options.country}." +
-        AppleIconPolicy.key("${target.packageName}:${target.label}")
+        AppleIconPolicy.key("${target.componentKey}:${target.label}")
     private fun parseOptions(value: JSONObject): AppleIconOptions {
       val style = runCatching {
         value.optString("style").takeIf { it.isNotEmpty() }?.let(AppleIconStyle::valueOf)

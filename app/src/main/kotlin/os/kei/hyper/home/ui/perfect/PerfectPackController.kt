@@ -163,9 +163,11 @@ internal class PerfectPackController(
                 }
               } else null
             val targets = iconPackTargets(app) { coroutineContext.ensureActive() }
+            val mappings = os.kei.hyper.home.data.RecommendedIconMappings.snapshot(app)
+            val preserved = os.kei.hyper.home.data.PreservedIcons.snapshot(app)
             mutableState.update {
               it.copy(
-                pack = pack?.let { descriptor -> iconPackCardData(descriptor, targets) },
+                pack = pack?.let { descriptor -> iconPackCardData(descriptor, targets, mappings, preserved) },
                 error = if (pack == null) PerfectPackError.LOCAL else it.error,
               )
             }
@@ -419,7 +421,9 @@ internal class PerfectPackController(
           if (keepLatest) prunePrevious(pack, result.file)
           withContext(Dispatchers.Main.immediate) { onGenerated() }
           val targets = iconPackTargets(app) { coroutineContext.ensureActive() }
-          mutableState.update { it.copy(pack = iconPackCardData(pack, targets)) }
+          val mappings = os.kei.hyper.home.data.RecommendedIconMappings.snapshot(app)
+          val preserved = os.kei.hyper.home.data.PreservedIcons.snapshot(app)
+          mutableState.update { it.copy(pack = iconPackCardData(pack, targets, mappings, preserved)) }
           val catalog = repository.catalog(refresh = false)
           loaded = true
           mutableState.update { it.copy(catalog = catalog ?: it.catalog) }

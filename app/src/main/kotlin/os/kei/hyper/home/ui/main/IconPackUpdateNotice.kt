@@ -53,6 +53,7 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
   darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope =
     os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
   dynamicIconIdleRate: Boolean = false,
+  colorOsFallback: IconPackDescriptor? = null,
   canComplete: (IconPackComponent) -> Boolean = { true }): Boolean {
   val effectiveFallback = fallback.effectiveFor(pack)
   val pack = BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores)
@@ -89,19 +90,27 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
       icon.adaptiveArtwork != null && icon.packageName in effectiveExtra &&
         targets.any(icon::accepts)
     }) return true
+  val effectiveFallbackProfileEntries = if (pack.colorOsProfile == null && colorOsFallback != null) {
+    BuiltinColorOsMappings.selected(colorOsFallback, recommendedMappings.colorOsThemeStores).entries
+  } else emptyList()
+  val donorEntries = pack.entries + effectiveFallbackProfileEntries
   if (previousMappings.weiboLite != recommendedMappings.weiboLite &&
     targets.any { it.packageName == RecommendedPackageIcons.WEIBO_LITE &&
       it.packageName !in effectivePreserved && it.packageName !in customizedPackages }) {
-    val withWeibo = if (recommendedMappings.weiboLite) resolver.packageMappings
-      else RecommendedPackageIcons(pack.entries, previousMappings)
+    val withWeibo = RecommendedPackageIcons(
+      donorEntries,
+      if (recommendedMappings.weiboLite) recommendedMappings else previousMappings,
+    )
     if (withWeibo.donor(IconPackComponent(RecommendedPackageIcons.WEIBO_LITE), null) != null) return true
   }
   if (previousMappings.mtManagerCanary != recommendedMappings.mtManagerCanary) {
     val canaryPkg = RecommendedPackageIcons.MT_MANAGER_CANARY
     if (canaryPkg !in effectivePreserved && canaryPkg !in customizedPackages) {
       val mtTargets = targets.filter { it.packageName == canaryPkg }
-      val withMtCanary = if (recommendedMappings.mtManagerCanary) resolver.packageMappings
-        else RecommendedPackageIcons(pack.entries, previousMappings)
+      val withMtCanary = RecommendedPackageIcons(
+        donorEntries,
+        if (recommendedMappings.mtManagerCanary) recommendedMappings else previousMappings,
+      )
       val hasGeneratedCanary = !recommendedMappings.mtManagerCanary &&
         source.nativeNames.orEmpty().any { it == canaryPkg || it.startsWith("$canaryPkg#") }
       if (mtTargets.any { withMtCanary.donor(it, null) != null } ||
@@ -142,7 +151,6 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
   if (targets.any { target ->
       target.packageName !in customizedPackages &&
         ForeignLauncherClasses.isolatedForeignClass(target) != null &&
-        !ForeignLauncherClasses.isThirdPartyTelegramFork(target) &&
         ForeignLauncherClasses.needsArchiveShield(target, names) &&
         nativeLauncherActivityName(target) !in names
     }) return true
@@ -167,7 +175,10 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
         ColorOsFallbackRenderer.dynamicReason(target.packageName, null) == null &&
         target.packageName != "com.xiaomi.calendar"
       val nativeFallback = target.packageName in systemPackages && aliases.any { it in source.entries }
-      val channel = resolver.telegram.donor(target, true, null) != null
+      val apkPack = pack.format == IconPackFormat.INSTALLED_APK || pack.format == IconPackFormat.APK
+      val channel = resolver.telegram.donor(target, true, null) != null ||
+        (apkPack && TelegramChannelIcons.isDefaultTarget(target) && exact == null &&
+          resolver.telegram.donor(target, false, null) != null)
       val packageMapping = target.packageName in RecommendedPackageIcons.TARGETS &&
         resolver.packageDonor(target, exact) != null
       (mapped || channel || packageMapping || colorOs || nativeFallback || perfect ||

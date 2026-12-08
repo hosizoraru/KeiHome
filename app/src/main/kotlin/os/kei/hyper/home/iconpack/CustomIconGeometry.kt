@@ -61,7 +61,8 @@ internal object CustomIconGeometry {
       pack,
       dark = false,
       preservedPackages = emptySet(),
-      recommendedMappings = os.kei.hyper.home.data.RecommendedIconMappings(colorOsThemeStores = true),
+      recommendedMappings = os.kei.hyper.home.data.RecommendedIconMappings.NONE.copy(colorOsThemeStores = true),
+      allowRuntimeOverride = false,
     ).use { session ->
       val mask = session.colorOsMonochrome(target, size, check) ?: return null
       try {

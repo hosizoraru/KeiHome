@@ -98,6 +98,7 @@ internal class IconPackPreviewRepository(
     clipOutput: Boolean,
     preserved: Set<String>,
     mappings: RecommendedIconMappings,
+    allowRuntimeOverride: Boolean,
     cfg: Configuration,
     densityDpi: Int,
     requestedGeneration: Long,
@@ -116,6 +117,7 @@ internal class IconPackPreviewRepository(
       clipped = clipOutput,
       preserved = preserved,
       mappings = mappings,
+      allowRuntimeOverride = allowRuntimeOverride,
       generation = requestedGeneration,
     )
     synchronized(sessionLock) {
@@ -133,6 +135,7 @@ internal class IconPackPreviewRepository(
       clipOutput = clipOutput,
       preservedPackages = preserved,
       recommendedMappings = mappings,
+      allowRuntimeOverride = allowRuntimeOverride,
       trackUsage = false,
     )
     val toClose = mutableListOf<IconPackRenderer.Session>()
@@ -178,7 +181,8 @@ internal class IconPackPreviewRepository(
 
   suspend fun load(pack: IconPackDescriptor, entry: IconPackEntry, sizePx: Int = 128,
     maskPolicy: IconMaskPolicy? = null, clipOutput: Boolean = true,
-    preservedPackages: Set<String>? = null, recommendedMappings: RecommendedIconMappings? = null): IconPackPreviews {
+    preservedPackages: Set<String>? = null, recommendedMappings: RecommendedIconMappings? = null,
+    allowRuntimeOverride: Boolean = true): IconPackPreviews {
     require(sizePx in 1..512)
     val requestedGeneration = generation.get()
     return withContext(worker) {
@@ -193,7 +197,7 @@ internal class IconPackPreviewRepository(
         ?.packageName in preserved
       val key = Key(pack.id, pack.source, sourceStamps(pack.source), entry.key, sizePx, cfg.layoutDirection,
         cfg.locales.toLanguageTags(), densityDpi,
-        policy.identity, clipOutput, isPreserved, mappings)
+        policy.identity, clipOutput, isPreserved, mappings, allowRuntimeOverride)
       synchronized(lock) { cache.get(key)?.let { return@withContext it } }
       requests[(key.hashCode() and Int.MAX_VALUE) % requests.size].withLock {
         synchronized(lock) {
@@ -202,7 +206,7 @@ internal class IconPackPreviewRepository(
         fun render(dark: Boolean): Pair<Bitmap?, String?> = try {
           caller.ensureActive()
           val bitmap = acquireSession(pack, dark, policy, clipOutput, preserved, mappings,
-            cfg, densityDpi, requestedGeneration).use { lease ->
+            allowRuntimeOverride, cfg, densityDpi, requestedGeneration).use { lease ->
             lease.session.render(entry, sizePx) { caller.ensureActive() }
           }
           bitmap to if (bitmap == null) "No static artwork for this mode" else null
@@ -264,7 +268,8 @@ internal class IconPackPreviewRepository(
   private data class PolicyStamp(val enabled: Boolean, val size: Long, val modified: Long, val generation: Long)
   private data class Key(val packId: String, val source: IconPackSource, val stamps: List<Long>, val entry: String,
     val size: Int, val layoutDirection: Int, val localeTags: String, val density: Int,
-    val mask: String, val clipped: Boolean, val preserved: Boolean, val mappings: RecommendedIconMappings)
+    val mask: String, val clipped: Boolean, val preserved: Boolean, val mappings: RecommendedIconMappings,
+    val allowRuntimeOverride: Boolean)
   private data class SessionKey(
     val packId: String,
     val source: IconPackSource,
@@ -279,6 +284,7 @@ internal class IconPackPreviewRepository(
     val clipped: Boolean,
     val preserved: Set<String>,
     val mappings: RecommendedIconMappings,
+    val allowRuntimeOverride: Boolean,
     val generation: Long,
   )
 

@@ -621,9 +621,11 @@ internal class NativePackImportCoordinator(
           suspend {
             val scan = traceIconInformation(family, load)
             val resolvedTargets = targets.await()
+            val mappings = os.kei.hyper.home.data.RecommendedIconMappings.snapshot(application)
+            val preserved = os.kei.hyper.home.data.PreservedIcons.snapshot(application)
             val cards = withContext(Dispatchers.Default) {
               val caller = currentCoroutineContext()
-              scan.packs.map { caller.ensureActive(); iconPackCardData(it, resolvedTargets) }
+              scan.packs.map { caller.ensureActive(); iconPackCardData(it, resolvedTargets, mappings, preserved) }
             }
             cards to scan.failures.size
           }

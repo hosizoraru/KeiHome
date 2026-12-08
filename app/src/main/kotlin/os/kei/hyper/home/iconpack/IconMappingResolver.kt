@@ -252,10 +252,13 @@ internal object MappingProvenance {
     val shieldedAuthored: Set<String> = emptySet(),
     val mappedRules: Map<String, IconMappingRule> = emptyMap(),
     val extraApplied: Set<String> = emptySet(),
+    val dynamicPorted: Set<String> = emptySet(),
+    val customApplied: Set<String> = emptySet(),
   ) {
     val isEmpty: Boolean
       get() = shieldedOriginal.isEmpty() && shieldedAuthored.isEmpty() &&
-        mappedRules.isEmpty() && extraApplied.isEmpty()
+        mappedRules.isEmpty() && extraApplied.isEmpty() &&
+        dynamicPorted.isEmpty() && customApplied.isEmpty()
   }
 
   class Recorder(
@@ -263,6 +266,8 @@ internal object MappingProvenance {
     val shieldedAuthored: MutableSet<String> = linkedSetOf(),
     val mappedRules: MutableMap<String, IconMappingRule> = linkedMapOf(),
     val extraApplied: MutableSet<String> = linkedSetOf(),
+    val dynamicPorted: MutableSet<String> = linkedSetOf(),
+    val customApplied: MutableSet<String> = linkedSetOf(),
   ) {
     fun recordRule(nativeName: String, rule: IconMappingRule) {
       if (rule.isRecommended && NativeArchivePaths.isValidOwner(nativeName)) {
@@ -275,6 +280,8 @@ internal object MappingProvenance {
       shieldedAuthored = shieldedAuthored.filterTo(linkedSetOf(), NativeArchivePaths::isValidOwner),
       mappedRules = mappedRules.filterKeys(NativeArchivePaths::isValidOwner).toMap(),
       extraApplied = extraApplied.filterTo(linkedSetOf(), NativeArchivePaths::isValidOwner),
+      dynamicPorted = dynamicPorted.filterTo(linkedSetOf(), NativeArchivePaths::isValidOwner),
+      customApplied = customApplied.filterTo(linkedSetOf(), NativeArchivePaths::isValidOwner),
     )
   }
 
@@ -290,6 +297,10 @@ internal object MappingProvenance {
       .forEach { (name, rule) -> add("rule\t$name\t${rule.code}") }
     snapshot.extraApplied.asSequence().filter(NativeArchivePaths::isValidOwner).sorted().distinct()
       .forEach { add("extra-applied\t$it") }
+    snapshot.dynamicPorted.asSequence().filter(NativeArchivePaths::isValidOwner).sorted().distinct()
+      .forEach { add("dynamic-port\t$it") }
+    snapshot.customApplied.asSequence().filter(NativeArchivePaths::isValidOwner).sorted().distinct()
+      .forEach { add("custom-applied\t$it") }
   }.joinToString("\n", postfix = "\n").toByteArray(Charsets.UTF_8)
 
   fun decode(bytes: ByteArray): Snapshot? {
@@ -300,6 +311,8 @@ internal object MappingProvenance {
     val shieldedAuthored = linkedSetOf<String>()
     val mappedRules = linkedMapOf<String, IconMappingRule>()
     val extraApplied = linkedSetOf<String>()
+    val dynamicPorted = linkedSetOf<String>()
+    val customApplied = linkedSetOf<String>()
     for (line in lines.drop(1)) {
       val parts = line.split('\t')
       when {
@@ -311,8 +324,12 @@ internal object MappingProvenance {
           IconMappingRule.fromCode(parts[2])?.takeIf { it.isRecommended }?.let { mappedRules[parts[1]] = it }
         parts.size == 2 && parts[0] == "extra-applied" && NativeArchivePaths.isValidOwner(parts[1]) ->
           extraApplied += parts[1]
+        parts.size == 2 && parts[0] == "dynamic-port" && NativeArchivePaths.isValidOwner(parts[1]) ->
+          dynamicPorted += parts[1]
+        parts.size == 2 && parts[0] == "custom-applied" && NativeArchivePaths.isValidOwner(parts[1]) ->
+          customApplied += parts[1]
       }
     }
-    return Snapshot(shieldedOriginal, shieldedAuthored, mappedRules, extraApplied)
+    return Snapshot(shieldedOriginal, shieldedAuthored, mappedRules, extraApplied, dynamicPorted, customApplied)
   }
 }

@@ -35,7 +35,14 @@ internal data class AppleIconOptions(
     app.country?.let { copy(country = it) } ?: this
 }
 
-internal data class AppleAppTarget(val packageName: String, val label: String, val system: Boolean)
+internal data class AppleAppTarget(
+  val packageName: String,
+  val label: String,
+  val system: Boolean,
+  val activityName: String? = null,
+) {
+  val componentKey: String get() = activityName?.let { "$packageName/$it" } ?: packageName
+}
 
 internal data class AppleAppMatch(
   val id: String,

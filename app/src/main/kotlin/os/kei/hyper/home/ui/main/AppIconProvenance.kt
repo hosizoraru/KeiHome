@@ -92,14 +92,23 @@ internal fun resolveAppIconProvenance(
   val matchedName = row.entry?.nativeName
   val preserved = row.installed && pkg in generation?.preservedIconPackages.orEmpty()
   val customApplied = row.installed && row.entry != null && customSelection != null &&
-    generation?.customIconIdentity != null
+    generation?.customIconIdentity != null && (
+      source?.mappingProvenancePresent != true ||
+        (matchedName != null && (matchedName in source.customAppliedNames || pkg in source.customAppliedNames))
+      )
   val extraApplied = if (row.installed && row.entry != null && !row.stockModFallback) {
     if (source?.extraProvenancePresent == true) {
       matchedName != null && (matchedName in source.extraAppliedNames || pkg in source.extraAppliedNames)
     } else pkg in generation?.extraIconPackages.orEmpty()
   } else false
   val extraIcon = if (extraApplied) ExtraIcon.entries.firstOrNull { it.packageName == pkg } else null
-  val colorOsDynamic = row.entry != null && !row.stockModFallback && pkg in generation?.colorOsPackages.orEmpty()
+  val colorOsDynamic = row.entry != null && !row.stockModFallback && (
+    if (source?.mappingProvenancePresent == true) {
+      matchedName != null && matchedName in source.dynamicPortedNames
+    } else {
+      row.dynamic && pkg in generation?.colorOsPackages.orEmpty()
+    }
+  )
   val format = if (matchedName == null) IconResourceFormat.APK_NATIVE
   else source?.resourceFormats?.get(matchedName) ?: when {
     matchedName in source?.paletteNames.orEmpty() -> IconResourceFormat.PALETTE_MAML

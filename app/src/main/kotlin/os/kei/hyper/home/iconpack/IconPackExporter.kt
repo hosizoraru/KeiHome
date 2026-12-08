@@ -315,6 +315,7 @@ internal class IconPackExporter(private val context: Context, private val limits
     allowEmpty: Boolean = false,
     includeMonochrome: Boolean = true,
     verifyOutput: Boolean = true,
+    allowRuntimeOverride: Boolean = true,
     onProgress: ((Int, Int, String) -> Unit)? = null,
     onNativeProgress: ((ColorOsGenerationProgress) -> Unit)? = null, check: () -> Unit,
   ): IconPackExportResult {
@@ -393,6 +394,7 @@ internal class IconPackExporter(private val context: Context, private val limits
           packageMappingExclusions = packageMappingExclusions,
           nameMatcher = nameMatcher,
           contestedForeignClasses = contestedForeignClasses,
+          allowRuntimeOverride = allowRuntimeOverride,
           fallbackForeignOriginal = false).use { renderer ->
           try {
           val sha256Digest = MessageDigest.getInstance("SHA-256")

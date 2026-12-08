@@ -295,4 +295,48 @@ class AppIconProvenanceTest {
     assertTrue(KeiHomeTriggeredRule.RECOMMENDED_MAPPING in betaProv.rules)
     assertTrue(KeiHomeTriggeredRule.FOREIGN_CLASS_SHIELD in betaProv.rules)
   }
+
+  @Test fun provenanceRequiresDynamicPortForColorOsDynamicAndCustomAppliedForCustomSelection() {
+    val staticColorOsPkg = "com.tencent.mm"
+    val portedDynamicPkg = "com.android.deskclock"
+    val pendingCustomPkg = "com.example.pendingcustom"
+    val appliedCustomPkg = "com.example.appliedcustom"
+    val source = browserSource(
+      names = listOf(staticColorOsPkg, portedDynamicPkg, pendingCustomPkg, appliedCustomPkg),
+      generation = IconGenerationManifest(
+        schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,
+        colorOsPackages = setOf(staticColorOsPkg, portedDynamicPkg),
+        customIconIdentity = "a".repeat(64),
+      ),
+    ).copy(
+      dynamicPortedNames = setOf(portedDynamicPkg),
+      customAppliedNames = setOf(appliedCustomPkg),
+      mappingProvenancePresent = true,
+    )
+
+    val staticRow = currentIconBrowserRow(capability(staticColorOsPkg), source)
+    assertEquals(IconOriginKind.PACK_REDRAWN, resolveAppIconProvenance(staticRow, source).origin)
+
+    val portedRow = currentIconBrowserRow(capability(portedDynamicPkg), source)
+    assertEquals(IconOriginKind.COLOR_OS_DYNAMIC, resolveAppIconProvenance(portedRow, source).origin)
+
+    val customSelection = CustomIconSelection(
+      packageName = pendingCustomPkg,
+      appLabel = "Pending",
+      sourceId = "pack",
+      sourceTitle = "Pack",
+      sourceEntry = pendingCustomPkg,
+      token = "t1",
+      digest = "0".repeat(64),
+      bytes = 128L,
+    )
+    val pendingRow = currentIconBrowserRow(capability(pendingCustomPkg), source)
+    assertEquals(IconOriginKind.PACK_REDRAWN,
+      resolveAppIconProvenance(pendingRow, source, customSelection = customSelection).origin)
+
+    val appliedSelection = customSelection.copy(packageName = appliedCustomPkg, appLabel = "Applied")
+    val appliedRow = currentIconBrowserRow(capability(appliedCustomPkg), source)
+    assertEquals(IconOriginKind.CUSTOM_ICON,
+      resolveAppIconProvenance(appliedRow, source, customSelection = appliedSelection).origin)
+  }
 }

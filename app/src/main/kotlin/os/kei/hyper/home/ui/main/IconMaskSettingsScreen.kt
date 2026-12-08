@@ -1,6 +1,8 @@
 package os.kei.hyper.home.ui.main
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -65,6 +67,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -486,8 +489,20 @@ private fun MaskIconComparison(
         val hasLegacyTransforms by produceState(false, currentSelected.pack.id) {
           value = withContext(Dispatchers.IO) { packHasLegacyTransforms(currentSelected.pack) }
         }
-        val uncoveredApp by produceState<IconPackComponent?>(null, currentSelected.pack.id) {
-          value = withContext(Dispatchers.IO) { findUncoveredFullBleedApp(context, currentSelected.pack) }
+        val launcherActivities by produceState<List<ActivityInfo>?>(null, context) {
+          value = withContext(Dispatchers.IO) { queryLauncherActivities(context) }
+        }
+        val adaptiveBgCache = remember { ConcurrentHashMap<String, Boolean>() }
+        val uncoveredSample by produceState(
+          UncoveredSampleState(loaded = false, target = null),
+          currentSelected.pack.id,
+          launcherActivities,
+        ) {
+          val activities = launcherActivities ?: return@produceState
+          val found = withContext(Dispatchers.IO) {
+            findUncoveredFullBleedApp(context, currentSelected.pack, activities, adaptiveBgCache)
+          }
+          value = UncoveredSampleState(loaded = true, target = found)
         }
         val coveredSamples = remember(currentSelected) {
           val profile = currentSelected.pack.colorOsProfile
@@ -536,24 +551,19 @@ private fun MaskIconComparison(
 
               // Row 1: high-signal uncovered full-bleed app showing true mask & ColorOS fallback difference.
               Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  columns.forEachIndexed { index, column ->
-                    val label = stringResource(column.labelRes)
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                      UncoveredComparisonIcon(
-                        pack = currentSelected.pack,
-                        target = uncoveredApp,
-                        policy = column.policy,
-                        dark = dark,
-                        label = label,
-                        modifier = Modifier.testTag("icon-mask.compare.uncovered.$index"),
-                      )
-                    }
-                  }
+                UncoveredComparisonRow(
+                  pack = currentSelected.pack,
+                  target = uncoveredSample.target,
+                  targetLoaded = uncoveredSample.loaded,
+                  columns = columns,
+                  dark = dark,
+                )
+                val uncoveredLabel = when {
+                  !uncoveredSample.loaded -> stringResource(R.string.icon_mask_compare_row_sample)
+                  uncoveredSample.target != null ->
+                    stringResource(R.string.icon_mask_compare_row_uncovered, uncoveredSample.target!!.packageName)
+                  else -> stringResource(R.string.icon_mask_compare_row_sample)
                 }
-                val uncoveredLabel = uncoveredApp?.packageName
-                  ?.let { stringResource(R.string.icon_mask_compare_row_uncovered, it) }
-                  ?: stringResource(R.string.icon_mask_compare_row_sample)
                 Text(
                   uncoveredLabel,
                   style = MiuixTheme.textStyles.footnote2,
@@ -618,47 +628,101 @@ private data class ComparisonColumn(
   val mode: IconMaskMode,
 )
 
+private data class UncoveredSampleState(
+  val loaded: Boolean,
+  val target: IconPackComponent?,
+)
+
 @Composable
-private fun UncoveredComparisonIcon(
+private fun UncoveredComparisonRow(
   pack: IconPackDescriptor,
   target: IconPackComponent?,
-  policy: IconMaskPolicy,
+  targetLoaded: Boolean,
+  columns: List<ComparisonColumn>,
   dark: Boolean,
-  label: String,
-  modifier: Modifier,
 ) {
   val context = LocalContext.current
   val sizePx = with(LocalDensity.current) { 50.dp.roundToPx() }.coerceIn(32, 192)
-  val preview by produceState<Bitmap?>(null, pack.id, target, policy, dark, sizePx) {
+  val images by produceState<Map<IconMaskMode, ImageBitmap>?>(
+    null,
+    pack.id,
+    target,
+    targetLoaded,
+    columns,
+    dark,
+    sizePx,
+  ) {
+    if (!targetLoaded) {
+      value = null
+      return@produceState
+    }
     value = withContext(Dispatchers.IO) {
-      val resolvedMask = policy.resolve(null)
-      val rendered = if (target != null) {
-        val profile = pack.colorOsProfile
-        if (profile != null) {
-          val useStyleGeometry = !policy.enabled
-          val colorOsMask = if (useStyleGeometry) {
-            runCatching {
+      val profile = pack.colorOsProfile
+      val sources = ColorOsFallbackRenderer.Sources(context)
+      var sharedUnmasked: Bitmap? = null
+      var sharedUnmaskedComputed = false
+      var sharedUnmaskedReferenced = false
+      fun unmaskedBase(): Bitmap? {
+        if (!sharedUnmaskedComputed) {
+          sharedUnmaskedComputed = true
+          if (target != null) {
+            sharedUnmasked = if (profile != null) {
+              ColorOsFallbackRenderer(context, style = profile.style, sources = sources, useStyleGeometry = false)
+                .render(target, dark, sizePx, mask = null)
+            } else {
+              OriginalAppIcons.render(context, target, sizePx, dark, mask = null)
+            }
+          }
+        }
+        return sharedUnmasked
+      }
+      val rendered = LinkedHashMap<IconMaskMode, ImageBitmap>(columns.size)
+      try {
+        for (column in columns) {
+          val resolvedMask = column.policy.resolve(null)
+          val columnBitmap = if (target != null && profile != null && !column.policy.enabled) {
+            val colorOsMask = runCatching {
               when (val src = pack.source) {
                 is IconPackSource.Builtin -> src.record.read(profile.maskPath, 4 * 1024 * 1024)
                 else -> profile.read(profile.maskPath)
               }.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
             }.getOrNull()
-          } else null
-          try {
-            ColorOsFallbackRenderer(context, style = profile.style, useStyleGeometry = useStyleGeometry)
-              .render(target, dark, sizePx, mask = colorOsMask)
-              ?.let { bmp -> IconMaskPolicy.clipIfExceeds(bmp, resolvedMask) }
-          } finally {
-            colorOsMask?.recycle()
+            try {
+              ColorOsFallbackRenderer(context, style = profile.style, sources = sources, useStyleGeometry = true)
+                .render(target, dark, sizePx, mask = colorOsMask)
+            } finally {
+              colorOsMask?.recycle()
+            }
+          } else {
+            unmaskedBase()?.let { base ->
+              IconMaskPolicy.clipIfExceeds(base, resolvedMask, recycleSource = false)
+            }
+          } ?: syntheticFullBleedSample(sizePx, dark, resolvedMask, profile?.style, !column.policy.enabled)
+          if (columnBitmap === sharedUnmasked) {
+            sharedUnmaskedReferenced = true
           }
-        } else {
-          OriginalAppIcons.render(context, target, sizePx, dark, mask = resolvedMask)
+          rendered[column.mode] = columnBitmap.asImageBitmap()
         }
-      } else null
-      rendered ?: syntheticFullBleedSample(sizePx, dark, resolvedMask, pack.colorOsProfile?.style, !policy.enabled)
+      } finally {
+        if (!sharedUnmaskedReferenced) sharedUnmasked?.recycle()
+      }
+      rendered
     }
   }
-  ComparisonTile(preview?.asImageBitmap(), preview == null, dark, label, modifier)
+  Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    columns.forEachIndexed { index, column ->
+      val label = stringResource(column.labelRes)
+      Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+        ComparisonTile(
+          image = images?.get(column.mode),
+          loading = images == null,
+          dark = dark,
+          label = label,
+          modifier = Modifier.testTag("icon-mask.compare.uncovered.$index"),
+        )
+      }
+    }
+  }
 }
 
 @Composable
@@ -751,25 +815,34 @@ private fun packHasLegacyTransforms(pack: IconPackDescriptor): Boolean {
   }
 }
 
+private fun queryLauncherActivities(context: android.content.Context): List<ActivityInfo> {
+  val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+  return runCatching {
+    context.packageManager.queryIntentActivities(launcherIntent, PackageManager.ResolveInfoFlags.of(0))
+  }.getOrNull().orEmpty().mapNotNull { it.activityInfo }
+}
+
 private fun findUncoveredFullBleedApp(
   context: android.content.Context,
   pack: IconPackDescriptor,
+  activities: List<ActivityInfo>,
+  adaptiveBgCache: ConcurrentHashMap<String, Boolean>,
 ): IconPackComponent? {
   val pm = context.packageManager
   val coveredPkgs = pack.entries.mapNotNullTo(hashSetOf()) {
     it.component?.packageName ?: it.nativeName?.substringBefore('#')
   }
-  val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-  val activities = runCatching {
-    pm.queryIntentActivities(launcherIntent, android.content.pm.PackageManager.ResolveInfoFlags.of(0))
-  }.getOrNull().orEmpty()
-  for (resolve in activities) {
-    val pkg = resolve.activityInfo?.packageName ?: continue
+  for (info in activities) {
+    val pkg = info.packageName ?: continue
     if (pkg in coveredPkgs || pkg == context.packageName) continue
-    if (ColorOsFallbackRenderer.dynamicReason(pkg, resolve.activityInfo?.metaData) != null) continue
-    val drawable = runCatching { resolve.activityInfo?.loadIcon(pm) }.getOrNull() ?: continue
-    if (drawable is AdaptiveIconDrawable && drawable.background != null) {
-      return IconPackComponent(pkg, resolve.activityInfo.name)
+    if (ColorOsFallbackRenderer.dynamicReason(pkg, info.metaData) != null) continue
+    val key = "$pkg/${info.name}"
+    val hasAdaptiveBg = adaptiveBgCache.getOrPut(key) {
+      val drawable = runCatching { info.loadIcon(pm) }.getOrNull()
+      drawable is AdaptiveIconDrawable && drawable.background != null
+    }
+    if (hasAdaptiveBg) {
+      return IconPackComponent(pkg, info.name)
     }
   }
   return null

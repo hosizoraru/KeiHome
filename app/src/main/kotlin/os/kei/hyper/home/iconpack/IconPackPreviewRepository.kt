@@ -37,6 +37,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.xmlpull.v1.XmlPullParser
 import os.kei.hyper.home.data.AppDisplayStorage
+import os.kei.hyper.home.data.IconMaskMode
 import os.kei.hyper.home.data.RecommendedIconMappings
 
 /** Shared snapshots: the UI must not mutate or recycle these bitmaps. Null is an unavailable
@@ -247,11 +248,16 @@ internal class IconPackPreviewRepository(
       preservedPackages = emptySet(), recommendedMappings = RecommendedIconMappings.NONE)
 
   private fun defaultMaskPolicy(): IconMaskPolicy {
-    val stamp = PolicyStamp(preferences.getBoolean("complete_system_icon_config", true),
-      maskFile.length(), maskFile.lastModified(), generation.get())
+    val stamp = PolicyStamp(
+      IconMaskPolicy.resolveStoredMode(preferences, hasCustom = maskFile.isFile),
+      maskFile.length(),
+      maskFile.lastModified(),
+      CustomIconMaskStore.currentRevision(),
+      generation.get(),
+    )
     return synchronized(policyLock) {
       defaultPolicy?.takeIf { it.first == stamp }?.second
-        ?: IconMaskPolicy.snapshot(application, stamp.enabled).also { defaultPolicy = stamp to it }
+        ?: IconMaskPolicy.snapshot(application, stamp.mode).also { defaultPolicy = stamp to it }
     }
   }
 
@@ -282,7 +288,13 @@ internal class IconPackPreviewRepository(
   private fun componentFromNativeName(nativeName: String): IconPackComponent? =
     IconPackComponent.parse(if ('#' in nativeName) nativeName.replace('#', '/') else nativeName)
 
-  private data class PolicyStamp(val enabled: Boolean, val size: Long, val modified: Long, val generation: Long)
+  private data class PolicyStamp(
+    val mode: IconMaskMode,
+    val size: Long,
+    val modified: Long,
+    val storeRevision: Long,
+    val generation: Long,
+  )
   private data class Key(val packId: String, val source: IconPackSource, val stamps: List<Long>, val entry: String,
     val size: Int, val layoutDirection: Int, val localeTags: String, val density: Int,
     val mask: String, val clipped: Boolean, val preserved: Boolean, val mappings: RecommendedIconMappings,
@@ -459,16 +471,23 @@ internal class IconPackRenderer(
     private val previewMask by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
       previewMask(pack, maskPolicy ?: IconMaskPolicy.snapshot(context))
     }
-    private val originals = pack.colorOsProfile?.let { ColorOsFallbackRenderer(context, style = it.style,
-      sources = colorOsSources ?: ColorOsFallbackRenderer.Sources(context)) }
+    private val originals by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
+      pack.colorOsProfile?.let {
+        ColorOsFallbackRenderer(
+          context,
+          style = it.style,
+          sources = colorOsSources ?: ColorOsFallbackRenderer.Sources(context),
+          useStyleGeometry = previewMask == null,
+        )
+      }
+    }
     private val styleMaskLock = Any()
     private var styleMaskLoaded = false
     private var styleMask: Bitmap? = null
     private val styleMaskScaled = mutableMapOf<Int, Bitmap>()
     private fun loadStyleMask(check: () -> Unit): Bitmap? {
+      if (previewMask != null) return null
       val profile = pack.colorOsProfile ?: return null
-      if (!ColorOsNativeDarkPolicy.requiresStyleMaskOnFallback(profile.style, hasExternalMask = previewMask != null) &&
-        profile.unmaskedPaths.isEmpty()) return null
       synchronized(styleMaskLock) {
         if (!styleMaskLoaded) {
           val bytes = when (val source = pack.source) {
@@ -484,28 +503,37 @@ internal class IconPackRenderer(
       }
     }
     private fun colorOsFallbackMask(check: () -> Unit): Bitmap? {
-      val profile = pack.colorOsProfile ?: return null
-      if (!ColorOsNativeDarkPolicy.requiresStyleMaskOnFallback(profile.style, hasExternalMask = previewMask != null)) {
-        return null
-      }
+      if (previewMask != null) return null
       return loadStyleMask(check)
     }
     private fun applyColorOsStyleMask(icon: Bitmap, sizePx: Int, dimInDark: Boolean, check: () -> Unit): Bitmap {
       val mask = loadStyleMask(check) ?: return if (dimInDark) dimBitmap(icon) else icon
-      val scaledMask = synchronized(styleMaskLock) {
-        styleMaskScaled.getOrPut(sizePx) {
-          if (mask.width == sizePx && mask.height == sizePx) mask
-          else Bitmap.createScaledBitmap(mask, sizePx, sizePx, true)
-        }
-      }
       val cs = icon.colorSpace ?: ColorSpace.get(ColorSpace.Named.SRGB)
       val out = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888, true, cs)
       val canvas = Canvas(out)
-      canvas.drawBitmap(icon, 0f, 0f, if (dimInDark) PublishedDarkIconDimming.nightDimmingPaint() else null)
+      val materialInset = pack.colorOsProfile?.style == "material"
+      val dst = if (materialInset) {
+        val extent = kotlin.math.ceil(sizePx * 0.8375f).toInt()
+        val offset = (sizePx - extent) / 2
+        Rect(offset, offset, offset + extent, offset + extent)
+      } else {
+        Rect(0, 0, sizePx, sizePx)
+      }
+      val key = (sizePx shl 16) or dst.width()
+      val scaledMask = synchronized(styleMaskLock) {
+        styleMaskScaled.getOrPut(key) {
+          if (mask.width == dst.width() && mask.height == dst.height()) mask
+          else Bitmap.createScaledBitmap(mask, dst.width(), dst.height(), true)
+        }
+      }
+      val drawPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        if (dimInDark) colorFilter = PublishedDarkIconDimming.nightDimmingPaint().colorFilter
+      }
+      canvas.drawBitmap(icon, null, dst, drawPaint)
       val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
       }
-      canvas.drawBitmap(scaledMask, 0f, 0f, maskPaint)
+      canvas.drawBitmap(scaledMask, null, dst, maskPaint)
       return out
     }
     private fun dimBitmap(source: Bitmap): Bitmap {
@@ -584,10 +612,11 @@ internal class IconPackRenderer(
     fun prefersAppIcon(target: IconPackComponent, entry: IconPackEntry?, check: () -> Unit): Boolean {
       if (!allowRuntimeOverride || !allowColorOsGeneric) return false
       val source = pack.colorOsProfile?.source(target)
-      if (originals == null || entry?.artwork(dark) == null || source?.runtimeArtwork(dark) != true) return false
+      val fallbackRenderer = originals ?: return false
+      if (entry?.artwork(dark) == null || source?.runtimeArtwork(dark) != true) return false
       if (trackUsage) nativeConsulted += target
       nativePairs[target]?.let { return it }
-      val computed = originals.hasNativeDayNight(target, check)
+      val computed = fallbackRenderer.hasNativeDayNight(target, check)
       nativePairs.putIfAbsent(target, computed)
       return computed
     }
@@ -630,11 +659,7 @@ internal class IconPackRenderer(
     /** Final static outputs need the same shape even when the native loader bypasses MAML. */
     fun maskOutput(bitmap: Bitmap): Bitmap {
       return try {
-        val clipped = if (pack.colorOsProfile != null) {
-          IconMaskPolicy.clipIfExceeds(bitmap, previewMask)
-        } else {
-          IconMaskPolicy.clip(bitmap, previewMask)
-        }
+        val clipped = IconMaskPolicy.clipIfExceeds(bitmap, previewMask)
         clipped.also { if (it !== bitmap) bitmap.recycle() }
       } catch (failure: Throwable) {
         bitmap.recycle()
@@ -696,13 +721,14 @@ internal class IconPackRenderer(
         } else null
       }
       if (target != null && prefersAppIcon(target, entry, check)) {
-        val raw = originals!!.render(target, dark, sizePx, mask = colorOsFallbackMask(check), check = check)
+        val fallbackRenderer = originals!!
+        val raw = fallbackRenderer.render(target, dark, sizePx, mask = colorOsFallbackMask(check), check = check)
         if (raw != null) {
           return RenderOutcome(
             bitmap = raw,
             resolvedRule = null,
             fromSupplement = false,
-            hasDistinctDarkSource = dark && originals.hasNativeDayNight(target, check),
+            hasDistinctDarkSource = dark && fallbackRenderer.hasNativeDayNight(target, check),
             usedOriginalAppIcon = true,
             usedNativeColorOsDimming = dark && pack.colorOsProfile?.dimsFallbackInDark == true,
           )
@@ -711,20 +737,23 @@ internal class IconPackRenderer(
       if (entry != null) {
         val profile = pack.colorOsProfile
         if (dark && entry.dark == null && entry.light != null && profile != null &&
-          target != null && originals != null && allowRuntimeOverride && allowColorOsGeneric &&
-          profile.source(target)?.runtimeArtwork(false) == true && originals.hasNativeDayNight(target, check)
+          target != null && allowRuntimeOverride && allowColorOsGeneric &&
+          profile.source(target)?.runtimeArtwork(false) == true
         ) {
-          val raw = originals.render(target, true, sizePx, mask = colorOsFallbackMask(check), check = check)
-          if (raw != null) {
-            if (trackUsage) nativeConsulted += target
-            return RenderOutcome(
-              bitmap = raw,
-              resolvedRule = null,
-              fromSupplement = false,
-              hasDistinctDarkSource = true,
-              usedOriginalAppIcon = true,
-              usedNativeColorOsDimming = profile.dimsFallbackInDark,
-            )
+          val fallbackRenderer = originals
+          if (fallbackRenderer != null && fallbackRenderer.hasNativeDayNight(target, check)) {
+            val raw = fallbackRenderer.render(target, true, sizePx, mask = colorOsFallbackMask(check), check = check)
+            if (raw != null) {
+              if (trackUsage) nativeConsulted += target
+              return RenderOutcome(
+                bitmap = raw,
+                resolvedRule = null,
+                fromSupplement = false,
+                hasDistinctDarkSource = true,
+                usedOriginalAppIcon = true,
+                usedNativeColorOsDimming = profile.dimsFallbackInDark,
+              )
+            }
           }
         }
         val isDonor = resolvedRule in DONOR_RULES

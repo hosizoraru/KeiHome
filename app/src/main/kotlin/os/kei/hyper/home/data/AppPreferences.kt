@@ -18,6 +18,7 @@ internal enum class AppColorMode { DEFAULT, MONET, FOLLOW_ICONS }
 internal enum class AppPagerGesture { NATIVE, CROSS_AXIS }
 internal enum class AppTopBarBlur { OFF, GAUSSIAN, PROGRESSIVE }
 internal enum class AppNavigationBarStyle { IOS_LIKE, OS4_GLASS }
+internal enum class IconMaskMode { AUTO, HYPER_OS4, CUSTOM, OFF }
 internal const val DEFAULT_APP_SCALE_PERCENT = 100
 internal val APP_SCALE_RANGE = 80..110
 internal enum class ColorOsStyle(val key: String) {
@@ -101,7 +102,7 @@ internal data class AppPreferencesState(
   val systemIconFallback: SystemIconFallback = SystemIconFallback.DEFAULT,
   val nativeSystemIconFallback: SystemIconFallback = SystemIconFallback.DEFAULT,
   val perfectIconCompletionStyle: String = SystemIconFallback.DEFAULT_PERFECT_STYLE,
-  val completeSystemIconConfig: Boolean = true,
+  val iconMaskMode: IconMaskMode = IconMaskMode.AUTO,
   val monetUnadaptedIcons: Boolean = false,
   val monetFullBleedIconPadding: Boolean = false,
   val monetPalettesExpanded: Boolean = true,
@@ -128,6 +129,9 @@ internal data class AppPreferencesState(
 
   val darkIconDimmingConfig: DarkIconDimmingConfig
     get() = DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope)
+
+  val completeSystemIconConfig: Boolean
+    get() = iconMaskMode != IconMaskMode.OFF
 
   fun effectiveMonetAppearance(): IconPackAppearance {
     val base = iconPackAppearance.normalized()
@@ -245,7 +249,10 @@ internal class AppPreferences private constructor(
         runCatching { SystemIconFallback.valueOf(name).perfectStyle }.getOrNull()
       })?.takeIf { runCatching { SystemIconFallback.perfect(it) }.isSuccess }
       ?: SystemIconFallback.DEFAULT_PERFECT_STYLE,
-    completeSystemIconConfig = preferences.getBoolean(Keys.COMPLETE_SYSTEM_ICON_CONFIG, true),
+    iconMaskMode = preferences.getString(Keys.ICON_MASK_MODE, null)?.let { name ->
+      runCatching { IconMaskMode.valueOf(name) }.getOrNull()
+    } ?: if (preferences.getBoolean(Keys.COMPLETE_SYSTEM_ICON_CONFIG, true)) IconMaskMode.AUTO
+      else IconMaskMode.OFF,
     monetUnadaptedIcons = preferences.getBoolean(Keys.MONET_UNADAPTED_ICONS, false),
     monetFullBleedIconPadding = preferences.getBoolean(Keys.MONET_FULL_BLEED_ICON_PADDING, false),
     monetPalettesExpanded = preferences.getBoolean(Keys.MONET_PALETTES_EXPANDED, true),
@@ -415,8 +422,17 @@ internal class AppPreferences private constructor(
     setSystemIconFallback(style?.let(SystemIconFallback::perfect) ?: state.value.nativeSystemIconFallback)
   }
 
+  fun hasExplicitIconMaskMode(): Boolean = preferences.contains(Keys.ICON_MASK_MODE)
+
+  fun setIconMaskMode(value: IconMaskMode) {
+    preferences.edit()
+      .putString(Keys.ICON_MASK_MODE, value.name)
+      .putBoolean(Keys.COMPLETE_SYSTEM_ICON_CONFIG, value != IconMaskMode.OFF)
+      .apply()
+    state.update { it.copy(iconMaskMode = value) }
+  }
   fun setCompleteSystemIconConfig(value: Boolean) =
-    updateBoolean(Keys.COMPLETE_SYSTEM_ICON_CONFIG, value) { copy(completeSystemIconConfig = it) }
+    setIconMaskMode(if (value) IconMaskMode.AUTO else IconMaskMode.OFF)
   fun setMonetUnadaptedIcons(value: Boolean) =
     updateBoolean(Keys.MONET_UNADAPTED_ICONS, value) { copy(monetUnadaptedIcons = it) }
   fun setMonetFullBleedIconPadding(value: Boolean) =
@@ -484,7 +500,8 @@ internal class AppPreferences private constructor(
     const val SYSTEM_ICON_FALLBACK = "system_icon_fallback"
     const val NATIVE_SYSTEM_ICON_FALLBACK = "native_system_icon_fallback"
     const val PERFECT_COMPLETION_STYLE = "perfect_completion_style"
-    const val COMPLETE_SYSTEM_ICON_CONFIG = "complete_system_icon_config"
+    const val ICON_MASK_MODE = ICON_MASK_MODE_KEY
+    const val COMPLETE_SYSTEM_ICON_CONFIG = COMPLETE_SYSTEM_ICON_CONFIG_KEY
     const val MONET_UNADAPTED_ICONS = "monet_unadapted_icons"
     const val MONET_FULL_BLEED_ICON_PADDING = "monet_full_bleed_icon_padding"
     const val MONET_PALETTES_EXPANDED = "monet_palettes_expanded"
@@ -506,6 +523,8 @@ internal class AppPreferences private constructor(
   }
 
   companion object {
+    const val ICON_MASK_MODE_KEY = "icon_mask_mode"
+    const val COMPLETE_SYSTEM_ICON_CONFIG_KEY = "complete_system_icon_config"
     @Volatile private var instance: AppPreferences? = null
     fun get(context: Context): AppPreferences = instance ?: synchronized(this) {
       instance ?: AppPreferences(context.applicationContext).also { instance = it }

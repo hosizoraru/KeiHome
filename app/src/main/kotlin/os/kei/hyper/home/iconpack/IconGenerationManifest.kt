@@ -34,7 +34,9 @@ internal data class IconGenerationManifest(
     require(schemaVersion in 1..CURRENT_SCHEMA && (schemaVersion != 1 || !installedOnly) &&
       (schemaVersion >= 3 || !completeSystemIconConfig))
     require(validMaskIdentity(iconMaskIdentity) &&
-      (completeSystemIconConfig == (iconMaskIdentity != "original")))
+      (completeSystemIconConfig == (iconMaskIdentity != "original")) &&
+      (iconMaskIdentity != IconMaskPolicy.FORCE_HYPER_OS4_IDENTITY ||
+        schemaVersion >= UNIFIED_MASK_POLICY_SCHEMA))
     require((schemaVersion >= 6 || activeLauncherTargets.isEmpty()) &&
       activeLauncherTargets.all(::validActiveTarget))
     require((schemaVersion >= 7 || preservedIconPackages.isEmpty()) &&
@@ -79,7 +81,8 @@ internal data class IconGenerationManifest(
   }
 
   companion object {
-    const val CURRENT_SCHEMA = 32
+    const val CURRENT_SCHEMA = 33
+    const val UNIFIED_MASK_POLICY_SCHEMA = 33
     const val COLOR_OS_NATIVE_DARK_SCHEMA = 32
     const val CLASSIC_FALLBACK_VIEWPORT_SCHEMA = 31
     const val MT_MANAGER_CANARY_SCHEMA = 30
@@ -130,6 +133,7 @@ internal data class IconGenerationManifest(
         "KeiHomeIconGeneration30" -> 30
         "KeiHomeIconGeneration31" -> 31
         "KeiHomeIconGeneration32" -> 32
+        "KeiHomeIconGeneration33" -> 33
         else -> error("Unknown generation schema")
       }
       require(lines.last().isEmpty() && lines.size <= maxLines(schema))
@@ -260,7 +264,10 @@ internal data class IconGenerationManifest(
       val component = IconPackComponent.parse(value) ?: return false
       return component.className != null && component.flattened == value
     }
-    private fun validMaskIdentity(value: String) = value in setOf("original", IconMaskPolicy.DEFAULT_IDENTITY) ||
-      value.matches(Regex("custom-[0-9a-f]{64}"))
+    private fun validMaskIdentity(value: String) = value in setOf(
+      "original",
+      IconMaskPolicy.DEFAULT_IDENTITY,
+      IconMaskPolicy.FORCE_HYPER_OS4_IDENTITY,
+    ) || value.matches(Regex("custom-[0-9a-f]{64}"))
   }
 }

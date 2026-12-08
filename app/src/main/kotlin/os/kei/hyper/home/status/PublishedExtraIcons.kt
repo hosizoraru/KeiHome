@@ -57,6 +57,7 @@ internal object PublishedExtraIcons {
     onApplied: ((String) -> Unit)? = null,
     colorOsStyle: String = "classic",
     colorOsMask: Bitmap? = null,
+    useStyleGeometry: Boolean = false,
     dimLightTonedNight: Boolean = false,
     onReplaced: ((Collection<String>, Set<String>) -> Unit)? = null,
   ): Map<String, ByteArray> {
@@ -65,7 +66,7 @@ internal object PublishedExtraIcons {
       .associateWith { icon -> targets.filter(icon::accepts) }
       .filterValues { it.isNotEmpty() }
     if (selected.isEmpty()) return emptyMap()
-    val renderer = ColorOsFallbackRenderer(context, style = colorOsStyle)
+    val renderer = ColorOsFallbackRenderer(context, style = colorOsStyle, useStyleGeometry = useStyleGeometry)
     val wantedOwners = hashSetOf<String>()
     for ((_, applications) in selected) {
       for (target in applications) {
@@ -79,7 +80,7 @@ internal object PublishedExtraIcons {
     }
     val shape = if (useExplicitShape) shapeOverride else (
       IconMaskPolicy.fromConfig(read(NativeIconShapeConfig.PATH, NativeIconShapeConfig.MAX_BYTES))
-        ?: IconMaskPolicy.hyperOs4Preview().resolve(null)
+        ?: IconMaskPolicy.forceHyperOs4().resolve(null)
       )
     return buildMap {
       for ((icon, applications) in selected) {
@@ -247,14 +248,14 @@ internal object PublishedExtraIcons {
       val bounds = Rect(0, 0, size, size)
       val layerBounds = NativeLayerViewport.bounds(bounds)
       val canvas = Canvas(out)
-      shape?.let { canvas.clipPath(it.pathForBounds(bounds)) }
       val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
       for (bytes in listOf(bytes0, bytes1)) {
         check()
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
         try { canvas.drawBitmap(decoded, null, layerBounds, paint) } finally { decoded.recycle() }
       }
-      return out.toPng()
+      val finalBitmap = IconMaskPolicy.clipIfExceeds(out, shape, check)
+      return finalBitmap.toPng()
     } catch (failure: Throwable) {
       out.recycle()
       if (failure is InterruptedException) throw failure

@@ -1,6 +1,7 @@
 package os.kei.hyper.home.iconpack
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -11,40 +12,85 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import java.util.WeakHashMap
 import os.kei.hyper.home.data.AppDisplayStorage
+import os.kei.hyper.home.data.AppPreferences
+import os.kei.hyper.home.data.IconMaskMode
 
 /** One immutable worker-thread snapshot shared by preview and publication. */
 internal data class IconMaskPolicy(
-  val enabled: Boolean,
+  val mode: IconMaskMode = IconMaskMode.AUTO,
   val custom: CustomIconMask? = null,
 ) {
-  val identity: String get() = when {
-    !enabled -> "original"
-    custom != null -> "custom-${custom.digest}"
-    else -> DEFAULT_IDENTITY
-  }
+  constructor(enabled: Boolean, custom: CustomIconMask? = null) : this(
+    mode = when {
+      !enabled -> IconMaskMode.OFF
+      custom != null -> IconMaskMode.CUSTOM
+      else -> IconMaskMode.AUTO
+    },
+    custom = custom,
+  )
+
+  val effectiveMode: IconMaskMode
+    get() = if (mode == IconMaskMode.CUSTOM && custom == null) IconMaskMode.AUTO else mode
+
+  val enabled: Boolean
+    get() = effectiveMode != IconMaskMode.OFF
+
+  val overrideMaskPath: String?
+    get() = when (effectiveMode) {
+      IconMaskMode.HYPER_OS4 -> defaultPath
+      IconMaskMode.CUSTOM -> custom?.pathData
+      IconMaskMode.AUTO, IconMaskMode.OFF -> null
+    }
+
+  val identity: String
+    get() = when (effectiveMode) {
+      IconMaskMode.OFF -> "original"
+      IconMaskMode.AUTO -> DEFAULT_IDENTITY
+      IconMaskMode.HYPER_OS4 -> FORCE_HYPER_OS4_IDENTITY
+      IconMaskMode.CUSTOM -> "custom-${requireNotNull(custom).digest}"
+    }
+
   val defaultPath: String get() = NativeAdaptiveIconMask.HYPER_OS4_PATH_DATA
 
   fun complete(original: ByteArray?, legacyStyle: Boolean = false): ByteArray? =
     if (!enabled || legacyStyle) original
-    else NativeIconShapeConfig.complete(original, defaultPath, custom?.pathData)
+    else NativeIconShapeConfig.complete(original, defaultPath, overrideMaskPath)
 
   fun resolve(original: ByteArray?, legacyStyle: Boolean = false): NativeAdaptiveIconMask? =
-    fromConfig(complete(original, legacyStyle))
+    if (legacyStyle) null else fromConfig(complete(original, legacyStyle))
 
   companion object {
     const val DEFAULT_IDENTITY = "hyperos4-v1"
+    const val FORCE_HYPER_OS4_IDENTITY = "force-hyperos4-v1"
 
-    fun hyperOs4Preview(): IconMaskPolicy {
-      val path = NativeAdaptiveIconMask.HYPER_OS4_PATH_DATA
-      val digest = java.security.MessageDigest.getInstance("SHA-256").digest(path.toByteArray())
-        .joinToString("") { "%02x".format(it) }
-      return IconMaskPolicy(true, CustomIconMask(path, "HyperOS4", digest))
+    fun forceHyperOs4(): IconMaskPolicy = IconMaskPolicy(IconMaskMode.HYPER_OS4)
+
+    fun original(): IconMaskPolicy = IconMaskPolicy(IconMaskMode.OFF)
+
+    internal fun resolveStoredMode(preferences: SharedPreferences, hasCustom: Boolean): IconMaskMode {
+      preferences.getString(AppPreferences.ICON_MASK_MODE_KEY, null)?.let { name ->
+        runCatching { IconMaskMode.valueOf(name) }.getOrNull()?.let { return it }
+      }
+      val legacyEnabled = preferences.getBoolean(AppPreferences.COMPLETE_SYSTEM_ICON_CONFIG_KEY, true)
+      return when {
+        !legacyEnabled -> IconMaskMode.OFF
+        hasCustom -> IconMaskMode.CUSTOM
+        else -> IconMaskMode.AUTO
+      }
     }
 
     /** Called once on a worker, never once per bitmap or from composition. */
-    fun snapshot(context: Context, enabled: Boolean? = null): IconMaskPolicy {
-      val active = enabled ?: AppDisplayStorage.open(context).getBoolean("complete_system_icon_config", true)
-      return IconMaskPolicy(active, if (active) CustomIconMaskStore(context).readNow() else null)
+    fun snapshot(context: Context, modeOverride: IconMaskMode? = null): IconMaskPolicy {
+      val custom = CustomIconMaskStore(context).readNow()
+      val prefs = AppDisplayStorage.open(context)
+      val mode = when {
+        modeOverride == IconMaskMode.AUTO && custom != null && !prefs.contains(AppPreferences.ICON_MASK_MODE_KEY) ->
+          IconMaskMode.CUSTOM
+        modeOverride != null -> modeOverride
+        else -> resolveStoredMode(prefs, hasCustom = custom != null)
+      }
+      val effectiveCustom = if (mode == IconMaskMode.CUSTOM) custom else null
+      return IconMaskPolicy(mode, effectiveCustom)
     }
 
     /** Applied themes read their own published XML, without pending private settings. */
@@ -52,6 +98,14 @@ internal data class IconMaskPolicy(
       NativeIconShapeConfig.fullMask(bytes)?.let { path ->
         runCatching { NativeAdaptiveIconMask.fromPathData("icon-mask", path) }.getOrNull()
       }
+
+    fun rasterizeWhiteMask(mask: NativeAdaptiveIconMask, sizePx: Int): Bitmap {
+      require(sizePx in 1..512)
+      val output = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+      val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+      Canvas(output).drawPath(mask.pathForBounds(Rect(0, 0, sizePx, sizePx)), paint)
+      return output
+    }
 
     private class MaskCoverage(val alpha: IntArray?)
     private val coverages = WeakHashMap<NativeAdaptiveIconMask, LinkedHashMap<Long, MaskCoverage>>()

@@ -398,7 +398,7 @@ internal class NativePackImportCoordinator(
           application, packRepository, packPreviews, pack,
           launcherIconTargets(), appearance, includePalette, selected.systemIconFallback,
           selected.systemAppNameMatching, selected.colorOsForOtherPacks, selected.installedIconsOnly,
-          selected.completeSystemIconConfig, selected.recommendedIconMappings,
+          selected.completeSystemIconConfig, selected.iconMaskMode, selected.recommendedIconMappings,
           monetUnadaptedIcons = selected.monetUnadaptedIcons,
           monetFullBleedIconPadding = selected.monetFullBleedIconPadding,
           darkIconDimming = selected.darkIconDimmingConfig,

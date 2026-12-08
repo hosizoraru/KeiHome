@@ -320,7 +320,8 @@ internal suspend fun inspectInstalledApkIcon(
 }
 
 internal fun maskIdentitySummary(identity: String): String = when {
-  identity == IconMaskPolicy.DEFAULT_IDENTITY -> "HyperOS"
+  identity == IconMaskPolicy.DEFAULT_IDENTITY ||
+    identity == IconMaskPolicy.FORCE_HYPER_OS4_IDENTITY -> "HyperOS 4"
   identity.startsWith("custom-") -> identity.removePrefix("custom-").take(8)
   else -> identity
 }

@@ -29,10 +29,6 @@ internal object ColorOsNativeDarkPolicy {
 
   /** Only Classic ships dedicated ColorOS dynamic Clock/Calendar assets needing system-dark dimming. */
   fun dimsDynamicIconInSystemDark(style: String): Boolean = style == "classic"
-
-  /** Material & Pebble must always keep their OEM mask; other styles need it when external mask is absent. */
-  fun requiresStyleMaskOnFallback(style: String, hasExternalMask: Boolean): Boolean =
-    style in setOf("material", "pebble") || !hasExternalMask
 }
 
 /**

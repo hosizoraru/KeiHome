@@ -59,6 +59,7 @@ internal class ColorOsFallbackRenderer(
   private val context: Context,
   private val style: String = "classic",
   private val sources: Sources = Sources(context),
+  private val useStyleGeometry: Boolean = false,
   private val onSkip: (IconPackComponent, SkipReason) -> Unit = { _, _ -> },
 ) {
   internal class Sources(private val context: Context) {
@@ -313,7 +314,7 @@ internal class ColorOsFallbackRenderer(
           canvas.drawBitmap(foreground, null,
             android.graphics.RectF(inset, inset, sizePx - inset, sizePx - inset), Paint(Paint.FILTER_BITMAP_FLAG))
         } finally { foreground.recycle() }
-      } else if (style == "material") {
+      } else if (style == "material" && useStyleGeometry) {
         // MaterialStyle.buildAppIconContent passes backgroundSize = fgSize * appScale (0.8375)
         // as customIconSize to buildAdaptiveIconDrawableForThirdParty, so AdaptiveIconDrawableExtImpl
         // scales and offsets the OEM mask to the same inset bounds rather than [0, sizePx].
@@ -326,12 +327,8 @@ internal class ColorOsFallbackRenderer(
           when (flat.kind) {
             ColorOsFlatArtworkGeometry.FlatKind.PRESHAPED_PLATE ->
               drawCroppedPlate(canvas, drawable, requireNotNull(flat.plateBounds), bounds, dark, check)
-            ColorOsFlatArtworkGeometry.FlatKind.TRANSPARENT_GLYPH -> {
-              drawLayer(canvas, 0xfffbfbfb.toInt().toDrawable(), bounds, dark, check)
-              val fg = (sizePx * 38f * 1.25f / 60f).toInt()
-              val start = (sizePx - fg) / 2
-              drawLayer(canvas, drawable, Rect(start, start, start + fg, start + fg), dark, check)
-            }
+            ColorOsFlatArtworkGeometry.FlatKind.TRANSPARENT_GLYPH ->
+              drawLayer(canvas, drawable, bounds, dark, check, fitAspectRatio = true)
             ColorOsFlatArtworkGeometry.FlatKind.OPAQUE_FULL -> drawLayer(canvas, drawable, bounds, dark, check)
           }
         } else {
@@ -363,15 +360,8 @@ internal class ColorOsFallbackRenderer(
         when (flat.kind) {
           ColorOsFlatArtworkGeometry.FlatKind.PRESHAPED_PLATE ->
             drawCroppedPlate(canvas, drawable, requireNotNull(flat.plateBounds), Rect(0, 0, sizePx, sizePx), dark, check)
-          ColorOsFlatArtworkGeometry.FlatKind.TRANSPARENT_GLYPH -> {
-            val background = 0xfffbfbfb.toInt().toDrawable()
-            drawLayer(canvas, background, Rect(0, 0, sizePx, sizePx), dark, check)
-            val maximum = (60f * density + 0.5f).toInt().coerceAtLeast(1)
-            val foreground = (38f * density + 0.5f).toInt()
-            val extent = ceil(sizePx * (foreground.toFloat() / maximum)).toInt()
-            val offset = (sizePx - extent) / 2
-            drawLayer(canvas, drawable, Rect(offset, offset, offset + extent, offset + extent), dark, check)
-          }
+          ColorOsFlatArtworkGeometry.FlatKind.TRANSPARENT_GLYPH ->
+            drawLayer(canvas, drawable, Rect(0, 0, sizePx, sizePx), dark, check, fitAspectRatio = true)
           ColorOsFlatArtworkGeometry.FlatKind.OPAQUE_FULL ->
             drawLayer(canvas, drawable, Rect(0, 0, sizePx, sizePx), dark, check)
         }
@@ -387,7 +377,12 @@ internal class ColorOsFallbackRenderer(
   }
 
   private fun drawLayer(
-    canvas: Canvas, drawable: Drawable, bounds: Rect, dark: Boolean, check: () -> Unit,
+    canvas: Canvas,
+    drawable: Drawable,
+    bounds: Rect,
+    dark: Boolean,
+    check: () -> Unit,
+    fitAspectRatio: Boolean = false,
   ) {
     check()
     val previousBounds = Rect(drawable.bounds)
@@ -411,7 +406,7 @@ internal class ColorOsFallbackRenderer(
         }
         filter(drawable)
       }
-      DrawableViewport.draw(canvas, drawable, bounds)
+      DrawableViewport.draw(canvas, drawable, bounds, fitAspectRatio = fitAspectRatio)
     } finally {
       drawable.bounds = previousBounds
       for ((layer, filter) in filters) layer.colorFilter = filter

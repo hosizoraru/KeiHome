@@ -99,7 +99,7 @@ internal object SurfaceIconSnapshotRenderer {
       )?.let { return it }
     }
     return if (allowOriginalFallback) {
-      OriginalAppIcons.render(context, component, SIZE, dark, check)
+      OriginalAppIcons.render(context, component, SIZE, dark, mask = resolvedMask ?: OriginalIconShape.mask, check = check)
     } else null
   }
 
@@ -108,12 +108,17 @@ internal object SurfaceIconSnapshotRenderer {
     check()
     return synchronized(masks) {
       if (masks.containsKey(zip)) return@synchronized masks[zip]
-      val entry = zip.getEntry(NativeIconShapeConfig.PATH)
-      val bytes = if (entry != null && !entry.isDirectory &&
-          entry.size in 1..NativeIconShapeConfig.MAX_BYTES.toLong()) {
-        zip.getInputStream(entry).use { it.readNBytes(NativeIconShapeConfig.MAX_BYTES + 1) }
-          .takeIf { it.size <= NativeIconShapeConfig.MAX_BYTES }
-      } else null
+      val hasLegacyStyle = NativeIconShapeConfig.hasLegacyStyle(
+        zip.entries().asSequence().filterNot { it.isDirectory }.map { it.name },
+      )
+      val bytes = if (hasLegacyStyle) null else {
+        val entry = zip.getEntry(NativeIconShapeConfig.PATH)
+        if (entry != null && !entry.isDirectory &&
+            entry.size in 1..NativeIconShapeConfig.MAX_BYTES.toLong()) {
+          zip.getInputStream(entry).use { it.readNBytes(NativeIconShapeConfig.MAX_BYTES + 1) }
+            .takeIf { it.size <= NativeIconShapeConfig.MAX_BYTES }
+        } else null
+      }
       val mask = IconMaskPolicy.fromConfig(bytes)
       check()
       // Missing masks are cached too. ZIP lifetime/revision stays owned by the

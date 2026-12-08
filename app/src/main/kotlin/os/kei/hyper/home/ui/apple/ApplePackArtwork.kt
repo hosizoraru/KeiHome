@@ -73,8 +73,7 @@ internal fun AppleArtworkThumb(
         file.path,
         BitmapFactory.Options().apply { inSampleSize = sample },
       ) ?: return@withContext null
-      val clipped = IconMaskPolicy.clip(bitmap, maskPolicy.resolve(null))
-      if (clipped !== bitmap) bitmap.recycle()
+      val clipped = IconMaskPolicy.clipIfExceeds(bitmap, maskPolicy.resolve(null), recycleSource = true)
       clipped.asImageBitmap().also {
         ApplePreviewImages.putIfCurrent(epoch, cacheKey, ApplePreviewImages.Entry(mtime, length, it))
       }

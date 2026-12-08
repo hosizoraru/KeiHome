@@ -257,6 +257,7 @@ internal class CustomIconsController(
       includePalette = true,
       installedOnly = true,
       completeSystemIconConfig = false,
+      iconMaskMode = os.kei.hyper.home.data.IconMaskMode.OFF,
       recommendedMappings = os.kei.hyper.home.data.RecommendedIconMappings.NONE.copy(colorOsThemeStores = true),
       applyCustomIcons = false,
       allowRuntimeOverride = false,
@@ -287,7 +288,7 @@ internal class CustomIconsController(
   suspend fun preview(pack: IconPackDescriptor, entry: IconPackEntry, dark: Boolean) =
     previews.load(
       pack, entry, 96,
-      maskPolicy = IconMaskPolicy(false),
+      maskPolicy = IconMaskPolicy.original(),
       preservedPackages = emptySet(),
       recommendedMappings = os.kei.hyper.home.data.RecommendedIconMappings.NONE.copy(colorOsThemeStores = true),
       allowRuntimeOverride = false,

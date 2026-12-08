@@ -38,6 +38,8 @@ internal class ChannelZipArchive private constructor(
 
   fun contains(path: String): Boolean = path in entries
 
+  fun entryNames(): Set<String> = entries.keys
+
   fun entrySize(path: String): Long = entries[path]?.uncompressedSize ?: -1L
 
   fun hasFancyNightDir(nativeName: String): Boolean = nativeName in fancyNightDirNames

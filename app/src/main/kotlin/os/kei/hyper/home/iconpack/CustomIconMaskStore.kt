@@ -14,6 +14,7 @@ import java.nio.file.Files
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -103,6 +104,7 @@ internal class CustomIconMaskStore(
             try { if (!same(raw(), before)) publish(before) } catch (restore: Throwable) { failure.addSuppressed(restore) }
             throw failure
           }
+          revisionCounter.incrementAndGet()
           committed = Commit(++state.generation, before)
           caller.ensureActive()
         }
@@ -114,7 +116,7 @@ internal class CustomIconMaskStore(
         withContext(NonCancellable + worker) {
           synchronized(state) {
             if (state.generation == commit.generation) {
-              try { publish(commit.before); state.generation++ }
+              try { publish(commit.before); revisionCounter.incrementAndGet(); state.generation++ }
               catch (restore: Throwable) { cancelled.addSuppressed(restore) }
             }
           }
@@ -168,6 +170,9 @@ internal class CustomIconMaskStore(
   companion object {
     private const val MAX_RECORD_BYTES = 16 * 1024
     private val states = ConcurrentHashMap<String, State>()
+    private val revisionCounter = AtomicLong(0L)
+
+    fun currentRevision(): Long = revisionCounter.get()
 
     private fun same(first: ByteArray?, second: ByteArray?): Boolean =
       if (first == null || second == null) first == null && second == null else first.contentEquals(second)

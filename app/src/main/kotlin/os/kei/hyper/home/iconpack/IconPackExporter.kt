@@ -13,6 +13,7 @@ import java.util.zip.ZipOutputStream
 import java.util.zip.ZipFile
 import kotlinx.coroutines.CancellationException
 import os.kei.hyper.home.data.SystemIconFallback
+import os.kei.hyper.home.data.IconMaskMode
 import os.kei.hyper.home.data.PreservedIcons
 import os.kei.hyper.home.status.HandoffArchiveOverlay
 
@@ -58,7 +59,7 @@ internal class IconPackExporter(private val context: Context, private val limits
     private val system = systemFallback?.let {
       SystemIconFallbackRenderer(context, it, clipOutput = false, perfectOpener = perfectSources)
     }
-    private val colorOs = (effectivePack.colorOsProfile ?: colorOsFallback?.colorOsProfile)?.let {
+    private val colorOs = effectivePack.colorOsProfile?.let {
       ColorOsFallbackRenderer(context, style = it.style)
     }
     private val renderer = IconPackRenderer(context).open(
@@ -318,6 +319,7 @@ internal class IconPackExporter(private val context: Context, private val limits
     includeMonochrome: Boolean = true,
     verifyOutput: Boolean = true,
     allowRuntimeOverride: Boolean = true,
+    allowGenericColorOsFallback: Boolean = pack.colorOsProfile != null,
     onProgress: ((Int, Int, String) -> Unit)? = null,
     onNativeProgress: ((ColorOsGenerationProgress) -> Unit)? = null, check: () -> Unit,
   ): IconPackExportResult {
@@ -368,17 +370,24 @@ internal class IconPackExporter(private val context: Context, private val limits
         val nativeAdaptationTargets = linkedSetOf<IconPackComponent>()
         val mappedRules = linkedMapOf<String, IconMappingRule>()
         val colorOs = pack.colorOsProfile ?: colorOsFallback?.colorOsProfile
-        val fallback = colorOs?.let { ColorOsFallbackRenderer(context, style = it.style,
-          sources = colorOsSources ?: ColorOsFallbackRenderer.Sources(context)) }
+        val effectiveMaskPolicy = maskPolicy ?: IconMaskPolicy.snapshot(context)
+        val maskShape = effectiveMaskPolicy.resolve(null)
+        val fallback = if (allowGenericColorOsFallback) {
+          colorOs?.let {
+            ColorOsFallbackRenderer(
+              context,
+              style = it.style,
+              sources = colorOsSources ?: ColorOsFallbackRenderer.Sources(context),
+              useStyleGeometry = (maskShape == null),
+            )
+          }
+        } else null
         val systemNames = linkedSetOf<String>()
-        val maskShape = maskPolicy?.resolve(null)
         val mask = colorOs?.read(colorOs.maskPath, check)?.let { bytes ->
           GeneratedIconPng.squareSize(bytes)
           BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: throw IconPackException("Invalid ColorOS shape mask")
         }
-        val colorOsFallbackMask = mask?.takeIf {
-          colorOs != null && ColorOsNativeDarkPolicy.requiresStyleMaskOnFallback(colorOs.style, hasExternalMask = maskShape != null)
-        }
+        val colorOsFallbackMask = mask?.takeIf { maskShape == null }
         fun encodePng(bitmap: Bitmap): ByteArray = try {
           ByteArrayOutputStream().also {
             if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) throw IconPackException("PNG encoding failed")
@@ -390,9 +399,11 @@ internal class IconPackExporter(private val context: Context, private val limits
           val finalBitmap = if (maskShape != null) IconMaskPolicy.clipIfExceeds(owned, maskShape, check) else owned
           return encodePng(finalBitmap)
         }
-        var paletteBackground = mask?.let(::scaledPng)
+        var paletteBackground = if (colorOs != null) {
+          maskShape?.let { encodePng(IconMaskPolicy.rasterizeWhiteMask(it, sizePx)) } ?: mask?.let(::scaledPng)
+        } else null
         IconPackRenderer(context, colorOsSources).open(pack, darkMode, colorOsFallback,
-          maskPolicy = maskPolicy, clipOutput = false, preservedPackages = preservedPackages,
+          maskPolicy = effectiveMaskPolicy, clipOutput = false, preservedPackages = preservedPackages,
           recommendedMappings = recommendedMappings,
           packageMappingExclusions = packageMappingExclusions,
           nameMatcher = nameMatcher,
@@ -914,16 +925,29 @@ internal class IconPackExporter(private val context: Context, private val limits
     }
     require(previous == null || previous.style == manifestStyle) { "Use the original pack to change a generated fallback" }
     // The outer export already expanded offline targets and resolved their ownership.
+    val overlayPaths = overlay.paths().asSequence()
+    val outerLegacy = NativeIconShapeConfig.hasLegacyStyle(overlayPaths)
+    val outerConfig = if (outerLegacy) null else overlay.read(NativeIconShapeConfig.PATH, NativeIconShapeConfig.MAX_BYTES, check)
+    val outerMaskPath = NativeIconShapeConfig.fullMask(outerConfig)
+    val fallbackPolicy = when {
+      outerLegacy -> IconMaskPolicy.original()
+      outerMaskPath != null -> {
+        val digest = MessageDigest.getInstance("SHA-256").digest(outerMaskPath.toByteArray(Charsets.UTF_8))
+          .joinToString("") { "%02x".format(it) }
+        IconMaskPolicy(IconMaskMode.CUSTOM, CustomIconMask(outerMaskPath, "archive", digest))
+      }
+      else -> maskPolicy ?: IconMaskPolicy.snapshot(context)
+    }
     val day = export(fallback, missing, false, size, style, installedOnly = true,
-      maskPolicy = maskPolicy, preservedPackages = preservedPackages, recommendedMappings = recommendedMappings,
+      maskPolicy = fallbackPolicy, preservedPackages = preservedPackages, recommendedMappings = recommendedMappings,
       packageMappingExclusions = packageMappingExclusions, allowEmpty = true,
-      includeMonochrome = true, verifyOutput = false, check = check)
+      includeMonochrome = true, verifyOutput = false, allowGenericColorOsFallback = false, check = check)
     var night: IconPackExportResult? = null
     try {
       night = export(fallback, missing, true, size, style, installedOnly = true,
-        maskPolicy = maskPolicy, preservedPackages = preservedPackages, recommendedMappings = recommendedMappings,
+        maskPolicy = fallbackPolicy, preservedPackages = preservedPackages, recommendedMappings = recommendedMappings,
         packageMappingExclusions = packageMappingExclusions, allowEmpty = true,
-        includeMonochrome = false, verifyOutput = false, check = check)
+        includeMonochrome = false, verifyOutput = false, allowGenericColorOsFallback = false, check = check)
       val addedNames = linkedSetOf<String>()
       val addedPaletteNames = linkedSetOf<String>()
       val candidateSystemNames = linkedSetOf<String>()

@@ -96,6 +96,9 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
     pack.colorOsProfile.style in setOf("material", "pebble", "daylight") &&
     appearance.normalized() != IconPackAppearance.LIGHT &&
     source.generation?.schemaVersion?.let { it < IconGenerationManifest.COLOR_OS_NATIVE_DARK_SCHEMA } == true) return true
+  if (source.generation?.schemaVersion?.let { it < IconGenerationManifest.UNIFIED_MASK_POLICY_SCHEMA } == true &&
+    (pack.colorOsProfile != null || source.systemFallback?.colorOsFallback == true ||
+      iconMaskIdentity.startsWith("custom-"))) return true
   val effectivePreserved = preservedPackages - customizedPackages
   val effectiveExtra = extraIconPackages - effectivePreserved - customizedPackages
   if (effectiveExtra.isNotEmpty() && source.generation?.extraIconStyle != extraIconStyle &&
@@ -107,9 +110,13 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
       icon.adaptiveArtwork != null && icon.packageName in effectiveExtra &&
         targets.any(icon::accepts)
     }) return true
-  val effectiveFallbackProfileEntries = if (pack.colorOsProfile == null && colorOsFallback != null) {
-    BuiltinColorOsMappings.selected(colorOsFallback, recommendedMappings.colorOsThemeStores).entries
-  } else emptyList()
+  val effectiveColorOsFallback = if (pack.colorOsProfile == null && colorOsForOtherPacks && colorOsFallback != null) {
+    BuiltinColorOsMappings.selected(colorOsFallback, recommendedMappings.colorOsThemeStores)
+  } else null
+  val effectiveFallbackProfileEntries = effectiveColorOsFallback?.entries.orEmpty()
+  val colorOsFallbackResolver by lazy {
+    effectiveColorOsFallback?.let { IconMappingResolver(it, recommendedMappings, customizedPackages) }
+  }
   val donorEntries = pack.entries + effectiveFallbackProfileEntries
   if (previousMappings.weiboLite != recommendedMappings.weiboLite &&
     targets.any { it.packageName == RecommendedPackageIcons.WEIBO_LITE &&
@@ -188,9 +195,11 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
       }
       val exact = resolver.exactMatch(target)
       val mapped = exact != null
-      val colorOs = (pack.colorOsProfile != null || colorOsForOtherPacks) &&
+      val colorOs = (pack.colorOsProfile != null &&
         ColorOsFallbackRenderer.dynamicReason(target.packageName, null) == null &&
-        target.packageName != "com.xiaomi.calendar"
+        target.packageName != "com.xiaomi.calendar") ||
+        (pack.colorOsProfile == null && colorOsForOtherPacks &&
+          colorOsFallbackResolver?.resolve(target, false, supportsNight = { it.dark != null }) != null)
       val nativeFallback = target.packageName in systemPackages && aliases.any { it in source.entries }
       val apkPack = pack.format == IconPackFormat.INSTALLED_APK || pack.format == IconPackFormat.APK
       val channel = resolver.telegram.donor(target, true, null) != null ||

@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import os.kei.hyper.home.data.AppPreferencesState
 import os.kei.hyper.home.data.DarkIconDimmingConfig
+import os.kei.hyper.home.data.IconMaskMode
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.data.RecommendedIconMappings
 import os.kei.hyper.home.data.SystemIconFallback
@@ -50,7 +51,7 @@ internal data class CompletionProbePrefs(
   val systemAppNameMatching: Boolean,
   val colorOsForOtherPacks: Boolean,
   val installedIconsOnly: Boolean,
-  val completeSystemIconConfig: Boolean,
+  val iconMaskMode: IconMaskMode = IconMaskMode.AUTO,
   val preservedIconPackages: Set<String>,
   val recommendedIconMappings: RecommendedIconMappings,
   val monetUnadaptedIcons: Boolean,
@@ -64,13 +65,16 @@ internal data class CompletionProbePrefs(
     os.kei.hyper.home.iconpack.ExtraIconStyle.DEFAULT,
   val dynamicIconIdleRate: Boolean = false,
 ) {
+  val completeSystemIconConfig: Boolean
+    get() = iconMaskMode != IconMaskMode.OFF
+
   companion object {
     fun from(state: AppPreferencesState): CompletionProbePrefs = CompletionProbePrefs(
       systemIconFallback = state.systemIconFallback,
       systemAppNameMatching = state.systemAppNameMatching,
       colorOsForOtherPacks = state.colorOsForOtherPacks,
       installedIconsOnly = state.installedIconsOnly,
-      completeSystemIconConfig = state.completeSystemIconConfig,
+      iconMaskMode = state.iconMaskMode,
       preservedIconPackages = state.preservedIconPackages,
       recommendedIconMappings = state.recommendedIconMappings,
       monetUnadaptedIcons = state.monetUnadaptedIcons,
@@ -168,7 +172,7 @@ internal interface CompletionProbeBackend {
   suspend fun readPerfectSourceHash(fallback: SystemIconFallback): String?
   suspend fun readNativeAdaptations(packages: Set<String>, checkCancelled: () -> Unit): Map<String, String>
   suspend fun readCustomSnapshot(): CustomIconSnapshot
-  suspend fun readMaskIdentity(completeSystemIconConfig: Boolean): String
+  suspend fun readMaskIdentity(iconMaskMode: IconMaskMode): String
   suspend fun readColorOsFallback(pack: IconPackDescriptor, colorOsForOtherPacks: Boolean): IconPackDescriptor? = null
   fun openSession(
     pack: IconPackDescriptor,
@@ -225,8 +229,8 @@ internal class AndroidCompletionProbeBackend(
   override suspend fun readCustomSnapshot(): CustomIconSnapshot =
     CustomIconSnapshot(CustomIconStore.selections(application), emptyMap())
 
-  override suspend fun readMaskIdentity(completeSystemIconConfig: Boolean): String =
-    IconMaskPolicy.snapshot(application, completeSystemIconConfig).identity
+  override suspend fun readMaskIdentity(iconMaskMode: IconMaskMode): String =
+    IconMaskPolicy.snapshot(application, iconMaskMode).identity
 
   override suspend fun readColorOsFallback(
     pack: IconPackDescriptor,
@@ -441,7 +445,8 @@ internal class CompletionProbeCoordinator(
           is ProbeInput.Ready -> ProbeInput.Ready(
             core.key.copy(
               perfectCatalogKey = if (core.key.prefs.systemIconFallback.isPerfect) perfectKey else null,
-              customMaskDigest = if (core.key.prefs.completeSystemIconConfig) maskDigest else null,
+              customMaskDigest = if (core.key.prefs.iconMaskMode == IconMaskMode.CUSTOM ||
+                core.key.prefs.iconMaskMode == IconMaskMode.AUTO) maskDigest else null,
               customIconRevision = customRev,
             ),
           )
@@ -538,7 +543,7 @@ internal class CompletionProbeCoordinator(
         }
 
       val custom = backend.readCustomSnapshot()
-      val maskIdentity = backend.readMaskIdentity(prefs.completeSystemIconConfig)
+      val maskIdentity = backend.readMaskIdentity(prefs.iconMaskMode)
       val base = BuildFingerprintBase(
         baseSourceId = pack.id,
         fallback = fallback,
@@ -641,7 +646,7 @@ internal class CompletionProbeCoordinator(
   ): String = withContext(ioDispatcher) {
     val customSnap = backend.readCustomSnapshot()
     val perfectHash = backend.readPerfectSourceHash(selected.systemIconFallback)
-    val maskIdentity = backend.readMaskIdentity(selected.completeSystemIconConfig)
+    val maskIdentity = backend.readMaskIdentity(selected.iconMaskMode)
     val rawDim = selected.darkIconDimmingConfig
     val effectiveDim = if (pack != null) {
       effectiveDarkIconDimming(pack, appearance, rawDim, includePalette)

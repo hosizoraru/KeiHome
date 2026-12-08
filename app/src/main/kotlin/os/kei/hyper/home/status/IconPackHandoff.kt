@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runInterruptible
 import os.kei.hyper.home.data.DarkIconDimmingConfig
 import os.kei.hyper.home.data.DarkIconDimmingScope
+import os.kei.hyper.home.data.IconMaskMode
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.iconpack.IconPackComponent
 import os.kei.hyper.home.iconpack.IconPackDescriptor
@@ -82,6 +83,7 @@ internal object IconPackHandoffs {
     includePalette: Boolean = true, systemFallback: SystemIconFallback? = null,
     systemAppNameMatching: Boolean = false, colorOsForOtherPacks: Boolean = false,
     installedOnly: Boolean = false, completeSystemIconConfig: Boolean = true,
+    iconMaskMode: IconMaskMode? = null,
     recommendedMappings: RecommendedIconMappings? = null,
     applyCustomIcons: Boolean = true,
     monetUnadaptedIcons: Boolean = false,
@@ -100,8 +102,9 @@ internal object IconPackHandoffs {
     val mappings = recommendedMappings ?: withContext(Dispatchers.IO) { RecommendedIconMappings.snapshot(context) }
     val pack = BuiltinColorOsMappings.selected(pack, mappings.colorOsThemeStores)
     val effectiveFallback = systemFallback.effectiveFor(pack)
+    val effectiveMaskMode = iconMaskMode ?: if (completeSystemIconConfig) null else IconMaskMode.OFF
     val iconMask = withContext(Dispatchers.IO) {
-      os.kei.hyper.home.iconpack.IconMaskPolicy.snapshot(context, completeSystemIconConfig)
+      os.kei.hyper.home.iconpack.IconMaskPolicy.snapshot(context, effectiveMaskMode)
     }
     val custom = withContext(Dispatchers.IO) {
       val caller = currentCoroutineContext()
@@ -185,7 +188,10 @@ internal object IconPackHandoffs {
             preserved + custom.packages,
             targets + pack.entries.mapNotNull { it.component },
           ) { current.ensureActive() }
-          val dynamic = (colorOsDynamicEntries(pack, exportTargets, sourceAppearance, effectiveDimming) { current.ensureActive() } +
+          val dynamic = (colorOsDynamicEntries(
+            pack, exportTargets, sourceAppearance, effectiveDimming,
+            mask = iconMask.resolve(null),
+          ) { current.ensureActive() } +
             AppleDynamicIconArchive.entries(pack, exportTargets, installedOnly, sourceAppearance, effectiveDimming) { current.ensureActive() })
             .filterKeys { !exclusions.containsPath(it) }
           dynamicPortedOwners = dynamic.keys.mapNotNullTo(linkedSetOf(), os.kei.hyper.home.iconpack.NativeArchivePaths::owner)
@@ -422,7 +428,7 @@ internal object IconPackHandoffs {
                   progress(ColorOsGenerationStage.ADAPTATIONS),
                 ) { caller.ensureActive() },
                 installedOnly = installedOnly,
-                completeSystemIconConfig = completeSystemIconConfig,
+                completeSystemIconConfig = iconMask.enabled,
                 iconMaskIdentity = iconMask.identity,
                 activeLauncherTargets = targets.filter { it.className != null }.mapTo(linkedSetOf()) { it.flattened },
                 preservedIconPackages = preserved,
@@ -447,7 +453,28 @@ internal object IconPackHandoffs {
                 metadata(resolvedVersion, 80),
                 metadata(pack.description.author ?: pack.description.designer, 120),
               ).encode())
-              val shieldMask = iconMask.resolve(null)
+              // Resolve legacy style & complete transform_config.xml BEFORE Stage 1 so custom icons,
+              // Extra Icons, foreign shields, composite mask, dimming, and Monet share one contract.
+              val prePaths = overlay.paths()
+              val hasLegacyShapeStyle = NativeIconShapeConfig.hasLegacyStyle(prePaths.asSequence())
+              if (iconMask.enabled && !hasLegacyShapeStyle) {
+                val original = overlay.read(NativeIconShapeConfig.PATH, NativeIconShapeConfig.MAX_BYTES) {
+                  caller.ensureActive()
+                }
+                val entry = sourceZip.getEntry(NativeIconShapeConfig.PATH)
+                val validSize = entry == null || entry.size in 0..NativeIconShapeConfig.MAX_BYTES.toLong()
+                if (validSize) {
+                  val completed = iconMask.complete(original)
+                  if (completed != null && (original == null || !completed.contentEquals(original))) {
+                    overlay.putInMemory(NativeIconShapeConfig.PATH, completed)
+                  }
+                }
+              }
+              val effectiveArchiveConfig = if (hasLegacyShapeStyle) null else overlay.read(
+                NativeIconShapeConfig.PATH, NativeIconShapeConfig.MAX_BYTES,
+              ) { caller.ensureActive() }
+              val shieldMask = if (hasLegacyShapeStyle) null
+              else os.kei.hyper.home.iconpack.IconMaskPolicy.fromConfig(effectiveArchiveConfig)
 
               // Stage 1: Overlay custom icons FIRST so foreign shielding, composite shape masking,
               // and generic Monet operate on a single consistent archive state.
@@ -517,40 +544,17 @@ internal object IconPackHandoffs {
                 writeStage = ColorOsGenerationStage.CUSTOM_ICONS
               }
 
-              // Complete transform_config.xml before Extra Icons and Composite Mask so both read
-              // the final effective shape contract.
-              var hasLegacyShapeStyle = false
-              if (completeSystemIconConfig) {
-                val paths = overlay.paths()
-                hasLegacyShapeStyle = NativeIconShapeConfig.hasLegacyStyle(paths.asSequence())
-                if (!hasLegacyShapeStyle) {
-                  val original = overlay.read(NativeIconShapeConfig.PATH, NativeIconShapeConfig.MAX_BYTES) {
-                    caller.ensureActive()
-                  }
-                  val entry = sourceZip.getEntry(NativeIconShapeConfig.PATH)
-                  val validSize = entry == null || entry.size in 0..NativeIconShapeConfig.MAX_BYTES.toLong()
-                  if (validSize) {
-                    val completed = iconMask.complete(original)
-                    if (completed != null && (original == null || !completed.contentEquals(original))) {
-                      overlay.putInMemory(NativeIconShapeConfig.PATH, completed)
-                    }
-                  }
-                }
-              }
-
               // Stage 2: Extra dark icons run BEFORE ForeignTelegramAliases so foreign-class
               // apps (e.g. MEILOX, OPEN_DISPLAY) are replaced cleanly rather than blocked by
               // premature synthetic layers, and record exact applied names without pruning
               // system frontend entries from SystemIconFallbackManifest.
               if (replaceExtraIcons.isNotEmpty()) {
                 onProgress(ColorOsGenerationProgress(ColorOsGenerationStage.CUSTOM_ICONS))
-                val extraConfigBytes = overlay.read(NativeIconShapeConfig.PATH, NativeIconShapeConfig.MAX_BYTES) {
-                  caller.ensureActive()
-                }
-                val extraShape = iconMask.resolve(extraConfigBytes, hasLegacyShapeStyle)
+                val extraShape = shieldMask
                 val extraColorOsProfile = pack.colorOsProfile
+                val useColorOsFallbackGeometry = extraShape == null && !hasLegacyShapeStyle
                 val extraColorOsMask = extraColorOsProfile?.takeIf {
-                  ColorOsNativeDarkPolicy.requiresStyleMaskOnFallback(it.style, hasExternalMask = extraShape != null)
+                  useColorOsFallbackGeometry
                 }?.read(extraColorOsProfile.maskPath) { caller.ensureActive() }?.let { maskBytes ->
                   BitmapFactory.decodeByteArray(maskBytes, 0, maskBytes.size)
                 }
@@ -572,6 +576,7 @@ internal object IconPackHandoffs {
                     },
                     colorOsStyle = extraColorOsProfile?.style ?: "classic",
                     colorOsMask = extraColorOsMask,
+                    useStyleGeometry = useColorOsFallbackGeometry,
                     dimLightTonedNight = extraColorOsProfile?.dimsUnadaptedPackIconInDark == true &&
                       sourceAppearance != IconPackAppearance.LIGHT,
                     onReplaced = { replaced, written -> overlay.excludeReplaced(replaced, written) },
@@ -636,7 +641,7 @@ internal object IconPackHandoffs {
               // Stage 4: Batch-parallel composite shape masking over the unified overlay.
               val maskStartNs = System.nanoTime()
               onProgress(ColorOsGenerationProgress(ColorOsGenerationStage.MASKING))
-              val maskPlan = if (completeSystemIconConfig) {
+              val maskPlan = if (iconMask.enabled && !hasLegacyShapeStyle) {
                 PublishedIconCompositeMask.plan(
                   overlay.paths(),
                   { path, limit -> overlay.read(path, limit) { caller.ensureActive() } },
@@ -912,11 +917,13 @@ internal object IconPackHandoffs {
   private fun colorOsDynamicEntries(
     pack: IconPackDescriptor, targets: List<IconPackComponent>, appearance: IconPackAppearance,
     darkIconDimming: DarkIconDimmingConfig = DarkIconDimmingConfig.OFF,
+    mask: os.kei.hyper.home.iconpack.NativeAdaptiveIconMask? = null,
     check: () -> Unit,
   ): Map<String, ByteArray> {
     val profile = pack.colorOsProfile ?: return emptyMap()
     val output = linkedMapOf<String, ByteArray>()
     val paths = profile.paths()
+    val clipLeaves = setOf("day.png", "night.png", "clock_day_bg.png", "night_clock_day_bg.png")
     for ((pkg, group) in targets.distinct().groupBy { it.packageName }) {
       for (target in group) {
         check()
@@ -931,7 +938,33 @@ internal object IconPackHandoffs {
             "night_clock_day_bg.png", "night_clock_day_hour_rectangle.png", "night_clock_day_minute_rectangle.png")
           else emptyList()
         if (leaves.any { "coloros-dynamic/$name/$it" !in paths }) continue
-        val assets = leaves.associateWith { profile.read("coloros-dynamic/$name/$it", check) }
+        val assets = leaves.associateWith { leaf ->
+          val rawBytes = profile.read("coloros-dynamic/$name/$leaf", check)
+          if (mask == null || leaf !in clipLeaves) {
+            rawBytes
+          } else {
+            val decoded = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return@associateWith rawBytes
+            val clipped = try {
+              os.kei.hyper.home.iconpack.IconMaskPolicy.clipIfExceeds(decoded, mask, check, recycleSource = false)
+            } catch (failure: Throwable) {
+              decoded.recycle()
+              throw failure
+            }
+            if (clipped === decoded) {
+              decoded.recycle()
+              rawBytes
+            } else {
+              decoded.recycle()
+              try {
+                java.io.ByteArrayOutputStream().also { out ->
+                  check(clipped.compress(Bitmap.CompressFormat.PNG, 100, out))
+                }.toByteArray()
+              } finally {
+                clipped.recycle()
+              }
+            }
+          }
+        }
         val aliases = listOfNotNull(nativeLauncherActivityName(target)) +
           if (group.size == 1 || target.className == null) listOf(pkg) else emptyList()
         val normalized = appearance.normalized()

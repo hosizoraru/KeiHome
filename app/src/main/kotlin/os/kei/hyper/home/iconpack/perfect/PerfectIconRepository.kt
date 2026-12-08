@@ -114,7 +114,7 @@ class PerfectIconRepository internal constructor(
     File(context.applicationContext.filesDir, "perfect-icons"),
     MmkvSettings(context.applicationContext),
     nativeMask = { os.kei.hyper.home.iconpack.IconMaskPolicy.snapshot(context).let {
-      if (it.enabled) it.defaultPath else null
+      if (it.enabled) (it.overrideMaskPath ?: it.defaultPath) else null
     } },
     staticRenderer = { layers, mask, check ->
       PerfectStaticNightRenderer.render(layers, mask, check = check, nativeViewport = layers.size == 2)

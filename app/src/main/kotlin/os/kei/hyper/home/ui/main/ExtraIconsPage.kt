@@ -147,23 +147,25 @@ internal fun ExtraIconsScreen(model: HomeViewModel, onBack: () -> Unit) {
     false to null,
     context,
     source?.revision,
-    prefs.completeSystemIconConfig,
+    prefs.iconMaskMode,
     masks.custom?.digest,
   ) {
     val resolved = withContext(Dispatchers.IO) {
-      val fromActivePack = (source?.pack?.source as? IconPackSource.Imported)?.record?.originalFile
+      val (configBytes, legacyStyle) = (source?.pack?.source as? IconPackSource.Imported)?.record?.originalFile
         ?.takeIf { it.isFile }?.let { file ->
           runCatching {
             ZipFile(file).use { zip ->
-              zip.getEntry(NativeIconShapeConfig.PATH)
+              val legacy = NativeIconShapeConfig.hasLegacyStyle(
+                zip.entries().asSequence().filterNot { it.isDirectory }.map { it.name },
+              )
+              val bytes = zip.getEntry(NativeIconShapeConfig.PATH)
                 ?.takeIf { it.size in 1..NativeIconShapeConfig.MAX_BYTES.toLong() }
-                ?.let { entry ->
-                  IconMaskPolicy.fromConfig(zip.getInputStream(entry).use { it.readBytes() })
-                }
+                ?.let { entry -> zip.getInputStream(entry).use { it.readBytes() } }
+              bytes to legacy
             }
           }.getOrNull()
-        }
-      fromActivePack ?: IconMaskPolicy.snapshot(context, prefs.completeSystemIconConfig).resolve(null)
+        } ?: (null to false)
+      IconMaskPolicy.snapshot(context, prefs.iconMaskMode).resolve(configBytes, legacyStyle)
     }
     value = true to resolved
   }

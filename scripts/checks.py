@@ -164,7 +164,8 @@ GROUPS = {
         "os.kei.hyper.home.iconpack.AppleIconRepositoryDeviceTest")),
     "icon-mask": ("jvm", "4-mode IconMaskMode, imported XML, schema 33, shape preservation and generation identity", (
         "NativeIconMaskImportTest", "NativeIconShapeConfigTest", "IconGenerationManifestTest",
-        "IconPackUpdateNoticeTest", "SystemFallbackPreferencesTest", "IconMaskCacheTest")),
+        "IconPackUpdateNoticeTest", "SystemFallbackPreferencesTest", "IconMaskCacheTest",
+        "MaskEdgeStencilTest")),
     "icon-mask-device": ("device", "Private mask import, alpha-only rendering, ColorOS fallback and preview parity", (
         "os.kei.hyper.home.iconpack.CustomIconMaskStoreDeviceTest",
         "os.kei.hyper.home.iconpack.IconMaskPreviewPipelineDeviceTest",

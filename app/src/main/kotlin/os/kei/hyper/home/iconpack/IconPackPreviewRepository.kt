@@ -107,7 +107,7 @@ internal class IconPackPreviewRepository(
       source = pack.source,
       format = pack.format,
       fileStamps = sourceStamps(pack.source),
-      entriesIdentity = System.identityHashCode(pack.entries),
+      entriesIdentity = 31 * pack.entries.size + pack.recommendedAliases.hashCode(),
       dark = dark,
       layoutDirection = cfg.layoutDirection,
       localeTags = cfg.locales.toLanguageTags(),
@@ -189,8 +189,9 @@ internal class IconPackPreviewRepository(
       val mappings = recommendedMappings ?: RecommendedIconMappings.snapshot(application)
       val cfg = application.resources.configuration
       val densityDpi = application.resources.displayMetrics.densityDpi
-      val isPreserved = entry.component?.packageName in preserved
-      val key = Key(pack.id, pack.source, entry.key, sizePx, cfg.layoutDirection,
+      val isPreserved = (entry.component ?: entry.nativeName?.let(::componentFromNativeName))
+        ?.packageName in preserved
+      val key = Key(pack.id, pack.source, sourceStamps(pack.source), entry.key, sizePx, cfg.layoutDirection,
         cfg.locales.toLanguageTags(), densityDpi,
         policy.identity, clipOutput, isPreserved, mappings)
       synchronized(lock) { cache.get(key)?.let { return@withContext it } }
@@ -257,8 +258,11 @@ internal class IconPackPreviewRepository(
     archivePool.clear()
   }
 
+  private fun componentFromNativeName(nativeName: String): IconPackComponent? =
+    IconPackComponent.parse(if ('#' in nativeName) nativeName.replace('#', '/') else nativeName)
+
   private data class PolicyStamp(val enabled: Boolean, val size: Long, val modified: Long, val generation: Long)
-  private data class Key(val packId: String, val source: IconPackSource, val entry: String,
+  private data class Key(val packId: String, val source: IconPackSource, val stamps: List<Long>, val entry: String,
     val size: Int, val layoutDirection: Int, val localeTags: String, val density: Int,
     val mask: String, val clipped: Boolean, val preserved: Boolean, val mappings: RecommendedIconMappings)
   private data class SessionKey(
@@ -363,12 +367,23 @@ internal class IconPackRenderer(
     }
   }
 
+  internal data class RenderOutcome(
+    val bitmap: Bitmap,
+    val resolvedRule: IconMappingRule? = null,
+    val fromSupplement: Boolean = false,
+    val hasDistinctDarkSource: Boolean = false,
+    val usedOriginalAppIcon: Boolean = false,
+  )
+
   fun open(pack: IconPackDescriptor, dark: Boolean, colorOsFallback: IconPackDescriptor? = null,
     maskPolicy: IconMaskPolicy? = null, clipOutput: Boolean = true,
     preservedPackages: Set<String> = os.kei.hyper.home.data.PreservedIcons.snapshot(context),
     recommendedMappings: RecommendedIconMappings = RecommendedIconMappings.snapshot(context),
     packageMappingExclusions: Set<String> = emptySet(),
+    nameMatcher: IconNameMatcher? = null,
+    contestedForeignClasses: Set<String> = emptySet(),
     allowColorOsGeneric: Boolean = true,
+    allowRuntimeOverride: Boolean = true,
     fallbackForeignOriginal: Boolean = true,
     trackUsage: Boolean = true): Session {
     val pack = BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores)
@@ -386,7 +401,8 @@ internal class IconPackRenderer(
     }
     return Session(pack, dark, resources, colorOsFallback, maskPolicy, clipOutput,
       preservedPackages, recommendedMappings, packageMappingExclusions,
-      allowColorOsGeneric, fallbackForeignOriginal, trackUsage)
+      nameMatcher, contestedForeignClasses, allowColorOsGeneric, allowRuntimeOverride,
+      fallbackForeignOriginal, trackUsage)
   }
 
   inner class Session(
@@ -399,7 +415,10 @@ internal class IconPackRenderer(
     private val preservedPackages: Set<String>,
     private val recommendedMappings: RecommendedIconMappings,
     private val packageMappingExclusions: Set<String>,
+    private val nameMatcher: IconNameMatcher? = null,
+    private val contestedForeignClasses: Set<String> = emptySet(),
     private val allowColorOsGeneric: Boolean = true,
+    private val allowRuntimeOverride: Boolean = true,
     private val fallbackForeignOriginal: Boolean = true,
     private val trackUsage: Boolean = true,
   ) : Closeable {
@@ -432,12 +451,13 @@ internal class IconPackRenderer(
       supplementary?.let { open(it, dark, maskPolicy = maskPolicy, clipOutput = false,
         preservedPackages = preservedPackages, recommendedMappings = recommendedMappings,
         packageMappingExclusions = packageMappingExclusions + packageMappings.authoredTargets,
-        allowColorOsGeneric = false, fallbackForeignOriginal = fallbackForeignOriginal,
-        trackUsage = trackUsage) }
+        contestedForeignClasses = contestedForeignClasses,
+        allowColorOsGeneric = false, allowRuntimeOverride = allowRuntimeOverride,
+        fallbackForeignOriginal = fallbackForeignOriginal, trackUsage = trackUsage) }
     }
     private val supplement by supplementState
     private val mappingResolver by lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
-      IconMappingResolver(pack, recommendedMappings, packageMappingExclusions)
+      IconMappingResolver(pack, recommendedMappings, packageMappingExclusions, nameMatcher, contestedForeignClasses)
     }
     private val packageMappings get() = mappingResolver.packageMappings
     private val nightProofs = ConcurrentHashMap<String, Boolean>()
@@ -491,7 +511,7 @@ internal class IconPackRenderer(
     }
 
     fun prefersAppIcon(target: IconPackComponent, entry: IconPackEntry?, check: () -> Unit): Boolean {
-      if (!allowColorOsGeneric) return false
+      if (!allowRuntimeOverride || !allowColorOsGeneric) return false
       val source = pack.colorOsProfile?.source(target)
       if (originals == null || entry?.artwork(dark) == null || source?.runtimeArtwork(dark) != true) return false
       if (trackUsage) nativeConsulted += target
@@ -501,13 +521,39 @@ internal class IconPackRenderer(
       return computed
     }
 
+    fun resolve(target: IconPackComponent): IconMappingResolution? =
+      mappingResolver.resolve(target, dark, supportsNight = ::hasNight)
+
     /** Explicit artwork precedes official app adaptations; downloaded OEM art is fallback. */
-    fun renderTarget(entry: IconPackEntry?, target: IconPackComponent?, sizePx: Int, check: () -> Unit): Bitmap? {
-      if (target != null && target.packageName in preservedPackages)
-        return OriginalAppIcons.render(context, target, sizePx, dark, check)
-      val bitmap = renderTargetArtwork(allowedEntry(entry), target, sizePx, check, null) ?: return null
-      if (!clipOutput) return bitmap
-      return maskOutput(bitmap)
+    fun renderTarget(entry: IconPackEntry?, target: IconPackComponent?, sizePx: Int, check: () -> Unit): Bitmap? =
+      renderInternal(resolution = null, explicitEntry = entry, useExplicitEntry = true, target = target,
+        sizePx = sizePx, check = check)?.bitmap
+
+    internal fun renderResolved(
+      resolution: IconMappingResolution?,
+      target: IconPackComponent?,
+      sizePx: Int,
+      check: () -> Unit,
+    ): RenderOutcome? =
+      renderInternal(resolution = resolution, explicitEntry = null, useExplicitEntry = false, target = target,
+        sizePx = sizePx, check = check)
+
+    private fun renderInternal(
+      resolution: IconMappingResolution?,
+      explicitEntry: IconPackEntry?,
+      useExplicitEntry: Boolean,
+      target: IconPackComponent?,
+      sizePx: Int,
+      check: () -> Unit,
+    ): RenderOutcome? {
+      if (target != null && target.packageName in preservedPackages) {
+        val raw = OriginalAppIcons.render(context, target, sizePx, dark, check) ?: return null
+        return RenderOutcome(raw, usedOriginalAppIcon = true)
+      }
+      val outcome = renderTargetOutcome(resolution, explicitEntry, useExplicitEntry, target, sizePx, check, null)
+        ?: return null
+      if (!clipOutput) return outcome
+      return outcome.copy(bitmap = maskOutput(outcome.bitmap))
     }
 
     /** Final static outputs need the same shape even when the native loader bypasses MAML. */
@@ -522,19 +568,6 @@ internal class IconPackRenderer(
 
     fun completedEntry(target: IconPackComponent, existing: IconPackEntry?): IconPackEntry? =
       mappingResolver.resolve(target, dark, existing, useExplicitExisting = true, supportsNight = ::hasNight)?.entry
-
-    fun completedResolution(target: IconPackComponent, base: IconMappingResolution?): IconMappingResolution? {
-      val entry = if (mappingResolver.isRejectedIsolatedForeignEntry(base?.entry, target)) matching(target)
-        else allowedEntry(base?.entry, target)
-      val donor = mappingResolver.completionDonor(target, dark, entry, ::hasNight)
-        ?: return entry?.let { resolved ->
-          val rule = if (resolved === base?.entry) base.rule else IconMappingRule.EXACT_MATCH
-          IconMappingResolution(resolved, rule)
-        }
-      val resolvedEntry = if (target.packageName in RecommendedPackageIcons.TARGETS) donor.entry.copy(component = target)
-      else donor.entry
-      return donor.copy(entry = resolvedEntry)
-    }
 
     private fun completionDonor(target: IconPackComponent, entry: IconPackEntry?): IconPackEntry? =
       mappingResolver.completionDonor(target, dark, entry, ::hasNight)?.entry
@@ -552,38 +585,81 @@ internal class IconPackRenderer(
     private fun allowedEntry(entry: IconPackEntry?, target: IconPackComponent? = null): IconPackEntry? =
       mappingResolver.allowedEntry(entry, target)
 
-    private fun renderTargetArtwork(entry: IconPackEntry?, target: IconPackComponent?, sizePx: Int,
-      check: () -> Unit, adaptiveMask: NativeAdaptiveIconMask?): Bitmap? {
-      if (target != null) {
-        val foreign = TelegramChannelIcons.foreignLauncherClass(target)
-        if (foreign != null && (entry == null || entry.nativeName == foreign)) {
-          val owned = matching(target)
-          if (owned != null) return renderArtwork(owned, sizePx, check, adaptiveMask)
-          // During export, let ColorOS Artwork -> Perfect/System -> ColorOS Generic run first;
-          // ForeignTelegramAliases will apply an original-icon shield only if all stages miss.
-          if (supplementary != null) {
-            supplement?.renderTargetArtwork(supplement?.matching(target), target, sizePx, check, adaptiveMask)
-              ?.let { return it }
-          }
-          return if (fallbackForeignOriginal) OriginalAppIcons.render(context, target, sizePx, dark, check) else null
+    private fun renderTargetOutcome(
+      suppliedResolution: IconMappingResolution?,
+      explicitEntry: IconPackEntry?,
+      useExplicitEntry: Boolean,
+      target: IconPackComponent?,
+      sizePx: Int,
+      check: () -> Unit,
+      adaptiveMask: NativeAdaptiveIconMask?,
+    ): RenderOutcome? {
+      val resolved = if (useExplicitEntry) {
+        if (target != null) {
+          mappingResolver.resolve(target, dark, explicitEntry, useExplicitExisting = true, supportsNight = ::hasNight)
+        } else {
+          allowedEntry(explicitEntry, null)?.let { IconMappingResolution(it, IconMappingRule.EXACT_MATCH) }
+        }
+      } else {
+        suppliedResolution
+      }
+      val entry = resolved?.entry
+      val resolvedRule = resolved?.rule?.takeIf { it.isRecommended }
+      val isolatedForeign = target != null &&
+        ForeignLauncherClasses.isolatedForeignClass(target, contestedForeignClasses) != null
+      if (target != null && isolatedForeign && entry == null) {
+        if (supplementary != null) {
+          supplement?.renderTargetOutcome(
+            supplement?.resolve(target), null, useExplicitEntry = false,
+            target = target, sizePx = sizePx, check = check, adaptiveMask = adaptiveMask,
+          )?.let { return it.copy(fromSupplement = true) }
+        }
+        return if (fallbackForeignOriginal) {
+          OriginalAppIcons.render(context, target, sizePx, dark, check)
+            ?.let { RenderOutcome(it, usedOriginalAppIcon = true) }
+        } else null
+      }
+      if (target != null && prefersAppIcon(target, entry, check)) {
+        val raw = originals!!.render(target, dark, sizePx, mask = colorOsFallbackMask(check), check = check)
+        if (raw != null) {
+          return RenderOutcome(
+            bitmap = raw,
+            resolvedRule = null,
+            fromSupplement = false,
+            hasDistinctDarkSource = dark && originals.hasNativeDayNight(target, check),
+            usedOriginalAppIcon = true,
+          )
         }
       }
-      val effectiveEntry = if (target != null && mappingResolver.isRejectedIsolatedForeignEntry(entry, target)) {
-        matching(target)
-      } else {
-        entry
+      if (entry != null) {
+        val isDonor = resolvedRule in DONOR_RULES
+        val selected = when {
+          entry.artwork(dark) != null -> entry
+          dark && entry.light != null && (pack.colorOsProfile == null || isDonor) -> entry.copy(dark = entry.light)
+          else -> null
+        }
+        if (selected != null) {
+          val rendered = renderArtwork(selected, sizePx, check, adaptiveMask)
+          if (rendered != null) {
+            if (target != null && pack.colorOsProfile?.source(target)?.runtimeArtwork(dark) == true) {
+              runtimeArtwork += target
+            }
+            val distinctDark = dark && (entry.dark != null && entry.dark != entry.light)
+            return RenderOutcome(
+              bitmap = rendered,
+              resolvedRule = resolvedRule,
+              fromSupplement = false,
+              hasDistinctDarkSource = distinctDark,
+            )
+          }
+        }
       }
-      if (target != null) completionDonor(target, effectiveEntry)?.let { donor ->
-        val selected = if (dark && donor.dark == null) donor.copy(dark = donor.light) else donor
-        return renderArtwork(selected, sizePx, check, adaptiveMask)
+      if (target != null && supplementary != null) {
+        return supplement?.renderTargetOutcome(
+          supplement?.resolve(target), null, useExplicitEntry = false,
+          target = target, sizePx = sizePx, check = check, adaptiveMask = adaptiveMask,
+        )?.copy(fromSupplement = true)
       }
-      if (target != null && prefersAppIcon(target, effectiveEntry, check))
-        return originals!!.render(target, dark, sizePx, mask = colorOsFallbackMask(check), check = check)
-      if (effectiveEntry?.artwork(dark) != null) return renderArtwork(effectiveEntry, sizePx, check, adaptiveMask)?.also {
-        if (target != null && pack.colorOsProfile?.source(target)?.runtimeArtwork(dark) == true) runtimeArtwork += target
-      }
-      if (target != null && supplementary != null)
-        return supplement?.renderTargetArtwork(supplement?.matching(target), target, sizePx, check, adaptiveMask)
       return null
     }
 
@@ -661,7 +737,10 @@ internal class IconPackRenderer(
     }
 
     fun render(entry: IconPackEntry, sizePx: Int, check: () -> Unit = {}): Bitmap? {
-      return renderTarget(entry, entry.component, sizePx, check)
+      val target = entry.component ?: entry.nativeName?.let { nativeName ->
+        IconPackComponent.parse(if ('#' in nativeName) nativeName.replace('#', '/') else nativeName)
+      }
+      return renderTarget(entry, target, sizePx, check)
     }
 
     private fun renderArtwork(entry: IconPackEntry, sizePx: Int, check: () -> Unit,
@@ -815,5 +894,11 @@ internal class IconPackRenderer(
   private companion object {
     val STATIC_DRAWABLE_TAGS = setOf("vector", "adaptive-icon", "bitmap", "inset", "layer-list",
       "selector", "shape", "clip", "scale", "rotate", "color", "ripple")
+    val DONOR_RULES = setOf(
+      IconMappingRule.PHONE_COMPANION,
+      IconMappingRule.WEIBO_LITE,
+      IconMappingRule.MT_MANAGER_CANARY,
+      IconMappingRule.TELEGRAM_CHANNEL,
+    )
   }
 }

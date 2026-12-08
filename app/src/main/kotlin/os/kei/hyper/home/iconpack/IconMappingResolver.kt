@@ -116,10 +116,8 @@ internal object ForeignLauncherClasses {
  * 3. Optional official Telegram channel sharing (Play / Web / Beta default aliases only).
  * 4. Optional system app name matching (never applied to third-party Telegram forks).
  *
- * [resolve] is the only entry point that applies the whole order. [baseMatch] is deliberately
- * pre-donor (rule 1, then rule 4) and must never be passed to [completionDonor] as `existing`,
- * because both donor rules return null when an entry already exists. `IconPackRenderer.Session`
- * and the exporter still compose their own donor/label chain and are not covered by [resolve].
+ * [resolve] is the sole full-precedence entry point shared across [IconPackRenderer.Session],
+ * [IconPackExporter], and completion probes.
  */
 /** Label/role fallback consulted only after exact ownership and recommended donors. */
 internal fun interface IconNameMatcher {
@@ -131,10 +129,11 @@ internal class IconMappingResolver(
   private val recommendedMappings: RecommendedIconMappings,
   private val packageMappingExclusions: Set<String> = emptySet(),
   private val nameMatcher: IconNameMatcher? = null,
+  private val contestedForeignClasses: Set<String> = emptySet(),
 ) {
   val effectivePack: IconPackDescriptor =
     BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores)
-  val index: IconPackEntryIndex = IconPackEntryIndex(effectivePack.entries)
+  val index: IconPackEntryIndex = IconPackEntryIndex(effectivePack.entries, contestedForeignClasses)
   val packageMappings: RecommendedPackageIcons =
     RecommendedPackageIcons(effectivePack.entries, recommendedMappings)
   val telegram: TelegramChannelIcons =
@@ -149,7 +148,7 @@ internal class IconMappingResolver(
 
   internal fun isRejectedIsolatedForeignEntry(entry: IconPackEntry?, target: IconPackComponent?): Boolean {
     if (entry?.nativeName == null || target == null) return false
-    return entry.nativeName == ForeignLauncherClasses.isolatedForeignClass(target)
+    return entry.nativeName == ForeignLauncherClasses.isolatedForeignClass(target, contestedForeignClasses)
   }
 
   fun exactMatch(target: IconPackComponent): IconPackEntry? = allowedEntry(index.find(target), target)
@@ -165,14 +164,12 @@ internal class IconMappingResolver(
   fun ownedMatch(target: IconPackComponent): IconMappingResolution? =
     exactMatch(target)?.let { entry -> IconMappingResolution(entry, ownershipRule(entry)) }
 
-  /** Rule 4 only: label/role fallback, never applied to third-party Telegram forks. */
+  /** Rule 4 only: label/role fallback, never applied to isolated foreign-class forks/clones. */
   fun nameMatch(target: IconPackComponent): IconMappingResolution? {
-    if (ForeignLauncherClasses.isThirdPartyTelegramFork(target)) return null
+    if (ForeignLauncherClasses.isolatedForeignClass(target, contestedForeignClasses) != null) return null
     val matchedByName = nameMatcher?.match(target) ?: return null
     return IconMappingResolution(matchedByName, IconMappingRule.SYSTEM_APP_NAME)
   }
-
-  fun baseMatch(target: IconPackComponent): IconMappingResolution? = ownedMatch(target) ?: nameMatch(target)
 
   fun packageDonor(target: IconPackComponent, existing: IconPackEntry? = exactMatch(target)): IconMappingResolution? {
     if (target.packageName in packageMappingExclusions) return null

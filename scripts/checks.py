@@ -61,6 +61,10 @@ GROUPS = {
     "icon-preservation": ("jvm", "Preserved packages, Telegram channels and applied generation notices", (
         "PreservedIconsTest", "TelegramChannelIconsTest", "PreservedIconResourcesTest",
         "IconGenerationManifestTest", "IconPackUpdateNoticeTest")),
+    "icon-precedence": ("jvm", "Shared resolver precedence, entry ownership, viewport geometry and dynamic artwork identity", (
+        "IconMappingPrecedenceContractTest", "IconMappingResolverTest", "IconPackResolutionAndCacheTest",
+        "DrawableViewportTest", "ColorOsFlatArtworkGeometryTest", "ForeignTelegramAliasesTest",
+        "NativeDayNightIconTest", "CustomIconResourcesTest", "PreservedIconResourcesTest")),
     "list-menus": ("jvm", "Pack filters and stable Perfect resource/preview ordering", (
         "IconPackCatalogTest", "PerfectListOrderingTest")),
     "ui-preserved-icons": ("device", "OS4 filters, sorting, search and original icon identity", (

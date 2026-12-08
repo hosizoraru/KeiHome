@@ -46,9 +46,11 @@ internal object NativeRecommendedIconCompletion {
     if (remaining.isEmpty()) return output
     val renderer = IconPackRenderer(context)
     renderer.open(pack, false, maskPolicy = maskPolicy, clipOutput = false,
-      preservedPackages = preserved, recommendedMappings = recommendedMappings).use { day ->
+      preservedPackages = preserved, recommendedMappings = recommendedMappings,
+      packageMappingExclusions = packageMappingExclusions).use { day ->
       renderer.open(pack, true, maskPolicy = maskPolicy, clipOutput = false,
-        preservedPackages = preserved, recommendedMappings = recommendedMappings).use { night ->
+        preservedPackages = preserved, recommendedMappings = recommendedMappings,
+        packageMappingExclusions = packageMappingExclusions).use { night ->
         fun png(session: IconPackRenderer.Session, target: IconPackComponent): ByteArray? {
           val raw = session.renderTarget(null, target, size, check) ?: return null
           val bitmap = session.maskOutput(raw)

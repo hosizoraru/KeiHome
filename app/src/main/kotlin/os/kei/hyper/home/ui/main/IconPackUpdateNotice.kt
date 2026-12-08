@@ -1,6 +1,7 @@
 package os.kei.hyper.home.ui.main
 
 import os.kei.hyper.home.data.SystemIconFallback
+import os.kei.hyper.home.data.effectiveFor
 import os.kei.hyper.home.data.RecommendedIconMappings
 import os.kei.hyper.home.iconpack.BuiltinColorOsMappings
 import os.kei.hyper.home.iconpack.ColorOsFallbackRenderer
@@ -53,6 +54,7 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
     os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
   dynamicIconIdleRate: Boolean = false,
   canComplete: (IconPackComponent) -> Boolean = { true }): Boolean {
+  val effectiveFallback = fallback.effectiveFor(pack)
   val pack = BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores)
   val previousMappings = source.generation?.recommendedMappings ?: RecommendedIconMappings()
   if (previousMappings.copy(weiboLite = recommendedMappings.weiboLite,
@@ -118,10 +120,15 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
     pack.format != IconPackFormat.MIUI_MTZ && pack.format != IconPackFormat.MIUI_ICONS
   if (source.buildSource != null && source.buildSource != IconBuildInventory.sourceIdentity(
       pack.copy(id = fallback.sourceId(pack.id)))) return true
-  if (source.systemFallback != null && source.systemFallback.style != fallback) return true
-  if (fallback.isPerfect && perfectSource != null && source.systemFallback?.perfectSource != perfectSource) return true
-  if ((source.systemFallback?.colorOsFallback == true) !=
-    (colorOsForOtherPacks && pack.colorOsProfile == null)) return true
+  val expectedColorOs = colorOsForOtherPacks && pack.colorOsProfile == null
+  if (source.systemFallback != null) {
+    val validSuppressedColorOs = effectiveFallback == null && expectedColorOs &&
+      source.systemFallback.style == fallback && source.systemFallback.colorOsFallback &&
+      source.systemFallback.names.isEmpty() && source.systemFallback.perfectSource == null
+    if (!validSuppressedColorOs && source.systemFallback.style != effectiveFallback) return true
+  }
+  if (effectiveFallback?.isPerfect == true && perfectSource != null && source.systemFallback?.perfectSource != perfectSource) return true
+  if ((source.systemFallback?.colorOsFallback == true) != expectedColorOs) return true
   if (pack.format != IconPackFormat.MIUI_MTZ && pack.format != IconPackFormat.MIUI_ICONS &&
     source.systemFallback != null && source.systemFallback.nameMatching != effectiveNameMatching) return true
   val names = source.nativeNames ?: return false
@@ -148,7 +155,7 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
   return eligible.any { target ->
     if (target.packageName in customizedPackages) return@any false
     val aliases = nativeLauncherIconNames(target)
-    val perfect = fallback.isPerfect
+    val perfect = effectiveFallback?.isPerfect == true
     if (aliases.any { it in names } || target.flattened in source.generation?.considered.orEmpty() ||
       pack.colorOsProfile?.source(target)?.requiresLiveIcon == true) false else {
       if (darkIconDimming && !os.kei.hyper.home.iconpack.monet.MonetCandidatePlanner.isLiveDynamicPackage(target.packageName)) {

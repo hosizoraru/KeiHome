@@ -32,3 +32,18 @@ internal data class SystemIconFallback private constructor(val name: String) {
         perfect(name.removePrefix(PERFECT_PREFIX)) else throw IllegalArgumentException("Unknown system fallback")
   }
 }
+
+/**
+ * Suppress Perfect fallback on standalone Perfect packs so their installed-only selection is not
+ * inflated back with thousands of offline upstream icons; non-Perfect system fallbacks remain active.
+ */
+internal fun SystemIconFallback?.effectiveFor(
+  pack: os.kei.hyper.home.iconpack.IconPackDescriptor,
+): SystemIconFallback? =
+  if (this != null && isPerfect &&
+    (pack.source as? os.kei.hyper.home.iconpack.IconPackSource.Imported)?.record?.generatedBy ==
+      os.kei.hyper.home.iconpack.GeneratedPackProducer.PERFECT) {
+    null
+  } else {
+    this
+  }

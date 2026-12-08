@@ -43,6 +43,7 @@ import os.kei.hyper.home.iconpack.NativePaletteIcon
 import os.kei.hyper.home.iconpack.NativeColorOsDynamicIcon
 import os.kei.hyper.home.iconpack.apple.AppleDynamicIconArchive
 import os.kei.hyper.home.data.SystemIconFallback
+import os.kei.hyper.home.data.effectiveFor
 import os.kei.hyper.home.data.RecommendedIconMappings
 import os.kei.hyper.home.iconpack.BuiltinColorOsMappings
 import os.kei.hyper.home.iconpack.ColorOsFallbackRenderer
@@ -94,6 +95,7 @@ internal object IconPackHandoffs {
     }
     val mappings = recommendedMappings ?: withContext(Dispatchers.IO) { RecommendedIconMappings.snapshot(context) }
     val pack = BuiltinColorOsMappings.selected(pack, mappings.colorOsThemeStores)
+    val effectiveFallback = systemFallback.effectiveFor(pack)
     val iconMask = withContext(Dispatchers.IO) {
       os.kei.hyper.home.iconpack.IconMaskPolicy.snapshot(context, completeSystemIconConfig)
     }
@@ -140,7 +142,7 @@ internal object IconPackHandoffs {
       } else {
         val light = repository.exportNativeIcons(
           pack, exportTargets, darkMode = sourceAppearance.sourceDarkMode(false),
-          systemFallback = systemFallback, systemAppNameMatching = systemAppNameMatching,
+          systemFallback = effectiveFallback, systemAppNameMatching = systemAppNameMatching,
           colorOsForOtherPacks = colorOsForOtherPacks, installedOnly = installedOnly, maskPolicy = iconMask,
           preservedPackages = preserved, recommendedMappings = mappings, colorOsSources = sources,
           packageMappingExclusions = custom.packages,
@@ -154,7 +156,7 @@ internal object IconPackHandoffs {
         val dark = when (sourceAppearance) {
           IconPackAppearance.SYSTEM ->
             repository.exportNativeIcons(
-              pack, exportTargets, darkMode = true, systemFallback = systemFallback,
+              pack, exportTargets, darkMode = true, systemFallback = effectiveFallback,
               systemAppNameMatching = systemAppNameMatching, colorOsForOtherPacks = colorOsForOtherPacks,
               installedOnly = installedOnly, maskPolicy = iconMask, preservedPackages = preserved, recommendedMappings = mappings,
               packageMappingExclusions = custom.packages,
@@ -184,7 +186,7 @@ internal object IconPackHandoffs {
           File.createTempFile("paired-icons-", ".zip", context.cacheDir).also { paired ->
             merged = paired
             ZipFile(light.archive).use { dayZip ->
-              val pairAppearances = systemFallback != null || includePalette ||
+              val pairAppearances = effectiveFallback != null || includePalette ||
                 sourceAppearance == IconPackAppearance.SYSTEM
               val dayFallbackManifest = dayZip.getEntry(SystemIconFallbackManifest.PATH)?.let { entry ->
                 SystemIconFallbackManifest.decode(dayZip.getInputStream(entry).use {
@@ -340,10 +342,10 @@ internal object IconPackHandoffs {
 
               if (isNative) {
                 val exporter = repository.createExporter()
-                val (nativeTargets, validateCompletion) = exporter.prepareNativeTargets(
+                val preparedNative = exporter.prepareNativeTargets(
                   pack = pack,
                   targets = exportTargets,
-                  systemFallback = systemFallback,
+                  systemFallback = effectiveFallback,
                   colorOsFallback = colorOsFallback,
                   installedOnly = installedOnly,
                   preservedPackages = preserved,
@@ -356,23 +358,25 @@ internal object IconPackHandoffs {
                     pack = pack,
                     sourceFile = baseIconsFile,
                     overlay = overlay,
-                    targets = nativeTargets,
+                    targets = preparedNative.targets,
                     size = 192,
-                    systemFallback = systemFallback,
+                    systemFallback = effectiveFallback,
                     colorOsFallback = colorOsFallback,
                     maskPolicy = iconMask,
                     preservedPackages = preserved,
                     recommendedMappings = mappings,
                     packageMappingExclusions = custom.packages,
                     preservedExclusions = preservedExclusions,
+                    preopenedSystemRenderer = preparedNative.renderer,
+                    manifestFallback = systemFallback,
                     check = { caller.ensureActive() },
                     onNativeProgress = onProgress,
-                  )
+                  ).also { preparedNative.validate() }
                 } finally {
-                  validateCompletion()
+                  preparedNative.close()
                 }
                 colorOsPackages = nativeOverlay.colorOsPackages
-                allExportedAndSkipped = (targets + nativeTargets).toCollection(linkedSetOf())
+                allExportedAndSkipped = (targets + preparedNative.targets).toCollection(linkedSetOf())
                 nativeAdaptationTargets = nativeOverlay.nativeAdaptationTargets
                 nativeOverlay.mappedRules.forEach(mappingProvenance::recordRule)
                 generatedPaletteNames = if (monetFullBleedIconPadding) {

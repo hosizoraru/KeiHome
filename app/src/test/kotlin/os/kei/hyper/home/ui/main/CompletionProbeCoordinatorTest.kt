@@ -74,7 +74,7 @@ class CompletionProbeCoordinatorTest {
 
     override fun openSession(
       pack: IconPackDescriptor,
-      systemFallback: SystemIconFallback,
+      systemFallback: SystemIconFallback?,
       systemAppNameMatching: Boolean,
       colorOsFallback: IconPackDescriptor?,
       preservedPackages: Set<String>,

@@ -24,6 +24,7 @@ import os.kei.hyper.home.data.AppPreferencesState
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.data.RecommendedIconMappings
 import os.kei.hyper.home.data.SystemIconFallback
+import os.kei.hyper.home.data.effectiveFor
 import os.kei.hyper.home.iconpack.BuiltinColorOsMappings
 import os.kei.hyper.home.iconpack.CustomIconSnapshot
 import os.kei.hyper.home.iconpack.CustomIconStore
@@ -151,7 +152,7 @@ internal interface CompletionProbeBackend {
   suspend fun readColorOsFallback(pack: IconPackDescriptor, colorOsForOtherPacks: Boolean): IconPackDescriptor? = null
   fun openSession(
     pack: IconPackDescriptor,
-    systemFallback: SystemIconFallback,
+    systemFallback: SystemIconFallback?,
     systemAppNameMatching: Boolean,
     colorOsFallback: IconPackDescriptor?,
     preservedPackages: Set<String>,
@@ -205,7 +206,7 @@ internal class AndroidCompletionProbeBackend(
 
   override fun openSession(
     pack: IconPackDescriptor,
-    systemFallback: SystemIconFallback,
+    systemFallback: SystemIconFallback?,
     systemAppNameMatching: Boolean,
     colorOsFallback: IconPackDescriptor?,
     preservedPackages: Set<String>,
@@ -514,7 +515,7 @@ internal class CompletionProbeCoordinator(
           ) { component ->
             val session = lazySession ?: backend.openSession(
               pack = pack,
-              systemFallback = fallback,
+              systemFallback = fallback.effectiveFor(pack),
               systemAppNameMatching = nameMatching,
               colorOsFallback = colorOsFallback,
               preservedPackages = prefs.preservedIconPackages - custom.packages,

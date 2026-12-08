@@ -4,6 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import os.kei.hyper.home.data.RecommendedIconMappings
 import os.kei.hyper.home.data.SystemIconFallback
+import os.kei.hyper.home.data.effectiveFor
 import os.kei.hyper.home.iconpack.*
 
 class IconPackUpdateNoticeTest {
@@ -707,5 +708,106 @@ class IconPackUpdateNoticeTest {
     assertTrue(colorOsPaletteLocked(true, emptySet()))
     assertFalse(colorOsPaletteLocked(true, setOf("com.apple.android.music")))
     assertFalse(colorOsPaletteLocked(false, emptySet()))
+  }
+
+  @Test fun standalonePerfectPackSuppressesSelfFallbackWithoutTriggeringUpdateLoop() {
+    val perfectPack = IconPackDescriptor(
+      id = "imported:perfect-pack",
+      displayName = "Perfect Icons",
+      format = IconPackFormat.MIUI_ICONS,
+      source = IconPackSource.Imported(StoredIconPack(
+        id = "perfect-pack",
+        originalName = "perfect.zip",
+        importedAt = 100L,
+        format = IconPackFormat.MIUI_ICONS,
+        originalFile = java.io.File("/tmp/perfect.zip"),
+        iconsFile = java.io.File("/tmp/perfect.icons"),
+        storedBytes = 1024L,
+        nativeIconsSha256 = "0".repeat(64),
+        generatedBy = GeneratedPackProducer.PERFECT,
+      )),
+      entries = emptyList(),
+    )
+    val selectedPerfect = SystemIconFallback.perfect("HyperOS4")
+    assertNull(selectedPerfect.effectiveFor(perfectPack))
+    assertEquals(SystemIconFallback.DEFAULT, SystemIconFallback.DEFAULT.effectiveFor(perfectPack))
+    assertEquals(selectedPerfect, selectedPerfect.effectiveFor(pack))
+
+    val applied = source.copy(
+      pack = perfectPack,
+      entries = emptyMap(),
+      nativeNames = emptySet(),
+      systemFallback = null,
+      generation = IconGenerationManifest(considered = emptySet(), installedOnly = true),
+    )
+    assertFalse(iconPackNeedsUpdate(
+      pack = perfectPack,
+      source = applied,
+      targets = listOf(target),
+      fallback = selectedPerfect,
+      systemPackages = emptySet(),
+      installedOnly = true,
+      perfectSource = "a".repeat(64),
+    ))
+    assertTrue(iconPackNeedsUpdate(
+      pack = pack.copy(entries = emptyList()),
+      source = applied.copy(pack = pack.copy(entries = emptyList())),
+      targets = listOf(target),
+      fallback = selectedPerfect,
+      systemPackages = emptySet(),
+      installedOnly = true,
+      perfectSource = "a".repeat(64),
+    ))
+
+    val withColorOs = applied.copy(
+      generation = IconGenerationManifest(considered = setOf(target.flattened), installedOnly = true),
+      systemFallback = SystemIconFallbackManifest(
+        style = selectedPerfect,
+        names = emptySet(),
+        colorOsFallback = true,
+        perfectSource = null,
+      ),
+    )
+    assertFalse(iconPackNeedsUpdate(
+      pack = perfectPack,
+      source = withColorOs,
+      targets = listOf(target),
+      fallback = selectedPerfect,
+      systemPackages = emptySet(),
+      colorOsForOtherPacks = true,
+      installedOnly = true,
+      perfectSource = "b".repeat(64),
+    ))
+    assertTrue(iconPackNeedsUpdate(
+      pack = perfectPack,
+      source = withColorOs,
+      targets = listOf(target),
+      fallback = selectedPerfect,
+      systemPackages = emptySet(),
+      colorOsForOtherPacks = false,
+      installedOnly = true,
+    ))
+    assertTrue(iconPackNeedsUpdate(
+      pack = perfectPack,
+      source = withColorOs.copy(systemFallback = withColorOs.systemFallback!!.copy(names = setOf("com.example"))),
+      targets = listOf(target),
+      fallback = selectedPerfect,
+      systemPackages = emptySet(),
+      colorOsForOtherPacks = true,
+      installedOnly = true,
+    ))
+    assertTrue(iconPackNeedsUpdate(
+      pack = perfectPack,
+      source = withColorOs.copy(systemFallback = SystemIconFallbackManifest(
+        style = SystemIconFallback.DEFAULT,
+        names = emptySet(),
+        colorOsFallback = true,
+      )),
+      targets = listOf(target),
+      fallback = selectedPerfect,
+      systemPackages = emptySet(),
+      colorOsForOtherPacks = true,
+      installedOnly = true,
+    ))
   }
 }

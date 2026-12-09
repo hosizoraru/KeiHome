@@ -139,9 +139,10 @@ cover first install, prefix changes, saved acknowledgment, expansion and layout.
 
 ## 1.22.0
 
-The 1.22.0 draft starts immediately after `v1.21.0`. Its first edition covers
-the 85 commits through `946036b5`. Append subsequent 1.22.0 changes here and
-in the three bundled translations as development continues.
+The 1.22.0 notes cover `v1.21.0..v1.22.0`. The final revision includes
+ColorOS dark fallback layer colors, runtime overlay priority during app scans,
+update recovery when the package broadcast is missed, and the expanded
+Baseline Profile journeys.
 
 The [0338 compatibility record](launcher-0338-compatibility.md) distinguishes
 the physical launcher and materials checks from the offline Monet matrix.

@@ -54,6 +54,9 @@ pack active, and the preference and system glass enabled. Screenshots and
 measurements are in the local run directory
 `.artifacts/research/small-folder-material/visual-first-page/`.
 
+For a repeat report after the 1.22.0 release, see the
+[1.21.0 case record and follow-up questions](research/2026-12-09-small-folder-blur.md).
+
 ## SystemUI
 
 The live `miui.systemui.plugin` loader supplies the classes. DexKit locates and

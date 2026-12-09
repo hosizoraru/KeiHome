@@ -8,13 +8,12 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.PersistableBundle
 import android.os.Process
 import android.util.Log
 import io.github.libxposed.service.HookedTarget
 import io.github.libxposed.service.HotReloadResult
 import io.github.libxposed.service.XposedService
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -34,39 +33,39 @@ import os.kei.hyper.home.xposed.ownsReloadableJava
 
 private const val TAG = "KeiHomeReload"
 private const val RECOVERY_JOB_ID = 0x4b4801
+private const val UPDATE_TIME = "update_time"
+private const val RECOVERY_PREFS = "module_update_recovery"
 private const val MAX_RECOVERY_ATTEMPTS = 3
 private val dispatchLock = Mutex()
-private val recoveryAttemptVersion = AtomicLong(-1L)
-private val recoveryAttemptCount = AtomicInteger(0)
+private const val ATTEMPT_UPDATE = "attempt_update"
+private const val RETRIES = "retries"
 
-internal fun resetRecoveryAttempts(version: Long = BuildConfig.VERSION_CODE.toLong()) {
-  recoveryAttemptVersion.set(version)
-  recoveryAttemptCount.set(0)
+internal fun retriesForUpdate(update: Long, previousUpdate: Long, retries: Int): Int =
+  if (update == previousUpdate) retries else 0
+
+/** The first manager launch also reaches this path on systems that deny broadcast autostart. */
+@Synchronized
+internal fun scheduleUpdateRecovery(context: Context) {
+  val info = context.packageManager.getPackageInfo(context.packageName,
+    android.content.pm.PackageManager.PackageInfoFlags.of(0))
+  val update = info.lastUpdateTime
+  if (update <= info.firstInstallTime) return
+  val prefs = context.getSharedPreferences(RECOVERY_PREFS, Context.MODE_PRIVATE)
+  if (prefs.getLong(UPDATE_TIME, 0L) == update) return
+  val scheduler = context.getSystemService(JobScheduler::class.java)
+  if (scheduler.getPendingJob(RECOVERY_JOB_ID)?.extras?.getLong(UPDATE_TIME) == update) return
+  val job = JobInfo.Builder(RECOVERY_JOB_ID, ComponentName(context, ModuleUpdateRecoveryJob::class.java))
+    .setExtras(PersistableBundle().apply { putLong(UPDATE_TIME, update) })
+    .setMinimumLatency(30_000)
+    .build()
+  if (scheduler.schedule(job) == JobScheduler.RESULT_SUCCESS) {
+    Log.i(TAG, "Scheduled post-update process check for $update")
+  } else Log.w(TAG, "Could not schedule the post-update process check")
 }
 
-internal fun tryConsumeRecoveryAttempt(version: Long = BuildConfig.VERSION_CODE.toLong()): Boolean {
-  val priorVersion = recoveryAttemptVersion.getAndSet(version)
-  if (priorVersion != version) {
-    recoveryAttemptCount.set(1)
-    return true
-  }
-  while (true) {
-    val current = recoveryAttemptCount.get()
-    if (current >= MAX_RECOVERY_ATTEMPTS) return false
-    if (recoveryAttemptCount.compareAndSet(current, current + 1)) return true
-  }
-}
-
-/** Package replacement starts the manager even when its activity is closed. */
 class ModuleUpdateReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
-    if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
-    resetRecoveryAttempts()
-    val job = JobInfo.Builder(RECOVERY_JOB_ID, ComponentName(context, ModuleUpdateRecoveryJob::class.java))
-      .setMinimumLatency(30_000)
-      .build()
-    if (context.getSystemService(JobScheduler::class.java).schedule(job) != JobScheduler.RESULT_SUCCESS)
-      Log.w(TAG, "Could not schedule the post-update process check")
+    if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) scheduleUpdateRecovery(context)
   }
 }
 
@@ -76,25 +75,27 @@ class ModuleUpdateRecoveryJob : JobService() {
 
   override fun onStartJob(params: JobParameters): Boolean {
     check = CoroutineScope(Dispatchers.Main.immediate).launch {
-      var needsReschedule = false
-      try {
-        val outcome = withTimeoutOrNull(60_000) {
+      val update = params.extras.getLong(UPDATE_TIME)
+      val retry = try {
+        withTimeoutOrNull(60_000) {
           val service = FrameworkConnection.service.filterNotNull().first()
           withContext(Dispatchers.IO) { service.reloadStaleJavaTargets() }
-        }
-        val retryRequested = outcome ?: true.also {
-          Log.w(TAG, "Post-update process check timed out")
-        }
-        if (retryRequested) {
-          needsReschedule = tryConsumeRecoveryAttempt()
-          if (!needsReschedule) {
-            Log.w(TAG, "Reached max post-update recovery attempts ($MAX_RECOVERY_ATTEMPTS)")
-          }
-        }
+        } ?: true.also { Log.w(TAG, "Post-update process check timed out") }
       } catch (cancel: CancellationException) {
         throw cancel
       } catch (failure: Exception) {
         Log.w(TAG, "Post-update process check unavailable", failure)
+        true
+      }
+      val prefs = getSharedPreferences(RECOVERY_PREFS, MODE_PRIVATE)
+      val retries = retriesForUpdate(update, prefs.getLong(ATTEMPT_UPDATE, 0L), prefs.getInt(RETRIES, 0))
+      val needsReschedule = retry && retries < MAX_RECOVERY_ATTEMPTS
+      if (needsReschedule) {
+        prefs.edit().putLong(ATTEMPT_UPDATE, update).putInt(RETRIES, retries + 1).apply()
+      } else {
+        prefs.edit().putLong(UPDATE_TIME, update).remove(ATTEMPT_UPDATE).remove(RETRIES).apply()
+        if (retry) Log.w(TAG, "Reached max post-update recovery attempts ($MAX_RECOVERY_ATTEMPTS)")
+        else Log.i(TAG, "Finished post-update process check for $update")
       }
       jobFinished(params, needsReschedule)
     }
@@ -103,7 +104,7 @@ class ModuleUpdateRecoveryJob : JobService() {
 
   override fun onStopJob(params: JobParameters): Boolean {
     check?.cancel()
-    return false
+    return true
   }
 }
 

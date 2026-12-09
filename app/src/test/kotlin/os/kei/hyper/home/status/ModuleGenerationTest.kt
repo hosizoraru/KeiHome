@@ -74,13 +74,9 @@ class ModuleGenerationTest {
     assertFalse(shouldRetryHotReload(completed = true, status = Status.PROCESS_DIED, message = null))
   }
 
-  @Test fun recoveryAttemptLimiterCapsConsecutiveRetriesPerVersion() {
-    resetRecoveryAttempts(122001083L)
-    assertTrue(tryConsumeRecoveryAttempt(122001083L))
-    assertTrue(tryConsumeRecoveryAttempt(122001083L))
-    assertTrue(tryConsumeRecoveryAttempt(122001083L))
-    assertFalse(tryConsumeRecoveryAttempt(122001083L))
-    assertTrue(tryConsumeRecoveryAttempt(122001084L))
+  @Test fun recoveryBudgetSurvivesProcessRestartAndResetsForANewInstallation() {
+    assertEquals(3, retriesForUpdate(100, 100, 3))
+    assertEquals(0, retriesForUpdate(101, 100, 3))
   }
 
   @Test fun pendingTargetsTrackCoreHostsOnlyWhileBilibiliTracksSeparateHintFlag() {

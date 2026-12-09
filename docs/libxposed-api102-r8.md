@@ -68,7 +68,11 @@ needed. KeiHome's handoff INFO messages are part of deployment verification.
 
 Keep `autoHotReload=true`. LSPosed dispatches the initial update. After
 `MY_PACKAGE_REPLACED`, KeiHome schedules one background check with a minimum
-delay of 30 seconds. Android controls when it runs. The same check is available
+delay of 30 seconds. If HyperOS blocks broadcast autostart, opening the manager schedules the job
+on a background dispatcher. Both entry points share one job ID and the package update timestamp.
+A completed check and its retry budget survive manager process death. A later update receives a
+fresh budget. `KeiHomeReload` records scheduling and completion. Android controls when the job runs.
+The same check is available
 when the manager connects. Both paths use fresh framework-issued handles, serialize
 requests, and request recovery only for `STALE` or `FAILED` Java owners in the
 current user. Check `KeiHomeReload` for the target PID and result. A dead PID

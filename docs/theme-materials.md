@@ -19,6 +19,26 @@ does not trigger a write. A failed automatic commit may retry, but cannot
 overwrite an unconfirmed manual choice. Saving a preference or seeing an LSPosed
 loaded target does not acknowledge that every visual surface is supported.
 
+### Closed 1×1 folders on HyperOS Home
+
+On supported Phone launchers, **Preserve system materials** lets an ordinary
+1×1 folder use the stock background with a non-default icon pack. Home already
+tracks whether it found a theme-authored 1×1 folder background. Two reads in
+`FolderBackgroundWidget` previously consulted only the global default-icon
+flag. With the preference enabled, the resting preview and its background
+builder consult the same 1×1 decision as Home's folder blur controller. A theme
+with a recognized custom folder background keeps its artwork. Home still
+controls the blur support check, material style, and redraw timing.
+
+The resolver requires both reads and the native folder decision to agree.
+The offline matrix admitted 11 Phone fixtures including 0308, 0311 and 0330.
+The linked ARM64 bridge passed 132 cases covering the preference, stock icon
+status and custom folder backgrounds. On Xiaomi 17 Pro `pandora` with Home 0330,
+the signed build `122001157` installed in place and the new launcher process
+reported `1x1 folder background installed`. The active icon archive contained
+no folder image. The saved desktop layout had two 1×2 folders and no ordinary
+1×1 folder, so a visual comparison on that device is still pending.
+
 ## SystemUI
 
 The live `miui.systemui.plugin` loader supplies the classes. DexKit locates and

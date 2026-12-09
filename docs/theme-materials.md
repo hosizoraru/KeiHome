@@ -35,9 +35,24 @@ The offline matrix admitted 11 Phone fixtures including 0308, 0311 and 0330.
 The linked ARM64 bridge passed 132 cases covering the preference, stock icon
 status and custom folder backgrounds. On Xiaomi 17 Pro `pandora` with Home 0330,
 the signed build `122001157` installed in place and the new launcher process
-reported `1x1 folder background installed`. The active icon archive contained
-no folder image. The saved desktop layout had two 1×2 folders and no ordinary
-1×1 folder, so a visual comparison on that device is still pending.
+reported `1x1 folder background installed`.
+
+On December 9, the first desktop page had a closed 1×1 folder named `时尚购物`
+with two apps. Themes reported `defaultIcon=false` for `ColorOS · 鹅卵石 · ART+`,
+whose active icon archive contained no folder image. The folder showed the
+wallpaper through its glass background and retained the effect after opening
+and closing it. With KeiHome's preference enabled, turning system blur off and
+setting the effective material style to `-1` produced a flat background.
+Restoring the original system settings reproduced the original folder pixels.
+
+The settled folder crop was pixel-identical with **Preserve system materials**
+off and on, including after cycling the native style and opening and closing
+the folder in each state. This confirms visible system glass with this pack on
+Home `801030330`. The visual improvement over 1.21.0 remains unverified. The
+device finished on the first desktop page with the folder closed, the original
+pack active, and the preference and system glass enabled. Screenshots and
+measurements are in the local run directory
+`.artifacts/research/small-folder-material/visual-first-page/`.
 
 ## SystemUI
 

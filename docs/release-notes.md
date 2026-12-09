@@ -68,7 +68,7 @@ reminder guides users to force-stop and reopen System Launcher once (with a
 direct shortcut to Launcher app info) and fall back to rebooting the device only
 if the new native build still does not load. Releases with native library
 updates (including `1.11.0`, `1.13.0`, `1.14.0`, `1.18.0`, `1.19.0`, `1.20.0`,
-and `1.21.0`) enable `recommendSystemRestart = true`.
+`1.21.0`, and `1.22.0`) enable `recommendSystemRestart = true`.
 First activation independently requires a full system restart after module
 enablement and scope authorization, followed by unlocking to the home screen.
 Finishing or skipping the guide and confirming version advice cannot satisfy
@@ -116,6 +116,10 @@ Home screen performance optimizations with diagnostics, and OS4 Glass rewrites
 across the Icon Packs status card, Release Notes, Onboarding Guide, Open-source
 Notices, and Contributors screens. Chinese, English and Japanese use matching
 version entries and feature groupings.
+
+The 1.22.0 entry covers changes since `v1.21.0`, including Home 0338, folder
+glass, dark-mode names and badges, icon storage and masks, import recovery,
+and light/dark wallpaper presets. See the [content provenance](release-notes-history.md#1220).
 
 See the [public build ledger](released-versions.md) for exact shipped APK
 identities and feedback baselines. Unspecified "1.9.0" feedback means

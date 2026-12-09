@@ -136,3 +136,17 @@ existing 1.6.0 notes. The focused catalog check validates XML and localized key 
 array parity, newest-first order, the current version, and exact tag target
 timestamps. Release-note policy and targeted device navigation checks separately
 cover first install, prefix changes, saved acknowledgment, expansion and layout.
+
+## 1.22.0
+
+The 1.22.0 draft starts immediately after `v1.21.0`. Its first edition covers
+the 85 commits through `946036b5`. Append subsequent 1.22.0 changes here and
+in the three bundled translations as development continues.
+
+The [0338 compatibility record](launcher-0338-compatibility.md) distinguishes
+the physical launcher and materials checks from the offline Monet matrix.
+The [app name and badge checks](launcher-labels.md) cover the independent
+dimming switch on 0330. The [icon storage measurements](builtin-icon-storage-v2.md)
+document an intermediate build, so the notes describe the packaging improvement
+without quoting a final APK size. The [wallpaper preset checks](hyperos-wallpaper-presets.md)
+cover migration from 1.21.0 and repeated light/dark switches.

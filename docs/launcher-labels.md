@@ -28,6 +28,28 @@ check components, allocations, flags and register preservation. On a phone check
 `1 → 2 → cleared`, a wallpaper that selects dark text, single-line/two-line/
 marquee labels, and restoring light mode. Host checks do not measure frame time.
 
+### pandora acceptance, 2026-12-09
+
+KeiHome Release `3b522c97` (`122001168`) was installed in place over `122001157`
+with the shared KeiOS Release certificate. On the Xiaomi 17 Pro, OS4.0.8.0.XBLCNXM,
+Home 0330 advertised `0xf3ff` after loading the new native payload. With icon
+brightness at 80%, enabling only the new switch changed white app names and badge
+digits from `#FFFFFF` to `#DFDFDF`, and the red background from `#E6462F` to
+`#C93D29`. Light mode restored the original colors, and returning to dark mode
+reapplied the dimming. A fixture with notification **and** HyperOS app badge
+permissions showed `1 → 2 → cleared`. A long label retained the dimmed color in
+system, two-line and marquee modes, including during marquee motion.
+
+Four 12-second FrameTimeline traces covered five identical round-trip page swipes
+per trace in on/off/off/on order. Launcher p95 was 13.60 and 13.38 ms with dimming
+on and 14.07 and 13.50 ms with it off. The short runs overlap and showed no
+consistent frame-time penalty. Power use was not measured. LSPosed reported
+nine successful Java reloads and one `status=4` for the chooser process. The
+system server and System UI retained their PIDs. Raw traces, image crops, and
+install/reload evidence are in `.artifacts/research/label-badge-dim/pandora/`.
+
+## Scrolling app names
+
 The scrolling path targets ordinary `ShortcutIconWidget` application labels.
 It reuses the resident launcher's `Marquee` widget, original text/style and
 measured available width. Short names retain the native `Text`. The decision

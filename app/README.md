@@ -12,10 +12,10 @@ The `:app` module contains the Compose settings app, icon-pack tooling, and the 
 
 ## Build locally
 
-Use **JDK 21** (for `:app` and `:baselineprofile`), **Python 3** (3.11+ when packing optional local built-in icon assets), and the Android SDK packages below. `:build-logic` compiles against a **JDK 17** toolchain (auto-provisioned by Gradle Foojay if absent locally). Set `ANDROID_HOME` to the SDK directory or set `sdk.dir` in the repository's root `local.properties` (`gradle.properties` enables Gradle build cache and keeps configuration cache off so `versionCode` updates accurately).
+Use **JDK 25** to run Gradle and JVM tests (JGit 8 requires Java 25). Android sources target Java 21. Install **Python 3** (3.11+ when packing optional local built-in icon assets) and the Android SDK packages below. `:build-logic` compiles against a **JDK 17** toolchain (auto-provisioned by Gradle Foojay if absent locally). Set `ANDROID_HOME` to the SDK directory or set `sdk.dir` in the repository's root `local.properties` (`gradle.properties` enables Gradle build cache and keeps configuration cache off so `versionCode` updates accurately).
 
 ```sh
-sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.0.0" \
+sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;38.0.0-rc1" \
   "ndk;30.0.16248370" "cmake;4.1.2"
 ```
 

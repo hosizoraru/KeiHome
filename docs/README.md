@@ -181,10 +181,10 @@ KeiHome 的跨宿主 Hook 基于签名、资源契约与运行时版本特征进
 
 ## 本地构建与文档
 
-KeiHome 使用 **JDK 21**（`:build-logic` 使用 **JDK 17** 工具链）、**Python 3**、**Gradle 9.9.3** 与 Android NDK / CMake 构建 Kotlin + C++/ARM64 汇编产物。请通过 `ANDROID_HOME` 或根目录 `local.properties` 中的 `sdk.dir` 指定包含以下组件的 Android SDK，并配置 GitHub Packages 凭据（`gpr.user` / `gpr.key` 或环境变量 `GITHUB_ACTOR` / `GITHUB_TOKEN`，需 `read:packages` 权限）以拉取 MIUIX 快照。干净源码签出（无 `.artifacts/` 可选 ColorOS 资源包）即可直接构建；完整本地构建、可选内置图标打包与工作树参数见 [应用构建说明](../app/README.md)。
+KeiHome 使用 **JDK 25**（`:build-logic` 使用 **JDK 17** 工具链）、**Python 3**、**Gradle 9.9.3** 与 Android NDK / CMake 构建 Kotlin + C++/ARM64 汇编产物。请通过 `ANDROID_HOME` 或根目录 `local.properties` 中的 `sdk.dir` 指定包含以下组件的 Android SDK，并配置 GitHub Packages 凭据（`gpr.user` / `gpr.key` 或环境变量 `GITHUB_ACTOR` / `GITHUB_TOKEN`，需 `read:packages` 权限）以拉取 MIUIX 快照。干净源码签出（无 `.artifacts/` 可选 ColorOS 资源包）即可直接构建；完整本地构建、可选内置图标打包与工作树参数见 [应用构建说明](../app/README.md)。
 
 ```sh
-sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.0.0" \
+sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;38.0.0-rc1" \
   "ndk;30.0.16248370" "cmake;4.1.2"
 ```
 

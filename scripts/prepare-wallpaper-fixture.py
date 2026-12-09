@@ -44,7 +44,7 @@ def main():
     sdk = Path(next(line.split("=", 1)[1] for line in
                     (deploy.ROOT / "local.properties").read_text().splitlines()
                     if line.startswith("sdk.dir=")))
-    build_tools = sdk / "build-tools/37.0.0"
+    build_tools = sdk / "build-tools/38.0.0-rc1"
     platform = sdk / "platforms/android-37.0/android.jar"
     package = "os.kei.home.wallpaper.fixture"
     installed = deploy.adb("shell", "dumpsys", "package", package)

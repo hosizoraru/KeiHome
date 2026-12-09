@@ -333,7 +333,7 @@ def main():
     check_health(args.evidence, capture_backend=args.capture_backend, serial=SERIAL)
     sdk = next(line.split("=", 1)[1] for line in (ROOT / "local.properties").read_text().splitlines()
                if line.startswith("sdk.dir="))
-    aapt = Path(sdk) / "build-tools/37.0.0/aapt2"
+    aapt = Path(sdk) / "build-tools/38.0.0-rc1/aapt2"
     badging = subprocess.check_output([str(aapt), "dump", "badging", str(args.apk)], text=True)
     metadata = re.search(r"package: name='([^']+)' versionCode='(\d+)'", badging)
     if not metadata or metadata[1] != PACKAGE:

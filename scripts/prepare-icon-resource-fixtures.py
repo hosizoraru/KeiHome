@@ -15,7 +15,7 @@ def main():
     args = parser.parse_args()
     sdk = Path(next(line.split("=", 1)[1] for line in (ROOT / "local.properties").read_text().splitlines()
                     if line.startswith("sdk.dir=")))
-    tools = sdk / "build-tools/37.0.0"
+    tools = sdk / "build-tools/38.0.0-rc1"
     platform = sdk / "platforms/android-37.0/android.jar"
 
     def write(root, name, text):

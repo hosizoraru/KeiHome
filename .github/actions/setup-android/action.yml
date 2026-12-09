@@ -5,7 +5,7 @@ inputs:
   java-version:
     description: JDK version for the consuming Gradle build
     required: false
-    default: '21'
+    default: '25'
   install-android:
     description: Whether to install the Android and native SDK packages
     required: false
@@ -33,7 +33,7 @@ runs:
         yes | sdkmanager --licenses >/dev/null || true
         sdkmanager --install \
           "platforms;android-37.2" \
-          "build-tools;37.0.0" \
+          "build-tools;38.0.0-rc1" \
           "ndk;30.0.16248370" \
           "cmake;4.1.2"
 

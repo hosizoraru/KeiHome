@@ -32,6 +32,7 @@ class KeiHomeAndroidApplicationPlugin : Plugin<Project> {
       namespace = "os.kei.hyper.home"
       compileSdk = 37
       compileSdkMinor = 2
+      buildToolsVersion = "38.0.0-rc1"
       // Resolve the pinned NDK from the configured Android SDK on each machine.
       ndkVersion = "30.0.16248370"
 

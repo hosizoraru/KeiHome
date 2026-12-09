@@ -181,10 +181,10 @@ flowchart LR
 
 ## ローカルビルドとドキュメント
 
-**JDK 21**（`:build-logic` は **JDK 17** ツールチェーン）・**Python 3**・**Gradle 9.9.3** および Android NDK / CMake を使用します。`ANDROID_HOME` または `local.properties` の `sdk.dir` に以下のパッケージを含む Android SDK を指定し、MIUIX スナップショット取得用に GitHub Packages の認証情報（`gpr.user` / `gpr.key` または `GITHUB_ACTOR` / `GITHUB_TOKEN`、要 `read:packages`）を設定してください。オプションの `.artifacts/` ColorOS パックが無いクリーンなチェックアウトでもそのままビルド可能です（詳細は [アプリのビルド手順](../app/README.md)）。
+**JDK 25**（`:build-logic` は **JDK 17** ツールチェーン）・**Python 3**・**Gradle 9.9.3** および Android NDK / CMake を使用します。`ANDROID_HOME` または `local.properties` の `sdk.dir` に以下のパッケージを含む Android SDK を指定し、MIUIX スナップショット取得用に GitHub Packages の認証情報（`gpr.user` / `gpr.key` または `GITHUB_ACTOR` / `GITHUB_TOKEN`、要 `read:packages`）を設定してください。オプションの `.artifacts/` ColorOS パックが無いクリーンなチェックアウトでもそのままビルド可能です（詳細は [アプリのビルド手順](../app/README.md)）。
 
 ```sh
-sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.0.0" \
+sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;38.0.0-rc1" \
   "ndk;30.0.16248370" "cmake;4.1.2"
 ```
 

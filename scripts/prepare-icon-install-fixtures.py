@@ -14,7 +14,7 @@ def main():
     args = parser.parse_args()
     sdk = Path(next(line.split("=", 1)[1] for line in (ROOT / "local.properties").read_text().splitlines()
                     if line.startswith("sdk.dir=")))
-    tools, platform = sdk / "build-tools/37.0.0", sdk / "platforms/android-37.0/android.jar"
+    tools, platform = sdk / "build-tools/38.0.0-rc1", sdk / "platforms/android-37.0/android.jar"
     for version, color in ((1, "#FFC63D48"), (2, "#FF286FD1")):
         out = args.output / str(version)
         resources = out / "res/drawable"

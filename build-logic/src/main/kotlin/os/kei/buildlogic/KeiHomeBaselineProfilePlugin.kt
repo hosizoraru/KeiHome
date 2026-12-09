@@ -22,6 +22,7 @@ class KeiHomeBaselineProfilePlugin : Plugin<Project> {
       namespace = "os.kei.hyper.home.baselineprofile"
       compileSdk = 37
       compileSdkMinor = 2
+      buildToolsVersion = "38.0.0-rc1"
       defaultConfig {
         minSdk = 37
         targetSdk = 37

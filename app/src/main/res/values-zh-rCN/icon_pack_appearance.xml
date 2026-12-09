@@ -9,7 +9,7 @@
     <string name="icon_pack_appearance_dim">夜间调暗</string>
     <string name="icon_pack_dark_dimming_title">深色模式下调暗图标</string>
     <string name="icon_pack_dark_dimming_summary">在深色模式下降低图标亮度，并自动涵盖未覆盖的应用图标。</string>
-    <string name="icon_pack_dark_dimming_help">深色模式下按 214/255 静态调暗符合条件的图标，白天保持原样，适合「仅调暗未适配深色图标的应用（保留已有深色图标的原样）」等按包烘焙场景；已加入「保持原图标」的应用及系统动态图标不受影响，下次导入或更新后生效。\n\n若希望不改图标包、不重新生成即可在深色模式下实时压暗桌面图标并自由拖动亮度滑块，请使用「桌面 → 深色模式设置」中的实时压暗开关。</string>
+    <string name="icon_pack_dark_dimming_help">深色模式下按 214/255 静态调暗符合条件的图标，白天保持原样，适合「仅调暗未适配深色图标的应用（保留已有深色图标的原样）」等按包烘焙场景；已加入「保持原图标」的应用及系统动态图标不受影响，下次导入或更新后生效。\n\n若希望不改图标包、不重新生成即可在深色模式下实时压暗桌面图标并自由拖动亮度滑块，请打开「桌面 → 深色模式设置 → 桌面图标与角标」。</string>
     <string name="icon_pack_dark_dimming_link_desktop_title">前往桌面图标与角标</string>
     <string name="icon_pack_dark_dimming_link_desktop_summary">不改图标包、不重新生成，按深色模式开关与滑块实时调暗系统桌面图标。</string>
     <string name="icon_pack_dark_dimming_scope_title">调暗生效范围</string>

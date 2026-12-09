@@ -104,6 +104,8 @@ bool BuildVerifiedDartImage(void*, VerifiedDartImage* out, bool compute_sha256) 
     out->valid = true;
     return true;
 }
+bool ResolveSmallFolderMaterial(const Arm64DartEntryIndex&, SmallFolderMaterial*) { return false; }
+bool InstallSmallFolderMaterial(const IconHighlightImage&, const SmallFolderMaterial&) { return false; }
 bool InstallIconHighlightForVerifiedImage(const VerifiedDartImage&) {
     ++other_profile_calls;
     kh_theme_materials_installed = highlight_ok ? 1u : 0u;

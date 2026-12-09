@@ -14,6 +14,7 @@ import sys
 import time
 
 from elf_fixture import Image, ROLES, masks
+from small_folder import check_folder
 
 ROOT = Path(__file__).resolve().parents[3]
 CPP = ROOT / "app/src/main/cpp"
@@ -38,6 +39,7 @@ def build(args):
     common = [args.cxx, "-std=c++17", "-O2", "-Wall", "-Wextra", "-Werror",
               "-fno-exceptions", "-fno-rtti", "-I", str(CPP)]
     subprocess.run(common + ["-shared", "-fPIC", str(CPP / "icon_highlight_profile.cpp"),
+                   str(CPP / "small_folder_material_profile.cpp"),
                    str(Path(__file__).with_name("test_api.cpp")), "-o", str(lib)], check=True)
     patch = args.output / "test_exact_patch"
     subprocess.run(common + [str(CPP / "arm64_exact_patch.cpp"),
@@ -50,6 +52,8 @@ def build(args):
     subprocess.run([str(args.ndk / "llvm-objcopy"), "-O", "binary",
                     "--only-section=.rodata.icon_highlight_bridge", str(asm), str(raw)], check=True)
     obj = C.CDLL(str(lib))
+    obj.kh_test_folder.argtypes = [C.c_void_p, C.c_size_t, C.POINTER(Range), C.c_size_t, C.c_void_p]
+    obj.kh_test_folder.restype = C.c_bool
     obj.kh_test_resolve.argtypes = [C.c_void_p, C.c_size_t, C.POINTER(Range), C.c_size_t,
                                    C.POINTER(Profile), C.POINTER(C.c_char_p)]
     obj.kh_test_resolve.restype = C.c_bool
@@ -224,6 +228,7 @@ def main():
         debug = path.with_name("debug.elf").read_bytes()
         assert debug == lzma.decompress(image.section(".gnu_debugdata")), path
         result = resolver_tests(lib, image, template)
+        result["small_folder"] = check_folder(lib.kh_test_folder, image, Range, path, args.payload)
         from test_unicorn import execute
         result["execution"] = execute(image, result["profile"], result["fields"], result.pop("bridge"))
         result["image"] = str(path)

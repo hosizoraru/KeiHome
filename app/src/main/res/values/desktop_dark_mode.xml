@@ -33,4 +33,8 @@
     <string name="launcher_icon_dimming_pack_overlap_note">Pack-level dark icon dimming is also enabled; keeping both on will stack both dimming passes.</string>
     <string name="launcher_icon_dimming_link_packs_title">Go to Icon packs</string>
     <string name="launcher_icon_dimming_link_packs_summary">Use pack-level dimming when importing/building if you want to dim only apps without dedicated dark artwork.</string>
+    <string name="launcher_label_badge_dimming_title">Dim app names and notification badges</string>
+    <string name="launcher_label_badge_dimming_summary">Soften bright app names and badge colors in dark mode.</string>
+    <string name="launcher_label_badge_dimming_help">Applies to desktop app names, badge numbers and badge backgrounds. Dark text selected for bright wallpapers keeps its original color.</string>
+    <string name="launcher_label_badge_dimming_unavailable">The current launcher does not support dimming names and badges.</string>
 </resources>

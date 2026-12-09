@@ -154,7 +154,9 @@ internal fun desktopIconDimmingStatus(
   val expectedActive = choice != null && choice.enabled && isDarkMode
   val expectedByte = if (expectedActive) choice.brightnessByte else 255
   return desktopReceiverStatus(runtime, report, supported,
-    choice != null && report?.acknowledgesIconDimming(expectedActive, expectedByte) == true)
+    choice != null && report?.acknowledgesIconDimming(expectedActive, expectedByte) == true &&
+      (report.launcherLabelBadgeDimmingActive == (isDarkMode && choice.dimLabelsAndBadges) ||
+        (!choice.dimLabelsAndBadges && report.launcherLabelBadgeDimmingActive == null)))
 }
 
 internal fun desktopMamlZipShareStatus(

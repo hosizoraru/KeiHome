@@ -49,6 +49,7 @@ internal fun LauncherIconDimmingSettingsCard(model: HomeViewModel) {
   val now = android.os.SystemClock.elapsedRealtime()
   val version = BuildConfig.VERSION_CODE.toLong()
   val supported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.ICON_DIMMING)
+  val labelBadgeSupport = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.LABEL_BADGE_DIMMING)
   val isDarkMode = (LocalConfiguration.current.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
     Configuration.UI_MODE_NIGHT_YES
   val effectiveChoice = state.pending ?: state.saved ?: LauncherIconDimmingChoice()
@@ -159,6 +160,17 @@ internal fun LauncherIconDimmingSettingsCard(model: HomeViewModel) {
           }
         }
       }
+      Os4ExplainedSwitchPreference(
+        title = stringResource(R.string.launcher_label_badge_dimming_title),
+        summary = stringResource(if (labelBadgeSupport == false) R.string.launcher_label_badge_dimming_unavailable
+          else R.string.launcher_label_badge_dimming_summary),
+        explanation = stringResource(R.string.launcher_label_badge_dimming_help),
+        checked = effectiveChoice.dimLabelsAndBadges,
+        enabled = !state.saving && (labelBadgeSupport == true && controlsEnabled ||
+          labelBadgeSupport == false && effectiveChoice.dimLabelsAndBadges && inScope && state.saved != null),
+        tag = "desktop.dark-mode.label-badge-dimming",
+        onCheckedChange = { model.launcherIconDimming.save(effectiveChoice.copy(dimLabelsAndBadges = it)) },
+      )
       DesktopSettingProgress(status, tag = "desktop.feature.icon-dimming.progress")
       Os4AnimatedVisibility(visible = state.failed && inScope, label = "launcher-icon-dimming-retry") {
         BasicComponent(

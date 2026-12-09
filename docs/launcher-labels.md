@@ -5,6 +5,29 @@ long names, and two lines. The saved default is the system behavior. The two-lin
 choice uses the launcher's existing title-line and line-height calculation; an
 arbitrarily long name can still exceed two lines.
 
+## Dark-mode app names and badges
+
+The independent switch under Desktop → Dark mode settings defaults to off. A
+supported phone launcher scales the RGB components of bright app names and
+both notification badge colors to 87.5% at widget construction. It preserves
+wallpaper-selected dark text, alpha and color space. The regular icon brightness
+slider and this switch share one native policy renewal and one change-triggered
+refresh. The launcher owns the badge count, visibility and repaint schedule.
+
+The digit reuses the fresh `Color` returned by `withAlpha`. A bright title or
+badge background can allocate one 48-byte young `Color` per build. An inactive
+policy allocates nothing. Shared colors never change, and a full young space
+retains the original color for that build. No layer, full-screen filter or
+per-frame callback is added. The launcher advertises the switch only after the
+title and both badge stores are verified and installed. The capability is
+phone-only. Older payloads still receive their original icon brightness policy.
+
+Run `scripts/tests/launcher-labels/test_dimming_bridge.py` with the unstripped
+ARM64 `.so` and the native-test Python environment (Unicorn and pyelftools) to
+check components, allocations, flags and register preservation. On a phone check
+`1 → 2 → cleared`, a wallpaper that selects dark text, single-line/two-line/
+marquee labels, and restoring light mode. Host checks do not measure frame time.
+
 The scrolling path targets ordinary `ShortcutIconWidget` application labels.
 It reuses the resident launcher's `Marquee` widget, original text/style and
 measured available width. Short names retain the native `Text`. The decision

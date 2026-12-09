@@ -33,4 +33,8 @@
     <string name="launcher_icon_dimming_pack_overlap_note">アイコンパック側のダークモード減光も有効です。併用すると二重に暗くなるため、用途に応じてどちらか一方の選択をおすすめします。</string>
     <string name="launcher_icon_dimming_link_packs_title">アイコンパック設定へ移動</string>
     <string name="launcher_icon_dimming_link_packs_summary">ダークアイコン未対応アプリだけをパック生成時に暗くしたい場合は、アイコンパック側の減光をご利用ください。</string>
+    <string name="launcher_label_badge_dimming_title">アプリ名と通知バッジを暗くする</string>
+    <string name="launcher_label_badge_dimming_summary">ダークモードで明るいアプリ名と通知バッジの輝度を抑えます。</string>
+    <string name="launcher_label_badge_dimming_help">バッジの数字と背景を一緒に暗くします。明るい壁紙に合わせた暗い文字色はそのまま表示します。</string>
+    <string name="launcher_label_badge_dimming_unavailable">現在のランチャーはアプリ名と通知バッジの減光に対応していません。</string>
 </resources>

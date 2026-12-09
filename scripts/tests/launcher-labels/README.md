@@ -4,8 +4,7 @@ The fixtures are the user's exact launcher libraries, kept outside version
 control. The resolver uses mapped instruction contracts, without reading symbols.
 The symbol/debugdata files used during research are independent role oracles.
 
-The durable inventory is `fixtures.json`: 7722, 8593, 8602, 8604, 8607, 9209,
-9226, 9239 and 9248. Each exact ELF lives at
+The durable inventory is `fixtures.json`. Each exact ELF lives at
 `.artifacts/inputs/launchers/<version>/libapp.so`, next to its unpacked
 `debug.elf`. No fixture is copied into version control.
 
@@ -63,8 +62,7 @@ python scripts/tests/launcher-labels/test_bridge.py \
   .artifacts/inputs/launchers/9239/libapp.so
 ```
 
-The suite has 686 execution cases per fixture (6,174 for the full nine-fixture
-inventory). These stub the original Dart measurement, prefix, allocation,
+The bridge cases stub the original Dart measurement, prefix, allocation,
 constructor, fade, visibility, editing and title-refresh callees. They assert original return
 PCs, tagged roots, simulated relocation during multiple calls, prefix-dependent
 width boundaries, preference changes, native pressure fallbacks and unchanged VM

@@ -21,7 +21,7 @@ def check_folder(resolve, image, range_type, path, payload):
     admitted = matches()
     # This is the fixture oracle, independent of the production resolver.
     assert admitted == (path.parent.name in {
-        "9209", "9226", "9239", "9248", "9258", "9259", "9261", "9263", "0308", "0311", "0330",
+        "9209", "9226", "9239", "9248", "9258", "9259", "9261", "9263", "0308", "0311", "0330", "0338",
     }), path
     if not admitted:
         return {"admitted": False}

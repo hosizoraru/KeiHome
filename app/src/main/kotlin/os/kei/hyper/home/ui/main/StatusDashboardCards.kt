@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -260,18 +261,21 @@ internal fun DashboardActivePackCard(
       ) {
         Os4IconBadge(sourceIcon, sourceTint, size = 30.dp, cornerRadius = 9.dp, iconSize = 16.dp)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-          Row(
+          FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
           ) {
             Text(
-              stringResource(R.string.icon_pack_active),
+              stringResource(R.string.icon_pack_active), Modifier.align(Alignment.CenterVertically),
               style = MiuixTheme.textStyles.footnote2,
               color = MiuixTheme.colorScheme.onSurfaceSecondary,
-              maxLines = 1,
             )
-            if (sourceLabel != null) {
-              MetadataPill(sourceLabel, sourceTint, compact = true)
+            if (sourceLabel != null) MetadataPill(sourceLabel, sourceTint,
+              Modifier.align(Alignment.CenterVertically), compact = true)
+            if (appliedAtMillis != null) {
+              val relative = dashboardRelativeTime(dashboardAgeMinutes(appliedAtMillis))
+              Text(stringResource(R.string.pack_applied_ago, relative), Modifier.align(Alignment.CenterVertically),
+                style = MiuixTheme.textStyles.footnote2, color = MiuixTheme.colorScheme.onSurfaceSecondary)
             }
           }
           Text(
@@ -311,13 +315,6 @@ internal fun DashboardActivePackCard(
         if (resolvedVersion != null) {
           MetadataPill(
             stringResource(R.string.icon_pack_version_label, resolvedVersion),
-            MiuixTheme.colorScheme.onSurfaceSecondary,
-          )
-        }
-        if (appliedAtMillis != null) {
-          val relative = dashboardRelativeTime(dashboardAgeMinutes(appliedAtMillis))
-          MetadataPill(
-            stringResource(R.string.pack_applied_ago, relative),
             MiuixTheme.colorScheme.onSurfaceSecondary,
           )
         }

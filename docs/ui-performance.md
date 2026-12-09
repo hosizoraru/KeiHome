@@ -165,3 +165,23 @@ not need this workaround. Actual app recordings repeat the same distant/rapid cl
   - `app/src/release/generated/baselineProfiles/startup-prof.txt`: `24,087` unique HRF rules (`48,240` raw; `4,355` `os.kei.hyper.home.*`, `2,879` `top.yukonga.miuix.kmp.*`), with `startup ⊆ baseline` (`0` missing keys, `0` missing `HSP` flags) verified.
   - Compiled release APK (`1.21.0+g1c67e7d.b1118.dirty`, `versionCode=121001118`): `assets/dexopt/baseline.prof` increased from `12,195` bytes (library defaults only) to `14,508` bytes (`baseline.profm` `1,092` bytes), with `ProfileInstallReceiver` and `<profileable>` verified absent from the merged `release` manifest and zero `androidx.benchmark` / `uiautomator` entries in `third-party-dependencies.tsv`.
   - Note: this documents profile coverage and compiled APK packaging only, not a before/after Macrobenchmark `StartupTimingMetric` / `FrameTimingMetric` comparison.
+
+### 1.22.0 on pandora · 2026-12-10
+
+The collection ran on a Xiaomi 17 Pro with API 37, `OS4.0.8.0.XBLCNXM` and
+Home `801030338`. Both `startup` and `userJourneys` passed. The startup journey
+ends on the status overview. The navigation journey opens Runtime, Apps, the
+icon-pack library, the wallpaper, icon/badge and app launch pages in dark mode
+settings, Release notes, and Open-source notices. It checks for a control on
+each dark mode subpage before returning. Page navigation leaves the settings intact.
+
+| Collected rules | Raw | Unique | KeiHome | MIUIX |
+| --- | ---: | ---: | ---: | ---: |
+| Baseline | 119,712 | 35,395 | 8,622 | 5,085 |
+| Startup | 49,662 | 24,831 | 5,412 | 2,928 |
+
+The collector verified that every startup rule and flag is present in the
+baseline. The baseline includes `WallpaperDimmingSettingsCardKt`,
+`LauncherIconDimmingSettingsCardKt`, `SplashAppearanceSettingsCardKt` and
+`ReleaseNotesScreenKt`. Build and collection output is archived locally in
+`.artifacts/research/release-1220/collection.log`.

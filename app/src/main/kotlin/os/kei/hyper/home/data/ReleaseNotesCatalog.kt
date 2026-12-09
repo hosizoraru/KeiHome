@@ -20,6 +20,8 @@ internal object ReleaseNotesCatalog {
   val releases: List<ReleaseNote> = listOf(
     ReleaseNote(
       version = "1.22.0",
+      tag = "v1.22.0",
+      committedAt = "2026-12-10T02:32:07+08:00",
       introduction = R.string.release_notes_1_22_0_introduction,
       changes = R.array.release_notes_1_22_0_changes,
       footnote = R.string.release_notes_1_22_0_footnote,

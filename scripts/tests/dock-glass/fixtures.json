@@ -61,5 +61,10 @@
     "inner": "0x138dfe4",
     "outer": "0x138d79c",
     "phone_size": "0x3a0"
+  },
+  "0338": {
+    "inner": "0x138a9e0",
+    "outer": "0x138a198",
+    "phone_size": "0x3a0"
   }
 }

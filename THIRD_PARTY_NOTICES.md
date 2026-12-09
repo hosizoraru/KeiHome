@@ -88,10 +88,10 @@ and historical licenses are presented separately from current dependencies.
 
 KeiHome uses `miuix-icons-symbol`, `miuix-squircle`, `miuix-core`, `miuix-ui`,
 `miuix-nav`, `miuix-glass`, `miuix-preference`, `miuix-blur` and `miuix-material`
-under Apache 2.0. The current pinned snapshot is `0.9.5-02da3840-SNAPSHOT`.
+under Apache 2.0. The current pinned snapshot is `0.9.5-aae541d3-SNAPSHOT`.
 The full Apache 2.0 text is bundled as `assets/licenses/Apache-2.0.txt`.
 
-Source: <https://github.com/compose-miuix-ui/miuix/tree/02da3840>
+Source: <https://github.com/compose-miuix-ui/miuix/tree/aae541d36e6c2bffa89a263dd5da1ace993ac6f7>
 
 ## AndroidX, Compose, Kotlin and supporting libraries
 

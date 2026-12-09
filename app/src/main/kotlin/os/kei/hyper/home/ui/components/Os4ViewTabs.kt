@@ -74,8 +74,8 @@ private fun Os4NativeTabs(
   surfaceAlpha: Float?,
 ) {
   if (items.isEmpty()) return
-  // Inline tabs are inside the page recording. Sampling that recording creates
-  // a RenderNode cycle; use a leaf surface backdrop for the native glass material.
+  // MIUIX skips sampling an ancestor that captures these inline tabs.
+  // Supply the themed surface so the track still has a backdrop.
   val surface = MiuixTheme.colorScheme.surfaceContainer
   val surfaceBackdrop = remember(surface) { TabSurfaceBackdrop(surface) }
   val selected = selectedIndex.coerceIn(items.indices)

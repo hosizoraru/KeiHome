@@ -68,7 +68,7 @@ class GlassInteractionsUiTest {
   @Test fun inlineTabsRemainDrawableInsideTheRecordedPage() {
     compose.setContent {
       KeiHomeTheme {
-        val backdrop = rememberLayerBackdrop { drawContent() }
+        val backdrop = rememberLayerBackdrop()
         KeiHomeScaffold(backdrop = backdrop) {
           Box(Modifier.fillMaxSize().layerBackdrop(backdrop)) {
             Os4ViewTabs(listOf("Light", "Dark", "Compare"), 2, {},
@@ -269,7 +269,7 @@ class GlassInteractionsUiTest {
     compose.setContent {
       host.Provide {
         KeiHomeTheme {
-          val backdrop = rememberLayerBackdrop { drawContent() }
+          val backdrop = rememberLayerBackdrop()
           KeiHomeScaffold(Modifier.fillMaxSize(), backdrop = backdrop) {
             Box(Modifier.fillMaxSize().layerBackdrop(backdrop))
             Os4DetailsSheet(

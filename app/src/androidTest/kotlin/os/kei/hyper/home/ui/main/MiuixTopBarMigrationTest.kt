@@ -191,7 +191,7 @@ class MiuixTopBarMigrationTest {
     var observedScrolled: Boolean? = null
     rule.setContent {
       KeiHomeTheme {
-        val backdrop = rememberLayerBackdrop { drawContent() }
+        val backdrop = rememberLayerBackdrop()
         state = rememberTopAppBarState()
         val behavior = MiuixScrollBehavior(state)
         KeiHomeScaffold(

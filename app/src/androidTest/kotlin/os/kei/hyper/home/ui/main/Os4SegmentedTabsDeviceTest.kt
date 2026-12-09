@@ -102,7 +102,7 @@ class Os4SegmentedTabsDeviceTest {
         LocalDensity provides Density(density.density, if (large) 1.6f else 1f)) {
         MiuixTheme(controller = controller) {
           val surface = MiuixTheme.colorScheme.surface
-          val source = rememberLayerBackdrop { drawRect(surface); drawContent() }
+          val source = rememberLayerBackdrop(backgroundColor = surface)
           val selectors: @Composable () -> Unit = {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
               Os4ViewTabs(views, view, { view = it; viewEvents += it }, Modifier.testTag("segmented.views"))
@@ -208,7 +208,7 @@ class Os4SegmentedTabsDeviceTest {
       MiuixTheme(controller = controller) {
         val density = LocalDensity.current
         val shadow = GlassShadows.Float
-        val source = rememberLayerBackdrop { drawRect(Color.White); drawContent() }
+        val source = rememberLayerBackdrop(backgroundColor = Color.White)
         haloPx = ceil((shadow.radius + maxOf(abs(shadow.offsetX), abs(shadow.offsetY))) /
           GlassDefaults.SourceDensity * density.density).toInt() + 1
         val halo = with(density) { haloPx.toDp() }

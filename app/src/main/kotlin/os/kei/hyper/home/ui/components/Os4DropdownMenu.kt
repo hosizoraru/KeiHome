@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -76,7 +77,8 @@ internal fun OverlayIconCascadingDropdownMenu(
   val anchorModifier = modifier.glassPopupAnchor(anchor, cornerRadius = buttonSize / 2)
   if (backdrop != null && hasItems) {
     GlassIconButton(onClick = onClick, modifier = anchorModifier.semantics { role = Role.Button },
-      backdrop = backdrop, style = style, size = buttonSize) {
+      backdrop = backdrop, style = style, size = buttonSize,
+      fill = Color.Transparent, stroke = null, shadow = null) {
       Box(Modifier.glassPopupAnchorContent(anchor)) { content() }
     }
   } else {

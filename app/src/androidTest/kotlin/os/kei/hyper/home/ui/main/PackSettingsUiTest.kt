@@ -207,19 +207,28 @@ class PackSettingsUiTest {
     rule.runOnIdle { width = 900.dp }
     rule.onNodeWithTag("adaptive.rail").assertIsDisplayed()
     selectShortcut(MainShortcut.DARK_MODE, "desktop.page.dark-mode")
-    val statusBarTools = rule.onNodeWithTag("desktop.dark-mode.tools")
     val orderedRows = buildList {
       if (supportsSystemDarkStyle()) add("desktop.dark-mode.system-style")
       if (supportsLowBrightnessContrast()) add("dark-mode.low-contrast.switch")
-      add("wallpaper-dimming.switch")
-      add("wallpaper-presets.open")
-      add("splash-appearance.switch")
-      add("desktop.dark-mode.tools")
+      addAll(DarkModePage.entries.map { "desktop.dark-mode.${it.route}" })
     }
     val positions = orderedRows.map { rule.onNodeWithTag(it).getUnclippedBoundsInRoot().top }
     assertTrue("Dark mode rows must follow their group order",
       positions.zipWithNext().all { (above, below) -> above < below })
-    statusBarTools.performScrollTo().assertIsDisplayed().performClick()
+    val controls = mapOf(
+      DarkModePage.WALLPAPER to listOf("wallpaper-dimming.switch", "wallpaper-presets.open"),
+      DarkModePage.ICONS to listOf("desktop.dark-mode.icon-dimming", "desktop.dark-mode.label-badge-dimming"),
+      DarkModePage.SPLASH to listOf("splash-appearance.switch"),
+    )
+    controls.forEach { (page, tags) ->
+      tags.forEach { rule.onNodeWithTag(it).assertDoesNotExist() }
+      rule.onNodeWithTag("desktop.dark-mode.${page.route}").performScrollTo().performClick()
+      waitForTag("desktop.page.dark-mode.${page.route}")
+      tags.forEach { rule.onNodeWithTag(it).performScrollTo().assertIsDisplayed() }
+      back()
+      waitForTag("desktop.page.dark-mode")
+    }
+    rule.onNodeWithTag("desktop.dark-mode.tools").performScrollTo().performClick()
     waitForTag("desktop.page.tools")
     back()
     waitForTag("desktop.page.dark-mode")

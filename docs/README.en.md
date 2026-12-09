@@ -71,7 +71,7 @@ KeiHome is built with **Kotlin, Jetpack Compose, MIUIX (OS4 Glass)**, and **libx
 
 ### Launcher, Dark Mode & Gesture Bar
 
-- **Real-time dark-mode desktop icon dimming (no pack rebuilds)**: A native toggle and **50%–95% brightness slider** under **Desktop → Dark mode settings** dims home grid icons, Dock, closed folder previews, big icons, and dynamic icons strictly inside System Launcher while dark mode is active—automatically restoring full brightness in Light mode without altering icon packs or other apps.
+- **Real-time dark-mode desktop icon dimming (no pack rebuilds)**: A native toggle and **50%–95% brightness slider** under **Desktop → Dark mode settings → Desktop icons and badges** dims home grid icons, Dock, closed folder previews, big icons, and dynamic icons strictly inside System Launcher while dark mode is active—automatically restoring full brightness in Light mode without altering icon packs or other apps.
 - **5 OLED splash dark styles**: Choose between Enhanced (`#000000`), Deep charcoal (`#121212`), Medium (`#181818`), Gentle (`#303030`), and Warm dark (`#1C1814`) with instant swatch previews.
 - **HyperOS 4 Bionics glass gesture bar & launcher tools**: Hide the gesture handle exclusively on the Home screen, fine-tune Dock glass/corners/layout, dim wallpapers without lock-screen bleed-through, auto-recover status-bar contrast after wallpaper updates, and opt into Bilibili home-tab edge-to-edge sync. [Launcher settings](desktop-navigation.md) · [Gesture bar integration](gesture-navigation-backdrop.md)
 
@@ -146,7 +146,7 @@ KeiHome declares static scopes in `META-INF/xposed/scope.list` and guides author
 <details>
 <summary><b>1. What is the difference between live desktop icon dimming and pack-level dark dimming?</b></summary>
 
-- **Live desktop icon dimming** (**Desktop → Dark mode settings**): Leaves every icon pack untouched and affects **only System Launcher** (grid, Dock, folders, big & dynamic icons) while system dark mode is active, with a live `50%–95%` brightness slider.
+- **Live desktop icon dimming** (**Desktop → Dark mode settings → Desktop icons and badges**): Leaves every icon pack untouched and affects **only System Launcher** (grid, Dock, folders, big & dynamic icons) while system dark mode is active, with a live `50%–95%` brightness slider.
 - **Pack-level dark dimming** (**Icon Packs → pack settings**): Statically bakes `214/255` brightness into generated/exported packs for dark mode (keeping daylight intact) and can target only apps without dedicated dark icons—taking effect across Notifications, Settings, and Share sheets too. Both explanation sheets provide one-tap quick-jump links to each other.
 
 </details>

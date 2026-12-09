@@ -7,7 +7,7 @@ arbitrarily long name can still exceed two lines.
 
 ## Dark-mode app names and badges
 
-The independent switch under Desktop → Dark mode settings defaults to off. A
+The independent switch under Desktop → Dark mode settings → Desktop icons and badges defaults to off. A
 supported phone launcher scales the RGB components of bright app names and
 both notification badge colors to 87.5% at widget construction. It preserves
 wallpaper-selected dark text, alpha and color space. The regular icon brightness

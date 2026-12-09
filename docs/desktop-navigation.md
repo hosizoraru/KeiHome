@@ -6,12 +6,15 @@ Desktop is a category overview rather than a full settings form:
 | --- | --- | --- |
 | Overview | Category navigation | Launcher connection only |
 | Dock | Material, corners, height, spacing and offsets | Dock acknowledgement and capability only |
-| Appearance | Search-bar material, label display, light/dark wallpaper presets and dark-mode wallpaper dimming | Search material and label acknowledgements and capabilities |
-| Icons and launch screens | Icon mask/effects, launch-background adaptation | Each control's saved value, availability and read/write failures |
+| Appearance | Search-bar material and label display | Search material and label acknowledgements and capabilities |
+| Dark mode settings | System dark style and low-brightness contrast, with links to Wallpaper, Desktop icons and badges, App launch, and Status bar color inversion | Each page reads its own settings. Desktop icons and badges also reads the launcher acknowledgement. |
+| Icons and launch screens | Icon material and splash icons | Each control's saved value, availability and read/write failures |
 
-The last two controls moved from Settings > System and Hook. Their persisted
-keys and Hook behavior are unchanged. Global Settings search still finds their
-existing controls; the normal scope page contains no functional switches.
+Wallpaper contains dimming style, strength and the light/dark preset pair. Desktop
+icons and badges contains icon brightness and the independent label/badge switch.
+App launch contains splash background adaptation and its dark style. Settings
+search and icon-pack dimming help can open Desktop icons and badges directly.
+Back returns to the entry point that opened the page.
 
 Settings > Scope authorization is a read-only scope viewer, with authorization
 refresh and an external module-manager shortcut. Grant requests remain available

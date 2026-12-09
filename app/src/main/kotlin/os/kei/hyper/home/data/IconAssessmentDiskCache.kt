@@ -90,47 +90,30 @@ internal object IconAssessmentDiskCache {
 
   fun slot(userSerial: Long, packageName: String): String = "$userSerial:$packageName"
 
-  private val resourceDirsField by lazy {
-    runCatching { android.content.pm.ApplicationInfo::class.java.getField("resourceDirs") }.getOrNull()
-  }
-  private val overlayPathsField by lazy {
-    runCatching { android.content.pm.ApplicationInfo::class.java.getField("overlayPaths") }.getOrNull()
-  }
-
-  fun statOverlayResourceDirs(app: android.content.pm.ApplicationInfo): List<OverlayFileIdentity> {
-    val combined = ArrayList<String>()
-    (runCatching { resourceDirsField?.get(app) as? Array<*> }.getOrNull())
-      ?.mapNotNullTo(combined) { it as? String }
-    (runCatching { overlayPathsField?.get(app) as? Array<*> }.getOrNull())
-      ?.mapNotNullTo(combined) { it as? String }
-    return statOverlayResourceDirs(if (combined.isEmpty()) null else combined.toTypedArray())
-  }
-
-  fun statOverlayResourceDirs(paths: Array<String>?): List<OverlayFileIdentity> {
-    if (paths == null || paths.isEmpty()) return emptyList()
-    return paths.asSequence()
-      .filter { it.isNotBlank() }
-      .distinct()
-      .sorted()
-      .map { name ->
-        try {
-          val attrs = Files.readAttributes(
-            Paths.get(name),
-            BasicFileAttributes::class.java,
-            LinkOption.NOFOLLOW_LINKS,
-          )
-          OverlayFileIdentity(
-            path = name,
-            size = attrs.size(),
-            modifiedNanos = attrs.lastModifiedTime().to(TimeUnit.NANOSECONDS),
-            fileKey = attrs.fileKey()?.toString(),
-          )
-        } catch (_: Exception) {
-          OverlayFileIdentity(path = name, size = -1L, modifiedNanos = -1L, fileKey = null)
-        }
+  fun statOverlayResourceDirs(app: android.content.pm.ApplicationInfo,
+    stat: (String) -> OverlayFileIdentity = ::statOverlayFile): List<OverlayFileIdentity> {
+    // ApplicationInfo's public dump includes both overlay lists on our supported Android builds.
+    // Keep only these two lines. ResourcesManager resolves overlayPaths first, then legacy APKs.
+    var overlays = emptyList<String>()
+    var legacy = emptyList<String>()
+    app.dump({ line ->
+      when {
+        line.startsWith("overlayPaths=[") -> overlays = overlayList(line)
+        line.startsWith("resourceDirs=[") -> legacy = overlayList(line)
       }
-      .toList()
+    }, "")
+    return (overlays + legacy).distinct().map(stat)
   }
+
+  fun statOverlayFile(name: String): OverlayFileIdentity = try {
+    val attrs = Files.readAttributes(Paths.get(name), BasicFileAttributes::class.java, LinkOption.NOFOLLOW_LINKS)
+    OverlayFileIdentity(name, attrs.size(), attrs.lastModifiedTime().to(TimeUnit.NANOSECONDS), attrs.fileKey()?.toString())
+  } catch (_: Exception) {
+    OverlayFileIdentity(name, -1L, -1L, null)
+  }
+
+  private fun overlayList(line: String): List<String> =
+    line.substringAfter('[').removeSuffix("]").split(", ").filter(String::isNotBlank)
 
   fun computeKeyHash(key: KeyComponents): String {
     val bytes = ByteArrayOutputStream(512)

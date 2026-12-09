@@ -198,6 +198,11 @@ original state, and dims eligible leaves individually. A layer with an explicit 
 its filter. An affected older export shows the existing reapply notice so its stored night artwork can
 be regenerated. Historical generation schemas remain readable.
 
+The installed-app scan fingerprints both `overlayPaths` and `resourceDirs` from the public
+`ApplicationInfo.dump` output. The effective sequence starts with `overlayPaths`, followed by legacy
+paths that were absent there. Priority changes and fabricated overlay paths therefore participate in
+the disk key. Each profile scan shares file metadata reads across packages for that scan only.
+
 ## Monet coverage and application
 
 Pixel / AOSP and ColorOS Inspiration select a palette. Both use the same

@@ -190,6 +190,7 @@ class InstalledIconScanner internal constructor(
       PackageManager.PackageInfoFlags.of(0)) else emptyList()
     val infos = installed.associateBy { it.packageName }
     val packageNames = (launched.keys + infos.keys).toList()
+    val overlayFiles = java.util.concurrent.ConcurrentHashMap<String, OverlayFileIdentity>()
 
     return BoundedScanExecutor.mapNotNullOrdered(
       items = packageNames,
@@ -215,6 +216,7 @@ class InstalledIconScanner internal constructor(
         app = app,
         revision = revision,
         overlayRevision = overlayRevision,
+        statOverlay = { path -> overlayFiles.computeIfAbsent(path, IconAssessmentDiskCache::statOverlayFile) },
         checkCancelled = workerCheck,
       )
     }
@@ -268,6 +270,7 @@ class InstalledIconScanner internal constructor(
     app: ApplicationInfo,
     revision: Long,
     overlayRevision: Long,
+    statOverlay: (String) -> OverlayFileIdentity = IconAssessmentDiskCache::statOverlayFile,
     checkCancelled: () -> Unit,
   ): InstalledIconCapability {
     checkCancelled()
@@ -287,7 +290,7 @@ class InstalledIconScanner internal constructor(
         }
       } else null
       val overlayResourceDirs = if (apk != null) {
-        IconAssessmentDiskCache.statOverlayResourceDirs(app)
+        IconAssessmentDiskCache.statOverlayResourceDirs(app, statOverlay)
       } else emptyList()
       val activityPairs = sourceActivities.map { activity -> activity.name to activity.iconResource }
       val key = apk?.let {

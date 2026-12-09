@@ -166,6 +166,14 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     field = MutableStateFlow(false)
   val deviceEnvironment: StateFlow<AboutDeviceDetails?>
     field = MutableStateFlow(null)
+  private var deviceEnvironmentRead: Job? = null
+
+  private fun refreshDeviceEnvironment() {
+    deviceEnvironmentRead?.cancel()
+    deviceEnvironmentRead = viewModelScope.launch {
+      deviceEnvironment.value = withContext(Dispatchers.IO) { loadAboutDeviceDetails(getApplication()) }
+    }
+  }
 
   val framework: StateFlow<FrameworkUiState>
     field = MutableStateFlow(FrameworkUiState(checking = true))
@@ -373,6 +381,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
       if (installedPackChanged) packRepository.invalidateInstalled()
     },
     onRefreshIconPacks = { viewModelScope.launch { packImportCoordinator.readIconPacks() } },
+    onLauncherPackageChanged = ::refreshDeviceEnvironment,
   )
 
   val apps: StateFlow<AppsUiState> get() = appsCoordinator.apps
@@ -430,9 +439,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   init {
     viewModelScope.launch(Dispatchers.IO) { preferences.preloadSystemIconFallbacks() }
     viewModelScope.launch { initialActivation.preload() }
-    viewModelScope.launch {
-      deviceEnvironment.value = withContext(Dispatchers.IO) { loadAboutDeviceDetails(application) }
-    }
+    refreshDeviceEnvironment()
     viewModelScope.launch {
       browserSource.filterNotNull().collectLatest {
         val active = runtime.value.report?.iconTheme?.localId ?: return@collectLatest

@@ -53,6 +53,7 @@ internal class AppsInventoryCoordinator(
   private val onInvalidatePackagePreviews: (Set<PackageRefreshTarget>, Boolean) -> Unit,
   private val onInstalledPacksInvalidated: (Boolean) -> Unit,
   private val onRefreshIconPacks: () -> Unit,
+  onLauncherPackageChanged: () -> Unit,
 ) {
   private data class StatusAppSummaryInput(
     val capabilities: List<InstalledIconCapability>?,
@@ -87,7 +88,10 @@ internal class AppsInventoryCoordinator(
 
   private val packageObserver = PackageChangeObserver(
     application, Handler(Looper.getMainLooper()),
-    onPackageChanged = { name, user -> packageChanged(name, user) },
+    onPackageChanged = { name, user ->
+      if (name == "com.miui.home" && user == android.os.Process.myUserHandle()) onLauncherPackageChanged()
+      packageChanged(name, user)
+    },
   ) {}
 
   private val overlayObserver = IconOverlayObserver(

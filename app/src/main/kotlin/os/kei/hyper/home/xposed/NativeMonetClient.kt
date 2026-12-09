@@ -117,12 +117,12 @@ internal sealed class LauncherBridgeCommand(
     override fun encodeWireRequest(): ByteArray = NativeMonetProtocol.launcherGlassPairRequest(policy)
   }
 
-  data class SetIconDimming(val enabled: Boolean, val brightnessByte: Int) : LauncherBridgeCommand(
+  data class SetIconDimming(val enabled: Boolean, val brightnessByte: Int, val dimLabelsAndBadges: Boolean = false) : LauncherBridgeCommand(
     channel = BridgeChannel.ICON_DIMMING,
     readinessCapability = NativeMonetProtocol.ICON_DIMMING_CAPABILITY,
   ) {
     override fun encodeWireRequest(): ByteArray =
-      NativeMonetProtocol.iconDimmingRequest(enabled, brightnessByte)
+      NativeMonetProtocol.iconDimmingRequest(enabled, brightnessByte, dimLabelsAndBadges)
   }
 
   data class SetMamlZipShare(val enabled: Boolean) : LauncherBridgeCommand(
@@ -674,11 +674,11 @@ internal object NativeMonetProtocol {
     return header(flags = LAUNCHER_GLASS_PAIR, foreground = policy, background = 0, count = 0).array()
   }
 
-  fun iconDimmingRequest(enabled: Boolean, brightnessByte: Int): ByteArray {
+  fun iconDimmingRequest(enabled: Boolean, brightnessByte: Int, dimLabelsAndBadges: Boolean = false): ByteArray {
     if (enabled) require(brightnessByte in 128..255)
     else require(brightnessByte in 0..255)
     return header(flags = ICON_DIMMING, foreground = if (enabled) 1 else 0,
-      background = brightnessByte, count = 0).array()
+      background = brightnessByte, count = if (dimLabelsAndBadges) 1 else 0).array()
   }
 
   fun mamlZipShareRequest(enabled: Boolean): ByteArray =
@@ -783,7 +783,16 @@ internal object NativeMonetProtocol {
             LAUNCHER_GLASS_CAPABILITY
           } else LAUNCHER_GLASS_CAPABILITY or LAUNCHER_GLASS_PAIR_CAPABILITY
         }
-        ICON_DIMMING -> ICON_DIMMING_CAPABILITY
+        ICON_DIMMING -> {
+          // A resident older payload can still accept the independent icon brightness.
+          if (capabilities and LauncherRuntimeCapabilities.LABEL_BADGE_DIMMING == 0 &&
+            ByteBuffer.wrap(request).order(ByteOrder.LITTLE_ENDIAN).getInt(5 * Int.SIZE_BYTES) == 1) {
+            outgoing = request.copyOf().also { legacyRequest ->
+              ByteBuffer.wrap(legacyRequest).order(ByteOrder.LITTLE_ENDIAN).putInt(5 * Int.SIZE_BYTES, 0)
+            }
+          }
+          ICON_DIMMING_CAPABILITY
+        }
         MAML_ZIP_SHARE -> MAML_ZIP_SHARE_CAPABILITY
         MAML_ZIP_RELEASE -> MAML_ZIP_RELEASE_CAPABILITY
         BG_THREAD_PRIORITY -> BG_THREAD_PRIORITY_CAPABILITY

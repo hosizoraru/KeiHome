@@ -85,15 +85,15 @@ class RuntimeStatusReportTest {
     }
   }
 
-  @Test fun schemaElevenAppendsPerformanceAcksWithoutMovingOlderFields() {
+  @Test fun schemaTwelveAppendsLabelBadgeAckWithoutMovingOlderFields() {
     for (style in listOf(null) + os.kei.hyper.home.data.LauncherGlassStyle.entries.map { it.nativeValue }) {
       val report = ready.copy(launcherGlassAvailable = true, launcherGlassStyle = style,
         launcherIconDimmingActive = true, launcherIconDimmingBrightness = 204,
         launcherMamlZipShareEnabled = true, launcherMamlZipReleaseEnabled = false,
-        launcherBgThreadPriorityEnabled = true)
+        launcherBgThreadPriorityEnabled = true, launcherLabelBadgeDimmingActive = true)
       val fields = report.encode().split('|')
-      assertEquals(26, fields.size)
-      assertEquals("11", fields[0])
+      assertEquals(27, fields.size)
+      assertEquals("12", fields[0])
       assertEquals(ready.encode().split('|').subList(1, 17), fields.subList(1, 17))
       assertEquals("1", fields[17])
       assertEquals((style ?: -1).toString(), fields[18])
@@ -104,12 +104,13 @@ class RuntimeStatusReportTest {
       assertEquals("1", fields[23])
       assertEquals("0", fields[24])
       assertEquals("1", fields[25])
+      assertEquals("1", fields[26])
       assertEquals(report, RuntimeStatusReport.decode(report.encode()))
     }
-    assertEquals(listOf("0", "-1", "-1", "-1", "-1", "-1", "-1", "-1", "-1"), ready.encode().split('|').takeLast(9))
+    assertEquals(listOf("0", "-1", "-1", "-1", "-1", "-1", "-1", "-1", "-1", "-1"), ready.encode().split('|').takeLast(10))
     for ((schema, size) in listOf(
       "1" to 11, "2" to 12, "3" to 13, "4" to 16, "5" to 17,
-      "6" to 19, "7" to 20, "8" to 21, "9" to 23, "10" to 25,
+      "6" to 19, "7" to 20, "8" to 21, "9" to 23, "10" to 25, "11" to 26,
     )) {
       val old = ready.encode().split('|').take(size).toMutableList().apply { this[0] = schema }.joinToString("|")
       assertEquals(ready, RuntimeStatusReport.decode(old))
@@ -122,6 +123,7 @@ class RuntimeStatusReportTest {
       assertNull(RuntimeStatusReport.decode(old)!!.launcherMamlZipShareEnabled)
       assertNull(RuntimeStatusReport.decode(old)!!.launcherMamlZipReleaseEnabled)
       assertNull(RuntimeStatusReport.decode(old)!!.launcherBgThreadPriorityEnabled)
+      assertNull(RuntimeStatusReport.decode(old)!!.launcherLabelBadgeDimmingActive)
       assertNull(RuntimeStatusReport.decode(old)!!.supportsLauncherCapability(LauncherRuntimeCapabilities.DOCK))
       assertNull(RuntimeStatusReport.decode(old + "|0"))
       assertNull(RuntimeStatusReport.decode(old.substringBeforeLast('|')))
@@ -140,14 +142,14 @@ class RuntimeStatusReportTest {
   @Test fun capabilitiesAllowZeroAndRequireKnownBitsAndAResidentLauncherIdentity() {
     assertEquals(8192, LauncherRuntimeCapabilities.PERSISTENT_CHANNEL)
     assertEquals(16384, LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING)
-    assertEquals(32767, LauncherRuntimeCapabilities.KNOWN)
+    assertEquals(65535, LauncherRuntimeCapabilities.KNOWN)
     for (bits in 0..LauncherRuntimeCapabilities.KNOWN) {
       val report = ready.copy(launcherCapabilities = bits)
       if ((bits and 64 == 0 || bits and 16 != 0) && (bits and 128 == 0 || bits and 40 == 40))
         assertEquals(report, RuntimeStatusReport.decode(report.encode()))
       else assertNull("Extension capability needs its base capabilities: $bits", RuntimeStatusReport.decode(report.encode()))
     }
-    for (bits in listOf(-2, Int.MIN_VALUE, 64, 65, 128, 32768, Int.MAX_VALUE))
+    for (bits in listOf(-2, Int.MIN_VALUE, 64, 65, 128, 65536, Int.MAX_VALUE))
       assertNull(RuntimeStatusReport.decode(ready.copy(launcherCapabilities = bits).encode()))
     val recentsReport = ready.copy(launcherCapabilities = LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING)
     assertEquals(true, recentsReport.supportsLauncherCapability(LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING))
@@ -286,7 +288,7 @@ class RuntimeStatusReportTest {
     val report = ready.copy(dockGlassEnabled = true, dockGlassPid = 9000,
       dockGlassStartTicks = 123L, dockGlassCornerStyle = choice.options)
     assertEquals(report, RuntimeStatusReport.decode(report.encode()))
-    assertEquals("11", report.encode().substringBefore('|'))
+    assertEquals("12", report.encode().substringBefore('|'))
     assertTrue(report.acknowledgesDockGlass(choice))
     for (different in listOf(choice.copy(verticalPaddingDp = 32),
       choice.copy(verticalOffsetDp = 96), choice.copy(customRadiusDp = 24), choice.copy(horizontalPaddingDeltaDp = 24),

@@ -26,6 +26,8 @@ class LauncherIconDimmingPreferencesTest {
     assertTrue(LauncherIconDimmingPreferences.affects(null))
     assertTrue(LauncherIconDimmingPreferences.affects(LauncherIconDimmingPreferences.KEY_ENABLED))
     assertTrue(LauncherIconDimmingPreferences.affects(LauncherIconDimmingPreferences.KEY_BRIGHTNESS))
+    assertTrue(LauncherIconDimmingPreferences.affects(LauncherIconDimmingPreferences.KEY_LABELS_AND_BADGES))
+    assertFalse(LauncherIconDimmingPreferences.readChoice(null).dimLabelsAndBadges)
     assertFalse(LauncherIconDimmingPreferences.affects("launcher_label_mode"))
   }
 

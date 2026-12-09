@@ -9,6 +9,7 @@ import kotlin.math.roundToInt
 internal data class LauncherIconDimmingChoice(
   val enabled: Boolean = false,
   val brightnessPercent: Int = LauncherIconDimmingPreferences.DEFAULT_BRIGHTNESS,
+  val dimLabelsAndBadges: Boolean = false,
 ) {
   val normalizedPercent: Int
     get() = brightnessPercent.coerceIn(
@@ -29,6 +30,7 @@ internal data class LauncherIconDimmingChoice(
 internal object LauncherIconDimmingPreferences {
   const val GROUP = ThemeEffectsPreferences.GROUP
   const val KEY_ENABLED = "launcher_icon_dimming_enabled"
+  const val KEY_LABELS_AND_BADGES = "launcher_label_badge_dimming"
   const val KEY_BRIGHTNESS = "launcher_icon_dimming_brightness"
   const val MIN_BRIGHTNESS = 50
   const val MAX_BRIGHTNESS = 95
@@ -36,13 +38,14 @@ internal object LauncherIconDimmingPreferences {
   const val MIN_BRIGHTNESS_BYTE = 128
   const val MAX_BRIGHTNESS_BYTE = 255
 
-  fun affects(key: String?): Boolean = key == null || key == KEY_ENABLED || key == KEY_BRIGHTNESS
+  fun affects(key: String?): Boolean = key == null || key == KEY_ENABLED || key == KEY_BRIGHTNESS || key == KEY_LABELS_AND_BADGES
 
   fun readChoice(preferences: SharedPreferences?): LauncherIconDimmingChoice {
     val enabled = preferences?.getBoolean(KEY_ENABLED, false) ?: false
     val rawBrightness = preferences?.getInt(KEY_BRIGHTNESS, DEFAULT_BRIGHTNESS) ?: DEFAULT_BRIGHTNESS
     return LauncherIconDimmingChoice(
       enabled = enabled,
+      dimLabelsAndBadges = preferences?.getBoolean(KEY_LABELS_AND_BADGES, false) ?: false,
       brightnessPercent = rawBrightness.coerceIn(MIN_BRIGHTNESS, MAX_BRIGHTNESS),
     )
   }
@@ -55,6 +58,7 @@ internal object LauncherIconDimmingPreferences {
     val normalized = choice.normalizedPercent
     check(
       remote(service).edit()
+        .putBoolean(KEY_LABELS_AND_BADGES, choice.dimLabelsAndBadges)
         .putBoolean(KEY_ENABLED, choice.enabled)
         .putInt(KEY_BRIGHTNESS, normalized)
         .commit(),

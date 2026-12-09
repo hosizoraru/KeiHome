@@ -181,22 +181,22 @@ internal class MonetColorSynchronizer(
     if (!mayWrite() || Thread.currentThread().isInterrupted) return false
     val user = currentUserId() ?: return false
     val context = contextForUser(baseContext, user) ?: return false
-    fun computeEffective(): Pair<Boolean, Int> {
+    fun computeEffective(): LauncherBridgeCommand.SetIconDimming {
       val choice = os.kei.hyper.home.data.LauncherIconDimmingPreferences.readChoice(preferences)
       val darkMode = (baseContext.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
         Configuration.UI_MODE_NIGHT_YES
       val active = choice.enabled && darkMode
       val brightnessByte = if (active) choice.brightnessByte
         else os.kei.hyper.home.data.LauncherIconDimmingPreferences.MAX_BRIGHTNESS_BYTE
-      return active to brightnessByte
+      return LauncherBridgeCommand.SetIconDimming(active, brightnessByte, darkMode && choice.dimLabelsAndBadges)
     }
-    val (active, brightnessByte) = computeEffective()
+    val command = computeEffective()
     val current = {
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
-        computeEffective() == (active to brightnessByte)
+        computeEffective() == command
     }
-    return iconDimming.synchronize(active, brightnessByte, user, SystemClock::elapsedRealtime, current) { attempted ->
-      native.executeForProcess(context, LauncherBridgeCommand.SetIconDimming(active, brightnessByte), attempted)
+    return iconDimming.synchronize(command.enabled, command.brightnessByte, user, SystemClock::elapsedRealtime, current, command.dimLabelsAndBadges) { attempted ->
+      native.executeForProcess(context, command, attempted)
     }
   }
 
@@ -416,6 +416,10 @@ internal class MonetColorSynchronizer(
       launcherSearchGlassStyle = glassPolicy?.takeIf { searchGlassAvailable }?.ushr(2),
       launcherIconDimmingActive = iconDimming.acknowledgedActive(iconDimmingProcess, request.userId, iconDimmingCheckedAt),
       launcherIconDimmingBrightness = iconDimming.acknowledgedBrightness(iconDimmingProcess, request.userId, iconDimmingCheckedAt),
+      launcherLabelBadgeDimmingActive = iconDimming.acknowledgedLabels(
+        acknowledgementProcess.takeIf { greeting != null && greeting.capabilities and LauncherRuntimeCapabilities.LABEL_BADGE_DIMMING != 0 },
+        request.userId, perfCheckedAt,
+      ),
       launcherMamlZipShareEnabled = mamlZipShare.acknowledgedEnabled(
         acknowledgementProcess.takeIf { mamlZipShareAvailable }, request.userId, perfCheckedAt,
       ),

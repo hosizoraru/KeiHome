@@ -962,6 +962,14 @@ class NativeMonetClientTest {
     val onCmd = NativeMonetProtocol.iconDimmingRequest(true, 204)
     assertEquals(24, onCmd.size)
     assertArrayEquals(words(magic, 1, 11, 1, 204, 0), onCmd)
+    val labelsOnly = NativeMonetProtocol.iconDimmingRequest(false, 255, dimLabelsAndBadges = true)
+    assertArrayEquals(words(magic, 1, 11, 0, 255, 1), labelsOnly)
+    for (extra in listOf(0, os.kei.hyper.home.status.LauncherRuntimeCapabilities.LABEL_BADGE_DIMMING)) {
+      val output = ByteArrayOutputStream()
+      assertTrue(NativeMonetProtocol.exchange(ByteArrayInputStream(greeting(513 or extra) + ack()),
+        output, targetUid, targetUid, labelsOnly, readinessCapability = NativeMonetProtocol.ICON_DIMMING_CAPABILITY))
+      assertArrayEquals(if (extra == 0) words(magic, 1, 11, 0, 255, 0) else labelsOnly, output.toByteArray())
+    }
     val offCmd = NativeMonetProtocol.iconDimmingRequest(false, 255)
     assertArrayEquals(words(magic, 1, 11, 0, 255, 0), offCmd)
     for (badByte in listOf(-1, 127, 256)) {
@@ -1010,7 +1018,7 @@ class NativeMonetClientTest {
     val input = ByteArrayInputStream(ack())
     val output = ByteArrayOutputStream()
     for ((bits, frame) in listOf(dockOnly to pair, dockOnly to request(),
-      (dockOnly or 32768) to pair, dockOnly to words(magic, 1, 100, 0, 0, 0))) {
+      (dockOnly or 65536) to pair, dockOnly to words(magic, 1, 100, 0, 0, 0))) {
       assertFalse(NativeMonetProtocol.exchangeOnEstablished(input, output, bits, frame,
         onWriteAttempt = { error("unexpected write") }))
     }
@@ -1049,7 +1057,7 @@ class NativeMonetClientTest {
   fun launcherHandshakeDiagnosticReportsRecentsWhiteBackingBitCleanly() {
     val process = NativeMonetProcessIdentity(pid = 1234, startTicks = 5678L)
     assertEquals(
-      "launcher state=READY pid=1234 start=5678 caps=0x7fff recentsWb=true",
+      "launcher state=READY pid=1234 start=5678 caps=0xffff recentsWb=true",
       formatLauncherHandshakeDiagnostic(
         os.kei.hyper.home.status.NativeRuntimeState.READY,
         process,
@@ -1057,7 +1065,7 @@ class NativeMonetClientTest {
       ),
     )
     assertEquals(
-      "launcher state=READY pid=1234 start=5678 caps=0x3fff recentsWb=false",
+      "launcher state=READY pid=1234 start=5678 caps=0xbfff recentsWb=false",
       formatLauncherHandshakeDiagnostic(
         os.kei.hyper.home.status.NativeRuntimeState.READY,
         process,

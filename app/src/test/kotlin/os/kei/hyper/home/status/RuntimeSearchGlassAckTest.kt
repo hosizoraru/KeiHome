@@ -22,8 +22,8 @@ class RuntimeSearchGlassAckTest {
       val report = ready.copy(launcherGlassStyle = dock.nativeValue,
         launcherSearchGlassStyle = choice.resolvedSearch.nativeValue)
       val fields = report.encode().split('|')
-      assertEquals(26, fields.size)
-      assertEquals("11", fields[0])
+      assertEquals(27, fields.size)
+      assertEquals("12", fields[0])
       assertEquals(ready.copy(launcherGlassStyle = dock.nativeValue).encode().split('|').subList(1, 20),
         fields.subList(1, 20))
       assertEquals(choice.resolvedSearch.nativeValue.toString(), fields[20])

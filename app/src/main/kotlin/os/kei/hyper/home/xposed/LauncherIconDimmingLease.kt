@@ -5,19 +5,22 @@ package os.kei.hyper.home.xposed
  * Unchanged 15s keepalive renewals refresh the lease without scheduling redundant repaints.
  */
 internal class LauncherIconDimmingLease {
-  private data class State(val active: Boolean, val brightnessByte: Int)
+  private data class State(val active: Boolean, val brightnessByte: Int, val labels: Boolean)
 
   private val lease = LauncherPolicyLease<State>(
-    isActiveValue = { it.active },
+    isActiveValue = { it.active || it.labels },
     notifyOnFirstAck = false,
     notifyExpiredInactive = true,
     isSameValue = { old, next ->
-      old.active == next.active && (!next.active || old.brightnessByte == next.brightnessByte)
+      old.labels == next.labels && old.active == next.active && (!next.active || old.brightnessByte == next.brightnessByte)
     },
   )
 
   fun acknowledgedActive(process: NativeMonetProcessIdentity?, user: Int, now: Long): Boolean? =
     lease.acknowledged(process, user, now)?.active
+
+  fun acknowledgedLabels(process: NativeMonetProcessIdentity?, user: Int, now: Long): Boolean? =
+    lease.acknowledged(process, user, now)?.labels
 
   fun acknowledgedBrightness(process: NativeMonetProcessIdentity?, user: Int, now: Long): Int? =
     lease.acknowledged(process, user, now)?.takeIf { it.active }?.brightnessByte
@@ -28,9 +31,10 @@ internal class LauncherIconDimmingLease {
     user: Int,
     now: () -> Long,
     isCurrent: () -> Boolean,
+    labels: Boolean = false,
     exchange: (onWriteAttempted: () -> Unit) -> NativeMonetProcessIdentity?,
   ): Boolean {
     val effectiveByte = if (active) brightnessByte.coerceIn(128, 255) else 255
-    return lease.synchronize(State(active, effectiveByte), user, now, isCurrent, exchange)
+    return lease.synchronize(State(active, effectiveByte, labels), user, now, isCurrent, exchange)
   }
 }

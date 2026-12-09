@@ -6,6 +6,7 @@
 #include "monet_tint_profile.h"
 #include "selection_profile.h"
 #include "icon_highlight_hooks.h"
+#include "small_folder_material.h"
 #include "icon_dimming_hooks.h"
 #include "recents_white_backing_hooks.h"
 #include "recents_white_backing_profile.h"
@@ -115,11 +116,13 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
     bool dimming_ready = false;
     RecentsWhiteBackingProfile recents_wb{};
     bool recents_wb_ready = false;
+    SmallFolderMaterial folder{};
     const bool first_discovery =
             verified.valid && g_shared_discovery_attempted.exchange(1, std::memory_order_acq_rel) == 0;
     if (first_discovery) {
         const auto image = verified.HighlightView();
         const Arm64DartEntryIndex index(image);
+        ResolveSmallFolderMaterial(index, &folder);
         LauncherLabelProfile state{};
         DockGlassRefreshProfile refresh{};
         const char* why = nullptr;
@@ -148,6 +151,11 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
         labels = InstallLauncherLabelsForVerifiedImage(verified);
     }
     const bool highlight = InstallIconHighlightForVerifiedImage(verified);
+    if (highlight && folder.build) {
+        const bool installed = InstallSmallFolderMaterial(verified.HighlightView(), folder);
+        __android_log_print(installed ? ANDROID_LOG_INFO : ANDROID_LOG_WARN, "KeiHomeMaterial",
+                "1x1 folder background %s", installed ? "installed" : "inactive");
+    }
     const bool monet = InstallMonetFeatureForVerifiedImage(verified);
     const bool dock = dock_ready && InstallPreparedDockGlass();
     const bool glass = glass_ready && InstallPreparedLauncherGlassMaterial();

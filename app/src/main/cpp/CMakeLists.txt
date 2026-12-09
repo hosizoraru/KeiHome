@@ -14,6 +14,9 @@ add_library(keihome_hyos_lsp SHARED
     lsposed_hook_backend.cpp
     arm64_exact_patch.cpp
     icon_highlight_profile.cpp
+    small_folder_material_profile.cpp
+    small_folder_material.cpp
+    small_folder_material_bridge.S
     icon_highlight_hooks.cpp
     icon_highlight_bridge.S
     icon_dimming_profile.cpp

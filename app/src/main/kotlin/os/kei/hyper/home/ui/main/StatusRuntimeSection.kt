@@ -1,12 +1,15 @@
 package os.kei.hyper.home.ui.main
 
 import android.os.SystemClock
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -47,6 +50,7 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -138,8 +142,6 @@ private fun FrameworkHero(
     device.launcherVersion?.let { version ->
       compactLauncherVersion(version) ?: stringResource(R.string.desktop_connection_version_unknown)
     },
-    device.rustVersion?.takeIf(String::isNotBlank)?.let { "Rust $it" },
-    device.flutterVersion?.takeIf(String::isNotBlank)?.let { "Flutter ${it.substringBefore("-mi-")}" },
   )
   val presentation = if (activation != InitialActivationStatus.COMPLETE)
     ModuleStatusPresentation(R.string.activation_reboot_title, StatusTone.WARNING)
@@ -155,36 +157,60 @@ private fun FrameworkHero(
       frameworkVersionLabel(state.frameworkVersion, state.frameworkVersionCode),
     )
   }
-  val connectionBadge = state.apiVersion?.takeIf {
-    activation == InitialActivationStatus.COMPLETE && presentation.tone == StatusTone.READY &&
-      state.launcherState != HookedTarget.State.STALE && state.launcherState != HookedTarget.State.RELOADING
-  }?.let { stringResource(R.string.runtime_endpoint_verified, it) }
-  StatusOverviewCard(
-    title = stringResource(presentation.title),
-    titleBadge = BuildConfig.VERSION_NAME.substringBefore('+'),
-    modifier = Modifier.testTag("status.framework.card"),
-    summary = summary,
-    details = emptyList(),
+  val active = activation == InitialActivationStatus.COMPLETE
+  val javaUpdate = state.launcherState == HookedTarget.State.STALE ||
+    state.launcherState == HookedTarget.State.RELOADING
+  val apiVersion = state.apiVersion?.takeIf { active && state.reported }
+  val online = apiVersion != null && presentation.tone == StatusTone.READY && !javaUpdate
+  val note = when {
+    !active -> null
+    javaUpdate -> stringResource(R.string.runtime_java_summary, targetLabel(state.launcherState, state.reported))
+    state.reported && apiVersion == null -> stringResource(R.string.status_hero_load_report)
+    !state.reported && state.connected && !state.readFailed -> stringResource(R.string.status_framework_pending)
+    else -> null
+  }
+  StatusHeroSurface(
     tone = presentation.tone,
-    onRefresh = onRefresh,
-    onOpen = onOpenEnvironment,
-    actionLabel = if (onOpenEnvironment != null) stringResource(R.string.status_open_environment) else null,
-    environmentDetails = environmentDetails,
-    summaryBadge = connectionBadge,
-    footer = when {
-      activation != InitialActivationStatus.COMPLETE || connectionBadge != null -> null
-      // Java hot reload is a separate observation from the resident native endpoint.
-      state.launcherState == HookedTarget.State.STALE ||
-        state.launcherState == HookedTarget.State.RELOADING -> stringResource(
-        R.string.runtime_java_summary, targetLabel(state.launcherState, state.reported),
-      )
-      state.reported && state.apiVersion != null ->
-        stringResource(R.string.status_hero_load_report_api, state.apiVersion)
-      state.reported -> stringResource(R.string.status_hero_load_report)
-      state.connected && !state.readFailed -> stringResource(R.string.status_framework_pending)
-      else -> null
-    },
-  )
+    modifier = Modifier.testTag("status.framework.card"),
+    onClick = onOpenEnvironment ?: onRefresh,
+    actionLabel = stringResource(if (onOpenEnvironment != null) R.string.status_open_environment else R.string.status_refresh),
+  ) { accent, content ->
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(Modifier.padding(end = 8.dp).align(Alignment.CenterVertically),
+          horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(stringResource(presentation.title), Modifier.align(Alignment.CenterVertically),
+            style = MiuixTheme.textStyles.title2, fontWeight = FontWeight.SemiBold, color = content)
+          Text(
+            BuildConfig.VERSION_NAME.substringBefore('+'),
+            Modifier.align(Alignment.CenterVertically).testTag("status.overview.version")
+              .background(content, CircleShape).padding(horizontal = 7.dp, vertical = 2.dp),
+            style = MiuixTheme.textStyles.footnote1,
+            fontWeight = FontWeight.SemiBold,
+            color = MiuixTheme.colorScheme.surface,
+            maxLines = 1,
+          )
+        }
+        if (online) MetadataPill(stringResource(R.string.runtime_launcher_online), accent,
+          modifier = Modifier.align(Alignment.CenterVertically), compact = true,
+          leadingIcon = MiuixIcons.Symbol.Ok.toCachedImageVector())
+      }
+      FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(summary, Modifier.align(Alignment.CenterVertically), style = MiuixTheme.textStyles.body2,
+          color = content.copy(alpha = 0.86f))
+        if (apiVersion != null) MetadataPill(stringResource(R.string.status_hero_load_report_api, apiVersion), content,
+          Modifier.align(Alignment.CenterVertically), compact = true)
+      }
+      if (note != null) Text(note, style = MiuixTheme.textStyles.footnote1, color = content)
+      if (environmentDetails.isNotEmpty()) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          environmentDetails.forEach { MetadataPill(it, content, compact = true) }
+        }
+      }
+    }
+  }
 }
 
 @Composable

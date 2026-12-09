@@ -65,17 +65,122 @@ internal fun StatusOverviewCard(
   details: List<StatusDetail>,
   tone: StatusTone,
   onRefresh: () -> Unit,
-  footer: String? = null,
   onOpen: (() -> Unit)? = null,
-  environmentDetails: List<String> = emptyList(),
   modifier: Modifier = Modifier,
   badges: List<String> = emptyList(),
   badgeContent: (@Composable (Color) -> Unit)? = null,
   actionLabel: String? = null,
   titleBadge: String? = null,
-  summaryBadge: String? = null,
 ) {
-  val refreshLabel = stringResource(R.string.status_refresh)
+  val hasBadges = badges.isNotEmpty() || badgeContent != null
+  val hasLowerContent = hasBadges || details.isNotEmpty()
+  // The 72.dp ornament overhangs the end edge by 12.dp.
+  val symbolClearance = 64.dp
+  val summaryEndPadding = if (hasLowerContent) symbolClearance - 18.dp else 0.dp
+
+  StatusHeroSurface(tone, modifier, onOpen ?: onRefresh, actionLabel ?: stringResource(R.string.status_refresh)) { accentColor, contentColor ->
+    StatusOverviewCornerSymbol(tone, accentColor)
+    Column {
+      Box(Modifier.fillMaxWidth().clipToBounds()) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+              start = 18.dp,
+              end = if (hasLowerContent) 18.dp else symbolClearance,
+              top = 16.dp,
+              bottom = if (hasLowerContent) 10.dp else 16.dp,
+            ),
+        ) {
+          Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            FlowRow(
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Text(
+                text = title,
+                modifier = Modifier.align(Alignment.CenterVertically),
+                style = MiuixTheme.textStyles.title2.copy(fontWeight = FontWeight.SemiBold),
+                color = contentColor,
+              )
+              if (titleBadge != null) MetadataPill(
+                titleBadge, contentColor,
+                Modifier.align(Alignment.CenterVertically).testTag("status.overview.version"),
+              )
+            }
+            Text(
+              text = summary,
+              modifier = Modifier.padding(end = summaryEndPadding),
+              style = MiuixTheme.textStyles.body2,
+              color = contentColor.copy(alpha = 0.84f),
+            )
+          }
+        }
+      }
+      if (hasBadges) {
+        DashboardPillRow(
+          Modifier.padding(
+            start = 18.dp,
+            end = symbolClearance,
+            bottom = 16.dp,
+          ),
+        ) {
+          if (badgeContent != null) badgeContent(accentColor)
+          else badges.forEach { MetadataPill(it, accentColor) }
+        }
+      }
+      if (details.isNotEmpty()) {
+        BoxWithConstraints(
+          modifier = Modifier.padding(start = 18.dp, end = symbolClearance, bottom = 16.dp),
+        ) {
+          val stacked = maxWidth < 280.dp
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            details.forEach { detail ->
+              if (stacked) {
+                Column(Modifier.fillMaxWidth()) {
+                  Text(
+                    detail.label,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MiuixTheme.textStyles.body2,
+                    color = contentColor.copy(alpha = 0.7f),
+                  )
+                  Text(
+                    detail.value,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MiuixTheme.textStyles.body2,
+                    color = contentColor,
+                  )
+                }
+              } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                  text = detail.label,
+                  modifier = Modifier.weight(1f),
+                  style = MiuixTheme.textStyles.body2,
+                  color = contentColor.copy(alpha = 0.7f),
+                )
+                Text(
+                  text = detail.value,
+                  modifier = Modifier.weight(1.2f),
+                  style = MiuixTheme.textStyles.body2,
+                  color = contentColor,
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+@Composable
+internal fun StatusHeroSurface(
+  tone: StatusTone,
+  modifier: Modifier,
+  onClick: () -> Unit,
+  actionLabel: String,
+  content: @Composable BoxScope.(accentColor: Color, contentColor: Color) -> Unit,
+) {
   val dark = LocalKeiHomeDarkTheme.current
   val colors = MiuixTheme.colorScheme
   // Status colors stay semantic even when the app's accent comes from wallpaper.
@@ -114,12 +219,6 @@ internal fun StatusOverviewCard(
     animationSpec = Os4Motion.colorSpring(),
     label = "status-hero-content",
   )
-  val hasBadges = badges.isNotEmpty() || badgeContent != null
-  val hasLowerContent = environmentDetails.isNotEmpty() || hasBadges || details.isNotEmpty()
-  // The 72.dp ornament overhangs the end edge by 12.dp.
-  val symbolClearance = 64.dp
-  val summaryEndPadding = if (hasLowerContent) symbolClearance - 18.dp else 0.dp
-
   val isTintedHero = tone != StatusTone.CHECKING
   Card(
     modifier = modifier.fillMaxWidth().os4ContentSize()
@@ -130,138 +229,16 @@ internal fun StatusOverviewCard(
       ),
     insideMargin = PaddingValues(0.dp),
     colors = CardDefaults.defaultColors(color = backgroundColor, contentColor = contentColor),
-    onClick = onOpen ?: onRefresh,
+    onClick = onClick,
     showIndication = true,
     pressFeedbackType = PressFeedbackType.Tilt,
   ) {
     CompositionLocalProvider(LocalOnTintedSurface provides isTintedHero) {
       // MIUIX owns the clickable inner column; its semantics merge this content label.
       Box(Modifier.fillMaxWidth().clipToBounds().semantics {
-        this.onClick(label = actionLabel ?: refreshLabel, action = null)
+        this.onClick(label = actionLabel, action = null)
       }) {
-        StatusOverviewCornerSymbol(tone, accentColor)
-        Column {
-          Box(Modifier.fillMaxWidth().clipToBounds()) {
-            Column(
-              modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                  start = 18.dp,
-                  end = if (hasLowerContent) 18.dp else symbolClearance,
-                  top = 16.dp,
-                  bottom = if (hasLowerContent) 10.dp else 16.dp,
-                ),
-            ) {
-              Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                FlowRow(
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                  Text(
-                    text = title,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                    style = MiuixTheme.textStyles.title2.copy(fontWeight = FontWeight.SemiBold),
-                    color = contentColor,
-                  )
-                  if (titleBadge != null) MetadataPill(
-                    titleBadge, contentColor,
-                    Modifier.align(Alignment.CenterVertically).testTag("status.overview.version"),
-                  )
-                }
-                FlowRow(
-                  modifier = Modifier.padding(end = summaryEndPadding),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                  verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                  Text(
-                    text = summary,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                    style = MiuixTheme.textStyles.body2,
-                    color = contentColor.copy(alpha = 0.84f),
-                  )
-                  if (summaryBadge != null) MetadataPill(
-                    summaryBadge, contentColor, Modifier.align(Alignment.CenterVertically),
-                  )
-                }
-              }
-              if (footer != null) {
-                Text(
-                  text = footer,
-                  modifier = Modifier.padding(top = 6.dp, end = summaryEndPadding),
-                  style = MiuixTheme.textStyles.footnote1,
-                  color = contentColor,
-                )
-              }
-            }
-          }
-          if (environmentDetails.isNotEmpty()) {
-            FlowRow(
-              modifier = Modifier.fillMaxWidth().padding(
-                start = 18.dp,
-                end = symbolClearance,
-                bottom = 16.dp,
-              ),
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-              verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-              environmentDetails.forEach {
-                MetadataPill(it, contentColor, compact = true)
-              }
-            }
-          }
-          if (hasBadges) {
-            DashboardPillRow(
-              Modifier.padding(
-                start = 18.dp,
-                end = symbolClearance,
-                bottom = 16.dp,
-              ),
-            ) {
-              if (badgeContent != null) badgeContent(accentColor)
-              else badges.forEach { MetadataPill(it, accentColor) }
-            }
-          }
-          if (details.isNotEmpty()) {
-            BoxWithConstraints(
-              modifier = Modifier.padding(start = 18.dp, end = symbolClearance, bottom = 16.dp),
-            ) {
-              val stacked = maxWidth < 280.dp
-              Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                details.forEach { detail ->
-                  if (stacked) {
-                    Column(Modifier.fillMaxWidth()) {
-                      Text(
-                        detail.label,
-                        modifier = Modifier.fillMaxWidth(),
-                        style = MiuixTheme.textStyles.body2,
-                        color = contentColor.copy(alpha = 0.7f),
-                      )
-                      Text(
-                        detail.value,
-                        modifier = Modifier.fillMaxWidth(),
-                        style = MiuixTheme.textStyles.body2,
-                        color = contentColor,
-                      )
-                    }
-                  } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                      text = detail.label,
-                      modifier = Modifier.weight(1f),
-                      style = MiuixTheme.textStyles.body2,
-                      color = contentColor.copy(alpha = 0.7f),
-                    )
-                    Text(
-                      text = detail.value,
-                      modifier = Modifier.weight(1.2f),
-                      style = MiuixTheme.textStyles.body2,
-                      color = contentColor,
-                    )
-                  }
-                }
-              }
-            }
-          }
-        }
+        content(accentColor, contentColor)
       }
     }
   }

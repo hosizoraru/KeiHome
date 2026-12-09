@@ -67,6 +67,7 @@ class StatusDashboardUiTest {
       } } }
     }
     title(R.string.runtime_checking).assertExists()
+    title(R.string.runtime_launcher_online).assertDoesNotExist()
     title(R.string.status_overview_error_title).assertDoesNotExist()
     rule.runOnIdle { state = FrameworkUiState(connected = true, checking = true) }
     title(R.string.runtime_checking).assertExists()
@@ -74,6 +75,9 @@ class StatusDashboardUiTest {
     rule.runOnIdle { state = FrameworkUiState(true, FrameworkSnapshot("Test", 102, true,
       FrameworkTarget(HookedTarget.State.UP_TO_DATE, BuildConfig.VERSION_CODE.toLong()), null)) }
     title(R.string.runtime_module_ready).assertExists()
+    title(R.string.runtime_launcher_online).assertExists()
+    rule.onNode(hasText(context.getString(R.string.status_hero_load_report_api, 102)) and
+      hasAnyAncestor(hasTestTag("status.framework.card")), useUnmergedTree = true).assertExists()
     title(R.string.runtime_checking).assertDoesNotExist()
   }
 
@@ -92,6 +96,7 @@ class StatusDashboardUiTest {
     title(R.string.status_overview_error_title).assertExists()
     rule.runOnIdle { state = FrameworkUiState(connected = true, readFailed = true) }
     title(R.string.status_overview_error_title).assertExists()
+    title(R.string.runtime_launcher_online).assertDoesNotExist()
     title(R.string.status_framework_error).assertExists()
   }
 

@@ -4,7 +4,7 @@
     <string name="runtime_module_ready">モジュール準備完了</string>
     <string name="runtime_native_ready">ホーム準備完了</string>
     <string name="runtime_ready_summary">システム：%1$s · ホーム準備完了</string>
-    <string name="runtime_endpoint_verified">API %1$d · ホーム接続中</string>
+    <string name="runtime_launcher_online">ホーム接続中</string>
     <string name="runtime_checking">状態を確認中…</string>
     <string name="runtime_not_reported">ホームの状態を待機中</string>
     <string name="runtime_expired">状態の有効期限切れ</string>

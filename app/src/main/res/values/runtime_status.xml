@@ -4,7 +4,7 @@
     <string name="runtime_module_ready">Module ready</string>
     <string name="runtime_native_ready">Launcher ready</string>
     <string name="runtime_ready_summary">System: %1$s · Launcher ready</string>
-    <string name="runtime_endpoint_verified">API %1$d · Launcher online</string>
+    <string name="runtime_launcher_online">Launcher online</string>
     <string name="runtime_checking">Checking status…</string>
     <string name="runtime_not_reported">Waiting for launcher status</string>
     <string name="runtime_expired">Status expired</string>

@@ -4,7 +4,7 @@
     <string name="runtime_module_ready">模块已就绪</string>
     <string name="runtime_native_ready">桌面已就绪</string>
     <string name="runtime_ready_summary">系统：%1$s · 桌面已就绪</string>
-    <string name="runtime_endpoint_verified">API %1$d · 桌面在线</string>
+    <string name="runtime_launcher_online">桌面在线</string>
     <string name="runtime_checking">正在检查状态…</string>
     <string name="runtime_not_reported">等待桌面状态</string>
     <string name="runtime_expired">状态已过期</string>

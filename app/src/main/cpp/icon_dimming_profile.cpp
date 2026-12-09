@@ -347,6 +347,57 @@ bool ResolveIconDimming(const IconHighlightImage& image,
         return Reject(rejection, "unexpected DeviceConfig icon refresh loop layout");
     }
 
+    // Both the wallpaper-selected color and the explicit title color converge at this store.
+    // Search inside the title builder so unrelated text (menus, widgets) keeps its own style.
+    constexpr WordMask titleBuilder[] = {
+        {0xa9bf79fd, ~0u}, {0xaa0f03fd, ~0u}, {0xd10001ef, 0xffc003ff},
+        {0xaa0203e0, ~0u}, {0xf81f03a2, ~0u}, {0xaa0103e2, ~0u}, {0xf81f83a1, ~0u},
+    };
+    constexpr WordMask titleColor[] = {
+        {0xaa0203e1, ~0u}, {0x14000004, ~0u}, {0xaa0003e1, ~0u}, {0x94000000, 0xfc000000},
+        {0xaa0003e1, ~0u}, {0xf81d83a1, ~0u}, {0xf9403f40, ~0u},
+    };
+    size_t titleStore = 0;
+    const size_t title = FindWhere(indexed, titleBuilder, [&](size_t at) {
+        for (size_t offset = 0x80; offset <= 0x110; offset += 4) {
+            if (Matches(image, at + offset, titleColor)) {
+                titleStore = at + offset + 20;
+                return true;
+            }
+        }
+        return false;
+    });
+    // The count decoration builds its text and background separately. Both colors already
+    // include the launcher's theme and fade alpha by the time they reach their stack slots.
+    constexpr WordMask decoration[] = {
+        {0xa9bf79fd, ~0u}, {0xaa0f03fd, ~0u}, {0xd10141ef, ~0u}, {0xfd400360, 0xffc003ff},
+        {0xaa0103f7, ~0u}, {0xaa0203f4, ~0u}, {0xaa0303f3, ~0u}, {0xf81e83a1, ~0u},
+    };
+    constexpr WordMask badgeText[] = {
+        {0xf81f83a3, ~0u}, {0x91400361, 0xffc003ff}, {0xf9400021, 0xffc003ff},
+        {0x94000000, 0xfc000000}, {0xf81d03a0, ~0u}, {0xf9403f40, ~0u},
+    };
+    constexpr WordMask badgeBackground[] = {
+        {0xf87e7abe, ~0u}, {0xd63f03c0, ~0u}, {0xf85e83a1, ~0u}, {0xf81e03a0, ~0u},
+        {0x94000000, 0xfc000000}, {0xf85e83a1, ~0u},
+    };
+    const size_t badge = FindWhere(indexed, decoration, [&](size_t at) {
+        if (!Matches(image, at + 0xa0, badgeText) || !Matches(image, at + 0x148, badgeBackground)) return false;
+        // withAlpha returns a newly allocated plain Color. Only the fresh digit color can be
+        // scaled in place. Validate its allocator and its final component store/return.
+        const size_t withAlpha = Call(image, at + 0xac);
+        constexpr WordMask colorReturn[] = {
+            {0xfc01f002, ~0u}, {0xaa1d03ef, ~0u}, {0xa8c179fd, ~0u}, {0xd65f03c0, ~0u},
+        };
+        return withAlpha && Call(image, withAlpha + 0x58) == alloc_color &&
+               Matches(image, withAlpha + 0xc4, colorReturn);
+    });
+    if (title && badge) {
+        out->label_color_store = titleStore;
+        out->badge_text_store = badge + 0xb0;
+        out->badge_background_store = badge + 0x154;
+    }
+
     out->color_tag = color_tag;
     out->filter_tag = filter_tag;
     out->widget_tag = widget_tag;

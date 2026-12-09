@@ -183,7 +183,85 @@ kh_icon_dim_refresh_loop1:
 kh_icon_dim_refresh_loop2:
     KH_NOTIFY_EXTRA_ICON_ID 144, 152, 160
 
+// Copy only plain Color instances. The original may be a canonical pool constant shared
+// with other widgets. Preserve alpha and color space, and leave dark adaptive titles alone.
+// As on the icon path, an exhausted young generation falls back to the original until rebuild.
+    .macro KH_DIM_FOREGROUND name, color, slot, resume, title, fresh
+    .global \name
+    .hidden \name
+\name:
+    hint #38
+    adr x17, kh_icon_dim_config
+    ldr x16, [x17, #168]
+    ldar w16, [x16]
+    cbz w16, 3f
+    .if \fresh
+    // The verified factory just returned this unpublished Color. Reuse it without allocation.
+    stp q30, q31, [x15, #-32]!
+    fmov d31, #0.875
+    .irp offset,15,23,31
+    ldur d30, [\color, #\offset]
+    fmul d30, d30, d31
+    stur d30, [\color, #\offset]
+    .endr
+    ldp q30, q31, [x15], #32
+    .else
+    tbz \color, #0, 3f
+    stp x9, x10, [x15, #-16]!
+    stp q30, q31, [x15, #-32]!
+    mrs x9, nzcv
+    ldur w16, [\color, #-1]
+    ubfx w16, w16, #12, #20
+    ldr x10, [x17, #16]
+    lsr x10, x10, #12
+    cmp w16, w10
+    b.ne 2f
+    .if \title
+    ldur d30, [\color, #15]
+    ldur d31, [\color, #23]
+    fmax d30, d30, d31
+    ldur d31, [\color, #31]
+    fmax d30, d30, d31
+    fmov d31, #0.5
+    fcmp d30, d31
+    b.lt 2f
+    .endif
+    ldp x10, x16, [x26, #0x60]
+    add x10, x10, #48
+    cmp x16, x10
+    b.ls 2f
+    str x10, [x26, #0x60]
+    sub x10, x10, #48
+    ldr x16, [x17, #16]
+    str x16, [x10]
+    ldur x16, [\color, #7]
+    str x16, [x10, #8]
+    fmov d31, #0.875
+    .irp offset,16,24,32
+    ldur d30, [\color, #(\offset-1)]
+    fmul d30, d30, d31
+    str d30, [x10, #\offset]
+    .endr
+    ldur w16, [\color, #39]
+    str w16, [x10, #40]
+    str w22, [x10, #44]
+    add \color, x10, #1
+2:
+    msr nzcv, x9
+    ldp q30, q31, [x15], #32
+    ldp x9, x10, [x15], #16
+    .endif
+3:
+    stur \color, [x29, #\slot]
+    ldr x16, [x17, #\resume]
+    br x16
+    .endm
+
+    KH_DIM_FOREGROUND kh_dim_label_color, x1, -40, 176, 1, 0
+    KH_DIM_FOREGROUND kh_dim_badge_text, x0, -48, 184, 0, 1
+    KH_DIM_FOREGROUND kh_dim_badge_background, x0, -32, 192, 0, 0
+
     .p2align 3
 kh_icon_dim_config:
-    .zero 168
+    .zero 200
 kh_icon_dim_end:

@@ -14,6 +14,8 @@ extern "C" const uint8_t kh_icon_dim_template[], kh_icon_dim_shortcut[],
         kh_icon_dim_big[], kh_icon_dim_folder[], kh_icon_dim_refresh_loop1[],
         kh_icon_dim_refresh_loop2[], kh_icon_dim_config[], kh_icon_dim_end[];
 
+extern "C" const uint8_t kh_dim_label_color[], kh_dim_badge_text[], kh_dim_badge_background[];
+
 namespace {
 uint32_t g_install_state = 0;
 
@@ -72,7 +74,7 @@ bool InstallIconDimmingForVerifiedImage(const VerifiedDartImage& loaded,
     const size_t bytes = size_t(kh_icon_dim_end - kh_icon_dim_template);
     const size_t config_offset = size_t(kh_icon_dim_config - kh_icon_dim_template);
     if (page < 4096 || page > 65536 || (page & (page - 1)) ||
-            bytes > size_t(page) || config_offset + 168u != bytes) {
+            bytes > size_t(page) || config_offset + 200u != bytes) {
         return Reject("icon dimming bridge ABI");
     }
 
@@ -109,8 +111,12 @@ bool InstallIconDimmingForVerifiedImage(const VerifiedDartImage& loaded,
         loaded.base + p.refresh_loop2_body,
         loaded.base + p.refresh_loop2_notify,
         loaded.base + p.refresh_loop2_exit,
+        reinterpret_cast<uintptr_t>(&kh_label_badge_dimming_enabled),
+        loaded.base + p.label_color_store + 4,
+        loaded.base + p.badge_text_store + 4,
+        loaded.base + p.badge_background_store + 4,
     };
-    static_assert(sizeof(data) == 168u);
+    static_assert(sizeof(data) == 200u);
     memcpy(bridge + config_offset, data, sizeof(data));
     __builtin___clear_cache(reinterpret_cast<char*>(bridge), reinterpret_cast<char*>(bridge) + bytes);
     if (mprotect(bridge, size_t(page), PROT_READ | PROT_EXEC)) {
@@ -147,6 +153,24 @@ bool InstallIconDimmingForVerifiedImage(const VerifiedDartImage& loaded,
     }
 
     __atomic_store_n(&kh_icon_dimming_installed, 1u, __ATOMIC_RELEASE);
+    if (p.label_color_store) {
+        const struct { size_t site; uint32_t store; const uint8_t* code; } colors[] = {
+            {p.label_color_store, 0xf81d83a1, kh_dim_label_color},
+            {p.badge_text_store, 0xf81d03a0, kh_dim_badge_text},
+            {p.badge_background_store, 0xf81e03a0, kh_dim_badge_background},
+        };
+        bool ready = true;
+        for (const auto& color : colors) {
+            const uintptr_t site = loaded.base + color.site;
+            const auto target = uintptr_t(bridge) + size_t(color.code - kh_icon_dim_template);
+            const uint32_t branch = UnconditionalBranch(site, target);
+            if (!branch || PatchArm64Instruction(reinterpret_cast<void*>(site), color.store, branch) != kHookSuccess) {
+                ready = false;
+                break;
+            }
+        }
+        __atomic_store_n(&kh_label_badge_dimming_installed, uint32_t(ready), __ATOMIC_RELEASE);
+    }
     __atomic_store_n(&g_install_state, 2u, __ATOMIC_RELEASE);
     __android_log_print(ANDROID_LOG_INFO, "KeiHomeIconDim",
             "Icon dimming native hooks ready: shortcut=0x%zx big=0x%zx folder=0x%zx loop1=0x%zx loop2=0x%zx cs_pp=0x%x bm_pp=0x%x icon_id_pp=0x%x",

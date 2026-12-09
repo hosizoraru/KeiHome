@@ -1262,7 +1262,26 @@ void TestLauncherLabelCommands() {
     kh_monet_installed = old_monet; kh_theme_materials_installed = old_materials;
 }
 
+static void TestIndependentLabelBadgeDimming() {
+    PolicyState state{};
+    const uint64_t revision = kh_launcher_label_revision;
+    Bytes labels = Request(kNativeIconDimmingCommand, 0, 255, {});
+    WriteLe32(labels.data() + 20, 1);
+    kh_icon_dimming_installed = kh_launcher_labels_installed = 1;
+    assert(!ApplyRequest(&state, labels, 1));
+    kh_label_badge_dimming_installed = 1;
+    assert(ApplyRequest(&state, labels, 2));
+    assert(kh_label_badge_dimming_enabled && !kh_icon_dimming_enabled);
+    assert(ApplyRequest(&state, labels, 3));
+    assert(kh_launcher_label_revision == revision + 1);
+    MaintainPolicy(&state, state.icon_dimming_expires_at);
+    assert(!kh_label_badge_dimming_enabled && kh_launcher_label_revision == revision + 2);
+    kh_icon_dimming_installed = kh_launcher_labels_installed = kh_label_badge_dimming_installed = 0;
+    kh_launcher_label_revision = revision;
+}
+
 int main() {
+    TestIndependentLabelBadgeDimming();
     assert(IsLauncherCmdline("com.miui.home", 13u));
     assert(IsLauncherCmdline("com.miui.home", 14u));
     constexpr char padded[] = "com.miui.home\0\0\0";

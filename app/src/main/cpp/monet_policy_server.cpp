@@ -56,6 +56,8 @@ uint32_t kh_dock_glass_corner_style = kNativeDockGlassRecentsStyle;
 uint64_t kh_dock_glass_revision = 0u;
 uint64_t kh_dock_glass_notified = 0u;
 uint32_t kh_wallpaper_reconnect_installed = 0u;
+uint32_t kh_label_badge_dimming_installed = 0u;
+uint32_t kh_label_badge_dimming_enabled = 0u;
 uint32_t kh_icon_dimming_installed = 0u;
 uint32_t kh_icon_dimming_enabled = 0u;
 uint32_t kh_icon_dimming_brightness = kNativeIconDimmingMaxBrightness;
@@ -163,7 +165,9 @@ uint32_t InstalledCapabilities() {
     const uint32_t recents_white_backing =
         __atomic_load_n(&kh_recents_white_backing_installed, __ATOMIC_ACQUIRE) == 1u
             ? kNativeRecentsWhiteBackingCapability : 0u;
-    return monet | materials | labels | dock | glass | wallpaper_reconnect |
+    const uint32_t label_badge_dimming = __atomic_load_n(&kh_label_badge_dimming_installed, __ATOMIC_ACQUIRE)
+            ? kNativeLabelBadgeDimmingCapability : 0u;
+    return label_badge_dimming | monet | materials | labels | dock | glass | wallpaper_reconnect |
             icon_dimming | maml_zip_share | maml_zip_release | bg_thread_priority |
             recents_white_backing;
 }
@@ -233,7 +237,7 @@ bool ValidateLauncherGlassPair(const RequestHeader& h) {
     return ValidLauncherGlassPolicy(h.foreground) && h.background == 0u && h.count == 0u;
 }
 bool ValidateIconDimming(const RequestHeader& h) {
-    return h.foreground <= 1u && h.count == 0u &&
+    return h.foreground <= 1u && h.count <= 1u &&
            (h.foreground == 0u
                 ? h.background <= kNativeIconDimmingMaxBrightness
                 : (h.background >= kNativeIconDimmingMinBrightness &&
@@ -389,7 +393,16 @@ void DisableLauncherLabels() { SetLauncherLabelMode(0u); }
 
 void DisableLauncherGlass() { RequestLauncherGlassStyle(kLauncherGlassSystem); }
 
-void SetIconDimming(uint32_t enabled, uint32_t brightness) {
+void RefreshDimming() {
+    if (__atomic_load_n(&kh_launcher_labels_installed, __ATOMIC_ACQUIRE) == 1u) {
+        __atomic_fetch_add(&kh_launcher_label_revision, uint64_t{1}, __ATOMIC_ACQ_REL);
+    }
+    if (__atomic_load_n(&kh_dock_glass_installed, __ATOMIC_ACQUIRE) == 1u) {
+        __atomic_fetch_add(&kh_dock_glass_revision, uint64_t{1}, __ATOMIC_ACQ_REL);
+    }
+}
+
+void SetIconDimming(uint32_t enabled, uint32_t brightness, uint32_t labels = 0u) {
     const uint32_t effective_brightness =
             enabled != 0u ? brightness : kNativeIconDimmingMaxBrightness;
     const double alpha = effective_brightness < kNativeIconDimmingMaxBrightness
@@ -403,14 +416,10 @@ void SetIconDimming(uint32_t enabled, uint32_t brightness) {
             &kh_icon_dimming_brightness, effective_brightness, __ATOMIC_ACQ_REL);
     const uint32_t old_enabled = __atomic_exchange_n(
             &kh_icon_dimming_enabled, enabled != 0u ? 1u : 0u, __ATOMIC_ACQ_REL);
-    if (old_enabled != (enabled != 0u ? 1u : 0u) ||
+    const uint32_t old_labels = __atomic_exchange_n(&kh_label_badge_dimming_enabled, labels, __ATOMIC_ACQ_REL);
+    if (old_labels != labels || old_enabled != (enabled != 0u ? 1u : 0u) ||
             (enabled != 0u && old_brightness != effective_brightness)) {
-        if (__atomic_load_n(&kh_launcher_labels_installed, __ATOMIC_ACQUIRE) == 1u) {
-            __atomic_fetch_add(&kh_launcher_label_revision, uint64_t{1}, __ATOMIC_ACQ_REL);
-        }
-        if (__atomic_load_n(&kh_dock_glass_installed, __ATOMIC_ACQUIRE) == 1u) {
-            __atomic_fetch_add(&kh_dock_glass_revision, uint64_t{1}, __ATOMIC_ACQ_REL);
-        }
+        RefreshDimming();
     }
 }
 
@@ -539,9 +548,10 @@ bool CommitLauncherGlassCommand(PolicyState* state, const RequestHeader& header,
 }
 
 bool CommitIconDimmingCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
-    state->icon_dimming_expires_at = header.foreground != 0u
+    if (header.count && !__atomic_load_n(&kh_label_badge_dimming_installed, __ATOMIC_ACQUIRE)) return false;
+    state->icon_dimming_expires_at = (header.foreground || header.count)
             ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
-    SetIconDimming(header.foreground, header.background);
+    SetIconDimming(header.foreground, header.background, header.count);
     return true;
 }
 

@@ -19,6 +19,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import os.kei.hyper.home.LocalKeiHomeQuickNav
 import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.AppPreferencesState
@@ -86,6 +87,8 @@ internal fun SettingsContent(
   val hideIcon = matches(SettingsSection.APP, R.string.app_entry_settings,
     R.string.hide_launcher_icon, R.string.hide_launcher_icon_summary, extra = "launcher LSPosed")
   val migratedSearch = section == null && query.isNotBlank()
+  val darkIcons = migratedSearch && matches(SettingsSection.HOOK, R.string.dark_mode_icons_page,
+    R.string.launcher_icon_dimming_title, R.string.launcher_label_badge_dimming_title, R.string.launcher_icon_dimming_brightness_title)
   val wallpaperDimming = migratedSearch && matches(SettingsSection.HOOK, R.string.wallpaper_dimming_title,
     R.string.wallpaper_dimming_summary, R.string.wallpaper_dimming_strength, R.string.wallpaper_dimming_aod,
     R.string.desktop_dark_mode_title, extra = "AOD")
@@ -165,7 +168,7 @@ internal fun SettingsContent(
   val channel = matches(SettingsSection.ABOUT, R.string.polish_settings_about,
     R.string.update_channel, R.string.update_channel_summary, extra = "Telegram TG @${UpdateChannel.USERNAME}")
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    if (showEmptySearch && listOf(appTheme, language, fallback, recommendedMappings, effects, staticScope, launcherGlass, labels, dockGlass, splashVisible, splashIconsVisible, wallpaperDimming, wallpaperPresets, autoApply, manualThemeFallback, installedIconsOnly, rememberMenus, keepLatestGeneratedPacks,
+    if (showEmptySearch && listOf(appTheme, language, fallback, recommendedMappings, effects, staticScope, launcherGlass, labels, dockGlass, splashVisible, splashIconsVisible, darkIcons, wallpaperDimming, wallpaperPresets, autoApply, manualThemeFallback, installedIconsOnly, rememberMenus, keepLatestGeneratedPacks,
         pageScroll, pagerMode, previews, clear, about, aboutPackage, aboutApi, source, notices, hideIcon, channel).none { it }) {
       Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
         Text(stringResource(R.string.settings_search_empty), style = MiuixTheme.textStyles.body2,
@@ -214,6 +217,10 @@ internal fun SettingsContent(
       if (dockGlass) dockGlassContent()
     }
     if (splashIconsVisible) splashIconsContent()
+    if (darkIcons) {
+      val quickNav = LocalKeiHomeQuickNav.current
+      Card(insideMargin = PaddingValues(0.dp)) { DarkModeNavigationRow(DarkModePage.ICONS, quickNav.openDarkModeIcons) }
+    }
     if (wallpaperPresets) wallpaperPresetsContent()
     if (wallpaperDimming) wallpaperDimmingContent()
     if (splashVisible) SplashAppearanceSettingsCard(splash, splashInScope, onSplashChange,

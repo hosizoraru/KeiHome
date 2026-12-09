@@ -10,7 +10,7 @@
     <string name="icon_pack_dark_dimming_title">Dim icons in dark mode</string>
     <string name="icon_pack_dark_dimming_summary">Lower icon brightness in dark mode, including apps not covered by the icon pack.</string>
     <string name="icon_pack_dark_dimming_help">Static pack-level dimming: dims eligible icons to 214/255 in dark mode when the icon pack is built while keeping daytime icons unchanged. Ideal when you only want to dim apps missing dedicated dark artwork (including uncovered apps); preserved original icons and dynamic icons are untouched. Applies on the next import or update.\n\nIf you prefer real-time dimming with a live brightness slider on the Home screen without modifying or rebuilding any icon pack, use Dark mode icon dimming under Desktop → Dark mode settings.</string>
-    <string name="icon_pack_dark_dimming_link_desktop_title">Open Desktop → Dark mode settings</string>
+    <string name="icon_pack_dark_dimming_link_desktop_title">Open desktop icon dimming</string>
     <string name="icon_pack_dark_dimming_link_desktop_summary">Dim Home screen icons in real time with a brightness slider without rebuilding icon packs.</string>
     <string name="icon_pack_dark_dimming_scope_title">Dimming scope</string>
     <string name="icon_pack_dark_dimming_scope_unadapted">Only apps without dark icons</string>

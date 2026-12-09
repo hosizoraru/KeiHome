@@ -579,15 +579,15 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   }
 
   /** Receipts omit the icon inventory; only the visible category's settings are polled. */
-  suspend fun observeDesktopStatus(section: DesktopSection? = null): Unit = coroutineScope {
+  suspend fun observeDesktopStatus(section: DesktopSection? = null, darkPage: DarkModePage? = null): Unit = coroutineScope {
     launch {
       while (true) {
         readFramework()
-        if (section != DesktopSection.OVERVIEW) desktopCoordinator.readDesktopSettings(section)
+        if (section != DesktopSection.OVERVIEW) desktopCoordinator.readDesktopSettings(section, darkPage)
         delay(30_000L)
       }
     }
-    if (section != DesktopSection.ICONS) {
+    if (section.needsLauncherReport(darkPage)) {
       while (true) {
         refreshHomeScreenStatus()
         delay(30_000L)
@@ -600,7 +600,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     launch { while (true) { readPalette(); delay(5_000) } }
   }
 
-  fun refresh(page: Int, desktopSection: DesktopSection = DesktopSection.OVERVIEW) {
+  fun refresh(page: Int, desktopSection: DesktopSection = DesktopSection.OVERVIEW, darkPage: DarkModePage? = null) {
     if (page in refreshing.value) return
     refreshing.update { it + page }
     viewModelScope.launch {
@@ -617,12 +617,12 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         }
         if (page == 5) {
           readFramework()
-          desktopCoordinator.readDesktopSettings(desktopSection)
-          if (desktopSection != DesktopSection.ICONS) {
+          desktopCoordinator.readDesktopSettings(desktopSection, darkPage)
+          if (desktopSection.needsLauncherReport(darkPage)) {
             refreshHomeScreenStatus()
           }
           val failed = framework.value.readFailed ||
-            desktopCoordinator.hasSectionRefreshFailure(desktopSection, homeScreenRuntime.value)
+            desktopCoordinator.hasSectionRefreshFailure(desktopSection, darkPage, homeScreenRuntime.value)
           refreshResults.update { it + (page to PageRefreshResult(System.currentTimeMillis(), failed)) }
           return@launch
         }

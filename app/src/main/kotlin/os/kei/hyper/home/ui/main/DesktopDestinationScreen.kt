@@ -1,8 +1,5 @@
 package os.kei.hyper.home.ui.main
 
-import os.kei.hyper.home.ui.components.Os4TrailingChevron
-
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,17 +15,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import os.kei.hyper.home.R
-import os.kei.hyper.home.data.supportsLowBrightnessContrast
-import os.kei.hyper.home.data.supportsSystemDarkStyle
 import os.kei.hyper.home.ui.components.BlurredBar
 import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
 import os.kei.hyper.home.ui.components.KeiHomeScaffold as Scaffold
@@ -36,14 +28,9 @@ import os.kei.hyper.home.ui.components.KeiHomeTopAppBar as TopAppBar
 import os.kei.hyper.home.ui.components.Os4RefreshIconButton
 import os.kei.hyper.home.ui.components.keiHomeTopBarScroll
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
@@ -52,8 +39,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSection, onBack: () -> Unit,
   navigationPage: String? = null, onOpenNavigationPage: (String) -> Unit = {}) {
-  if (section == DesktopSection.TOOLS ||
-    section == DesktopSection.DARK_MODE && navigationPage == DesktopSection.TOOLS.route) {
+  val darkPage = if (section == DesktopSection.DARK_MODE) DarkModePage.entries.find { it.route == navigationPage } else null
+  if (section == DesktopSection.TOOLS || darkPage == DarkModePage.TOOLS) {
     DesktopToolsScreen(model, onBack)
     return
   }
@@ -65,21 +52,22 @@ internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSect
     return
   }
   val lifecycle = LocalLifecycleOwner.current.lifecycle
-  LaunchedEffect(model, section, lifecycle) {
-    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.observeDesktopStatus(section) }
+  LaunchedEffect(model, section, darkPage, lifecycle) {
+    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.observeDesktopStatus(section, darkPage) }
   }
   val refreshing by model.refreshing.collectAsStateWithLifecycle()
   val behavior = MiuixScrollBehavior()
   val backdrop = rememberKeiHomeBlurBackdrop()
-  Scaffold(modifier = Modifier.testTag("desktop.page.${section.route}"), backdrop = backdrop, topBar = {
+  val pageTag = if (darkPage == null) section.route else "${section.route}.${darkPage.route}"
+  Scaffold(modifier = Modifier.testTag("desktop.page.$pageTag"), backdrop = backdrop, topBar = {
     BlurredBar(backdrop, backdrop != null) {
-      TopAppBar(title = stringResource(section.title), scrollBehavior = behavior,
+      TopAppBar(title = stringResource(darkPage?.title ?: section.title), scrollBehavior = behavior,
         color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
         navigationIcon = { IconButton(onClick = onBack) {
           Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
         } },
         actions = {
-          Os4RefreshIconButton(busy = 5 in refreshing, onClick = { model.refresh(5, section) },
+          Os4RefreshIconButton(busy = 5 in refreshing, onClick = { model.refresh(5, section, darkPage) },
             contentDescription = stringResource(R.string.refresh))
         })
     }
@@ -103,48 +91,22 @@ internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSect
           }
         }
         if (section == DesktopSection.DARK_MODE) {
-          DarkModeSettingsContent(model, onOpenStatusBarTools = { onOpenNavigationPage(DesktopSection.TOOLS.route) })
+          when (darkPage) {
+            null -> DarkModeOverview(model) { onOpenNavigationPage(it.route) }
+            DarkModePage.WALLPAPER -> {
+              WallpaperDimmingSettingsCard(model)
+              WallpaperPresetSettingsCard(model)
+            }
+            DarkModePage.ICONS -> LauncherIconDimmingSettingsCard(model)
+            DarkModePage.SPLASH -> DesktopIconSettings(model, DesktopFeature.SPLASH)
+            DarkModePage.TOOLS -> Unit // Uses the dedicated diagnostic screen above.
+          }
         }
         if (section == DesktopSection.PERFORMANCE) {
           DesktopPerformanceContent(model)
         }
       }
     }
-  }
-}
-
-@Composable
-private fun DarkModeSettingsContent(model: HomeViewModel, onOpenStatusBarTools: () -> Unit) {
-  if (supportsSystemDarkStyle() || supportsLowBrightnessContrast()) {
-    DarkModeSettingsGroup(R.string.settings_system_appearance) {
-      SystemDarkStyleSettingsCard(model)
-      LowBrightnessContrastSettingsCard(model)
-    }
-  }
-  DarkModeSettingsGroup(R.string.desktop_dark_mode_wallpaper_group) {
-    WallpaperDimmingSettingsCard(model)
-    WallpaperPresetSettingsCard(model)
-    LauncherIconDimmingSettingsCard(model)
-  }
-  DarkModeSettingsGroup(R.string.desktop_dark_mode_apps_and_statusbar_group) {
-    DesktopIconSettings(model, DesktopFeature.SPLASH)
-    val toolsPress = rememberOs4PressSource()
-    Card(insideMargin = PaddingValues(0.dp)) {
-      BasicComponent(title = stringResource(R.string.desktop_dark_mode_statusbar),
-        summary = stringResource(DesktopSection.TOOLS.summary),
-        role = Role.Button, onClick = onOpenStatusBarTools,
-        interactionSource = toolsPress,
-        endActions = { Os4TrailingChevron() },
-        modifier = Modifier.testTag("desktop.dark-mode.tools").glassPress(toolsPress))
-    }
-  }
-}
-
-@Composable
-private fun DarkModeSettingsGroup(@StringRes title: Int, content: @Composable () -> Unit) {
-  Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    SmallTitle(stringResource(title), modifier = Modifier.semantics { heading() })
-    content()
   }
 }
 

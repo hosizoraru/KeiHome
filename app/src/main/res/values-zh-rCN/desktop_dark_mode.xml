@@ -1,8 +1,11 @@
 <resources>
     <string name="desktop_dark_mode_title">深色模式设置</string>
     <string name="desktop_dark_mode_summary">暗色风格、壁纸和状态栏对比度</string>
-    <string name="desktop_dark_mode_wallpaper_group">壁纸与桌面图标</string>
-    <string name="desktop_dark_mode_apps_and_statusbar_group">应用与状态栏</string>
+    <string name="dark_mode_wallpaper_page">壁纸</string>
+    <string name="dark_mode_wallpaper_page_summary">调暗强度与深浅色壁纸搭配</string>
+    <string name="dark_mode_icons_page">桌面图标与角标</string>
+    <string name="dark_mode_icons_page_summary">图标亮度、应用名称和通知角标</string>
+    <string name="dark_mode_splash_page_summary">启动遮罩调暗与暗色背景风格</string>
     <string name="desktop_dark_mode_statusbar">状态栏反色</string>
     <string name="dark_mode_style_title">KeiHome 暗色风格</string>
     <string name="dark_mode_style_summary">选择 KeiHome 界面在深色模式下的底色深浅。</string>

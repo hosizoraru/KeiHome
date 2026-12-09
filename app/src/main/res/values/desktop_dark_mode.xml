@@ -1,8 +1,11 @@
 <resources>
     <string name="desktop_dark_mode_title">Dark mode settings</string>
     <string name="desktop_dark_mode_summary">Dark styles, wallpapers, and status bar contrast</string>
-    <string name="desktop_dark_mode_wallpaper_group">Wallpaper and desktop icons</string>
-    <string name="desktop_dark_mode_apps_and_statusbar_group">Apps and status bar</string>
+    <string name="dark_mode_wallpaper_page">Wallpaper</string>
+    <string name="dark_mode_wallpaper_page_summary">Dimming strength and light/dark wallpaper pairs</string>
+    <string name="dark_mode_icons_page">Desktop icons and badges</string>
+    <string name="dark_mode_icons_page_summary">Icon brightness, app names and notification badges</string>
+    <string name="dark_mode_splash_page_summary">Splash screen dimming and dark background style</string>
     <string name="desktop_dark_mode_statusbar">Status bar color inversion</string>
     <string name="dark_mode_style_title">KeiHome dark style</string>
     <string name="dark_mode_style_summary">Choose the shade of dark surfaces in KeiHome.</string>

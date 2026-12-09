@@ -163,7 +163,7 @@ internal fun DarkIconDimmingControls(
         title = desktopLinkTitle,
         summary = desktopLinkSummary,
         tag = "icon-packs.dark-dimming.link-desktop",
-        onClick = quickNav.openDesktopDarkMode,
+        onClick = quickNav.openDarkModeIcons,
       ),
     )
   }

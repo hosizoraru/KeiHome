@@ -25,4 +25,17 @@ internal enum class DesktopSection(
   }
 }
 
+internal enum class DarkModePage(val route: String, @param:StringRes val title: Int, @param:StringRes val summary: Int) {
+  WALLPAPER("wallpaper", R.string.dark_mode_wallpaper_page, R.string.dark_mode_wallpaper_page_summary),
+  ICONS("icons", R.string.dark_mode_icons_page, R.string.dark_mode_icons_page_summary),
+  SPLASH("splash", R.string.splash_section, R.string.dark_mode_splash_page_summary),
+  TOOLS(DesktopSection.TOOLS.route, R.string.desktop_dark_mode_statusbar, R.string.desktop_tools_summary),
+}
+
+internal fun DesktopSection?.needsLauncherReport(page: DarkModePage?): Boolean = when (this) {
+  DesktopSection.ICONS -> false
+  DesktopSection.DARK_MODE -> page == DarkModePage.ICONS
+  else -> true
+}
+
 internal enum class DesktopFeature { DOCK_MATERIAL, DOCK_STYLE, SEARCH_MATERIAL, LABELS, ICON_EFFECTS, SPLASH, SPLASH_ICONS }

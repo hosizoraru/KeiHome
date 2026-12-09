@@ -1,8 +1,11 @@
 <resources>
     <string name="desktop_dark_mode_title">ダークモード設定</string>
     <string name="desktop_dark_mode_summary">ダークスタイル、壁紙、ステータスバーのコントラスト</string>
-    <string name="desktop_dark_mode_wallpaper_group">壁紙とホームアイコン</string>
-    <string name="desktop_dark_mode_apps_and_statusbar_group">アプリとステータスバー</string>
+    <string name="dark_mode_wallpaper_page">壁紙</string>
+    <string name="dark_mode_wallpaper_page_summary">減光の強さとライト・ダークの壁紙の組み合わせ</string>
+    <string name="dark_mode_icons_page">ホームアイコンとバッジ</string>
+    <string name="dark_mode_icons_page_summary">アイコンの明るさ、アプリ名、通知バッジ</string>
+    <string name="dark_mode_splash_page_summary">起動画面の減光と背景のダークスタイル</string>
     <string name="desktop_dark_mode_statusbar">ステータスバーの色反転</string>
     <string name="dark_mode_style_title">KeiHome のダークスタイル</string>
     <string name="dark_mode_style_summary">KeiHome のダークモードで使う背景の明るさを選びます。</string>

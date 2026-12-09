@@ -40,6 +40,7 @@ import os.kei.hyper.home.status.NativeThemeApplyWindow
 import os.kei.hyper.home.ui.components.KeiHomeAdaptiveNavigation
 import os.kei.hyper.home.ui.components.ProvideKeiHomeNavChrome
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
+import os.kei.hyper.home.ui.main.DarkModePage
 import os.kei.hyper.home.ui.main.DesktopSection
 import os.kei.hyper.home.ui.main.DesktopDestinationScreen
 import os.kei.hyper.home.ui.main.HomeViewModel
@@ -72,7 +73,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.basic.NavigationItem
 
 internal class KeiHomeQuickNavigator(
-  val openDesktopDarkMode: () -> Unit = {},
+  val openDarkModeIcons: () -> Unit = {},
   val openIconPacks: () -> Unit = {},
 )
 
@@ -177,16 +178,17 @@ internal fun MainNavigation(
     is SettingsRoute -> MainTab.SETTINGS
     else -> tabs[tabNavigation.selectedPage.coerceIn(tabs.indices)]
   }
-  val shortcut = MainShortcut.entries.indexOfFirst { it.route == current }
+  val shortcutRoute = if (current is DesktopRoute) current.copy(page = null) else current
+  val shortcut = MainShortcut.entries.indexOfFirst { it.route == shortcutRoute }
   val navigation = tabs.map { NavigationItem(stringResource(it.title), actionIcon(it.icon)) }
   val backdrop = rememberKeiHomeBlurBackdrop()
   val railEnabled = backStack.firstOrNull() == Main &&
     backStack.all { it is PackRoute || it is DesktopRoute || it is SettingsRoute || it == Main }
   val quickNavigator = remember(tabNavigation, backStack, focus) {
     KeiHomeQuickNavigator(
-      openDesktopDarkMode = {
+      openDarkModeIcons = {
         focus.clearFocus(force = true)
-        val route = DesktopRoute(DesktopSection.DARK_MODE.route)
+        val route = DesktopRoute(DesktopSection.DARK_MODE.route, DarkModePage.ICONS.route)
         if (backStack.lastOrNull() != route) backStack.add(route)
       },
       openIconPacks = {
@@ -247,7 +249,7 @@ internal fun MainNavigation(
       entry<DesktopRoute> { route ->
         val section = DesktopSection.entries.firstOrNull { it.route == route.section } ?: DesktopSection.DOCK
         DesktopDestinationScreen(model, section, onBack = ::back, navigationPage = route.page,
-          onOpenNavigationPage = { backStack.add(route.copy(page = it)) })
+          onOpenNavigationPage = { if (backStack.lastOrNull() == route) backStack.add(route.copy(page = it)) })
       }
       entry<OnboardingRoute>(swipeDismiss = swipe) { route ->
         OnboardingScreen(model, page = route.page, replay = route.replay,

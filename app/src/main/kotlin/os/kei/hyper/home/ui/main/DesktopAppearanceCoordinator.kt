@@ -127,15 +127,17 @@ internal class DesktopAppearanceCoordinator(
     scope.launch { launcherPerformance.read() }
   }
 
-  suspend fun readDesktopSettings(section: DesktopSection?) {
+  suspend fun readDesktopSettings(section: DesktopSection?, darkPage: DarkModePage?) {
     if (section == null || section == DesktopSection.APPEARANCE) {
       launcherLabels.read()
     }
-    if (section == null || section == DesktopSection.DARK_MODE) {
-      launcherIconDimming.read()
+    if (section == null || darkPage == DarkModePage.ICONS) launcherIconDimming.read()
+    if (section == null || darkPage == DarkModePage.WALLPAPER) {
       wallpaperDimming.read()
       wallpaperDimmingStrength.read()
-      if (supportsLowBrightnessContrast()) lowBrightnessContrast.read()
+    }
+    if ((section == null || section == DesktopSection.DARK_MODE && darkPage == null) && supportsLowBrightnessContrast()) {
+      lowBrightnessContrast.read()
     }
     if (section == null || section == DesktopSection.PERFORMANCE) {
       launcherPerformance.read()
@@ -150,22 +152,22 @@ internal class DesktopAppearanceCoordinator(
       readThemeEffects()
       splashIcons.read()
     }
-    if (section == DesktopSection.DARK_MODE) {
-      readSplashAppearance()
-    }
+    if (darkPage == DarkModePage.SPLASH) readSplashAppearance()
   }
 
   fun hasSectionRefreshFailure(
     desktopSection: DesktopSection,
+    darkPage: DarkModePage?,
     homeScreenRuntime: RuntimeStatusUiState,
   ): Boolean = when (desktopSection) {
     DesktopSection.ICONS -> _themeEffects.value.readFailed || splashIcons.state.value.readFailed
-    DesktopSection.DARK_MODE -> wallpaperDimming.state.value.readFailed ||
-      wallpaperDimmingStrength.state.value.failed ||
-      lowBrightnessContrast.state.value.readFailed ||
-      launcherIconDimming.state.value.failed ||
-      _splashAppearance.value.readFailed ||
-      _splashDarkStyle.value.readFailed
+    DesktopSection.DARK_MODE -> when (darkPage) {
+      null -> supportsLowBrightnessContrast() && lowBrightnessContrast.state.value.readFailed
+      DarkModePage.WALLPAPER -> wallpaperDimming.state.value.readFailed || wallpaperDimmingStrength.state.value.failed
+      DarkModePage.ICONS -> launcherIconDimming.state.value.failed || homeScreenRuntime.readFailed || homeScreenRuntime.timedOut
+      DarkModePage.SPLASH -> _splashAppearance.value.readFailed || _splashDarkStyle.value.readFailed
+      DarkModePage.TOOLS -> false
+    }
     else -> homeScreenRuntime.readFailed || homeScreenRuntime.timedOut ||
       when (desktopSection) {
         DesktopSection.DOCK -> dockGlass.state.value.failed || launcherGlass.state.value.failed

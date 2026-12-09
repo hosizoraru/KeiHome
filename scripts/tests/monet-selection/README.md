@@ -29,8 +29,8 @@ each fixture. These are optimized host measurements, not Android launch times.
 `app/src/main/cpp/monet_selection_patterns.h` contains generated instruction-body
 hashes, four-word scan prefixes and function-relative graph edges. It contains
 no image RVA table, complete extracted functions or image SHA allowlist. Generate
-it from all nine external fixtures listed in `fixture_inventory.json` with
-repeatable `--fixture LIB DEBUG` arguments. For example:
+it by passing `--fixture LIB DEBUG` for each reviewed fixture in the order
+listed in `contract_inventory.json`. For example:
 
 ```sh
 python3 scripts/tests/monet-selection/generate_contracts.py \
@@ -44,10 +44,10 @@ file for comparison. Keep fixture binaries, decompilation, and generated audit
 JSON outside the repository. The JSON intentionally includes observed RVAs as
 evidence; the production header does not.
 
-The shared offline inventory includes 7722, 8593, 8602, 8604, 8607, 9209, 9226,
-9239, 9248 and 9258. `contract_inventory.json` retains the nine reviewed inputs
-through 9248; 9258 is a held-out runtime fixture, never an input to the production
-contract generators. Run all four suites and verify all three generated headers with:
+`fixture_inventory.json` lists the full offline matrix. Only entries in
+`contract_inventory.json` contribute generated contracts. The remaining entries
+exercise those contracts as held-out fixtures. Run all four suites and verify
+all three generated headers with:
 
 ```sh
 NDK_DIR=/opt/homebrew/share/android-ndk /path/to/python \
@@ -65,7 +65,7 @@ To limit admission checks to selected suites, pass `--suite selection`,
 adds no runtime version, RVA, or whole-image hash allowlist.
 
 Add `--fixture-version 9248 --fixture-version 9239` for bounded admission of the
-new mapped input and its previous regression fixture. The nine contract fixtures
+new mapped input and its previous regression fixture. All reviewed contract fixtures
 still participate in contract regeneration; adding a runtime fixture does not
 silently teach the resolver its code. Production headers must match
 byte-for-byte. Resolver and bridge execution uses only the selected input.
@@ -136,8 +136,10 @@ by generic immediate masks. Candidate ambiguity fails closed. The implementation
 bounds readable ranges, LOADs, image span, body size, distinct candidate addresses
 (128 per role), candidate contracts (512 per role) and dependency graph nodes
 (1024 per image during generation and per candidate verification). Multiple
-relocated contracts for one entry do not consume the address budget. Only primitive code addresses and offsets are
-returned.
+relocated contracts for one entry count as one address. Before using a contract slot,
+the resolver authenticates its immediate anonymous callees. Named roles and all
+transitive dependencies are checked against the completed candidate sets. The
+resolver returns primitive code addresses and offsets.
 
 ## ABI evidence for the unchanged bridge
 

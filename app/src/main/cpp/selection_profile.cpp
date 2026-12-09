@@ -297,9 +297,26 @@ bool CallsMatch(const View& view, uintptr_t base, const Body& body,
     return true;
 }
 
+// Identical wrappers can call different anonymous helpers across snapshots.
+// Check these direct edges before storing a variant. Named targets and the
+// complete transitive graph are validated after all roles have been collected.
+bool DirectCalleesMatch(const View& view, uintptr_t base, const Body& body) {
+    for (size_t i = 0; i < body.edge_count; ++i) {
+        const auto& edge = kEdges[body.edge_begin + i];
+        if (edge.role >= 0) continue;
+        const uintptr_t pc = base + edge.index * 4u;
+        uintptr_t target = 0;
+        bool link = false;
+        if (!Branch(pc, Word(pc), &target, &link) || !Match(view, target, kBodies[edge.body]))
+            return false;
+    }
+    return true;
+}
+
 bool Resolve(const View& view, uintptr_t resolved[kPatternCount],
              const Pattern* selected[kPatternCount]) {
     Choices choices[kPatternCount]{};
+    uintptr_t last_address[kPatternCount]{};
     // Collect every role in one segment walk; full validation and graph pruning
     // still decide acceptance, including candidates after the first full match.
     for (size_t s = 0; s < view.count; ++s) {
@@ -314,11 +331,14 @@ bool Resolve(const View& view, uintptr_t resolved[kPatternCount],
                     memcmp(reinterpret_cast<const void*>(candidate), pattern.prefix, sizeof(pattern.prefix)) != 0 ||
                     !Match(view, candidate, body)) continue;
                 auto& list = choices[pattern.role];
+                // Disjoint executable loads visit each address once. Count it
+                // even if all of its dependency variants are later rejected.
+                if (last_address[pattern.role] != candidate) {
+                    last_address[pattern.role] = candidate;
+                    if (++list.addresses > kMaxCandidateAddresses) return false;
+                }
+                if (!DirectCalleesMatch(view, candidate, body)) continue;
                 if (list.count == kMaxCandidates) return false;
-                bool known_address = false;
-                for (size_t i = 0; i < list.count; ++i)
-                    known_address |= list.values[i].address == candidate;
-                if (!known_address && ++list.addresses > kMaxCandidateAddresses) return false;
                 list.values[list.count++] = {candidate, &pattern};
             }
         }

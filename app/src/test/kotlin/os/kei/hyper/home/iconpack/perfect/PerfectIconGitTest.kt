@@ -288,6 +288,18 @@ class PerfectIconGitTest {
     }
   }
 
+  @Test fun declaredBlobSizeIsCheckedAgainstTheRemainingPackBudget() {
+    val root = temporary.newFolder()
+    val git = PerfectIconGit(root, PerfectIconZipLimits(expanded = 10))
+    git.DiskRepository(root, 100L) {}.use { repo ->
+      val checker = repo.checker()
+      val first = ByteArray(6)
+      checker.newBlobObjectChecker(6L).update(first, 0, first.size)
+      checker.newBlobObjectChecker(4L)
+      assertThrows(NonRetryableGitException::class.java) { checker.newBlobObjectChecker(5L) }
+    }
+  }
+
   @Test fun cancellationDrainsWorkerBeforeReturningAndCleansTransientRepo() = runBlocking {
     fixture().use { fixture ->
       val root = temporary.newFolder()

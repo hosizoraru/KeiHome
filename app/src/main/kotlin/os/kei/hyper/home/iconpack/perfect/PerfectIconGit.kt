@@ -1008,8 +1008,9 @@ internal class PerfectIconGit(
         add(raw.size)
         super.check(id, type, raw)
       }
-      override fun newBlobObjectChecker(): BlobObjectChecker {
+      override fun newBlobObjectChecker(size: Long): BlobObjectChecker {
         if (admission?.isEmpty() == true) throw CorruptObjectException("Server ignored Git blob:none filter")
+        if (size > limits.expanded - expanded) throw NonRetryableGitException("Git pack exceeds expanded byte limit")
         return object : BlobObjectChecker {
           override fun update(input: ByteArray, offset: Int, len: Int) { add(len) }
           override fun endBlob(id: AnyObjectId) {

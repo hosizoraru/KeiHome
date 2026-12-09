@@ -105,7 +105,7 @@ last generated pack, not settings that have yet to be generated.
 
 The 2026-11-11 synchronization rewrite is independent application code using
 [Eclipse JGit](https://github.com/eclipse-jgit/jgit), core version
-`7.8.1.202611041320-r`, under EDL-1.0. Official Git/JGit protocol and library
+`8.0.0.202612020050-r`, under EDL-1.0. Official Git/JGit protocol and library
 sources, the pzcn resource tree, controlled owned fixtures and Android runtime
 checks are the implementation inputs. No PerfectIconsPacker implementation was
 read/copied or invoked for this rewrite. Its public README/architecture

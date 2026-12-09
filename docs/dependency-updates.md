@@ -1,4 +1,35 @@
-# Dependency update policy and November 2026 migration
+# Dependency updates
+
+## December 9, 2026
+
+Checked the non-MIUIX version catalog and Gradle plugins against Google Maven,
+Maven Central and the Gradle Plugin Portal for stable and RC releases. Eclipse
+JGit was the only direct Maven dependency with a newer eligible version.
+
+- Perfect Icons now uses JGit `8.0.0.202612020050-r`. The release raises the
+  minimum host Java version to 25. CI runs the app build and JVM tests on JDK 25.
+  The Android Java/Kotlin compilation target is 21. JGit's pack parser supplies
+  the declared blob length to `ObjectChecker.newBlobObjectChecker(long)`. The
+  disk repository checks it against the remaining expanded-byte budget before
+  streaming, then checks the bytes received and the final object ID. See the
+  [JGit 8.0 release notes](https://projects.eclipse.org/projects/technology.jgit/releases/8.0.0).
+- JGit's published dependency versions include Commons Codec 1.23.0 and SLF4J
+  API 2.0.20. The bundled notices include the license from the published SLF4J
+  JAR. See the [JGit parent POM](https://repo.maven.apache.org/maven2/org/eclipse/jgit/org.eclipse.jgit-parent/8.0.0.202612020050-r/org.eclipse.jgit-parent-8.0.0.202612020050-r.pom).
+- The app, baseline profile module, CI and SDK fixture scripts use Android Build
+  Tools `38.0.0-rc1` with compile SDK 37.2 and runtime API 37. Gradle 9.9.3,
+  NDK r30 and CMake 4.1.2 are current for this audit. The published NDK r31
+  preview is beta 1. See the [Android SDK package index](https://dl.google.com/android/repository/repository2-3.xml)
+  and [NDK releases](https://github.com/android/ndk/releases).
+
+On JDK 25, the full app JVM suite passed 2,585 tests and skipped six optional
+fixture tests. The four build-logic tests passed. The instrumented test sources
+compiled, the benchmark and minified release APKs built, and release lint
+reported zero errors. The release APK passed signature and 16 KiB alignment
+checks and contains JGit's message bundle and the updated SLF4J license.
+Local verification records are in `.artifacts/research/dependency-update-20261209/`.
+
+## November 2026 migration
 
 The 2026-11-11 update selects the newest published stable or release-candidate
 version from each dependency's official repository. Alpha, beta, development

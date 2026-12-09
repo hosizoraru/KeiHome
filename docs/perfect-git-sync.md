@@ -2,7 +2,7 @@
 
 The resource provider is the fixed `main` branch of
 `https://github.com/pzcn/Perfect-Icons-Completion-Project.git`.
-Production transport uses Eclipse JGit core `7.8.1.202611041320-r`
+Production transport uses Eclipse JGit core `8.0.0.202612020050-r`
 (EDL-1.0); it does not require GitHub credentials or a REST API quota.
 The application never checks out or executes upstream scripts.
 

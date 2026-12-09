@@ -57,11 +57,11 @@ class BaselineProfileGenerator {
       startActivityAndWait()
       ensureMainScreenReady()
 
-      // Status tab: open Runtime/Monet detail sheet before scrolling it off-screen.
+      // Status tab: open Runtime detail sheet before scrolling it off-screen.
       val statusCard = device.findObject(
-        By.pkg(packageName).text(Pattern.compile("Runtime|运行状态|動作状態|Monet")),
+        By.pkg(packageName).text(Pattern.compile("Runtime|运行状态|動作状況")),
       )
-      check(statusCard != null) { "Status card (Runtime/Monet) not found on Status tab" }
+      check(statusCard != null) { "Runtime status card not found on Status tab" }
       statusCard.click()
       device.waitForIdle()
       SystemClock.sleep(350)
@@ -83,11 +83,22 @@ class BaselineProfileGenerator {
       selectTab("Home|桌面|ホーム")
       scrollVertical(down = true)
       scrollVertical(down = false)
-      openAndReturn(Pattern.compile("Dark mode settings|深色模式设置|ダークモード設定"))
+      val darkMode = Pattern.compile("Dark mode settings|深色模式设置|ダークモード設定")
+      findOrScrollDown(darkMode).click()
+      awaitSubpageBackButton("Dark mode settings")
+      openAndReturn(Pattern.compile("Wallpaper|壁纸|壁紙"),
+        Pattern.compile("Dim wallpaper in Dark mode|深色模式下调暗壁纸|ダークモードで壁紙を暗くする"))
+      openAndReturn(Pattern.compile("Desktop icons and badges|桌面图标与角标|ホームアイコンとバッジ"),
+        Pattern.compile("Dim desktop icons in dark mode|深色模式下调暗桌面图标|ダークモードでホームアイコンを暗くする"))
+      openAndReturn(Pattern.compile("App launch|应用启动|アプリの起動"),
+        Pattern.compile("Adapt splash backgrounds|启动遮罩夜间适配|起動画面の夜間対応"))
+      device.pressBack()
+      device.waitForIdle()
 
       selectTab("Settings|设置|設定")
       scrollVertical(down = true)
       scrollVertical(down = false)
+      openAndReturn(Pattern.compile("Release notes|更新日志|更新履歴"))
       openAboutAndNotices()
     }
   }
@@ -153,13 +164,18 @@ class BaselineProfileGenerator {
     SystemClock.sleep(350)
   }
 
-  private fun MacrobenchmarkScope.openAndReturn(target: Pattern) {
+  private fun MacrobenchmarkScope.openAndReturn(target: Pattern, content: Pattern? = null) {
     check(device.currentPackageName == packageName) {
       "Expected foreground package $packageName before opening '${target.pattern()}'"
     }
     val entry = findOrScrollDown(target)
     entry.click()
     awaitSubpageBackButton(target.pattern())
+    if (content != null) {
+      check(device.wait(Until.hasObject(By.pkg(packageName).text(content)), 3_000)) {
+        "Missing settings content for '${target.pattern()}'"
+      }
+    }
     scrollVertical(down = true)
     scrollVertical(down = false)
     device.pressBack()

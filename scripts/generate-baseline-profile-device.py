@@ -225,9 +225,9 @@ def run_collection(serial, run_dir_device):
     remote_cmd = (
         f"mkdir -p {shlex.quote(run_dir_device)} && "
         f"chmod 777 {shlex.quote(run_dir_device)} && "
-        "timeout 290 " + " ".join(shlex.quote(arg) for arg in instrument_args)
+        "timeout 600 " + " ".join(shlex.quote(arg) for arg in instrument_args)
     )
-    out = adb_cmd(serial, "shell", f"su -c {shlex.quote(remote_cmd)}", timeout=310, retries=1)
+    out = adb_cmd(serial, "shell", f"su -c {shlex.quote(remote_cmd)}", timeout=620, retries=1)
     if "FAILURES!!!" in out or not re.search(r"OK \(2 tests\)", out):
         raise RuntimeError(f"Instrumentation did not complete cleanly:\n{out[-2000:]}")
     return out
@@ -290,7 +290,6 @@ def main():
         ensure_device_ready(args.serial)
 
         installed_non_minified = False
-        collection_succeeded = False
         try:
             # In-place install only; never pm uninstall the target app.
             installed_non_minified = True
@@ -331,7 +330,6 @@ def main():
 
                 atomic_write(OUTPUT_DIR / "baseline-prof.txt", baseline_text)
                 atomic_write(OUTPUT_DIR / "startup-prof.txt", startup_text)
-                collection_succeeded = True
                 print(
                     f"Wrote {OUTPUT_DIR / 'baseline-prof.txt'} ({len(baseline_rules)} unique / {baseline_raw} raw; "
                     f"os.kei.hyper.home={count_prefix(baseline_rules, 'Los/kei/hyper/home/')}, "
@@ -353,8 +351,8 @@ def main():
             )
             if installed_non_minified and not args.no_restore_release:
                 print("Restoring minified signed Release APK on device...", flush=True)
-                if collection_succeeded or not RELEASE_APK.is_file():
-                    build_gradle([":app:assembleRelease"], env=env, timeout=360)
+                # Allocate a versionCode above the installed collection target, even on failure.
+                build_gradle([":app:assembleRelease"], env=env, timeout=360)
                 install_apk(args.serial, RELEASE_APK, allow_downgrade=args.allow_downgrade)
                 print(f"Restored {RELEASE_APK} onto {args.serial}", flush=True)
 

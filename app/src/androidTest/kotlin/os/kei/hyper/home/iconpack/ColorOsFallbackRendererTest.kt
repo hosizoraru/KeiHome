@@ -10,6 +10,7 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.AnimationDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
@@ -32,6 +33,47 @@ import org.junit.runner.RunWith
 class ColorOsFallbackRendererTest {
   private val context = InstrumentationRegistry.getInstrumentation().targetContext
   private val renderer = ColorOsFallbackRenderer(context)
+
+  // The renderer stores Display P3 pixels at 8 bits; getPixel converts them back to sRGB.
+  private fun assertSrgbClose(expected: Int, actual: Int) {
+    assertEquals(Color.alpha(expected), Color.alpha(actual))
+    for (shift in listOf(0, 8, 16)) {
+      val delta = ((expected ushr shift) and 255) - ((actual ushr shift) and 255)
+      assertTrue("expected %08x, actual %08x".format(expected, actual), kotlin.math.abs(delta) <= 3)
+    }
+  }
+
+  @Test fun nightFallbackPreservesTintOnPlatformLeavesAndDimsUntintedSiblings() {
+    val test = InstrumentationRegistry.getInstrumentation().context
+    val id = test.resources.getIdentifier("fixture_static", "drawable", test.packageName)
+    val bitmap = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+    try {
+      val leaves = listOf(ColorDrawable(Color.WHITE), GradientDrawable().apply { setColor(Color.WHITE) },
+        BitmapDrawable(context.resources, bitmap), test.getDrawable(id)!!.mutate())
+      for (leaf in leaves) {
+        val pressed = intArrayOf(android.R.attr.state_pressed)
+        val vector = leaf is android.graphics.drawable.VectorDrawable
+        if (vector) leaf.setTint(Color.GREEN)
+        else leaf.setTintList(android.content.res.ColorStateList(arrayOf(pressed, intArrayOf()),
+          intArrayOf(Color.GREEN, Color.BLUE)))
+        leaf.state = pressed
+        val icon = AdaptiveIconDrawable(ColorDrawable(Color.RED), InsetDrawable(leaf, 27))
+        icon.state = pressed
+        val initialState = leaf.state.copyOf()
+        val day = renderer.rasterize(icon, false, 64)
+        val night = renderer.rasterize(icon, true, 64)
+        try {
+          assertSrgbClose(Color.GREEN, day.getPixel(32, 32))
+          for (y in 29..34) for (x in 29..34) {
+            assertEquals(leaf.javaClass.name, day.getPixel(x, y), night.getPixel(x, y))
+          }
+          assertEquals(Color.RED, day.getPixel(1, 1))
+          assertSrgbClose(0xffd60000.toInt(), night.getPixel(1, 1))
+          assertTrue(leaf.javaClass.name, leaf.state.contentEquals(initialState))
+        } finally { day.recycle(); night.recycle() }
+      }
+    } finally { bitmap.recycle() }
+  }
 
   @Test
   fun transparentFlatArtworkRendersFullTransparentWithoutForcedBackplate() {
@@ -305,15 +347,15 @@ class ColorOsFallbackRendererTest {
     val materialInset = ColorOsFallbackRenderer(context, style = "material", useStyleGeometry = true).rasterize(drawable, false, 192)
     try {
       // Mid-edges must be filled edge-to-edge with the icon's teal plate, NOT #FBFBFB / #D3D3D3.
-      assertEquals(teal, light.getPixel(4, 96))
-      assertEquals(teal, light.getPixel(187, 96))
-      assertEquals(teal, light.getPixel(96, 4))
-      assertEquals(teal, light.getPixel(96, 187))
-      assertEquals(0xFF208B81.toInt(), dark.getPixel(4, 96))
+      assertSrgbClose(teal, light.getPixel(4, 96))
+      assertSrgbClose(teal, light.getPixel(187, 96))
+      assertSrgbClose(teal, light.getPixel(96, 4))
+      assertSrgbClose(teal, light.getPixel(96, 187))
+      assertSrgbClose(0xFF208B81.toInt(), dark.getPixel(4, 96))
       // Material style fills full-bleed under an external target mask, or keeps 0.8375 inset when useStyleGeometry = true.
-      assertEquals(teal, materialFullBleed.getPixel(4, 96))
-      assertEquals(teal, materialFullBleed.getPixel(187, 96))
-      assertEquals(teal, materialInset.getPixel(22, 96))
+      assertSrgbClose(teal, materialFullBleed.getPixel(4, 96))
+      assertSrgbClose(teal, materialFullBleed.getPixel(187, 96))
+      assertSrgbClose(teal, materialInset.getPixel(22, 96))
       assertEquals(Color.TRANSPARENT, materialInset.getPixel(2, 96))
     } finally {
       light.recycle(); dark.recycle(); materialFullBleed.recycle(); materialInset.recycle(); source.recycle()

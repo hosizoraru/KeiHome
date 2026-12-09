@@ -14,18 +14,6 @@ import os.kei.hyper.home.status.IconPackHandoffs
 class MaskEdgeStencilTest {
   private fun argb(alpha: Int, rgb: Int = 0x112233): Int = (alpha shl 24) or (rgb and 0x00FF_FFFF)
 
-  private open class ParentState {
-    @Suppress("unused")
-    private val mTint: String? = "parent-tint"
-  }
-
-  private class ChildState : ParentState()
-
-  private class PlainState {
-    @Suppress("unused")
-    private val unrelated: Int = 1
-  }
-
   @Test fun opaqueMaskBuildsNullStencil() {
     val maskPixels = IntArray(16) { argb(255) }
     assertNull(MaskEdgeStencil.build(maskPixels))
@@ -131,16 +119,5 @@ class MaskEdgeStencilTest {
     val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)
     assertFalse(ColorOsFallbackRenderer.isAnimatedRasterHeader(png))
     assertFalse(ColorOsFallbackRenderer.isAnimatedRasterHeader(ByteArray(3), 3))
-  }
-
-  @Test fun resolveTintFieldCachesSuperclassAndMissingLookups() {
-    val first = ColorOsFallbackRenderer.resolveTintField(ChildState::class.java)
-    val second = ColorOsFallbackRenderer.resolveTintField(ChildState::class.java)
-    assertNotNull(first)
-    assertEquals(first, second)
-    assertEquals("parent-tint", first!!.get(ChildState()))
-
-    assertNull(ColorOsFallbackRenderer.resolveTintField(PlainState::class.java))
-    assertNull(ColorOsFallbackRenderer.resolveTintField(PlainState::class.java))
   }
 }

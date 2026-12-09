@@ -192,7 +192,11 @@ across preview, export, and runtime snapshot consumers:
   and `TRANSPARENT_GLYPH` without forced `#FBFBFB` plates; builtin `material`
   `rectangle_fallback` entries export as full-bleed `1.00` `unmasked_paths`.
 
-Historical generation schemas remain readable.
+Generation schema 34 preserves a source layer's tint when a ColorOS fallback is rendered in dark mode.
+The renderer checks the drawable's state-change response using an equivalent state set, restores the
+original state, and dims eligible leaves individually. A layer with an explicit color filter also keeps
+its filter. An affected older export shows the existing reapply notice so its stored night artwork can
+be regenerated. Historical generation schemas remain readable.
 
 ## Monet coverage and application
 

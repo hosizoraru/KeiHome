@@ -31,9 +31,7 @@ import android.util.TypedValue
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.drawable.toDrawable
 import java.io.BufferedInputStream
-import java.lang.reflect.Field
 import java.util.concurrent.CancellationException
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.ceil
 import org.xmlpull.v1.XmlPullParser
 import os.kei.hyper.home.xposed.MonochromeMaskQuality
@@ -394,7 +392,7 @@ internal class ColorOsFallbackRenderer(
   ) {
     check()
     val previousBounds = Rect(drawable.bounds)
-    val filters = mutableListOf<Pair<Drawable, android.graphics.ColorFilter?>>()
+    val filtered = mutableListOf<Drawable>()
     try {
       if (dark) {
         fun filter(layer: Drawable) {
@@ -406,9 +404,9 @@ internal class ColorOsFallbackRenderer(
             is LayerDrawable -> for (i in 0 until layer.numberOfLayers) filter(layer.getDrawable(i))
             is DrawableWrapper -> layer.drawable?.let(::filter)
             is DrawableContainer -> layer.current.takeIf { it !== layer }?.let(::filter)
-            else -> if (!hasDeclaredTint(layer)) {
-              filters += layer to layer.colorFilter
-              layer.colorFilter = LightingColorFilter(0x00d6d6d6, 0)
+            else -> if (layer.colorFilter == null && !hasStateColor(layer)) {
+              filtered += layer
+              layer.colorFilter = NIGHT_FILTER
             }
           }
         }
@@ -417,19 +415,19 @@ internal class ColorOsFallbackRenderer(
       DrawableViewport.draw(canvas, drawable, bounds, fitAspectRatio = fitAspectRatio)
     } finally {
       drawable.bounds = previousBounds
-      for ((layer, filter) in filters) layer.colorFilter = filter
+      for (layer in filtered) layer.clearColorFilter()
     }
   }
 
-  private fun hasDeclaredTint(drawable: Drawable): Boolean {
-    val state = drawable.constantState ?: return false
-    val field = resolveTintField(state.javaClass) ?: return false
+  /** Framework leaves report active tint through onStateChange, even for a single-color tint.
+   * A trailing zero terminates the same Android state spec, preserving selector colors. */
+  private fun hasStateColor(layer: Drawable): Boolean {
+    val original = layer.state
+    val equivalent = if (original.isEmpty()) EMPTY_STATE_TERMINATED else original.copyOf(original.size + 1)
     return try {
-      field.get(state) != null
-    } catch (_: ReflectiveOperationException) {
-      false
-    } catch (_: SecurityException) {
-      false
+      layer.setState(equivalent)
+    } finally {
+      layer.state = original
     }
   }
 
@@ -606,33 +604,8 @@ internal class ColorOsFallbackRenderer(
   internal companion object {
     private const val MAX_PIXELS = 4L * 1024 * 1024
     private const val ANALYSIS_MAX_DIM = 256
-    private const val MAX_TINT_FIELD_CACHE = 64
-    private class CachedTintField(val field: Field?)
-    private val tintFields = ConcurrentHashMap<Class<*>, CachedTintField>()
-
-    internal fun resolveTintField(stateClass: Class<*>): Field? {
-      tintFields[stateClass]?.let { return it.field }
-      var found: Field? = null
-      var cls: Class<*>? = stateClass
-      while (cls != null && cls != Any::class.java) {
-        try {
-          val field = cls.getDeclaredField("mTint")
-          field.isAccessible = true
-          found = field
-          break
-        } catch (_: NoSuchFieldException) {
-          cls = cls.superclass
-        } catch (_: ReflectiveOperationException) {
-          return null
-        } catch (_: SecurityException) {
-          return null
-        }
-      }
-      if (tintFields.size < MAX_TINT_FIELD_CACHE) {
-        tintFields.putIfAbsent(stateClass, CachedTintField(found))
-      }
-      return found
-    }
+    private val EMPTY_STATE_TERMINATED = intArrayOf(0)
+    private val NIGHT_FILTER by lazy { LightingColorFilter(0x00d6d6d6, 0) }
 
     internal fun isAnimatedRasterHeader(header: ByteArray, length: Int = header.size): Boolean {
       val gif = length >= 6 &&

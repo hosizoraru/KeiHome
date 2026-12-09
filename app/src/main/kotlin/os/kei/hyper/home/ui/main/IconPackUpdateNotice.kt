@@ -113,6 +113,9 @@ internal fun iconPackNeedsUpdate(pack: IconPackDescriptor, source: IconBrowserSo
   val effectiveColorOsFallback = if (pack.colorOsProfile == null && colorOsForOtherPacks && colorOsFallback != null) {
     BuiltinColorOsMappings.selected(colorOsFallback, recommendedMappings.colorOsThemeStores)
   } else null
+  val appliedProfile = pack.colorOsProfile ?: effectiveColorOsFallback?.colorOsProfile
+  if (appliedProfile?.dimsFallbackInDark == true && appearance.normalized() != IconPackAppearance.LIGHT &&
+    source.generation?.schemaVersion?.let { it < IconGenerationManifest.COLOR_OS_TINTED_FALLBACK_SCHEMA } == true) return true
   val effectiveFallbackProfileEntries = effectiveColorOsFallback?.entries.orEmpty()
   val colorOsFallbackResolver by lazy {
     effectiveColorOsFallback?.let { IconMappingResolver(it, recommendedMappings, customizedPackages) }

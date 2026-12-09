@@ -38,8 +38,9 @@ shipped material setting covers Dock and Search.
 | Phone `801030308` (2026-11-02) | `true` | Present | Present |
 | Phone `801030311` (2026-11-02) | `true` | Present | Present |
 | Phone `801030330` (2026-11-02) | `true` | Present | Present |
+| Phone [`801030338`](launcher-0338-compatibility.md) (2026-11-02) | `true` | Present | Present |
 
-All 16 retained Phone manifests carry the flag. These fixtures establish that
+All 17 retained Phone manifests carry the flag. These fixtures establish that
 the Phone contract was present by 7722. They leave the precise introduction
 build open because the earlier available example is a different form factor.
 Pad 5490 demonstrates that a launcher can render folder Glass without publishing

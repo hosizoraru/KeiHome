@@ -25,7 +25,7 @@ selection, lifecycle, visual pitfalls, implementation references and validation.
 | Area | Durable conclusions and remaining limits | Main note |
 | --- | --- | --- |
 | Ordinary icon refresh | LauncherApps package and shortcut callbacks can refresh launcher-owned views without killing the launcher. Dock, folders and profiles need their own visible checks. | [Icon refresh](../icon-refresh.md) |
-| Native Monet and launcher updates | Resolve live mapped instructions, call edges, fields and ABI instead of carrying one version's RVAs forward. Both 7722 and 8593 are retained as regression inputs. | [Launcher compatibility](../launcher-8593-compatibility.md) |
+| Native Monet and launcher updates | Resolve live mapped instructions, call edges, fields and ABI instead of carrying one version's RVAs forward. The launcher matrix indexes per-build fixtures and runtime evidence. | [Launcher compatibility matrix](../launcher-native-matrix.md) |
 | Image ownership | `Image.dispose` invalidates a wrapper even when another wrapper owns the backing image. Cache/State/async ownership cannot be inferred from a successful rebuild. The bounded recovery still needs a positive runtime exercise. | [Image ownership](../monet-image-ownership-8593.md) |
 | Community icon packs | Import through the native Themes component, preserve theme-owned art and associate the applied Icon component by its actual identity. Static conversions cannot transfer every pack-specific runtime feature. | [Icon packs](../icon-packs.md) |
 | Day/night theme art | The generated MAML selector uses the native `__darkmode` updater. Preserve the original native package instead of replacing all art with APK monochrome. | [MAML contract](../native-day-night-maml.md) |
@@ -45,7 +45,7 @@ ignored: proprietary APKs, device data and large binaries do not belong in Git.
 | Path | Purpose |
 | --- | --- |
 | `.artifacts/inputs/manifest.json` | Original path, size and SHA-256 for each retained input |
-| `.artifacts/inputs/launchers/{7722,8593,8602,9209,9226}/` | Original launcher APKs, native test fixtures and provenance |
+| `.artifacts/inputs/launchers/<fixture>/` | Original launcher APKs, native test fixtures and provenance |
 | `.artifacts/inputs/systemui/` | Exact SystemUI host/plugin APKs used by the material investigation |
 | `.artifacts/inputs/themes/Themes-{11540,11541,11560,11600}.apk` | Four retained native Themes importer source APK versions |
 | `.artifacts/inputs/framework/` | Framework resources/JAR and system-partition native readers |

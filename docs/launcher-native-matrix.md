@@ -1,6 +1,12 @@
 # Native launcher compatibility matrix
 
-The latest added Phone fixture (2026-12-04) is **0330**,
+The latest Phone fixture (2026-12-10) is **0338**, bringing the retained Phone
+inventory to 17 builds. The [0338 compatibility record](launcher-0338-compatibility.md)
+covers changes to Monet selection, `RawImage` recovery, and Dock Glass. The
+0338 evidence includes offline checks and an in-place pandora update with
+verified native initialization and visible folder, Dock, and search materials.
+
+The 2026-12-04 Phone fixture was **0330**,
 `RELEASE-8.01.03.330-261102-11241730-R`. The
 [0330 compatibility record](launcher-0330-compatibility.md) extends the retained
 Phone inventory to 16 builds, adds `0330` contracts to Monet selection and

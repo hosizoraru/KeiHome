@@ -35,7 +35,9 @@ The offline matrix admitted 11 Phone fixtures including 0308, 0311 and 0330.
 The linked ARM64 bridge passed 132 cases covering the preference, stock icon
 status and custom folder backgrounds. On Xiaomi 17 Pro `pandora` with Home 0330,
 the signed build `122001157` installed in place and the new launcher process
-reported `1x1 folder background installed`.
+reported `1x1 folder background installed`. The [0338 compatibility check](launcher-0338-compatibility.md)
+adds a twelfth Phone fixture with both reads resolved, 12 linked bridge cases,
+and a pandora visual check with the same folder and icon pack.
 
 On December 9, the first desktop page had a closed 1×1 folder named `时尚购物`
 with two apps. Themes reported `defaultIcon=false` for `ColorOS · 鹅卵石 · ART+`,

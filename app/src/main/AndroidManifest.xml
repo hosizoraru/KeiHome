@@ -19,6 +19,9 @@
     <permission android:name="${applicationId}.permission.WALLPAPER_DIM_PREVIEW"
         android:protectionLevel="signature" />
     <uses-permission android:name="${applicationId}.permission.WALLPAPER_DIM_PREVIEW" />
+    <permission android:name="${applicationId}.permission.AI_HD_ICON_CONTROL"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="${applicationId}.permission.AI_HD_ICON_CONTROL" />
     <uses-permission android:name="android.permission.INTERNET" />
 
     <!-- The browser explicitly lists installed system and user applications, including non-launcher packages. -->

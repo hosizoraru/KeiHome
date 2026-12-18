@@ -152,6 +152,8 @@ class RuntimeStatusProvider : ContentProvider() {
         }.getOrDefault(false)
         RuntimeStatusInbox.REPORT_METHOD -> RuntimeStatusInbox.accept(arg, context, extras?.getString(RetirementSnapshot.EXTRA))
         IconPackImportProtocol.REPORT_METHOD -> IconPackImportProtocol.accept(requireNotNull(context), extras)
+        AiHdIconProtocol.PROVIDER_PROGRESS_METHOD -> AiHdIconInbox.acceptProgress(extras)
+        AiHdIconProtocol.PROVIDER_DONE_METHOD -> AiHdIconInbox.acceptDone(extras)
         else -> false
       })
     }
@@ -165,6 +167,24 @@ class RuntimeStatusProvider : ContentProvider() {
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_WRITE_ONLY or
           ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE)
       }
+    }
+    if (mode == "w" && path.size == 2 && path[0] == AiHdIconProtocol.PATH_SYSTEM_ICONS_SYNC) {
+      val file = AiHdIconHandoffStorage.syncArchiveFile(requireNotNull(context), path[1])
+      return ParcelFileDescriptor.open(
+        file,
+        ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE,
+      )
+    }
+    if (mode == "r" && path.size == 2 && path[0] == AiHdIconProtocol.PATH_UPSCALE_IN) {
+      val file = AiHdIconHandoffStorage.upscaleInputFile(requireNotNull(context), path[1])
+      return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+    if (mode == "w" && path.size == 2 && path[0] == AiHdIconProtocol.PATH_UPSCALE_OUT) {
+      val file = AiHdIconHandoffStorage.upscaleOutputFile(requireNotNull(context), path[1])
+      return ParcelFileDescriptor.open(
+        file,
+        ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE,
+      )
     }
     require(mode == "r" && path.size == 2 && path[0] == "icon-import")
     return ParcelFileDescriptor.open(IconPackHandoffs.file(requireNotNull(context), path[1]),

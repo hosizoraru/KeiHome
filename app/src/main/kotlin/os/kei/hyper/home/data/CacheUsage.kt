@@ -58,7 +58,7 @@ internal fun measureDiskCache(root: File, logRoot: File? = null, importedRoot: F
       else -> when (cachePath.relativize(path).first().toString()) {
         "current-icons" -> CacheBucket.CURRENT_ICONS
         "builtin-icon-packs" -> CacheBucket.BUILTIN_PACKS
-        "icon-pack-exports", "native-icon-imports" -> CacheBucket.HANDOFF
+        "icon-pack-exports", "native-icon-imports", "ai-hd-handoff" -> CacheBucket.HANDOFF
         else -> CacheBucket.OTHER
       }
     }

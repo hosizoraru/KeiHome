@@ -24,8 +24,10 @@ internal data class NavigationBackdropChoice(
     }.toByteArray(Charsets.UTF_8))
     .joinToString("") { "%02x".format(it) }
 
+  fun selectsGeneral(packageName: String): Boolean = enabled && packageName in packages
+
   fun selects(packageName: String): Boolean =
-    (bilibiliArtwork && packageName == BILIBILI_PACKAGE) || (enabled && packageName in packages)
+    (bilibiliArtwork && packageName == BILIBILI_PACKAGE) || selectsGeneral(packageName)
 
   fun includes(packageName: String, uid: Int): Boolean =
     uid >= 0 && uid / 100_000 == userId && uid % 100_000 >= 10_000 && selects(packageName)

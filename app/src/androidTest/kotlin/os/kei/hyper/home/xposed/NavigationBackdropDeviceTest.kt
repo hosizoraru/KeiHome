@@ -90,17 +90,30 @@ class NavigationBackdropDeviceTest {
     assertEquals("100,200", result.getString("versionCode"))
     assertEquals(99999, result.getInt("disableVersionCode"))
     assertEquals("unchanged", result.getString("future"))
-    assertEquals(-1, JSONObject(result.getString("activityRules")!!).getJSONObject("Main").getInt("mode"))
+    val rewrittenRules = JSONObject(result.getString("activityRules")!!)
+    assertEquals(0, rewrittenRules.getJSONObject("Main").getInt("mode"))
+    assertEquals(1, rewrittenRules.getJSONObject("Main").getInt("sf_sampling_mode"))
+    assertEquals(0, rewrittenRules.getJSONObject("*").getInt("mode"))
+    assertEquals(1, rewrittenRules.getJSONObject("*").getInt("sf_sampling_mode"))
     assertFalse(original.getBoolean("enable"))
     assertEquals(0, JSONObject(original.getString("activityRules")!!).getJSONObject("Main").getInt("mode"))
+    assertFalse(JSONObject(original.getString("activityRules")!!).getJSONObject("Main").has("sf_sampling_mode"))
   }
 
-  @Test fun malformedBundleIsReturnedByIdentityAndMissingRuleUsesNativeDefault() {
+  @Test fun malformedBundleIsReturnedByIdentityAndMissingRuleUsesWildcardSampling() {
     val original = Bundle().apply { putString("activityRules", "{") }
     assertSame(original, NavigationRuleOverlay.apply(original))
     val fresh = NavigationRuleOverlay.apply(null)!!
     assertTrue(fresh.getBoolean("enable"))
-    assertEquals("", fresh.getString("activityRules"))
+    val freshRules = JSONObject(fresh.getString("activityRules")!!)
+    assertEquals(0, freshRules.getJSONObject("*").getInt("mode"))
+    assertEquals(1, freshRules.getJSONObject("*").getInt("sf_sampling_mode"))
+    val launchOnlyFresh = NavigationRuleOverlay.apply(null, launchActivity = "Home", launchOnly = true)!!
+    val launchOnlyRules = JSONObject(launchOnlyFresh.getString("activityRules")!!)
+    assertEquals(1, launchOnlyRules.getJSONObject("Home").getInt("sf_sampling_mode"))
+    assertEquals(0, launchOnlyRules.getJSONObject("*").getInt("mode"))
+    assertFalse(launchOnlyRules.getJSONObject("*").has("sf_sampling_mode"))
+    assertNull(NavigationRuleOverlay.apply(null, launchActivity = null, launchOnly = true))
     val future = Bundle().apply { putInt("activityRules", 42) }
     assertSame(future, NavigationRuleOverlay.apply(future))
   }

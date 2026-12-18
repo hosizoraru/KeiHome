@@ -28,15 +28,21 @@ class NavigationRuleOverlayTest {
     val artwork = ordinary.copy(bilibiliArtwork = true)
     assertEquals(setOf("sample.app", BILIBILI_PACKAGE), artwork.selectedPackages)
     assertTrue(artwork.includesBilibiliArtwork(10001))
+    assertFalse(artwork.selectsGeneral(BILIBILI_PACKAGE))
     assertFalse(artwork.includesBilibiliArtwork(1010001))
     assertFalse(artwork.includes("sample.app", 10001))
     assertNotEquals(ordinary.fingerprint(), artwork.fingerprint())
     assertEquals(ordinary, artwork.copy(bilibiliArtwork = false))
     val manuallySelected = ordinary.copy(enabled = true, packages = setOf(BILIBILI_PACKAGE))
     assertTrue(manuallySelected.includes(BILIBILI_PACKAGE, 10001))
+    assertTrue(manuallySelected.selectsGeneral(BILIBILI_PACKAGE))
     assertFalse(manuallySelected.includesBilibiliArtwork(10001))
     assertEquals(manuallySelected.packages,
       manuallySelected.copy(bilibiliArtwork = true).selectedPackages)
+    val bothWithOther = NavigationBackdropChoice(enabled = true, packages = setOf("sample.app"), bilibiliArtwork = true)
+    assertTrue(bothWithOther.selectsGeneral("sample.app"))
+    assertFalse(bothWithOther.selectsGeneral(BILIBILI_PACKAGE))
+    assertTrue(bothWithOther.selects(BILIBILI_PACKAGE))
   }
 
   @Test fun footerPlacementSupportsEitherShiftDirectionAndRejectsMissingCoverage() {
@@ -52,82 +58,188 @@ class NavigationRuleOverlayTest {
     assertNull(bottomAlignedFooterTop(2436, 2436, 2203, avdHeight))
   }
 
-  @Test fun onlyDisabledActivitiesChangeAndAllOemFieldsSurvive() {
-    val raw = """{"Main":{"mode":0,"sf_sampling_mode":0,"popupMode":0,"dialogMode":0,"viewRules":[{"future":true}],"future":{"value":42}},"Player":{"mode":2,"color":"#ffffff"},"Authored":{"mode":1},"Default":{"mode":-1}}"""
+  @Test fun disabledActivitiesKeepLiftWithSamplingAndAllOemFieldsSurvive() {
+    val raw = """{"Neutral":{"mode":0,"color":null,"sf_sampling_mode":0,"popupMode":0,"dialogMode":1,"future":{"value":42}},"ZeroColor":{"mode":0,"color":0,"sf_sampling_mode":0},"WithViews":{"mode":0,"sf_sampling_mode":0,"viewRules":[{"future":true}]},"AuthoredZeroColorString":{"mode":0,"color":"0"},"AuthoredColor":{"mode":0,"color":-1},"OptOutSampling":{"mode":0,"sf_sampling_mode":-1},"AlreadySampled":{"mode":0,"sf_sampling_mode":1},"Player":{"mode":2,"color":"#ffffff"},"Authored":{"mode":1,"color":1},"Default":{"mode":-1}}"""
     val result = JSONObject(NavigationRuleOverlay.rewriteActivityRules(raw)!!)
-    assertEquals(-1, result.getJSONObject("Main").getInt("mode"))
-    assertEquals(0, result.getJSONObject("Main").getInt("dialogMode"))
-    assertEquals(0, result.getJSONObject("Main").getInt("popupMode"))
-    assertEquals(0, result.getJSONObject("Main").getInt("sf_sampling_mode"))
-    assertTrue(result.getJSONObject("Main").getJSONArray("viewRules").getJSONObject(0).getBoolean("future"))
-    assertEquals(42, result.getJSONObject("Main").getJSONObject("future").getInt("value"))
+
+    val neutral = result.getJSONObject("Neutral")
+    assertEquals(0, neutral.getInt("mode"))
+    assertEquals(1, neutral.getInt("sf_sampling_mode"))
+    assertEquals(1, neutral.getInt("dialogMode"))
+    assertEquals(0, neutral.getInt("popupMode"))
+    assertEquals(42, neutral.getJSONObject("future").getInt("value"))
+
+    // Numeric color=0 is an OEM transparent placeholder on mode=0 rules.
+    assertEquals(0, result.getJSONObject("ZeroColor").getInt("mode"))
+    assertEquals(1, result.getJSONObject("ZeroColor").getInt("sf_sampling_mode"))
+
+    // Non-empty viewRules, authored colors, and explicit sampling opt-outs stay untouched.
+    assertEquals(0, result.getJSONObject("WithViews").getInt("mode"))
+    assertEquals(0, result.getJSONObject("WithViews").getInt("sf_sampling_mode"))
+    assertTrue(result.getJSONObject("WithViews").getJSONArray("viewRules").getJSONObject(0).getBoolean("future"))
+    assertFalse(result.getJSONObject("AuthoredZeroColorString").has("sf_sampling_mode"))
+    assertFalse(result.getJSONObject("AuthoredColor").has("sf_sampling_mode"))
+    assertEquals(0, result.getJSONObject("OptOutSampling").getInt("mode"))
+    assertEquals(-1, result.getJSONObject("OptOutSampling").getInt("sf_sampling_mode"))
+    assertEquals(0, result.getJSONObject("AlreadySampled").getInt("mode"))
+    assertEquals(1, result.getJSONObject("AlreadySampled").getInt("sf_sampling_mode"))
+
+    // Non-zero OEM modes stay verbatim.
     assertEquals(2, result.getJSONObject("Player").getInt("mode"))
     assertEquals("#ffffff", result.getJSONObject("Player").getString("color"))
     assertEquals(1, result.getJSONObject("Authored").getInt("mode"))
     assertEquals(-1, result.getJSONObject("Default").getInt("mode"))
-    assertEquals(0, JSONObject(raw).getJSONObject("Main").getInt("mode"))
+
+    // Unlisted activities get lift-preserving "*" fallback instead of mode=-1 force-immersive.
+    assertEquals(0, result.getJSONObject("*").getInt("mode"))
+    assertEquals(1, result.getJSONObject("*").getInt("sf_sampling_mode"))
+    assertEquals(0, JSONObject(raw).getJSONObject("Neutral").getInt("mode"))
   }
 
-  @Test fun missingActivityFieldsAreNotSynthesized() {
+  @Test fun missingActivityFieldsAreNotSynthesizedAndEmptyRulesUseWildcardSampling() {
     val result = JSONObject(NavigationRuleOverlay.rewriteActivityRules("""{"Unknown":{"future":true}}""")!!)
     assertFalse(result.getJSONObject("Unknown").has("mode"))
-    assertEquals("", NavigationRuleOverlay.rewriteActivityRules(""))
+    assertFalse(result.getJSONObject("Unknown").has("sf_sampling_mode"))
+    assertEquals(0, result.getJSONObject("*").getInt("mode"))
+    assertEquals(1, result.getJSONObject("*").getInt("sf_sampling_mode"))
+
+    val empty = JSONObject(NavigationRuleOverlay.rewriteActivityRules("")!!)
+    assertEquals(1, empty.length())
+    assertEquals(0, empty.getJSONObject("*").getInt("mode"))
+    assertEquals(1, empty.getJSONObject("*").getInt("sf_sampling_mode"))
   }
 
-  @Test fun disabledBilibiliHomeUsesOemPixelSamplingWithoutChangingOtherPolicies() {
-    val home = "tv.danmaku.bili.NewHomeActivity"
-    val raw = """{"$home":{"mode":0,"sf_sampling_mode":0},"Settings":{"mode":2,"sf_sampling_mode":0},"Other":{"mode":0,"sf_sampling_mode":0}}"""
-    val rewritten = NavigationRuleOverlay.rewriteActivityRules(raw, home)!!
+  @Test fun bilibiliLaunchOnlyLeavesDetailAndDynamicActivitiesUntouched() {
+    val home = "tv.danmaku.bili.MainActivityV2"
+    val detail = "com.bilibili.ship.theseus.detail.UnitedBizDetailsActivity"
+    val compose = "com.bilibili.lib.ui.ComposeActivity"
+    val story = "com.bilibili.video.story.StoryVideoActivity"
+    val prefs = "com.bilibili.app.preferences.BiliPreferencesActivity"
+    val raw = """{"$home":{"mode":0,"color":null,"sf_sampling_mode":0},"$detail":{"mode":0,"color":null,"dialogMode":1},"$compose":{"mode":0,"color":null,"sf_sampling_mode":1},"$story":{"mode":0,"sf_sampling_mode":0,"color":0},"$prefs":{"mode":2}}"""
+
+    val rewritten = NavigationRuleOverlay.rewriteActivityRules(raw, launchActivity = home, launchOnly = true)!!
     val result = JSONObject(rewritten)
+    assertEquals(0, result.getJSONObject(home).getInt("mode"))
     assertEquals(1, result.getJSONObject(home).getInt("sf_sampling_mode"))
-    assertEquals(2, result.getJSONObject("Settings").getInt("mode"))
-    assertEquals(0, result.getJSONObject("Other").getInt("sf_sampling_mode"))
-    assertEquals(rewritten, NavigationRuleOverlay.rewriteActivityRules(rewritten, home))
-    val unrelated = JSONObject(NavigationRuleOverlay.rewriteActivityRules(raw, "other.app")!!)
-    assertEquals(0, unrelated.getJSONObject(home).getInt("sf_sampling_mode"))
+    assertEquals(0, result.getJSONObject(detail).getInt("mode"))
+    assertFalse(result.getJSONObject(detail).has("sf_sampling_mode"))
+    assertEquals(0, result.getJSONObject(compose).getInt("mode"))
+    assertEquals(1, result.getJSONObject(compose).getInt("sf_sampling_mode"))
+    assertEquals(0, result.getJSONObject(story).getInt("sf_sampling_mode"))
+    assertEquals(2, result.getJSONObject(prefs).getInt("mode"))
+    assertFalse(result.has("*"))
+    assertEquals(rewritten, NavigationRuleOverlay.rewriteActivityRules(rewritten, launchActivity = home, launchOnly = true))
+
+    // Without a resolved launcher activity, launch-only mode fails closed.
+    assertNull(NavigationRuleOverlay.rewriteActivityRules(raw, launchActivity = null, launchOnly = true))
+
+    // When enabling a previously disabled/absent OEM bundle in launch-only mode, unlisted
+    // activities are explicitly disabled via "*" so they never fall into force-immersive.
+    val synthesized = NavigationRuleOverlay.rewriteActivityRules(
+      "", launchActivity = home, launchOnly = true, disableUnlistedInLaunchOnly = true,
+    )!!
+    val synthObj = JSONObject(synthesized)
+    assertEquals(0, synthObj.getJSONObject(home).getInt("mode"))
+    assertEquals(1, synthObj.getJSONObject(home).getInt("sf_sampling_mode"))
+    assertEquals(0, synthObj.getJSONObject("*").getInt("mode"))
+    assertFalse(synthObj.getJSONObject("*").has("sf_sampling_mode"))
+    assertEquals(
+      synthesized,
+      NavigationRuleOverlay.rewriteActivityRules(synthesized, launchActivity = home, launchOnly = true),
+    )
+    // Enabling an OEM-disabled bundle that contains a prefix wildcard fails closed in launch-only mode.
+    assertNull(
+      NavigationRuleOverlay.rewriteActivityRules(
+        """{"com.example.Prefix*":{"mode":1,"color":1}}""",
+        launchActivity = home,
+        launchOnly = true,
+        disableUnlistedInLaunchOnly = true,
+      ),
+    )
+
     for ((mode, sampling) in listOf(2 to 0, -1 to 0, 0 to -1, 0 to 1)) {
       val input = """{"$home":{"mode":$mode,"sf_sampling_mode":$sampling}}"""
-      val preserved = JSONObject(NavigationRuleOverlay.rewriteActivityRules(input, home)!!)
+      val preserved = JSONObject(NavigationRuleOverlay.rewriteActivityRules(input, home, launchOnly = true)!!)
+      assertEquals(mode, preserved.getJSONObject(home).getInt("mode"))
       assertEquals(sampling, preserved.getJSONObject(home).getInt("sf_sampling_mode"))
     }
   }
 
-  @Test fun renderedSamplingOnlyFillsMissingLaunchPolicy() {
-    for (tree in listOf("", "{}", """{"Other":{"mode":1}}""")) {
-      val home = JSONObject(NavigationRuleOverlay.rewriteActivityRules(tree, "Home")!!).getJSONObject("Home")
-      assertEquals(-1, home.getInt("mode"))
-      assertEquals(1, home.getInt("sf_sampling_mode"))
+  @Test fun generalModeProtectsBilibiliDetailAndUnlistedComposeActivity() {
+    val home = "tv.danmaku.bili.MainActivityV2"
+    val detail = "com.bilibili.ship.theseus.detail.UnitedBizDetailsActivity"
+    val story = "com.bilibili.video.story.StoryVideoActivity"
+    val space = "com.bilibili.app.authorspace.local.LocalAuthorSpaceActivity"
+    // Simulate an OEM table where ComposeActivity is unlisted and detail/story are mode=0, sf=0.
+    val raw = """{"$home":{"mode":0,"sf_sampling_mode":0},"$detail":{"mode":0,"dialogMode":1},"$story":{"mode":0,"color":0,"sf_sampling_mode":0},"$space":{"mode":2,"dialogMode":1}}"""
+
+    val rewritten = NavigationRuleOverlay.rewriteActivityRules(raw, launchActivity = home)!!
+    val result = JSONObject(rewritten)
+    for (kept in listOf(home, detail, story, "*")) {
+      assertEquals(kept, 0, result.getJSONObject(kept).getInt("mode"))
+      assertEquals(kept, 1, result.getJSONObject(kept).getInt("sf_sampling_mode"))
     }
-    for (field in listOf("\"color\":123", "\"viewRules\":[{}]")) {
-      val tree = """{"Home":{"mode":0,"sf_sampling_mode":0,$field}}"""
-      val home = JSONObject(NavigationRuleOverlay.rewriteActivityRules(tree, "Home")!!).getJSONObject("Home")
-      assertEquals(0, home.getInt("sf_sampling_mode"))
-    }
+    assertEquals(1, result.getJSONObject(detail).getInt("dialogMode"))
+    assertEquals(2, result.getJSONObject(space).getInt("mode"))
+    assertFalse(result.getJSONObject(space).has("sf_sampling_mode"))
+    assertEquals(rewritten, NavigationRuleOverlay.rewriteActivityRules(rewritten, launchActivity = home))
   }
 
-  @Test fun phoenixTabsAndPlaybackUseRenderedSamplingOnlyForExistingNeutralRules() {
+  @Test fun existingWildcardsUpgradeSafelyAndDistinctPrefixWildcardsAreNeverShadowed() {
+    // Existing neutral "*" rule (e.g. Xiaohongshu) keeps mode=0 & dialogMode while enabling sampling.
+    val xhs = """{"*":{"mode":0,"color":null,"dialogMode":3},"Special":{"mode":2}}"""
+    val xhsOut = JSONObject(NavigationRuleOverlay.rewriteActivityRules(xhs)!!)
+    assertEquals(0, xhsOut.getJSONObject("*").getInt("mode"))
+    assertEquals(1, xhsOut.getJSONObject("*").getInt("sf_sampling_mode"))
+    assertEquals(3, xhsOut.getJSONObject("*").getInt("dialogMode"))
+    assertEquals(2, xhsOut.getJSONObject("Special").getInt("mode"))
+
+    // Existing mode=1 "*" rule (e.g. tmri) stays verbatim.
+    val authoredStar = """{"*":{"mode":1,"color":1,"sf_sampling_mode":0}}"""
+    val authoredStarOut = JSONObject(NavigationRuleOverlay.rewriteActivityRules(authoredStar)!!)
+    assertEquals(1, authoredStarOut.getJSONObject("*").getInt("mode"))
+    assertEquals(0, authoredStarOut.getJSONObject("*").getInt("sf_sampling_mode"))
+
+    // Distinct prefix wildcard (e.g. WeChat AppBrandUI*) must not be shadowed by "*".
+    val wechat = """{"com.tencent.mm.plugin.appbrand.ui.AppBrandUI*":{"mode":1,"color":1,"sf_sampling_mode":0},"com.tencent.mm.ui.chatting.ChattingUI":{"mode":0,"sf_sampling_mode":0}}"""
+    val wechatOut = JSONObject(
+      NavigationRuleOverlay.rewriteActivityRules(wechat, launchActivity = "com.tencent.mm.ui.LauncherUI")!!,
+    )
+    assertFalse(wechatOut.has("*"))
+    assertEquals(1, wechatOut.getJSONObject("com.tencent.mm.plugin.appbrand.ui.AppBrandUI*").getInt("mode"))
+    assertEquals(0, wechatOut.getJSONObject("com.tencent.mm.plugin.appbrand.ui.AppBrandUI*").getInt("sf_sampling_mode"))
+    assertEquals(0, wechatOut.getJSONObject("com.tencent.mm.ui.chatting.ChattingUI").getInt("mode"))
+    assertEquals(1, wechatOut.getJSONObject("com.tencent.mm.ui.chatting.ChattingUI").getInt("sf_sampling_mode"))
+    assertEquals(0, wechatOut.getJSONObject("com.tencent.mm.ui.LauncherUI").getInt("mode"))
+    assertEquals(1, wechatOut.getJSONObject("com.tencent.mm.ui.LauncherUI").getInt("sf_sampling_mode"))
+
+    // Equivalent neutral prefix wildcard (e.g. Douyin mini-app placeholder) upgrades to sf=1
+    // and can coexist safely with "*".
+    val douyin = """{"com.tt.miniapphost.placeholder.MiniAppChildProcessMultiInsActivity*":{"mode":0,"sf_sampling_mode":0},"com.ss.android.ugc.aweme.splash.SplashActivity":{"mode":0,"sf_sampling_mode":0},"com.ss.android.ugc.aweme.detail.ui.DetailActivity":{"mode":0,"sf_sampling_mode":0},"com.ss.android.ugc.aweme.setting.ui.DouYinSettingNewVersionActivity":{"mode":2,"sf_sampling_mode":0}}"""
+    val douyinOut = JSONObject(NavigationRuleOverlay.rewriteActivityRules(douyin)!!)
+    assertEquals(0, douyinOut.getJSONObject("*").getInt("mode"))
+    assertEquals(1, douyinOut.getJSONObject("*").getInt("sf_sampling_mode"))
+    assertEquals(1, douyinOut.getJSONObject("com.ss.android.ugc.aweme.splash.SplashActivity").getInt("sf_sampling_mode"))
+    assertEquals(1, douyinOut.getJSONObject("com.ss.android.ugc.aweme.detail.ui.DetailActivity").getInt("sf_sampling_mode"))
+    assertEquals(2, douyinOut.getJSONObject("com.ss.android.ugc.aweme.setting.ui.DouYinSettingNewVersionActivity").getInt("mode"))
+    assertEquals(0, douyinOut.getJSONObject("com.ss.android.ugc.aweme.setting.ui.DouYinSettingNewVersionActivity").getInt("sf_sampling_mode"))
+  }
+
+  @Test fun phoenixNeutralRulesUseRenderedSamplingWithoutPackageHardcode() {
     val main = "com.dragon.read.pages.main.MainFragmentActivity"
     val playback = "com.dragon.read.component.shortvideo.impl.ShortSeriesActivity"
-    val splash = "com.dragon.read.pages.splash.SplashActivity"
-    val raw = """{"$playback":{"mode":0,"sf_sampling_mode":0,"viewRules":[],"dialogMode":0},
-      "$main":{"mode":0,"sf_sampling_mode":0},
-      "Other":{"mode":0,"sf_sampling_mode":0}}"""
-    fun rewrite(input: String, owner: String = "com.phoenix.read") =
-      JSONObject(NavigationRuleOverlay.rewriteActivityRules(input, splash, packageName = owner)!!)
+    val raw = """{"$playback":{"mode":0,"sf_sampling_mode":0,"viewRules":[],"dialogMode":0},"$main":{"mode":0,"sf_sampling_mode":0},"Other":{"mode":0,"sf_sampling_mode":0}}"""
 
-    val result = rewrite(raw)
+    val result = JSONObject(NavigationRuleOverlay.rewriteActivityRules(raw)!!)
     val rule = result.getJSONObject(playback)
-    assertEquals(-1, rule.getInt("mode"))
+    assertEquals(0, rule.getInt("mode"))
     assertEquals(1, rule.getInt("sf_sampling_mode"))
     assertEquals(0, rule.getInt("dialogMode"))
     assertEquals(1, result.getJSONObject(main).getInt("sf_sampling_mode"))
-    assertEquals(0, result.getJSONObject("Other").getInt("sf_sampling_mode"))
-    assertEquals(result.toString(), rewrite(result.toString()).toString())
-    val otherApp = rewrite(raw, "other.app")
-    assertEquals(0, otherApp.getJSONObject(playback).getInt("sf_sampling_mode"))
-    assertEquals(0, otherApp.getJSONObject(main).getInt("sf_sampling_mode"))
-    assertFalse(rewrite("{}").has(playback))
-    assertFalse(rewrite("{}").has(main))
+    assertEquals(1, result.getJSONObject("Other").getInt("sf_sampling_mode"))
+    assertEquals(1, result.getJSONObject("*").getInt("sf_sampling_mode"))
+    assertEquals(result.toString(), NavigationRuleOverlay.rewriteActivityRules(result.toString()))
+
     for (policy in listOf(
       """"mode":1,"sf_sampling_mode":0""",
       """"mode":0,"sf_sampling_mode":-1""",
@@ -135,32 +247,10 @@ class NavigationRuleOverlayTest {
       """"mode":0,"sf_sampling_mode":0,"viewRules":[{"id":"footer"}]""",
     )) {
       val original = JSONObject("{$policy}")
-      val updated = rewrite("""{"$playback":$original}""").getJSONObject(playback)
+      val updated = JSONObject(NavigationRuleOverlay.rewriteActivityRules("""{"$playback":$original}""")!!)
+        .getJSONObject(playback)
       assertEquals(original.getInt("sf_sampling_mode"), updated.getInt("sf_sampling_mode"))
     }
-  }
-
-  @Test fun douyinCommentHostsUseRenderedSamplingEvenWhenLaunchResolutionIsMissing() {
-    val owner = "com.ss.android.ugc.aweme"
-    val feed = "$owner.splash.SplashActivity"
-    val video = "$owner.detail.ui.DetailActivity"
-    val settings = "$owner.setting.ui.DouYinSettingNewVersionActivity"
-    val search = "$owner.search.activity.SearchResultActivity"
-    val neutralRule = """{"mode":0,"sf_sampling_mode":0}"""
-    val explicitRule = """{"mode":2,"sf_sampling_mode":0}"""
-    val raw = """{"$feed":$neutralRule,"$video":$neutralRule,"$settings":$explicitRule}"""
-
-    val result = JSONObject(NavigationRuleOverlay.rewriteActivityRules(raw, packageName = owner)!!)
-    for (host in listOf(feed, video)) {
-      assertEquals(1, result.getJSONObject(host).getInt("sf_sampling_mode"))
-    }
-    assertEquals(2, result.getJSONObject(settings).getInt("mode"))
-    assertEquals(0, result.getJSONObject(settings).getInt("sf_sampling_mode"))
-    assertFalse(result.has(search))
-
-    val otherPackage = JSONObject(NavigationRuleOverlay.rewriteActivityRules(raw, packageName = "other.app")!!)
-    assertEquals(0, otherPackage.getJSONObject(feed).getInt("sf_sampling_mode"))
-    assertEquals(0, otherPackage.getJSONObject(video).getInt("sf_sampling_mode"))
   }
 
   @Test fun footerColorsDistinguishArtworkTransparencyAndHandleContrast() {

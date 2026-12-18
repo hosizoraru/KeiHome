@@ -56,13 +56,18 @@ internal class NativeNavigationBackdropRuntime(
             }
             if (packageName == home) original
             else {
+              val launchOnly = !selected.selectsGeneral(packageName)
               val launchActivity = runCatching {
                 cache.resolve(userId, packageName) {
                   val launch = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(packageName)
                   resolveForUser(host, uid, launch)?.let { it.targetActivity ?: it.name }
                 }
               }.getOrNull()
-              NavigationRuleOverlay.apply(original as? Bundle, launchActivity, packageName = packageName).also {
+              NavigationRuleOverlay.apply(
+                original as? Bundle,
+                launchActivity = launchActivity,
+                launchOnly = launchOnly,
+              ).also {
                 if (it !== original && reported.add(packageName))
                   xposed.log(Log.INFO, TAG, "Native rule delivery enabled for $packageName; OEM table unchanged")
               }

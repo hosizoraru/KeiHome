@@ -121,6 +121,8 @@ internal data class AppPreferencesState(
   val keepLatestGeneratedPacks: Boolean = true,
   val navigationBarStyle: AppNavigationBarStyle = AppNavigationBarStyle.OS4_GLASS,
   val cacheReminderBytes: Long = 0L,
+  val aiHdIconUseForFallback: Boolean = false,
+  val aiHdIconEnhanceThirdPartyPack: Boolean = false,
 ) {
   val recommendedIconMappings: RecommendedIconMappings
     get() = RecommendedIconMappings(telegramChannelMapping, colorOsThemeStoreMapping,
@@ -274,6 +276,8 @@ internal class AppPreferences private constructor(
     navigationBarStyle = readEnum(Keys.NAVIGATION_BAR_STYLE, AppNavigationBarStyle.OS4_GLASS),
     cacheReminderBytes = preferences.getLong(Keys.CACHE_REMINDER_BYTES, 0L)
       .takeIf(CacheReminderBudget::isValidCustom) ?: 0L,
+    aiHdIconUseForFallback = preferences.getBoolean(Keys.AI_HD_ICON_USE_FOR_FALLBACK, false),
+    aiHdIconEnhanceThirdPartyPack = preferences.getBoolean(Keys.AI_HD_ICON_ENHANCE_PACK, false),
     )
   }
 
@@ -308,6 +312,10 @@ internal class AppPreferences private constructor(
     updateBoolean(Keys.OPEN_CURRENT_ICON_PACK, value) { copy(openCurrentIconPack = it) }
   fun setInstalledIconsOnly(value: Boolean) =
     updateBoolean(Keys.INSTALLED_ICONS_ONLY, value) { copy(installedIconsOnly = it) }
+  fun setAiHdIconUseForFallback(value: Boolean) =
+    updateBoolean(Keys.AI_HD_ICON_USE_FOR_FALLBACK, value) { copy(aiHdIconUseForFallback = it) }
+  fun setAiHdIconEnhanceThirdPartyPack(value: Boolean) =
+    updateBoolean(Keys.AI_HD_ICON_ENHANCE_PACK, value) { copy(aiHdIconEnhanceThirdPartyPack = it) }
 
   fun setPreservedIconPackages(value: Set<String>) {
     val packages = PreservedIcons.normalize(value)
@@ -516,6 +524,8 @@ internal class AppPreferences private constructor(
     const val KEEP_LATEST_GENERATED_PACKS = "keep_latest_generated_packs"
     const val NAVIGATION_BAR_STYLE = "navigation_bar_style"
     const val CACHE_REMINDER_BYTES = "cache_reminder_bytes"
+    const val AI_HD_ICON_USE_FOR_FALLBACK = "ai_hd_icon_use_for_fallback"
+    const val AI_HD_ICON_ENHANCE_PACK = "ai_hd_icon_enhance_pack"
     const val BROWSER_PREFIX = "browser_"
     const val PACK_SORT_PREFIX = "pack_sort_"
     const val PACK_SORT_ORDER = "pack_sort_order"

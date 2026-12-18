@@ -96,7 +96,14 @@ internal object IconPackHandoffs {
     dynamicIconIdleRate: Boolean = false,
     allowRuntimeOverride: Boolean = true,
     preservedPackages: Set<String>? = null,
+    aiHdIconUseForFallback: Boolean = false,
+    aiHdIconEnhanceThirdPartyPack: Boolean = false,
     onProgress: (ColorOsGenerationProgress) -> Unit = {}): IconPackHandoff {
+    if (aiHdIconUseForFallback) {
+      try {
+        os.kei.hyper.home.iconpack.AiHdIconLocalStore.syncSystemMirror(context)
+      } catch (_: Throwable) {}
+    }
     val sources = if (pack.colorOsProfile != null) ColorOsFallbackRenderer.Sources(context) else null
     fun progress(stage: ColorOsGenerationStage): (Int, Int, String) -> Unit = { done, total, name ->
       onProgress(ColorOsGenerationProgress(stage, done, total, name.takeIf { it.isNotEmpty() }))
@@ -429,6 +436,7 @@ internal object IconPackHandoffs {
                 iconMask.identity, mappings.bits.toString(), systemFallback.toString(), extraIconStyle.name,
                 dynamicIconIdleRate.toString(), includePalette.toString(), pack.description.toString(),
                 adaptiveResourceKey(context.resources.configuration),
+                "aiHd=$aiHdIconUseForFallback:$aiHdIconEnhanceThirdPartyPack",
               )
               val candidates = custom.selections.map { item ->
                 val pkg = item.packageName
@@ -723,6 +731,27 @@ internal object IconPackHandoffs {
                   overlay.putAllInMemory(shieldResult.resources)
                   mappingProvenance.shieldedOriginal += shieldResult.shieldedOriginalNames
                   mappingProvenance.shieldedAuthored += shieldResult.shieldedAuthoredNames
+                }
+              }
+
+              // Stage 3.5: Optional on-device NPU super-resolution for low-res (<= 192px) flat
+              // raster icons in converted or native packs before shape masking / dimming / Monet.
+              if (aiHdIconEnhanceThirdPartyPack) {
+                val aiExcluded = mappingProvenance.customApplied + dynamicPortedOwners
+                val aiReport = PublishedAiHdPackEnhancement.apply(
+                  context = context,
+                  overlay = overlay,
+                  targets = exportTargets,
+                  excludedNames = aiExcluded,
+                  check = { caller.ensureActive() },
+                )
+                if (aiReport.enhancedIcons > 0) {
+                  os.kei.hyper.home.status.AppLogStore.record(
+                    context,
+                    os.kei.hyper.home.status.AppLogStore.Level.INFO,
+                    "AI HD pack enhancement upgraded ${aiReport.enhancedIcons} icons " +
+                      "(cache=${aiReport.cacheHits}, npu=${aiReport.npuUpscaled})",
+                  )
                 }
               }
 

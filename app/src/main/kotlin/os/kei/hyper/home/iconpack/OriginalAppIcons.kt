@@ -143,7 +143,8 @@ internal object OriginalAppIcons {
     else context.createPackageContext(activity.packageName, 0)
     val owner = withAppearance(packageContext, dark)
     if (owner !== context) owner.setTheme(activity.themeResource)
-    return owner.getDrawable(icon)?.mutate()
+    val raw = owner.getDrawable(icon)?.mutate() ?: return null
+    return AiHdIconLocalStore.substituteIfSharper(context, activity.packageName, raw)
   }
 
   private fun loadDrawable(context: Context, target: IconPackComponent, dark: Boolean): Drawable? {
@@ -157,7 +158,8 @@ internal object OriginalAppIcons {
       } catch (_: PackageManager.NameNotFoundException) { null }
     }?.takeIf { it != 0 } ?: app.icon
     if (icon == 0) return null
-    return owner.resources.getDrawable(icon, owner.theme).mutate()
+    val raw = owner.resources.getDrawable(icon, owner.theme).mutate()
+    return AiHdIconLocalStore.substituteIfSharper(context, target.packageName, raw)
   }
 
   private fun rasterizeMonochromeMask(

@@ -119,6 +119,8 @@ internal fun computeIconPackBuildFingerprint(
   dynamicIconIdleRate: Boolean = false,
   nativeRenderRevision: String? = null,
   nativeFormat: Boolean = false,
+  aiHdIconUseForFallback: Boolean = false,
+  aiHdIconEnhanceThirdPartyPack: Boolean = false,
 ): String {
   val payload = buildString {
     append("base=").append(SystemIconFallback.baseSourceId(baseSourceId)).append('\n')
@@ -149,6 +151,12 @@ internal fun computeIconPackBuildFingerprint(
     }
     if (dynamicIconIdleRate) {
       append('\n').append("idleRate=").append(os.kei.hyper.home.iconpack.LayerProgramIdleRate.REVISION)
+    }
+    if (aiHdIconUseForFallback) {
+      append('\n').append("aiHdFallback=on")
+    }
+    if (aiHdIconEnhanceThirdPartyPack) {
+      append('\n').append("aiHdPackEnhance=on")
     }
   }
   return java.security.MessageDigest.getInstance("SHA-256")

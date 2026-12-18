@@ -715,6 +715,8 @@ internal class CompletionProbeCoordinator(
       darkIconDimmingScope = effectiveDim.scope,
       extraIconStyle = selected.extraIconStyle,
       dynamicIconIdleRate = selected.dynamicIconIdleRate,
+      aiHdIconUseForFallback = selected.aiHdIconUseForFallback,
+      aiHdIconEnhanceThirdPartyPack = selected.aiHdIconEnhanceThirdPartyPack,
     )
   }
 }

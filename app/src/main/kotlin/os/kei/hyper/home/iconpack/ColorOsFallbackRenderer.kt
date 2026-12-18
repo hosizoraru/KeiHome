@@ -160,9 +160,10 @@ internal class ColorOsFallbackRenderer(
       val resources = sources.resources(activity?.applicationInfo ?: app, configuration, dark)
       validate(resources, id, ResourceBudget(), 0, check)
       check()
-      val drawable = resources.getDrawable(id, null).mutate().apply {
+      val rawDrawable = resources.getDrawable(id, null).mutate().apply {
         layoutDirection = configuration.layoutDirection
       }
+      val drawable = AiHdIconLocalStore.substituteIfSharper(context, target.packageName, rawDrawable)
       if (extra != null) return renderExtraLayer(drawable, extra, sizePx, check)
       return rasterize(drawable, dimAtNight && dark && ColorOsNativeDarkPolicy.dimsFallbackInDark(style), sizePx, mask,
         resources.displayMetrics.density, monochrome, check)

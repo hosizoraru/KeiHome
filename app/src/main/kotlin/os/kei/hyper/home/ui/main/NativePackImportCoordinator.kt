@@ -472,6 +472,8 @@ internal class NativePackImportCoordinator(
           monetFullBleedIconPadding = selected.monetFullBleedIconPadding,
           darkIconDimming = selected.darkIconDimmingConfig,
           dynamicIconIdleRate = selected.dynamicIconIdleRate,
+          aiHdIconUseForFallback = selected.aiHdIconUseForFallback,
+          aiHdIconEnhanceThirdPartyPack = selected.aiHdIconEnhanceThirdPartyPack,
           onProgress = progress::update,
         )
         caller.ensureActive()

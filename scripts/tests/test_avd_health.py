@@ -428,6 +428,21 @@ class AvdHealthTest(unittest.TestCase):
         self.assertTrue(any(call[-1] == "am get-started-user-state 7" for call in calls))
         self.assertFalse(any(call[-1] == "am get-started-user-state 0" for call in calls))
 
+    def test_phone_100_qa_requires_its_avd_identity(self):
+        calls = []
+        with tempfile.TemporaryDirectory() as directory:
+            report = check_health(directory, serial="emulator-5584", runner=fake_runner({
+                "name": b"KeiOS_HyperOS4_Phone_100_QA\nOK\n",
+            }, calls))
+            self.assertEqual((1120, 2436), report["displaySize"])
+            self.assertTrue(report["healthy"])
+        self.assertTrue(all(call[:3] == ["adb", "-s", "emulator-5584"] for call in calls))
+        calls.clear()
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(RuntimeError, "not the authorized Phone AVD"):
+                check_health(directory, serial="emulator-5584", runner=fake_runner(calls=calls))
+        self.assertEqual(1, len(calls))
+
     def test_pad_requires_its_avd_identity_and_accepts_landscape_capture(self):
         calls = []
         with tempfile.TemporaryDirectory() as directory:

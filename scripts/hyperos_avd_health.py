@@ -13,6 +13,7 @@ DISPLAY = "4619827259835644672"
 DISPLAY_SIZE = (1120, 2436)
 AVDS = {
     SERIAL: ("KeiOS_HyperOS4_Phone", DISPLAY_SIZE),
+    "emulator-5584": ("KeiOS_HyperOS4_Phone_100_QA", DISPLAY_SIZE),
     "emulator-5582": ("KeiOS_HyperOS4_Pad", (2272, 3408)),
 }
 MAX_CAPTURE_BYTES = 32 * 1024 * 1024
@@ -181,7 +182,7 @@ def check_health(evidence, runner=subprocess.run, capture_backend="auto", serial
         name, expected = AVDS[serial]
         avd = probe("authorized-AVD", ["emu", "avd", "name"], 3).decode(errors="replace")
         if name not in avd.splitlines():
-            device = "Phone" if serial == SERIAL else "Pad"
+            device = "Phone" if "Phone" in name else "Pad"
             raise RuntimeError(f"The selected serial is not the authorized {device} AVD ({name})")
         boot = probe("boot", ["shell", "getprop sys.boot_completed"], 3).strip()
         if boot != b"1":

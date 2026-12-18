@@ -388,8 +388,6 @@ def main():
                         help="Pull the prior base.apk before install and restore it via adb install -r -d if verification fails")
     parser.add_argument("--evidence", required=True, type=Path)
     args = parser.parse_args()
-    if args.reload_native and AVDS[args.serial][0] != "KeiOS_HyperOS4_Phone":
-        parser.error("--reload-native requires the Phone launcher with a supported native profile")
     SERIAL = args.serial
     args.evidence.mkdir(parents=True, exist_ok=True)
     check_health(args.evidence, capture_backend=args.capture_backend, serial=SERIAL)
@@ -416,7 +414,7 @@ def main():
         raise RuntimeError(f"versionCode must increase: installed={old_version}, APK={new_version}")
     before = {name: process(name) for name in ("com.miui.home", "system_server", "com.android.systemui")}
     tombstones_before = tombstone_snapshot() if args.reload_native else {}
-    crash_since = adb("shell", "date", "+%m-%d %H:%M:%S.000") if args.reload_native else ""
+    crash_since = adb("shell", "date '+%m-%d %H:%M:%S.000'") if args.reload_native else ""
     rollback_backup = None
     if args.rollback_on_failure:
         rollback_backup = args.evidence / "rollback-backup.apk"

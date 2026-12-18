@@ -73,7 +73,7 @@ description: >-
    - 所有模块自建 `Thread` / `HandlerThread` / 线程池工厂必须设置 `isDaemon = true` 且 **`contextClassLoader = ClassLoader.getSystemClassLoader()`**。
    - 宿主内禁止使用 `kotlinx.coroutines.Dispatchers.IO` / `Default`（核心线程永驻并钉死旧 `ClassLoader`），改用受控 `ThreadPoolExecutor`；调用 `Executors.newSingleThreadExecutor()` 退出时必须在 `shutdownNow()` 后额外在 `finally` 调用 `shutdown()` 解除 JDK `Cleaner` 注册。
    - 宿主内禁止直接实例化 `MMKV` 或长期持有 `DexKit`：移至不在 `scope.list` 内的独立 `:resolver` Provider 进程，宿主只传序列化字符串；`RecyclableBridge` 必须在 `finally` 调 `destroy()`（而非仅 `close()`）。
-   - 全部 **14 类已实证泄漏根与并发退场模式**（`LoadedApk.mLocation`、`ConnectivityManager.sMethodFlagsCache`、`SQLiteDatabase.mThreadSession`、`TelephonyRegistryManager` Binder 包装、自定义 `View`/Compose `SlotTable` 等）及 **DEX GC 完成屏障** 见 [references/leak-roots-and-patterns.md](./references/leak-roots-and-patterns.md)。
+   - 全部 **15 类已实证保留/泄漏根（含 `LoadedApk.mLocation`、`ConnectivityManager.sMethodFlagsCache`、`SQLiteDatabase.mThreadSession`、`TelephonyRegistryManager` Binder 包装、自定义 `View`/Compose `SlotTable`，以及 LSPosed 7971 应用进程冷启动首代框架句柄表常驻与 `stalled` 隔离策略）与并发退场模式**及 **DEX GC 完成屏障** 见 [references/leak-roots-and-patterns.md](./references/leak-roots-and-patterns.md)。
 7. **App 侧恢复与跨代回执身份**：
    - `XposedService.getRunningTargets()` 是唯一真值；`FAILED` 与 `STALE` 均须纳入恢复列表，并移除 App 侧二次进程白名单过滤。
    - 仅对 `SUBMISSION_FAILED`、`CALLBACK_TIMEOUT`、`FAILED` 且 `message == null` 按 `processName#pid` 做一次有界自动重试（若任一目标处于 `RELOADING` 则暂缓）；`message != null` 的异常拒绝及 `PROCESS_DIED` 均不再重提同一 PID。

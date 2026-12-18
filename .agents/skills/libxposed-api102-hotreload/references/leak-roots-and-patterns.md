@@ -22,6 +22,7 @@
 | 12 | **跨代重复 `new PathClassLoader`**：如为获取外部包（如 `com.miui.aod`）资源/类每次更新新建一个 `PathClassLoader` | `system_server` 每次产生一个无法复用且易落入系统缓存的新加载器 | 复用系统已缓存的 `LoadedApk` 加载器：`context.createPackageContext(pkg, CONTEXT_INCLUDE_CODE or CONTEXT_IGNORE_SECURITY).classLoader`。 |
 | 13 | **Scoped 宿主内直接用 `MMKV` / 未 `destroy()` 的 `DexKit`**：MMKV JNI 会对 `com.tencent.mmkv.MMKV` 类持有永不 `JNI_OnUnload` 的全局引用；`DexKitCacheBridge.RecyclableBridge.close()` 只把 wrapper 放进弱引用池 | AICR / 超级小爱等宿主内积压 9 个旧加载器 | 把 `MMKV` + `DexKit` 收拢到**不在 `scope.list` 内**的独立 `:resolver` Provider 进程，宿主仅收发序列化字符串；`RecyclableBridge` 在 `finally` 中必调 `destroy()`。 |
 | 14 | **未替换 / 未接管的继承 `HookHandle`**：功能未启用、异步分阶段安装延迟或新代找不到宿主 `ClassLoader` 时遗留的旧句柄 | 旧代 `Hooker` 闭包持续被框架 Hook 链强引用执行 | 新代 `onHotReloaded()` 中对所有未替换句柄 fail-closed 执行 `unhook()`；异步阶段初始化前可用透传 `{ it.proceed() }` 中和旧代回调（`neutralizeRetired`）。 |
+| 15 | **LSPosed 2.2.2-log (7971) 应用进程冷启动首代框架句柄表常驻（框架侧非模块泄漏）**：`ROOT:JNI_GLOBAL -> Host PathClassLoader -> ActivityThread$<RandomName>.d[0][51] -> .c -> .b -> LspModuleClassLoader` | 所有应用进程（含零 Hook 被动哨兵）最低停在 `pending=1`，唯独 `system_server` 可归 `pending=0`；原无差异预算会反复对首代打无效 GC 并饿死后续干净旧代 | **严禁反射修改框架私有 `ActivityThread$<RandomName>` 表**，也不放宽 `MAX_PENDING` 上限。<br>排查时须通过无 `-g` HPROF + `smaps` 区分「冷启动第 1 代被框架 `d[0][51]` 持有」与「后续热重载代零强根」；在 `RetiredDexQueue` 中对耗尽无进展预算仍强可达的旧代做纯引导类 `stalled` 隔离（仅在单个常驻首代时一次性重置普通尾量预算并保留冷却与 `tailDelay`，新代关闭后不对已隔离首代再打 GC；若出现 ≥2 个强可达旧代则停止续费防泄漏死循环；自然 GC 清空后自动移出 `stalled` 支持 `pending=0`）。 |
 
 ---
 
@@ -65,5 +66,6 @@ Android ART 中，旧 `ClassLoader` 变成不可达并**不**自动等价于匿�
 4. **有预算 + 进度记账的后台 GC 提示 + 静默窗口**：
    - 只有在队列出现 `postAdoptQuietMillis`（例如 **≥ 5 秒 + 按 PID 抖动**）之后才允许安排后台提示，彻底把 `77–108ms` 的 STW 停顿移出多进程并发自动热重载交接窗（避免把缓存态进程推向 UMMS 回收）。
    - 无实际进度（既未新清弱/虚引用也未真实关掉 DEX）时严格封顶次数（如普通 2 次 + ≥4 代时备用 2 次，冷却 ≥ 30 秒，且**绝不因再次热重载而重置冷却与配额**）。
+   - **框架常驻单首代隔离（针对 LSPosed 7971 应用进程 `d[0][51]` 固定 `pending=1`）**：当某强可达旧代已耗尽当前层级无进展预算时将其记入纯引导类 `stalled` 集合；仅剩 `stalled` 代时暂停主动 `aged-tail` 提示并重置 `tailDueAt`（保留 `dueAt` 冷却与被动 `ReferenceQueue` 监听，避免新代关闭后反复白打 GC，且不阻断自然 GC 清空归零）；仅在 `stalledCount <= 1` 时一次性归零普通尾量计数，使后续干净热重载旧代无需囤满 4 代即可按 `tailDelayMillis` 及时回收；一旦出现第 2 个强可达泄漏代立即封顶，绝不演变为无限 GC 循环。
 5. **只关本代 `DexClassLoader` 自有 `DexFile`**：从当前模块 `BaseDexClassLoader.pathList -> dexElements -> dexFile` 只捕获模块自己的平台 `DexFile` 对象传给新代队列，绝不触碰宿主或框架的 DEX。
 6. **硬容量上限保底**：保留队列上限（如 `8` 代）。到达上限且确认清理仍未收敛时，必须在修改宿主状态前返回 `false` 拒绝本次交接并保持当前活跃代运行，绝对禁止靠继续堆高上限或强改 native cookie 硬过。

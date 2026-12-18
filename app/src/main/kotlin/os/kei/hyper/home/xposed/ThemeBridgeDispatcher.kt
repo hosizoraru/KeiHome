@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.File
 
@@ -29,6 +30,16 @@ internal class ThemeBridgeDispatcher(
     activeLocalId: String?,
     activeHash: String?,
   ) -> SupersededPruneResult = { _, _, _, _, _ -> SupersededPruneResult() },
+  private val upscaleAiIconBatch: (
+    context: Context,
+    inputFd: ParcelFileDescriptor,
+    outputFd: ParcelFileDescriptor,
+    targetSizePx: Int,
+  ) -> ThemeAiIconUpscaler.BatchResult = { _, input, output, _ ->
+    runCatching { input.close() }
+    runCatching { output.close() }
+    ThemeAiIconUpscaler.BatchResult(false, 0, 0, "AI icon upscaler unavailable")
+  },
 ) {
   fun createBinder(native: IBinder, context: Context): IBinder = object : Binder() {
     init { attachInterface(null, ThemeIconImportRuntime.PC_DESCRIPTOR) }
@@ -67,6 +78,8 @@ internal class ThemeBridgeDispatcher(
           handleOpenAppearancePrimary(context, data, reply, flags)
         ThemeIconImportRuntime.PRUNE_SUPERSEDED_ICONS ->
           handlePruneSupersededIcons(native, context, data, reply, flags)
+        ThemeIconImportRuntime.UPSCALE_AI_ICON_BATCH ->
+          handleUpscaleAiIconBatch(context, data, reply, flags)
         2, 5 -> native.transact(code, data, reply, flags)
         else -> throw SecurityException("Unsupported Themes import bridge transaction")
       }
@@ -273,6 +286,42 @@ internal class ThemeBridgeDispatcher(
       out.writeNoException()
       out.writeInt(0)
       out.writeString(formatFailure(failure))
+    }
+    return true
+  }
+
+  private fun handleUpscaleAiIconBatch(
+    context: Context,
+    data: Parcel,
+    reply: Parcel?,
+    flags: Int,
+  ): Boolean {
+    val out = requireSyncGrant(flags, data, reply, "AI icon upscale requires a synchronous reply")
+    val inputFd = requireNotNull(
+      data.readParcelable(ParcelFileDescriptor::class.java.classLoader, ParcelFileDescriptor::class.java),
+    ) { "Missing input descriptor" }
+    val outputFd = try {
+      requireNotNull(
+        data.readParcelable(ParcelFileDescriptor::class.java.classLoader, ParcelFileDescriptor::class.java),
+      ) { "Missing output descriptor" }
+    } catch (failure: Throwable) {
+      try { inputFd.close() } catch (_: Throwable) {}
+      throw failure
+    }
+    val targetSizePx = data.readInt()
+    require(data.dataAvail() == 0)
+    val result = try {
+      upscaleAiIconBatch(context, inputFd, outputFd, targetSizePx)
+    } finally {
+      try { inputFd.close() } catch (_: Throwable) {}
+      try { outputFd.close() } catch (_: Throwable) {}
+    }
+    out.writeNoException()
+    out.writeInt(if (result.ok) 1 else 0)
+    out.writeInt(result.succeeded)
+    out.writeInt(result.failed)
+    if (!result.ok) {
+      out.writeString(result.error?.take(240) ?: "AI icon upscale failed")
     }
     return true
   }

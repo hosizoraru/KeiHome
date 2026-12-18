@@ -395,6 +395,18 @@ internal class ThemeIconImportRuntime(
         },
       )
     },
+    upscaleAiIconBatch = { ctx, inputFd, outputFd, targetSizePx ->
+      ThemeAiIconUpscaler.upscaleZipBatch(
+        context = ctx,
+        inputFd = inputFd,
+        outputFd = outputFd,
+        targetSizePx = targetSizePx,
+        log = { priority, message, failure ->
+          if (failure == null) xposed.log(priority, TAG, message)
+          else xposed.log(priority, TAG, message, failure)
+        },
+      )
+    },
   )
 
   private fun guardedBinder(native: IBinder, context: Context): IBinder =
@@ -417,6 +429,7 @@ internal class ThemeIconImportRuntime(
     const val UNREGISTER_APPEARANCE_VARIANTS = 0x004b4805
     const val OPEN_APPEARANCE_PRIMARY = 0x004b4806
     const val PRUNE_SUPERSEDED_ICONS = 0x004b4807
+    const val UPSCALE_AI_ICON_BATCH = 0x004b4808
     private const val AUTO_APPLY_HOOK_ID = "keihome.theme.icon.auto_apply.v1"
     private const val RIGHTS_HOOK_ID = "keihome.theme.converted_icon.rights.v1"
     private const val DOWNLOAD_RIGHTS_HOOK_ID = "keihome.theme.converted_icon.download_rights.v1"

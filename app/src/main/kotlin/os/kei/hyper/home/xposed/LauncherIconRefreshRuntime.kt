@@ -95,6 +95,7 @@ internal class LauncherIconRefreshRuntime(
       receiverHost.installNavigationBackdrop(loader, oldHooks, hooks)
       if (reconcileAfterReload) dispatcher.scheduleReconcileAfterReload()
       receiverHost.installConvertedIconRuntime(loader, oldHooks, hooks)
+      receiverHost.installAiHdIconRuntime(loader, oldHooks, hooks)
 
       val hookResult = configHook.install(
         loader = loader,
@@ -193,6 +194,7 @@ internal class LauncherIconRefreshRuntime(
         receiverHost.stopRecentTaskIcons(System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500L))
         dispatcher.prepareWorker()
         if (receiverHost.navigationBackdropReady) receiverHost.navigationBackdrop.start()
+        if (receiverHost.aiHdIconReady) receiverHost.aiHdIconRuntime.start()
         startMonitors()
         dispatcher.postPendingIfReady()
       },

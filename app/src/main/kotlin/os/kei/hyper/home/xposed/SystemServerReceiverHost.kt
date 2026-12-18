@@ -47,7 +47,20 @@ internal class SystemServerReceiverHost(
     private set
   @Volatile var navigationBackdropReady: Boolean = false
     private set
+  @Volatile var aiHdIconReady: Boolean = false
+    private set
   @Volatile var wallpaperSurfaces: WallpaperSurfaceDimming? = null
+
+  val aiHdIconRuntime = AiHdIconSystemRuntime(xposed)
+
+  val aiHdIconControl = AiHdIconControlReceiver(
+    runActive = { work -> lifecycle.withActiveRuntime { work() } },
+    runtime = aiHdIconRuntime,
+    onNotifyIcon = onNotifyIcon,
+    onNotifyLauncher = onNotifyLauncherAppearance,
+    onLog = { priority, message -> xposed.log(priority, AiHdIconSystemRuntime.TAG, message) },
+    onFailure = { failure -> logFailure("AI HD icon operation failed", failure) },
+  )
 
   val frameworkManager = FrameworkManagerReceiver(
     runActive = { work -> lifecycle.withActiveRuntime { work() } },
@@ -76,6 +89,7 @@ internal class SystemServerReceiverHost(
       synchronized(lock) {
         if (isHooksReady() && !lifecycle.retiring && !lifecycle.retired) {
           frameworkManager.start(context, handler)
+          aiHdIconControl.start(context, handler)
         }
       }
     },
@@ -240,6 +254,25 @@ internal class SystemServerReceiverHost(
     }
   }
 
+  fun installAiHdIconRuntime(
+    loader: ClassLoader,
+    oldHooks: List<XposedInterface.HookHandle>,
+    hooks: HookGroup,
+  ) {
+    try {
+      val installed = aiHdIconRuntime.install(loader, oldHooks) { work ->
+        lifecycle.trackHook { work() }
+      }
+      hooks.adopt(installed)
+      aiHdIconReady = true
+      aiHdIconRuntime.start()
+      aiHdIconRuntime.resetIconCustomizerCache()
+    } catch (failure: Throwable) {
+      aiHdIconReady = false
+      logFailure("AI HD icon system feature hook unavailable", failure)
+    }
+  }
+
   fun startMonitors(context: Context) {
     launcherControl.start(context)
     wallpaperPresets.start(context)
@@ -259,6 +292,8 @@ internal class SystemServerReceiverHost(
   fun requestStopAll() {
     synchronized(lock) { recentTaskIcons }?.requestStop()
     frameworkManager.stop()
+    aiHdIconControl.stop()
+    aiHdIconRuntime.stop()
     synchronized(lock) { NativeMonetSocketBroker.stop() }
     monetColorMonitor.stop()
     navigationBackdrop.stop()
@@ -286,6 +321,7 @@ internal class SystemServerReceiverHost(
   fun awaitAllStopped(deadlineNanos: Long): Boolean {
     return stopRecentTaskIcons(deadlineNanos) &&
       frameworkManager.awaitStopped(deadlineNanos) &&
+      aiHdIconControl.awaitStopped(deadlineNanos) &&
       monetColorMonitor.awaitStopped(deadlineNanos) &&
       launcherControl.awaitStopped(deadlineNanos) &&
       wallpaperPresets.awaitStopped(deadlineNanos) &&

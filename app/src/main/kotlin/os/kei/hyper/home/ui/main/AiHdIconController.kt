@@ -1,0 +1,395 @@
+package os.kei.hyper.home.ui.main
+
+import android.app.Application
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.VectorDrawable
+import android.util.TypedValue
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import os.kei.hyper.home.R
+import os.kei.hyper.home.data.AiHdIconEnvironmentSnapshot
+import os.kei.hyper.home.data.AiHdIconOemRules
+import os.kei.hyper.home.data.AiHdIconPreferences
+import os.kei.hyper.home.data.AiHdIconRemoteChoice
+import os.kei.hyper.home.data.AiHdIconSystemEntry
+import os.kei.hyper.home.data.AppPreferences
+import os.kei.hyper.home.iconpack.AiHdIconLocalStore
+import os.kei.hyper.home.status.AiHdIconBatchProgress
+import os.kei.hyper.home.status.AiHdIconClient
+import os.kei.hyper.home.status.AiHdIconInbox
+import os.kei.hyper.home.status.FrameworkConnection
+
+internal enum class AiHdIconAppStatus {
+  GENERATED,
+  ELIGIBLE,
+  ALREADY_HD,
+  EXCLUDED,
+}
+
+internal enum class AiHdIconExcludeReason {
+  BLACKLIST,
+  DEVELOPER_OPT_OUT,
+  MULTIPLE_ALIASES,
+}
+
+internal data class AiHdIconAppItem(
+  val packageName: String,
+  val label: String,
+  val status: AiHdIconAppStatus,
+  val isAdaptiveOrVector: Boolean,
+  val originalWidthPx: Int,
+  val originalHeightPx: Int,
+  val generatedEntry: AiHdIconSystemEntry? = null,
+  val excludeReason: AiHdIconExcludeReason? = null,
+)
+
+internal data class AiHdIconUiState(
+  val snapshot: AiHdIconEnvironmentSnapshot? = null,
+  val remoteChoice: AiHdIconRemoteChoice = AiHdIconRemoteChoice(),
+  val remoteAvailable: Boolean = false,
+  val apps: List<AiHdIconAppItem> = emptyList(),
+  val loading: Boolean = false,
+  val appsScanned: Boolean = false,
+  val savingUnlock: Boolean = false,
+  val operating: Boolean = false,
+  val notice: String? = null,
+  val error: String? = null,
+  val packUpscaleCacheBytes: Long = 0L,
+  val packUpscaleCacheCount: Int = 0,
+  val systemMirrorBytes: Long = 0L,
+  val mirrorRevision: Long = 0L,
+) {
+  val generatedCount: Int
+    get() = snapshot?.generatedEntries?.size ?: apps.count { it.status == AiHdIconAppStatus.GENERATED }
+  val eligibleApps: List<AiHdIconAppItem>
+    get() = apps.filter { it.status == AiHdIconAppStatus.ELIGIBLE }
+  val eligibleCount: Int get() = eligibleApps.size
+}
+
+/**
+ * Coordinates live AI HD Icon status probing, `support_ai_hd_icon` remote unlock persistence,
+ * installed-app eligibility classification, backfill generation, deletion, and cache management.
+ */
+internal class AiHdIconCoordinator(
+  private val application: Application,
+  private val scope: CoroutineScope,
+  private val preferences: AppPreferences,
+) {
+  private val _state = MutableStateFlow(AiHdIconUiState())
+  val state: StateFlow<AiHdIconUiState> = _state.asStateFlow()
+  val progress: StateFlow<AiHdIconBatchProgress?> = AiHdIconInbox.progress
+
+  private var refreshJob: Job? = null
+
+  fun refresh(includeApps: Boolean = true, syncMirror: Boolean = true, clearMessages: Boolean = false) {
+    refreshJob?.cancel()
+    refreshJob = scope.launch {
+      _state.update {
+        it.copy(
+          loading = true,
+          notice = if (clearMessages) null else it.notice,
+          error = if (clearMessages) null else it.error,
+        )
+      }
+      val service = FrameworkConnection.service.value
+      val remoteRead = if (service != null) {
+        runCatching { AiHdIconPreferences.read(service) }.getOrNull()
+      } else null
+      val snapshot = AiHdIconClient.queryStatus(application)
+      var mirrorBumped = false
+      if (syncMirror && snapshot != null) {
+        mirrorBumped = AiHdIconLocalStore.syncSystemMirror(application)
+      }
+      val apps = if (includeApps) {
+        scanUserApps(snapshot?.generatedEntries.orEmpty())
+      } else {
+        _state.value.apps
+      }
+      val (packBytes, packCount, mirrorBytes) = withContext(Dispatchers.IO) {
+        Triple(
+          AiHdIconLocalStore.measurePackUpscaleBytes(application),
+          AiHdIconLocalStore.countPackUpscaleEntries(application),
+          AiHdIconLocalStore.measureSystemMirrorBytes(application),
+        )
+      }
+      _state.update { current ->
+        current.copy(
+          snapshot = snapshot,
+          remoteChoice = remoteRead ?: current.remoteChoice,
+          remoteAvailable = remoteRead != null,
+          apps = apps,
+          appsScanned = includeApps || current.appsScanned,
+          loading = false,
+          packUpscaleCacheBytes = packBytes,
+          packUpscaleCacheCount = packCount,
+          systemMirrorBytes = mirrorBytes,
+          mirrorRevision = if (mirrorBumped) current.mirrorRevision + 1L else current.mirrorRevision,
+        )
+      }
+    }
+  }
+
+  fun setUnlockSystemFeature(enabled: Boolean) {
+    val service = FrameworkConnection.service.value ?: run {
+      _state.update { it.copy(error = application.getString(R.string.ai_hd_icon_state_no_bridge_summary)) }
+      return
+    }
+    scope.launch {
+      _state.update { it.copy(savingUnlock = true, error = null, notice = null) }
+      try {
+        val next = AiHdIconRemoteChoice(unlockSystemFeature = enabled)
+        AiHdIconPreferences.save(service, next)
+        AiHdIconClient.resetFeatureCache(application)
+        val refreshed = AiHdIconClient.queryStatus(application)
+        _state.update {
+          it.copy(
+            remoteChoice = next,
+            remoteAvailable = true,
+            snapshot = refreshed ?: it.snapshot,
+            savingUnlock = false,
+          )
+        }
+      } catch (failure: Exception) {
+        _state.update {
+          it.copy(
+            savingUnlock = false,
+            error = application.getString(R.string.ai_hd_icon_action_failed, failure.message ?: failure.javaClass.simpleName),
+          )
+        }
+      }
+    }
+  }
+
+  fun setUseForFallback(enabled: Boolean) {
+    preferences.setAiHdIconUseForFallback(enabled)
+    if (enabled) {
+      scope.launch(Dispatchers.IO) {
+        val synced = AiHdIconLocalStore.syncSystemMirror(application)
+        if (synced) {
+          val mirrorBytes = AiHdIconLocalStore.measureSystemMirrorBytes(application)
+          _state.update { it.copy(systemMirrorBytes = mirrorBytes, mirrorRevision = it.mirrorRevision + 1L) }
+        }
+      }
+    }
+  }
+
+  fun setEnhanceThirdPartyPack(enabled: Boolean) {
+    preferences.setAiHdIconEnhanceThirdPartyPack(enabled)
+  }
+
+  fun generateApps(packages: List<String>) {
+    if (packages.isEmpty() || _state.value.operating) return
+    scope.launch {
+      _state.update { it.copy(operating = true, error = null, notice = null) }
+      try {
+        val result = AiHdIconClient.generateApps(application, packages, refresh = true)
+        val synced = AiHdIconLocalStore.syncSystemMirror(application)
+        val snapshot = result.snapshot ?: AiHdIconClient.queryStatus(application)
+        val apps = scanUserApps(snapshot?.generatedEntries.orEmpty())
+        val mirrorBytes = withContext(Dispatchers.IO) { AiHdIconLocalStore.measureSystemMirrorBytes(application) }
+        _state.update { current ->
+          current.copy(
+            snapshot = snapshot ?: current.snapshot,
+            apps = apps,
+            appsScanned = true,
+            operating = false,
+            systemMirrorBytes = mirrorBytes,
+            mirrorRevision = if (synced) current.mirrorRevision + 1L else current.mirrorRevision,
+            notice = if (result.ok || result.succeeded > 0 || result.skipped > 0) {
+              application.getString(
+                R.string.ai_hd_icon_backfill_done,
+                result.succeeded,
+                result.skipped,
+                result.failed,
+              )
+            } else null,
+            error = if (!result.ok && result.succeeded == 0 && result.skipped == 0) {
+              application.getString(R.string.ai_hd_icon_action_failed, result.detail ?: "unknown")
+            } else null,
+          )
+        }
+      } catch (failure: Exception) {
+        _state.update {
+          it.copy(
+            operating = false,
+            error = application.getString(R.string.ai_hd_icon_action_failed, failure.message ?: failure.javaClass.simpleName),
+          )
+        }
+      }
+    }
+  }
+
+  fun generateAllEligible() {
+    val eligible = _state.value.eligibleApps.map { it.packageName }
+    if (eligible.isNotEmpty()) generateApps(eligible)
+  }
+
+  fun deleteApps(packages: List<String>, clearAll: Boolean = false) {
+    if (_state.value.operating) return
+    scope.launch {
+      _state.update { it.copy(operating = true, error = null, notice = null) }
+      try {
+        val result = AiHdIconClient.deleteIcons(application, packages = packages, clearAll = clearAll)
+        val synced = AiHdIconLocalStore.syncSystemMirror(application)
+        val snapshot = result.snapshot ?: AiHdIconClient.queryStatus(application)
+        val apps = scanUserApps(snapshot?.generatedEntries.orEmpty())
+        val mirrorBytes = withContext(Dispatchers.IO) { AiHdIconLocalStore.measureSystemMirrorBytes(application) }
+        _state.update { current ->
+          current.copy(
+            snapshot = snapshot ?: current.snapshot,
+            apps = apps,
+            appsScanned = true,
+            operating = false,
+            systemMirrorBytes = mirrorBytes,
+            mirrorRevision = if (synced) current.mirrorRevision + 1L else current.mirrorRevision,
+            notice = if (result.ok) {
+              application.getString(R.string.ai_hd_icon_delete_done, result.succeeded)
+            } else null,
+            error = if (!result.ok) {
+              application.getString(R.string.ai_hd_icon_action_failed, result.detail ?: "delete failed")
+            } else null,
+          )
+        }
+      } catch (failure: Exception) {
+        _state.update {
+          it.copy(
+            operating = false,
+            error = application.getString(R.string.ai_hd_icon_action_failed, failure.message ?: failure.javaClass.simpleName),
+          )
+        }
+      }
+    }
+  }
+
+  fun clearPackUpscaleCache() {
+    scope.launch {
+      val removed = withContext(Dispatchers.IO) { AiHdIconLocalStore.clearPackUpscaleCache(application) }
+      _state.update {
+        it.copy(
+          packUpscaleCacheBytes = 0L,
+          packUpscaleCacheCount = 0,
+          notice = application.getString(R.string.ai_hd_icon_pack_cache_cleared, removed),
+          error = null,
+        )
+      }
+    }
+  }
+
+  fun clearBannerMessages() {
+    _state.update { it.copy(notice = null, error = null) }
+  }
+
+  fun localMirrorFile(packageName: String): File? = AiHdIconLocalStore.systemIconFile(application, packageName)
+
+  private suspend fun scanUserApps(generatedEntries: List<AiHdIconSystemEntry>): List<AiHdIconAppItem> =
+    withContext(Dispatchers.IO) {
+      val pm = application.packageManager
+      val dm = application.resources.displayMetrics
+      val hdThresholdPx = TypedValue.applyDimension(
+        TypedValue.COMPLEX_UNIT_DIP,
+        AiHdIconOemRules.HD_THRESHOLD_DP,
+        dm,
+      ).toInt()
+      val generatedByPkg = generatedEntries.associateBy { it.packageName }
+
+      val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+      val resolved = pm.queryIntentActivities(
+        launcherIntent,
+        PackageManager.ResolveInfoFlags.of(0L),
+      )
+      val aliasesByPkg = resolved.groupBy { it.activityInfo?.packageName.orEmpty() }
+      val candidatePackages = (aliasesByPkg.keys + generatedByPkg.keys)
+        .filter { it.isNotEmpty() && it != application.packageName }
+        .distinct()
+
+      val items = ArrayList<AiHdIconAppItem>(candidatePackages.size)
+      for (pkg in candidatePackages) {
+        val appInfo = runCatching {
+          pm.getApplicationInfo(
+            pkg,
+            PackageManager.ApplicationInfoFlags.of(PackageManager.GET_META_DATA.toLong()),
+          )
+        }.getOrNull() ?: continue
+        val generated = generatedByPkg[pkg]
+        val isUserInstalled = appInfo.sourceDir?.startsWith("/data/app/") == true &&
+          (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) == 0
+        if (!isUserInstalled && generated == null) continue
+
+        val label = runCatching { pm.getApplicationLabel(appInfo).toString().trim() }
+          .getOrNull()?.takeIf { it.isNotEmpty() } ?: pkg
+
+        val drawable = runCatching {
+          if (appInfo.icon == 0) null
+          else pm.getResourcesForApplication(appInfo).getDrawable(appInfo.icon, null)
+        }.getOrNull()
+
+        val isAdaptiveOrVector = drawable is AdaptiveIconDrawable ||
+          drawable is VectorDrawable ||
+          drawable is ColorDrawable
+        val rawBitmap = (drawable as? BitmapDrawable)?.bitmap
+        val origW = rawBitmap?.width ?: 0
+        val origH = rawBitmap?.height ?: 0
+        val origDensity = rawBitmap?.density ?: 0
+
+        val aliasCount = aliasesByPkg[pkg]?.count { it.activityInfo?.targetActivity != null } ?: 0
+        val devAllowed = appInfo.metaData?.getBoolean(AiHdIconOemRules.META_ALLOW_SYSTEM_HD_ICON, true) ?: true
+
+        var excludeReason: AiHdIconExcludeReason? = null
+        val status = when {
+          generated != null -> AiHdIconAppStatus.GENERATED
+          pkg in AiHdIconOemRules.HARDCODED_BLACKLIST -> {
+            excludeReason = AiHdIconExcludeReason.BLACKLIST
+            AiHdIconAppStatus.EXCLUDED
+          }
+          !devAllowed -> {
+            excludeReason = AiHdIconExcludeReason.DEVELOPER_OPT_OUT
+            AiHdIconAppStatus.EXCLUDED
+          }
+          aliasCount > 1 -> {
+            excludeReason = AiHdIconExcludeReason.MULTIPLE_ALIASES
+            AiHdIconAppStatus.EXCLUDED
+          }
+          isAdaptiveOrVector || drawable == null -> AiHdIconAppStatus.ALREADY_HD
+          !AiHdIconOemRules.isApkBitmapLowRes(origW, origDensity, hdThresholdPx) -> AiHdIconAppStatus.ALREADY_HD
+          else -> AiHdIconAppStatus.ELIGIBLE
+        }
+
+        items.add(
+          AiHdIconAppItem(
+            packageName = pkg,
+            label = label,
+            status = status,
+            isAdaptiveOrVector = isAdaptiveOrVector,
+            originalWidthPx = origW,
+            originalHeightPx = origH,
+            generatedEntry = generated,
+            excludeReason = excludeReason,
+          ),
+        )
+      }
+
+      items.sortedWith(
+        compareBy<AiHdIconAppItem> {
+          when (it.status) {
+            AiHdIconAppStatus.ELIGIBLE -> 0
+            AiHdIconAppStatus.GENERATED -> 1
+            AiHdIconAppStatus.ALREADY_HD -> 2
+            AiHdIconAppStatus.EXCLUDED -> 3
+          }
+        }.thenBy { it.label.lowercase() },
+      )
+    }
+}

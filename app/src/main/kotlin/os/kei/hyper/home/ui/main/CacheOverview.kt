@@ -74,6 +74,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import os.kei.hyper.home.ui.components.toCachedImageVector
+import top.yukonga.miuix.kmp.icon.symbol.DisplayBrightness
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Iphone
 import top.yukonga.miuix.kmp.icon.symbol.Layers
@@ -87,6 +88,7 @@ internal data class CacheSample(
   val apple: Long,
   val perfect: Long,
   val capturedAt: Long,
+  val aiHd: Long = 0L,
 ) {
   val total: Long get() = disk.total + apple + perfect
   val categories: List<Long> get() =
@@ -122,10 +124,15 @@ internal fun CacheOverview(model: HomeViewModel, refreshKey: Int = 0, onOpenPack
           }
           val apple = async { model.appleDownloadCacheBytes() }
           val perfect = async { model.perfectStorageUsage() }
+          val aiHd = async(Dispatchers.IO) {
+            os.kei.hyper.home.iconpack.AiHdIconLocalStore.measureSystemMirrorBytes(context) +
+              os.kei.hyper.home.iconpack.AiHdIconLocalStore.measurePackUpscaleBytes(context)
+          }
           val perfectUsage = perfect.await()
           val cacheUsage = disk.await()
           CacheSample(cacheUsage.copy(complete = cacheUsage.complete && perfectUsage.complete),
-            model.previewCacheBytes(), apple.await(), perfectUsage.total, System.currentTimeMillis())
+            model.previewCacheBytes(), apple.await(), perfectUsage.total, System.currentTimeMillis(),
+            aiHd = aiHd.await())
         }
       } catch (cancelled: CancellationException) {
         throw cancelled
@@ -244,6 +251,16 @@ internal fun CacheStorageContent(
         sizeText = sample?.let { size(it.apple) } ?: "\u2014",
         tag = "cache.storage.manage.apple",
         onClick = { onOpenPack("apple") },
+      )
+      os.kei.hyper.home.ui.components.Os4InsetDivider()
+      StorageManageRow(
+        title = stringResource(R.string.storage_manage_ai_hd),
+        summary = stringResource(R.string.storage_manage_ai_hd_summary),
+        icon = MiuixIcons.Symbol.DisplayBrightness.toCachedImageVector(),
+        accent = storageColors[3],
+        sizeText = sample?.let { size(it.aiHd) } ?: "\u2014",
+        tag = "cache.storage.manage.ai-hd",
+        onClick = { onOpenPack("ai-hd-icons") },
       )
     }
     Card(Modifier.fillMaxWidth().os4ContentSize().testTag("cache.storage.preferences"),

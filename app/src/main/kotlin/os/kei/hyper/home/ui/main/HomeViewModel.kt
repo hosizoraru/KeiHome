@@ -228,6 +228,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   val monet: StateFlow<MonetUiState>
     get() = monetController.state
 
+  internal val aiHdIcon = AiHdIconCoordinator(application, viewModelScope, preferences)
+
   private val desktopCoordinator = DesktopAppearanceCoordinator(
     application = application,
     scope = viewModelScope,

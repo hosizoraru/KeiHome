@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_hd_icon_title">AI 高清图标</string>
+    <string name="ai_hd_icon_entry_summary">解锁端侧图标超分、补齐存量应用并增强低清图标包</string>
+    <string name="ai_hd_icon_entry_summary_active">已启用 · 已生成 %1$d 项</string>
+    <string name="ai_hd_icon_entry_summary_active_eligible">已启用 · 已生成 %1$d 项 · 可补齐 %2$d 项</string>
+    <string name="ai_hd_icon_entry_summary_unlockable">检测到匹配模型 · 可开启解锁</string>
+    <string name="ai_hd_icon_entry_summary_unsupported">底包未包含图标超分模型</string>
+    <string name="ai_hd_icon_search_keywords">AI 高清图标 超分 图标增强 清晰度 模糊 补齐 第三方图标包 ai hd icon isr taiyi bixi</string>
+
+    <string name="ai_hd_icon_help_title">AI 高清图标</string>
+    <string name="ai_hd_icon_help_body">HyperOS 通过端侧 NPU 超分模型（太乙 icon_isr）将模糊的低分辨率传统位图应用图标增强为 268×268 PNG，保存在 /data/system/theme/ai_icon/。\n\n• 系统开关解锁：仅当当前底包真实存在匹配的插件与模型时，才在 system_server 中放开 support_ai_hd_icon。\n• 存量应用补齐：系统默认仅在新安装或更新应用时生成；可在此一键为已安装的低清位图应用补齐生成。\n• 图标包联动增强：第三方图标包的未覆盖回退应用，以及包内 ≤192 px 的低清平铺位图素材，均可借助端侧 NPU 超分并本地缓存，不改动自适应、矢量、分层与动态图标。</string>
+
+    <string name="ai_hd_icon_state_probing">正在检测底包模型与运行状态…</string>
+    <string name="ai_hd_icon_state_no_bridge">系统作用域未就绪</string>
+    <string name="ai_hd_icon_state_no_bridge_summary">请确认 KeiHome 已在系统框架作用域激活，必要时热重载或重启系统。</string>
+    <string name="ai_hd_icon_state_native">系统已原生启用</string>
+    <string name="ai_hd_icon_state_native_summary">当前机型原生开启 AI 高清图标并具备完整端侧 NPU 模型。</string>
+    <string name="ai_hd_icon_state_unlocked">已通过 KeiHome 解锁</string>
+    <string name="ai_hd_icon_state_unlocked_summary">已使用当前底包预置的图标超分模型与插件启用系统开关。</string>
+    <string name="ai_hd_icon_state_unlockable">可解锁启用</string>
+    <string name="ai_hd_icon_state_unlockable_summary">当前底包已具备匹配的图标超分插件与模型，但系统特性开关未开启。</string>
+    <string name="ai_hd_icon_state_blocked">已被系统状态位停用</string>
+    <string name="ai_hd_icon_state_blocked_summary">系统属性 persist.sys.theme.ai_hd_icon.status 的云控或调测禁用位已置位。</string>
+    <string name="ai_hd_icon_state_missing_assets">底包缺少匹配模型</string>
+    <string name="ai_hd_icon_state_missing_assets_summary">未在底包中检测到太乙 icon_isr 插件与模型（或 Vendor 回退库），已自动拦截解锁以免拖慢应用安装。</string>
+    <string name="ai_hd_icon_state_missing_framework">系统缺少对应框架接口</string>
+    <string name="ai_hd_icon_state_missing_framework_summary">当前系统框架或主题壁纸未提供 HyperOS AI 高清图标接口。</string>
+
+    <string name="ai_hd_icon_pill_taiyi">太乙 NPU</string>
+    <string name="ai_hd_icon_pill_legacy">Vendor NPU</string>
+    <string name="ai_hd_icon_pill_no_model">无模型</string>
+    <string name="ai_hd_icon_pill_generated">已生成 %1$d</string>
+    <string name="ai_hd_icon_pill_eligible">可补齐 %1$d</string>
+
+    <string name="ai_hd_icon_section_system">系统支持与解锁</string>
+    <string name="ai_hd_icon_unlock_title">开启系统 AI 高清图标</string>
+    <string name="ai_hd_icon_unlock_summary">底包具备匹配插件与模型时，为当前设备放开 support_ai_hd_icon 开关。</string>
+    <string name="ai_hd_icon_unlock_summary_native">当前机型已由系统原生开启，无需模块额外解锁。</string>
+    <string name="ai_hd_icon_unlock_summary_unavailable">未检测到当前芯片对应的图标超分插件与模型，无法开启。</string>
+    <string name="ai_hd_icon_unlock_explanation">在 system_server 中拦截 HyperOSCustFeatureResolveServer 对 support_ai_hd_icon 的查询。严格遵循 fail-closed：仅在磁盘校验存在有效的太乙 icon_isr 或 Vendor 回退模型与插件时才会生效。</string>
+
+    <string name="ai_hd_icon_section_packs">图标包联动增强</string>
+    <string name="ai_hd_icon_fallback_title">回退图标使用 AI 高清图</string>
+    <string name="ai_hd_icon_fallback_summary">生成图标包回退、夜间调暗或 Monet 补全时，优先读取已生成的 268 px AI 高清图标替代低清原图。</string>
+    <string name="ai_hd_icon_fallback_explanation">当 KeiHome 将图标包未覆盖的应用写入图标包（如 ColorOS 通用回退、夜间调暗、未适配 Monet 补全）时，若原应用图标为低清位图，则优先使用同步后的 268×268 AI 高清图标。自适应、矢量与单色层图标不受影响。</string>
+    <string name="ai_hd_icon_pack_enhance_title">增强第三方图标包低清素材</string>
+    <string name="ai_hd_icon_pack_enhance_summary">准备 APK / ZIP / MTZ 图标包时，使用端侧 NPU 将 ≤192 px 的平铺位图素材超分至 268 px 并缓存。</string>
+    <string name="ai_hd_icon_pack_enhance_summary_unavailable">需要本机具备端侧图标超分模型且已授权主题壁纸作用域。</string>
+    <string name="ai_hd_icon_pack_enhance_summary_need_unlock">请先开启上方的「开启系统 AI 高清图标」，主题壁纸才会初始化端侧 NPU 模型。</string>
+    <string name="ai_hd_icon_pack_enhance_explanation">在图标包生成与打包阶段（蒙版裁切与夜间调暗之前），自动筛出已装应用对应的 ≤192×192 平铺位图素材，通过主题壁纸单批调用太乙 NPU 超分至 268×268 并按内容哈希缓存，再次生成零耗时复用。绝不修改矢量、分层与动态图标。</string>
+
+    <string name="ai_hd_icon_section_manage">管理与诊断</string>
+    <string name="ai_hd_icon_apps_title">应用图标管理与补齐</string>
+    <string name="ai_hd_icon_apps_summary">查看已生成的 AI 高清图标、前后画质对比或补齐存量低清应用。</string>
+    <string name="ai_hd_icon_apps_badge_eligible">可补齐 %1$d</string>
+    <string name="ai_hd_icon_apps_badge_generated">已生成 %1$d</string>
+    <string name="ai_hd_icon_diagnostics_title">模型与运行环境详情</string>
+    <string name="ai_hd_icon_diagnostics_summary">查看太乙模型文件、系统状态位并清理相关缓存。</string>
+
+    <string name="ai_hd_icon_backfill_action">一键补齐 (%1$d)</string>
+    <string name="ai_hd_icon_backfill_running">正在生成 %1$d / %2$d…</string>
+    <string name="ai_hd_icon_backfill_running_pkg">正在生成 %1$d / %2$d · %3$s</string>
+    <string name="ai_hd_icon_backfill_done">已生成 %1$d 个图标（跳过 %2$d 个，失败 %3$d 个）。</string>
+    <string name="ai_hd_icon_delete_done">已删除 %1$d 个系统 AI 高清图标。</string>
+    <string name="ai_hd_icon_pack_cache_cleared">已清理 %1$d 项第三方图标包超分缓存。</string>
+    <string name="ai_hd_icon_action_failed">操作失败：%1$s</string>
+
+    <string name="ai_hd_icon_tab_all">全部</string>
+    <string name="ai_hd_icon_tab_generated">已生成</string>
+    <string name="ai_hd_icon_tab_eligible">可补齐</string>
+    <string name="ai_hd_icon_search_placeholder">搜索应用名或包名</string>
+    <string name="ai_hd_icon_apps_empty">没有符合条件的应用</string>
+
+    <string name="ai_hd_icon_status_generated">已生成</string>
+    <string name="ai_hd_icon_status_eligible">可补齐</string>
+    <string name="ai_hd_icon_status_already_hd">原图已清晰</string>
+    <string name="ai_hd_icon_status_excluded">暂不适用</string>
+
+    <string name="ai_hd_icon_detail_before">原始图标</string>
+    <string name="ai_hd_icon_detail_after">AI 高清图标</string>
+    <string name="ai_hd_icon_detail_not_generated">尚未生成</string>
+    <string name="ai_hd_icon_detail_package">包名</string>
+    <string name="ai_hd_icon_detail_origin_type">原图标规格</string>
+    <string name="ai_hd_icon_detail_type_adaptive">自适应 / 矢量</string>
+    <string name="ai_hd_icon_detail_type_bitmap">位图（%1$d×%2$d）</string>
+    <string name="ai_hd_icon_detail_type_unknown">未知</string>
+    <string name="ai_hd_icon_detail_generated_size">已生成文件</string>
+    <string name="ai_hd_icon_detail_generate">生成 AI 高清图标</string>
+    <string name="ai_hd_icon_detail_regenerate">重新生成</string>
+    <string name="ai_hd_icon_detail_delete">删除此 AI 图标</string>
+    <string name="ai_hd_icon_detail_reason_blacklist">位于系统内置排除列表</string>
+    <string name="ai_hd_icon_detail_reason_optout">应用开发者已声明禁用</string>
+    <string name="ai_hd_icon_detail_reason_alias">包含多个桌面启动入口</string>
+    <string name="ai_hd_icon_detail_reason_hd">原始图标已满足系统高清阈值</string>
+
+    <string name="ai_hd_icon_diag_section_gate">系统门控与服务</string>
+    <string name="ai_hd_icon_diag_native_flag">原生 support_ai_hd_icon</string>
+    <string name="ai_hd_icon_diag_module_unlock">KeiHome 解锁开关</string>
+    <string name="ai_hd_icon_diag_effective">当前生效状态</string>
+    <string name="ai_hd_icon_diag_status_prop">状态属性掩码</string>
+    <string name="ai_hd_icon_diag_framework">IconCustomizer 框架接口</string>
+    <string name="ai_hd_icon_diag_service">主题 IMiuiModIcon 服务</string>
+
+    <string name="ai_hd_icon_diag_section_assets">模型与插件资产</string>
+    <string name="ai_hd_icon_diag_taiyi_config">太乙配置</string>
+    <string name="ai_hd_icon_diag_taiyi_parent">QNN 父运行时</string>
+    <string name="ai_hd_icon_diag_taiyi_plugin">太乙插件</string>
+    <string name="ai_hd_icon_diag_taiyi_model">太乙模型</string>
+    <string name="ai_hd_icon_diag_legacy_vendor">Vendor libAIHDIcon 回退</string>
+    <string name="ai_hd_icon_diag_yes">可用</string>
+    <string name="ai_hd_icon_diag_no">不可用</string>
+    <string name="ai_hd_icon_diag_on">已开启</string>
+    <string name="ai_hd_icon_diag_off">未开启</string>
+    <string name="ai_hd_icon_diag_none">未检测到</string>
+    <string name="ai_hd_icon_diag_copy">复制诊断信息</string>
+
+    <string name="ai_hd_icon_diag_section_storage">存储与维护</string>
+    <string name="ai_hd_icon_diag_system_dir">系统 AI 图标（/data/system/theme/ai_icon）</string>
+    <string name="ai_hd_icon_diag_system_dir_summary">%1$d 个图标 · %2$s</string>
+    <string name="ai_hd_icon_diag_clear_system">清空系统 AI 图标</string>
+    <string name="ai_hd_icon_diag_clear_system_title">清空全部系统 AI 高清图标？</string>
+    <string name="ai_hd_icon_diag_clear_system_message">将删除 /data/system/theme/ai_icon 下的全部 %1$d 张图标并刷新桌面。不会影响已安装应用或当前图标包，随时可重新补齐生成。</string>
+    <string name="ai_hd_icon_diag_pack_cache">第三方图标包超分缓存</string>
+    <string name="ai_hd_icon_diag_pack_cache_summary">%1$d 项缓存 · %2$s</string>
+    <string name="ai_hd_icon_diag_clear_pack_cache">清理图标包增强缓存</string>
+    <string name="ai_hd_icon_diag_clear_pack_cache_title">清理图标包超分缓存？</string>
+    <string name="ai_hd_icon_diag_clear_pack_cache_message">将删除本地缓存的 %1$d 项超分素材（%2$s）。已应用的图标包不受影响，下次开启增强重新生成时会重新调用端侧 NPU 计算。</string>
+    <string name="storage_manage_ai_hd">AI 高清图标</string>
+    <string name="storage_manage_ai_hd_summary">系统 AI 图标镜像与第三方图标包超分缓存</string>
+</resources>

@@ -113,6 +113,18 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
     MonetDestinationScreen(model, onBack, onOpenPacks = { onNavigate("library") })
     return
   }
+  if (section == "ai-hd-icons") {
+    AiHdIconScreen(model, onBack, onNavigate)
+    return
+  }
+  if (section == "ai-hd-icons/apps") {
+    AiHdIconAppsScreen(model, onBack)
+    return
+  }
+  if (section == "ai-hd-icons/diagnostics") {
+    AiHdIconDiagnosticsScreen(model, onBack)
+    return
+  }
   val prefs by model.preferences.state.collectAsStateWithLifecycle()
   val builtin = section == "builtin" || section == "coloros"
   var builtinTab by rememberSaveable(section) { mutableIntStateOf(if (section == "coloros") 1 else 0) }

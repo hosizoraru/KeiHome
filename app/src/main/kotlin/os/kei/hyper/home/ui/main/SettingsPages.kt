@@ -191,6 +191,7 @@ internal fun SettingsSectionContent(model: HomeViewModel, section: SettingsSecti
     onManualThemeFallbackChange = model.preferences::setManualThemeFallback,
     onOpenAppTheme = { onNavigate(SettingsSection.THEME.route) },
     onOpenRecommendedMappings = onOpenPerfectIcons?.let { open -> { open("recommended-mappings") } },
+    onOpenAiHdIcons = onOpenPerfectIcons?.let { open -> { open("ai-hd-icons") } },
     splashDarkStyle = splashDarkStyle,
     onSplashDarkStyleChange = model::setSplashDarkStyle,
     desktopStatusObserver = {

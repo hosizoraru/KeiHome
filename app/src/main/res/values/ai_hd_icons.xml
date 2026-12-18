@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ai_hd_icon_title">AI HD icons</string>
+    <string name="ai_hd_icon_entry_summary">Unlock on-device icon super-resolution, backfill existing apps, and sharpen low-res packs</string>
+    <string name="ai_hd_icon_entry_summary_active">Active · %1$d generated</string>
+    <string name="ai_hd_icon_entry_summary_active_eligible">Active · %1$d generated · %2$d eligible</string>
+    <string name="ai_hd_icon_entry_summary_unlockable">Model detected · Ready to unlock</string>
+    <string name="ai_hd_icon_entry_summary_unsupported">No compatible model in system ROM</string>
+    <string name="ai_hd_icon_search_keywords">AI HD icon super resolution ISR Taiyi upscale blurry low-res icon sharpen bixi</string>
+
+    <string name="ai_hd_icon_help_title">AI HD icons</string>
+    <string name="ai_hd_icon_help_body">HyperOS uses an on-device NPU super-resolution model (Taiyi icon_isr) to upscale blurry legacy bitmap app icons to 268×268 PNGs saved under /data/system/theme/ai_icon/.\n\n• System unlock: Enables support_ai_hd_icon in system_server only when this ROM actually ships a matching plugin and model.\n• Existing app backfill: HyperOS normally runs only when an app is newly installed or updated. You can trigger backfill here for already-installed eligible apps.\n• Icon pack integration: Fallback icons and low-resolution (≤192 px) flat raster entries in third-party icon packs can also use on-device NPU upscaling without touching adaptive, vector, layered, or dynamic icons.</string>
+
+    <string name="ai_hd_icon_state_probing">Checking system model and status…</string>
+    <string name="ai_hd_icon_state_no_bridge">System hook unavailable</string>
+    <string name="ai_hd_icon_state_no_bridge_summary">Make sure KeiHome is active in the system scope and reload or restart if needed.</string>
+    <string name="ai_hd_icon_state_native">Natively enabled by system</string>
+    <string name="ai_hd_icon_state_native_summary">This device enables AI HD icons out of the box with on-device NPU models.</string>
+    <string name="ai_hd_icon_state_unlocked">Unlocked by KeiHome</string>
+    <string name="ai_hd_icon_state_unlocked_summary">System feature gate is unlocked using this ROM\'s prebuilt icon super-resolution model.</string>
+    <string name="ai_hd_icon_state_unlockable">Ready to unlock</string>
+    <string name="ai_hd_icon_state_unlockable_summary">A compatible icon super-resolution plugin and model were found in this ROM, but the system feature flag is off.</string>
+    <string name="ai_hd_icon_state_blocked">Disabled by system status flag</string>
+    <string name="ai_hd_icon_state_blocked_summary">System property persist.sys.theme.ai_hd_icon.status currently blocks AI HD icons (cloud or debug bit is set).</string>
+    <string name="ai_hd_icon_state_missing_assets">No compatible model found</string>
+    <string name="ai_hd_icon_state_missing_assets_summary">This ROM does not ship a Taiyi icon_isr plugin/model or fallback vendor library, so unlocking is disabled to prevent install slowdowns.</string>
+    <string name="ai_hd_icon_state_missing_framework">HyperOS icon framework unavailable</string>
+    <string name="ai_hd_icon_state_missing_framework_summary">The current system framework or Themes service does not expose HyperOS AI HD icon interfaces.</string>
+
+    <string name="ai_hd_icon_pill_taiyi">Taiyi NPU</string>
+    <string name="ai_hd_icon_pill_legacy">Vendor NPU</string>
+    <string name="ai_hd_icon_pill_no_model">No model</string>
+    <string name="ai_hd_icon_pill_generated">Generated %1$d</string>
+    <string name="ai_hd_icon_pill_eligible">Eligible %1$d</string>
+
+    <string name="ai_hd_icon_section_system">System unlock</string>
+    <string name="ai_hd_icon_unlock_title">Unlock system AI HD icons</string>
+    <string name="ai_hd_icon_unlock_summary">Enable HyperOS support_ai_hd_icon when this ROM includes matching plugin and model assets.</string>
+    <string name="ai_hd_icon_unlock_summary_native">Already enabled natively by this ROM; no module unlock is needed.</string>
+    <string name="ai_hd_icon_unlock_summary_unavailable">Unavailable because no compatible plugin and model were found in this ROM.</string>
+    <string name="ai_hd_icon_unlock_explanation">Intercepts HyperOSCustFeatureResolveServer for support_ai_hd_icon inside system_server. Strictly fail-closed: KeiHome refuses to spoof the switch unless valid Taiyi icon_isr or vendor fallback assets are verified on disk.</string>
+
+    <string name="ai_hd_icon_section_packs">Icon pack enhancement</string>
+    <string name="ai_hd_icon_fallback_title">Use AI HD icons for pack fallbacks</string>
+    <string name="ai_hd_icon_fallback_summary">Prefer generated 268 px AI HD icons over blurry raw bitmaps for uncovered apps during fallback, dimming, and Monet generation.</string>
+    <string name="ai_hd_icon_fallback_explanation">When KeiHome bakes uncovered apps into an icon pack (such as ColorOS fallback, dark dimming, or unadapted Monet), it uses the synced 268×268 AI HD PNG whenever the app\'s original icon is a lower-resolution bitmap. Adaptive, vector, and monochrome icons remain untouched.</string>
+    <string name="ai_hd_icon_pack_enhance_title">Enhance low-res third-party icon packs</string>
+    <string name="ai_hd_icon_pack_enhance_summary">Run on-device NPU super-resolution on ≤192 px flat raster icons (APK, ZIP, MTZ) to 268 px and cache results locally.</string>
+    <string name="ai_hd_icon_pack_enhance_summary_unavailable">Requires an on-device icon super-resolution model and Themes scope.</string>
+    <string name="ai_hd_icon_pack_enhance_summary_need_unlock">Enable system AI HD icons above first so Themes initializes the on-device NPU model.</string>
+    <string name="ai_hd_icon_pack_enhance_explanation">During pack preparation, KeiHome detects flat raster PNG icons at or below 192×192 for installed apps, upscales uncached entries in one NPU batch to 268×268 before shape masking and dark dimming, and reuses cached outputs on future rebuilds. Vectors, adaptive layers, and live dynamic icons are never modified.</string>
+
+    <string name="ai_hd_icon_section_manage">Management &amp; diagnostics</string>
+    <string name="ai_hd_icon_apps_title">App icons &amp; backfill</string>
+    <string name="ai_hd_icon_apps_summary">Inspect generated AI HD icons, compare before and after, or backfill existing apps.</string>
+    <string name="ai_hd_icon_apps_badge_eligible">%1$d eligible</string>
+    <string name="ai_hd_icon_apps_badge_generated">%1$d generated</string>
+    <string name="ai_hd_icon_diagnostics_title">Model &amp; environment details</string>
+    <string name="ai_hd_icon_diagnostics_summary">Inspect Taiyi model files, system flags, and manage caches.</string>
+
+    <string name="ai_hd_icon_backfill_action">Backfill (%1$d)</string>
+    <string name="ai_hd_icon_backfill_running">Generating %1$d / %2$d…</string>
+    <string name="ai_hd_icon_backfill_running_pkg">Generating %1$d / %2$d · %3$s</string>
+    <string name="ai_hd_icon_backfill_done">Generated %1$d icons (%2$d skipped, %3$d failed).</string>
+    <string name="ai_hd_icon_delete_done">Removed %1$d system AI HD icons.</string>
+    <string name="ai_hd_icon_pack_cache_cleared">Cleared %1$d cached third-party upscaled icons.</string>
+    <string name="ai_hd_icon_action_failed">Operation failed: %1$s</string>
+
+    <string name="ai_hd_icon_tab_all">All</string>
+    <string name="ai_hd_icon_tab_generated">Generated</string>
+    <string name="ai_hd_icon_tab_eligible">Eligible</string>
+    <string name="ai_hd_icon_search_placeholder">Search apps or package names</string>
+    <string name="ai_hd_icon_apps_empty">No matching apps</string>
+
+    <string name="ai_hd_icon_status_generated">Generated</string>
+    <string name="ai_hd_icon_status_eligible">Eligible</string>
+    <string name="ai_hd_icon_status_already_hd">Already HD</string>
+    <string name="ai_hd_icon_status_excluded">Excluded</string>
+
+    <string name="ai_hd_icon_detail_before">Original APK</string>
+    <string name="ai_hd_icon_detail_after">AI HD icon</string>
+    <string name="ai_hd_icon_detail_not_generated">Not generated</string>
+    <string name="ai_hd_icon_detail_package">Package</string>
+    <string name="ai_hd_icon_detail_origin_type">Original icon</string>
+    <string name="ai_hd_icon_detail_type_adaptive">Adaptive / Vector</string>
+    <string name="ai_hd_icon_detail_type_bitmap">Bitmap (%1$d×%2$d)</string>
+    <string name="ai_hd_icon_detail_type_unknown">Unknown</string>
+    <string name="ai_hd_icon_detail_generated_size">Generated file</string>
+    <string name="ai_hd_icon_detail_generate">Generate AI HD icon</string>
+    <string name="ai_hd_icon_detail_regenerate">Regenerate</string>
+    <string name="ai_hd_icon_detail_delete">Delete AI HD icon</string>
+    <string name="ai_hd_icon_detail_reason_blacklist">In HyperOS blacklist</string>
+    <string name="ai_hd_icon_detail_reason_optout">Disabled by app developer</string>
+    <string name="ai_hd_icon_detail_reason_alias">Multiple launcher aliases</string>
+    <string name="ai_hd_icon_detail_reason_hd">Original icon already meets HD threshold</string>
+
+    <string name="ai_hd_icon_diag_section_gate">Feature gate &amp; services</string>
+    <string name="ai_hd_icon_diag_native_flag">Native support_ai_hd_icon</string>
+    <string name="ai_hd_icon_diag_module_unlock">KeiHome unlock switch</string>
+    <string name="ai_hd_icon_diag_effective">Effective runtime status</string>
+    <string name="ai_hd_icon_diag_status_prop">Status property bitmask</string>
+    <string name="ai_hd_icon_diag_framework">IconCustomizer framework</string>
+    <string name="ai_hd_icon_diag_service">Themes IMiuiModIcon service</string>
+
+    <string name="ai_hd_icon_diag_section_assets">Model &amp; plugin assets</string>
+    <string name="ai_hd_icon_diag_taiyi_config">Taiyi config</string>
+    <string name="ai_hd_icon_diag_taiyi_parent">QNN runtime parent</string>
+    <string name="ai_hd_icon_diag_taiyi_plugin">Taiyi plugin</string>
+    <string name="ai_hd_icon_diag_taiyi_model">Taiyi model</string>
+    <string name="ai_hd_icon_diag_legacy_vendor">Vendor libAIHDIcon fallback</string>
+    <string name="ai_hd_icon_diag_yes">Available</string>
+    <string name="ai_hd_icon_diag_no">Unavailable</string>
+    <string name="ai_hd_icon_diag_on">Enabled</string>
+    <string name="ai_hd_icon_diag_off">Disabled</string>
+    <string name="ai_hd_icon_diag_none">Not found</string>
+    <string name="ai_hd_icon_diag_copy">Copy diagnostic details</string>
+
+    <string name="ai_hd_icon_diag_section_storage">Storage &amp; maintenance</string>
+    <string name="ai_hd_icon_diag_system_dir">System AI icons (/data/system/theme/ai_icon)</string>
+    <string name="ai_hd_icon_diag_system_dir_summary">%1$d icons · %2$s</string>
+    <string name="ai_hd_icon_diag_clear_system">Clear system AI icons</string>
+    <string name="ai_hd_icon_diag_clear_system_title">Clear all system AI HD icons?</string>
+    <string name="ai_hd_icon_diag_clear_system_message">Deletes all %1$d generated PNGs under /data/system/theme/ai_icon and refreshes launcher icons. Your installed apps and icon packs are unaffected, and you can regenerate them anytime.</string>
+    <string name="ai_hd_icon_diag_pack_cache">Third-party pack upscale cache</string>
+    <string name="ai_hd_icon_diag_pack_cache_summary">%1$d cached bitmaps · %2$s</string>
+    <string name="ai_hd_icon_diag_clear_pack_cache">Clear pack upscale cache</string>
+    <string name="ai_hd_icon_diag_clear_pack_cache_title">Clear pack upscale cache?</string>
+    <string name="ai_hd_icon_diag_clear_pack_cache_message">Removes %1$d cached upscaled bitmaps (%2$s). Applied icon packs stay intact; future rebuilds with third-party enhancement enabled will re-run on-device NPU upscaling.</string>
+    <string name="storage_manage_ai_hd">AI HD icons</string>
+    <string name="storage_manage_ai_hd_summary">System AI icon mirror and third-party pack upscale cache</string>
+</resources>

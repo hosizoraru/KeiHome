@@ -67,6 +67,7 @@ internal fun SettingsContent(
   onManualThemeFallbackChange: ((Boolean) -> Unit)? = null,
   onOpenAppTheme: (() -> Unit)? = null,
   onOpenRecommendedMappings: (() -> Unit)? = null,
+  onOpenAiHdIcons: (() -> Unit)? = null,
   splashDarkStyle: SplashDarkStyleUiState = SplashDarkStyleUiState(),
   onSplashDarkStyleChange: (os.kei.hyper.home.data.SplashDarkStyle) -> Unit = {},
   fallbackContent: @Composable () -> Unit,
@@ -108,6 +109,11 @@ internal fun SettingsContent(
       R.string.recommended_mappings_mt_canary_help,
       R.string.recommended_mappings_coloros_title, R.string.recommended_mappings_coloros_summary,
       R.string.recommended_mappings_coloros_help)
+  val aiHdIcons = migratedSearch && onOpenAiHdIcons != null &&
+    matches(SettingsSection.PACKS, R.string.ai_hd_icon_title,
+      R.string.ai_hd_icon_entry_summary, R.string.ai_hd_icon_search_keywords,
+      R.string.ai_hd_icon_unlock_title, R.string.ai_hd_icon_fallback_title,
+      R.string.ai_hd_icon_pack_enhance_title, extra = "Taiyi NPU QNN icon_isr")
   val fallback = migratedSearch && matches(SettingsSection.PACKS, R.string.icon_fallback_title,
     R.string.icon_fallback_entry_summary, R.string.perfect_completion_title, R.string.perfect_completion_summary,
     R.string.system_fallback_title, R.string.system_fallback_summary, R.string.system_fallback_default,
@@ -168,7 +174,7 @@ internal fun SettingsContent(
   val channel = matches(SettingsSection.ABOUT, R.string.polish_settings_about,
     R.string.update_channel, R.string.update_channel_summary, extra = "Telegram TG @${UpdateChannel.USERNAME}")
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    if (showEmptySearch && listOf(appTheme, language, fallback, recommendedMappings, effects, staticScope, launcherGlass, labels, dockGlass, splashVisible, splashIconsVisible, darkIcons, wallpaperDimming, wallpaperPresets, autoApply, manualThemeFallback, installedIconsOnly, rememberMenus, keepLatestGeneratedPacks,
+    if (showEmptySearch && listOf(appTheme, language, fallback, recommendedMappings, aiHdIcons, effects, staticScope, launcherGlass, labels, dockGlass, splashVisible, splashIconsVisible, darkIcons, wallpaperDimming, wallpaperPresets, autoApply, manualThemeFallback, installedIconsOnly, rememberMenus, keepLatestGeneratedPacks,
         pageScroll, pagerMode, previews, clear, about, aboutPackage, aboutApi, source, notices, hideIcon, channel).none { it }) {
       Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
         Text(stringResource(R.string.settings_search_empty), style = MiuixTheme.textStyles.body2,
@@ -191,6 +197,15 @@ internal fun SettingsContent(
           modifier = Modifier.testTag("settings.entry.recommended-mappings"),
           endActions = { Os4TrailingChevron() },
           onClick = onOpenRecommendedMappings)
+      }
+    }
+    if (aiHdIcons) {
+      Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+        BasicComponent(title = stringResource(R.string.ai_hd_icon_title),
+          summary = stringResource(R.string.ai_hd_icon_entry_summary),
+          modifier = Modifier.testTag("settings.entry.ai-hd-icons"),
+          endActions = { Os4TrailingChevron() },
+          onClick = onOpenAiHdIcons)
       }
     }
     if (appTheme) {

@@ -1,5 +1,43 @@
 # Gesture navigation backdrop investigation
 
+## Preserve bottom navigation-bar lift across HyperOS 4 NBI overlays (December 19)
+
+### User report & root cause
+
+Users on `1.23.0` reported widespread loss of bottom navigation-bar lift ("抬高消失")—causing bottom comment bars and content to sink, clip, or overlap the gesture handle (including Bilibili dynamic comments `com.bilibili.lib.ui.ComposeActivity` and video details/comments `UnitedBizDetailsActivity`).
+
+Bytecode analysis of HyperOS 4 `miui-framework.jar` (`NavigationBarImmersiveController`, `MiuiNBIManagerImpl`), `framework.jar` (`ViewRootImpl.getWindowInsets`, `DecorView.updateColorViews`), and the 212-app OEM NBI rule table (`dataVersion=260923` cloud / `261103` local) established the exact mechanism:
+
+1. **How HyperOS 4 destroys bottom lift**: `NavigationBarImmersiveController.setNavigationBarForceImmersive()` marks the window force-immersive, causing `ViewRootImpl.getWindowInsets()` → `ViewRootImplStubImpl.shouldConsumeNavigationBar()` to call `insets.consumeBottomBars()` (zeroing `WindowInsets.Type.navigationBars().bottom` for `OnApplyWindowInsetsListener` and Compose `navigationBarsPadding()`) and `DecorView.updateColorViews()` to zero `mContentRoot.bottomMargin`.
+2. **Exact callers of `setNavigationBarForceImmersive()` (only two in `miui-framework.jar`)**:
+   - `handleActivityImmersive(name)`: evaluates `handleSfCloudRule(name)` **first** (`sf_sampling_mode == 1` returns `2` immediately without reading `mode`). Only when `sf_sampling_mode == 0` does it read `mode`: `0` → `DISABLED` (lift preserved), `1` → `updateNavigationBarColor()` (lift preserved), `2` → `setNavigationBarForceImmersive()`, `-1` (explicit or unlisted) → falls through to `doUpdateNavigationBarTarget()`.
+   - `doUpdateNavigationBarTarget(res, flags)`: if `(flags & 2) != 0` (`sf_sampling_mode == 1`), calls `enableSFSampling()` (SurfaceFlinger region sampling, or `updateNavigationBarColor(false, -1)` fallback when `persist.navcolor.sf_sampling=false`), **never** calling `setNavigationBarForceImmersive()`. Otherwise, if `bottomTabMenuView == null && largeWebViewAtBottom == null`, it calls **`setNavigationBarForceImmersive()`**.
+3. **Three defects in `1.23.0` (`NavigationRuleOverlay` & `NativeNavigationBackdropRuntime`)**:
+   - Rewrote every OEM `mode=0` rule to `mode=-1` while only adding `sf_sampling_mode=1` to the launcher activity plus 4 hardcoded Hongguo/Douyin activities—pushing 330 OEM `(mode=0, sf_sampling_mode=0)` activities (including Bilibili `UnitedBizDetailsActivity`, `VideoDetailsActivity`, `StoryVideoActivity`, `MallFragmentLoaderActivity`, Xiaohongshu `"*"`, WeChat `ChattingUI`, Douyin, Taobao, Alipay, Pinduoduo `color=0` placeholders) straight into `setNavigationBarForceImmersive()`.
+   - Left unlisted activities (and `<activity-alias>` launcher entries, since `handleCloudCustomRule` matches `Activity.getComponentName().getClassName()`) without a `"*"` rule, so every sub-page of selected non-OEM apps—and unlisted OEM activities such as `ComposeActivity` on older rule tables—defaulted to `mode=-1, sf_sampling_mode=0` → `setNavigationBarForceImmersive()`.
+   - Applied the full package-wide rewrite to `tv.danmaku.bili` even when only **哔哩哔哩专属适配** (`bilibiliArtwork=true`) was enabled without general **跟随底栏取色**.
+
+### Fix
+
+- **[`NavigationRuleOverlay.kt`](../app/src/main/kotlin/os/kei/hyper/home/xposed/NavigationRuleOverlay.kt)**:
+  - Never rewrites `mode=0` to `mode=-1`. Eligible neutral `mode=0` rules (`sf_sampling_mode` absent/null/`0`, empty/absent `viewRules`, and `color` absent/null or numeric `0` placeholder) keep `mode=0` and opt into `sf_sampling_mode=1`, matching Xiaomi's own lift-preserving rule shape (`{"mode": 0, "sf_sampling_mode": 1}`) and safely falling back to `DISABLED` if SF sampling is ever absent. Removes the obsolete per-package `renderedSamplingActivities` hardcode.
+  - In general mode (`launchOnly = false`), synthesizes `"*": {"mode": 0, "sf_sampling_mode": 1}` whenever `"*"` is absent and no distinct prefix wildcard would be shadowed in `NavigationBarImmersiveController.findValueForActivity`'s `HashMap.entrySet()` wildcard loop (e.g., skipping `"*"` for WeChat's `AppBrandUI*` `{mode: 1, color: 1, sf: 0}` while still covering `launchActivity`, and allowing equivalent neutral prefix wildcards like Douyin's mini-app placeholder).
+  - In `launchOnly = true` mode (`bilibiliArtwork`-only), only touches `launchActivity` and leaves all other OEM activity rules verbatim; when enabling a previously disabled/absent OEM bundle in `launchOnly` mode, adds `"*": {"mode": 0}` (`DISABLED`) so non-home activities never enter `ForceImmersive`, failing closed if `launchActivity` is null or a prefix wildcard prevents safe synthesis.
+- **[`NativeNavigationBackdropRuntime.kt`](../app/src/main/kotlin/os/kei/hyper/home/xposed/NativeNavigationBackdropRuntime.kt)** & **[`NavigationBackdropPreferences.kt`](../app/src/main/kotlin/os/kei/hyper/home/data/NavigationBackdropPreferences.kt)**:
+  - Added `NavigationBackdropChoice.selectsGeneral(packageName)` and passed `launchOnly = !selected.selectsGeneral(packageName)` into `NavigationRuleOverlay.apply`.
+
+### Verification (`emulator-5584`, `OS4.0.100.1`, Home `1032`, Bilibili `9.24.0`)
+
+- **JVM & compile checks**: `python3 scripts/checks.py --run navigation-backdrop` passed (`NavigationRuleOverlayTest`, `HyperOsGlassProfileTest`, `BilibiliFooterTest`), `:app:compileDebugAndroidTestKotlin`, `:app:assembleRelease`, and `:app:lintVitalRelease` passed.
+- **In-place API 102 hot reload**: Upgraded KeiOS-signed `123001448` → `123001449` via `scripts/deploy-hyperos-avd.py --serial emulator-5584`: `11/11` observed reloads succeeded (`0` failed, `0` unknown), `system_server` (`PID 9760`), `com.android.systemui` (`PID 10567`), and `com.miui.home` (`PID 10598`) preserved identity, `0` tombstones.
+- **Live BEFORE (`1.23.0` / `123001448`) vs AFTER (`123001449`)**:
+  - **General mode (`tv.danmaku.bili` selected)**:
+    - `UnitedBizDetailsActivity` (video detail + comments): BEFORE logged `mode: -1` → `apply policy: force navigation bar immersive` with `navigationBars.bottom=0`, `TheseusAncestorLayout` expanded to `0,140-1120,2436`, and bottom comment input bar crushed under the gesture pill; AFTER logged `mActivityRulesSize=17`, `sf_sampling_mode ... is 1`, zero `force navigation bar immersive`, `navigationBars.bottom=60`, `TheseusAncestorLayout` restored to `0,140-1120,2376` (`comment_container` height `1552` → `1492`), and full 60px white bottom safe-area lift restored visually.
+    - Unlisted `BiliMainSearchActivity`: matched `"*"` with `sf_sampling_mode=1` and `navigationBars.bottom=60`.
+    - `ComposeActivity` & `MainActivityV2`: `sf_sampling_mode=1` and `navigationBars.bottom=60`.
+    - Exact OEM `mode=2` (`LocalAuthorSpaceActivity`): remained `sf_sampling_mode=0, mode=2` (not shadowed by `"*"`).
+  - **`bilibiliArtwork`-only mode (`跟随底栏取色` OFF, `哔哩哔哩专属适配` ON)**: `mActivityRulesSize=16`, `MainActivityV2` received `sf_sampling_mode=1`, while `UnitedBizDetailsActivity` stayed `sf_sampling_mode=0, mode=0` → `apply policy: DISABLED` with `navigationBars.bottom=60`.
+
 ## Peer Bilibili module compatibility: closed-source 漫游X & open-source BBZQ (December 14)
 
 ### Closed-source 漫游X (BiliRoamingX closed builds)

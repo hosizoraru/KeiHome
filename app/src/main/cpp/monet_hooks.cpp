@@ -104,14 +104,7 @@ static bool InstallMonetFeatureForVerifiedImage(const VerifiedDartImage& image) 
 std::atomic<int> g_shared_discovery_attempted{0};
 
 bool InstallMonetHooksAtLibraryLoad(void* handle) {
-    if (IsTabletLauncherDevice()) {
-        // Current detours authenticate phone factories only. Until a Pad
-        // contract exists, avoid both modifying and repeatedly scanning them.
-        __android_log_print(ANDROID_LOG_INFO, "KeiHomeMonet",
-                "Tablet launcher: preserving native features; status-only transport");
-        StartNativeMonetPolicyServer();
-        return false;
-    }
+    const bool tablet = IsTabletLauncherDevice();
     VerifiedDartImage verified{};
     BuildVerifiedDartImage(handle, &verified, /*compute_sha256=*/true);
     bool glass_ready = false, dock_ready = false, labels = false;
@@ -139,8 +132,13 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
         const char* why = nullptr;
         if (ResolveLauncherLabelState(image, &state, &why, &index) &&
                 ResolveDockGlassRefresh(image, state, &refresh, &why, &index)) {
-            glass_ready = PrepareLauncherGlassMaterialForVerifiedImage(verified, &index, &state, &refresh);
-            dock_ready = PrepareDockGlassForVerifiedImage(verified, &index, &state, &refresh);
+            // Unified HyperOS 4 Pad builds share _DockGlassWidgetState (floating Dock glass)
+            // while keeping a native Pad Hotseat and no floating phone Search capsule.
+            glass_ready = PrepareLauncherGlassMaterialForVerifiedImage(
+                    verified, &index, &state, &refresh, /*include_search_capsule=*/!tablet);
+            if (!tablet) {
+                dock_ready = PrepareDockGlassForVerifiedImage(verified, &index, &state, &refresh);
+            }
         } else {
             __android_log_print(ANDROID_LOG_WARN, "KeiHomeGlass", "Shared Dock/material proof: %s",
                     why ? why : "incomplete image");
@@ -159,8 +157,11 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
     } else if (verified.valid) {
         // Idempotent retry after patches were already installed: avoid rescanning patched code
         // and let each feature's atomic state machine report its settled readiness directly.
-        glass_ready = PrepareLauncherGlassMaterialForVerifiedImage(verified);
-        dock_ready = PrepareDockGlassForVerifiedImage(verified);
+        glass_ready = PrepareLauncherGlassMaterialForVerifiedImage(
+                verified, nullptr, nullptr, nullptr, /*include_search_capsule=*/!tablet);
+        if (!tablet) {
+            dock_ready = PrepareDockGlassForVerifiedImage(verified);
+        }
         labels = InstallLauncherLabelsForVerifiedImage(verified);
     }
     const bool highlight = InstallIconHighlightForVerifiedImage(
@@ -176,7 +177,7 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
                 "1x1 folder background %s", installed ? "installed" : "inactive");
     }
     const bool monet = InstallMonetFeatureForVerifiedImage(verified);
-    const bool dock = dock_ready && InstallPreparedDockGlass();
+    const bool dock = !tablet && dock_ready && InstallPreparedDockGlass();
     const bool glass = glass_ready && InstallPreparedLauncherGlassMaterial();
     const bool icon_dimming = InstallIconDimmingForVerifiedImage(verified, dimming_ready ? &dimming : nullptr);
     // Install AFTER Monet so MonetSelection verifies untouched IconComposer.applyStyle bytes first.

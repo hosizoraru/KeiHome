@@ -16,6 +16,7 @@ class LauncherVersionLabelTest {
     assertEquals("Home 339", compactLauncherVersion("RELEASE-8.01.03.339-261102-12021927-R"))
     assertEquals("Home 343", compactLauncherVersion("RELEASE-8.01.03.343-261102-12071722-R"))
     assertEquals("Home 1029", compactLauncherVersion("RELEASE-8.01.03.1029-261123-12081903-R"))
+    assertEquals("Home 1032", compactLauncherVersion("RELEASE-8.01.03.1032-261123-12102056-R"))
     assertEquals("Home 1036", compactLauncherVersion("RELEASE-8.01.03.1036-261123-12141725-R"))
   }
 

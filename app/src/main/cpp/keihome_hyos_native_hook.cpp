@@ -153,29 +153,20 @@ void HandleLoadedLibrary(const char* name, void* handle, bool fresh_load) {
 
     // BackfillLoadedLibraries already batches the priority hooks after dispatch.
     if (fresh_load && (maml || launcher || resources || dart)) InstallBgThreadPriority();
-    if (maml && !IsTabletLauncherDevice()) InstallMamlZipRelease();
+    if (maml) InstallMamlZipRelease();
     if (launcher || dart) InstallWallpaperReconnect();
     if (runtime) EnsureLsposedMadviseGuard(name);
     if (dart) {
         if (!fresh_load) __atomic_store_n(&g_existing_snapshot, 1u, __ATOMIC_RELEASE);
-        if (IsTabletLauncherDevice()) {
-            // Only the shared Recents white-backing fix runs on a fresh Pad isolate;
-            // Phone-only desktop hooks remain disabled and status-only transport stays active.
-            if (launcher_process) {
-                if (fresh_load && !__atomic_load_n(&g_existing_snapshot, __ATOMIC_ACQUIRE)) {
-                    InstallRecentsWhiteBackingAtLibraryLoad(handle);
-                }
-                if (fresh_load) InstallMonetHooksAtLibraryLoad(handle);
-            }
-            __atomic_store_n(&g_dart_ready_for_transport, 1u, __ATOMIC_RELEASE);
-            return;
-        }
+        const bool tablet = IsTabletLauncherDevice();
         // Multi-instruction detours are installed before the newly loaded
         // image starts executing; an existing isolate is never repatched.
         const bool patch_dart = launcher_process && fresh_load &&
                 !__atomic_load_n(&g_existing_snapshot, __ATOMIC_ACQUIRE);
-        if (patch_dart) InstallMonetHooksAtLibraryLoad(handle);
-        TryInstallMonochromeGatePatch(handle);
+        const bool monet_ready = patch_dart && InstallMonetHooksAtLibraryLoad(handle);
+        // On legacy Pad-only builds (e.g. pad-5490) where Monet tint/selection
+        // contracts are absent, keep the monochrome gate untouched too.
+        if (!tablet || monet_ready) TryInstallMonochromeGatePatch(handle);
         __atomic_store_n(&g_dart_ready_for_transport, 1u, __ATOMIC_RELEASE);
         if (launcher_process && fresh_load && !patch_dart) {
             static uint32_t logged = 0u;

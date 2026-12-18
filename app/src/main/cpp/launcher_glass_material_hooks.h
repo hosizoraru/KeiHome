@@ -7,6 +7,7 @@ struct VerifiedDartImage;
 bool PrepareLauncherGlassMaterialAtLibraryLoad(void* handle);
 bool PrepareLauncherGlassMaterialForVerifiedImage(const VerifiedDartImage& verified,
         const Arm64DartEntryIndex* index = nullptr, const LauncherLabelProfile* pristine_labels = nullptr,
-        const DockGlassRefreshProfile* pristine_refresh = nullptr);
+        const DockGlassRefreshProfile* pristine_refresh = nullptr,
+        bool include_search_capsule = true);
 bool InstallPreparedLauncherGlassMaterial();
 bool IsLauncherGlassInstalled();

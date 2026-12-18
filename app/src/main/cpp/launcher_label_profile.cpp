@@ -491,11 +491,19 @@ bool ResolveLauncherLabels(const IconHighlightImage& source, LauncherLabelProfil
             // Both paths must use the same theme controller, fallback colors, Rx
             // getter, shadow predicate and native shadow builder. No Dart calls
             // or Dart object allocations are introduced by the optional gates.
-            const size_t need = Call(im, p.builder + 0x2f0);
-            const size_t build = Call(im, p.builder + 0x404);
-            if (need && build && Matches(im, need, kNormalShadow) &&
-                    Matches(im, p.builder + 0x2e8, kAppShadowGate) &&
-                    Matches(im, p.builder + 0x3f4, kAppShadowJoin)) {
+            size_t app_gate = 0, need = 0, build = 0;
+            const size_t gate_limit = p.builder + 0x380;
+            for (size_t at = line_call; at < gate_limit; at += 4) {
+                if (!Matches(im, at, kAppShadowGate)) continue;
+                const size_t cand_need = Call(im, at + 8);
+                const size_t join = at + 0x10c;
+                const size_t cand_build = Call(im, join + 0x10);
+                if (!cand_need || !cand_build || !Matches(im, cand_need, kNormalShadow) ||
+                        !Matches(im, join, kAppShadowJoin)) continue;
+                if (app_gate) { app_gate = 0; break; }
+                app_gate = at; need = cand_need; build = cand_build;
+            }
+            if (app_gate) {
                 const size_t folder = FindWhere(im, kFolderTextClosure, [&](size_t start) {
                     const size_t gate = start + 0x68;
                     return Matches(im, gate - 8, kFolderThemeChoice) &&
@@ -513,7 +521,7 @@ bool ResolveLauncherLabels(const IconHighlightImage& source, LauncherLabelProfil
                 });
                 if (folder) {
                     p.folder_color_gate = folder + 0x68;
-                    p.app_shadow_gate = p.builder + 0x2f4;
+                    p.app_shadow_gate = app_gate + 0xc;
                     p.folder_shadow_gate = p.folder_color_gate + 0x248;
                 }
             }

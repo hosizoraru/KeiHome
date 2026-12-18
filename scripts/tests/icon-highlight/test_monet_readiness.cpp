@@ -23,6 +23,10 @@ extern "C" {
 uint32_t kh_monet_installed = 0;
 uint32_t kh_theme_materials_installed = 0;
 uint32_t kh_theme_materials_enabled = 0;
+uint32_t kh_folder_blur_installed = 0;
+uint32_t kh_drawer_blur_installed = 0;
+uint32_t kh_drawer_idle_installed = 0;
+uint32_t kh_carousel_idle_installed = 0;
 void kh_monet_tint_bridge() {}
 void kh_monet_filter_equals_bridge() {}
 void kh_monet_selection_bridge() {}
@@ -35,8 +39,8 @@ unsigned checks = 0, hook_calls = 0, server_calls = 0, last_capabilities = 0;
 unsigned fail_hook = 0;
 bool anchors = true, hash_ok = true, tint_ok = true, selection_ok = true;
 bool publication_ok = true, highlight_ok = true, server_ok = true;
-bool tablet = false;
-unsigned other_profile_calls = 0;
+bool tablet = false, shared_state_ok = false, last_glass_include_search = true;
+unsigned other_profile_calls = 0, dock_prepare_calls = 0, dock_install_calls = 0, glass_prepare_calls = 0;
 uint8_t fake_image[256] = {};
 void Check(bool success, const char* name) {
     ++checks;
@@ -50,7 +54,9 @@ void Reset() {
     anchors = hash_ok = tint_ok = selection_ok = publication_ok = true;
     highlight_ok = server_ok = true;
     tablet = false;
-    other_profile_calls = 0;
+    shared_state_ok = false;
+    last_glass_include_search = true;
+    other_profile_calls = dock_prepare_calls = dock_install_calls = glass_prepare_calls = 0;
 }
 }
 void* TestDlsym(void*, const char*) { return anchors ? fake_image : nullptr; }
@@ -77,7 +83,8 @@ bool PublishMonetSelectionProfile(const MonetSelectionProfile&, const uint8_t[32
     return publication_ok;
 }
 void PublishMonetTintCallers(const MonetTintProfile&) {}
-bool ResolveMonochromeGate(const MonochromeGateImageView&, MonochromeGatePatch*, const char**) {
+bool ResolveMonochromeGate(const MonochromeGateImageView&, MonochromeGatePatch*, const char**,
+        const IndexedArm64Image*) {
     return false;
 }
 int InstallInlineHook(void*, void*, void** original) {
@@ -112,7 +119,12 @@ CarouselIdleSites ResolveCarouselIdle(const Arm64DartEntryIndex&) { return {}; }
 void InstallCarouselIdle(const IconHighlightImage&, CarouselIdleSites) {}
 bool ResolveSmallFolderMaterial(const Arm64DartEntryIndex&, SmallFolderMaterial*) { return false; }
 bool InstallSmallFolderMaterial(const IconHighlightImage&, const SmallFolderMaterial&) { return false; }
-bool InstallIconHighlightForVerifiedImage(const VerifiedDartImage&) {
+bool ResolveIconHighlight(const IconHighlightImage&, IconHighlightProfile*, const char** why,
+        const IndexedArm64Image*) {
+    if (why) *why = "stubbed in readiness test";
+    return false;
+}
+bool InstallIconHighlightForVerifiedImage(const VerifiedDartImage&, const IconHighlightProfile*) {
     ++other_profile_calls;
     kh_theme_materials_installed = highlight_ok ? 1u : 0u;
     return highlight_ok;
@@ -121,12 +133,12 @@ bool IsTabletLauncherDevice() { return tablet; }
 bool ResolveLauncherLabelState(const IconHighlightImage&, LauncherLabelProfile*, const char** why,
         const Arm64DartEntryIndex*) {
     if (why) *why = "stubbed in readiness test";
-    return false;
+    return shared_state_ok;
 }
 bool ResolveDockGlassRefresh(const IconHighlightImage&, const LauncherLabelProfile&,
         DockGlassRefreshProfile*, const char** why, const Arm64DartEntryIndex*) {
     if (why) *why = "stubbed in readiness test";
-    return false;
+    return shared_state_ok;
 }
 bool ResolveIconDimming(const IconHighlightImage&, IconDimmingProfile*, const char** why,
         const Arm64DartEntryIndex*) {
@@ -141,15 +153,21 @@ bool ResolveRecentsWhiteBacking(const IconHighlightImage&, RecentsWhiteBackingPr
 bool PrepareDockGlassForVerifiedImage(const VerifiedDartImage&, const Arm64DartEntryIndex*,
         const LauncherLabelProfile*, const DockGlassRefreshProfile*) {
     ++other_profile_calls;
-    return false;
+    ++dock_prepare_calls;
+    return true;
 }
-bool InstallPreparedDockGlass() { return false; }
+bool InstallPreparedDockGlass() {
+    ++dock_install_calls;
+    return true;
+}
 bool PrepareLauncherGlassMaterialForVerifiedImage(const VerifiedDartImage&, const Arm64DartEntryIndex*,
-        const LauncherLabelProfile*, const DockGlassRefreshProfile*) {
+        const LauncherLabelProfile*, const DockGlassRefreshProfile*, bool include_search_capsule) {
     ++other_profile_calls;
-    return false;
+    ++glass_prepare_calls;
+    last_glass_include_search = include_search_capsule;
+    return true;
 }
-bool InstallPreparedLauncherGlassMaterial() { return false; }
+bool InstallPreparedLauncherGlassMaterial() { return true; }
 bool InstallLauncherLabelsForVerifiedImage(const VerifiedDartImage&, const Arm64DartEntryIndex*) {
     ++other_profile_calls;
     return false;
@@ -177,11 +195,18 @@ int main() {
         Check(HasTabletCharacteristic(value), "exact tablet characteristic token");
     for (const char* value : {"", "phone", "default", "notablet", "tabletish", "TABLET"})
         Check(!HasTabletCharacteristic(value), "do not guess tablet from substrings or width");
-    Reset(); tablet = true;
-    Check(!InstallMonetHooksAtLibraryLoad(handle), "tablet overrides not admitted");
-    Check(!hook_calls && !other_profile_calls && g_install_state == 0,
-          "tablet startup performs no phone profile scans or feature writes");
-    Check(server_calls == 1 && last_capabilities == 0, "tablet can report zero capabilities");
+    Reset(); tablet = true; shared_state_ok = true;
+    Check(InstallMonetHooksAtLibraryLoad(handle), "unified tablet admits verified shared Monet contracts");
+    Check(dock_prepare_calls == 0 && dock_install_calls == 0,
+          "tablet preserves native floating Dock and never installs phone Dock injection");
+    Check(glass_prepare_calls == 1 && !last_glass_include_search,
+          "tablet prepares shared glass material without phone search capsule");
+    Check(server_calls == 1 && last_capabilities == 3,
+          "unified tablet advertises verified shared capabilities");
+    Reset(); tablet = true; shared_state_ok = false; tint_ok = false; selection_ok = false; highlight_ok = false;
+    Check(!InstallMonetHooksAtLibraryLoad(handle), "legacy unverified tablet image stays fail-closed");
+    Check(!hook_calls && dock_prepare_calls == 0 && server_calls == 1 && last_capabilities == 0,
+          "legacy unverified tablet image reports zero capabilities");
     for (unsigned failed = 0; failed <= 4; ++failed) {
         for (bool highlight : {false, true}) {
             Reset(); fail_hook = failed; highlight_ok = highlight;

@@ -37,7 +37,7 @@ bool IsLauncherGlassInstalled() {
 }
 bool PrepareLauncherGlassMaterialForVerifiedImage(const VerifiedDartImage& verified,
         const Arm64DartEntryIndex* index, const LauncherLabelProfile* pristine_labels,
-        const DockGlassRefreshProfile* pristine_refresh) {
+        const DockGlassRefreshProfile* pristine_refresh, bool include_search_capsule) {
     uint32_t expected = 0;
     if (!__atomic_compare_exchange_n(&gPhase, &expected, 1u, false,
             __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return expected == 2u || expected == 3u;
@@ -50,7 +50,9 @@ bool PrepareLauncherGlassMaterialForVerifiedImage(const VerifiedDartImage& verif
     else if (!ResolveLauncherLabelState(image, &labels, &why, index)) return Reject(why);
     if (!ResolveLauncherGlassMaterial(image, labels, &gProfile, &why, pristine_refresh, index))
         return Reject(why);
-    if (!ResolveLauncherGlassSearchCapsule(image, gProfile, &gExtra, &why))
+    gExtra = {};
+    if (include_search_capsule &&
+            !ResolveLauncherGlassSearchCapsule(image, gProfile, &gExtra, &why))
         return Reject(why);
     __atomic_store_n(&gPhase, 2u, __ATOMIC_RELEASE);
     return true;

@@ -476,13 +476,15 @@ internal class AiHdIconControlReceiver(
           },
         )
       }
+      val ok = detail == null && (succeeded > 0 || failed == 0)
+      val effectiveDetail = detail ?: if (!ok) "No icons upscaled (failed=$failed)" else null
       deliverDone(
         context = context,
         requestId = requestId,
-        ok = detail == null && (succeeded > 0 || failed == 0),
+        ok = ok,
         succeeded = succeeded,
         failed = failed,
-        detail = detail,
+        detail = effectiveDetail,
       )
     } finally {
       try { inPfd.close() } catch (_: Throwable) {}

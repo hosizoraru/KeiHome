@@ -251,9 +251,27 @@ internal object PublishedAiHdPackEnhancement {
     return try {
       writeInputZip(inFile, entries)
       val result = AiHdIconClient.upscalePackBatch(context, token, targetSizePx)
-      if (!result.ok || !outFile.isFile) return emptyMap()
-      readOutputZip(outFile, targetSizePx)
-    } catch (_: Exception) {
+      if (!result.ok || !outFile.isFile) {
+        AppLogStore.record(
+          context,
+          AppLogStore.Level.WARN,
+          "AI HD icon Stage 3.5 NPU batch failed: ok=${result.ok} succeeded=${result.succeeded} failed=${result.failed} detail=${result.detail}",
+        )
+        return emptyMap()
+      }
+      val decoded = readOutputZip(outFile, targetSizePx)
+      AppLogStore.record(
+        context,
+        AppLogStore.Level.INFO,
+        "AI HD icon Stage 3.5 NPU batch completed: requested=${entries.size} produced=${decoded.size} failed=${result.failed} target=${targetSizePx}px",
+      )
+      decoded
+    } catch (failure: Exception) {
+      AppLogStore.record(
+        context,
+        AppLogStore.Level.WARN,
+        "AI HD icon Stage 3.5 NPU batch exception: ${failure.javaClass.simpleName}: ${failure.message}",
+      )
       emptyMap()
     } finally {
       AiHdIconHandoffStorage.cleanupToken(context, token)

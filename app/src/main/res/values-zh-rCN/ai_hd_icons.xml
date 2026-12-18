@@ -9,7 +9,7 @@
     <string name="ai_hd_icon_search_keywords">AI 高清图标 超分 图标增强 清晰度 模糊 补齐 第三方图标包 ai hd icon isr taiyi bixi</string>
 
     <string name="ai_hd_icon_help_title">AI 高清图标</string>
-    <string name="ai_hd_icon_help_body">HyperOS 通过端侧 NPU 超分模型（太乙 icon_isr）将模糊的低分辨率传统位图应用图标增强为 268×268 PNG，保存在 /data/system/theme/ai_icon/。\n\n• 系统开关解锁：仅当当前底包真实存在匹配的插件与模型时，才在 system_server 中放开 support_ai_hd_icon。\n• 存量应用补齐：系统默认仅在新安装或更新应用时生成；可在此一键为已安装的低清位图应用补齐生成。\n• 图标包联动增强：第三方图标包的未覆盖回退应用，以及包内 ≤192 px 的低清平铺位图素材，均可借助端侧 NPU 超分并本地缓存，不改动自适应、矢量、分层与动态图标。</string>
+    <string name="ai_hd_icon_help_body">HyperOS 通过端侧 NPU 超分模型（Taiyi icon_isr）将模糊的低分辨率传统位图应用图标增强为 268×268 PNG，保存在 /data/system/theme/ai_icon/。\n\n• 系统开关解锁：仅当当前底包真实存在匹配的插件与模型时，才在 system_server 中放开 support_ai_hd_icon。\n• 存量应用补齐：系统默认仅在新安装或更新应用时生成；可在此一键为已安装的低清位图应用补齐生成。\n• 图标包联动增强：第三方图标包的未覆盖回退应用，以及包内 ≤192 px 的低清平铺位图素材，均可借助端侧 NPU 超分并本地缓存，不改动自适应、矢量、分层与动态图标。</string>
 
     <string name="ai_hd_icon_state_probing">正在检测底包模型与运行状态…</string>
     <string name="ai_hd_icon_state_no_bridge">系统作用域未就绪</string>
@@ -23,11 +23,11 @@
     <string name="ai_hd_icon_state_blocked">已被系统状态位停用</string>
     <string name="ai_hd_icon_state_blocked_summary">系统属性 persist.sys.theme.ai_hd_icon.status 的云控或调测禁用位已置位。</string>
     <string name="ai_hd_icon_state_missing_assets">底包缺少匹配模型</string>
-    <string name="ai_hd_icon_state_missing_assets_summary">未在底包中检测到太乙 icon_isr 插件与模型（或 Vendor 回退库），已自动拦截解锁以免拖慢应用安装。</string>
+    <string name="ai_hd_icon_state_missing_assets_summary">未在底包中检测到 Taiyi icon_isr 插件与模型（或 Vendor 回退库），已自动拦截解锁以免拖慢应用安装。</string>
     <string name="ai_hd_icon_state_missing_framework">系统缺少对应框架接口</string>
     <string name="ai_hd_icon_state_missing_framework_summary">当前系统框架或主题壁纸未提供 HyperOS AI 高清图标接口。</string>
 
-    <string name="ai_hd_icon_pill_taiyi">太乙 NPU</string>
+    <string name="ai_hd_icon_pill_taiyi">Taiyi NPU</string>
     <string name="ai_hd_icon_pill_legacy">Vendor NPU</string>
     <string name="ai_hd_icon_pill_no_model">无模型</string>
     <string name="ai_hd_icon_pill_generated">已生成 %1$d</string>
@@ -38,7 +38,7 @@
     <string name="ai_hd_icon_unlock_summary">底包具备匹配插件与模型时，为当前设备放开 support_ai_hd_icon 开关。</string>
     <string name="ai_hd_icon_unlock_summary_native">当前机型已由系统原生开启，无需模块额外解锁。</string>
     <string name="ai_hd_icon_unlock_summary_unavailable">未检测到当前芯片对应的图标超分插件与模型，无法开启。</string>
-    <string name="ai_hd_icon_unlock_explanation">在 system_server 中拦截 HyperOSCustFeatureResolveServer 对 support_ai_hd_icon 的查询。严格遵循 fail-closed：仅在磁盘校验存在有效的太乙 icon_isr 或 Vendor 回退模型与插件时才会生效。</string>
+    <string name="ai_hd_icon_unlock_explanation">在 system_server 中拦截 HyperOSCustFeatureResolveServer 对 support_ai_hd_icon 的查询。严格遵循 fail-closed：仅在磁盘校验存在有效的 Taiyi icon_isr 或 Vendor 回退模型与插件时才会生效。</string>
 
     <string name="ai_hd_icon_section_packs">图标包联动增强</string>
     <string name="ai_hd_icon_fallback_title">回退图标使用 AI 高清图</string>
@@ -48,7 +48,7 @@
     <string name="ai_hd_icon_pack_enhance_summary">准备 APK / ZIP / MTZ 图标包时，使用端侧 NPU 将 ≤192 px 的平铺位图素材超分至 268 px 并缓存。</string>
     <string name="ai_hd_icon_pack_enhance_summary_unavailable">需要本机具备端侧图标超分模型且已授权主题壁纸作用域。</string>
     <string name="ai_hd_icon_pack_enhance_summary_need_unlock">请先开启上方的「开启系统 AI 高清图标」，主题壁纸才会初始化端侧 NPU 模型。</string>
-    <string name="ai_hd_icon_pack_enhance_explanation">在图标包生成与打包阶段（蒙版裁切与夜间调暗之前），自动筛出已装应用对应的 ≤192×192 平铺位图素材，通过主题壁纸单批调用太乙 NPU 超分至 268×268 并按内容哈希缓存，再次生成零耗时复用。绝不修改矢量、分层与动态图标。</string>
+    <string name="ai_hd_icon_pack_enhance_explanation">在图标包生成与打包阶段（蒙版裁切与夜间调暗之前），自动筛出已装应用对应的 ≤192×192 平铺位图素材，通过主题壁纸单批调用 Taiyi NPU 超分至 268×268 并按内容哈希缓存，再次生成零耗时复用。绝不修改矢量、分层与动态图标。</string>
 
     <string name="ai_hd_icon_section_manage">管理与诊断</string>
     <string name="ai_hd_icon_apps_title">应用图标管理与补齐</string>
@@ -56,7 +56,7 @@
     <string name="ai_hd_icon_apps_badge_eligible">可补齐 %1$d</string>
     <string name="ai_hd_icon_apps_badge_generated">已生成 %1$d</string>
     <string name="ai_hd_icon_diagnostics_title">模型与运行环境详情</string>
-    <string name="ai_hd_icon_diagnostics_summary">查看太乙模型文件、系统状态位并清理相关缓存。</string>
+    <string name="ai_hd_icon_diagnostics_summary">查看 Taiyi 模型文件、系统状态位并清理相关缓存。</string>
 
     <string name="ai_hd_icon_backfill_action">一键补齐 (%1$d)</string>
     <string name="ai_hd_icon_backfill_running">正在生成 %1$d / %2$d…</string>
@@ -103,10 +103,10 @@
     <string name="ai_hd_icon_diag_service">主题 IMiuiModIcon 服务</string>
 
     <string name="ai_hd_icon_diag_section_assets">模型与插件资产</string>
-    <string name="ai_hd_icon_diag_taiyi_config">太乙配置</string>
+    <string name="ai_hd_icon_diag_taiyi_config">Taiyi 配置</string>
     <string name="ai_hd_icon_diag_taiyi_parent">QNN 父运行时</string>
-    <string name="ai_hd_icon_diag_taiyi_plugin">太乙插件</string>
-    <string name="ai_hd_icon_diag_taiyi_model">太乙模型</string>
+    <string name="ai_hd_icon_diag_taiyi_plugin">Taiyi 插件</string>
+    <string name="ai_hd_icon_diag_taiyi_model">Taiyi 模型</string>
     <string name="ai_hd_icon_diag_legacy_vendor">Vendor libAIHDIcon 回退</string>
     <string name="ai_hd_icon_diag_yes">可用</string>
     <string name="ai_hd_icon_diag_no">不可用</string>

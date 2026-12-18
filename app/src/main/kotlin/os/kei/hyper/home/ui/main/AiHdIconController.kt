@@ -308,7 +308,9 @@ internal class AiHdIconCoordinator(
       val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
       val resolved = pm.queryIntentActivities(
         launcherIntent,
-        PackageManager.ResolveInfoFlags.of(0L),
+        PackageManager.ResolveInfoFlags.of(
+          (PackageManager.MATCH_ALL or PackageManager.MATCH_DISABLED_COMPONENTS).toLong(),
+        ),
       )
       val aliasesByPkg = resolved.groupBy { it.activityInfo?.packageName.orEmpty() }
       val candidatePackages = (aliasesByPkg.keys + generatedByPkg.keys)
@@ -344,7 +346,7 @@ internal class AiHdIconCoordinator(
         val origH = rawBitmap?.height ?: 0
         val origDensity = rawBitmap?.density ?: 0
 
-        val aliasCount = aliasesByPkg[pkg]?.count { it.activityInfo?.targetActivity != null } ?: 0
+        val hasLauncherAlias = aliasesByPkg[pkg]?.any { it.activityInfo?.targetActivity != null } == true
         val devAllowed = appInfo.metaData?.getBoolean(AiHdIconOemRules.META_ALLOW_SYSTEM_HD_ICON, true) ?: true
 
         var excludeReason: AiHdIconExcludeReason? = null
@@ -358,7 +360,7 @@ internal class AiHdIconCoordinator(
             excludeReason = AiHdIconExcludeReason.DEVELOPER_OPT_OUT
             AiHdIconAppStatus.EXCLUDED
           }
-          aliasCount > 1 -> {
+          hasLauncherAlias -> {
             excludeReason = AiHdIconExcludeReason.MULTIPLE_ALIASES
             AiHdIconAppStatus.EXCLUDED
           }

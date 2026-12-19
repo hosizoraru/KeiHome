@@ -2,7 +2,7 @@
 <resources>
     <string name="release_notes_title">Release notes</string>
     <string name="release_notes_summary">Version history and setup guide</string>
-    <string name="release_notes_search_keywords">release changelog history versions</string>
+    <string name="release_notes_search_keywords">release changelog history versions check updates github latest</string>
     <string name="release_notes_ui_title">@string/release_notes_title</string>
     <string name="release_notes_ui_continue">Continue</string>
     <string name="release_notes_ui_expand">Expand release notes for %1$s</string>
@@ -20,4 +20,34 @@
     <string name="release_notes_ui_restart_notice">Native update &amp; restart note</string>
     <string name="release_notes_ui_update_notice">Update note</string>
     <string name="release_notes_ui_change_count">%1$d updates</string>
+    <string name="app_update_check">Check for updates</string>
+    <string name="app_update_checking">Checking for updates</string>
+    <string name="app_update_recheck">Check again</string>
+    <string name="app_update_close">Close</string>
+    <string name="app_update_retry">Retry</string>
+    <string name="app_update_open_github">Open GitHub</string>
+    <string name="app_update_open_release_page">Release page</string>
+    <string name="app_update_download_apk">Download APK</string>
+    <string name="app_update_available_banner_title">Update available: %1$s</string>
+    <string name="app_update_available_banner_summary">Installed %1$s · Tap to view notes and download</string>
+    <string name="app_update_up_to_date_title">Up to date</string>
+    <string name="app_update_up_to_date_summary">Installed %1$s matches GitHub Latest (%2$s)</string>
+    <string name="app_update_ahead_title">Ahead of latest release</string>
+    <string name="app_update_ahead_summary">Installed %1$s · GitHub Latest is %2$s</string>
+    <string name="app_update_failed_title">Update check failed</string>
+    <string name="app_update_error_network">Could not reach GitHub. Check your network or proxy and try again.</string>
+    <string name="app_update_error_rate_limited">GitHub rate limit reached. Try again later or open GitHub directly.</string>
+    <string name="app_update_error_no_release">No published GitHub release was found yet.</string>
+    <string name="app_update_error_http">GitHub returned an unexpected status (HTTP %1$d). Try again later.</string>
+    <string name="app_update_error_invalid">Could not read GitHub release details. Open the release page instead.</string>
+    <string name="app_update_sheet_title_available">Update available</string>
+    <string name="app_update_sheet_title_latest">Latest release</string>
+    <string name="app_update_pill_new">New</string>
+    <string name="app_update_pill_latest">Latest</string>
+    <string name="app_update_pill_ahead">Local build</string>
+    <string name="app_update_version_transition">Installed %1$s → Latest %2$s</string>
+    <string name="app_update_version_matched">Installed %1$s is already the latest GitHub release.</string>
+    <string name="app_update_version_ahead_detail">Installed %1$s is newer than GitHub Latest (%2$s).</string>
+    <string name="app_update_redirect_fallback_note">GitHub API is currently rate-limited, so only the latest tag was resolved. Open the release page for full notes and downloads.</string>
+    <string name="app_update_release_notes_heading">Release notes</string>
 </resources>

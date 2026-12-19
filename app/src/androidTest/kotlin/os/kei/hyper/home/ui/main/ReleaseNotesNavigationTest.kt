@@ -26,8 +26,14 @@ import os.kei.hyper.home.R
 import os.kei.hyper.home.data.AppLocalStorage
 import os.kei.hyper.home.data.AppPreferences
 import os.kei.hyper.home.data.AppTopBarBlur
+import os.kei.hyper.home.data.AppUpdateAvailability
+import os.kei.hyper.home.data.AppUpdateCheckOutcome
+import os.kei.hyper.home.data.AppUpdateFailureKind
+import os.kei.hyper.home.data.GitHubLatestRelease
+import os.kei.hyper.home.data.GitHubReleaseAsset
 import os.kei.hyper.home.data.OnboardingPreferences
 import os.kei.hyper.home.data.ReleaseNotesPreferences
+import os.kei.hyper.home.data.ReleaseVersion
 import os.kei.hyper.home.ui.components.KeiHomeScaffold
 import os.kei.hyper.home.ui.theme.KeiHomeTheme
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
@@ -357,5 +363,73 @@ class ReleaseNotesNavigationTest {
     rule.waitForIdle()
     rule.runOnIdle { version = "1.11.0" }
     button.assertIsNotEnabled()
+  }
+
+  @Test fun topBarUpdateCheckShowsAvailableSheetAndHandlesUpToDateAndFailure() {
+    var state by mutableStateOf(AppUpdateUiState())
+    var checks = 0
+    rule.setContent {
+      KeiHomeTheme {
+        ReleaseNotesScreen(
+          onBack = {},
+          currentVersion = "1.23.0",
+          updateState = state,
+          onCheckUpdates = { checks++ },
+        )
+      }
+    }
+    rule.onNodeWithTag("release-notes.check-update").assertIsDisplayed().assertIsEnabled().performClick()
+    assertEquals(1, checks)
+
+    rule.runOnIdle { state = state.copy(checking = true) }
+    rule.onNodeWithTag("release-notes.check-update").assertIsNotEnabled()
+
+    val newerRelease = GitHubLatestRelease(
+      tagName = "v1.24.0",
+      version = ReleaseVersion(1, 24, 0),
+      title = "v1.24.0",
+      body = "- Added in-app GitHub Latest update check",
+      htmlUrl = "https://github.com/hosizoraru/KeiHome/releases/tag/v1.24.0",
+      publishedAt = "2026-12-20T08:00:00Z",
+      apkAsset = GitHubReleaseAsset(
+        name = "KeiHome-v1.24.0.apk",
+        downloadUrl = "https://github.com/hosizoraru/KeiHome/releases/download/v1.24.0/KeiHome-v1.24.0.apk",
+        sizeBytes = 55_000_000L,
+      ),
+    )
+    rule.runOnIdle {
+      state = AppUpdateUiState(
+        checking = false,
+        outcome = AppUpdateCheckOutcome.Success(
+          release = newerRelease,
+          currentVersion = ReleaseVersion(1, 23, 0),
+          availability = AppUpdateAvailability.UPDATE_AVAILABLE,
+          checkedAtMillis = 1000L,
+        ),
+        checkNonce = 1,
+      )
+    }
+    rule.waitUntil(5_000) {
+      rule.onAllNodesWithTag("app-update.sheet.download-apk").fetchSemanticsNodes().isNotEmpty()
+    }
+    rule.onNodeWithTag("app-update.sheet.tag").assertExists()
+    rule.onNodeWithTag("app-update.sheet.notes").assertExists()
+    rule.onNodeWithTag("app-update.sheet.release-page").assertExists()
+    rule.onNodeWithTag("app-update.sheet.close").performClick()
+    rule.waitUntil(5_000) {
+      rule.onAllNodesWithTag("app-update.sheet.download-apk").fetchSemanticsNodes().isEmpty()
+    }
+    rule.onNodeWithTag("release-notes.update-banner").assertIsDisplayed()
+
+    rule.runOnIdle {
+      state = AppUpdateUiState(
+        checking = false,
+        outcome = AppUpdateCheckOutcome.Failure(AppUpdateFailureKind.NETWORK, checkedAtMillis = 2000L),
+        checkNonce = 2,
+      )
+    }
+    rule.onNodeWithTag("release-notes.update-retry").assertIsDisplayed().performClick()
+    assertEquals(2, checks)
+    rule.onNodeWithTag("release-notes.update-github").assertIsDisplayed()
   }
 }

@@ -32,6 +32,7 @@ import os.kei.hyper.home.BuildConfig
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import os.kei.hyper.home.data.AppPreferences
+import os.kei.hyper.home.data.AppUpdateChecker
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.data.IconPreviewRepository
 import os.kei.hyper.home.data.InitialActivationPreferences
@@ -171,6 +172,33 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   val deviceEnvironmentRefreshing: StateFlow<Boolean>
     field = MutableStateFlow(false)
   private var deviceEnvironmentRead: Job? = null
+
+  private val appUpdateChecker = AppUpdateChecker()
+  private var appUpdateCheckJob: Job? = null
+  val appUpdate: StateFlow<AppUpdateUiState>
+    field = MutableStateFlow(AppUpdateUiState())
+
+  internal fun checkAppUpdates(currentVersion: String = BuildConfig.VERSION_NAME) {
+    if (appUpdateCheckJob?.isActive == true) return
+    appUpdate.update { it.copy(checking = true) }
+    appUpdateCheckJob = viewModelScope.launch {
+      try {
+        val outcome = appUpdateChecker.check(currentVersion)
+        appUpdate.update {
+          it.copy(
+            checking = false,
+            outcome = outcome,
+            checkNonce = it.checkNonce + 1,
+          )
+        }
+      } catch (cancelled: CancellationException) {
+        appUpdate.update { it.copy(checking = false) }
+        throw cancelled
+      } finally {
+        appUpdateCheckJob = null
+      }
+    }
+  }
 
   internal fun refreshDeviceEnvironment() {
     deviceEnvironmentRead?.cancel()

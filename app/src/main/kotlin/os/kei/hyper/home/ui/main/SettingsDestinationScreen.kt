@@ -80,11 +80,19 @@ internal fun SettingsDestinationScreen(model: HomeViewModel, route: String, onBa
   }
   if (route == SettingsSection.RELEASE_NOTES.route) {
     val state = releaseNotesPreferences?.state?.collectAsStateWithLifecycle()?.value
-    ReleaseNotesScreen(onBack, currentVersion = state?.observedVersion?.takeIf { it.isNotEmpty() }
-      ?: os.kei.hyper.home.BuildConfig.VERSION_NAME.substringBefore('+'),
+    val updateState by model.appUpdate.collectAsStateWithLifecycle()
+    val currentVersion = state?.observedVersion?.takeIf { it.isNotEmpty() }
+      ?: os.kei.hyper.home.BuildConfig.VERSION_NAME.substringBefore('+')
+    ReleaseNotesScreen(
+      onBack = onBack,
+      currentVersion = currentVersion,
       unreadVersions = state?.unreadVersions.orEmpty().toSet(),
-      onReadVersions = { releaseNotesPreferences?.markRead(it) }, onViewedVersionsChanged = onReleaseNotesViewed,
-      onOpenGuide = { onNavigate("setup") })
+      onReadVersions = { releaseNotesPreferences?.markRead(it) },
+      onViewedVersionsChanged = onReleaseNotesViewed,
+      onOpenGuide = { onNavigate("setup") },
+      updateState = updateState,
+      onCheckUpdates = { model.checkAppUpdates(currentVersion) },
+    )
     return
   }
   if (route == "notices" || noticeCategoryForRoute(route) != null ||

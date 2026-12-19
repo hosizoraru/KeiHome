@@ -1,5 +1,6 @@
 package os.kei.hyper.home.ui.main
 
+import android.widget.Toast
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -46,7 +47,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -62,6 +65,8 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.distinctUntilChanged
 import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.R
+import os.kei.hyper.home.data.AppUpdateAvailability
+import os.kei.hyper.home.data.AppUpdateCheckOutcome
 import os.kei.hyper.home.data.ReleaseNote
 import os.kei.hyper.home.data.ReleaseNotesCatalog
 import os.kei.hyper.home.data.ReleaseVersion
@@ -123,6 +128,8 @@ internal fun ReleaseNotesScreen(
   onReadVersions: (Set<String>) -> Unit = {},
   onViewedVersionsChanged: (Set<String>) -> Unit = {},
   onOpenGuide: (() -> Unit)? = null,
+  updateState: AppUpdateUiState = AppUpdateUiState(),
+  onCheckUpdates: (() -> Unit)? = null,
 ) {
   val parsedCurrent = remember(currentVersion) { ReleaseVersion.parse(currentVersion) }
   val releases = remember(parsedCurrent) {
@@ -169,6 +176,30 @@ internal fun ReleaseNotesScreen(
   val activeScrollable by remember(activeScroll) {
     derivedStateOf { activeScroll.canScrollForward || activeScroll.canScrollBackward }
   }
+  val context = LocalContext.current
+  val uriHandler = LocalUriHandler.current
+  val openExternal: (String) -> Unit = remember(context, uriHandler) {
+    { url ->
+      try {
+        uriHandler.openUri(url)
+      } catch (_: RuntimeException) {
+        Toast.makeText(context, R.string.notices_source_unavailable, Toast.LENGTH_SHORT).show()
+      }
+    }
+  }
+  var showUpdateSheet by rememberSaveable { mutableStateOf(false) }
+  var lastHandledCheckNonce by rememberSaveable { mutableIntStateOf(updateState.checkNonce) }
+  LaunchedEffect(updateState.checkNonce, updateState.checking) {
+    if (!updateState.checking && updateState.checkNonce > lastHandledCheckNonce) {
+      lastHandledCheckNonce = updateState.checkNonce
+      val outcome = updateState.outcome
+      if (outcome is AppUpdateCheckOutcome.Success && outcome.availability == AppUpdateAvailability.UPDATE_AVAILABLE) {
+        showUpdateSheet = true
+      } else if (outcome != null && !showUpdateSheet && activeScroll.value > 0) {
+        activeScroll.animateScrollTo(0)
+      }
+    }
+  }
   val backdrop = rememberKeiHomeBlurBackdrop()
   val surface = MiuixTheme.colorScheme.surface
   Scaffold(
@@ -208,6 +239,14 @@ internal fun ReleaseNotesScreen(
                   stringResource(R.string.release_notes_ui_read_all),
                 )
               }
+            }
+            if (onCheckUpdates != null) {
+              AppUpdateCheckIconButton(
+                checking = updateState.checking,
+                hasUpdateAvailable = updateState.hasUpdateAvailable,
+                onClick = onCheckUpdates,
+                modifier = Modifier.testTag("release-notes.check-update"),
+              )
             }
           },
           bottomContent = {
@@ -271,6 +310,22 @@ internal fun ReleaseNotesScreen(
                 ),
               verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+              val updateOutcome = updateState.outcome
+              Os4AnimatedVisibility(
+                visible = onCheckUpdates != null && updateOutcome != null,
+                label = "release-notes-update-banner",
+              ) {
+                if (updateOutcome != null) {
+                  AppUpdateStatusCard(
+                    outcome = updateOutcome,
+                    checking = updateState.checking,
+                    sheetOpen = showUpdateSheet,
+                    onOpenSheet = { showUpdateSheet = true },
+                    onRetry = { onCheckUpdates?.invoke() },
+                    onOpenExternal = openExternal,
+                  )
+                }
+              }
               if (onOpenGuide != null && !onlyUnread) {
                 ReleaseNotesGuideCard(onOpenGuide = onOpenGuide)
               }
@@ -326,6 +381,14 @@ internal fun ReleaseNotesScreen(
           modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().testTag("release-notes.scrollbar"),
           trackPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
           topAppBarScrollBehavior = activeBehavior,
+        )
+      }
+      if (onCheckUpdates != null) {
+        AppUpdateSheet(
+          show = showUpdateSheet,
+          updateState = updateState,
+          onDismiss = { showUpdateSheet = false },
+          onRecheck = onCheckUpdates,
         )
       }
     }

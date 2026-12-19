@@ -2,7 +2,7 @@
 <resources>
     <string name="release_notes_title">更新履歴</string>
     <string name="release_notes_summary">バージョン履歴と初期設定ガイド</string>
-    <string name="release_notes_search_keywords">更新 リリース 変更履歴 履歴 バージョン release changelog history versions</string>
+    <string name="release_notes_search_keywords">更新 アップデート 確認 最新バージョン リリース 変更履歴 履歴 バージョン github release changelog history versions</string>
     <string name="release_notes_ui_title">@string/release_notes_title</string>
     <string name="release_notes_ui_continue">続ける</string>
     <string name="release_notes_ui_expand">%1$s の更新内容を展開</string>
@@ -20,4 +20,34 @@
     <string name="release_notes_ui_restart_notice">ネイティブ更新・再起動の案内</string>
     <string name="release_notes_ui_update_notice">更新メモ</string>
     <string name="release_notes_ui_change_count">%1$d 件の更新</string>
+    <string name="app_update_check">アップデートを確認</string>
+    <string name="app_update_checking">アップデートを確認中</string>
+    <string name="app_update_recheck">再確認</string>
+    <string name="app_update_close">閉じる</string>
+    <string name="app_update_retry">再試行</string>
+    <string name="app_update_open_github">GitHub を開く</string>
+    <string name="app_update_open_release_page">リリースページ</string>
+    <string name="app_update_download_apk">APK をダウンロード</string>
+    <string name="app_update_available_banner_title">新しいバージョン %1$s</string>
+    <string name="app_update_available_banner_summary">現在 %1$s · タップして詳細とダウンロードを表示</string>
+    <string name="app_update_up_to_date_title">最新バージョンです</string>
+    <string name="app_update_up_to_date_summary">現在 %1$s · GitHub Latest %2$s</string>
+    <string name="app_update_ahead_title">最新正式版より新しいバージョン</string>
+    <string name="app_update_ahead_summary">現在 %1$s · GitHub Latest は %2$s</string>
+    <string name="app_update_failed_title">アップデートの確認に失敗しました</string>
+    <string name="app_update_error_network">GitHub に接続できませんでした。通信環境やプロキシを確認して再試行してください。</string>
+    <string name="app_update_error_rate_limited">GitHub のリクエスト制限に達しました。時間をおいて再試行するか GitHub を開いてください。</string>
+    <string name="app_update_error_no_release">公開済みの GitHub リリースがまだ見つかりません。</string>
+    <string name="app_update_error_http">GitHub から予期しない応答（HTTP %1$d）が返されました。時間をおいて再試行してください。</string>
+    <string name="app_update_error_invalid">GitHub のリリース情報を読み取れませんでした。リリースページからご確認ください。</string>
+    <string name="app_update_sheet_title_available">アップデートがあります</string>
+    <string name="app_update_sheet_title_latest">GitHub 最新リリース</string>
+    <string name="app_update_pill_new">新着</string>
+    <string name="app_update_pill_latest">最新</string>
+    <string name="app_update_pill_ahead">先行ビルド</string>
+    <string name="app_update_version_transition">現在 %1$s → 最新 %2$s</string>
+    <string name="app_update_version_matched">現在のバージョン %1$s は最新の GitHub 正式版です。</string>
+    <string name="app_update_version_ahead_detail">現在のバージョン %1$s は GitHub 最新版（%2$s）より新しいビルドです。</string>
+    <string name="app_update_redirect_fallback_note">GitHub API の制限により最新タグのみ取得しました。詳細な変更内容と APK はリリースページでご確認ください。</string>
+    <string name="app_update_release_notes_heading">リリースノート</string>
 </resources>

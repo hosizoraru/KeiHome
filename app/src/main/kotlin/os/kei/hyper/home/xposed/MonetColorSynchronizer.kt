@@ -124,6 +124,7 @@ internal class MonetColorSynchronizer(
   private val launcherLabels = LauncherLabelLease()
   private val dockGlass = DockGlassLease()
   private val padDock = PadDockLease()
+  private val padRecents = LauncherPerformanceToggleLease()
   private val launcherGlass = LauncherGlassLease()
   private val iconDimming = LauncherIconDimmingLease()
   private val mamlZipShare = LauncherPerformanceToggleLease()
@@ -184,6 +185,20 @@ internal class MonetColorSynchronizer(
     }
     return padDock.synchronize(options, user, SystemClock::elapsedRealtime, current) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetPadDock(options), attempted)
+    }
+  }
+
+  fun synchronizePadRecents(baseContext: Context, preferences: SharedPreferences?, mayWrite: () -> Boolean): Boolean {
+    if (!mayWrite() || Thread.currentThread().isInterrupted) return false
+    val user = currentUserId() ?: return false
+    val context = contextForUser(baseContext, user) ?: return false
+    val enabled = os.kei.hyper.home.data.PadRecentsPreferences.readChoice(preferences).enabled
+    val current = {
+      mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
+        os.kei.hyper.home.data.PadRecentsPreferences.readChoice(preferences).enabled == enabled
+    }
+    return padRecents.synchronize(enabled, user, SystemClock::elapsedRealtime, current) { attempted ->
+      native.executeForProcess(context, LauncherBridgeCommand.SetPadRecents(enabled), attempted)
     }
   }
 
@@ -483,6 +498,8 @@ internal class MonetColorSynchronizer(
       greeting.capabilities and NativeMonetProtocol.CAROUSEL_IDLE_CAPABILITY != 0
     val padDockAvailable = greeting != null &&
       greeting.capabilities and NativeMonetProtocol.PAD_DOCK_CAPABILITY != 0
+    val padRecentsAvailable = greeting != null &&
+      greeting.capabilities and NativeMonetProtocol.PAD_RECENTS_CAPABILITY != 0
     val perfCheckedAt = SystemClock.elapsedRealtime()
     val report = RuntimeStatusReport(
       requestId = request.id, userId = request.userId,
@@ -532,6 +549,9 @@ internal class MonetColorSynchronizer(
       ),
       launcherPadDockOptions = padDock.acknowledgedOptions(
         acknowledgementProcess.takeIf { padDockAvailable }, request.userId, perfCheckedAt,
+      ),
+      launcherPadRecentsEnabled = padRecents.acknowledgedEnabled(
+        acknowledgementProcess.takeIf { padRecentsAvailable }, request.userId, perfCheckedAt,
       ),
       iconTheme = if (request.includeIconTheme && activeUser == request.userId) {
         fun describeForStatus(s: ThemeAppearanceVariants.ActiveAppearanceStatus?): SystemIconThemeReport {

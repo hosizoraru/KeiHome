@@ -54,6 +54,7 @@ internal enum class BridgeChannel {
   DRAWER_IDLE,
   CAROUSEL_IDLE,
   PAD_DOCK,
+  PAD_RECENTS,
 }
 
 /**
@@ -188,6 +189,13 @@ internal sealed class LauncherBridgeCommand(
   ) {
     override fun encodeWireRequest(): ByteArray =
       NativeMonetProtocol.padDockRequest(options)
+  }
+  data class SetPadRecents(val enabled: Boolean) : LauncherBridgeCommand(
+    channel = BridgeChannel.PAD_RECENTS,
+    readinessCapability = NativeMonetProtocol.PAD_RECENTS_CAPABILITY,
+  ) {
+    override fun encodeWireRequest(): ByteArray =
+      NativeMonetProtocol.padRecentsRequest(enabled)
   }
 }
 
@@ -680,6 +688,7 @@ internal object NativeMonetProtocol {
   const val PAD_DOCK_ACTIVE_CAPABILITY = LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE
   const val PAD_DOCK_FLOATING_CAPABILITY = LauncherRuntimeCapabilities.PAD_DOCK_FLOATING
   const val PAD_DOCK_FLOATING_ACTIVE_CAPABILITY = LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE
+  const val PAD_RECENTS_CAPABILITY = LauncherRuntimeCapabilities.PAD_RECENTS
   const val PERSISTENT_CHANNEL_CAPABILITY = LauncherRuntimeCapabilities.PERSISTENT_CHANNEL
   private const val ENABLED = 1
   private const val THEME_MATERIALS = 2
@@ -696,6 +705,7 @@ internal object NativeMonetProtocol {
   private const val DRAWER_IDLE = 17
   private const val CAROUSEL_IDLE = 18
   private const val PAD_DOCK = 19
+  private const val PAD_RECENTS = 20
   private const val MAX_ENTRIES = 512
   private const val MAX_ENTRY_BYTES = 255
 
@@ -773,6 +783,8 @@ internal object NativeMonetProtocol {
     require(PadDockOptions.isValid(options))
     return header(flags = PAD_DOCK, foreground = options, background = 0, count = 0).array()
   }
+  fun padRecentsRequest(enabled: Boolean): ByteArray =
+    header(flags = PAD_RECENTS, foreground = if (enabled) 1 else 0, background = 0, count = 0).array()
 
   fun validGlassPolicy(policy: Int): Boolean =
     policy in 0..10 && (policy and 3) <= 2 && (policy ushr 2) <= 2
@@ -839,7 +851,7 @@ internal object NativeMonetProtocol {
       readinessCapability != BG_THREAD_PRIORITY_CAPABILITY && readinessCapability != FOLDER_BLUR_CAPABILITY &&
       readinessCapability != DRAWER_BLUR_CAPABILITY &&
       readinessCapability != DRAWER_IDLE_CAPABILITY && readinessCapability != CAROUSEL_IDLE_CAPABILITY &&
-      readinessCapability != PAD_DOCK_CAPABILITY)
+      readinessCapability != PAD_DOCK_CAPABILITY && readinessCapability != PAD_RECENTS_CAPABILITY)
       return reject("native readiness capability unsupported")
     var outgoing = request
     val requiredCapability = if (request == null) readinessCapability else {
@@ -905,6 +917,7 @@ internal object NativeMonetProtocol {
           }
           PAD_DOCK_CAPABILITY
         }
+        PAD_RECENTS -> PAD_RECENTS_CAPABILITY
         else -> return reject("native request opcode unsupported")
       }
     }
@@ -928,6 +941,7 @@ internal object NativeMonetProtocol {
       else if (requiredCapability == DRAWER_IDLE_CAPABILITY) "native drawer idle capability unavailable"
       else if (requiredCapability == CAROUSEL_IDLE_CAPABILITY) "native carousel idle capability unavailable"
       else if (requiredCapability == PAD_DOCK_CAPABILITY) "native Pad Dock capability unavailable"
+      else if (requiredCapability == PAD_RECENTS_CAPABILITY) "native Pad Recents capability unavailable"
       else "native theme materials capability unavailable")
     }
     val command = outgoing ?: return true

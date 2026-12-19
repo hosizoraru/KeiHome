@@ -247,7 +247,8 @@ class RuntimeStatusReportTest {
     assertEquals(1 shl 23, LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE)
     assertEquals(1 shl 24, LauncherRuntimeCapabilities.PAD_DOCK_FLOATING)
     assertEquals(1 shl 25, LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE)
-    assertEquals((1 shl 26) - 1, LauncherRuntimeCapabilities.KNOWN)
+    assertEquals(1 shl 26, LauncherRuntimeCapabilities.PAD_RECENTS)
+    assertEquals((1 shl 27) - 1, LauncherRuntimeCapabilities.KNOWN)
     val constrainedBits = intArrayOf(
       LauncherRuntimeCapabilities.LABELS,
       LauncherRuntimeCapabilities.DOCK,
@@ -287,7 +288,7 @@ class RuntimeStatusReportTest {
     val sampled = buildSet {
       add(0)
       add(LauncherRuntimeCapabilities.KNOWN)
-      for (bit in 0..25) {
+      for (bit in 0..26) {
         add(1 shl bit)
         add(LauncherRuntimeCapabilities.KNOWN and (1 shl bit).inv())
       }
@@ -583,5 +584,33 @@ class RuntimeStatusReportTest {
     assertTrue(LauncherRestartControl.valid(deadline = 1_500L, now = 1_000L))
     assertFalse(LauncherRestartControl.valid(deadline = 1_000L, now = 1_000L))
     assertFalse(LauncherRestartControl.valid(deadline = 10_000L, now = 1_000L))
+  }
+
+  @Test
+  fun padRecentsSchema18RoundTripsWithAndWithoutPadDockAck() {
+    val withDock = ready.copy(
+      launcherCapabilities = LauncherRuntimeCapabilities.PAD_DOCK or LauncherRuntimeCapabilities.PAD_RECENTS,
+      launcherPadDockOptions = 15,
+      launcherPadRecentsEnabled = true,
+    )
+    val encodedWithDock = withDock.encode()
+    assertTrue(encodedWithDock.startsWith("18|"))
+    assertEquals(withDock, RuntimeStatusReport.decode(encodedWithDock))
+    assertTrue(withDock.acknowledgesPadRecents(os.kei.hyper.home.data.PadRecentsChoice(enabled = true)))
+    assertFalse(withDock.acknowledgesPadRecents(os.kei.hyper.home.data.PadRecentsChoice(enabled = false)))
+
+    val withoutDock = ready.copy(
+      launcherCapabilities = LauncherRuntimeCapabilities.PAD_RECENTS,
+      launcherPadDockOptions = null,
+      launcherPadRecentsEnabled = false,
+    )
+    val encodedWithoutDock = withoutDock.encode()
+    assertTrue(encodedWithoutDock.startsWith("18|"))
+    assertEquals(withoutDock, RuntimeStatusReport.decode(encodedWithoutDock))
+    assertTrue(withoutDock.acknowledgesPadRecents(os.kei.hyper.home.data.PadRecentsChoice(enabled = false)))
+    assertFalse(
+      withoutDock.copy(launcherCapabilities = 0)
+        .acknowledgesPadRecents(os.kei.hyper.home.data.PadRecentsChoice(enabled = false)),
+    )
   }
 }

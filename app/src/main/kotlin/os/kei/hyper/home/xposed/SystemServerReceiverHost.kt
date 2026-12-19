@@ -216,6 +216,9 @@ internal class SystemServerReceiverHost(
       xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Pad Dock choice acknowledged; notifying native home screen")
       launcherControl.requestLauncherUpdate()
     },
+    onPadRecentsChanged = {
+      xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Pad Recents choice acknowledged for live Recents layout")
+    },
     onLauncherGlassChanged = {
       xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Launcher wallpaper glass material accepted; notifying native home screen")
       launcherControl.requestLauncherUpdate()

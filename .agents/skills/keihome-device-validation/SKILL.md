@@ -11,6 +11,11 @@ identities match live inputs. For read-only status and log snapshots, use
 [device-inspect.py](../../../scripts/device-inspect.py) with
 `--serial SERIAL` before the subcommand.
 
+Current managed validation fleet (always re-verify live via `device-inspect.py devices`):
+- **Phone AVD (`hongkong`, `emulator-5584` / legacy `emulator-5580`)**: HyperOS 4.1 (`OS4.0.100.1`), Home `1032`, `1120×2436 @ 480 dpi`, primary touchscreen `/dev/input/event1` (`virtio_input_multi_touch_1`, `0..32767`).
+- **Pad AVD (`yingtian`, `emulator-5582`)**: HyperOS 4.1 (`OS4.0.100.1`), Home `1032` (byte-identical unified APK), `2272×3408 @ 400 dpi`, `ro.build.characteristics=tablet`. Supports `--reload-native`; always verify tablet guards hide/skip Phone-only hooks and UI while keeping shared capabilities intact.
+- **Physical Phone (`pandora`, Xiaomi 17 Pro)**: `OS4.0.10.0.XBLCNXM`, Home `1036`, `1220×2656 @ 520 dpi`. Strictly preserve user layout, theme, palette, and preferences; note `device-inspect.py lspd-log` takes `--scan-lines` / `--pattern` (not `--tail`/`--lines`) and may exit non-zero under physical root-shell limits—fall back to `status`, `tombstones` (`delta == 0`), and bounded tag-filtered `adb -s SERIAL logcat -d -t N -s ...`.
+
 For a multi-stage Codex task, pick one reported surface and one exact fixture
 first. Name the observations that would pass or fail the requested device gate;
 a before/after capture should match device, display size, build, and state. Do
@@ -23,18 +28,31 @@ not extend to another fixture or device just to turn a blocked gate green.
   selection, scroll position, overlay coverage, and touch ownership when they
   are affected. Capture real UI at the reported state and use the relevant
   interaction fixtures from the [Pad guide](../../../docs/pad-adaptive-ui.md).
-- **APK deployment and API 102.** For the managed HyperOS Phone and Pad AVDs, consult
+- **APK deployment and API 102.** For both managed HyperOS Phone and Pad AVDs, consult
   [the deployment script](../../../scripts/deploy-hyperos-avd.py) and its
-  `--help` (use `--rollback-on-failure` when iterating on native changes so a
-  failed reload restores the prior whole APK via `adb install -r -d` without
-  `setprop` or raw `.so` pushes). Pass the authorized serial explicitly and save
-  `--evidence` with the task artifacts. Follow the readiness checks in
+  `--help` (use `--reload-native --rollback-on-failure` when iterating on native
+  changes so a failed reload restores the prior whole APK via `adb install -r -d`
+  without `setprop` or raw `.so` pushes). Pass the authorized serial explicitly
+  and save `--evidence` with the task artifacts. Follow the readiness checks in
   [testing.md](../../../docs/testing.md). Record the installed APK identity,
   `tombstones.json` / `crash-delta.log` (or `device-inspect.py tombstones` on
   physical devices) proving zero new tombstones or fatal crashes, and
   `all-target-reloads.json` to report observed outcomes and coverage gaps. If
   packaged native bytes change, verify the native load separately using the
-  [launcher matrix](../../../docs/launcher-native-matrix.md).
+  [launcher matrix](../../../docs/launcher-native-matrix.md) and confirm
+  expected capability bits on both Phone and Pad (`tablet` guard).
+- **Motion, gestures, and transitions.** Resting screenshots cannot reveal 1–2
+  frame flashes (such as brief Dock `alpha=0.0` hiding during `GestureHolding`,
+  double-Dock flicker, bottom scrim blips, or swipe velocity handoff). Capture
+  bounded `adb -s SERIAL shell screenrecord --time-limit N` clips and inspect
+  extracted frames or 4× slow-mo renders across every affected entry path
+  (`Home -> Hold -> Recents`, `App -> Hold -> Recents`, `App -> Fast Flick -> Home`,
+  horizontal bottom quick-switch) and across phased configurations (e.g., Phase
+  A-only vs Phase A+B, plus live toggle OFF without restart). When `adb shell
+  input swipe` cannot hold a finger down or model realistic swipe-and-hold
+  gestures on `hongkong`, inject bounded multi-touch events directly on
+  `/dev/input/event1` (`ABS_MT_POSITION_X/Y` + `BTN_TOUCH` + `SYN_REPORT`) with
+  clean finger-up teardown.
 - **Launcher cold boot.** For a framework candidate boot test, follow the
   [cold-boot acceptance procedure](../../../docs/testing.md#lsposed-cold-boot-on-the-native-hyperos-launcher).
   Collect stable foreground HOME, boot crash buffer, and native load evidence

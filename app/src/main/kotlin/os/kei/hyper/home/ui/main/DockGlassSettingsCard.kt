@@ -23,6 +23,7 @@ import os.kei.hyper.home.R
 import os.kei.hyper.home.data.DockGlassChoice
 import os.kei.hyper.home.data.DockGlassCornerStyle
 import os.kei.hyper.home.data.DockGlassOptions
+import os.kei.hyper.home.data.PadDockPillPadding
 import os.kei.hyper.home.status.LauncherRuntimeCapabilities
 import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
@@ -226,6 +227,13 @@ internal fun DockSectionContent(
           stringResource(R.string.pad_dock_recent_count, 2),
           stringResource(R.string.pad_dock_recent_count, 3),
         )
+        val paddingOptions = listOf(
+          PadDockPillPadding.COMPACT to stringResource(R.string.pad_dock_padding_compact),
+          PadDockPillPadding.STANDARD to stringResource(R.string.pad_dock_padding_standard),
+          PadDockPillPadding.SPACIOUS to stringResource(R.string.pad_dock_padding_spacious),
+          PadDockPillPadding.SYSTEM to stringResource(R.string.pad_dock_padding_system),
+        )
+        val currentPadding = padChoice?.pillPadding ?: PadDockPillPadding.STANDARD
         Card(Modifier.fillMaxWidth().os4ContentSize().testTag("pad-dock.settings"), insideMargin = PaddingValues(0.dp)) {
           OverlaySpinnerPreference(
             title = stringResource(R.string.pad_dock_recent_title),
@@ -239,6 +247,20 @@ internal fun DockSectionContent(
               }
             },
             modifier = Modifier.testTag("pad-dock.recent-count"),
+          )
+          Os4InsetDivider()
+          OverlaySpinnerPreference(
+            title = stringResource(R.string.pad_dock_padding_title),
+            summary = stringResource(R.string.pad_dock_padding_summary),
+            items = paddingOptions.map { DropdownItem(text = it.second) },
+            selectedIndex = paddingOptions.indexOfFirst { it.first == currentPadding }.coerceAtLeast(0),
+            enabled = padControlsEnabled,
+            onSelectedIndexChange = { index ->
+              if (padControlsEnabled) {
+                paddingOptions.getOrNull(index)?.first?.let(model.padDock::setPillPadding)
+              }
+            },
+            modifier = Modifier.testTag("pad-dock.pill-padding"),
           )
           Os4InsetDivider()
           SwitchPreference(

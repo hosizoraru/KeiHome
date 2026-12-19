@@ -49,6 +49,7 @@ class RuntimeStatusReportTest {
   @Test fun padDockReceiptAndBootActiveCapabilityAreStrictAndSchema17Safe() {
     val choice = os.kei.hyper.home.data.PadDockChoice(
       enabled = true, recentCount = 2, compactSpacing = false, showSearchIcon = true, showXiaoaiIcon = false,
+      pillPadding = os.kei.hyper.home.data.PadDockPillPadding.SPACIOUS,
     )
     val inactiveBoot = ready.copy(
       launcherCapabilities = LauncherRuntimeCapabilities.PAD_DOCK,
@@ -58,6 +59,7 @@ class RuntimeStatusReportTest {
     assertEquals(choice.options, decodedInactive.launcherPadDockOptions)
     assertTrue(decodedInactive.acknowledgesPadDock(choice))
     assertFalse(decodedInactive.acknowledgesPadDock(choice.copy(recentCount = 3)))
+    assertFalse(decodedInactive.acknowledgesPadDock(choice.copy(pillPadding = os.kei.hyper.home.data.PadDockPillPadding.COMPACT)))
     assertEquals(false, decodedInactive.isPadDockBootActive())
 
     val activeBoot = inactiveBoot.copy(
@@ -69,7 +71,7 @@ class RuntimeStatusReportTest {
 
     // PAD_DOCK_ACTIVE without PAD_DOCK is rejected as invalid capability mask.
     assertFalse(LauncherRuntimeCapabilities.isValid(LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE))
-    assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|') + "|64"))
+    assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|') + "|256"))
     assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|')))
   }
 

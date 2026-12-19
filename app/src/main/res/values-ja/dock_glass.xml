@@ -55,4 +55,10 @@
     <string name="pad_dock_search_summary">Dockの左側に検索ショートカットを表示します。</string>
     <string name="pad_dock_xiaoai_title">XiaoAiアイコン</string>
     <string name="pad_dock_xiaoai_summary">Dockの左側にXiaoAiショートカットを表示します。</string>
+    <string name="pad_dock_padding_title">ピルの余白</string>
+    <string name="pad_dock_padding_summary">縦画面で縮小された場合も上下と外側の余白を均等に保ち、同心角丸を自動調整します。</string>
+    <string name="pad_dock_padding_compact">コンパクト（8 dp）</string>
+    <string name="pad_dock_padding_standard">標準（11 dp・既定）</string>
+    <string name="pad_dock_padding_spacious">ゆったり（14 dp）</string>
+    <string name="pad_dock_padding_system">システムに従う</string>
 </resources>

@@ -55,4 +55,10 @@
     <string name="pad_dock_search_summary">Show the Search shortcut at the left side of the Dock.</string>
     <string name="pad_dock_xiaoai_title">XiaoAi icon</string>
     <string name="pad_dock_xiaoai_summary">Show the XiaoAi shortcut at the left side of the Dock.</string>
+    <string name="pad_dock_padding_title">Pill padding</string>
+    <string name="pad_dock_padding_summary">Keep balanced top, bottom, and outer glass margins on portrait screens with concentric corners.</string>
+    <string name="pad_dock_padding_compact">Compact (8 dp)</string>
+    <string name="pad_dock_padding_standard">Standard (11 dp, default)</string>
+    <string name="pad_dock_padding_spacious">Spacious (14 dp)</string>
+    <string name="pad_dock_padding_system">Follow system</string>
 </resources>

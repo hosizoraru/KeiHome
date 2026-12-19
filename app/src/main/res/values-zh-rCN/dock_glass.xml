@@ -55,4 +55,10 @@
     <string name="pad_dock_search_summary">在 Dock 左侧显示系统搜索快捷入口。</string>
     <string name="pad_dock_xiaoai_title">超级小爱图标</string>
     <string name="pad_dock_xiaoai_summary">在 Dock 左侧显示超级小爱快捷入口。</string>
+    <string name="pad_dock_padding_title">底托留白</string>
+    <string name="pad_dock_padding_summary">竖屏缩放后仍保持胶囊上下与外侧对称留白，圆角自动同心适配。</string>
+    <string name="pad_dock_padding_compact">紧凑（8 dp）</string>
+    <string name="pad_dock_padding_standard">标准（11 dp，默认）</string>
+    <string name="pad_dock_padding_spacious">宽大（14 dp）</string>
+    <string name="pad_dock_padding_system">跟随系统</string>
 </resources>

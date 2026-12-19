@@ -137,6 +137,7 @@ internal fun SettingsContent(
     R.string.dock_mode_native, R.string.dock_mode_glass_plate, R.string.dock_mode_pad, R.string.dock_mode_pad_summary,
     R.string.dock_geometry_entry_title, R.string.dock_geometry_sheet_title,
     R.string.pad_dock_recent_title, R.string.pad_dock_recent_summary,
+    R.string.pad_dock_padding_title, R.string.pad_dock_padding_summary,
     R.string.pad_dock_search_title, R.string.pad_dock_xiaoai_title,
     R.string.dock_glass_corner_title,
     R.string.dock_glass_corner_summary, R.string.dock_glass_corner_recents, R.string.dock_glass_corner_rounded,

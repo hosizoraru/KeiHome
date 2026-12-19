@@ -9,12 +9,25 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 @androidx.compose.runtime.Immutable
+internal enum class PadDockPillPadding(val wireValue: Int) {
+  STANDARD(0),
+  COMPACT(1),
+  SPACIOUS(2),
+  SYSTEM(3);
+
+  companion object {
+    fun fromWire(value: Int): PadDockPillPadding = entries.firstOrNull { it.wireValue == value } ?: STANDARD
+  }
+}
+
+@androidx.compose.runtime.Immutable
 internal data class PadDockChoice(
   val enabled: Boolean = false,
   val recentCount: Int = 3,
   val compactSpacing: Boolean = true,
   val showSearchIcon: Boolean = false,
   val showXiaoaiIcon: Boolean = false,
+  val pillPadding: PadDockPillPadding = PadDockPillPadding.STANDARD,
 ) {
   init {
     require(recentCount in 0..3)
@@ -23,16 +36,21 @@ internal data class PadDockChoice(
   val options: Int get() = PadDockOptions.encode(this)
 }
 
-/** Packed command 19 / Binder bootstrap word: bit0=enabled, bits1..2=recentCount(0..3), bit3=compactSpacing, bit4=search, bit5=xiaoai. */
+/**
+ * Packed command 19 / Binder bootstrap word:
+ * bit0=enabled, bits1..2=recentCount(0..3), bit3=compactSpacing,
+ * bit4=search, bit5=xiaoai, bits6..7=pillPadding(0=standard,1=compact,2=spacious,3=system).
+ */
 internal object PadDockOptions {
-  private const val MAX_MASK = 0x3f
+  private const val MAX_MASK = 0xff
 
   fun encode(choice: PadDockChoice): Int =
     (if (choice.enabled) 1 else 0) or
       (choice.recentCount shl 1) or
       (if (choice.compactSpacing) 8 else 0) or
       (if (choice.showSearchIcon) 16 else 0) or
-      (if (choice.showXiaoaiIcon) 32 else 0)
+      (if (choice.showXiaoaiIcon) 32 else 0) or
+      (choice.pillPadding.wireValue shl 6)
 
   fun isValid(options: Int): Boolean = (options and MAX_MASK.inv()) == 0
 
@@ -44,6 +62,7 @@ internal object PadDockOptions {
       compactSpacing = (options and 8) != 0,
       showSearchIcon = (options and 16) != 0,
       showXiaoaiIcon = (options and 32) != 0,
+      pillPadding = PadDockPillPadding.fromWire((options ushr 6) and 3),
     )
   }
 }
@@ -55,9 +74,10 @@ internal object PadDockPreferences {
   const val COMPACT_SPACING_KEY = "pad_dock_compact_spacing"
   const val SHOW_SEARCH_KEY = "pad_dock_show_search"
   const val SHOW_XIAOAI_KEY = "pad_dock_show_xiaoai"
+  const val PILL_PADDING_KEY = "pad_dock_pill_padding"
 
   fun isPreferenceKey(key: String?): Boolean = when (key) {
-    null, KEY, RECENT_COUNT_KEY, COMPACT_SPACING_KEY, SHOW_SEARCH_KEY, SHOW_XIAOAI_KEY -> true
+    null, KEY, RECENT_COUNT_KEY, COMPACT_SPACING_KEY, SHOW_SEARCH_KEY, SHOW_XIAOAI_KEY, PILL_PADDING_KEY -> true
     else -> false
   }
 
@@ -66,12 +86,14 @@ internal object PadDockPreferences {
 
   fun readChoice(preferences: SharedPreferences?): PadDockChoice {
     val values = preferences?.all.orEmpty()
+    val rawPadding = (values[PILL_PADDING_KEY] as? Int)?.takeIf { it in 0..3 } ?: PadDockPillPadding.STANDARD.wireValue
     return PadDockChoice(
       enabled = values[KEY] as? Boolean ?: false,
       recentCount = (values[RECENT_COUNT_KEY] as? Int)?.takeIf { it in 0..3 } ?: 3,
       compactSpacing = values[COMPACT_SPACING_KEY] as? Boolean ?: true,
       showSearchIcon = values[SHOW_SEARCH_KEY] as? Boolean ?: false,
       showXiaoaiIcon = values[SHOW_XIAOAI_KEY] as? Boolean ?: false,
+      pillPadding = PadDockPillPadding.fromWire(rawPadding),
     )
   }
 
@@ -96,6 +118,7 @@ internal object PadDockPreferences {
           .putBoolean(COMPACT_SPACING_KEY, choice.compactSpacing)
           .putBoolean(SHOW_SEARCH_KEY, choice.showSearchIcon)
           .putBoolean(SHOW_XIAOAI_KEY, choice.showXiaoaiIcon)
+          .putInt(PILL_PADDING_KEY, choice.pillPadding.wireValue)
           .commit(),
       ) { "Remote save is unconfirmed" }
       unconfirmed.remove(preferences)

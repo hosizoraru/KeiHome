@@ -58,7 +58,7 @@ class NativeMonetClientTest {
   }
 
   @Test fun padDockCommandValidatesOptionsAndRequiresCapability() {
-    for (opts in listOf(0, 14, 15, 63)) {
+    for (opts in listOf(0, 14, 15, 63, 192, 255)) {
       val request = NativeMonetProtocol.padDockRequest(opts)
       val output = ByteArrayOutputStream()
       assertFalse(NativeMonetProtocol.exchangeOnEstablished(
@@ -70,12 +70,12 @@ class NativeMonetClientTest {
       ))
       assertArrayEquals(words(magic, 1, 19, opts, 0, 0), output.toByteArray())
     }
-    assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(64) }
+    assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(256) }
     assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(-1) }
     val outInvalid = ByteArrayOutputStream()
     assertFalse(NativeMonetProtocol.exchangeOnEstablished(
       ByteArrayInputStream(ack()), outInvalid, NativeMonetProtocol.PAD_DOCK_CAPABILITY,
-      words(magic, 1, 19, 64, 0, 0),
+      words(magic, 1, 19, 256, 0, 0),
     ))
     assertEquals(0, outInvalid.size())
   }

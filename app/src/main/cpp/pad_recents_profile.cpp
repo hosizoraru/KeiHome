@@ -695,9 +695,15 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
     PadRecentsBranchSite recents_page_s1{}, recents_page_s2{}, recents_page_s3{};
     size_t hide_mem_info_hits = 0u;
     PadRecentsBranchSite hide_mem_info_site{};
+    PadRecentsBranchSite fold_clear_outer_site{};
+    PadRecentsBranchSite fold_clear_gate_site{};
+    size_t fold_clear_coords_site = 0u;
     size_t mem_info_pad_hits = 0u;
     size_t mem_info_coords_site = 0u;
     size_t mem_info_side_site = 0u;
+    uint32_t rc_rot_offset = 0u;
+    size_t pad_ovl_vis_hits = 0u;
+    size_t pad_ovl_vis_site = 0u;
     size_t modal_barrier_hits = 0u;
     PadRecentsBranchSite modal_barrier_site{};
     size_t recents_dock_enter_hits = 0u;
@@ -874,19 +880,49 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
             }
         }
 
-        // RecentsPageState.build.<Obx> (dock-in-recents branch): hide Phone's top-right
-        // MemoryInfoWidget when Pad Recents shows the Pad Clear All pill in the same corner.
+        // RecentsPageState._buildFoldDockClearContainer.<Obx> (inside RecentsPageState.build's
+        // rotated Stack):
+        //   - outer +0x94 (tbz w0, #4, +0x14): force-mount inner Obx when Pad Recents is ON
+        //   - inner +0x90 (tbnz w0, #4, +0x14): gate to landscape-only (curRotation 1/3)
+        //   - hide_mem_info_site: suppress MemoryInfo inside this container (zero duplicates)
+        //   - fold_clear_coords: position rotated Clear All pill at top=20.0 dp, end=+8.0 dp
         if (w8 == 0xd101e1efu) {
             const size_t end = FunctionEnd(im, va, 0xe00u);
-            if (end >= va + 0x620u &&
+            if (end >= va + 0x900u &&
+                Word(im, va + 0x34u) == 0xb8413001u &&  // ldur w1, [x0, #0x13] (ctx -> rc)
+                Word(im, va + 0x90u) == 0x372000a0u &&  // tbnz w0, #4, +0x14
                 BodyHasCall(im, va, va + 0x380u, fold_large_fn) &&
                 BodyCallCount(im, va, end, rx_get_fn) >= 10u) {
-                for (size_t at = va + 0x480u; at + 0x38u <= end; at += 4u) {
+                PadRecentsBranchSite outer_br{};
+                for (size_t back = 0x20u; back <= 0x100u && va >= back + 0x10u; back += 4u) {
+                    const size_t p = va - back;
+                    if (Word(im, p) == 0x36200081u &&         // tbz w1, #4, +0x10 (isPad)
+                        Word(im, p + 0x0cu) == 0x362000a0u) { // tbz w0, #4, +0x14 (isDockShowingInRecents)
+                        outer_br = {p + 0x0cu, p + 0x20u, 0x362000a0u, true};
+                        break;
+                    }
+                }
+                size_t pos_top = 0u;
+                for (size_t at = end - 0x40u; at >= va + 0x900u; at -= 4u) {
+                    if (Word(im, at - 4u) == 0xfc5a83a0u &&   // ldur d0, [x29, #-0x58]
+                        Word(im, at) == 0xfc00f000u &&        // stur d0, [x0, #0xf] (top)
+                        Word(im, at + 4u) == 0xfc5903a0u &&   // ldur d0, [x29, #-0x70] (end)
+                        Word(im, at + 0x30u) == 0xb8017001u &&
+                        Word(im, at + 0x34u) == 0xf85f83a1u &&
+                        Word(im, at + 0x38u) == 0xb8027001u) {
+                        pos_top = at;
+                        break;
+                    }
+                }
+                for (size_t at = va + 0x480u; outer_br && pos_top != 0u && at + 0x38u <= end; at += 4u) {
                     if (Call(im, at) == rx_get_fn &&
                         Word(im, at + 0x04u) == 0x37200160u &&  // tbnz w0, #4, +0x2c
                         Word(im, at + 0x24u) == 0xd27c0001u &&  // eor x1, x0, #0x10
                         Word(im, at + 0x30u) == 0x9100c2c2u) {  // add x2, x22, #0x30 (false)
                         hide_mem_info_site = {at + 0x04u, at + 0x30u, 0x37200160u, true};
+                        fold_clear_outer_site = outer_br;
+                        fold_clear_gate_site = {va + 0x90u, va + 0xa4u, 0x372000a0u, false};
+                        fold_clear_coords_site = pos_top;
                         ++hide_mem_info_hits;
                         break;
                     }
@@ -894,10 +930,28 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
             }
         }
 
+        // RecentsPadButtonsOverlay.build.<Obx>: hide unrotated root overlay in landscape Recents
+        // by overriding visible=[x29, #-0x18] to false when rc.curRotation is 1 or 3.
+        if (w8 == 0xd101c1efu &&
+            Word(im, va + 0x24u) == 0xf81f83a0u &&  // stur x0, [x29, #-8] (rc)
+            Call(im, va + 0x34u) == rx_get_fn &&
+            Call(im, va + 0x48u) == rx_get_fn &&
+            Call(im, va + 0x5cu) == rx_get_fn &&
+            Word(im, va + 0x60u) == 0x9100c2d0u &&  // add x16, x22, #0x30
+            Word(im, va + 0x64u) == 0x6b10001fu &&  // cmp w0, w16
+            Call(im, va + 0x78u) == rx_get_fn &&
+            Word(im, va + 0x7cu) == 0xd27c0001u &&  // eor x1, x0, #0x10
+            Word(im, va + 0x88u) == 0x9100c2c0u &&  // add x0, x22, #0x30
+            Word(im, va + 0x8cu) == 0xf81e83a0u) {  // stur x0, [x29, #-0x18] (visible)
+            pad_ovl_vis_site = va + 0x8cu;
+            ++pad_ovl_vis_hits;
+        }
+
         // RecentsPageState.build.<Obx> (Pad/standard top-bar branch): keep Phone's native
         // MemoryInfoWidget active when miui_recents_show_mem_info=1 and reposition its
         // PositionedDirectional from top-end (colliding with Clear All) to top-start aligned
-        // vertically with the Pad Clear All pill (auto-mirrored in RTL, reverted live when OFF).
+        // vertically with the Pad Clear All pill (portrait & landscape, auto-mirrored in RTL,
+        // reverted live when OFF). Also extracts RecentsViewController.curRotation field offset.
         if (w8 == 0xd10141efu) {
             const size_t end = FunctionEnd(im, va, 0x900u);
             if (end >= va + 0x760u) {
@@ -906,6 +960,7 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
                     const size_t tgt = tbnz + 0x268u;
                     if (Call(im, at) == rx_get_fn &&
                         Word(im, tbnz) == 0x37201340u &&  // tbnz w0, #4, +0x268
+                        Word(im, tbnz + 4u) == 0xf85e03a0u &&  // ldur x0, [x29, #-0x20] (rc)
                         Call(im, at + 0x14u) == rx_get_fn &&
                         tgt + 16u <= end &&
                         Word(im, tbnz + 0x224u) == 0xfc5c83a0u &&  // ldur d0, [x29, #-0x38]
@@ -918,9 +973,29 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
                         Word(im, tgt + 4u) == kMovX15X29 &&
                         Word(im, tgt + 8u) == kEpilogueLdp &&
                         Word(im, tgt + 12u) == kRet) {
-                        mem_info_coords_site = tbnz + 0x228u;
-                        mem_info_side_site = tbnz + 0x258u;
-                        ++mem_info_pad_hits;
+                        uint32_t rot_off = 0u;
+                        for (size_t r = va + 0x80u; r + 8u <= va + 0xd0u; r += 4u) {
+                            if (Word(im, r) == 0xf81e03a3u) {  // stur x3, [x29, #-0x20] (rc)
+                                const uint32_t w1 = Word(im, r + 4u);
+                                const uint32_t w2 = Word(im, r + 8u);
+                                if ((w1 & 0xffe00fffu) == 0xb8400061u) {
+                                    // ldur w1, [x3, #imm9] (7722..0343: 0xff)
+                                    const int32_t imm = kh::arm64::DecodeSignedImm9(w1);
+                                    if (imm > 0) rot_off = uint32_t(imm);
+                                } else if ((w1 & 0xffe0001fu) == 0xd2800011u &&
+                                           w2 == 0xb8716861u) {
+                                    // mov x17, #imm16; ldr w1, [x3, x17] (1029+: 0x103)
+                                    rot_off = (w1 >> 5u) & 0xffffu;
+                                }
+                                break;
+                            }
+                        }
+                        if (rot_off != 0u) {
+                            mem_info_coords_site = tbnz + 0x228u;
+                            mem_info_side_site = tbnz + 0x258u;
+                            rc_rot_offset = rot_off;
+                            ++mem_info_pad_hits;
+                        }
                         break;
                     }
                 }
@@ -1277,6 +1352,7 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
     if (postframe_hits != 1u) return Fail(why, "RecentsPageState postFrame overlay mismatch"), PadRecentsSites{};
     if (recents_page_build_hits != 1u) return Fail(why, "RecentsPageState.build mismatch"), PadRecentsSites{};
     if (hide_mem_info_hits != 1u) return Fail(why, "RecentsPageState.build.<Obx> memoryInfo mismatch"), PadRecentsSites{};
+    if (pad_ovl_vis_hits != 1u) return Fail(why, "RecentsPadButtonsOverlay.build.<Obx> mismatch"), PadRecentsSites{};
     if (mem_info_pad_hits != 1u) return Fail(why, "RecentsPageState.build.<Obx> memoryInfoPad mismatch"), PadRecentsSites{};
     if (modal_barrier_hits != 1u) return Fail(why, "_RecentsPageRoute.buildModalBarrier mismatch"), PadRecentsSites{};
     if (recents_dock_enter_hits != 1u) return Fail(why, "RecentsState.onEnter mismatch"), PadRecentsSites{};
@@ -1298,11 +1374,33 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
     }
     if (start_push_hits != 1u) return Fail(why, "TaskFlightAnimationDriver.startPush mismatch"), PadRecentsSites{};
 
-    // Extract refreshRecents epilogue + its 3 tail calls (_setShowMemoryAndClearWidgets, _setRelayBannerShow, _resetRelayBannerScrollOffset).
+    // Extract refreshRecents epilogue + its 3 tail calls + RotationHelper._instance static slot.
     size_t sync_refresh_recents = 0u;
     size_t tail_call1 = 0u, tail_call2 = 0u, tail_call3 = 0u;
+    uint32_t rh_static_ldr = 0u, rh_sentinel_ldr = 0u;
     {
         const size_t end = FunctionEnd(im, refresh_recents_fn, 0x380u);
+        for (size_t at = refresh_recents_fn + 0x20u; at + 0x38u <= refresh_recents_fn + 0x90u; at += 4u) {
+            if (Word(im, at) == 0xf9403f40u) {  // ldr x0, [x26, #0x78]
+                const uint32_t w_slot = Word(im, at + 4u);
+                const uint32_t w_sent = Word(im, at + 8u);
+                if ((w_slot & 0xffc003ffu) == 0xf9400000u &&   // ldr x0, [x0, #rh_slot]
+                    (w_sent & 0xffc003ffu) == 0xf9400370u) {   // ldr x16, [x27, #sentinel_off]
+                    for (size_t d = 0x10u; d <= 0x30u; d += 4u) {
+                        if (Word(im, at + d) == 0xb840f001u &&       // ldur w1, [x0, #0xf]
+                            Word(im, at + d + 4u) == 0x8b1c8021u &&  // add x1, x1, x28, lsl #32
+                            Call(im, at + d + 8u) == rx_get_fn) {
+                            // Rewrite ldr x0, [x0, #imm] -> ldr x16, [x16, #imm]
+                            // and ldr x16, [x27, #imm] -> ldr x17, [x27, #imm]
+                            rh_static_ldr = (w_slot & ~0x3ffu) | (16u << 5u) | 16u;
+                            rh_sentinel_ldr = (w_sent & ~0x1fu) | 17u;
+                            break;
+                        }
+                    }
+                }
+                break;
+            }
+        }
         for (size_t at = refresh_recents_fn + 0x100u; at + 16u <= end; at += 4u) {
             if (Word(im, at) == kMovX0Null &&
                 Word(im, at + 4u) == kMovX15X29 &&
@@ -1317,7 +1415,8 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
             }
         }
     }
-    if (!sync_refresh_recents || !tail_call1 || !tail_call2 || !tail_call3) {
+    if (!sync_refresh_recents || !tail_call1 || !tail_call2 || !tail_call3 ||
+        rh_static_ldr == 0u || rh_sentinel_ldr == 0u) {
         return Fail(why, "RecentsViewController.refreshRecents epilogue mismatch"), PadRecentsSites{};
     }
 
@@ -1516,13 +1615,50 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
     if (calc_scale_hits != 1u) return Fail(why, "RecentsViewController.calculateScale mismatch"), PadRecentsSites{};
     if (calc_card_rect_hits != 1u) return Fail(why, "RecentsViewController.calculateCardRect mismatch"), PadRecentsSites{};
 
-    // Pass 6: Callers of calc_scale_fn (3x TaskCardTypeExtension width fractions) and calc_card_rect_fn.
+    // Pass 6: Callers of calc_scale_fn (3x TaskCardTypeExtension width fractions),
+    // calc_card_rect_fn, and optional (1029+) RecentsViewController static singleton slot.
     size_t width_frac_hits = 0u;
     PadRecentsBranchSite width_frac_sites[3]{};
     size_t build_task_list_hits = 0u;
     PadRecentsBranchSite build_task_list_site{};
+    uint32_t rc_static_ldr = 0u;
+    bool rc_static_conflict = false;
+    const uint32_t rc_rot_mov_word = 0xd2800011u | ((rc_rot_offset & 0xffffu) << 5u);
 
     index.VisitEntries([&](size_t va, uint32_t w8) {
+        if (w8 == 0xd10021efu || w8 == 0xd10041efu) {
+            const size_t end = FunctionEnd(im, va, 0x1a0u);
+            for (size_t at = va + 0x60u; at + 16u <= end; at += 4u) {
+                if (Word(im, at) == rc_rot_mov_word &&
+                    Word(im, at + 4u) == 0xb8716822u &&   // ldr w2, [x1, x17]
+                    Word(im, at + 8u) == 0x8b1c8042u &&   // add x2, x2, x28, lsl #32
+                    Word(im, at + 12u) == 0x93417c41u &&  // sbfx x1, x2, #1, #0x1f
+                    Word(im, at - 4u) == 0xaa0003e1u) {   // mov x1, x0
+                    for (size_t back = 0x20u; back <= 0x60u && at >= va + back; back += 4u) {
+                        const size_t p = at - back;
+                        const uint32_t b_ldr = Word(im, p + 4u);
+                        const uint32_t br = Word(im, p + 12u);
+                        if (Word(im, p) == 0xf9403f40u &&          // ldr x0, [x26, #0x78]
+                            (b_ldr & 0xffc003ffu) == 0xf9400000u &&  // ldr x0, [x0, #rc_slot]
+                            Word(im, p + 8u) == 0x6b16001fu &&     // cmp w0, w22
+                            (br & 0xff00001fu) == 0x54000001u) {   // b.ne
+                            int32_t imm19 = int32_t((br >> 5u) & 0x7ffffu);
+                            if (imm19 & 0x40000) imm19 -= 0x80000;
+                            const size_t tgt = size_t(int64_t(p + 12u) + int64_t(imm19) * 4);
+                            if (tgt == at - 4u) {
+                                const uint32_t reenc = (b_ldr & 0xfffffc00u) | (16u << 5u) | 16u;
+                                if (rc_static_ldr != 0u && rc_static_ldr != reenc) {
+                                    rc_static_conflict = true;
+                                } else {
+                                    rc_static_ldr = reenc;
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if (w8 == 0xd10041efu) {
             const size_t end = FunctionEnd(im, va, 0x160u);
             size_t cs_at = 0u;
@@ -1553,6 +1689,7 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
 
     if (width_frac_hits != 3u) return Fail(why, "TaskCardTypeExtension width fraction mismatch"), PadRecentsSites{};
     if (build_task_list_hits != 1u) return Fail(why, "_GestureAnimTaskListWidgetState._buildTaskList mismatch"), PadRecentsSites{};
+    if (rc_static_conflict) return Fail(why, "ambiguous RecentsViewController static slot"), PadRecentsSites{};
 
     // -------------------------------------------------------------------------
     // Assemble validated PadRecentsSites.
@@ -1566,6 +1703,14 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
     out.sync_cancel_fallback = cancel_fallback_fn + 0x3cu;
     out.mem_info_coords = mem_info_coords_site;
     out.mem_info_side = mem_info_side_site;
+    out.pad_ovl_vis = pad_ovl_vis_site;
+    out.fold_clear_gate = fold_clear_gate_site;
+    out.fold_clear_coords = fold_clear_coords_site;
+    out.recents_dock_hide = recents_dock_enter_site;
+    out.rc_rot_offset = rc_rot_offset;
+    out.rc_static_ldr = rc_static_ldr;
+    out.rh_static_ldr = rh_static_ldr;
+    out.rh_sentinel_ldr = rh_sentinel_ldr;
 
     const PadRecentsBranchSite get_layout_site = {
         get_layout_fn + 0x44u, get_layout_fn + 0x5cu, 0x372000c1u, false};
@@ -1586,8 +1731,8 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
         AddBranch(&out, recents_page_s2, why, "RecentsPageState.build#2") &&
         AddBranch(&out, recents_page_s3, why, "RecentsPageState.build#3") &&
         AddBranch(&out, hide_mem_info_site, why, "RecentsPageState.hideMemoryInfo") &&
+        AddBranch(&out, fold_clear_outer_site, why, "RecentsPageState._buildFoldDockClearContainer#mount") &&
         AddBranch(&out, modal_barrier_site, why, "_RecentsPageRoute.buildModalBarrier") &&
-        AddBranch(&out, recents_dock_enter_site, why, "RecentsState.onEnter#hide") &&
         AddBranch(&out, recents_dock_show_site, why, "RecentsState.onEnter#show") &&
         AddBranch(&out, desktop_holding_site, why, "DesktopState.handleEvent#GestureHolding") &&
         AddBranch(&out, nav_bar_bg_site, why, "RecentsViewController.setNavigationBarBackground") &&

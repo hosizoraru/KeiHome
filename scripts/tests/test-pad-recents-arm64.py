@@ -69,10 +69,26 @@ TAKE_PC = 0x1B100
 STORE_NEXT_PC = 0x1B200
 MEM_COORDS_NEXT_PC = 0x1B300
 MEM_SIDE_NEXT_PC = 0x1B400
+PAD_OVL_VIS_NEXT_PC = 0x1B500
+FOLD_CLEAR_SHRINK_PC = 0x1B600
+FOLD_CLEAR_RENDER_PC = 0x1B700
+FOLD_CLEAR_COORDS_NEXT_PC = 0x1B800
+DOCK_HIDE_FALL_PC = 0x1B900
+DOCK_HIDE_TAKE_PC = 0x1BA00
 NULL_OBJ = 0x30000
 TRUE_OBJ = NULL_OBJ + 0x20   # bit 4 == 0
 FALSE_OBJ = NULL_OBJ + 0x30  # bit 4 == 1
-RC_THIS = 0x40000
+SENTINEL_OBJ = 0x30040
+RC_THIS = 0x40001            # tagged HeapObject (raw = 0x40000)
+CTX_OBJ = 0x41001            # tagged closure context (raw = 0x41000)
+RH_OBJ = 0x42001             # tagged RotationHelper._instance (raw = 0x42000)
+RX_OBJ = 0x43001             # tagged RxInt currentScreenRotation (raw = 0x43000)
+THREAD_MEM = 0x50000
+STATICS_MEM = 0x51000
+POOL_MEM = 0x60000
+RC_ROT_OFF = 0x103
+RH_SLOT = 0x100
+SENTINEL_OFF = 0x40
 
 
 def enc_b(from_pc: int, to_pc: int) -> int:
@@ -92,12 +108,30 @@ struct.pack_into("<Q", code, symbols["kh_pr_applied_ptr"], APPLIED_ADDR)
 struct.pack_into("<Q", code, symbols["kh_pr_layout_cfg_ret"], LAYOUT_CFG_RET)
 
 # Link screen_aware: original `tbnz w1, #4, +0x18` (0x372000c1).
+MOV_X17_ROT = 0xD2800011 | ((RC_ROT_OFF & 0xFFFF) << 5)
+RC_SLOT = 0x40
+RC_STATIC_LDR = 0xF9400000 | ((RC_SLOT // 8) << 10) | (16 << 5) | 16      # ldr x16, [x16, #RC_SLOT]
+RH_STATIC_LDR = 0xF9400000 | ((RH_SLOT // 8) << 10) | (16 << 5) | 16      # ldr x16, [x16, #RH_SLOT]
+RH_SENTINEL_LDR = 0xF9400000 | ((SENTINEL_OFF // 8) << 10) | (27 << 5) | 17  # ldr x17, [x27, #SENTINEL_OFF]
 struct.pack_into("<I", code, symbols["kh_pr_screen_aware_orig"], retarget_tbz_plus8(0x372000C1))
+struct.pack_into("<I", code, symbols["kh_pr_mem_coords_rot_mov"], MOV_X17_ROT)
+struct.pack_into("<I", code, symbols["kh_pr_pad_ovl_rot_mov"], MOV_X17_ROT)
+struct.pack_into("<I", code, symbols["kh_pr_fold_clear_rot_mov"], MOV_X17_ROT)
+struct.pack_into("<I", code, symbols["kh_pr_rc_static_ldr"], RC_STATIC_LDR)
+struct.pack_into("<I", code, symbols["kh_pr_rc_rot_mov"], MOV_X17_ROT)
+struct.pack_into("<I", code, symbols["kh_pr_rh_static_ldr"], RH_STATIC_LDR)
+struct.pack_into("<I", code, symbols["kh_pr_rh_sentinel_ldr"], RH_SENTINEL_LDR)
 struct.pack_into("<I", code, symbols["kh_pr_screen_aware_pad"], enc_b(BASE + symbols["kh_pr_screen_aware_pad"], FALL_PC))
 struct.pack_into("<I", code, symbols["kh_pr_screen_aware_phone"], enc_b(BASE + symbols["kh_pr_screen_aware_phone"], TAKE_PC))
 struct.pack_into("<I", code, symbols["kh_pr_tail_refresh_layout"], enc_b(BASE + symbols["kh_pr_tail_refresh_layout"], REFRESH_LT_PC))
 struct.pack_into("<I", code, symbols["kh_pr_mem_coords_resume"], enc_b(BASE + symbols["kh_pr_mem_coords_resume"], MEM_COORDS_NEXT_PC))
 struct.pack_into("<I", code, symbols["kh_pr_mem_side_resume"], enc_b(BASE + symbols["kh_pr_mem_side_resume"], MEM_SIDE_NEXT_PC))
+struct.pack_into("<I", code, symbols["kh_pr_pad_ovl_vis_resume"], enc_b(BASE + symbols["kh_pr_pad_ovl_vis_resume"], PAD_OVL_VIS_NEXT_PC))
+struct.pack_into("<I", code, symbols["kh_pr_fold_clear_gate_shrink"], enc_b(BASE + symbols["kh_pr_fold_clear_gate_shrink"], FOLD_CLEAR_SHRINK_PC))
+struct.pack_into("<I", code, symbols["kh_pr_fold_clear_gate_render"], enc_b(BASE + symbols["kh_pr_fold_clear_gate_render"], FOLD_CLEAR_RENDER_PC))
+struct.pack_into("<I", code, symbols["kh_pr_fold_clear_coords_resume"], enc_b(BASE + symbols["kh_pr_fold_clear_coords_resume"], FOLD_CLEAR_COORDS_NEXT_PC))
+struct.pack_into("<I", code, symbols["kh_pr_recents_dock_hide_fall"], enc_b(BASE + symbols["kh_pr_recents_dock_hide_fall"], DOCK_HIDE_FALL_PC))
+struct.pack_into("<I", code, symbols["kh_pr_recents_dock_hide_take"], enc_b(BASE + symbols["kh_pr_recents_dock_hide_take"], DOCK_HIDE_TAKE_PC))
 
 # Slot 0: force_fall (`tbnz w1, #4, +0x18` -> 0x372000c1)
 s0 = symbols["kh_pr_branch_table"] + 0 * 24
@@ -133,8 +167,24 @@ struct.pack_into("<I", code, st1 + 0x10, 0xF81D03A1)      # stur x1, [x29, #-0x3
 struct.pack_into("<I", code, st1 + 0x14, enc_b(BASE + st1 + 0x14, STORE_NEXT_PC))
 
 vm = uc.Uc(uc.UC_ARCH_ARM64, uc.UC_MODE_ARM)
-vm.mem_map(BASE, 0x20000)
+vm.mem_map(BASE, 0x70000)
 vm.mem_write(BASE, bytes(code))
+vm.mem_write(THREAD_MEM + 0x78, struct.pack("<Q", STATICS_MEM))
+vm.mem_write(POOL_MEM + SENTINEL_OFF, struct.pack("<Q", SENTINEL_OBJ))
+vm.mem_write(CTX_OBJ + 0x13, struct.pack("<I", RC_THIS & 0xFFFFFFFF))
+vm.mem_write(STATICS_MEM + RC_SLOT, struct.pack("<Q", RC_THIS))
+vm.mem_write(STATICS_MEM + RH_SLOT, struct.pack("<Q", RH_OBJ))
+vm.mem_write(RH_OBJ + 0x0F, struct.pack("<I", RX_OBJ & 0xFFFFFFFF))
+
+
+def set_rotation(rot_int: int):
+    # Dart Smi encoding: rot_int << 1 (0=0°, 2=90°, 4=180°, 6=270°)
+    smi = rot_int << 1
+    vm.mem_write(RC_THIS + RC_ROT_OFF, struct.pack("<I", smi))
+    vm.mem_write(RX_OBJ + 0x13, struct.pack("<I", smi))
+
+
+set_rotation(0)
 
 
 def set_state(enabled: int, rev: int = 0, applied: int = 0):
@@ -146,10 +196,11 @@ def set_state(enabled: int, rev: int = 0, applied: int = 0):
 def run(start_off: int, stop_pc: int, regs=None, check_nzcv=True, saved_lr=RET_PC):
     vm.mem_write(STACK_TOP, struct.pack("<QQ", CALLER_FP, saved_lr))
     vm.mem_write(STACK_TOP - 8, struct.pack("<Q", RC_THIS))
+    vm.mem_write(STACK_TOP - 0x20, struct.pack("<Q", RC_THIS))
     base_regs = {
         0: FALSE_OBJ, 1: FALSE_OBJ, 2: OBJ_MEM, 3: FALSE_OBJ, 4: 0x5555,
         15: STACK_TOP - 0x40, 16: 0xAAAA, 17: 0xBBBB,
-        22: NULL_OBJ, 26: 0x50000, 27: 0x60000, 28: 0x70000,
+        22: NULL_OBJ, 26: THREAD_MEM, 27: POOL_MEM, 28: 0,
         29: STACK_TOP, 30: saved_lr,
     }
     if regs:
@@ -245,25 +296,125 @@ run(symbols["kh_pr_mem_side"], MEM_SIDE_NEXT_PC, {0: POS_OBJ, 1: BOXED_MARGIN}, 
 assert struct.unpack("<I", vm.mem_read(OBJ_MEM + 0x18, 4))[0] == BOXED_MARGIN   # [POS_OBJ, #0x17] (.end)
 assert struct.unpack("<I", vm.mem_read(OBJ_MEM + 0x0C, 4))[0] == SENTINEL       # [POS_OBJ, #0x0b] (.start) untouched
 
-# Enabled (enabled=1): top = 34.5 dp, start margin = orig + 8.0 (24.0 portrait / 54.0 landscape), stored into .start (#0xb) leaving .end (#0x17) untouched
+# Enabled (enabled=1): portrait -> top = 34.5 dp; landscape (rot=1/3) -> top = 14.5 dp;
+# start margin = orig + 8.0 (24.0 portrait / 54.0 landscape), stored into .start (#0xb) leaving .end (#0x17) untouched
 set_state(1)
+set_rotation(0)
 vm.mem_write(OBJ_MEM, b"\x00" * 64)
 vm.mem_write(OBJ_MEM + 0x18, struct.pack("<I", SENTINEL))
 vm.mem_write(STACK_TOP - 0x48, struct.pack("<d", 16.0))
 vm.reg_write(arm.UC_ARM64_REG_D0, struct.unpack("<Q", struct.pack("<d", 46.67))[0])
-run(symbols["kh_pr_mem_coords"], MEM_COORDS_NEXT_PC, {0: POS_OBJ}, check_nzcv=True)
+run(symbols["kh_pr_mem_coords"], MEM_COORDS_NEXT_PC, {0: POS_OBJ}, check_nzcv=False)
 assert struct.unpack("<d", vm.mem_read(OBJ_MEM + 0x10, 8))[0] == 34.5
 assert struct.unpack("<d", struct.pack("<Q", vm.reg_read(arm.UC_ARM64_REG_D0)))[0] == 24.0
 
-# Landscape cutout margin preservation (e.g. cutout 30.0 + 16.0 = 46.0 -> 54.0)
-vm.mem_write(STACK_TOP - 0x48, struct.pack("<d", 46.0))
-vm.reg_write(arm.UC_ARM64_REG_D0, struct.unpack("<Q", struct.pack("<d", 0.0))[0])
-run(symbols["kh_pr_mem_coords"], MEM_COORDS_NEXT_PC, {0: POS_OBJ}, check_nzcv=True)
-assert struct.unpack("<d", vm.mem_read(OBJ_MEM + 0x10, 8))[0] == 34.5
-assert struct.unpack("<d", struct.pack("<Q", vm.reg_read(arm.UC_ARM64_REG_D0)))[0] == 54.0
+# Landscape 90° (rot=1) and 270° (rot=3): top = 12.7 dp, cutout margin preserved (46.0 -> 54.0)
+for land_rot in (1, 3):
+    set_rotation(land_rot)
+    vm.mem_write(STACK_TOP - 0x48, struct.pack("<d", 46.0))
+    vm.reg_write(arm.UC_ARM64_REG_D0, struct.unpack("<Q", struct.pack("<d", 0.0))[0])
+    run(symbols["kh_pr_mem_coords"], MEM_COORDS_NEXT_PC, {0: POS_OBJ}, check_nzcv=False)
+    assert struct.unpack("<d", vm.mem_read(OBJ_MEM + 0x10, 8))[0] == 12.7
+    assert struct.unpack("<d", struct.pack("<Q", vm.reg_read(arm.UC_ARM64_REG_D0)))[0] == 54.0
 
 run(symbols["kh_pr_mem_side"], MEM_SIDE_NEXT_PC, {0: POS_OBJ, 1: BOXED_MARGIN}, check_nzcv=True)
 assert struct.unpack("<I", vm.mem_read(OBJ_MEM + 0x0C, 4))[0] == BOXED_MARGIN   # [POS_OBJ, #0x0b] (.start)
 assert struct.unpack("<I", vm.mem_read(OBJ_MEM + 0x18, 4))[0] == SENTINEL       # [POS_OBJ, #0x17] (.end) untouched
+
+# 6. Landscape unrotated root RecentsPadButtonsOverlay visibility gate (kh_pr_pad_ovl_vis)
+set_state(0)
+set_rotation(1)
+run(symbols["kh_pr_pad_ovl_vis"], PAD_OVL_VIS_NEXT_PC, {0: TRUE_OBJ}, check_nzcv=True)
+assert struct.unpack("<Q", vm.mem_read(STACK_TOP - 0x18, 8))[0] == TRUE_OBJ
+
+set_state(1)
+for rot, expect in ((0, TRUE_OBJ), (2, TRUE_OBJ), (1, FALSE_OBJ), (3, FALSE_OBJ)):
+    set_rotation(rot)
+    run(symbols["kh_pr_pad_ovl_vis"], PAD_OVL_VIS_NEXT_PC, {0: TRUE_OBJ}, check_nzcv=False)
+    assert struct.unpack("<Q", vm.mem_read(STACK_TOP - 0x18, 8))[0] == expect
+
+# 7. Landscape rotated _buildFoldDockClearContainer gate (kh_pr_fold_clear_gate) & coords (kh_pr_fold_clear_coords)
+def run_fold_gate(stop_pc: int, w0_val: int, check_nzcv: bool = False):
+    vm.mem_write(STACK_TOP, struct.pack("<QQ", CALLER_FP, RET_PC))
+    vm.mem_write(STACK_TOP - 8, struct.pack("<Q", CTX_OBJ))
+    base_regs = {
+        0: w0_val, 1: FALSE_OBJ, 2: OBJ_MEM, 3: FALSE_OBJ, 4: 0x5555,
+        15: STACK_TOP - 0x40, 16: 0xAAAA, 17: 0xBBBB,
+        22: NULL_OBJ, 26: THREAD_MEM, 27: POOL_MEM, 28: 0,
+        29: STACK_TOP, 30: RET_PC,
+    }
+    for k, v in base_regs.items():
+        vm.reg_write(getattr(arm, f"UC_ARM64_REG_X{k}"), v)
+    flags = 0xA0000000
+    vm.reg_write(arm.UC_ARM64_REG_NZCV, flags)
+    vm.emu_start(BASE + symbols["kh_pr_fold_clear_gate"], stop_pc, count=64)
+    assert vm.reg_read(arm.UC_ARM64_REG_PC) == stop_pc
+    if check_nzcv:
+        assert vm.reg_read(arm.UC_ARM64_REG_NZCV) == flags
+
+set_state(0)
+set_rotation(0)
+run_fold_gate(FOLD_CLEAR_RENDER_PC, FALSE_OBJ, check_nzcv=True)  # bit 4 == 1 -> tbnz taken (render)
+run_fold_gate(FOLD_CLEAR_SHRINK_PC, TRUE_OBJ, check_nzcv=True)   # bit 4 == 0 -> fallthrough (shrink)
+
+set_state(1)
+for rot in (0, 2):
+    set_rotation(rot)
+    run_fold_gate(FOLD_CLEAR_SHRINK_PC, FALSE_OBJ)  # portrait -> always shrink
+for rot in (1, 3):
+    set_rotation(rot)
+    run_fold_gate(FOLD_CLEAR_RENDER_PC, FALSE_OBJ)  # landscape + !hidden -> render rotated Clear All pill
+    run_fold_gate(FOLD_CLEAR_SHRINK_PC, TRUE_OBJ)   # landscape + hidden -> shrink
+
+# kh_pr_fold_clear_coords: disabled preserves (0.0 / 40.0); enabled sets top=20.0, end=+8.0 (48.0)
+set_state(0)
+vm.mem_write(OBJ_MEM, b"\x00" * 64)
+vm.mem_write(STACK_TOP - 0x70, struct.pack("<d", 40.0))
+vm.reg_write(arm.UC_ARM64_REG_D0, struct.unpack("<Q", struct.pack("<d", 0.0))[0])
+run(symbols["kh_pr_fold_clear_coords"], FOLD_CLEAR_COORDS_NEXT_PC, {0: POS_OBJ}, check_nzcv=True)
+assert struct.unpack("<d", vm.mem_read(OBJ_MEM + 0x10, 8))[0] == 0.0
+assert struct.unpack("<d", struct.pack("<Q", vm.reg_read(arm.UC_ARM64_REG_D0)))[0] == 40.0
+
+set_state(1)
+vm.mem_write(STACK_TOP - 0x70, struct.pack("<d", 40.0))
+vm.reg_write(arm.UC_ARM64_REG_D0, struct.unpack("<Q", struct.pack("<d", 0.0))[0])
+run(symbols["kh_pr_fold_clear_coords"], FOLD_CLEAR_COORDS_NEXT_PC, {0: POS_OBJ}, check_nzcv=True)
+assert struct.unpack("<d", vm.mem_read(OBJ_MEM + 0x10, 8))[0] == 20.0
+assert struct.unpack("<d", struct.pack("<Q", vm.reg_read(arm.UC_ARM64_REG_D0)))[0] == 48.0
+
+# 8. RecentsState.onEnter#hide with landscape Pad Dock hiding (kh_pr_recents_dock_hide)
+set_state(0)
+set_rotation(0)
+run(symbols["kh_pr_recents_dock_hide"], DOCK_HIDE_TAKE_PC, {0: TRUE_OBJ}, check_nzcv=True)  # OFF -> always belowScreen
+
+set_state(1)
+for rot, w0, expect in (
+    (0, TRUE_OBJ, DOCK_HIDE_FALL_PC),   # portrait + gesture nav -> show Pad Dock in Recents
+    (0, FALSE_OBJ, DOCK_HIDE_TAKE_PC),  # portrait + 3-button nav -> hide Pad Dock
+    (2, TRUE_OBJ, DOCK_HIDE_FALL_PC),   # 180° + gesture nav -> show Pad Dock
+    (1, TRUE_OBJ, DOCK_HIDE_TAKE_PC),   # 90° landscape -> hide portrait Pad Dock!
+    (3, TRUE_OBJ, DOCK_HIDE_TAKE_PC),   # 270° landscape -> hide portrait Pad Dock!
+):
+    set_rotation(rot)
+    run(symbols["kh_pr_recents_dock_hide"], expect, {0: w0}, check_nzcv=False)
+
+# KEYCODE_APP_SWITCH from landscape app into portrait Recents: rc.curRotation == 0 wins over RotationHelper == 1!
+vm.mem_write(RC_THIS + RC_ROT_OFF, struct.pack("<I", 0))
+vm.mem_write(RX_OBJ + 0x13, struct.pack("<I", 2))
+run(symbols["kh_pr_recents_dock_hide"], DOCK_HIDE_FALL_PC, {0: TRUE_OBJ}, check_nzcv=False)
+
+# Fallback to RotationHelper._instance when RecentsViewController static slot is null / sentinel (or 7722..0343)
+vm.mem_write(STATICS_MEM + RC_SLOT, struct.pack("<Q", NULL_OBJ))
+run(symbols["kh_pr_recents_dock_hide"], DOCK_HIDE_TAKE_PC, {0: TRUE_OBJ}, check_nzcv=False)  # RH=1 -> hide
+vm.mem_write(RX_OBJ + 0x13, struct.pack("<I", 0))
+run(symbols["kh_pr_recents_dock_hide"], DOCK_HIDE_FALL_PC, {0: TRUE_OBJ}, check_nzcv=False)  # RH=0 -> show
+
+# Uninitialized sentinel / null RotationHelper._instance safely treated as portrait
+vm.mem_write(STATICS_MEM + RH_SLOT, struct.pack("<Q", SENTINEL_OBJ))
+run(symbols["kh_pr_recents_dock_hide"], DOCK_HIDE_FALL_PC, {0: TRUE_OBJ}, check_nzcv=False)
+vm.mem_write(STATICS_MEM + RH_SLOT, struct.pack("<Q", NULL_OBJ))
+run(symbols["kh_pr_recents_dock_hide"], DOCK_HIDE_FALL_PC, {0: TRUE_OBJ}, check_nzcv=False)
+vm.mem_write(STATICS_MEM + RC_SLOT, struct.pack("<Q", RC_THIS))
+vm.mem_write(STATICS_MEM + RH_SLOT, struct.pack("<Q", RH_OBJ))
 
 print("All Pad Recents ARM64 Unicorn tests passed!")

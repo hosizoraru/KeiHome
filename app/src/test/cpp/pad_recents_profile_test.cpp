@@ -142,6 +142,10 @@ int main(int argc, char** argv) {
         add_unique(sites.sync_cancel_fallback, "sync_cancel_fallback");
         add_unique(sites.mem_info_coords, "mem_info_coords");
         add_unique(sites.mem_info_side, "mem_info_side");
+        add_unique(sites.pad_ovl_vis, "pad_ovl_vis");
+        add_unique(sites.fold_clear_gate.site, "fold_clear_gate");
+        add_unique(sites.fold_clear_coords, "fold_clear_coords");
+        add_unique(sites.recents_dock_hide.site, "recents_dock_hide");
         for (size_t b = 0; b < sites.branch_count; ++b) {
             add_unique(sites.branches[b].site, "branch_site");
         }
@@ -186,7 +190,7 @@ int main(int argc, char** argv) {
         }
 
         // Fail-closed mutation probes on required sites (including MemoryInfo placement,
-        // DesktopState#GestureHolding & setNavigationBarBackground).
+        // landscape Recents adaptation, DesktopState#GestureHolding & setNavigationBarBackground).
         std::vector<size_t> probes = {
             sites.screen_aware.site,
             sites.sync_recents_start,
@@ -194,9 +198,14 @@ int main(int argc, char** argv) {
             sites.sync_cancel_fallback,
             sites.mem_info_coords,
             sites.mem_info_side,
+            sites.pad_ovl_vis,
+            sites.fold_clear_gate.site,
+            sites.fold_clear_coords,
+            sites.recents_dock_hide.site,
             sites.branches[0].site,
-            sites.branches[12].site,
-            sites.branches[13].site,
+            sites.branches[9].site,   // _buildFoldDockClearContainer#mount
+            sites.branches[12].site,  // DesktopState#GestureHolding
+            sites.branches[13].site,  // setNavigationBarBackground
             sites.branches[sites.branch_count / 2u].site,
             sites.stores[0].site,
         };
@@ -216,9 +225,10 @@ int main(int argc, char** argv) {
         }
 
         ++resolved;
-        printf("OK: %s (total=%zu branches=%zu stores=%zu screen_aware=0x%zx refresh_lt=0x%zx "
+        const uint32_t rc_slot = sites.rc_static_ldr ? (((sites.rc_static_ldr >> 10u) & 0xfffu) * 8u) : 0u;
+        printf("OK: %s (total=%zu branches=%zu stores=%zu rc_slot=0x%x screen_aware=0x%zx refresh_lt=0x%zx "
                "sync=[0x%zx,0x%zx,0x%zx])\n",
-               path, pr_sites.size(), sites.branch_count, sites.store_count,
+               path, pr_sites.size(), sites.branch_count, sites.store_count, rc_slot,
                sites.screen_aware.site, sites.refresh_layout_type,
                sites.sync_recents_start, sites.sync_refresh_recents, sites.sync_cancel_fallback);
     }

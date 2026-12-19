@@ -42,10 +42,24 @@ struct PadRecentsSites {
 
     // Phone MemoryInfoWidget top-start placement inside RecentsPageState.build.<Obx>:
     // aligns MemoryInfo vertically with the Pad Clear All pill on the start side (left in LTR,
-    // right in RTL) while preserving system miui_recents_show_mem_info, AnimatedOpacity, and
-    // live toggle-OFF restoration.
+    // right in RTL) in both portrait and landscape while preserving system
+    // miui_recents_show_mem_info, AnimatedOpacity, and live toggle-OFF restoration.
     size_t mem_info_coords = 0u;         // stur d0, [x0, #0xf] (+4: ldur d0, [x29, #-0x48])
     size_t mem_info_side = 0u;           // stur w1, [x0, #0x17] (PositionedDirectional.end -> .start)
+
+    // Landscape Recents adaptation on portrait-locked Phone launchers:
+    //   - pad_ovl_vis: hide unrotated root RecentsPadButtonsOverlay in landscape (curRotation 1/3)
+    //   - fold_clear_gate / fold_clear_coords: surface rotated RecentsClearAllButton inside
+    //     RecentsPageState.build's rotated Stack in landscape only, aligned with MemoryInfo
+    //   - recents_dock_hide: RecentsState.onEnter#hide (belowScreen when OFF or in landscape)
+    size_t pad_ovl_vis = 0u;             // RecentsPadButtonsOverlay.<Obx> stur x0, [x29, #-0x18]
+    PadRecentsBranchSite fold_clear_gate{};    // _buildFoldDockClearContainer.<Obx> tbnz w0, #4
+    size_t fold_clear_coords = 0u;       // _buildFoldDockClearContainer stur d0, [x0, #0xf] (+4: ldur d0, [x29, #-0x70])
+    PadRecentsBranchSite recents_dock_hide{};  // RecentsState.onEnter +0xd0 tbnz w0, #4, belowScreen
+    uint32_t rc_rot_offset = 0u;         // RecentsViewController.curRotation field offset (0xff / 0x103)
+    uint32_t rc_static_ldr = 0u;         // optional (1029+): ldr x16, [x16, #rc_slot] (RecentsViewController singleton)
+    uint32_t rh_static_ldr = 0u;         // ldr x16, [x16, #rh_slot] (RotationHelper._instance)
+    uint32_t rh_sentinel_ldr = 0u;       // ldr x17, [x27, #sentinel_off]
 
     // Standard tbz/tbnz branch sites (required + version-conditional optional sites).
     PadRecentsBranchSite branches[kPadRecentsMaxBranchSites]{};
@@ -58,7 +72,9 @@ struct PadRecentsSites {
     explicit operator bool() const {
         if (!screen_aware || !layout_config_ret || !refresh_layout_type ||
             !sync_recents_start || !sync_refresh_recents || !sync_cancel_fallback ||
-            !mem_info_coords || !mem_info_side ||
+            !mem_info_coords || !mem_info_side || !pad_ovl_vis ||
+            !fold_clear_gate || !fold_clear_coords || !recents_dock_hide ||
+            rc_rot_offset == 0u || rh_static_ldr == 0u || rh_sentinel_ldr == 0u ||
             branch_count == 0u || branch_count > kPadRecentsMaxBranchSites ||
             store_count == 0u || store_count > kPadRecentsMaxStoreSites) {
             return false;

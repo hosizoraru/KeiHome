@@ -16,8 +16,15 @@ extern const uint8_t kh_pr_enabled_ptr[], kh_pr_rev_ptr[], kh_pr_applied_ptr[], 
 extern const uint8_t kh_pr_branch_table[], kh_pr_store_table[];
 extern const uint8_t kh_pr_screen_aware[], kh_pr_screen_aware_orig[], kh_pr_screen_aware_pad[], kh_pr_screen_aware_phone[];
 extern const uint8_t kh_pr_sync_start[], kh_pr_sync_epilogue[], kh_pr_tail_refresh_layout[];
-extern const uint8_t kh_pr_mem_coords[], kh_pr_mem_coords_resume[];
+extern const uint8_t kh_pr_mem_coords[], kh_pr_mem_coords_rot_mov[], kh_pr_mem_coords_resume[];
 extern const uint8_t kh_pr_mem_side[], kh_pr_mem_side_resume[];
+extern const uint8_t kh_pr_pad_ovl_vis[], kh_pr_pad_ovl_rot_mov[], kh_pr_pad_ovl_vis_resume[];
+extern const uint8_t kh_pr_fold_clear_gate[], kh_pr_fold_clear_rot_mov[];
+extern const uint8_t kh_pr_fold_clear_gate_shrink[], kh_pr_fold_clear_gate_render[];
+extern const uint8_t kh_pr_fold_clear_coords[], kh_pr_fold_clear_coords_resume[];
+extern const uint8_t kh_pr_recents_dock_hide[], kh_pr_rc_static_ldr[], kh_pr_rc_rot_mov[];
+extern const uint8_t kh_pr_rh_static_ldr[], kh_pr_rh_sentinel_ldr[];
+extern const uint8_t kh_pr_recents_dock_hide_fall[], kh_pr_recents_dock_hide_take[];
 }
 
 namespace {
@@ -29,6 +36,7 @@ constexpr uint32_t kMovX15X29 = 0xaa1d03efu;
 constexpr uint32_t kRetWord = 0xd65f03c0u;
 constexpr uint32_t kMemInfoTopStoreWord = 0xfc00f000u;  // stur d0, [x0, #0xf]
 constexpr uint32_t kMemInfoEndStoreWord = 0xb8017001u;  // stur w1, [x0, #0x17]
+constexpr uint32_t kPadOvlVisStoreWord = 0xf81e83a0u;   // stur x0, [x29, #-0x18]
 
 size_t Offset(const uint8_t* label) {
     return uintptr_t(label) - uintptr_t(kh_pr_start);
@@ -44,7 +52,9 @@ bool InstallPadRecents(const IconHighlightImage& image, const PadRecentsSites& s
     if (!s) return false;
 
     const auto base = uintptr_t(image.base);
-    constexpr size_t kFixedSites = 6u;  // screen_aware + 3 sync tail-calls + mem_info_coords + mem_info_side
+    // Fixed sites: screen_aware + 3 sync tail-calls + mem_info_coords + mem_info_side +
+    //              pad_ovl_vis + fold_clear_gate + fold_clear_coords + recents_dock_hide
+    constexpr size_t kFixedSites = 10u;
     constexpr size_t kMaxSites = kFixedSites + kPadRecentsMaxBranchSites + kPadRecentsMaxStoreSites;
 
     uintptr_t patch_sites[kMaxSites]{};
@@ -65,6 +75,10 @@ bool InstallPadRecents(const IconHighlightImage& image, const PadRecentsSites& s
     push(base + s.sync_cancel_fallback, kMovX15X29, Offset(kh_pr_sync_epilogue));
     push(base + s.mem_info_coords, kMemInfoTopStoreWord, Offset(kh_pr_mem_coords));
     push(base + s.mem_info_side, kMemInfoEndStoreWord, Offset(kh_pr_mem_side));
+    push(base + s.pad_ovl_vis, kPadOvlVisStoreWord, Offset(kh_pr_pad_ovl_vis));
+    push(base + s.fold_clear_gate.site, s.fold_clear_gate.word, Offset(kh_pr_fold_clear_gate));
+    push(base + s.fold_clear_coords, kMemInfoTopStoreWord, Offset(kh_pr_fold_clear_coords));
+    push(base + s.recents_dock_hide.site, s.recents_dock_hide.word, Offset(kh_pr_recents_dock_hide));
 
     const size_t branch_table_off = Offset(kh_pr_branch_table);
     for (size_t i = 0u; i < s.branch_count; ++i) {
@@ -105,13 +119,29 @@ bool InstallPadRecents(const IconHighlightImage& image, const PadRecentsSites& s
     put_u64(kh_pr_applied_ptr, uintptr_t(&kh_pad_recents_applied));
     put_u64(kh_pr_layout_cfg_ret, base + s.layout_config_ret);
 
+    const uint32_t mov_x17_rot = 0xd2800011u | ((s.rc_rot_offset & 0xffffu) << 5u);
     put_word_at(Offset(kh_pr_screen_aware_orig), RetargetTbzPlus8(s.screen_aware.word));
+    put_word_at(Offset(kh_pr_mem_coords_rot_mov), mov_x17_rot);
+    put_word_at(Offset(kh_pr_pad_ovl_rot_mov), mov_x17_rot);
+    put_word_at(Offset(kh_pr_fold_clear_rot_mov), mov_x17_rot);
+    put_word_at(Offset(kh_pr_rc_rot_mov), mov_x17_rot);
+    if (s.rc_static_ldr != 0u) {
+        put_word_at(Offset(kh_pr_rc_static_ldr), s.rc_static_ldr);
+    }
+    put_word_at(Offset(kh_pr_rh_static_ldr), s.rh_static_ldr);
+    put_word_at(Offset(kh_pr_rh_sentinel_ldr), s.rh_sentinel_ldr);
     bool linked =
         link_at(Offset(kh_pr_screen_aware_pad), base + s.screen_aware.site + 4u) &&
         link_at(Offset(kh_pr_screen_aware_phone), base + s.screen_aware.target) &&
         link_at(Offset(kh_pr_tail_refresh_layout), base + s.refresh_layout_type) &&
         link_at(Offset(kh_pr_mem_coords_resume), base + s.mem_info_coords + 8u) &&
-        link_at(Offset(kh_pr_mem_side_resume), base + s.mem_info_side + 4u);
+        link_at(Offset(kh_pr_mem_side_resume), base + s.mem_info_side + 4u) &&
+        link_at(Offset(kh_pr_pad_ovl_vis_resume), base + s.pad_ovl_vis + 4u) &&
+        link_at(Offset(kh_pr_fold_clear_gate_shrink), base + s.fold_clear_gate.site + 4u) &&
+        link_at(Offset(kh_pr_fold_clear_gate_render), base + s.fold_clear_gate.target) &&
+        link_at(Offset(kh_pr_fold_clear_coords_resume), base + s.fold_clear_coords + 8u) &&
+        link_at(Offset(kh_pr_recents_dock_hide_fall), base + s.recents_dock_hide.site + 4u) &&
+        link_at(Offset(kh_pr_recents_dock_hide_take), base + s.recents_dock_hide.target);
 
     for (size_t i = 0u; linked && i < s.branch_count; ++i) {
         const size_t slot = branch_table_off + i * kSlotBytes;

@@ -33,6 +33,9 @@
 .global kh_pad_cancel_uninstall, kh_pad_cancel_uninstall_pad, kh_pad_cancel_uninstall_phone
 .global kh_pad_calc_height, kh_pad_calc_height_resume
 .global kh_pad_calc_hpad, kh_pad_calc_hpad_resume
+.global kh_pad_handle_pan_down, kh_pad_handle_pan_down_fall, kh_pad_handle_pan_down_skip
+.global kh_pad_ovl_hs_type, kh_pad_ovl_hs_type_pad, kh_pad_ovl_hs_type_normal
+.global kh_pad_ovl_hs_skip, kh_pad_ovl_hs_skip_fall, kh_pad_ovl_hs_skip_take
 .global kh_pad_b1_addon_init, kh_pad_b1_addon_init_fall, kh_pad_b1_addon_init_proceed
 .global kh_pad_b2_create_win, kh_pad_b2_create_win_fall, kh_pad_b2_create_win_proceed
 .global kh_pad_b3_safe_area, kh_pad_b3_safe_area_fall, kh_pad_b3_safe_area_skip
@@ -41,6 +44,10 @@
 .global kh_pad_b6_dock_exists, kh_pad_b6_dock_exists_fall, kh_pad_b6_dock_exists_skip
 .global kh_pad_b7_has_floating, kh_pad_b7_has_floating_fall, kh_pad_b7_has_floating_fallback
 .global kh_pad_b8_track_anim, kh_pad_b8_track_anim_fall, kh_pad_b8_track_anim_skip
+.global kh_pad_b9_qs_horiz, kh_pad_b9_qs_horiz_fall, kh_pad_b9_qs_horiz_proceed
+.global kh_pad_b10_qs_set, kh_pad_b10_qs_set_fall, kh_pad_b10_qs_set_skip
+.global kh_pad_b11_non_gest, kh_pad_b11_non_gest_fall, kh_pad_b11_non_gest_skip
+.global kh_pad_b12_vel_enabled, kh_pad_b12_vel_enabled_fall, kh_pad_b12_vel_enabled_skip
 
 kh_pad_start:
 
@@ -401,7 +408,45 @@ kh_pad_calc_hpad:
 kh_pad_calc_hpad_resume:
     nop
 
-// ---- Phase B: In-app Floating Dock (B1 initializes DockStateManager for Phase A too; B2..B8 strictly Floating Dock) ----
+// 25. _IconGestureWrapperState._handlePanDown: tbnz w1, #4, skip (container-gated -101..-106)
+kh_pad_handle_pan_down:
+    ldr x16, .Lboot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lhandle_pan_down_fall
+    tbnz w1, #4, .Lhandle_pan_down_skip
+kh_pad_handle_pan_down_fall:
+.Lhandle_pan_down_fall:
+    nop
+kh_pad_handle_pan_down_skip:
+.Lhandle_pan_down_skip:
+    nop
+
+// 26. _LauncherOverlayWidgetState._getHotseatLayer #1: tbnz w1, #4, +0x0c (HotseatType.pad)
+kh_pad_ovl_hs_type:
+    ldr x16, .Lboot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lovl_hs_type_pad
+    tbnz w1, #4, .Lovl_hs_type_normal
+kh_pad_ovl_hs_type_pad:
+.Lovl_hs_type_pad:
+    nop
+kh_pad_ovl_hs_type_normal:
+.Lovl_hs_type_normal:
+    nop
+
+// 27. _LauncherOverlayWidgetState._getHotseatLayer #2: tbz w0, #4, shrink (skip duplicate Phone HotseatLayer)
+kh_pad_ovl_hs_skip:
+    ldr x16, .Lboot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lovl_hs_skip_take
+    tbz w0, #4, .Lovl_hs_skip_take
+kh_pad_ovl_hs_skip_fall:
+    nop
+kh_pad_ovl_hs_skip_take:
+.Lovl_hs_skip_take:
+    nop
+
+// ---- Phase B: In-app Floating Dock (B1 initializes DockStateManager for Phase A too; B2..B12 strictly Floating Dock) ----
 
 // B1. DockWindowAddon._waitForInitializationAndCreateWindow: tbz w1, #4, proceed
 // Gated by kh_pad_dock_boot_active so DockStateManager initializes even when Floating Dock
@@ -503,6 +548,57 @@ kh_pad_b8_track_anim_fall:
     nop
 kh_pad_b8_track_anim_skip:
 .Lb8_skip:
+    nop
+
+// B9. GestureTouchEventTracker._isQuickSwitchHorizontalIntent: tbz w1, #4, +0x14
+kh_pad_b9_qs_horiz:
+    ldr x16, .Lfloating_boot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lb9_proceed
+    tbz w1, #4, .Lb9_proceed
+kh_pad_b9_qs_horiz_fall:
+    nop
+kh_pad_b9_qs_horiz_proceed:
+.Lb9_proceed:
+    nop
+
+// B10. GestureGlobalController.isQuickSwitching=: tbnz w1, #4, skip
+kh_pad_b10_qs_set:
+    ldr x16, .Lfloating_boot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lb10_fall
+    tbnz w1, #4, .Lb10_skip
+kh_pad_b10_qs_set_fall:
+.Lb10_fall:
+    nop
+kh_pad_b10_qs_set_skip:
+.Lb10_skip:
+    nop
+
+// B11. GestureModeAppWidgetState._isPadNonGestureTouch (optional 9209+): tbnz w1, #4, skip
+kh_pad_b11_non_gest:
+    ldr x16, .Lfloating_boot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lb11_fall
+    tbnz w1, #4, .Lb11_skip
+kh_pad_b11_non_gest_fall:
+.Lb11_fall:
+    nop
+kh_pad_b11_non_gest_skip:
+.Lb11_skip:
+    nop
+
+// B12. GestureAnimVelocityTracker.isEnabled (optional 1029+): tbnz w2, #4, skip
+kh_pad_b12_vel_enabled:
+    ldr x16, .Lfloating_boot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lb12_fall
+    tbnz w2, #4, .Lb12_skip
+kh_pad_b12_vel_enabled_fall:
+.Lb12_fall:
+    nop
+kh_pad_b12_vel_enabled_skip:
+.Lb12_skip:
     nop
 
 .balign 8

@@ -126,7 +126,7 @@ int main(int argc, char** argv) {
                         floating_why ? floating_why : "unknown");
                 return 1;
             }
-            // Verify zero patch-site overlap among all resolved Phase A + Phase B sites (31 or 32).
+            // Verify zero patch-site overlap among all resolved Phase A + Phase B sites.
             std::vector<size_t> all = {
                 sites.ctrl_to, sites.compute_show, sites.show_normal, sites.dispatch_tbnz,
                 sites.hs_is_pad, sites.dc_is_pad, sites.is_pad_hotseat, sites.large_dock_item,
@@ -135,11 +135,26 @@ int main(int argc, char** argv) {
                 sites.handle_down, sites.build_tag, sites.start_app, sites.start_app_pre,
                 sites.cell_width_fold, sites.cell_width_pad, sites.cancel_uninstall,
                 sites.calc_height, sites.calc_hpad,
+                sites.handle_pan_down, sites.ovl_hs_type, sites.ovl_hs_skip,
                 sites.floating.addon_init, sites.floating.create_window, sites.floating.safe_area,
                 sites.floating.skip_pre_start, sites.floating.start_app_mode,
                 sites.floating.dock_exists, sites.floating.has_floating, sites.floating.track_anim,
+                sites.floating.qs_horiz, sites.floating.qs_set,
             };
-            if (sites.hit_test != 0u) all.push_back(sites.hit_test);
+            size_t phase_a_n = 26u;
+            size_t phase_b_n = 10u;
+            if (sites.hit_test != 0u) {
+                all.push_back(sites.hit_test);
+                ++phase_a_n;
+            }
+            if (sites.floating.non_gest != 0u) {
+                all.push_back(sites.floating.non_gest);
+                ++phase_b_n;
+            }
+            if (sites.floating.vel_enabled != 0u) {
+                all.push_back(sites.floating.vel_enabled);
+                ++phase_b_n;
+            }
             for (size_t a = 0; a < all.size(); ++a) {
                 for (size_t b = a + 1; b < all.size(); ++b) {
                     assert(all[a] != all[b]);
@@ -147,7 +162,8 @@ int main(int argc, char** argv) {
             }
             // Corrupting a Phase A site word must cause fail-closed rejection.
             for (size_t probe : {sites.item_spacing, sites.mount_normal,
-                                 sites.handle_down, sites.cell_width_pad, sites.calc_height}) {
+                                 sites.handle_down, sites.cell_width_pad, sites.calc_height,
+                                 sites.handle_pan_down, sites.ovl_hs_skip}) {
                 uint32_t saved = 0;
                 memcpy(&saved, mem.data() + probe, 4);
                 uint32_t zero = 0u;
@@ -160,7 +176,8 @@ int main(int argc, char** argv) {
             // Corrupting a Phase B site must fail-close Floating ONLY while keeping Phase A valid.
             for (size_t probe : {sites.floating.addon_init, sites.floating.create_window,
                                  sites.floating.safe_area, sites.floating.start_app_mode,
-                                 sites.floating.has_floating}) {
+                                 sites.floating.has_floating, sites.floating.qs_horiz,
+                                 sites.floating.qs_set}) {
                 uint32_t saved = 0;
                 memcpy(&saved, mem.data() + probe, 4);
                 uint32_t zero = 0u;
@@ -176,9 +193,9 @@ int main(int argc, char** argv) {
             }
 
             ++resolved;
-            printf("OK: %s (sites=%zu floating=8 ctrl=0x%zx b1=0x%zx b5=0x%zx)\n",
-                   path, all.size() - 8u, sites.ctrl_to, sites.floating.addon_init,
-                   sites.floating.start_app_mode);
+            printf("OK: %s (sites=%zu floating=%zu ctrl=0x%zx b1=0x%zx b9=0x%zx b11=0x%zx b12=0x%zx)\n",
+                   path, phase_a_n, phase_b_n, sites.ctrl_to, sites.floating.addon_init,
+                   sites.floating.qs_horiz, sites.floating.non_gest, sites.floating.vel_enabled);
         }
     }
     printf("All %d Pad Dock fixture contracts verified\n", resolved);

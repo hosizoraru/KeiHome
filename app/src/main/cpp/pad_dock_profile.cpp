@@ -304,12 +304,17 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     }
 
     // Third pass: _shouldShowHotseatNormal, _isLargeScreenDockItem, dispatchToHotseat,
-    // and HomePageState._realBuild.<closure> mount slots (linked by off_is_pad, off_is_fold, fold_large_fn).
+    // HomePageState._realBuild.<closure> mount slots, _IconGestureWrapperState._handlePanDown,
+    // and _LauncherOverlayWidgetState._getHotseatLayer (linked by off_is_pad, off_is_fold, fold_large_fn).
     size_t show_normal_fn = 0u, show_normal_hits = 0u;
     size_t large_dock_fn = 0u, large_dock_hits = 0u;
     size_t dispatch_tbnz = 0u, dispatch_phone = 0u, dispatch_hits = 0u;
     uint32_t dispatch_word = 0u;
     size_t mount_closing_site = 0u, mount_normal_site = 0u, mount_hits = 0u;
+    size_t handle_pan_down = 0u, handle_pan_down_skip = 0u, handle_pan_down_hits = 0u;
+    uint32_t handle_pan_down_word = 0u;
+    size_t ovl_hs_type = 0u, ovl_hs_skip = 0u, ovl_hs_skip_target = 0u, ovl_hs_hits = 0u;
+    uint32_t ovl_hs_skip_word = 0u;
 
     index.VisitEntries([&](size_t va, uint32_t w8) {
         // 9. HotseatLayer._shouldShowHotseatNormal (0x118).
@@ -411,6 +416,65 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
                 }
             }
         }
+
+        // 25. _IconGestureWrapperState._handlePanDown (22/22, container-gated -101..-106).
+        if (w8 == 0xd10101efu &&
+            Word(im, va + 0x10u) == 0xf81f83a1u &&  // stur x1, [x29, #-0x8]
+            Word(im, va + 0x14u) == 0xf81f03a2u &&  // stur x2, [x29, #-0x10]
+            Word(im, va + 0x18u) == 0xf81e83a3u &&  // stur x3, [x29, #-0x18]
+            Call(im, va + 0x5cu) == inst_find_fn &&
+            IsLdurW(Word(im, va + 0x68u), 0u, 1u) &&
+            kh::arm64::DecodeSignedImm9(Word(im, va + 0x68u)) == off_is_pad &&
+            Word(im, va + 0x6cu) == 0x8b1c8021u) {
+            const size_t skip = DecodeTbz14(im, va + 0x70u, 0x37000000u, 1u, 4u);
+            if (skip > va + 0xb0u && skip < va + 0x160u &&
+                Word(im, skip) == 0x9100c2c0u) {  // add x0, x22, #0x30
+                for (size_t d = va + 0x74u; d + 0x1cu <= skip; d += 4u) {
+                    if (Word(im, d) == 0xb101943fu &&        // cmn x1, #0x65
+                        Word(im, d + 0x08u) == 0xb101983fu && // cmn x1, #0x66
+                        Word(im, d + 0x10u) == 0xb1019c3fu && // cmn x1, #0x67
+                        Word(im, d + 0x18u) == 0xb101a43fu) { // cmn x1, #0x69
+                        handle_pan_down = va + 0x70u;
+                        handle_pan_down_skip = skip;
+                        handle_pan_down_word = Word(im, handle_pan_down);
+                        ++handle_pan_down_hits;
+                        break;
+                    }
+                }
+            }
+        }
+
+        // 26-27. _LauncherOverlayWidgetState._getHotseatLayer (22/22):
+        //   #1 selects HotseatType.pad; #2 appends SizedBox.shrink() instead of duplicate Phone HotseatLayer.
+        if ((w8 == 0xd100e1efu || w8 == 0xd100c1efu || w8 == 0xd10101efu) &&
+            Call(im, va + 0x44u) == inst_find_fn &&
+            IsLdurW(Word(im, va + 0x48u), 0u, 1u) &&
+            kh::arm64::DecodeSignedImm9(Word(im, va + 0x48u)) == off_is_fold &&
+            Word(im, va + 0x50u) == 0x37200061u &&  // tbnz w1, #4, +0x0c
+            IsLdurW(Word(im, va + 0x5cu), 0u, 1u) &&
+            kh::arm64::DecodeSignedImm9(Word(im, va + 0x5cu)) == off_is_pad &&
+            Word(im, va + 0x64u) == 0x37200061u) {  // tbnz w1, #4, +0x0c
+            for (size_t at = va + 0x1d0u; at <= va + 0x2c0u; at += 4u) {
+                if (Word(im, at) == kPrologue0 && Word(im, at + 4u) == kPrologue1) break;
+                if (Word(im, at) != 0xf85e83a0u) continue;  // ldur x0, [x29, #-0x18] (saved isPad)
+                bool matched = false;
+                for (size_t k = 1u; k <= 2u; ++k) {
+                    const size_t br = at + k * 4u;
+                    const size_t tgt = DecodeTbz14(im, br, 0x36000000u, 0u, 4u);
+                    if (tgt > br + 0x100u && tgt < br + 0x200u &&
+                        Word(im, tgt) == 0xb840b040u) {  // ldur w0, [x2, #0xb] (List.length -> shrink)
+                        ovl_hs_type = va + 0x64u;
+                        ovl_hs_skip = br;
+                        ovl_hs_skip_target = tgt;
+                        ovl_hs_skip_word = Word(im, br);
+                        ++ovl_hs_hits;
+                        matched = true;
+                        break;
+                    }
+                }
+                if (matched) break;
+            }
+        }
         return true;
     });
 
@@ -432,6 +496,16 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     if (mount_hits != 1u) {
         Fail(why, mount_hits ? "ambiguous HomePageState._hotseatLayerSlot mount gates"
                              : "missing HomePageState._hotseatLayerSlot mount gates");
+        return {};
+    }
+    if (handle_pan_down_hits != 1u) {
+        Fail(why, handle_pan_down_hits ? "ambiguous _IconGestureWrapperState._handlePanDown"
+                                       : "missing _IconGestureWrapperState._handlePanDown");
+        return {};
+    }
+    if (ovl_hs_hits != 1u) {
+        Fail(why, ovl_hs_hits ? "ambiguous _LauncherOverlayWidgetState._getHotseatLayer"
+                              : "missing _LauncherOverlayWidgetState._getHotseatLayer");
         return {};
     }
 
@@ -778,12 +852,27 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     out.cancel_uninstall = cancel_uninstall;
     out.calc_height = calc_height;
     out.calc_hpad = calc_hpad;
+    out.handle_pan_down = handle_pan_down;
+    out.handle_pan_down_skip = handle_pan_down_skip;
+    out.handle_pan_down_word = handle_pan_down_word;
+    out.ovl_hs_type = ovl_hs_type;
+    out.ovl_hs_skip = ovl_hs_skip;
+    out.ovl_hs_skip_target = ovl_hs_skip_target;
+    out.ovl_hs_skip_word = ovl_hs_skip_word;
 
     // Optional Phase B (Floating Dock): fail-closed independently so Phase A never fails.
     size_t b2_fn = 0u, b2_hits = 0u;
     size_t dock_exists = 0u, dock_exists_hits = 0u;
     int32_t dock_settings_off = -1;
     int32_t off_dock_rx = -1;
+    size_t qs_horiz = 0u, qs_horiz_proceed = 0u, qs_horiz_hits = 0u;
+    uint32_t qs_horiz_word = 0u;
+    size_t qs_set = 0u, qs_set_skip = 0u, qs_set_hits = 0u;
+    uint32_t qs_set_word = 0u;
+    size_t non_gest = 0u, non_gest_skip = 0u, non_gest_hits = 0u;
+    uint32_t non_gest_word = 0u;
+    size_t vel_enabled = 0u, vel_enabled_skip = 0u, vel_enabled_hits = 0u;
+    uint32_t vel_enabled_word = 0u;
 
     index.VisitEntries([&](size_t va, uint32_t w8) {
         // B2. GlobalHotseatWindowManager.createHotseatWindow (caller of _buildDockLayout).
@@ -823,6 +912,106 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
                 dock_settings_off = ds;
                 off_dock_rx = rx_f;
                 ++dock_exists_hits;
+            }
+        }
+
+        // B9. GestureTouchEventTracker._isQuickSwitchHorizontalIntent (22/22).
+        if (w8 == 0xd10061efu &&
+            Word(im, va + 0x0cu) == 0xf81f83a1u &&  // stur x1, [x29, #-0x8]
+            Word(im, va + 0x10u) == 0xd2800061u &&  // mov x1, #3 (3-slot closure context)
+            Call(im, va + 0x5cu) == inst_find_fn &&
+            IsLdurW(Word(im, va + 0x68u), 0u, 1u) &&
+            kh::arm64::DecodeSignedImm9(Word(im, va + 0x68u)) == off_is_pad &&
+            Word(im, va + 0x6cu) == 0x8b1c8021u) {
+            const size_t proceed = DecodeTbz14(im, va + 0x70u, 0x36000000u, 1u, 4u);
+            if (proceed == va + 0x84u &&
+                Word(im, va + 0x74u) == 0x9100c2c0u &&  // add x0, x22, #0x30 (return false)
+                Word(im, va + 0x80u) == kRet) {
+                for (size_t at = va + 0x180u; at + 8u <= va + 0x340u; at += 4u) {
+                    if (Word(im, at) == kPrologue0 && Word(im, at + 4u) == kPrologue1) break;
+                    if (Word(im, at) == 0x1e601000u &&      // fmov d0, #2.0
+                        Word(im, at + 4u) == 0x1e6008a1u) { // fmul d1, d5, d0
+                        qs_horiz = va + 0x70u;
+                        qs_horiz_proceed = proceed;
+                        qs_horiz_word = Word(im, qs_horiz);
+                        ++qs_horiz_hits;
+                        break;
+                    }
+                }
+            }
+        }
+
+        // B10. GestureGlobalController.isQuickSwitching= (22/22).
+        if ((w8 == 0xd10081efu || w8 == 0xd10061efu || w8 == 0xd100a1efu) &&
+            Word(im, va + 0x0cu) == 0xf81f83a1u &&  // stur x1, [x29, #-0x8]
+            Word(im, va + 0x10u) == 0xf81f03a2u) {  // stur x2, [x29, #-0x10]
+            for (size_t at = va + 0xd0u; at <= va + 0x180u; at += 4u) {
+                if (Word(im, at) == kPrologue0 && Word(im, at + 4u) == kPrologue1) break;
+                if (Call(im, at - 4u) != inst_find_fn ||
+                    !IsLdurW(Word(im, at), 0u, 1u) ||
+                    kh::arm64::DecodeSignedImm9(Word(im, at)) != off_is_pad ||
+                    Word(im, at + 4u) != 0x8b1c8021u) {
+                    continue;
+                }
+                const size_t br = at + 8u;
+                const size_t skip = DecodeTbz14(im, br, 0x37000000u, 1u, 4u);
+                if (skip <= br + 0x40u || skip >= br + 0xc0u) continue;
+                const size_t ep = kh::arm64::DecodeBranch26(im, skip - 4u, false);
+                const size_t set_ignore_a = Call(im, skip - 8u);
+                if (ep > skip + 0x40u && ep < skip + 0xe0u &&
+                    set_ignore_a != 0u && set_ignore_a != inst_find_fn &&
+                    Call(im, ep - 4u) == set_ignore_a &&
+                    Word(im, skip - 12u) == 0xf85f03a2u &&  // ldur x2, [x29, #-0x10]
+                    Word(im, ep - 8u) == 0xf85f03a2u &&
+                    Word(im, ep) == 0xaa1603e0u &&          // mov x0, x22
+                    Word(im, ep + 12u) == kRet) {
+                    qs_set = br;
+                    qs_set_skip = skip;
+                    qs_set_word = Word(im, br);
+                    ++qs_set_hits;
+                    break;
+                }
+            }
+        }
+
+        // B11. GestureModeAppWidgetState._isPadNonGestureTouch (optional 0..1, 9209+).
+        if (w8 == 0xd10061efu &&
+            Word(im, va + 0x0cu) == 0xf81f83a1u &&
+            Word(im, va + 0x10u) == 0xf81f03a2u &&
+            Call(im, va + 0x4cu) == inst_find_fn &&
+            IsLdurW(Word(im, va + 0x50u), 0u, 1u) &&
+            kh::arm64::DecodeSignedImm9(Word(im, va + 0x50u)) == off_is_pad &&
+            Word(im, va + 0x54u) == 0x8b1c8021u &&
+            Call(im, va + 0x80u) == rx_value_fn &&
+            Word(im, va + 0x94u) == 0xd27c0001u &&  // eor x1, x0, #0x10
+            Word(im, va + 0xa0u) == 0x9100c2c0u &&  // add x0, x22, #0x30
+            Word(im, va + 0xacu) == kRet) {
+            const size_t skip = DecodeTbz14(im, va + 0x58u, 0x37000000u, 1u, 4u);
+            if (skip == va + 0xa0u) {
+                non_gest = va + 0x58u;
+                non_gest_skip = skip;
+                non_gest_word = Word(im, non_gest);
+                ++non_gest_hits;
+            }
+        }
+
+        // B12. GestureAnimVelocityTracker.isEnabled (optional 0..1, 1029+).
+        if (w8 == 0xd10041efu &&
+            Word(im, va + 0x0cu) == 0xf81f83a1u &&
+            Call(im, va + 0x48u) == inst_find_fn &&
+            IsLdurW(Word(im, va + 0x58u), 1u, 2u) &&
+            kh::arm64::DecodeSignedImm9(Word(im, va + 0x58u)) == off_is_pad &&
+            Word(im, va + 0x5cu) == 0x8b1c8042u &&  // add x2, x2, x28, lsl #32
+            Word(im, va + 0x64u) == 0xf85f83a1u &&  // ldur x1, [x29, #-0x8]
+            Word(im, va + 0x68u) == 0xb8407022u &&  // ldur w2, [x1, #0x7]
+            Word(im, va + 0xa0u) == 0x9100c2c0u &&  // add x0, x22, #0x30
+            Word(im, va + 0xacu) == kRet) {
+            const size_t skip = DecodeTbz14(im, va + 0x60u, 0x37000000u, 2u, 4u);
+            if (skip == va + 0xa0u) {
+                vel_enabled = va + 0x60u;
+                vel_enabled_skip = skip;
+                vel_enabled_word = Word(im, vel_enabled);
+                ++vel_enabled_hits;
             }
         }
         return true;
@@ -933,6 +1122,16 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     } else if (track_anim_hits != 1u) {
         Fail(floating_why, track_anim_hits ? "ambiguous FloatingDockAnimationTracker._shouldTrack"
                                            : "missing FloatingDockAnimationTracker._shouldTrack");
+    } else if (qs_horiz_hits != 1u) {
+        Fail(floating_why, qs_horiz_hits ? "ambiguous GestureTouchEventTracker._isQuickSwitchHorizontalIntent"
+                                         : "missing GestureTouchEventTracker._isQuickSwitchHorizontalIntent");
+    } else if (qs_set_hits != 1u) {
+        Fail(floating_why, qs_set_hits ? "ambiguous GestureGlobalController.isQuickSwitching="
+                                       : "missing GestureGlobalController.isQuickSwitching=");
+    } else if (non_gest_hits > 1u) {
+        Fail(floating_why, "ambiguous GestureModeAppWidgetState._isPadNonGestureTouch");
+    } else if (vel_enabled_hits > 1u) {
+        Fail(floating_why, "ambiguous GestureAnimVelocityTracker.isEnabled");
     } else {
         out.floating.addon_init = addon_init;
         out.floating.addon_init_proceed = addon_init_proceed;
@@ -950,6 +1149,18 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
         out.floating.has_floating_fallback = has_floating_fallback;
         out.floating.has_floating_word = has_floating_word;
         out.floating.track_anim = track_anim;
+        out.floating.qs_horiz = qs_horiz;
+        out.floating.qs_horiz_proceed = qs_horiz_proceed;
+        out.floating.qs_horiz_word = qs_horiz_word;
+        out.floating.qs_set = qs_set;
+        out.floating.qs_set_skip = qs_set_skip;
+        out.floating.qs_set_word = qs_set_word;
+        out.floating.non_gest = non_gest;
+        out.floating.non_gest_skip = non_gest_skip;
+        out.floating.non_gest_word = non_gest_word;
+        out.floating.vel_enabled = vel_enabled;
+        out.floating.vel_enabled_skip = vel_enabled_skip;
+        out.floating.vel_enabled_word = vel_enabled_word;
     }
 
     return out;

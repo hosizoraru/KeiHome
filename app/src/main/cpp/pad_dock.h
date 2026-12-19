@@ -21,14 +21,33 @@ struct PadDockFloatingSites {
     size_t has_floating_fallback = 0;
     uint32_t has_floating_word = 0;
     size_t track_anim = 0;           // B8: FloatingDockAnimationTracker._shouldTrack tbnz w1, #4, +0x74
+    size_t qs_horiz = 0;             // B9: GestureTouchEventTracker._isQuickSwitchHorizontalIntent tbz w1, #4, +0x14
+    size_t qs_horiz_proceed = 0;     // Target of qs_horiz tbz
+    uint32_t qs_horiz_word = 0;
+    size_t qs_set = 0;               // B10: GestureGlobalController.isQuickSwitching= tbnz w1, #4, skip
+    size_t qs_set_skip = 0;          // Target of qs_set tbnz
+    uint32_t qs_set_word = 0;
+    size_t non_gest = 0;             // Optional (9209+) B11: GestureModeAppWidgetState._isPadNonGestureTouch tbnz w1, #4, skip
+    size_t non_gest_skip = 0;
+    uint32_t non_gest_word = 0;
+    size_t vel_enabled = 0;          // Optional (1029+) B12: GestureAnimVelocityTracker.isEnabled tbnz w2, #4, skip
+    size_t vel_enabled_skip = 0;
+    uint32_t vel_enabled_word = 0;
 
     explicit operator bool() const {
+        const bool non_gest_ok =
+            non_gest == 0u || (non_gest_skip != 0u && non_gest_word != 0u);
+        const bool vel_ok =
+            vel_enabled == 0u || (vel_enabled_skip != 0u && vel_enabled_word != 0u);
         return addon_init && addon_init_proceed && addon_init_word &&
                create_window && safe_area &&
                skip_pre_start && skip_pre_start_check && skip_pre_start_word &&
                start_app_mode && start_app_mode_defer && start_app_mode_word &&
                dock_exists && has_floating && has_floating_fallback && has_floating_word &&
-               track_anim;
+               track_anim &&
+               qs_horiz && qs_horiz_proceed && qs_horiz_word &&
+               qs_set && qs_set_skip && qs_set_word &&
+               non_gest_ok && vel_ok;
     }
 };
 
@@ -66,6 +85,13 @@ struct PadDockSites {
     size_t cancel_uninstall = 0;  // UninstallDialogGetxController.getDragSourceForCancelUninstall tbnz w0, #4, +0x20
     size_t calc_height = 0;       // HotseatLayoutCalculator.calculate ldur x0, [x29, #-0x8] (vertical padding floor)
     size_t calc_hpad = 0;         // HotseatLayoutCalculator.calculate stur d6, [x29, #-0x28] (concentric outer padding)
+    size_t handle_pan_down = 0;       // _IconGestureWrapperState._handlePanDown isPad tbnz w1, #4, skip
+    size_t handle_pan_down_skip = 0;  // Target of handle_pan_down tbnz
+    uint32_t handle_pan_down_word = 0;
+    size_t ovl_hs_type = 0;           // _LauncherOverlayWidgetState._getHotseatLayer #1 isPad tbnz w1, #4, +0x0c
+    size_t ovl_hs_skip = 0;           // _LauncherOverlayWidgetState._getHotseatLayer #2 isPad tbz w0, #4, shrink
+    size_t ovl_hs_skip_target = 0;    // Target of ovl_hs_skip tbz
+    uint32_t ovl_hs_skip_word = 0;
     // Optional, independently fail-closed Phase B sites (never invalidate Phase A).
     PadDockFloatingSites floating{};
 
@@ -79,7 +105,9 @@ struct PadDockSites {
                handle_down && handle_down_skip && handle_down_word && hit_test_ok &&
                build_tag && start_app && start_app_word && start_app_pre && start_app_pre_word &&
                cell_width_fold && cell_width_pad && cancel_uninstall &&
-               calc_height && calc_hpad;
+               calc_height && calc_hpad &&
+               handle_pan_down && handle_pan_down_skip && handle_pan_down_word &&
+               ovl_hs_type && ovl_hs_skip && ovl_hs_skip_target && ovl_hs_skip_word;
     }
 };
 

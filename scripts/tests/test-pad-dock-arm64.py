@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Unicorn ARM64 verification for all 32 pad_dock_bridge.S stubs (24 Phase A + 8 Phase B)."""
+"""Unicorn ARM64 verification for all 39 pad_dock_bridge.S stubs (27 Phase A + 12 Phase B) + APK parity."""
 
 from pathlib import Path
+import hashlib
 import math
 import struct
 import subprocess
 import tempfile
+import zipfile
 import unicorn as uc
 from unicorn import arm64_const as arm
 
@@ -35,7 +37,18 @@ with tempfile.TemporaryDirectory() as tmp:
         ],
         check=True,
     )
-    code = bytearray(raw.read_bytes())
+    template = raw.read_bytes()
+    code = bytearray(template)
+
+assert len(template) <= 4096, f"pad_dock_bridge exceeds 4 KiB page: {len(template)}"
+release_apks = sorted(Path("app/build/outputs/apk/release").glob("*.apk"), key=lambda p: p.stat().st_mtime)
+if release_apks:
+    apk_path = release_apks[-1]
+    with zipfile.ZipFile(apk_path) as zf:
+        so_bytes = zf.read("lib/arm64-v8a/libkeihome_hyos_lsp.so")
+    assert template in so_bytes, f"template bytes missing from {apk_path.name}"
+    print(f"APK parity OK: {apk_path.name} contains exact .rodata.pad_dock "
+          f"(sha256={hashlib.sha256(template).hexdigest()[:16]})")
 
 BASE = 0x10000
 DATA = 0x12000
@@ -186,6 +199,12 @@ run_to_label("cell_width_pad", "cell_width_pad_fall", {1: TRUE_OBJ})
 run_to_label("cell_width_pad", "cell_width_pad_skip", {1: FALSE_OBJ})
 run_to_label("cancel_uninstall", "cancel_uninstall_pad", {0: TRUE_OBJ})
 run_to_label("cancel_uninstall", "cancel_uninstall_phone", {0: FALSE_OBJ})
+run_to_label("handle_pan_down", "handle_pan_down_fall", {1: TRUE_OBJ})
+run_to_label("handle_pan_down", "handle_pan_down_skip", {1: FALSE_OBJ})
+run_to_label("ovl_hs_type", "ovl_hs_type_pad", {1: TRUE_OBJ})
+run_to_label("ovl_hs_type", "ovl_hs_type_normal", {1: FALSE_OBJ})
+run_to_label("ovl_hs_skip", "ovl_hs_skip_take", {0: TRUE_OBJ})
+run_to_label("ovl_hs_skip", "ovl_hs_skip_fall", {0: FALSE_OBJ})
 
 # start_app (test both x0 and x4 register encodings) and start_app_pre (-0x8 and -0x18).
 vm.mem_write(STACK_TOP - 0x20, struct.pack("<Q", FALSE_OBJ))
@@ -230,6 +249,9 @@ run_to_label("build_tag", "build_tag_fall", {0: FALSE_OBJ})
 run_to_label("cell_width_fold", "cell_width_fold_pad", {0: FALSE_OBJ})
 run_to_label("cell_width_pad", "cell_width_pad_fall", {1: FALSE_OBJ})
 run_to_label("cancel_uninstall", "cancel_uninstall_pad", {0: FALSE_OBJ})
+run_to_label("handle_pan_down", "handle_pan_down_fall", {1: FALSE_OBJ})
+run_to_label("ovl_hs_type", "ovl_hs_type_pad", {1: FALSE_OBJ})
+run_to_label("ovl_hs_skip", "ovl_hs_skip_take", {0: FALSE_OBJ})
 
 
 def d2u(val: float) -> int:
@@ -320,8 +342,16 @@ run_to_label("b7_has_floating", "b7_has_floating_fall", {1: TRUE_OBJ})
 run_to_label("b7_has_floating", "b7_has_floating_fallback", {1: FALSE_OBJ})
 run_to_label("b8_track_anim", "b8_track_anim_fall", {1: TRUE_OBJ})
 run_to_label("b8_track_anim", "b8_track_anim_skip", {1: FALSE_OBJ})
+run_to_label("b9_qs_horiz", "b9_qs_horiz_proceed", {1: TRUE_OBJ})
+run_to_label("b9_qs_horiz", "b9_qs_horiz_fall", {1: FALSE_OBJ})
+run_to_label("b10_qs_set", "b10_qs_set_fall", {1: TRUE_OBJ})
+run_to_label("b10_qs_set", "b10_qs_set_skip", {1: FALSE_OBJ})
+run_to_label("b11_non_gest", "b11_non_gest_fall", {1: TRUE_OBJ})
+run_to_label("b11_non_gest", "b11_non_gest_skip", {1: FALSE_OBJ})
+run_to_label("b12_vel_enabled", "b12_vel_enabled_fall", {2: TRUE_OBJ})
+run_to_label("b12_vel_enabled", "b12_vel_enabled_skip", {2: FALSE_OBJ})
 
-# Active when floating_boot_active == 1: bypasses all 8 gates regardless of FALSE_OBJ!
+# Active when floating_boot_active == 1: bypasses all 12 gates regardless of FALSE_OBJ!
 set_state(1, 0x1FF, 1)
 run_to_label("b1_addon_init", "b1_addon_init_proceed", {1: FALSE_OBJ})
 run_to_label("b2_create_win", "b2_create_win_proceed", {1: FALSE_OBJ})
@@ -331,5 +361,9 @@ run_to_label("b5_start_mode", "b5_start_mode_defer", {1: FALSE_OBJ})
 run_to_label("b6_dock_exists", "b6_dock_exists_fall", {1: FALSE_OBJ})
 run_to_label("b7_has_floating", "b7_has_floating_fall", {1: FALSE_OBJ})
 run_to_label("b8_track_anim", "b8_track_anim_fall", {1: FALSE_OBJ})
+run_to_label("b9_qs_horiz", "b9_qs_horiz_proceed", {1: FALSE_OBJ})
+run_to_label("b10_qs_set", "b10_qs_set_fall", {1: FALSE_OBJ})
+run_to_label("b11_non_gest", "b11_non_gest_fall", {1: FALSE_OBJ})
+run_to_label("b12_vel_enabled", "b12_vel_enabled_fall", {2: FALSE_OBJ})
 
-print(f"Pad Dock ARM64 bridge Unicorn verification passed (32 stubs, {len(code)} bytes <= 4096, inert + active + 512 option states)")
+print(f"Pad Dock ARM64 bridge Unicorn verification passed (39 stubs, {len(code)} bytes <= 4096, inert + active + 512 option states)")

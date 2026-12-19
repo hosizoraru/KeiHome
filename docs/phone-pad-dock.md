@@ -7,9 +7,9 @@ HyperOS 4 merged the Phone and Tablet launcher codebases (`8.01.03.*`). Phone bu
 - **Phase A (home-screen Pad-style Dock)** enables the native Pad-style Dock on the Phone home screen by routing the Dock subsystem onto HyperOS's Foldable inner-screen path (`isFold`-gated Pad Dock branch):
   - Does **not** spoof `DeviceConfig.isPad` globally. Phone workspace grids, widgets, status bar, orientation, recents, and folders remain untouched.
   - On real Tablets (`ro.build.characteristics` contains the exact token `tablet`), native discovery skips both Phase A and Phase B (`PAD_DOCK` and `PAD_DOCK_FLOATING` stay `0`), and KeiHome hides the Phone-only `Dock style` switcher so the native tablet Dock remains untouched while keeping `Dock material` available.
-- **Phase B (opt-in in-app Floating Dock)** adds an independently fail-closed 8-site bridge (`PAD_DOCK_FLOATING = 1 << 24`, `PAD_DOCK_FLOATING_ACTIVE = 1 << 25`) gated by boot-latched bit 8 (`floatingDock`, default `false`). Phone ROM `system_server` (`DisplayContentStubImpl$MutableDisplayContentImpl.updateDockWindiw` and `WindowManagerServiceImpl.updateDockHierarchy`) natively supports `type=2997` (`0xbb5`) Floating Dock windows and hierarchy reparenting with zero `IS_TABLET` checks, so no `system_server` WMS patch is required.
+- **Phase B (opt-in in-app Floating Dock)** adds an independently fail-closed 10..12-site bridge (`PAD_DOCK_FLOATING = 1 << 24`, `PAD_DOCK_FLOATING_ACTIVE = 1 << 25`) gated by boot-latched bit 8 (`floatingDock`, default `false`). Phone ROM `system_server` (`DisplayContentStubImpl$MutableDisplayContentImpl.updateDockWindiw` and `WindowManagerServiceImpl.updateDockHierarchy`) natively supports `type=2997` (`0xbb5`) Floating Dock windows and hierarchy reparenting with zero `IS_TABLET` checks, so no `system_server` WMS patch is required.
 
-## Native 23/24-site structural contract
+## Native 26/27-site structural contract
 
 All hook sites in `libapp.so` resolve structurally from mapped AOT instructions (`app/src/main/cpp/pad_dock_profile.cpp`, `pad_dock_hooks.cpp`, `pad_dock_bridge.S`) with strict `count == 1` matching (and `0..1` fail-closed for the `0308+`-only `_hitTestIconHot` site) and zero version/hash/RVA tables:
 
@@ -30,7 +30,7 @@ All hook sites in `libapp.so` resolve structurally from mapped AOT instructions 
 13. `HomePageState._realBuild.<closure>` `mount_closing` (`isFold` `tbnz w1, #4, +0xa0`) — mount `_hotseatLayerSlot(closing = true)` for folder-closing z-order
 14. `HomePageState._realBuild.<closure>` `mount_normal` (`isPad` Slot 3 `tbnz w1, #4, +0x6c`, above `LauncherBlurLayer` and below `FolderClingLayer`) — mounts `_hotseatLayerSlot(closing = false)` on home screen so Pad Dock renders crisp and unblurred at the bottom of Pad Recents while keeping open folders cleanly above the Dock
 
-### Interaction, Hero animation, context-menu, cancel-uninstall & concentric layout sites (9 mandatory + 1 optional)
+### Interaction, anti-mistouch, overlay continuity, Hero animation, context-menu, cancel-uninstall & concentric layout sites (12 mandatory + 1 optional)
 
 15. `_IconGestureWrapperState._handleDown` (`tbnz w0, #4, skip`) — enables Pad Dock hit-test fallback for `container in {-101..-106}` so taps on scaled portrait Pad Dock icons are never dropped with `isIconHotClick=false` (workspace `container == -100` untouched)
 16. `_IconGestureWrapperState._hitTestIconHot` (`tbnz w0, #4, skip`, optional `0..1` present on `0308`..`1036`, fail-closed if `> 1`) — matches the companion hot-area hit-test helper on `0308+` builds
@@ -42,12 +42,15 @@ All hook sites in `libapp.so` resolve structurally from mapped AOT instructions 
 22. `UninstallDialogGetxController.getDragSourceForCancelUninstall` (`tbnz w0, #4, +0x20`) — returns `HotseatLayerGetxControllerPadNew.to` when cancelling uninstall of a Dock icon
 23. `HotseatLayoutCalculator.calculate` Site A (`ldur x0, [x29, #-0x8]`) — enforces live-configurable vertical padding floor (`bits 6..7`: `0 = 11 dp` standard default, `1 = 8 dp` compact, `2 = 14 dp` spacious, `3 = system`) while preserving HyperOS's automatic concentric corner calculation (`vPad + scaledIcon/60 * 16`)
 24. `HotseatLayoutCalculator.calculate` Site B (`stur d6, [x29, #-0x28]`) — sets `bgPaddingHorizontal = max(cellSideGap, vPad - cellSideGap)` so total left/right outer glass margin (`cellSideGap + bgPaddingHorizontal`) equals `vPad` for symmetrical 4-sided concentric proportions
+25. `_IconGestureWrapperState._handlePanDown` (`tbnz w1, #4, +0x88`) — container-gated (`-101..-106`) companion to `_handleDown` and `_hitTestIconHot`, tracking pan-down hits on Pad Dock icons so upward swipes starting on a Dock icon do not misfire app taps
+26. `_LauncherOverlayWidgetState._getHotseatLayer` Site 1 (`tbnz w1, #4, +0x0c`) — reports `HotseatType.pad` during launcher overlay builds
+27. `_LauncherOverlayWidgetState._getHotseatLayer` Site 2 (`tbz w0, #4, +0x130`) — appends `SizedBox.shrink()` instead of instantiating a duplicate Phone `HotseatLayer` overlay copy during Home/Overlay/Recents transitions
 
 When `kh_pad_dock_boot_active == 0`, every Phase A trampoline replays the untouched original instruction and branch target verbatim.
 
-### Phase B in-app Floating Dock contract (8 sites, independently fail-closed)
+### Phase B in-app Floating Dock & gesture anti-mistouch contract (10 mandatory + 2 optional sites, independently fail-closed)
 
-Phase B resolves independently inside `ResolvePadDock` (`PadDockSites::floating`). Any missing or ambiguous Phase B site fail-closes `PAD_DOCK_FLOATING` to `0` without affecting Phase A. Site 1 (`b1_addon_init`) is gated by `kh_pad_dock_boot_active` so `DockStateManager` also initializes for Phase A-only Pad Dock (driving Dock show/hide transactions in Recents), while Sites 2–8 (`createHotseatWindow` and all floating-window/gesture hooks) stay strictly gated by boot-latched `kh_pad_dock_floating_boot_active` (set to `1` only when both `bit 0` `enabled` and `bit 8` `floatingDock` are enabled at pre-Dart Binder bootstrap) and replay original instructions verbatim when `0`:
+Phase B resolves independently inside `ResolvePadDock` (`PadDockSites::floating`). Any missing or ambiguous Phase B site fail-closes `PAD_DOCK_FLOATING` to `0` without affecting Phase A. Site 1 (`b1_addon_init`) is gated by `kh_pad_dock_boot_active` so `DockStateManager` also initializes for Phase A-only Pad Dock (driving Dock show/hide transactions in Recents), while Sites 2–12 (`createHotseatWindow`, floating-window gestures, anti-mistouch guards, and velocity tracking) stay strictly gated by boot-latched `kh_pad_dock_floating_boot_active` (set to `1` only when both `bit 0` `enabled` and `bit 8` `floatingDock` are enabled at pre-Dart Binder bootstrap) and replay original instructions verbatim when `0`:
 
 1. `DockWindowAddon._waitForInitializationAndCreateWindow` (`tbz w1, #4, proceed`) — allows launcher startup to initialize `DockStateManager`, relay/activity listeners, and invoke `createHotseatWindow()` on Phone (anchored via callgraph from `_buildDockLayout` `type=0xbb5`/`gravity=0x51`/`flags=0x1050328`)
 2. `GlobalHotseatWindowManager.createHotseatWindow` (`tbz w1, #4, +0x20`) — creates the `type=2997` `"Floating Dock"` light overlay window while preserving `isFloatingDockDisabled()` low-RAM guards
@@ -57,6 +60,10 @@ Phase B resolves independently inside `ResolvePadDock` (`PadDockSites::floating`
 6. `RemoteAnimationManager.dockExists` (`tbnz w1, #4, +0x0c`) — reports Floating Dock presence during remote app transition animations
 7. `_dockHasFloatingWindow` (`tbnz w1, #4, fallback`, supporting both `0x90`/`+0x0c` on `7722..0308` and `0xe8`/`+0x64` on `0330..1036`) — coordinates `RecentsState.onEnter` so Floating Dock never lingers over Recents
 8. `FloatingDockAnimationTracker._shouldTrack` (`tbnz w1, #4, +0x74`) — enables Floating Dock show/hide transition tracking
+9. `GestureTouchEventTracker._isQuickSwitchHorizontalIntent` (`tbz w1, #4, +0x14`) — suppresses `isFastPullUp` inside the Dock safe area when `|dx| > threshold && |dx| > 2 * dy`, preventing horizontal bottom-bar quick-switch from misfiring Home or Floating Dock
+10. `GestureGlobalController.isQuickSwitching=` (`tbnz w1, #4, +0x68`) — notifies Rust `GestureRecentFrb.setInQuickSwitch(value)` and sets `WindowTransitionAgentImpl.setIgnoreInputConsumer(value)` unconditionally during quick-switch so Dock/input consumers never steal horizontal switches
+11. `GestureModeAppWidgetState._isPadNonGestureTouch` (`tbnz w1, #4, +0x48`, optional `0..1` present on `9209`..`1036`) — rejects non-edge touches in apps from accidentally starting launcher gestures while keeping `_isInEdgeGestureArea` unhooked so Phone side-edge back gestures and bottom swipe remain intact
+12. `GestureAnimVelocityTracker.isEnabled` (`tbnz w2, #4, +0x40`, optional `0..1` present on `1029`..`1036`) — enables live velocity sampling (`consumeForCloseToHome` / quick-switch `inheritWindowVelocity`) for smoother App-to-Home and quick-switch spring handoffs
 
 ## Boot-latched enable vs live options and IPC
 
@@ -133,3 +140,13 @@ Evidence directory: `.artifacts/research/pad-dock-phone-20261219/`.
   - Updated `123001488 -> 123001491` with `--reload-native`: Java API 102 hot reload `9/9` succeeded (`failed=0`), native PID `25312` reported `capabilities=0x3ff317` (tablet guard strictly skips both Phase A & Phase B, `KeiHomeGlass sites=2` intact, zero new tombstones).
 - **Physical Phone (`pandora`, Home `1036`)**:
   - Updated `123001488 -> 123001491` in place; API 102 hot reload succeeded with old DEX retirement (`DEX closed=1 retry=0`) and critical process PIDs preserved (`system_server 4031`, `SystemUI 6850`, `thememanager 25578`, `miwallpaper 6470`); native reload PID `29411` confirmed `Pad Dock bridge installed: sites=24 floating_sites=8 boot_active=0 floating_boot_active=0 options=0xe`, `capabilities=0x17ff3ff`, zero new tombstones (`64 -> 64`), with starting Soft Glass Plate, theme (`完美图标补全计划 · HyperOS4.zip`), and layout preserved.
+
+### Anti-mistouch, overlay continuity & velocity handoff receipts (`123001511`, 2026-12-19)
+
+- **Host & binary matrix**:
+  - `app/src/test/cpp/pad_dock_profile_test.cpp`: passed **22 / 22** Phone APKs (`7722..8607`: `sites=26 floating=10`; `9209..9263`: `sites=26 floating=11`; `0308..0343`: `sites=27 floating=11`; `1029..1036`: `sites=27 floating=12`), zero overlap across all 36..39 sites and against `ResolvePadRecents`, fail-closed mutation probes passed (Phase B corruption fail-closes Floating only while keeping Phase A valid), and `pad-5490` rejected.
+  - `scripts/tests/test-pad-dock-arm64.py` (Unicorn ARM64): passed all **39** stubs (`1192 bytes <= 4096`, inert + active + 512 option states) with exact release APK parity (`sha256=70ef07cea78f3067`).
+- **Live 3-device verification** (`.artifacts/research/pad-recents-20261219/polish-after/`):
+  - `hongkong` (`emulator-5584`, Home `1032`): `123001510 -> 123001511`, API 102 `9/9` (`failed=0`), native PID `25422` (`sites=27 floating_sites=12`, `capabilities=0x7fff3ff`), zero tombstones (`0 -> 0`). Verified live `_handlePanDown` anti-mistouch on pinned Dock icon swipe-up (`isIconHotClick=true`, zero accidental launch), mid-screen app tap + left-edge Phone back gesture preserved, horizontal bottom-bar quick-switch (`t204 -> t227`, `isQuickSwitching true -> false`, `windowVelocityX=578.83`, zero Dart exceptions), and `GestureAnimVelocityTracker` live velocity injection (`centerY=-1852 px/s`) on App-to-Home fast flick.
+  - `yingtian` (`emulator-5582`, Home `1032`, `tablet`): `123001510 -> 123001511`, API 102 `8/8` (`failed=0`), native PID `11374` (`capabilities=0x3ff317`, zero Phone Pad Dock hooks), zero new tombstones (`4 -> 4`).
+  - `pandora` (Xiaomi 17 Pro, `OS4.0.10.0.XBLCNXM`, Home `1036`): updated in place `123001510 -> 123001511` with critical PIDs preserved (`SystemUI=6850`, `thememanager=25494`, `miwallpaper=6470`); HYOS launcher reload PID `29016` installed `sites=27 floating_sites=12 boot_active=1 floating_boot_active=1 options=0x10f`, `capabilities=0x7fff3ff`, zero new tombstones (`20 -> 20`), with user layout, theme, and preferences preserved.

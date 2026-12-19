@@ -5,6 +5,7 @@
 #include "dock_glass_options.h"
 #include "launcher_glass_policy.h"
 #include "pad_dock_options.h"
+#include "pad_recents_options.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -83,6 +84,10 @@ uint32_t kh_pad_dock_boot_active = 0u;
 uint32_t kh_pad_dock_floating_installed = 0u;
 uint32_t kh_pad_dock_floating_boot_active = 0u;
 uint32_t kh_pad_dock_options = 0u;
+uint32_t kh_pad_recents_installed = 0u;
+uint32_t kh_pad_recents_enabled = 0u;
+uint32_t kh_pad_recents_revision = 0u;
+uint32_t kh_pad_recents_applied = 0u;
 uint32_t kh_recents_white_backing_installed = 0u;
 }
 
@@ -134,6 +139,7 @@ struct PolicyState {
     uint64_t drawer_blur_expires_at;
     uint64_t drawer_idle_expires_at;
     uint64_t carousel_idle_expires_at;
+    uint64_t pad_recents_expires_at;
 };
 
 struct RequestHeader {
@@ -207,6 +213,9 @@ uint32_t InstalledCapabilities() {
         (pad_dock_boot_active ? kNativePadDockActiveCapability : 0u) |
         (pad_dock_floating_installed ? kNativePadDockFloatingCapability : 0u) |
         (pad_dock_floating_boot_active ? kNativePadDockFloatingActiveCapability : 0u);
+    const uint32_t pad_recents =
+        __atomic_load_n(&kh_pad_recents_installed, __ATOMIC_ACQUIRE) == 1u
+            ? kNativePadRecentsCapability : 0u;
     const uint32_t recents_white_backing =
         __atomic_load_n(&kh_recents_white_backing_installed, __ATOMIC_ACQUIRE) == 1u
             ? kNativeRecentsWhiteBackingCapability : 0u;
@@ -217,7 +226,7 @@ uint32_t InstalledCapabilities() {
             groups == 1u ? kAppearanceCapability : 0u;
     return appearance | label_badge_dimming | monet | materials | labels | dock | glass | wallpaper_reconnect |
             icon_dimming | maml_zip_share | maml_zip_release | bg_thread_priority | folder_blur | drawer_blur | drawer_idle | carousel_idle |
-            pad_dock | recents_white_backing;
+            pad_dock | pad_recents | recents_white_backing;
 }
 
 uint32_t GreetingCapabilities() {
@@ -296,6 +305,9 @@ bool ValidateIconDimming(const RequestHeader& h) {
 }
 bool ValidatePadDock(const RequestHeader& h) {
     return ValidPadDockOptions(h.foreground) && h.background == 0u && h.count == 0u;
+}
+bool ValidatePadRecents(const RequestHeader& h) {
+    return ValidPadRecentsOptions(h.foreground) && h.background == 0u && h.count == 0u;
 }
 
 const CommandSpec* FindCommandSpec(uint32_t opcode);
@@ -504,6 +516,13 @@ void DisableDrawerIdle() {
 void DisableCarouselIdle() {
     __atomic_store_n(&kh_carousel_idle_enabled, uint32_t{0}, __ATOMIC_RELEASE);
 }
+void SetPadRecentsEnabled(uint32_t enabled) {
+    const uint32_t next = enabled != 0u ? 1u : 0u;
+    if (__atomic_exchange_n(&kh_pad_recents_enabled, next, __ATOMIC_ACQ_REL) != next) {
+        __atomic_fetch_add(&kh_pad_recents_revision, uint32_t{1}, __ATOMIC_ACQ_REL);
+    }
+}
+void DisablePadRecents() { SetPadRecentsEnabled(0u); }
 
 void DisableBgThreadPriority() {
 #if defined(__ANDROID__)
@@ -532,6 +551,7 @@ constexpr PolicyFeatureSlot kPolicyFeatureSlots[] = {
     {&PolicyState::drawer_blur_expires_at, &kh_drawer_blur_installed, DisableDrawerBlur},
     {&PolicyState::drawer_idle_expires_at, &kh_drawer_idle_installed, DisableDrawerIdle},
     {&PolicyState::carousel_idle_expires_at, &kh_carousel_idle_installed, DisableCarouselIdle},
+    {&PolicyState::pad_recents_expires_at, &kh_pad_recents_installed, DisablePadRecents},
 };
 
 void MaintainPolicy(PolicyState* state, uint64_t now) {
@@ -684,6 +704,13 @@ bool CommitPadDockCommand(PolicyState*, const RequestHeader& header, uint64_t) {
     }
     return true;
 }
+bool CommitPadRecentsCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
+    const bool enabled = (header.foreground & kNativePadRecentsEnabledBit) != 0u;
+    state->pad_recents_expires_at = enabled
+            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetPadRecentsEnabled(enabled ? 1u : 0u);
+    return true;
+}
 
 bool CommitBgThreadPriorityCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
     const bool enabled = header.foreground == 1u;
@@ -738,6 +765,8 @@ constexpr CommandSpec kCommandSpecs[] = {
      CommitCarouselIdleCommand},
     {kNativePadDockCommand, kNativePadDockCapability, ValidatePadDock,
      CommitPadDockCommand},
+    {kNativePadRecentsCommand, kNativePadRecentsCapability, ValidatePadRecents,
+     CommitPadRecentsCommand},
 
 };
 

@@ -32,6 +32,11 @@ static_assert(kNativeDockGlassMaxCornerQ8 == 65536u);
 static_assert(kNativeDockGlassRoundedStyle == 0u && kNativeDockGlassRecentsStyle == 1u);
 static_assert(kNativeLauncherGlassCapability == 16u && kNativeLauncherGlassCommand == 9u);
 static_assert(kNativeLauncherGlassPairCapability == 64u && kNativeLauncherGlassPairCommand == 10u);
+static_assert(kNativePadRecentsCapability == (1u << 26u) && kNativePadRecentsCommand == 20u);
+static_assert(std::is_same_v<decltype(kh_pad_recents_installed), uint32_t>);
+static_assert(std::is_same_v<decltype(kh_pad_recents_enabled), uint32_t>);
+static_assert(std::is_same_v<decltype(kh_pad_recents_revision), uint32_t>);
+static_assert(std::is_same_v<decltype(kh_pad_recents_applied), uint32_t>);
 static_assert(kNativeMonetExpiryMs == 45000u);
 
 namespace {
@@ -1527,6 +1532,44 @@ int main() {
         __atomic_store_n(&kh_pad_dock_floating_installed, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_pad_dock_floating_boot_active, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_pad_dock_options, 0u, __ATOMIC_RELEASE);
+    }
+    {
+        InstalledFlagSnapshot flags;
+        __atomic_store_n(&kh_monet_installed, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_pad_recents_installed, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_pad_recents_enabled, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_pad_recents_revision, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_pad_recents_applied, 0u, __ATOMIC_RELEASE);
+        PolicyState pr_state{};
+        assert(!ApplyRequest(&pr_state, Request(kNativePadRecentsCommand, 1u, 0u, {}), 10u));
+        __atomic_store_n(&kh_pad_recents_installed, 1u, __ATOMIC_RELEASE);
+        assert(InstalledCapabilities() == kNativePadRecentsCapability);
+        assert(!ApplyRequest(&pr_state, Request(kNativePadRecentsCommand, 2u, 0u, {}), 11u));
+        assert(!ApplyRequest(&pr_state, Request(kNativePadRecentsCommand, 1u, 1u, {}), 11u));
+        assert(!ApplyRequest(&pr_state, Request(kNativePadRecentsCommand, 1u, 0u, {"com.example"}), 11u));
+        assert(ApplyRequest(&pr_state, Request(kNativePadRecentsCommand, 1u, 0u, {}), 12u));
+        assert(kh_pad_recents_enabled == 1u);
+        assert(kh_pad_recents_revision == 1u);
+        assert(pr_state.pad_recents_expires_at == 12u + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs);
+        // Heartbeat renewal extends lease without bumping revision.
+        assert(ApplyRequest(&pr_state, Request(kNativePadRecentsCommand, 1u, 0u, {}), 100u));
+        assert(kh_pad_recents_enabled == 1u && kh_pad_recents_revision == 1u);
+        assert(pr_state.pad_recents_expires_at == 100u + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs);
+        // Lease expiry disables Pad Recents and bumps revision so next entry restores Phone Recents.
+        MaintainPolicy(&pr_state, pr_state.pad_recents_expires_at);
+        assert(kh_pad_recents_enabled == 0u && kh_pad_recents_revision == 2u);
+        assert(pr_state.pad_recents_expires_at == 0u);
+        // Re-enable then explicit disable both bump revision once.
+        assert(ApplyRequest(&pr_state, Request(kNativePadRecentsCommand, 1u, 0u, {}), 200u));
+        assert(kh_pad_recents_enabled == 1u && kh_pad_recents_revision == 3u);
+        assert(ApplyRequest(&pr_state, Request(kNativePadRecentsCommand, 0u, 0u, {}), 201u));
+        assert(kh_pad_recents_enabled == 0u && kh_pad_recents_revision == 4u && pr_state.pad_recents_expires_at == 0u);
+        assert(ApplyRequest(&pr_state, Request(kNativePadRecentsCommand, 0u, 0u, {}), 202u));
+        assert(kh_pad_recents_revision == 4u);
+        __atomic_store_n(&kh_pad_recents_installed, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_pad_recents_enabled, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_pad_recents_revision, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_pad_recents_applied, 0u, __ATOMIC_RELEASE);
     }
     TestConcurrentReaders();
     puts("monet identity, capabilities, command isolation, leases and reader lifetime tests passed");

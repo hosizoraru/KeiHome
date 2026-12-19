@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: Apache-2.0
+// Leaf ARM64 Dart AOT bridges for HyperOS 4 Phone Pad-style Recents (live-switchable).
+// Preserves all Dart ABI registers (x15/x18-x30/v8-v15) and NZCV on the inert path.
+// Tail-call revision syncs pop the current void frame before branching to
+// RecentsViewController.refreshLayoutType so Dart's CompressedStackMaps always
+// sees a genuine caller return PC on the stack.
+// All internal branches target local .L labels so .rodata.pad_recents is relocation-free.
+.section .rodata.pad_recents,"a",%progbits
+.balign 8
+
+.global kh_pr_start, kh_pr_end
+.global kh_pr_enabled_ptr, kh_pr_rev_ptr, kh_pr_applied_ptr, kh_pr_layout_cfg_ret
+.global kh_pr_branch_table, kh_pr_store_table
+.global kh_pr_screen_aware, kh_pr_screen_aware_orig, kh_pr_screen_aware_pad, kh_pr_screen_aware_phone
+.global kh_pr_sync_start, kh_pr_sync_epilogue, kh_pr_tail_refresh_layout
+
+kh_pr_start:
+
+// Uniform 24-byte slot for tbz/tbnz branch sites (52 slots = 1248 bytes).
+// Layout per slot (installed dynamically from verified original instruction):
+//   +0x00: ldr x16, .Lenabled_ptr
+//   +0x04: ldar w16, [x16]
+//   +0x08: cbnz w16, +8 (force_fall -> +0x10) OR cbnz w16, +12 (force_take -> +0x14)
+//   +0x0c: original tbz/tbnz w<rt>, #4, +8 (-> +0x14)
+//   +0x10: B (site + 4)
+//   +0x14: B target
+.macro pr_branch_slot
+    ldr x16, .Lenabled_ptr
+    ldar w16, [x16]
+    nop
+    nop
+    nop
+    nop
+.endm
+
+// Uniform 24-byte slot for direct isPad bool store sites (4 slots = 96 bytes).
+// Layout per slot:
+//   +0x00: ldr x16, .Lenabled_ptr
+//   +0x04: ldar w16, [x16]
+//   +0x08: cbz w16, +8 (-> +0x10)
+//   +0x0c: add x<rt>, x22, #0x20 (patched with original rt)
+//   +0x10: exact original stur word
+//   +0x14: B (site + 4)
+.macro pr_store_slot
+    ldr x16, .Lenabled_ptr
+    ldar w16, [x16]
+    cbz w16, 1f
+    nop
+1:  nop
+    nop
+.endm
+
+kh_pr_branch_table:
+.rept 52
+    pr_branch_slot
+.endr
+
+kh_pr_store_table:
+.rept 4
+    pr_store_slot
+.endr
+
+// Caller-guarded DeviceConfig.getScreenAwareDeviceType site.
+// Forces DeviceType.pad ONLY when enabled AND [x29, #8] == LayoutConfig factory return PC.
+// Home screen callers (e.g. _initExtraPaddingPolicy) keep stock Phone DeviceType.
+kh_pr_screen_aware:
+    ldr x16, .Lenabled_ptr
+    ldar w16, [x16]
+    cbz w16, .Lscreen_orig
+    ldr x16, [x29, #8]
+    ldr x17, .Llayout_cfg_ret
+    cmp x16, x17
+    b.eq .Lscreen_pad
+.Lscreen_orig:
+kh_pr_screen_aware_orig:
+    tbnz w1, #4, .Lscreen_phone
+.Lscreen_pad:
+kh_pr_screen_aware_pad:
+    nop
+.Lscreen_phone:
+kh_pr_screen_aware_phone:
+    nop
+
+// Live revision sync on RecentsViewController.setRecentsStart ret (frameless void leaf).
+// x1 holds RecentsViewController, x29/x30 hold the real Dart caller frame & return PC.
+kh_pr_sync_start:
+    ldr x16, .Lrev_ptr
+    ldar w16, [x16]
+    ldr x17, .Lapplied_ptr
+    ldar w17, [x17]
+    cmp w16, w17
+    b.eq 2f
+    ldr x17, .Lapplied_ptr
+    stlr w16, [x17]
+    b .Ltail_refresh_layout
+2:  ret
+
+// Live revision sync shared by framed void RecentsViewController epilogues
+// (refreshRecents and cancelHomeToRecentsFallbackTimer) where [x29, #-8] holds `this`.
+kh_pr_sync_epilogue:
+    ldr x16, .Lrev_ptr
+    ldar w16, [x16]
+    ldr x17, .Lapplied_ptr
+    ldar w17, [x17]
+    cmp w16, w17
+    b.eq 3f
+    ldr x17, .Lapplied_ptr
+    stlr w16, [x17]
+    ldur x1, [x29, #-8]
+    mov x15, x29
+    ldp x29, x30, [x15], #0x10
+kh_pr_tail_refresh_layout:
+.Ltail_refresh_layout:
+    nop
+3:  mov x15, x29
+    ldp x29, x30, [x15], #0x10
+    ret
+
+.balign 8
+kh_pr_enabled_ptr:
+.Lenabled_ptr:
+    .quad 0
+kh_pr_rev_ptr:
+.Lrev_ptr:
+    .quad 0
+kh_pr_applied_ptr:
+.Lapplied_ptr:
+    .quad 0
+kh_pr_layout_cfg_ret:
+.Llayout_cfg_ret:
+    .quad 0
+kh_pr_end:

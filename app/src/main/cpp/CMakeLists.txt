@@ -44,6 +44,9 @@ add_library(keihome_hyos_lsp SHARED
     pad_dock_profile.cpp
     pad_dock_hooks.cpp
     pad_dock_bridge.S
+    pad_recents_profile.cpp
+    pad_recents_hooks.cpp
+    pad_recents_bridge.S
     launcher_glass_policy.cpp
     launcher_glass_material_profile.cpp
     launcher_glass_material_hooks.cpp

@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Unicorn ARM64 verification for pad_recents_bridge.S stubs + release APK parity."""
+
+from pathlib import Path
+import hashlib
+import struct
+import subprocess
+import tempfile
+import zipfile
+import unicorn as uc
+from unicorn import arm64_const as arm
+
+NDK_BIN = Path("/Users/voyager/Library/Android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/darwin-x86_64/bin")
+LLVM_NM = str(NDK_BIN / "llvm-nm") if (NDK_BIN / "llvm-nm").exists() else "llvm-nm"
+LLVM_OBJCOPY = str(NDK_BIN / "llvm-objcopy") if (NDK_BIN / "llvm-objcopy").exists() else "llvm-objcopy"
+
+obj = max(
+    Path("app/.cxx").rglob("pad_recents_bridge.S.o"),
+    key=lambda p: p.stat().st_mtime,
+)
+symbols = {
+    s.split()[2]: int(s.split()[0], 16)
+    for s in subprocess.check_output([LLVM_NM, str(obj)], text=True).splitlines()
+    if " kh_pr_" in s
+}
+
+with tempfile.TemporaryDirectory() as tmp:
+    raw = Path(tmp) / "stub"
+    subprocess.run(
+        [
+            LLVM_OBJCOPY,
+            "--dump-section",
+            f".rodata.pad_recents={raw}",
+            str(obj),
+            str(Path(tmp) / "copy"),
+        ],
+        check=True,
+    )
+    template = raw.read_bytes()
+
+assert len(template) <= 4096, f"pad_recents_bridge exceeds 4 KiB page: {len(template)}"
+print(f"pad_recents_bridge size: {len(template)} bytes (<= 4096)")
+
+# Verify exact payload bytes appear inside stripped release libkeihome_hyos_lsp.so if built.
+release_apks = sorted(Path("app/build/outputs/apk/release").glob("*.apk"), key=lambda p: p.stat().st_mtime)
+if release_apks:
+    apk_path = release_apks[-1]
+    with zipfile.ZipFile(apk_path) as zf:
+        so_bytes = zf.read("lib/arm64-v8a/libkeihome_hyos_lsp.so")
+    assert template in so_bytes, f"template bytes missing from {apk_path.name}"
+    print(f"APK parity OK: {apk_path.name} contains exact .rodata.pad_recents "
+          f"(sha256={hashlib.sha256(template).hexdigest()[:16]})")
+
+BASE = 0x10000
+DATA = 0x12000
+ENABLED_ADDR = DATA + 0x00
+REV_ADDR = DATA + 0x08
+APPLIED_ADDR = DATA + 0x10
+OBJ_MEM = 0x14000
+STACK_TOP = 0x22000
+CALLER_FP = 0x22400
+RET_PC = 0x18000
+LAYOUT_CFG_RET = 0x19000
+HOME_RET = 0x19400
+REFRESH_LT_PC = 0x1A000
+FALL_PC = 0x1B000
+TAKE_PC = 0x1B100
+STORE_NEXT_PC = 0x1B200
+NULL_OBJ = 0x30000
+TRUE_OBJ = NULL_OBJ + 0x20   # bit 4 == 0
+FALSE_OBJ = NULL_OBJ + 0x30  # bit 4 == 1
+RC_THIS = 0x40000
+
+
+def enc_b(from_pc: int, to_pc: int) -> int:
+    delta = (to_pc - from_pc) // 4
+    assert -(1 << 25) <= delta < (1 << 25)
+    return 0x14000000 | (delta & 0x03FFFFFF)
+
+
+def retarget_tbz_plus8(word: int) -> int:
+    return (word & 0xFFF8001F) | (2 << 5)
+
+
+code = bytearray(template)
+struct.pack_into("<Q", code, symbols["kh_pr_enabled_ptr"], ENABLED_ADDR)
+struct.pack_into("<Q", code, symbols["kh_pr_rev_ptr"], REV_ADDR)
+struct.pack_into("<Q", code, symbols["kh_pr_applied_ptr"], APPLIED_ADDR)
+struct.pack_into("<Q", code, symbols["kh_pr_layout_cfg_ret"], LAYOUT_CFG_RET)
+
+# Link screen_aware: original `tbnz w1, #4, +0x18` (0x372000c1).
+struct.pack_into("<I", code, symbols["kh_pr_screen_aware_orig"], retarget_tbz_plus8(0x372000C1))
+struct.pack_into("<I", code, symbols["kh_pr_screen_aware_pad"], enc_b(BASE + symbols["kh_pr_screen_aware_pad"], FALL_PC))
+struct.pack_into("<I", code, symbols["kh_pr_screen_aware_phone"], enc_b(BASE + symbols["kh_pr_screen_aware_phone"], TAKE_PC))
+struct.pack_into("<I", code, symbols["kh_pr_tail_refresh_layout"], enc_b(BASE + symbols["kh_pr_tail_refresh_layout"], REFRESH_LT_PC))
+
+# Slot 0: force_fall (`tbnz w1, #4, +0x18` -> 0x372000c1)
+s0 = symbols["kh_pr_branch_table"] + 0 * 24
+struct.pack_into("<I", code, s0 + 0x08, 0x35000050)  # cbnz w16, +8
+struct.pack_into("<I", code, s0 + 0x0C, retarget_tbz_plus8(0x372000C1))
+struct.pack_into("<I", code, s0 + 0x10, enc_b(BASE + s0 + 0x10, FALL_PC))
+struct.pack_into("<I", code, s0 + 0x14, enc_b(BASE + s0 + 0x14, TAKE_PC))
+
+# Slot 51 (last slot): force_take (`tbz w0, #4, +0x10` -> 0x36200080)
+s51 = symbols["kh_pr_branch_table"] + 51 * 24
+struct.pack_into("<I", code, s51 + 0x08, 0x35000070)  # cbnz w16, +12
+struct.pack_into("<I", code, s51 + 0x0C, retarget_tbz_plus8(0x36200080))
+struct.pack_into("<I", code, s51 + 0x10, enc_b(BASE + s51 + 0x10, FALL_PC))
+struct.pack_into("<I", code, s51 + 0x14, enc_b(BASE + s51 + 0x14, TAKE_PC))
+
+# Store slot 0: `stur w3, [x2, #0x1b]` (0xb801b043)
+st0 = symbols["kh_pr_store_table"] + 0 * 24
+struct.pack_into("<I", code, st0 + 0x0C, 0x910082C0 | 3)  # add x3, x22, #0x20
+struct.pack_into("<I", code, st0 + 0x10, 0xB801B043)      # stur w3, [x2, #0x1b]
+struct.pack_into("<I", code, st0 + 0x14, enc_b(BASE + st0 + 0x14, STORE_NEXT_PC))
+
+# Store slot 1: `stur x1, [x29, #-0x30]` (0xf81d03a1)
+st1 = symbols["kh_pr_store_table"] + 1 * 24
+struct.pack_into("<I", code, st1 + 0x0C, 0x910082C0 | 1)  # add x1, x22, #0x20
+struct.pack_into("<I", code, st1 + 0x10, 0xF81D03A1)      # stur x1, [x29, #-0x30]
+struct.pack_into("<I", code, st1 + 0x14, enc_b(BASE + st1 + 0x14, STORE_NEXT_PC))
+
+vm = uc.Uc(uc.UC_ARCH_ARM64, uc.UC_MODE_ARM)
+vm.mem_map(BASE, 0x20000)
+vm.mem_write(BASE, bytes(code))
+
+
+def set_state(enabled: int, rev: int = 0, applied: int = 0):
+    vm.mem_write(ENABLED_ADDR, struct.pack("<I", enabled))
+    vm.mem_write(REV_ADDR, struct.pack("<I", rev))
+    vm.mem_write(APPLIED_ADDR, struct.pack("<I", applied))
+
+
+def run(start_off: int, stop_pc: int, regs=None, check_nzcv=True, saved_lr=RET_PC):
+    vm.mem_write(STACK_TOP, struct.pack("<QQ", CALLER_FP, saved_lr))
+    vm.mem_write(STACK_TOP - 8, struct.pack("<Q", RC_THIS))
+    base_regs = {
+        0: FALSE_OBJ, 1: FALSE_OBJ, 2: OBJ_MEM, 3: FALSE_OBJ, 4: 0x5555,
+        15: STACK_TOP - 0x40, 16: 0xAAAA, 17: 0xBBBB,
+        22: NULL_OBJ, 26: 0x50000, 27: 0x60000, 28: 0x70000,
+        29: STACK_TOP, 30: saved_lr,
+    }
+    if regs:
+        base_regs.update(regs)
+    for k, v in base_regs.items():
+        vm.reg_write(getattr(arm, f"UC_ARM64_REG_X{k}"), v)
+    flags = 0xA0000000
+    vm.reg_write(arm.UC_ARM64_REG_NZCV, flags)
+    vm.emu_start(BASE + start_off, stop_pc, count=64)
+    pc = vm.reg_read(arm.UC_ARM64_REG_PC)
+    assert pc == stop_pc, (hex(start_off), hex(pc), hex(stop_pc))
+    if check_nzcv:
+        assert vm.reg_read(arm.UC_ARM64_REG_NZCV) == flags, hex(start_off)
+    for k in (22, 26, 27, 28):
+        assert vm.reg_read(getattr(arm, f"UC_ARM64_REG_X{k}")) == base_regs[k]
+    return {k: vm.reg_read(getattr(arm, f"UC_ARM64_REG_X{k}")) for k in (0, 1, 2, 3, 15, 29, 30)}
+
+
+# 1. Branch slot force_fall (slot 0) & force_take (slot 51)
+set_state(0)
+run(s0, FALL_PC, {1: TRUE_OBJ})
+run(s0, TAKE_PC, {1: FALSE_OBJ})
+run(s51, TAKE_PC, {0: TRUE_OBJ})
+run(s51, FALL_PC, {0: FALSE_OBJ})
+
+set_state(1)
+run(s0, FALL_PC, {1: TRUE_OBJ})
+run(s0, FALL_PC, {1: FALSE_OBJ})   # forced fallthrough -> Pad!
+run(s51, TAKE_PC, {0: TRUE_OBJ})
+run(s51, TAKE_PC, {0: FALSE_OBJ})  # forced take -> Pad!
+
+# 2. Store slots (compressed 32-bit + 64-bit frame slot)
+set_state(0)
+vm.mem_write(OBJ_MEM, b"\x00" * 64)
+run(st0, STORE_NEXT_PC, {2: OBJ_MEM, 3: FALSE_OBJ})
+assert struct.unpack_from("<I", vm.mem_read(OBJ_MEM + 0x1B, 4))[0] == (FALSE_OBJ & 0xFFFFFFFF)
+run(st1, STORE_NEXT_PC, {1: FALSE_OBJ})
+assert struct.unpack_from("<Q", vm.mem_read(STACK_TOP - 0x30, 8))[0] == FALSE_OBJ
+
+set_state(1)
+run(st0, STORE_NEXT_PC, {2: OBJ_MEM, 3: FALSE_OBJ})
+assert struct.unpack_from("<I", vm.mem_read(OBJ_MEM + 0x1B, 4))[0] == (TRUE_OBJ & 0xFFFFFFFF)
+run(st1, STORE_NEXT_PC, {1: FALSE_OBJ})
+assert struct.unpack_from("<Q", vm.mem_read(STACK_TOP - 0x30, 8))[0] == TRUE_OBJ
+
+# 3. Caller-guarded DeviceConfig.getScreenAwareDeviceType
+set_state(0)
+run(symbols["kh_pr_screen_aware"], TAKE_PC, {1: FALSE_OBJ}, saved_lr=LAYOUT_CFG_RET)
+run(symbols["kh_pr_screen_aware"], TAKE_PC, {1: FALSE_OBJ}, saved_lr=HOME_RET)
+
+set_state(1)
+# LayoutConfig caller gets Pad (FALL_PC), Home caller still gets Phone (TAKE_PC)!
+run(symbols["kh_pr_screen_aware"], FALL_PC, {1: FALSE_OBJ}, check_nzcv=False, saved_lr=LAYOUT_CFG_RET)
+run(symbols["kh_pr_screen_aware"], TAKE_PC, {1: FALSE_OBJ}, check_nzcv=False, saved_lr=HOME_RET)
+
+# 4. Live-switch tail-calls: sync_start (frameless ret) & sync_epilogue (framed epilogue)
+set_state(1, rev=5, applied=5)
+out = run(symbols["kh_pr_sync_start"], RET_PC, {0: NULL_OBJ, 1: RC_THIS, 15: STACK_TOP}, check_nzcv=False)
+assert out[0] == NULL_OBJ and out[15] == STACK_TOP and out[29] == STACK_TOP
+out = run(symbols["kh_pr_sync_epilogue"], RET_PC, {0: NULL_OBJ, 1: 0x9999}, check_nzcv=False)
+assert out[0] == NULL_OBJ and out[15] == STACK_TOP + 0x10 and out[29] == CALLER_FP
+
+set_state(1, rev=6, applied=5)
+out = run(symbols["kh_pr_sync_start"], REFRESH_LT_PC, {0: NULL_OBJ, 1: RC_THIS, 15: STACK_TOP}, check_nzcv=False)
+assert out[1] == RC_THIS and out[15] == STACK_TOP and out[29] == STACK_TOP and out[30] == RET_PC
+assert struct.unpack("<I", vm.mem_read(APPLIED_ADDR, 4))[0] == 6
+
+set_state(0, rev=7, applied=6)
+out = run(symbols["kh_pr_sync_epilogue"], REFRESH_LT_PC, {0: NULL_OBJ, 1: 0x9999}, check_nzcv=False)
+assert out[1] == RC_THIS and out[15] == STACK_TOP + 0x10 and out[29] == CALLER_FP and out[30] == RET_PC
+assert struct.unpack("<I", vm.mem_read(APPLIED_ADDR, 4))[0] == 7
+
+print("All Pad Recents ARM64 Unicorn tests passed!")

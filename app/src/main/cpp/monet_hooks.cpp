@@ -18,6 +18,7 @@
 #include "dock_glass_hooks.h"
 #include "dock_glass_refresh.h"
 #include "pad_dock.h"
+#include "pad_recents.h"
 #include "launcher_form_factor.h"
 #include "verified_elf_image.h"
 
@@ -120,6 +121,7 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
     CarouselIdleSites carousel{};
     MamlIconUpdate iconUpdate{};
     PadDockSites pad_dock{};
+    PadRecentsSites pad_recents{};
     const bool first_discovery =
             verified.valid && g_shared_discovery_attempted.exchange(1, std::memory_order_acq_rel) == 0;
     if (first_discovery) {
@@ -168,6 +170,13 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
                         "Pad Dock Floating contract unavailable: %s",
                         floating_why ? floating_why : "incomplete profile");
             }
+            const char* pad_recents_why = nullptr;
+            pad_recents = ResolvePadRecents(index, &pad_recents_why);
+            if (!pad_recents) {
+                __android_log_print(ANDROID_LOG_WARN, "KeiHomeRecents",
+                        "Pad Recents contract unavailable: %s",
+                        pad_recents_why ? pad_recents_why : "incomplete profile");
+            }
         }
         labels = InstallLauncherLabelsForVerifiedImage(verified, &index);
     } else if (verified.valid) {
@@ -193,6 +202,10 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
                         "Pad Dock bridge installation failed");
             }
         }
+        if (!tablet && pad_recents && !InstallPadRecents(verified.HighlightView(), pad_recents)) {
+            __android_log_print(ANDROID_LOG_WARN, "KeiHomeRecents",
+                    "Pad Recents bridge installation failed");
+        }
     }
     if (highlight && folder.build) {
         const bool installed = InstallSmallFolderMaterial(verified.HighlightView(), folder);
@@ -216,8 +229,10 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
     const bool drawer_idle = __atomic_load_n(&kh_drawer_idle_installed, __ATOMIC_ACQUIRE) != 0u;
     const bool carousel_idle = __atomic_load_n(&kh_carousel_idle_installed, __ATOMIC_ACQUIRE) != 0u;
     const bool pad_dock_installed = __atomic_load_n(&kh_pad_dock_installed, __ATOMIC_ACQUIRE) != 0u;
+    const bool pad_recents_installed = __atomic_load_n(&kh_pad_recents_installed, __ATOMIC_ACQUIRE) != 0u;
     if (!(monet || highlight || labels || dock || glass || icon_dimming || recents_wb_installed ||
-            folder_blur || drawer_blur || drawer_idle || carousel_idle || pad_dock_installed)) {
+            folder_blur || drawer_blur || drawer_idle || carousel_idle || pad_dock_installed ||
+            pad_recents_installed)) {
         __android_log_print(ANDROID_LOG_INFO, "KeiHomeMonet",
                 "No native feature contract admitted; status-only transport requested");
     }
@@ -225,11 +240,12 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
         __android_log_print(ANDROID_LOG_WARN, "KeiHomeMonet",
                 "Authenticated status transport unavailable "
                 "(Monet=%u highlight=%u labels=%u dock=%u glass=%u iconDimming=%u recentsWb=%u "
-                "folderBlur=%u drawerBlur=%u drawerIdle=%u carouselIdle=%u padDock=%u)",
+                "folderBlur=%u drawerBlur=%u drawerIdle=%u carouselIdle=%u padDock=%u padRecents=%u)",
                 monet ? 1u : 0u, highlight ? 1u : 0u, labels ? 1u : 0u,
                 dock ? 1u : 0u, glass ? 1u : 0u, icon_dimming ? 1u : 0u,
                 recents_wb_installed ? 1u : 0u, folder_blur ? 1u : 0u, drawer_blur ? 1u : 0u,
-                drawer_idle ? 1u : 0u, carousel_idle ? 1u : 0u, pad_dock_installed ? 1u : 0u);
+                drawer_idle ? 1u : 0u, carousel_idle ? 1u : 0u, pad_dock_installed ? 1u : 0u,
+                pad_recents_installed ? 1u : 0u);
     }
     return monet;
 }

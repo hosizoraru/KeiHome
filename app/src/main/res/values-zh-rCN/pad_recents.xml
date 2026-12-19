@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pad_recents_title">平板样式最近任务</string>
+    <string name="pad_recents_summary">在手机上使用双排横向平板任务卡片与顶部全部清除栏，切换即时生效。</string>
+    <string name="pad_recents_unavailable">当前桌面版本不支持平板样式最近任务。</string>
+    <string name="pad_recents_restart_summary">模块更新后需重启一次桌面以载入平板样式最近任务。</string>
+    <string name="desktop_pad_recents_status_title">最近任务</string>
+    <string name="pad_recents_status_pad">平板样式</string>
+    <string name="pad_recents_status_default">系统默认</string>
+</resources>

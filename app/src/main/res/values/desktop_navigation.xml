@@ -6,7 +6,8 @@
     <string name="desktop_dock_summary">Style, floating Dock and material</string>
     <string name="desktop_dock_tablet_summary">Appearance and material</string>
     <string name="desktop_display_title">Appearance</string>
-    <string name="desktop_display_summary">Search bar material and app labels</string>
+    <string name="desktop_display_summary">Search bar, app labels and Recents</string>
+    <string name="desktop_display_tablet_summary">Search bar material and app labels</string>
     <string name="desktop_icons_title">Icons and launch screens</string>
     <string name="desktop_icons_summary">Icon effects and launch icons</string>
 </resources>

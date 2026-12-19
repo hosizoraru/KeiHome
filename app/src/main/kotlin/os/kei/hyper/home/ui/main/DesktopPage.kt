@@ -55,10 +55,10 @@ internal fun DesktopPage(model: HomeViewModel, onOpenSection: (String) -> Unit) 
           DesktopSection.NAVIGATION -> MiuixIcons.Symbol.FullScreen.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Teal
           else -> actionIcon(PageActionIcon.PACKS) to MiuixTheme.colorScheme.primary
         }
-        val summaryRes = if (section == DesktopSection.DOCK && isTabletDevice) {
-          R.string.desktop_dock_tablet_summary
-        } else {
-          section.summary
+        val summaryRes = when {
+          section == DesktopSection.DOCK && isTabletDevice -> R.string.desktop_dock_tablet_summary
+          section == DesktopSection.APPEARANCE && isTabletDevice -> R.string.desktop_display_tablet_summary
+          else -> section.summary
         }
         os.kei.hyper.home.ui.components.Os4NavigationRow(
           title = stringResource(section.title),
@@ -84,6 +84,7 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
   val runtime by model.homeScreenRuntime.collectAsStateWithLifecycle()
   val dock by model.dockGlass.state.collectAsStateWithLifecycle()
   val padDock by model.padDock.state.collectAsStateWithLifecycle()
+  val padRecents by model.padRecents.state.collectAsStateWithLifecycle()
   val labels by model.launcherLabels.state.collectAsStateWithLifecycle()
   val glass by model.launcherGlass.state.collectAsStateWithLifecycle()
   val effects by model.themeEffects.collectAsStateWithLifecycle()
@@ -112,16 +113,18 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
     else -> DockMode.NATIVE
   }
   val showDockMaterial = isTabletLauncher || !dockModeLoaded || selectedDockMode != DockMode.NATIVE || runningPadActive
-  val visibleFeatures = if (section == DesktopSection.DOCK) {
-    section.features.filter { feature ->
+  val visibleFeatures = when (section) {
+    DesktopSection.DOCK -> section.features.filter { feature ->
       when (feature) {
         DesktopFeature.DOCK_STYLE -> !isTabletLauncher
         DesktopFeature.DOCK_MATERIAL -> showDockMaterial
         else -> true
       }
     }
-  } else {
-    section.features
+    DesktopSection.APPEARANCE -> section.features.filter { feature ->
+      feature != DesktopFeature.PAD_RECENTS || !isTabletDevice
+    }
+    else -> section.features
   }
   val glassLabels = listOf(R.string.launcher_glass_system, R.string.launcher_glass_light, R.string.launcher_glass_dark)
   val searchChoice = glass.saved?.let { saved -> glass.savedSearch?.let { search ->
@@ -172,6 +175,13 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
           null -> R.string.theme_effects_loading
         }), desktopLabelStatus(labels, runtime, framework.launcherLabelsInScope(), now, version, scopeChecking),
         desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.LABELS))
+      DesktopFeature.PAD_RECENTS -> DesktopStatusEntry(feature, R.string.desktop_pad_recents_status_title,
+        stringResource(when (padRecents.saved?.enabled) {
+          true -> R.string.pad_recents_status_pad
+          false -> R.string.pad_recents_status_default
+          null -> R.string.theme_effects_loading
+        }), desktopPadRecentsStatus(padRecents, runtime, framework.dockGlassInScope(), now, version, scopeChecking, launcherNeedsRestart),
+        desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.PAD_RECENTS))
       DesktopFeature.ICON_EFFECTS -> DesktopStatusEntry(feature, R.string.theme_effects_title,
         stringResource(if (effects.savedChoice == true) R.string.dashboard_on else R.string.dashboard_off),
         desktopStoredStatus(effects, framework.themeEffectsInScope(), scopeChecking), true)
@@ -187,6 +197,7 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
       DesktopFeature.DOCK_STYLE -> (dock.pending ?: dock.saved) to (padDock.pending ?: padDock.saved)
       DesktopFeature.SEARCH_MATERIAL -> searchChoice
       DesktopFeature.LABELS -> (labels.pending ?: labels.saved) to (labels.pendingOptions ?: labels.options)
+      DesktopFeature.PAD_RECENTS -> padRecents.pending ?: padRecents.saved
       else -> null
     }
     raw.copy(status = rememberDesktopOperationStatus(

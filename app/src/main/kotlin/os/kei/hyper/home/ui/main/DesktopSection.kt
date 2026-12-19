@@ -20,7 +20,7 @@ internal enum class DesktopSection(
   val features: List<DesktopFeature> get() = when (this) {
     OVERVIEW, TOOLS, NAVIGATION, DARK_MODE, PERFORMANCE -> emptyList()
     DOCK -> listOf(DesktopFeature.DOCK_STYLE, DesktopFeature.DOCK_MATERIAL)
-    APPEARANCE -> listOf(DesktopFeature.SEARCH_MATERIAL, DesktopFeature.LABELS)
+    APPEARANCE -> listOf(DesktopFeature.SEARCH_MATERIAL, DesktopFeature.PAD_RECENTS, DesktopFeature.LABELS)
     ICONS -> listOf(DesktopFeature.ICON_EFFECTS, DesktopFeature.SPLASH_ICONS)
   }
 }
@@ -38,4 +38,4 @@ internal fun DesktopSection?.needsLauncherReport(page: DarkModePage?): Boolean =
   else -> true
 }
 
-internal enum class DesktopFeature { DOCK_MATERIAL, DOCK_STYLE, SEARCH_MATERIAL, LABELS, ICON_EFFECTS, SPLASH, SPLASH_ICONS }
+internal enum class DesktopFeature { DOCK_MATERIAL, DOCK_STYLE, SEARCH_MATERIAL, LABELS, PAD_RECENTS, ICON_EFFECTS, SPLASH, SPLASH_ICONS }

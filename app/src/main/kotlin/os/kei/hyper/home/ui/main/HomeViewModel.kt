@@ -275,6 +275,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   val navigationBackdrop: NavigationBackdropSettings get() = desktopCoordinator.navigationBackdrop
   val dockGlass: DockGlassSettings get() = desktopCoordinator.dockGlass
   val padDock: PadDockSettings get() = desktopCoordinator.padDock
+  val padRecents: PadRecentsSettings get() = desktopCoordinator.padRecents
   val launcherGlass: LauncherGlassSettings get() = desktopCoordinator.launcherGlass
   val launcherRestarting: StateFlow<Boolean> get() = desktopCoordinator.launcherRestarting
   val launcherRestartFailed: StateFlow<Boolean> get() = desktopCoordinator.launcherRestartFailed
@@ -287,6 +288,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   fun readDesktopAppearance(refresh: Boolean = false) = desktopCoordinator.readDesktopAppearance(refresh)
   fun readDockGlassSettings() = desktopCoordinator.readDockGlassSettings()
   fun readPadDockSettings() = desktopCoordinator.readPadDockSettings()
+  fun readPadRecentsSettings() = desktopCoordinator.readPadRecentsSettings()
   fun selectDockMode(mode: DockMode) = desktopCoordinator.selectDockMode(mode)
   fun setPadDockFloating(enabled: Boolean) = desktopCoordinator.setPadDockFloating(enabled)
   fun clearLauncherRestartFailure() = desktopCoordinator.clearLauncherRestartFailure()

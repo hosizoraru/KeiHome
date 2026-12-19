@@ -634,6 +634,37 @@ class DesktopFeatureStatusTest {
     assertEquals(PadDockRestartReason.MODULE_UPDATE, padDockRestartReason(padOnly, unsupported, now, version, launcherNeedsRestart = true))
   }
 
+  @Test fun padRecentsStatusTracksLiveSyncRestartAndTabletUnavailability() {
+    val supportedCaps = LauncherRuntimeCapabilities.PAD_RECENTS
+    val unsupportedCaps = LauncherRuntimeCapabilities.KNOWN and LauncherRuntimeCapabilities.PAD_RECENTS.inv()
+    val onChoice = os.kei.hyper.home.data.PadRecentsChoice(enabled = true)
+    val offChoice = os.kei.hyper.home.data.PadRecentsChoice(enabled = false)
+
+    val ackOn = runtime.copy(report = report.copy(
+      launcherCapabilities = supportedCaps,
+      launcherPadRecentsEnabled = true,
+    ))
+    val ackOff = runtime.copy(report = report.copy(
+      launcherCapabilities = supportedCaps,
+      launcherPadRecentsEnabled = false,
+    ))
+    assertEquals(DesktopFeatureStatus.ACCEPTED,
+      desktopPadRecentsStatus(PadRecentsUiState(saved = onChoice), ackOn, true, now, version))
+    assertEquals(DesktopFeatureStatus.PENDING,
+      desktopPadRecentsStatus(PadRecentsUiState(saved = onChoice), ackOff, true, now, version))
+    assertEquals(DesktopFeatureStatus.ACCEPTED,
+      desktopPadRecentsStatus(PadRecentsUiState(saved = offChoice), ackOff, true, now, version))
+
+    val unsupported = runtime.copy(report = report.copy(
+      launcherCapabilities = unsupportedCaps,
+      launcherPadRecentsEnabled = null,
+    ))
+    assertEquals(DesktopFeatureStatus.UNAVAILABLE,
+      desktopPadRecentsStatus(PadRecentsUiState(saved = onChoice), unsupported, true, now, version, launcherNeedsRestart = false))
+    assertEquals(DesktopFeatureStatus.RESTART_REQUIRED,
+      desktopPadRecentsStatus(PadRecentsUiState(saved = onChoice), unsupported, true, now, version, launcherNeedsRestart = true))
+  }
+
   @Test fun defaultDockGeometryDisablesResetWhileAnyCustomizationEnablesIt() {
     val defaultModern = DockGlassChoice(enabled = true)
     assertFalse(defaultModern.hasCustomGeometry(layoutSupported = true))

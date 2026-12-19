@@ -70,6 +70,7 @@ internal class DesktopAppearanceCoordinator(
   }, onScopeChanged)
   val dockGlass = DockGlassSettings(scope, { framework.value.dockGlassInScope() }, onSaved)
   val padDock = PadDockSettings(scope, { framework.value.dockGlassInScope() }, onSaved)
+  val padRecents = PadRecentsSettings(scope, { framework.value.dockGlassInScope() }, onSaved)
   val launcherGlass = LauncherGlassSettings(scope, { framework.value.launcherGlassInScope() }, onSaved)
   private val _launcherRestarting = MutableStateFlow(false)
   val launcherRestarting: StateFlow<Boolean> = _launcherRestarting
@@ -119,6 +120,10 @@ internal class DesktopAppearanceCoordinator(
 
   fun readPadDockSettings() {
     scope.launch { padDock.read() }
+  }
+
+  fun readPadRecentsSettings() {
+    scope.launch { padRecents.read() }
   }
 
   fun selectDockMode(mode: DockMode) {
@@ -193,6 +198,7 @@ internal class DesktopAppearanceCoordinator(
   suspend fun readDesktopSettings(section: DesktopSection?, darkPage: DarkModePage?) {
     if (section == null || section == DesktopSection.APPEARANCE) {
       launcherLabels.read()
+      if (!isTabletLauncherDevice()) padRecents.read()
     }
     if (section == null || darkPage == DarkModePage.ICONS) launcherIconDimming.read()
     if (section == null || darkPage == DarkModePage.WALLPAPER) {
@@ -235,7 +241,8 @@ internal class DesktopAppearanceCoordinator(
     else -> homeScreenRuntime.readFailed || homeScreenRuntime.timedOut ||
       when (desktopSection) {
         DesktopSection.DOCK -> dockGlass.state.value.failed || padDock.state.value.failed || launcherGlass.state.value.failed
-        DesktopSection.APPEARANCE -> launcherLabels.state.value.failed || launcherGlass.state.value.failed
+        DesktopSection.APPEARANCE -> launcherLabels.state.value.failed || launcherGlass.state.value.failed ||
+          (!isTabletLauncherDevice() && padRecents.state.value.failed)
         DesktopSection.PERFORMANCE -> launcherPerformance.state.value.failed
         DesktopSection.DARK_MODE -> false
         else -> false
@@ -423,6 +430,7 @@ internal class DesktopAppearanceCoordinator(
     navigationBackdrop.reset()
     dockGlass.reset()
     padDock.reset()
+    padRecents.reset()
     _launcherRestarting.value = false
     _launcherRestartFailed.value = false
     launcherGlass.reset()

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pad_recents_title">タブレット風最近使ったアプリ</string>
+    <string name="pad_recents_summary">スマートフォンで2段横並びのタブレットカードと上部のすべてクリアバーを使用します。切り替えは即時反映されます。</string>
+    <string name="pad_recents_unavailable">現在のホームバージョンはタブレット風最近使ったアプリに対応していません。</string>
+    <string name="pad_recents_restart_summary">モジュール更新後はホームを一度再起動するとタブレット風最近使ったアプリが利用できます。</string>
+    <string name="desktop_pad_recents_status_title">最近使ったアプリ</string>
+    <string name="pad_recents_status_pad">タブレット風</string>
+    <string name="pad_recents_status_default">システム標準</string>
+</resources>

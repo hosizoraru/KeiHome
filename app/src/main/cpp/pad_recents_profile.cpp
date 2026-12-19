@@ -695,8 +695,9 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
     PadRecentsBranchSite recents_page_s1{}, recents_page_s2{}, recents_page_s3{};
     size_t hide_mem_info_hits = 0u;
     PadRecentsBranchSite hide_mem_info_site{};
-    size_t hide_mem_info_pad_hits = 0u;
-    PadRecentsBranchSite hide_mem_info_pad_site{};
+    size_t mem_info_pad_hits = 0u;
+    size_t mem_info_coords_site = 0u;
+    size_t mem_info_side_site = 0u;
     size_t modal_barrier_hits = 0u;
     PadRecentsBranchSite modal_barrier_site{};
     size_t recents_dock_enter_hits = 0u;
@@ -893,23 +894,33 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
             }
         }
 
-        // RecentsPageState.build.<Obx> (Pad/standard top-bar branch): force showMemoryInfo
-        // false (tbnz w0, #4, +0x268 -> SizedBox.shrink() epilogue) so Phone's top-right
-        // memory text never overlaps the Pad Clear All pill when miui_recents_show_mem_info=1.
+        // RecentsPageState.build.<Obx> (Pad/standard top-bar branch): keep Phone's native
+        // MemoryInfoWidget active when miui_recents_show_mem_info=1 and reposition its
+        // PositionedDirectional from top-end (colliding with Clear All) to top-start aligned
+        // vertically with the Pad Clear All pill (auto-mirrored in RTL, reverted live when OFF).
         if (w8 == 0xd10141efu) {
             const size_t end = FunctionEnd(im, va, 0x900u);
             if (end >= va + 0x760u) {
                 for (size_t at = va + 0x480u; at <= va + 0x540u && at + 0x20u <= end; at += 4u) {
-                    const size_t tgt = at + 0x04u + 0x268u;
+                    const size_t tbnz = at + 0x04u;
+                    const size_t tgt = tbnz + 0x268u;
                     if (Call(im, at) == rx_get_fn &&
-                        Word(im, at + 0x04u) == 0x37201340u &&  // tbnz w0, #4, +0x268
+                        Word(im, tbnz) == 0x37201340u &&  // tbnz w0, #4, +0x268
                         Call(im, at + 0x14u) == rx_get_fn &&
                         tgt + 16u <= end &&
+                        Word(im, tbnz + 0x224u) == 0xfc5c83a0u &&  // ldur d0, [x29, #-0x38]
+                        Word(im, tbnz + 0x228u) == 0xfc00f000u &&  // stur d0, [x0, #0xf] (top)
+                        Word(im, tbnz + 0x22cu) == 0xfc5b83a0u &&  // ldur d0, [x29, #-0x48] (margin)
+                        Word(im, tbnz + 0x254u) == 0xfc007020u &&  // stur d0, [x1, #7] (boxed Double)
+                        Word(im, tbnz + 0x258u) == 0xb8017001u &&  // stur w1, [x0, #0x17] (.end)
+                        Word(im, tbnz + 0x25cu) == 0xf85f83a1u &&  // ldur x1, [x29, #-8] (child)
+                        Word(im, tbnz + 0x260u) == 0xb8027001u &&  // stur w1, [x0, #0x27] (.child)
                         Word(im, tgt + 4u) == kMovX15X29 &&
                         Word(im, tgt + 8u) == kEpilogueLdp &&
                         Word(im, tgt + 12u) == kRet) {
-                        hide_mem_info_pad_site = {at + 0x04u, tgt, 0x37201340u, true};
-                        ++hide_mem_info_pad_hits;
+                        mem_info_coords_site = tbnz + 0x228u;
+                        mem_info_side_site = tbnz + 0x258u;
+                        ++mem_info_pad_hits;
                         break;
                     }
                 }
@@ -1266,7 +1277,7 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
     if (postframe_hits != 1u) return Fail(why, "RecentsPageState postFrame overlay mismatch"), PadRecentsSites{};
     if (recents_page_build_hits != 1u) return Fail(why, "RecentsPageState.build mismatch"), PadRecentsSites{};
     if (hide_mem_info_hits != 1u) return Fail(why, "RecentsPageState.build.<Obx> memoryInfo mismatch"), PadRecentsSites{};
-    if (hide_mem_info_pad_hits != 1u) return Fail(why, "RecentsPageState.build.<Obx> memoryInfoPad mismatch"), PadRecentsSites{};
+    if (mem_info_pad_hits != 1u) return Fail(why, "RecentsPageState.build.<Obx> memoryInfoPad mismatch"), PadRecentsSites{};
     if (modal_barrier_hits != 1u) return Fail(why, "_RecentsPageRoute.buildModalBarrier mismatch"), PadRecentsSites{};
     if (recents_dock_enter_hits != 1u) return Fail(why, "RecentsState.onEnter mismatch"), PadRecentsSites{};
     if (desktop_holding_hits != 1u) return Fail(why, "DesktopState.handleEvent GestureHolding mismatch"), PadRecentsSites{};
@@ -1553,6 +1564,8 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
     out.sync_recents_start = set_recents_start_fn + 0x0cu;
     out.sync_refresh_recents = sync_refresh_recents;
     out.sync_cancel_fallback = cancel_fallback_fn + 0x3cu;
+    out.mem_info_coords = mem_info_coords_site;
+    out.mem_info_side = mem_info_side_site;
 
     const PadRecentsBranchSite get_layout_site = {
         get_layout_fn + 0x44u, get_layout_fn + 0x5cu, 0x372000c1u, false};
@@ -1573,7 +1586,6 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
         AddBranch(&out, recents_page_s2, why, "RecentsPageState.build#2") &&
         AddBranch(&out, recents_page_s3, why, "RecentsPageState.build#3") &&
         AddBranch(&out, hide_mem_info_site, why, "RecentsPageState.hideMemoryInfo") &&
-        AddBranch(&out, hide_mem_info_pad_site, why, "RecentsPageState.hideMemoryInfoPad") &&
         AddBranch(&out, modal_barrier_site, why, "_RecentsPageRoute.buildModalBarrier") &&
         AddBranch(&out, recents_dock_enter_site, why, "RecentsState.onEnter#hide") &&
         AddBranch(&out, recents_dock_show_site, why, "RecentsState.onEnter#show") &&

@@ -67,6 +67,8 @@ REFRESH_LT_PC = 0x1A000
 FALL_PC = 0x1B000
 TAKE_PC = 0x1B100
 STORE_NEXT_PC = 0x1B200
+MEM_COORDS_NEXT_PC = 0x1B300
+MEM_SIDE_NEXT_PC = 0x1B400
 NULL_OBJ = 0x30000
 TRUE_OBJ = NULL_OBJ + 0x20   # bit 4 == 0
 FALSE_OBJ = NULL_OBJ + 0x30  # bit 4 == 1
@@ -94,6 +96,8 @@ struct.pack_into("<I", code, symbols["kh_pr_screen_aware_orig"], retarget_tbz_pl
 struct.pack_into("<I", code, symbols["kh_pr_screen_aware_pad"], enc_b(BASE + symbols["kh_pr_screen_aware_pad"], FALL_PC))
 struct.pack_into("<I", code, symbols["kh_pr_screen_aware_phone"], enc_b(BASE + symbols["kh_pr_screen_aware_phone"], TAKE_PC))
 struct.pack_into("<I", code, symbols["kh_pr_tail_refresh_layout"], enc_b(BASE + symbols["kh_pr_tail_refresh_layout"], REFRESH_LT_PC))
+struct.pack_into("<I", code, symbols["kh_pr_mem_coords_resume"], enc_b(BASE + symbols["kh_pr_mem_coords_resume"], MEM_COORDS_NEXT_PC))
+struct.pack_into("<I", code, symbols["kh_pr_mem_side_resume"], enc_b(BASE + symbols["kh_pr_mem_side_resume"], MEM_SIDE_NEXT_PC))
 
 # Slot 0: force_fall (`tbnz w1, #4, +0x18` -> 0x372000c1)
 s0 = symbols["kh_pr_branch_table"] + 0 * 24
@@ -221,5 +225,45 @@ set_state(0, rev=7, applied=6)
 out = run(symbols["kh_pr_sync_epilogue"], REFRESH_LT_PC, {0: NULL_OBJ, 1: 0x9999}, check_nzcv=False)
 assert out[1] == RC_THIS and out[15] == STACK_TOP + 0x10 and out[29] == CALLER_FP and out[30] == RET_PC
 assert struct.unpack("<I", vm.mem_read(APPLIED_ADDR, 4))[0] == 7
+
+# 5. MemoryInfo top-start placement (kh_pr_mem_coords & kh_pr_mem_side)
+POS_OBJ = OBJ_MEM + 1   # Dart tagged HeapObject (odd address -> raw = OBJ_MEM)
+BOXED_MARGIN = 0x44441
+SENTINEL = 0xDEADBEEF
+
+# Disabled (enabled=0): preserve stock Phone top (46.67) and margin (16.0) in .end (#0x17), leaving .start (#0xb) untouched
+set_state(0)
+vm.mem_write(OBJ_MEM, b"\x00" * 64)
+vm.mem_write(OBJ_MEM + 0x0C, struct.pack("<I", SENTINEL))  # [POS_OBJ, #0x0b] (.start)
+vm.mem_write(STACK_TOP - 0x48, struct.pack("<d", 16.0))
+vm.reg_write(arm.UC_ARM64_REG_D0, struct.unpack("<Q", struct.pack("<d", 46.67))[0])
+run(symbols["kh_pr_mem_coords"], MEM_COORDS_NEXT_PC, {0: POS_OBJ}, check_nzcv=True)
+assert struct.unpack("<d", vm.mem_read(OBJ_MEM + 0x10, 8))[0] == 46.67
+assert struct.unpack("<d", struct.pack("<Q", vm.reg_read(arm.UC_ARM64_REG_D0)))[0] == 16.0
+
+run(symbols["kh_pr_mem_side"], MEM_SIDE_NEXT_PC, {0: POS_OBJ, 1: BOXED_MARGIN}, check_nzcv=True)
+assert struct.unpack("<I", vm.mem_read(OBJ_MEM + 0x18, 4))[0] == BOXED_MARGIN   # [POS_OBJ, #0x17] (.end)
+assert struct.unpack("<I", vm.mem_read(OBJ_MEM + 0x0C, 4))[0] == SENTINEL       # [POS_OBJ, #0x0b] (.start) untouched
+
+# Enabled (enabled=1): top = 34.5 dp, start margin = orig + 8.0 (24.0 portrait / 54.0 landscape), stored into .start (#0xb) leaving .end (#0x17) untouched
+set_state(1)
+vm.mem_write(OBJ_MEM, b"\x00" * 64)
+vm.mem_write(OBJ_MEM + 0x18, struct.pack("<I", SENTINEL))
+vm.mem_write(STACK_TOP - 0x48, struct.pack("<d", 16.0))
+vm.reg_write(arm.UC_ARM64_REG_D0, struct.unpack("<Q", struct.pack("<d", 46.67))[0])
+run(symbols["kh_pr_mem_coords"], MEM_COORDS_NEXT_PC, {0: POS_OBJ}, check_nzcv=True)
+assert struct.unpack("<d", vm.mem_read(OBJ_MEM + 0x10, 8))[0] == 34.5
+assert struct.unpack("<d", struct.pack("<Q", vm.reg_read(arm.UC_ARM64_REG_D0)))[0] == 24.0
+
+# Landscape cutout margin preservation (e.g. cutout 30.0 + 16.0 = 46.0 -> 54.0)
+vm.mem_write(STACK_TOP - 0x48, struct.pack("<d", 46.0))
+vm.reg_write(arm.UC_ARM64_REG_D0, struct.unpack("<Q", struct.pack("<d", 0.0))[0])
+run(symbols["kh_pr_mem_coords"], MEM_COORDS_NEXT_PC, {0: POS_OBJ}, check_nzcv=True)
+assert struct.unpack("<d", vm.mem_read(OBJ_MEM + 0x10, 8))[0] == 34.5
+assert struct.unpack("<d", struct.pack("<Q", vm.reg_read(arm.UC_ARM64_REG_D0)))[0] == 54.0
+
+run(symbols["kh_pr_mem_side"], MEM_SIDE_NEXT_PC, {0: POS_OBJ, 1: BOXED_MARGIN}, check_nzcv=True)
+assert struct.unpack("<I", vm.mem_read(OBJ_MEM + 0x0C, 4))[0] == BOXED_MARGIN   # [POS_OBJ, #0x0b] (.start)
+assert struct.unpack("<I", vm.mem_read(OBJ_MEM + 0x18, 4))[0] == SENTINEL       # [POS_OBJ, #0x17] (.end) untouched
 
 print("All Pad Recents ARM64 Unicorn tests passed!")

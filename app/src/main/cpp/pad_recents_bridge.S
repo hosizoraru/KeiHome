@@ -13,6 +13,7 @@
 .global kh_pr_branch_table, kh_pr_store_table
 .global kh_pr_screen_aware, kh_pr_screen_aware_orig, kh_pr_screen_aware_pad, kh_pr_screen_aware_phone
 .global kh_pr_sync_start, kh_pr_sync_epilogue, kh_pr_tail_refresh_layout
+.global kh_pr_mem_coords, kh_pr_mem_coords_resume, kh_pr_mem_side, kh_pr_mem_side_resume
 
 kh_pr_start:
 
@@ -116,7 +117,43 @@ kh_pr_tail_refresh_layout:
     ldp x29, x30, [x15], #0x10
     ret
 
+// Reposition Phone MemoryInfoWidget when Pad Recents is enabled:
+//   - top = 34.5 dp (visual centerY ~= 60.7 dp, matching Pad Clear All pill centerY)
+//   - start margin = orig_margin + 8.0 dp (24.0 dp portrait / cutout + 24.0 dp landscape)
+// Preserves NZCV and all Dart ABI registers (x15/x18-x30/v8-v15); d16 is caller-saved scratch.
+kh_pr_mem_coords:
+    ldr x16, .Lenabled_ptr
+    ldar w16, [x16]
+    cbz w16, 4f
+    ldr d0, .Lmem_top_val
+    stur d0, [x0, #0xf]
+    ldur d0, [x29, #-0x48]
+    fmov d16, #8.0
+    fadd d0, d0, d16
+    b .Lmem_coords_resume
+4:  stur d0, [x0, #0xf]
+    ldur d0, [x29, #-0x48]
+kh_pr_mem_coords_resume:
+.Lmem_coords_resume:
+    nop
+
+// Route boxed horizontal margin into PositionedDirectional.start (#0xb) when Pad Recents is ON
+// (leaving .end #0x17 null so LTR places MemoryInfo top-left and RTL mirrors it top-right),
+// or preserve original .end (#0x17) when OFF.
+kh_pr_mem_side:
+    ldr x16, .Lenabled_ptr
+    ldar w16, [x16]
+    cbz w16, 5f
+    stur w1, [x0, #0xb]
+    b .Lmem_side_resume
+5:  stur w1, [x0, #0x17]
+kh_pr_mem_side_resume:
+.Lmem_side_resume:
+    nop
+
 .balign 8
+.Lmem_top_val:
+    .double 34.5
 kh_pr_enabled_ptr:
 .Lenabled_ptr:
     .quad 0

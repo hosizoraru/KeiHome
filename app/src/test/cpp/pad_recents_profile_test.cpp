@@ -140,6 +140,8 @@ int main(int argc, char** argv) {
         add_unique(sites.sync_recents_start, "sync_recents_start");
         add_unique(sites.sync_refresh_recents, "sync_refresh_recents");
         add_unique(sites.sync_cancel_fallback, "sync_cancel_fallback");
+        add_unique(sites.mem_info_coords, "mem_info_coords");
+        add_unique(sites.mem_info_side, "mem_info_side");
         for (size_t b = 0; b < sites.branch_count; ++b) {
             add_unique(sites.branches[b].site, "branch_site");
         }
@@ -183,15 +185,18 @@ int main(int argc, char** argv) {
             }
         }
 
-        // Fail-closed mutation probes on required sites (including DesktopState#GestureHolding & setNavigationBarBackground).
+        // Fail-closed mutation probes on required sites (including MemoryInfo placement,
+        // DesktopState#GestureHolding & setNavigationBarBackground).
         std::vector<size_t> probes = {
             sites.screen_aware.site,
             sites.sync_recents_start,
             sites.sync_refresh_recents,
             sites.sync_cancel_fallback,
+            sites.mem_info_coords,
+            sites.mem_info_side,
             sites.branches[0].site,
+            sites.branches[12].site,
             sites.branches[13].site,
-            sites.branches[14].site,
             sites.branches[sites.branch_count / 2u].site,
             sites.stores[0].site,
         };

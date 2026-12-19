@@ -40,6 +40,13 @@ struct PadRecentsSites {
     size_t sync_refresh_recents = 0u;    // RecentsViewController.refreshRecents epilogue mov x15, x29
     size_t sync_cancel_fallback = 0u;    // RecentsViewController.cancelHomeToRecentsFallbackTimer epilogue mov x15, x29
 
+    // Phone MemoryInfoWidget top-start placement inside RecentsPageState.build.<Obx>:
+    // aligns MemoryInfo vertically with the Pad Clear All pill on the start side (left in LTR,
+    // right in RTL) while preserving system miui_recents_show_mem_info, AnimatedOpacity, and
+    // live toggle-OFF restoration.
+    size_t mem_info_coords = 0u;         // stur d0, [x0, #0xf] (+4: ldur d0, [x29, #-0x48])
+    size_t mem_info_side = 0u;           // stur w1, [x0, #0x17] (PositionedDirectional.end -> .start)
+
     // Standard tbz/tbnz branch sites (required + version-conditional optional sites).
     PadRecentsBranchSite branches[kPadRecentsMaxBranchSites]{};
     size_t branch_count = 0u;
@@ -51,6 +58,7 @@ struct PadRecentsSites {
     explicit operator bool() const {
         if (!screen_aware || !layout_config_ret || !refresh_layout_type ||
             !sync_recents_start || !sync_refresh_recents || !sync_cancel_fallback ||
+            !mem_info_coords || !mem_info_side ||
             branch_count == 0u || branch_count > kPadRecentsMaxBranchSites ||
             store_count == 0u || store_count > kPadRecentsMaxStoreSites) {
             return false;

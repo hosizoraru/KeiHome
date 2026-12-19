@@ -102,15 +102,15 @@ struct.pack_into("<I", code, s0 + 0x0C, retarget_tbz_plus8(0x372000C1))
 struct.pack_into("<I", code, s0 + 0x10, enc_b(BASE + s0 + 0x10, FALL_PC))
 struct.pack_into("<I", code, s0 + 0x14, enc_b(BASE + s0 + 0x14, TAKE_PC))
 
-# Slot 52: force_take (`tbz w0, #4, +0x10` -> 0x36200080)
-s51 = symbols["kh_pr_branch_table"] + 52 * 24
+# Slot 70: force_take (`tbz w1, #4, +0x74` -> 0x362003a1, DesktopState.handleEvent GestureHolding)
+s51 = symbols["kh_pr_branch_table"] + 70 * 24
 struct.pack_into("<I", code, s51 + 0x08, 0x35000070)  # cbnz w16, +12
-struct.pack_into("<I", code, s51 + 0x0C, retarget_tbz_plus8(0x36200080))
+struct.pack_into("<I", code, s51 + 0x0C, retarget_tbz_plus8(0x362003A1))
 struct.pack_into("<I", code, s51 + 0x10, enc_b(BASE + s51 + 0x10, FALL_PC))
 struct.pack_into("<I", code, s51 + 0x14, enc_b(BASE + s51 + 0x14, TAKE_PC))
 
-# Slot 53 (last slot): force_take_when_off (`tbnz w0, #4, +0x188` -> 0x372005c0, RecentsState.onEnter)
-s53 = symbols["kh_pr_branch_table"] + 53 * 24
+# Slot 71 (last slot of 72): force_take_when_off (`tbnz w0, #4, +0x188` -> 0x372005c0, RecentsState.onEnter)
+s53 = symbols["kh_pr_branch_table"] + 71 * 24
 struct.pack_into("<I", code, s53 + 0x08, 0x34000070)  # cbz w16, +12
 struct.pack_into("<I", code, s53 + 0x0C, retarget_tbz_plus8(0x372005C0))
 struct.pack_into("<I", code, s53 + 0x10, enc_b(BASE + s53 + 0x10, FALL_PC))
@@ -164,20 +164,20 @@ def run(start_off: int, stop_pc: int, regs=None, check_nzcv=True, saved_lr=RET_P
     return {k: vm.reg_read(getattr(arm, f"UC_ARM64_REG_X{k}")) for k in (0, 1, 2, 3, 15, 29, 30)}
 
 
-# 1. Branch slots: force_fall (slot 0), force_take (slot 52), force_take_when_off (slot 53)
+# 1. Branch slots: force_fall (slot 0), force_take (slot 70), force_take_when_off (slot 71)
 set_state(0)
 run(s0, FALL_PC, {1: TRUE_OBJ})
 run(s0, TAKE_PC, {1: FALSE_OBJ})
-run(s51, TAKE_PC, {0: TRUE_OBJ})
-run(s51, FALL_PC, {0: FALSE_OBJ})
+run(s51, TAKE_PC, {1: TRUE_OBJ})
+run(s51, FALL_PC, {1: FALSE_OBJ})
 run(s53, TAKE_PC, {0: TRUE_OBJ})   # disabled -> force belowScreen() even when gesture nav is on!
 run(s53, TAKE_PC, {0: FALSE_OBJ})
 
 set_state(1)
 run(s0, FALL_PC, {1: TRUE_OBJ})
 run(s0, FALL_PC, {1: FALSE_OBJ})   # forced fallthrough -> Pad!
-run(s51, TAKE_PC, {0: TRUE_OBJ})
-run(s51, TAKE_PC, {0: FALSE_OBJ})  # forced take -> Pad!
+run(s51, TAKE_PC, {1: TRUE_OBJ})
+run(s51, TAKE_PC, {1: FALSE_OBJ})  # forced take -> skip GestureHolding alpha=0.0 fade!
 run(s53, FALL_PC, {0: TRUE_OBJ})   # enabled + gesture nav -> show Pad Dock in Recents!
 run(s53, TAKE_PC, {0: FALSE_OBJ})  # enabled + 3-button nav -> keep native hide!
 

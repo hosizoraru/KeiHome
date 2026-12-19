@@ -158,6 +158,7 @@ int main(int argc, char** argv) {
                 dock.handle_down, dock.build_tag, dock.start_app, dock.start_app_pre,
                 dock.cell_width_fold, dock.cell_width_pad, dock.cancel_uninstall,
                 dock.calc_height, dock.calc_hpad,
+                dock.handle_pan_down, dock.ovl_hs_type, dock.ovl_hs_skip,
             };
             if (dock.hit_test != 0u) dock_sites.push_back(dock.hit_test);
             if (dock.floating) {
@@ -169,6 +170,10 @@ int main(int argc, char** argv) {
                 dock_sites.push_back(dock.floating.dock_exists);
                 dock_sites.push_back(dock.floating.has_floating);
                 dock_sites.push_back(dock.floating.track_anim);
+                dock_sites.push_back(dock.floating.qs_horiz);
+                dock_sites.push_back(dock.floating.qs_set);
+                if (dock.floating.non_gest != 0u) dock_sites.push_back(dock.floating.non_gest);
+                if (dock.floating.vel_enabled != 0u) dock_sites.push_back(dock.floating.vel_enabled);
             }
             for (size_t ds : dock_sites) {
                 if (pr_sites.count(ds) != 0u) {
@@ -178,13 +183,15 @@ int main(int argc, char** argv) {
             }
         }
 
-        // Fail-closed mutation probes on required sites.
+        // Fail-closed mutation probes on required sites (including DesktopState#GestureHolding & setNavigationBarBackground).
         std::vector<size_t> probes = {
             sites.screen_aware.site,
             sites.sync_recents_start,
             sites.sync_refresh_recents,
             sites.sync_cancel_fallback,
             sites.branches[0].site,
+            sites.branches[13].site,
+            sites.branches[14].site,
             sites.branches[sites.branch_count / 2u].site,
             sites.stores[0].site,
         };

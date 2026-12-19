@@ -26,7 +26,7 @@ struct PadRecentsStoreSite {
 };
 
 // Maximum slots allocated in pad_recents_bridge.S (.rodata.pad_recents).
-constexpr size_t kPadRecentsMaxBranchSites = 56u;
+constexpr size_t kPadRecentsMaxBranchSites = 72u;
 constexpr size_t kPadRecentsMaxStoreSites = 4u;
 
 struct PadRecentsSites {

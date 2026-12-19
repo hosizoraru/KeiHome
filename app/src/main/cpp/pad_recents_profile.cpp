@@ -338,6 +338,10 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
     PadRecentsBranchSite build_anim_item_s1{}, build_anim_item_s2{};
     size_t slide_anim_hits = 0u;
     PadRecentsBranchSite slide_anim_site{};
+    size_t task_header_build_hits = 0u;
+    PadRecentsBranchSite task_header_build_site{};
+    size_t task_header_content_hits = 0u;
+    PadRecentsBranchSite task_header_gap_site{}, task_header_icon_site{};
 
     index.VisitEntries([&](size_t va, uint32_t w8) {
         // DeviceConfig.getScreenAwareDeviceType (exact 0x144 bytes).
@@ -601,6 +605,39 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
             }
         }
 
+        // Optional (8593+): _TaskHeaderWidgetState.build (5.0dp vs 6.0dp bottom spacing).
+        if ((w8 == 0xd10081efu || w8 == 0xd10061efu || w8 == 0xd100a1efu) &&
+            Word(im, va + 0x1cu) == 0xd28000a1u) {  // mov x1, #5 (closure context)
+            const size_t end = FunctionEnd(im, va, 0x260u);
+            PadRecentsBranchSite br{};
+            if (FindIsPadBranch(im, va, va + 0x80u, (va + 0x120u < end ? va + 0x120u : end),
+                                off_is_pad, dc_slot, inst_find_fn, kTbnzOp, false, &br) &&
+                br.site + 4u < end && Word(im, br.site + 4u) == 0x1e629000u &&  // fmov d0, #5.0
+                br.target + 4u <= end && Word(im, br.target) == 0x1e631000u) {  // fmov d0, #6.0
+                task_header_build_site = br;
+                ++task_header_build_hits;
+            }
+        }
+
+        // Optional (8593+): _TaskHeaderWidgetState._buildHeaderContent (icon-title gap 5dp vs 12dp; icon size).
+        if (w8 == 0xd10161efu || w8 == 0xd10141efu || w8 == 0xd10181efu) {
+            const size_t end = FunctionEnd(im, va, 0x600u);
+            if (end >= va + 0x380u) {
+                PadRecentsBranchSite s1{}, s2{};
+                if (FindIsPadBranch(im, va, va + 0x100u, va + 0x200u, off_is_pad, dc_slot,
+                                    inst_find_fn, kTbnzOp, false, &s1) &&
+                    s1.site + 4u < end && Word(im, s1.site + 4u) == 0x1e629003u &&  // fmov d3, #5.0
+                    s1.target + 4u <= end && Word(im, s1.target) == 0x1e651003u &&  // fmov d3, #12.0
+                    FindIsPadBranch(im, va, s1.site + 0x40u, va + 0x2c0u, off_is_pad, dc_slot,
+                                    inst_find_fn, kTbnzOp, false, &s2) &&
+                    s2.target + 4u <= end && Word(im, s2.target) == 0x1e67d002u) {  // fmov d2, #30.0
+                    task_header_gap_site = s1;
+                    task_header_icon_site = s2;
+                    ++task_header_content_hits;
+                }
+            }
+        }
+
         return true;
     });
 
@@ -628,6 +665,8 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
     if (drag_end_hits != 1u) return Fail(why, "_TaskWidgetState._handleDragEndVertical mismatch"), PadRecentsSites{};
     if (build_anim_item_hits > 1u) return Fail(why, "ambiguous _buildAnimatedItem"), PadRecentsSites{};
     if (slide_anim_hits > 1u) return Fail(why, "ambiguous _onSlideAnimationStatus"), PadRecentsSites{};
+    if (task_header_build_hits > 1u) return Fail(why, "ambiguous _TaskHeaderWidgetState.build"), PadRecentsSites{};
+    if (task_header_content_hits > 1u) return Fail(why, "ambiguous _TaskHeaderWidgetState._buildHeaderContent"), PadRecentsSites{};
 
     // Extract _TaskWidgetState._buildOpacityScaleTransform site directly from opacity_scale_fn.
     PadRecentsBranchSite opacity_scale_site{};
@@ -662,6 +701,10 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
     PadRecentsBranchSite modal_barrier_site{};
     size_t recents_dock_enter_hits = 0u;
     PadRecentsBranchSite recents_dock_enter_site{}, recents_dock_show_site{};
+    size_t desktop_holding_hits = 0u;
+    PadRecentsBranchSite desktop_holding_site{};
+    size_t nav_bar_bg_hits = 0u;
+    PadRecentsBranchSite nav_bar_bg_site{};
     size_t empty_init_hits = 0u;
     PadRecentsBranchSite empty_init_site{};
     size_t empty_build_hits = 0u;
@@ -905,6 +948,70 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
             recents_dock_enter_site = {va + 0xd0u, va + 0x188u, 0x372005c0u, false, true};
             recents_dock_show_site = {va + 0xd8u, va + 0x138u, 0x37200300u, false, false};
             ++recents_dock_enter_hits;
+        }
+
+        // DesktopState.handleEvent (GestureHolding): when Floating Dock is OFF (isWindowCreated == false),
+        // stock Phone fades Dock alpha -> 0.0 during Home -> Hold -> Recents and fades back in on release.
+        // Force-take `tbz w1, #4, ret_true` while Pad Recents is enabled so Pad Dock stays continuously
+        // visible throughout Home -> Hold -> Recents (matching HyperOS Pad), while still hiding in Stock Phone Recents.
+        if (w8 == 0xd10181efu || w8 == 0xd10161efu || w8 == 0xd101a1efu) {
+            const size_t end = FunctionEnd(im, va, 0xc00u);
+            if (end >= va + 0x500u) {
+                for (size_t at = va + 0x100u; at + 0x80u <= end; at += 4u) {
+                    if (Word(im, at) != 0xb840f001u ||      // ldur w1, [x0, #0xf] (isWindowCreated)
+                        Word(im, at + 4u) != 0x8b1c8021u) { // add x1, x1, x28, lsl #32
+                        continue;
+                    }
+                    const size_t tgt = DecodeTbz14(im, at + 8u, kTbzOp, 1u, 4u);
+                    if (tgt <= at + 0x50u || tgt > at + 0xb0u || tgt + 16u > end) continue;
+                    if (Word(im, tgt) != 0x910082c0u ||     // add x0, x22, #0x20 (return true)
+                        Word(im, tgt + 4u) != kMovX15X29 ||
+                        Word(im, tgt + 8u) != kEpilogueLdp ||
+                        Word(im, tgt + 12u) != kRet) {
+                        continue;
+                    }
+                    bool has_save_alpha = false;
+                    bool has_eor = false;
+                    for (size_t p = at + 12u; p + 8u < tgt; p += 4u) {
+                        if (Word(im, p) == 0xfc417000u && Word(im, p + 8u) == 0xfc01b000u) {
+                            has_save_alpha = true;
+                        }
+                        if (Word(im, p) == 0xd27c0001u) has_eor = true;
+                    }
+                    if (has_save_alpha && has_eor) {
+                        desktop_holding_site = {at + 8u, tgt, Word(im, at + 8u), true, false};
+                        ++desktop_holding_hits;
+                        break;
+                    }
+                }
+            }
+        }
+
+        // RecentsViewController.setNavigationBarBackground (0x14c): skip Phone's bottom navigation-bar
+        // contrast scrim when Pad Recents is enabled so Pad Dock at the bottom of Recents stays clear.
+        if ((w8 == 0xd10061efu || w8 == 0xd10041efu) &&
+            Word(im, va + 0x0cu) == 0xf81f83a1u &&
+            Word(im, va + 0x10u) == 0xf81f03a2u) {
+            const size_t end = FunctionEnd(im, va, 0x200u);
+            if (end >= va + 0xe0u && end <= va + 0x1a0u) {
+                PadRecentsBranchSite br{};
+                if (FindIsPadBranch(im, va, va + 0x40u, va + 0x70u, off_is_pad, dc_slot,
+                                    inst_find_fn, kTbnzOp, false, &br) &&
+                    br.target == br.site + 0x14u &&
+                    Word(im, br.site + 0x04u) == kMovX0Null &&
+                    Word(im, br.site + 0x08u) == kMovX15X29 &&
+                    Word(im, br.site + 0x0cu) == kEpilogueLdp &&
+                    Word(im, br.site + 0x10u) == kRet) {
+                    for (size_t p = br.target; p + 8u <= end; p += 4u) {
+                        if (Word(im, p) == 0xf85f03a0u &&      // ldur x0, [x29, #-0x10]
+                            Word(im, p + 4u) == 0x37200080u) { // tbnz w0, #4, +0x10
+                            nav_bar_bg_site = br;
+                            ++nav_bar_bg_hits;
+                            break;
+                        }
+                    }
+                }
+            }
         }
 
         // _RecentsEmptyWidgetState.initState.
@@ -1162,6 +1269,8 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
     if (hide_mem_info_pad_hits != 1u) return Fail(why, "RecentsPageState.build.<Obx> memoryInfoPad mismatch"), PadRecentsSites{};
     if (modal_barrier_hits != 1u) return Fail(why, "_RecentsPageRoute.buildModalBarrier mismatch"), PadRecentsSites{};
     if (recents_dock_enter_hits != 1u) return Fail(why, "RecentsState.onEnter mismatch"), PadRecentsSites{};
+    if (desktop_holding_hits != 1u) return Fail(why, "DesktopState.handleEvent GestureHolding mismatch"), PadRecentsSites{};
+    if (nav_bar_bg_hits != 1u) return Fail(why, "RecentsViewController.setNavigationBarBackground mismatch"), PadRecentsSites{};
     if (empty_init_hits != 1u) return Fail(why, "_RecentsEmptyWidgetState.initState mismatch"), PadRecentsSites{};
     if (empty_build_hits != 1u) return Fail(why, "_RecentsEmptyWidgetState.build mismatch"), PadRecentsSites{};
     if (do_clear_hits != 1u) return Fail(why, "RecentsViewController.doClearAnim mismatch"), PadRecentsSites{};
@@ -1468,6 +1577,8 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
         AddBranch(&out, modal_barrier_site, why, "_RecentsPageRoute.buildModalBarrier") &&
         AddBranch(&out, recents_dock_enter_site, why, "RecentsState.onEnter#hide") &&
         AddBranch(&out, recents_dock_show_site, why, "RecentsState.onEnter#show") &&
+        AddBranch(&out, desktop_holding_site, why, "DesktopState.handleEvent#GestureHolding") &&
+        AddBranch(&out, nav_bar_bg_site, why, "RecentsViewController.setNavigationBarBackground") &&
         AddBranch(&out, do_clear_site, why, "RecentsViewController.doClearAnim") &&
         AddBranch(&out, clear_btn_sites[0], why, "_RecentsClearAllButtonState#1") &&
         AddBranch(&out, clear_btn_sites[1], why, "_RecentsClearAllButtonState#2") &&
@@ -1536,6 +1647,16 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
     if (start_push_s2 &&
         !AddBranch(&out, start_push_s2, why, "TaskFlightAnimationDriver.startPush#2")) {
         return {};
+    }
+    if (task_header_build_hits == 1u &&
+        !AddBranch(&out, task_header_build_site, why, "_TaskHeaderWidgetState.build")) {
+        return {};
+    }
+    if (task_header_content_hits == 1u) {
+        if (!AddBranch(&out, task_header_gap_site, why, "_TaskHeaderWidgetState._buildHeaderContent#gap") ||
+            !AddBranch(&out, task_header_icon_site, why, "_TaskHeaderWidgetState._buildHeaderContent#icon")) {
+            return {};
+        }
     }
 
     if (!out) {

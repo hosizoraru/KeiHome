@@ -132,6 +132,9 @@ internal data class AiHdIconEnvironmentSnapshot(
   val taiyiAsset: TaiyiIconIsrAsset? = null,
   val legacyFallback: LegacyVendorFallbackAsset? = null,
   val generatedEntries: List<AiHdIconSystemEntry> = emptyList(),
+  val cloudBlacklist: List<String> = emptyList(),
+  val secretBlacklist: List<String> = emptyList(),
+  val exclusionsProbed: Boolean = false,
   val probedAtMs: Long = 0L,
 ) {
   val cloudDisabled: Boolean get() = (statusPropRaw and STATUS_CLOUD_DISABLED_BIT) != 0
@@ -165,6 +168,9 @@ internal data class AiHdIconEnvironmentSnapshot(
     put("taiyiAsset", taiyiAsset?.toJson() ?: JSONObject.NULL)
     put("legacyFallback", legacyFallback?.toJson() ?: JSONObject.NULL)
     put("generatedEntries", JSONArray().apply { generatedEntries.forEach { put(it.toJson()) } })
+    put("cloudBlacklist", JSONArray().apply { cloudBlacklist.forEach { put(it) } })
+    put("secretBlacklist", JSONArray().apply { secretBlacklist.forEach { put(it) } })
+    put("exclusionsProbed", exclusionsProbed)
     put("probedAtMs", probedAtMs)
   }.toString()
 
@@ -176,6 +182,7 @@ internal data class AiHdIconEnvironmentSnapshot(
     const val AI_ICON_DIR = "/data/system/theme/ai_icon"
     const val AI_ICON_TARGET_SIZE_PX = 268
     const val PACK_LOW_RES_MAX_PX = 192
+    const val MAX_EXCLUSION_PACKAGES = 2048
     const val LEGACY_VENDOR_LIB = "/vendor/lib64/libAIHDIcon.so"
     const val LEGACY_VENDOR_MODEL = "/vendor/data/model/realesr_8850_fp16_qnn2.33.0.minn"
     val DEFAULT_TAIYI_ROOTS = listOf(
@@ -196,6 +203,15 @@ internal data class AiHdIconEnvironmentSnapshot(
             }
           }
         }
+        fun decodePackageList(key: String): List<String> {
+          val arr = json.optJSONArray(key) ?: return emptyList()
+          return buildList {
+            for (index in 0 until minOf(arr.length(), MAX_EXCLUSION_PACKAGES)) {
+              val pkg = arr.optString(index)
+              if (NavigationBackdropPreferences.validPackage(pkg)) add(pkg)
+            }
+          }.distinct().sorted()
+        }
         AiHdIconEnvironmentSnapshot(
           nativeFeatureSupported = json.optBoolean("nativeFeatureSupported", false),
           unlockRequested = json.optBoolean("unlockRequested", false),
@@ -206,6 +222,9 @@ internal data class AiHdIconEnvironmentSnapshot(
           taiyiAsset = TaiyiIconIsrAsset.fromJson(json.optJSONObject("taiyiAsset")),
           legacyFallback = LegacyVendorFallbackAsset.fromJson(json.optJSONObject("legacyFallback")),
           generatedEntries = entries,
+          cloudBlacklist = decodePackageList("cloudBlacklist"),
+          secretBlacklist = decodePackageList("secretBlacklist"),
+          exclusionsProbed = json.optBoolean("exclusionsProbed", false),
           probedAtMs = json.optLong("probedAtMs", 0L),
         )
       }.getOrNull()
@@ -415,6 +434,15 @@ internal object AiHdIconAssetProbe {
   }.getOrNull()
 }
 
+internal enum class AiHdIconExcludeReason {
+  BLACKLIST,
+  CLOUD_BLACKLIST,
+  SECRET_BLACKLIST,
+  DEVELOPER_OPT_OUT,
+  MULTIPLE_ALIASES,
+  OEM_SKIPPED,
+}
+
 /**
  * Mirrors HyperOS `IconCustomizer.isNeedSuperResolution` + `MiuiAiHdIconManager.d2ok` rules so the
  * KeiHome UI can classify installed user apps into generated / eligible / already-HD / excluded.
@@ -422,6 +450,14 @@ internal object AiHdIconAssetProbe {
 internal object AiHdIconOemRules {
   const val META_ALLOW_SYSTEM_HD_ICON = "com.xiaomi.ALLOW_SYSTEM_HD_ICON"
   const val HD_THRESHOLD_DP = 128f
+  const val FLAG_SYSTEM = 0x1
+  const val FLAG_UPDATED_SYSTEM_APP = 0x80
+
+  internal data class EligibilityAssessment(
+    val eligible: Boolean,
+    val alreadyHd: Boolean = false,
+    val excludeReason: AiHdIconExcludeReason? = null,
+  )
 
   /** Exact hardcoded package blacklist from `MiuiAiHdIconManager.<clinit>()`. */
   val HARDCODED_BLACKLIST: Set<String> = setOf(
@@ -465,10 +501,47 @@ internal object AiHdIconOemRules {
     "csii.com.qny",
   )
 
+  fun isUserInstalledApp(sourceDir: String?, applicationFlags: Int): Boolean =
+    sourceDir?.startsWith("/data/app/") == true &&
+      (applicationFlags and FLAG_SYSTEM) == 0 &&
+      (applicationFlags and FLAG_UPDATED_SYSTEM_APP) == 0
+
   fun isPackRasterLowRes(widthPx: Int, heightPx: Int): Boolean =
     widthPx in 1..AiHdIconEnvironmentSnapshot.PACK_LOW_RES_MAX_PX &&
       heightPx in 1..AiHdIconEnvironmentSnapshot.PACK_LOW_RES_MAX_PX
 
   fun isApkBitmapLowRes(bitmapWidthPx: Int, bitmapDensity: Int, thresholdPx: Int): Boolean =
     bitmapWidthPx > 0 && (bitmapDensity == 0 || bitmapWidthPx < thresholdPx)
+
+  fun assessEligibility(
+    packageName: String,
+    isUserInstalled: Boolean,
+    devAllowed: Boolean,
+    hasLauncherAlias: Boolean,
+    isAdaptiveOrVectorOrNull: Boolean,
+    bitmapWidthPx: Int,
+    bitmapDensity: Int,
+    hdThresholdPx: Int,
+    cloudBlacklist: Set<String> = emptySet(),
+    secretBlacklist: Set<String> = emptySet(),
+    oemSkipped: Boolean = false,
+  ): EligibilityAssessment = when {
+    packageName in HARDCODED_BLACKLIST ->
+      EligibilityAssessment(eligible = false, excludeReason = AiHdIconExcludeReason.BLACKLIST)
+    packageName in cloudBlacklist ->
+      EligibilityAssessment(eligible = false, excludeReason = AiHdIconExcludeReason.CLOUD_BLACKLIST)
+    packageName in secretBlacklist ->
+      EligibilityAssessment(eligible = false, excludeReason = AiHdIconExcludeReason.SECRET_BLACKLIST)
+    !isUserInstalled ->
+      EligibilityAssessment(eligible = false, excludeReason = AiHdIconExcludeReason.OEM_SKIPPED)
+    !devAllowed ->
+      EligibilityAssessment(eligible = false, excludeReason = AiHdIconExcludeReason.DEVELOPER_OPT_OUT)
+    hasLauncherAlias ->
+      EligibilityAssessment(eligible = false, excludeReason = AiHdIconExcludeReason.MULTIPLE_ALIASES)
+    isAdaptiveOrVectorOrNull || !isApkBitmapLowRes(bitmapWidthPx, bitmapDensity, hdThresholdPx) ->
+      EligibilityAssessment(eligible = false, alreadyHd = true)
+    oemSkipped ->
+      EligibilityAssessment(eligible = false, excludeReason = AiHdIconExcludeReason.OEM_SKIPPED)
+    else -> EligibilityAssessment(eligible = true)
+  }
 }

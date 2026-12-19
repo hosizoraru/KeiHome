@@ -40,6 +40,9 @@ internal class ThemeBridgeDispatcher(
     runCatching { output.close() }
     ThemeAiIconUpscaler.BatchResult(false, 0, 0, "AI icon upscaler unavailable")
   },
+  private val readAiIconExclusions: (Context) -> ThemeAiIconUpscaler.OemExclusions = {
+    ThemeAiIconUpscaler.OemExclusions()
+  },
 ) {
   fun createBinder(native: IBinder, context: Context): IBinder = object : Binder() {
     init { attachInterface(null, ThemeIconImportRuntime.PC_DESCRIPTOR) }
@@ -80,6 +83,8 @@ internal class ThemeBridgeDispatcher(
           handlePruneSupersededIcons(native, context, data, reply, flags)
         ThemeIconImportRuntime.UPSCALE_AI_ICON_BATCH ->
           handleUpscaleAiIconBatch(context, data, reply, flags)
+        ThemeIconImportRuntime.READ_AI_ICON_EXCLUSIONS ->
+          handleReadAiIconExclusions(context, data, reply, flags)
         2, 5 -> native.transact(code, data, reply, flags)
         else -> throw SecurityException("Unsupported Themes import bridge transaction")
       }
@@ -323,6 +328,23 @@ internal class ThemeBridgeDispatcher(
     if (!result.ok) {
       out.writeString(result.error?.take(240) ?: "AI icon upscale failed")
     }
+    return true
+  }
+
+  private fun handleReadAiIconExclusions(
+    context: Context,
+    data: Parcel,
+    reply: Parcel?,
+    flags: Int,
+  ): Boolean {
+    val out = requireSyncGrant(flags, data, reply, "AI icon exclusions require a synchronous reply")
+    require(data.dataAvail() == 0)
+    val exclusions = runCatching { readAiIconExclusions(context) }
+      .getOrDefault(ThemeAiIconUpscaler.OemExclusions())
+    out.writeNoException()
+    out.writeInt(1)
+    out.writeStringList(exclusions.cloudBlacklist)
+    out.writeStringList(exclusions.secretBlacklist)
     return true
   }
 

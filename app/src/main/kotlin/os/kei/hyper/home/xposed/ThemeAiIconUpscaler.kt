@@ -46,6 +46,36 @@ internal object ThemeAiIconUpscaler {
     val error: String? = null,
   )
 
+  internal data class OemExclusions(
+    val cloudBlacklist: List<String> = emptyList(),
+    val secretBlacklist: List<String> = emptyList(),
+  )
+
+  /**
+   * Reads `ThemeManager`'s live cloud and secret-code AI HD icon blacklists matching
+   * `MiuiAiHdIconManager.l()` (`ai_hd_icon_cloud` / `cloudBlacklist`) and `r()`
+   * (`ai_hd_icon` / `secretCodeBlacklist`).
+   */
+  fun readOemExclusions(context: Context): OemExclusions {
+    val appContext = context.applicationContext ?: context
+    fun readSet(prefsName: String, key: String): List<String> = runCatching {
+      @Suppress("DEPRECATION")
+      appContext.getSharedPreferences(prefsName, Context.MODE_MULTI_PROCESS)
+        .getStringSet(key, null)
+        .orEmpty()
+        .asSequence()
+        .filter { os.kei.hyper.home.data.NavigationBackdropPreferences.validPackage(it) }
+        .distinct()
+        .sorted()
+        .take(os.kei.hyper.home.data.AiHdIconEnvironmentSnapshot.MAX_EXCLUSION_PACKAGES)
+        .toList()
+    }.getOrDefault(emptyList())
+    return OemExclusions(
+      cloudBlacklist = readSet("ai_hd_icon_cloud", "cloudBlacklist"),
+      secretBlacklist = readSet("ai_hd_icon", "secretCodeBlacklist"),
+    )
+  }
+
   private data class ReflectedAiUtils(
     val isFeatureSupported: Method?,
     val loadModel: Method,

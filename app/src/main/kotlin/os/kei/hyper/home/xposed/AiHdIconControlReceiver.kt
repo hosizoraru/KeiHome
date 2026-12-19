@@ -99,6 +99,7 @@ internal class AiHdIconControlReceiver(
               AiHdIconProtocol.OP_GENERATE_APPS -> dispatchAsync(context, intent, op, this, ::accepting)
               AiHdIconProtocol.OP_SYNC_SYSTEM_ICONS -> dispatchAsync(context, intent, op, this, ::accepting)
               AiHdIconProtocol.OP_UPSCALE_PACK_BATCH -> dispatchAsync(context, intent, op, this, ::accepting)
+              AiHdIconProtocol.OP_QUERY_EXCLUSIONS -> dispatchAsync(context, intent, op, this, ::accepting)
             }
           }
         } catch (failure: Exception) {
@@ -251,6 +252,8 @@ internal class AiHdIconControlReceiver(
                   runSyncSystemIcons(context, requestId!!, token!!, accepting)
                 AiHdIconProtocol.OP_UPSCALE_PACK_BATCH ->
                   runUpscalePackBatch(context, requestId!!, token!!, targetSize, accepting)
+                AiHdIconProtocol.OP_QUERY_EXCLUSIONS ->
+                  runQueryExclusions(context, requestId!!, refresh, accepting)
               }
             } catch (failure: Throwable) {
               if (failure !is InterruptedException) onFailure(failure)
@@ -321,6 +324,7 @@ internal class AiHdIconControlReceiver(
     var skipped = 0
     var failed = 0
     val generatedPackages = ArrayList<String>()
+    val skippedPackages = ArrayList<String>()
     try {
       bound = context.bindService(bindIntent, connection, Context.BIND_AUTO_CREATE)
       if (!bound || !boundLatch.await(8L, TimeUnit.SECONDS)) {
@@ -351,7 +355,10 @@ internal class AiHdIconControlReceiver(
             succeeded++
             generatedPackages.add(pkg)
           }
-          -3 -> skipped++ // OEM MiuiAiHdIconManager: undo (already HD, system, blacklist, or multi-alias)
+          -3 -> {
+            skipped++ // OEM MiuiAiHdIconManager: undo (already HD, system, blacklist, or activity-alias)
+            skippedPackages.add(pkg)
+          }
           else -> failed++
         }
       }
@@ -373,7 +380,9 @@ internal class AiHdIconControlReceiver(
     }
     onLog(
       Log.INFO,
-      "AI HD icon backfill finished: succeeded=$succeeded skipped=$skipped failed=$failed total=${packages.size}",
+      "AI HD icon backfill finished: succeeded=$succeeded skipped=$skipped failed=$failed " +
+        "total=${packages.size}" +
+        if (skippedPackages.isNotEmpty()) " skippedPkgs=$skippedPackages" else "",
     )
     deliverDone(
       context = context,
@@ -382,6 +391,61 @@ internal class AiHdIconControlReceiver(
       succeeded = succeeded,
       skipped = skipped,
       failed = failed,
+      skippedPackages = skippedPackages,
+      snapshot = runtime.probeEnvironment(context),
+    )
+  }
+
+  private fun runQueryExclusions(
+    context: Context,
+    requestId: String,
+    forceRefresh: Boolean,
+    accepting: () -> Boolean,
+  ) {
+    val now = SystemClock.elapsedRealtime()
+    if (forceRefresh || !runtime.hasFreshExclusions(now)) {
+      try {
+        val fetched = ThemePcBridge.withNativeImporter(context, bindTimeoutMs = 2_000L, retry = false) { binder ->
+          if (!accepting()) throw InterruptedException("AI exclusions query cancelled")
+          ThemePcBridge.grantTransactOrNull(
+            binder = binder,
+            code = ThemeIconImportRuntime.READ_AI_ICON_EXCLUSIONS,
+            write = {},
+            read = { reply ->
+              if (reply.readInt() != 1) null
+              else {
+                val cloud = reply.createStringArrayList().orEmpty()
+                  .filter { NavigationBackdropPreferences.validPackage(it) }
+                  .distinct()
+                  .sorted()
+                  .take(AiHdIconEnvironmentSnapshot.MAX_EXCLUSION_PACKAGES)
+                val secret = reply.createStringArrayList().orEmpty()
+                  .filter { NavigationBackdropPreferences.validPackage(it) }
+                  .distinct()
+                  .sorted()
+                  .take(AiHdIconEnvironmentSnapshot.MAX_EXCLUSION_PACKAGES)
+                cloud to secret
+              }
+            },
+          )
+        }
+        if (fetched != null) {
+          runtime.updateOemExclusions(fetched.first, fetched.second, SystemClock.elapsedRealtime())
+          onLog(
+            Log.INFO,
+            "Loaded OEM AI HD icon exclusions: cloud=${fetched.first.size} secret=${fetched.second.size}",
+          )
+        }
+      } catch (interrupted: InterruptedException) {
+        throw interrupted
+      } catch (failure: Throwable) {
+        onLog(Log.DEBUG, "OEM AI HD icon exclusions unavailable: ${failure.message}")
+      }
+    }
+    deliverDone(
+      context = context,
+      requestId = requestId,
+      ok = true,
       snapshot = runtime.probeEnvironment(context),
     )
   }
@@ -523,6 +587,7 @@ internal class AiHdIconControlReceiver(
     succeeded: Int = 0,
     skipped: Int = 0,
     failed: Int = 0,
+    skippedPackages: List<String> = emptyList(),
     detail: String? = null,
     snapshot: AiHdIconEnvironmentSnapshot? = null,
   ) {
@@ -537,6 +602,9 @@ internal class AiHdIconControlReceiver(
           putInt(AiHdIconProtocol.RESULT_SUCCEEDED, succeeded)
           putInt(AiHdIconProtocol.RESULT_SKIPPED, skipped)
           putInt(AiHdIconProtocol.RESULT_FAILED, failed)
+          if (skippedPackages.isNotEmpty()) {
+            putStringArrayList(AiHdIconProtocol.RESULT_SKIPPED_PACKAGES, ArrayList(skippedPackages))
+          }
           if (detail != null) putString(AiHdIconProtocol.RESULT_DETAIL, detail)
           if (snapshot != null) putString(AiHdIconProtocol.RESULT_SNAPSHOT, snapshot.encode())
         },

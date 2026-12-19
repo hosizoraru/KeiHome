@@ -37,6 +37,7 @@ internal data class AiHdIconActionResult(
   val succeeded: Int = 0,
   val skipped: Int = 0,
   val failed: Int = 0,
+  val skippedPackages: List<String> = emptyList(),
   val detail: String? = null,
   val snapshot: AiHdIconEnvironmentSnapshot? = null,
 )
@@ -56,6 +57,7 @@ internal object AiHdIconProtocol {
   const val OP_SYNC_SYSTEM_ICONS = 4
   const val OP_UPSCALE_PACK_BATCH = 5
   const val OP_RESET_FEATURE_CACHE = 6
+  const val OP_QUERY_EXCLUSIONS = 7
 
   const val RESULT_OK = 1
   const val RESULT_ACCEPTED = 2
@@ -75,6 +77,7 @@ internal object AiHdIconProtocol {
   const val RESULT_SUCCEEDED = "succeeded"
   const val RESULT_SKIPPED = "skipped"
   const val RESULT_FAILED = "failed"
+  const val RESULT_SKIPPED_PACKAGES = "skipped_packages"
   const val RESULT_OK_BOOL = "ok"
 
   const val PROVIDER_PROGRESS_METHOD = "ai_hd_icon_progress"
@@ -91,7 +94,7 @@ internal object AiHdIconProtocol {
   fun validToken(token: String?): Boolean = token != null && tokenPattern.matches(token)
 
   fun validBroadcast(op: Int, deadline: Long, now: Long): Boolean =
-    op in OP_QUERY_STATUS..OP_RESET_FEATURE_CACHE &&
+    op in OP_QUERY_STATUS..OP_QUERY_EXCLUSIONS &&
       deadline > now &&
       deadline - now <= BROADCAST_DEADLINE_MS
 }
@@ -134,6 +137,7 @@ internal object AiHdIconInbox {
       succeeded = extras.getInt(AiHdIconProtocol.RESULT_SUCCEEDED, 0),
       skipped = extras.getInt(AiHdIconProtocol.RESULT_SKIPPED, 0),
       failed = extras.getInt(AiHdIconProtocol.RESULT_FAILED, 0),
+      skippedPackages = extras.getStringArrayList(AiHdIconProtocol.RESULT_SKIPPED_PACKAGES).orEmpty(),
       detail = extras.getString(AiHdIconProtocol.RESULT_DETAIL)?.takeIf { it.isNotEmpty() },
       snapshot = AiHdIconEnvironmentSnapshot.decode(extras.getString(AiHdIconProtocol.RESULT_SNAPSHOT)),
     )
@@ -204,6 +208,33 @@ internal object AiHdIconClient {
       )
       reply?.first == AiHdIconProtocol.RESULT_OK
     }
+
+  suspend fun queryExclusions(
+    context: Context,
+    forceRefresh: Boolean = false,
+    timeoutMs: Long = 5_000L,
+  ): AiHdIconEnvironmentSnapshot? = withContext(Dispatchers.IO) {
+    val requestId = AiHdIconHandoffStorage.newToken()
+    val deferred = AiHdIconInbox.register(requestId)
+    try {
+      val reply = sendOrdered(
+        context = context,
+        op = AiHdIconProtocol.OP_QUERY_EXCLUSIONS,
+        timeoutMs = 2_500L,
+        configure = { intent ->
+          intent.putExtra(AiHdIconProtocol.EXTRA_REQUEST_ID, requestId)
+          intent.putExtra(AiHdIconProtocol.EXTRA_REFRESH, forceRefresh)
+        },
+      )
+      if (reply == null || reply.first != AiHdIconProtocol.RESULT_ACCEPTED) {
+        AiHdIconInbox.cancel(requestId)
+        return@withContext null
+      }
+      withTimeoutOrNull(timeoutMs) { deferred.await() }?.snapshot
+    } finally {
+      AiHdIconInbox.cancel(requestId)
+    }
+  }
 
   suspend fun deleteIcons(
     context: Context,

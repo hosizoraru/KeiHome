@@ -27,6 +27,10 @@ internal class AiHdIconSystemRuntime(
   @Volatile private var cachedNativeSupported: Boolean? = null
   @Volatile private var cachedFrameworkAvailable: Boolean = false
   @Volatile private var cachedServiceAvailable: Boolean? = null
+  @Volatile private var cachedCloudBlacklist: List<String> = emptyList()
+  @Volatile private var cachedSecretBlacklist: List<String> = emptyList()
+  @Volatile private var cachedExclusionsProbed: Boolean = false
+  @Volatile private var cachedExclusionsAtMs: Long = 0L
   @Volatile private var started: Boolean = false
   private var preferences: SharedPreferences? = null
   private val loggedUnlock = AtomicBoolean(false)
@@ -117,9 +121,23 @@ internal class AiHdIconSystemRuntime(
     choice = AiHdIconRemoteChoice()
     val _ = runCatching { preferences?.unregisterOnSharedPreferenceChangeListener(listener) }
     preferences = null
+    cachedCloudBlacklist = emptyList()
+    cachedSecretBlacklist = emptyList()
+    cachedExclusionsProbed = false
+    cachedExclusionsAtMs = 0L
     loggedUnlock.set(false)
     loggedMissingAssets.set(false)
   }
+
+  fun updateOemExclusions(cloud: List<String>, secret: List<String>, nowElapsedMs: Long) {
+    cachedCloudBlacklist = cloud
+    cachedSecretBlacklist = secret
+    cachedExclusionsProbed = true
+    cachedExclusionsAtMs = nowElapsedMs
+  }
+
+  fun hasFreshExclusions(nowElapsedMs: Long, ttlMs: Long = 60_000L): Boolean =
+    cachedExclusionsProbed && nowElapsedMs - cachedExclusionsAtMs in 0L..ttlMs
 
   @Synchronized private fun refresh(source: SharedPreferences) {
     if (!started || preferences !== source) return
@@ -160,6 +178,9 @@ internal class AiHdIconSystemRuntime(
       taiyiAsset = assets.taiyiAsset,
       legacyFallback = assets.legacyFallback,
       generatedEntries = generated,
+      cloudBlacklist = cachedCloudBlacklist,
+      secretBlacklist = cachedSecretBlacklist,
+      exclusionsProbed = cachedExclusionsProbed,
       probedAtMs = System.currentTimeMillis(),
     )
   }

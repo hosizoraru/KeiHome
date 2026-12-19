@@ -407,6 +407,7 @@ internal class ThemeIconImportRuntime(
         },
       )
     },
+    readAiIconExclusions = ThemeAiIconUpscaler::readOemExclusions,
   )
 
   private fun guardedBinder(native: IBinder, context: Context): IBinder =
@@ -430,6 +431,7 @@ internal class ThemeIconImportRuntime(
     const val OPEN_APPEARANCE_PRIMARY = 0x004b4806
     const val PRUNE_SUPERSEDED_ICONS = 0x004b4807
     const val UPSCALE_AI_ICON_BATCH = 0x004b4808
+    const val READ_AI_ICON_EXCLUSIONS = 0x004b4809
     private const val AUTO_APPLY_HOOK_ID = "keihome.theme.icon.auto_apply.v1"
     private const val RIGHTS_HOOK_ID = "keihome.theme.converted_icon.rights.v1"
     private const val DOWNLOAD_RIGHTS_HOOK_ID = "keihome.theme.converted_icon.download_rights.v1"

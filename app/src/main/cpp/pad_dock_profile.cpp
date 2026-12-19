@@ -406,6 +406,223 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why) 
         return {};
     }
 
+    // Fourth pass: scan executable text once for BL fold_large_fn interaction/Hero/menu sites
+    // and HotseatLayoutCalculator.calculate's unique 10-word FP geometry block.
+    size_t handle_down = 0u, handle_down_skip = 0u, handle_down_hits = 0u;
+    uint32_t handle_down_word = 0u;
+    size_t hit_test = 0u, hit_test_skip = 0u, hit_test_hits = 0u;
+    uint32_t hit_test_word = 0u;
+    size_t build_tag = 0u, build_tag_hits = 0u;
+    size_t start_app = 0u, start_app_hits = 0u;
+    uint32_t start_app_word = 0u;
+    size_t start_app_pre = 0u, start_app_pre_hits = 0u;
+    uint32_t start_app_pre_word = 0u;
+    size_t cell_width_fold = 0u, cell_width_pad = 0u, cell_width_hits = 0u;
+    size_t cancel_uninstall = 0u, cancel_uninstall_hits = 0u;
+    size_t calc_height = 0u, calc_hpad = 0u, calc_hits = 0u;
+
+    for (size_t ri = 0u; ri < im.range_count; ++ri) {
+        const IconHighlightRange& r = im.ranges[ri];
+        if (!r.executable || r.end <= r.begin + 0x240u) continue;
+        const size_t scan_start = (r.begin + 3u) & ~size_t{3u};
+        const size_t scan_end = r.end & ~size_t{3u};
+        for (size_t off = scan_start; off + 0x40u <= scan_end; off += 4u) {
+            const uint32_t w0 = Word(im, off);
+
+            // 23-24. HotseatLayoutCalculator.calculate (10-word FP sequence, 22/22 identical).
+            if (w0 == 0x1e661001u &&  // fmov d1, #16.0
+                off >= scan_start + 0x44u &&
+                Word(im, off + 0x04u) == 0x1e6318c7u &&  // fdiv d7, d6, d3
+                Word(im, off + 0x08u) == 0x1e6108e3u &&  // fmul d3, d7, d1
+                Word(im, off + 0x0cu) == 0x1e663881u &&  // fsub d1, d4, d6
+                Word(im, off + 0x10u) == 0x1e601827u &&  // fdiv d7, d1, d0
+                Word(im, off + 0x14u) == 0x1e6328e1u &&  // fadd d1, d7, d3
+                Word(im, off + 0x18u) == 0xfc1c83a1u &&  // stur d1, [x29, #-0x38]
+                Word(im, off + 0x1cu) == 0x1e6638a3u &&  // fsub d3, d5, d6
+                Word(im, off + 0x20u) == 0x1e601866u &&  // fdiv d6, d3, d0
+                Word(im, off + 0x24u) == 0xfc1d83a6u &&  // stur d6, [x29, #-0x28]
+                Word(im, off - 0x0cu) == 0xf85f83a0u &&  // ldur x0, [x29, #-0x8]
+                Word(im, off - 0x44u) == 0xfc1c03a4u &&  // stur d4, [x29, #-0x40]
+                Word(im, off + 0x38u) == 0xfc5c03a0u) {  // ldur d0, [x29, #-0x40]
+                calc_height = off - 0x0cu;
+                calc_hpad = off + 0x24u;
+                ++calc_hits;
+            }
+
+            if ((w0 & 0xfc000000u) != 0x94000000u || Call(im, off) != fold_large_fn) continue;
+            if (off + 0x220u > scan_end) continue;
+            const uint32_t w_next = Word(im, off + 4u);
+
+            // 15-16. _IconGestureWrapperState._handleDown (22/22) & _hitTestIconHot (0308+, optional 0..1).
+            const size_t skip_a = DecodeTbz14(im, off + 4u, 0x37000000u, 0u, 4u);
+            if (skip_a > off + 4u &&
+                skip_a - (off + 4u) >= 0x70u &&
+                skip_a - (off + 4u) <= 0xa0u &&
+                Word(im, skip_a) == 0x9100c2c0u) {  // add x0, x22, #0x30
+                bool has_dock_cmn = false;
+                for (size_t d = 0x28u; d < 0x70u; d += 4u) {
+                    if (Word(im, off + d) == 0xb101943fu &&        // cmn x1, #0x65
+                        Word(im, off + d + 0x08u) == 0xb101983fu && // cmn x1, #0x66
+                        Word(im, off + d + 0x10u) == 0xb1019c3fu && // cmn x1, #0x67
+                        Word(im, off + d + 0x18u) == 0xb101a43fu) { // cmn x1, #0x69
+                        has_dock_cmn = true;
+                        break;
+                    }
+                }
+                if (has_dock_cmn) {
+                    const uint32_t w8 = Word(im, off + 8u);
+                    if (w8 == 0xf85f83a1u) {  // ldur x1, [x29, #-0x8] -> _hitTestIconHot
+                        hit_test = off + 4u;
+                        hit_test_skip = skip_a;
+                        hit_test_word = w_next;
+                        ++hit_test_hits;
+                    } else if (w8 == 0xf85f03a1u || w8 == 0x928023f1u) {  // _handleDown
+                        handle_down = off + 4u;
+                        handle_down_skip = skip_a;
+                        handle_down_word = w_next;
+                        ++handle_down_hits;
+                    }
+                }
+            }
+
+            // 17. SfAnimIconPreloader._buildTag (22/22).
+            if (w_next == 0x37200260u &&              // tbnz w0, #4, +0x4c
+                Word(im, off + 0x08u) == 0xf85f83a0u &&
+                Word(im, off + 0x10u) == 0xb101943fu &&
+                Word(im, off + 0x18u) == 0xb101983fu &&
+                Word(im, off + 0x20u) == 0xb1019c3fu &&
+                Word(im, off + 0x28u) == 0xb101a43fu &&
+                Word(im, off + 0x54u) == 0x9100c2c1u) {
+                build_tag = off + 4u;
+                ++build_tag_hits;
+            }
+
+            // 18. AppLauncherHelper.startApp (22/22): bl fold_large; stur x0, [x29, #-0x20]; ...
+            // later ldur x<rt>, [x29, #-0x20] feeding BOTH isDock (-101..-106) and isRecent (-102/-103).
+            if (w_next == 0xf81e03a0u) {
+                for (size_t d = 0x80u; d < 0x200u; d += 4u) {
+                    const uint32_t w_ld = Word(im, off + d);
+                    if ((w_ld & 0xffffffe0u) != 0xf85e03a0u) continue;
+                    const uint32_t rt = w_ld & 0x1fu;
+                    if (rt != 0u && rt != 4u) continue;
+                    const size_t skip1 = DecodeTbz14(im, off + d + 4u, 0x37000000u, rt, 4u);
+                    if (!skip1 || skip1 <= off + d + 4u) continue;
+                    const size_t delta1 = skip1 - (off + d + 4u);
+                    if (delta1 < 0x30u || delta1 > 0x70u) continue;
+                    bool has_cmn = false;
+                    for (size_t c = 0x08u; c < 0x24u; c += 4u) {
+                        if ((Word(im, off + d + c) & 0xfffffc1fu) == 0xb101941fu &&
+                            (Word(im, off + d + c + 0x08u) & 0xfffffc1fu) == 0xb101981fu &&
+                            (Word(im, off + d + c + 0x10u) & 0xfffffc1fu) == 0xb1019c1fu &&
+                            (Word(im, off + d + c + 0x18u) & 0xfffffc1fu) == 0xb101a41fu) {
+                            has_cmn = true;
+                            break;
+                        }
+                    }
+                    bool has_second_tbnz = false;
+                    for (size_t t = 4u; t <= 12u; t += 4u) {
+                        if (DecodeTbz14(im, skip1 + t, 0x37000000u, rt, 4u) != 0u) {
+                            has_second_tbnz = true;
+                            break;
+                        }
+                    }
+                    if (has_cmn && has_second_tbnz) {
+                        start_app = off + d;
+                        start_app_word = w_ld;
+                        ++start_app_hits;
+                        break;
+                    }
+                }
+            }
+
+            // 19. AppLauncherHelper.startAppPreStartup (22/22): bl fold_large; ldur x2, [x29, #simm9].
+            if ((w_next & 0xffe00fffu) == 0xf84003a2u) {
+                for (size_t d = 0x10u; d < 0x38u; d += 4u) {
+                    if (Word(im, off + d) == 0x37200260u &&
+                        Word(im, off + d + 0x08u) == 0xb101943fu &&
+                        Word(im, off + d + 0x10u) == 0xb101983fu &&
+                        Word(im, off + d + 0x18u) == 0xb1019c3fu &&
+                        Word(im, off + d + 0x20u) == 0xb101a43fu &&
+                        Word(im, off + d + 0x54u) == 0x372001a0u) {
+                        start_app_pre = off + 4u;
+                        start_app_pre_word = w_next;
+                        ++start_app_pre_hits;
+                        break;
+                    }
+                }
+            }
+
+            // 20-21. ShortcutMenuUtils.obtainCellWidth (22/22): fold tbz + isPad tbnz -> PadNew cellWidth.
+            if (w_next == 0x362000e0u &&              // tbz w0, #4, +0x1c
+                Word(im, off + 0x08u) == 0xf85f83a0u &&
+                Word(im, off + 0x10u) == 0xb101983fu &&
+                Word(im, off + 0x18u) == 0xb1019c3fu) {
+                for (size_t d = 0x20u; d < 0x78u; d += 4u) {
+                    const uint32_t w_ld = Word(im, off + d);
+                    if (IsLdurW(w_ld, 0u, 1u) &&
+                        kh::arm64::DecodeSignedImm9(w_ld) == off_is_pad &&
+                        Word(im, off + d + 0x08u) == 0x372001c1u) {  // tbnz w1, #4, +0x38
+                        cell_width_fold = off + 4u;
+                        cell_width_pad = off + d + 0x08u;
+                        ++cell_width_hits;
+                        break;
+                    }
+                }
+            }
+
+            // 22. UninstallDialogGetxController.getDragSourceForCancelUninstall (22/22).
+            if (w_next == 0x37200100u &&              // tbnz w0, #4, +0x20
+                (Word(im, off + 0x08u) & 0xfc000000u) == 0x94000000u &&
+                Word(im, off + 0x14u) == 0xaa0103e0u &&
+                Word(im, off + 0x18u) == 0xaa1d03efu &&
+                Word(im, off + 0x1cu) == 0xa8c179fdu &&
+                Word(im, off + 0x20u) == kRet) {
+                cancel_uninstall = off + 4u;
+                ++cancel_uninstall_hits;
+            }
+        }
+    }
+
+    if (handle_down_hits != 1u) {
+        Fail(why, handle_down_hits ? "ambiguous _IconGestureWrapperState._handleDown"
+                                   : "missing _IconGestureWrapperState._handleDown");
+        return {};
+    }
+    if (hit_test_hits > 1u) {
+        Fail(why, "ambiguous _IconGestureWrapperState._hitTestIconHot");
+        return {};
+    }
+    if (build_tag_hits != 1u) {
+        Fail(why, build_tag_hits ? "ambiguous SfAnimIconPreloader._buildTag"
+                                 : "missing SfAnimIconPreloader._buildTag");
+        return {};
+    }
+    if (start_app_hits != 1u) {
+        Fail(why, start_app_hits ? "ambiguous AppLauncherHelper.startApp"
+                                 : "missing AppLauncherHelper.startApp");
+        return {};
+    }
+    if (start_app_pre_hits != 1u) {
+        Fail(why, start_app_pre_hits ? "ambiguous AppLauncherHelper.startAppPreStartup"
+                                     : "missing AppLauncherHelper.startAppPreStartup");
+        return {};
+    }
+    if (cell_width_hits != 1u) {
+        Fail(why, cell_width_hits ? "ambiguous ShortcutMenuUtils.obtainCellWidth"
+                                  : "missing ShortcutMenuUtils.obtainCellWidth");
+        return {};
+    }
+    if (cancel_uninstall_hits != 1u) {
+        Fail(why, cancel_uninstall_hits ? "ambiguous UninstallDialogGetxController.getDragSourceForCancelUninstall"
+                                        : "missing UninstallDialogGetxController.getDragSourceForCancelUninstall");
+        return {};
+    }
+    if (calc_hits != 1u) {
+        Fail(why, calc_hits ? "ambiguous HotseatLayoutCalculator.calculate"
+                            : "missing HotseatLayoutCalculator.calculate");
+        return {};
+    }
+
     PadDockSites out{};
     out.ctrl_to = ctrl_to_fn + 0x84u;
     out.compute_show = compute_show_fn + 0xf4u;
@@ -423,5 +640,21 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why) 
     out.show_xiaoai = xiaoai_fn + 0x08u;
     out.mount_closing = mount_closing_site;
     out.mount_normal = mount_normal_site;
+    out.handle_down = handle_down;
+    out.handle_down_skip = handle_down_skip;
+    out.handle_down_word = handle_down_word;
+    out.hit_test = hit_test;
+    out.hit_test_skip = hit_test_skip;
+    out.hit_test_word = hit_test_word;
+    out.build_tag = build_tag;
+    out.start_app = start_app;
+    out.start_app_word = start_app_word;
+    out.start_app_pre = start_app_pre;
+    out.start_app_pre_word = start_app_pre_word;
+    out.cell_width_fold = cell_width_fold;
+    out.cell_width_pad = cell_width_pad;
+    out.cancel_uninstall = cancel_uninstall;
+    out.calc_height = calc_height;
+    out.calc_hpad = calc_hpad;
     return out;
 }

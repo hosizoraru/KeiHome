@@ -21,12 +21,35 @@ struct PadDockSites {
     size_t show_xiaoai = 0;       // DockFunctionIconAdapter.shouldShowXiaoai + 0x08 (sub x15, x15, #0x8)
     size_t mount_closing = 0;     // HomePageState._realBuild.<closure> isPad tbnz before _hotseatLayerSlot(true)
     size_t mount_normal = 0;      // HomePageState._realBuild.<closure> isPad tbnz before _hotseatLayerSlot(false)
+    // Interaction, Hero animation, context-menu, uninstall-cancel & layout-polish sites.
+    size_t handle_down = 0;       // _IconGestureWrapperState._handleDown tbnz after isInFoldDeviceLargeScreenMode
+    size_t handle_down_skip = 0;  // Target of handle_down tbnz
+    uint32_t handle_down_word = 0;
+    size_t hit_test = 0;          // Optional (0308+): _IconGestureWrapperState._hitTestIconHot tbnz
+    size_t hit_test_skip = 0;     // Target of hit_test tbnz (0 when hit_test == 0)
+    uint32_t hit_test_word = 0;
+    size_t build_tag = 0;         // SfAnimIconPreloader._buildTag tbnz w0, #4, +0x4c
+    size_t start_app = 0;         // AppLauncherHelper.startApp ldur x<rt>, [x29, #-0x20]
+    uint32_t start_app_word = 0;
+    size_t start_app_pre = 0;     // AppLauncherHelper.startAppPreStartup ldur x2, [x29, #simm9]
+    uint32_t start_app_pre_word = 0;
+    size_t cell_width_fold = 0;   // ShortcutMenuUtils.obtainCellWidth tbz w0, #4, +0x1c
+    size_t cell_width_pad = 0;    // ShortcutMenuUtils.obtainCellWidth tbnz w1, #4, +0x38
+    size_t cancel_uninstall = 0;  // UninstallDialogGetxController.getDragSourceForCancelUninstall tbnz w0, #4, +0x20
+    size_t calc_height = 0;       // HotseatLayoutCalculator.calculate ldur x0, [x29, #-0x8] (vertical padding floor)
+    size_t calc_hpad = 0;         // HotseatLayoutCalculator.calculate stur d6, [x29, #-0x28] (concentric outer padding)
 
     explicit operator bool() const {
+        const bool hit_test_ok =
+            hit_test == 0u || (hit_test_skip != 0u && hit_test_word != 0u);
         return ctrl_to && compute_show && show_normal && dispatch_tbnz && dispatch_phone &&
                dispatch_word && hs_is_pad && dc_is_pad && is_pad_hotseat && large_dock_item &&
                item_spacing && recommend_max && show_search && show_xiaoai &&
-               mount_closing && mount_normal;
+               mount_closing && mount_normal &&
+               handle_down && handle_down_skip && handle_down_word && hit_test_ok &&
+               build_tag && start_app && start_app_word && start_app_pre && start_app_pre_word &&
+               cell_width_fold && cell_width_pad && cancel_uninstall &&
+               calc_height && calc_hpad;
     }
 };
 

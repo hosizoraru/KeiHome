@@ -120,20 +120,25 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "FAILED %s: %s\n", path, why ? why : "unknown");
                 return 1;
             }
-            // Verify zero patch-site overlap among all 14 sites.
-            const size_t all[14] = {
+            // Verify zero patch-site overlap among all resolved sites (23 or 24).
+            std::vector<size_t> all = {
                 sites.ctrl_to, sites.compute_show, sites.show_normal, sites.dispatch_tbnz,
                 sites.hs_is_pad, sites.dc_is_pad, sites.is_pad_hotseat, sites.large_dock_item,
                 sites.item_spacing, sites.recommend_max, sites.show_search, sites.show_xiaoai,
                 sites.mount_closing, sites.mount_normal,
+                sites.handle_down, sites.build_tag, sites.start_app, sites.start_app_pre,
+                sites.cell_width_fold, sites.cell_width_pad, sites.cancel_uninstall,
+                sites.calc_height, sites.calc_hpad,
             };
-            for (size_t a = 0; a < 14; ++a) {
-                for (size_t b = a + 1; b < 14; ++b) {
+            if (sites.hit_test != 0u) all.push_back(sites.hit_test);
+            for (size_t a = 0; a < all.size(); ++a) {
+                for (size_t b = a + 1; b < all.size(); ++b) {
                     assert(all[a] != all[b]);
                 }
             }
             // Corrupting a resolved site word must cause fail-closed rejection.
-            for (size_t probe : {sites.item_spacing, sites.mount_normal}) {
+            for (size_t probe : {sites.item_spacing, sites.mount_normal,
+                                 sites.handle_down, sites.cell_width_pad, sites.calc_height}) {
                 uint32_t saved = 0;
                 memcpy(&saved, mem.data() + probe, 4);
                 uint32_t zero = 0u;
@@ -145,8 +150,9 @@ int main(int argc, char** argv) {
             }
 
             ++resolved;
-            printf("OK: %s (ctrl=0x%zx show=0x%zx mount=0x%zx/0x%zx rec=0x%zx)\n",
-                   path, sites.ctrl_to, sites.compute_show, sites.mount_closing, sites.mount_normal, sites.recommend_max);
+            printf("OK: %s (sites=%zu ctrl=0x%zx hd=0x%zx ht=0x%zx calc=0x%zx/0x%zx)\n",
+                   path, all.size(), sites.ctrl_to, sites.handle_down, sites.hit_test,
+                   sites.calc_height, sites.calc_hpad);
         }
     }
     printf("All %d Pad Dock fixture contracts verified\n", resolved);

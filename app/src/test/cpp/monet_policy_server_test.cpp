@@ -1499,10 +1499,10 @@ int main() {
         assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x0fu, 0u, {}), 10u));
         __atomic_store_n(&kh_pad_dock_installed, 1u, __ATOMIC_RELEASE);
         assert(InstalledCapabilities() == kNativePadDockCapability);
-        assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x40u, 0u, {}), 11u));
+        assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x100u, 0u, {}), 11u));
         assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x0fu, 1u, {}), 11u));
-        assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x0fu, 0u, {}), 12u));
-        assert(kh_pad_dock_options == 0x0fu);
+        assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0xcfu, 0u, {}), 12u));
+        assert(kh_pad_dock_options == 0xcfu);
         assert(kh_pad_dock_boot_active == 0u);  // Command 19 never flips boot_active mid-process.
         __atomic_store_n(&kh_pad_dock_boot_active, 1u, __ATOMIC_RELEASE);
         assert(InstalledCapabilities() == (kNativePadDockCapability | kNativePadDockActiveCapability));

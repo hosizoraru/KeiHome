@@ -23,6 +23,16 @@
 .global kh_pad_show_xiaoai, kh_pad_show_xiaoai_resume
 .global kh_pad_mount_closing, kh_pad_mount_closing_mount, kh_pad_mount_closing_skip
 .global kh_pad_mount_normal, kh_pad_mount_normal_mount, kh_pad_mount_normal_skip
+.global kh_pad_handle_down, kh_pad_handle_down_fall, kh_pad_handle_down_skip
+.global kh_pad_hit_test, kh_pad_hit_test_fall, kh_pad_hit_test_skip
+.global kh_pad_build_tag, kh_pad_build_tag_fall, kh_pad_build_tag_skip
+.global kh_pad_start_app, kh_pad_start_app_true, kh_pad_start_app_orig, kh_pad_start_app_resume
+.global kh_pad_start_app_pre, kh_pad_start_app_pre_orig, kh_pad_start_app_pre_resume
+.global kh_pad_cell_width_fold, kh_pad_cell_width_fold_fall, kh_pad_cell_width_fold_pad
+.global kh_pad_cell_width_pad, kh_pad_cell_width_pad_fall, kh_pad_cell_width_pad_skip
+.global kh_pad_cancel_uninstall, kh_pad_cancel_uninstall_pad, kh_pad_cancel_uninstall_phone
+.global kh_pad_calc_height, kh_pad_calc_height_resume
+.global kh_pad_calc_hpad, kh_pad_calc_hpad_resume
 
 kh_pad_start:
 
@@ -228,6 +238,159 @@ kh_pad_mount_normal_mount:
     nop
 kh_pad_mount_normal_skip:
 .Lmount_normal_skip:
+    nop
+
+// 15. _IconGestureWrapperState._handleDown tbnz w0, #4, skip (container-gated to -101..-106)
+kh_pad_handle_down:
+    ldr x16, .Lboot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lhandle_down_fall
+    tbnz w0, #4, .Lhandle_down_skip
+kh_pad_handle_down_fall:
+.Lhandle_down_fall:
+    nop
+kh_pad_handle_down_skip:
+.Lhandle_down_skip:
+    nop
+
+// 16. _IconGestureWrapperState._hitTestIconHot tbnz w0, #4, skip (optional 0308+, container-gated)
+kh_pad_hit_test:
+    ldr x16, .Lboot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lhit_test_fall
+    tbnz w0, #4, .Lhit_test_skip
+kh_pad_hit_test_fall:
+.Lhit_test_fall:
+    nop
+kh_pad_hit_test_skip:
+.Lhit_test_skip:
+    nop
+
+// 17. SfAnimIconPreloader._buildTag tbnz w0, #4, +0x4c (container-gated Dock_ Hero tag)
+kh_pad_build_tag:
+    ldr x16, .Lboot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lbuild_tag_fall
+    tbnz w0, #4, .Lbuild_tag_skip
+kh_pad_build_tag_fall:
+.Lbuild_tag_fall:
+    nop
+kh_pad_build_tag_skip:
+.Lbuild_tag_skip:
+    nop
+
+// 18. AppLauncherHelper.startApp ldur x<rt>, [x29, #-0x20] feeding BOTH isDock and isRecentDock checks
+kh_pad_start_app:
+    ldr x16, .Lboot_ptr
+    ldar w16, [x16]
+    cbz w16, .Lstart_app_inert
+kh_pad_start_app_true:
+    add x0, x22, #0x20          // Installer patches rt to match ldur x<rt> (x0 or x4)
+    b .Lstart_app_resume
+.Lstart_app_inert:
+kh_pad_start_app_orig:
+    ldur x0, [x29, #-0x20]      // Installer patches exact original ldur x<rt>, [x29, #-0x20]
+kh_pad_start_app_resume:
+.Lstart_app_resume:
+    nop
+
+// 19. AppLauncherHelper.startAppPreStartup ldur x2, [x29, #simm9] after BL isInFoldDeviceLargeScreenMode
+kh_pad_start_app_pre:
+    ldr x16, .Lboot_ptr
+    ldar w16, [x16]
+    cbz w16, .Lstart_app_pre_orig
+    add x0, x22, #0x20
+.Lstart_app_pre_orig:
+kh_pad_start_app_pre_orig:
+    ldur x2, [x29, #-0x8]       // Installer patches exact original ldur x2, [x29, #simm9]
+kh_pad_start_app_pre_resume:
+    nop
+
+// 20. ShortcutMenuUtils.obtainCellWidth tbz w0, #4, +0x1c (container already verified in -101..-106)
+kh_pad_cell_width_fold:
+    ldr x16, .Lboot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lcell_width_fold_pad
+    tbz w0, #4, .Lcell_width_fold_pad
+kh_pad_cell_width_fold_fall:
+    nop
+kh_pad_cell_width_fold_pad:
+.Lcell_width_fold_pad:
+    nop
+
+// 21. ShortcutMenuUtils.obtainCellWidth tbnz w1, #4, +0x38 (select PadNew scaled cellWidth)
+kh_pad_cell_width_pad:
+    ldr x16, .Lboot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lcell_width_pad_fall
+    tbnz w1, #4, .Lcell_width_pad_skip
+kh_pad_cell_width_pad_fall:
+.Lcell_width_pad_fall:
+    nop
+kh_pad_cell_width_pad_skip:
+.Lcell_width_pad_skip:
+    nop
+
+// 22. UninstallDialogGetxController.getDragSourceForCancelUninstall tbnz w0, #4, +0x20
+kh_pad_cancel_uninstall:
+    ldr x16, .Lboot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lcancel_uninstall_pad
+    tbnz w0, #4, .Lcancel_uninstall_phone
+kh_pad_cancel_uninstall_pad:
+.Lcancel_uninstall_pad:
+    nop
+kh_pad_cancel_uninstall_phone:
+.Lcancel_uninstall_phone:
+    nop
+
+// 23. HotseatLayoutCalculator.calculate Site A: ldur x0, [x29, #-0x8]
+// Live-configurable vertical padding floor (bits 6..7: 0=11dp, 1=8dp, 2=14dp, 3=system).
+// d1 and NZCV are dead at entry (d1 overwritten by fmov #16.0); d4=scaledCellH, d6=scaledIcon.
+kh_pad_calc_height:
+    ldr x16, .Lboot_ptr
+    ldar w16, [x16]
+    cbz w16, .Lcalc_height_done
+    ldr x16, .Lopts_ptr
+    ldar w16, [x16]
+    ubfx w16, w16, #6, #2
+    cmp w16, #3
+    b.eq .Lcalc_height_done
+    fmov d1, #22.0              // 0 = standard (11 dp * 2)
+    cmp w16, #1
+    b.ne .Lcalc_height_check_spacious
+    fmov d1, #16.0              // 1 = compact (8 dp * 2)
+    b .Lcalc_height_apply
+.Lcalc_height_check_spacious:
+    cmp w16, #2
+    b.ne .Lcalc_height_apply
+    fmov d1, #28.0              // 2 = spacious (14 dp * 2)
+.Lcalc_height_apply:
+    fadd d1, d6, d1             // targetH = scaledIcon + 2 * minVPad
+    fmax d4, d4, d1             // scaledCellH = max(scaledCellH, targetH)
+    stur d4, [x29, #-0x40]      // keep saved Size.height in sync
+.Lcalc_height_done:
+    ldur x0, [x29, #-0x8]
+kh_pad_calc_height_resume:
+    nop
+
+// 24. HotseatLayoutCalculator.calculate Site B: stur d6, [x29, #-0x28]
+// Match outer horizontal glass margin (cellSideGap + bgPaddingH) to vPad (d7) for 4-sided concentric pill.
+// d3 and NZCV are dead at entry (immediately followed by BL Size allocator).
+kh_pad_calc_hpad:
+    ldr x16, .Lboot_ptr
+    ldar w16, [x16]
+    cbz w16, .Lcalc_hpad_done
+    ldr x16, .Lopts_ptr
+    ldar w16, [x16]
+    ubfx w16, w16, #6, #2
+    cmp w16, #3
+    b.eq .Lcalc_hpad_done
+    fsub d3, d7, d6             // neededBgPaddingH = vPad - cellSideGap
+    fmax d6, d6, d3             // bgPaddingH = max(cellSideGap, vPad - cellSideGap)
+.Lcalc_hpad_done:
+    stur d6, [x29, #-0x28]
+kh_pad_calc_hpad_resume:
     nop
 
 .balign 8

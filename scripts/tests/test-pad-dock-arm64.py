@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Unicorn ARM64 verification for all 14 pad_dock_bridge.S stubs."""
+"""Unicorn ARM64 verification for all 24 pad_dock_bridge.S stubs."""
 
 from pathlib import Path
+import math
 import struct
 import subprocess
 import tempfile
 import unicorn as uc
 from unicorn import arm64_const as arm
 
-NDK_BIN = Path("/Users/voyager/Library/Android/sdk/ndk/27.1.12297006/toolchains/llvm/prebuilt/darwin-x86_64/bin")
+NDK_BIN = Path("/Users/voyager/Library/Android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/darwin-x86_64/bin")
 LLVM_NM = str(NDK_BIN / "llvm-nm") if (NDK_BIN / "llvm-nm").exists() else "llvm-nm"
 LLVM_OBJCOPY = str(NDK_BIN / "llvm-objcopy") if (NDK_BIN / "llvm-objcopy").exists() else "llvm-objcopy"
 
@@ -167,7 +168,47 @@ run_to_label("mount_closing", "mount_closing_skip", {1: FALSE_OBJ})
 run_to_label("mount_normal", "mount_normal_mount", {1: TRUE_OBJ})
 run_to_label("mount_normal", "mount_normal_skip", {1: FALSE_OBJ})
 
-# --- Active mode (boot_active == 1): all 10 core gates + all 64 option combinations ---
+# 15-22. Interaction, Hero animation, menu width, and cancel-uninstall inert paths.
+set_state(0, 0xFF)
+run_to_label("handle_down", "handle_down_fall", {0: TRUE_OBJ})
+run_to_label("handle_down", "handle_down_skip", {0: FALSE_OBJ})
+run_to_label("hit_test", "hit_test_fall", {0: TRUE_OBJ})
+run_to_label("hit_test", "hit_test_skip", {0: FALSE_OBJ})
+run_to_label("build_tag", "build_tag_fall", {0: TRUE_OBJ})
+run_to_label("build_tag", "build_tag_skip", {0: FALSE_OBJ})
+run_to_label("cell_width_fold", "cell_width_fold_pad", {0: TRUE_OBJ})
+run_to_label("cell_width_fold", "cell_width_fold_fall", {0: FALSE_OBJ})
+run_to_label("cell_width_pad", "cell_width_pad_fall", {1: TRUE_OBJ})
+run_to_label("cell_width_pad", "cell_width_pad_skip", {1: FALSE_OBJ})
+run_to_label("cancel_uninstall", "cancel_uninstall_pad", {0: TRUE_OBJ})
+run_to_label("cancel_uninstall", "cancel_uninstall_phone", {0: FALSE_OBJ})
+
+# start_app (test both x0 and x4 register encodings) and start_app_pre (-0x8 and -0x18).
+vm.mem_write(STACK_TOP - 0x20, struct.pack("<Q", FALSE_OBJ))
+vm.mem_write(STACK_TOP - 0x08, struct.pack("<Q", 0xCAFE0008))
+vm.mem_write(STACK_TOP - 0x18, struct.pack("<Q", 0xCAFE0018))
+for rt in (0, 4):
+    vm.mem_write(BASE + symbols["kh_pad_start_app_true"], struct.pack("<I", 0x910082C0 | rt))
+    vm.mem_write(BASE + symbols["kh_pad_start_app_orig"], struct.pack("<I", 0xF85E03A0 | rt))
+    vm.ctl_flush_tb()
+    set_state(0, 0xFF)
+    out = run_to_label("start_app", "start_app_resume", {0: 0x1111, 4: 0x4444})
+    assert out[rt] == FALSE_OBJ, (rt, hex(out[rt]))
+    set_state(1, 0x0F)
+    out = run_to_label("start_app", "start_app_resume", {0: 0x1111, 4: 0x4444})
+    assert out[rt] == TRUE_OBJ, (rt, hex(out[rt]))
+
+for word, expected_x2 in ((0xF85F83A2, 0xCAFE0008), (0xF85E83A2, 0xCAFE0018)):
+    vm.mem_write(BASE + symbols["kh_pad_start_app_pre_orig"], struct.pack("<I", word))
+    vm.ctl_flush_tb()
+    set_state(0, 0xFF)
+    out = run_to_label("start_app_pre", "start_app_pre_resume", {0: FALSE_OBJ, 2: 0x2222})
+    assert out[0] == FALSE_OBJ and out[2] == expected_x2
+    set_state(1, 0x0F)
+    out = run_to_label("start_app_pre", "start_app_pre_resume", {0: FALSE_OBJ, 2: 0x2222})
+    assert out[0] == TRUE_OBJ and out[2] == expected_x2
+
+# --- Active mode (boot_active == 1): all core + polish gates + all 256 option combinations ---
 set_state(1, 0x0F)
 run_to_label("ctrl_to", "ctrl_to_pad", {1: FALSE_OBJ})
 run_to_label("compute_show", "compute_show_true", {4: FALSE_OBJ})
@@ -179,8 +220,68 @@ run_to_label("hotseat_mode", "hotseat_mode_true", {1: FALSE_OBJ})
 run_to_label("large_dock_item", "large_dock_item_true", {0: FALSE_OBJ})
 run_to_label("mount_closing", "mount_closing_mount", {1: FALSE_OBJ})
 run_to_label("mount_normal", "mount_normal_mount", {1: FALSE_OBJ})
+run_to_label("handle_down", "handle_down_fall", {0: FALSE_OBJ})
+run_to_label("hit_test", "hit_test_fall", {0: FALSE_OBJ})
+run_to_label("build_tag", "build_tag_fall", {0: FALSE_OBJ})
+run_to_label("cell_width_fold", "cell_width_fold_pad", {0: FALSE_OBJ})
+run_to_label("cell_width_pad", "cell_width_pad_fall", {1: FALSE_OBJ})
+run_to_label("cancel_uninstall", "cancel_uninstall_pad", {0: FALSE_OBJ})
 
-for opts in range(64):
+
+def d2u(val: float) -> int:
+    return struct.unpack("<Q", struct.pack("<d", val))[0]
+
+
+def u2d(val: int) -> float:
+    return struct.unpack("<d", struct.pack("<Q", val))[0]
+
+
+# 23-24. HotseatLayoutCalculator.calculate Site A (height floor) & Site B (concentric hpad).
+vm.mem_write(STACK_TOP - 0x08, struct.pack("<Q", 0xABCD1234))
+
+# Inert mode leaves d4, [x29, #-0x40], d6, [x29, #-0x28], and NZCV untouched.
+set_state(0, 0x0F)
+vm.mem_write(STACK_TOP - 0x40, struct.pack("<d", 55.0))
+vm.reg_write(arm.UC_ARM64_REG_D4, d2u(55.0))
+vm.reg_write(arm.UC_ARM64_REG_D6, d2u(45.6))
+out = run_to_label("calc_height", "calc_height_resume", check_nzcv=True)
+assert out[0] == 0xABCD1234
+assert math.isclose(u2d(vm.reg_read(arm.UC_ARM64_REG_D4)), 55.0)
+assert math.isclose(struct.unpack("<d", vm.mem_read(STACK_TOP - 0x40, 8))[0], 55.0)
+
+vm.reg_write(arm.UC_ARM64_REG_D6, d2u(3.05))
+vm.reg_write(arm.UC_ARM64_REG_D7, d2u(11.0))
+run_to_label("calc_hpad", "calc_hpad_resume", check_nzcv=True)
+assert math.isclose(struct.unpack("<d", vm.mem_read(STACK_TOP - 0x28, 8))[0], 3.05)
+
+# Active mode across all 4 padding presets: 0=11dp, 1=8dp, 2=14dp, 3=system(no floor).
+for pad_mode, expected_vpad in ((0, 11.0), (1, 8.0), (2, 14.0), (3, None)):
+    set_state(1, (pad_mode << 6) | 0x0F)
+    scaled_icon = 45.6
+    stock_h = 55.0
+    vm.mem_write(STACK_TOP - 0x40, struct.pack("<d", stock_h))
+    vm.reg_write(arm.UC_ARM64_REG_D4, d2u(stock_h))
+    vm.reg_write(arm.UC_ARM64_REG_D6, d2u(scaled_icon))
+    out = run_to_label("calc_height", "calc_height_resume", check_nzcv=False)
+    assert out[0] == 0xABCD1234
+    want_h = stock_h if expected_vpad is None else max(stock_h, scaled_icon + 2.0 * expected_vpad)
+    got_h = u2d(vm.reg_read(arm.UC_ARM64_REG_D4))
+    stored_h = struct.unpack("<d", vm.mem_read(STACK_TOP - 0x40, 8))[0]
+    assert math.isclose(got_h, want_h, abs_tol=1e-9), (pad_mode, got_h, want_h)
+    assert math.isclose(stored_h, want_h, abs_tol=1e-9), (pad_mode, stored_h, want_h)
+
+    vpad = (got_h - scaled_icon) / 2.0
+    side_gap = 3.05
+    vm.reg_write(arm.UC_ARM64_REG_D6, d2u(side_gap))
+    vm.reg_write(arm.UC_ARM64_REG_D7, d2u(vpad))
+    run_to_label("calc_hpad", "calc_hpad_resume", check_nzcv=False)
+    got_hpad = struct.unpack("<d", vm.mem_read(STACK_TOP - 0x28, 8))[0]
+    want_hpad = side_gap if expected_vpad is None else max(side_gap, vpad - side_gap)
+    assert math.isclose(got_hpad, want_hpad, abs_tol=1e-9), (pad_mode, got_hpad, want_hpad)
+    if expected_vpad is not None:
+        assert math.isclose(side_gap + got_hpad, expected_vpad, abs_tol=1e-9)
+
+for opts in range(256):
     set_state(1, opts)
     recent = (opts >> 1) & 3
     compact = (opts >> 3) & 1
@@ -192,4 +293,4 @@ for opts in range(64):
     assert run_return("show_search") == (TRUE_OBJ if search else FALSE_OBJ), (opts, search)
     assert run_return("show_xiaoai") == (TRUE_OBJ if xiaoai else FALSE_OBJ), (opts, xiaoai)
 
-print("Pad Dock ARM64 bridge Unicorn verification passed (14 stubs x inert + all 64 option states)")
+print("Pad Dock ARM64 bridge Unicorn verification passed (24 stubs x inert + all 256 option states)")

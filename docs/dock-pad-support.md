@@ -2,8 +2,10 @@
 
 ## Decision
 
-Keep the native Pad Dock. Do not put the phone's added glass plate, five-app
-geometry assumptions or phone corner/inset calculations over that Dock.
+Keep the native Pad Dock on real tablets. Do not put the phone's added glass
+plate, five-app geometry assumptions or phone corner/inset calculations over that
+Dock. (For opting into the native HyperOS 4 Pad-style Dock on **Phone** devices
+while keeping real tablets untouched, see [phone-pad-dock.md](phone-pad-dock.md).)
 Only enable module overrides whose actual loaded launcher has admitted the
 corresponding native contract. The current native override contracts are phone
 contracts. For Android products explicitly classified as `tablet`, skip these

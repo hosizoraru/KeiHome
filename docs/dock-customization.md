@@ -2,10 +2,16 @@
 
 ## Choices and preserved behavior
 
-The existing Recents and Rounded choices remain, with Recents as the default.
-Default geometry remains 18 dp of requested vertical padding and zero vertical
-translation. All choices retain the native glass material and unlock/drag/edit
-animation path.
+For new configurations and explicit geometry resets (since 2026-12-19), soft-glass
+defaults align with the native Pad formula: **Pad** corner style and **15 dp** of
+requested vertical padding (matching Pad's 30 dp total extra height), with zero
+vertical translation and zero horizontal adjustment. Existing saved Recents/18 dp
+choices and legacy wire values `0` / `1` remain fully preserved and compatible.
+The Dock page (`DesktopSection.DOCK`) uses a mode-adaptive layout (`System default`,
+`Soft glass plate`, and `Pad-style Dock`; see [phone-pad-dock.md](phone-pad-dock.md))
+and moves soft-glass corner/padding/position controls into a MIUIX OS4 bottom sheet
+(`DockGeometrySheet`) instead of adding sub-pages. All choices retain the native
+glass material and unlock/drag/edit animation path.
 
 Vertical padding uses the native painted icon bounds for the effective
 launcher label mode. When either edge reaches the existing paint allowance,

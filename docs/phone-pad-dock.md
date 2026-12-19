@@ -1,14 +1,13 @@
-# Pad-style Dock on Phone (Phase A)
+# Pad-style Dock on Phone (Phase A & Phase B)
 
 ## Scope and architecture
 
-HyperOS 4 merged the Phone and Tablet launcher codebases (`8.01.03.*`). Phone builds ship the full Pad Dock widget tree (`HotseatLayerPad`, `HotseatWidgetPad`, `HotseatLayerGetxControllerPadNew`, `DockFunctionIconAdapter`), gated behind `DeviceConfig.isPad` and `DeviceConfig.isFold`.
+HyperOS 4 merged the Phone and Tablet launcher codebases (`8.01.03.*`). Phone builds ship the full Pad Dock widget tree (`HotseatLayerPad`, `HotseatWidgetPad`, `HotseatLayerGetxControllerPadNew`, `DockFunctionIconAdapter`) as well as the in-app Floating Dock overlay window (`GlobalHotseatWindowManager`, `type=2997`, `DockWindowAddon`, `DockStateManager`), gated behind `DeviceConfig.isPad` and `DeviceConfig.isFold`.
 
-Phase A enables the native Pad-style Dock **only on the Phone home screen** by routing the Dock subsystem onto HyperOS's Foldable inner-screen path (`isFold`-gated Pad Dock branch):
-
-- Does **not** spoof `DeviceConfig.isPad` globally. Phone workspace grids, widgets, status bar, orientation, recents, and folders remain untouched.
-- Does **not** inject an in-app Floating Dock overlay window (`type=2997`, `DockServiceRegistry.system`). That remains deferred to a future Phase B.
-- On real Tablets (`ro.build.characteristics` contains the exact token `tablet`), native discovery skips the Phone Pad Dock bridge (`PAD_DOCK` capability stays `0`), and KeiHome hides the Phone-only `Dock style` switcher so the native tablet Dock remains untouched while keeping `Dock material` available.
+- **Phase A (home-screen Pad-style Dock)** enables the native Pad-style Dock on the Phone home screen by routing the Dock subsystem onto HyperOS's Foldable inner-screen path (`isFold`-gated Pad Dock branch):
+  - Does **not** spoof `DeviceConfig.isPad` globally. Phone workspace grids, widgets, status bar, orientation, recents, and folders remain untouched.
+  - On real Tablets (`ro.build.characteristics` contains the exact token `tablet`), native discovery skips both Phase A and Phase B (`PAD_DOCK` and `PAD_DOCK_FLOATING` stay `0`), and KeiHome hides the Phone-only `Dock style` switcher so the native tablet Dock remains untouched while keeping `Dock material` available.
+- **Phase B (opt-in in-app Floating Dock)** adds an independently fail-closed 8-site bridge (`PAD_DOCK_FLOATING = 1 << 24`, `PAD_DOCK_FLOATING_ACTIVE = 1 << 25`) gated by boot-latched bit 8 (`floatingDock`, default `false`). Phone ROM `system_server` (`DisplayContentStubImpl$MutableDisplayContentImpl.updateDockWindiw` and `WindowManagerServiceImpl.updateDockHierarchy`) natively supports `type=2997` (`0xbb5`) Floating Dock windows and hierarchy reparenting with zero `IS_TABLET` checks, so no `system_server` WMS patch is required.
 
 ## Native 23/24-site structural contract
 
@@ -44,20 +43,34 @@ All hook sites in `libapp.so` resolve structurally from mapped AOT instructions 
 23. `HotseatLayoutCalculator.calculate` Site A (`ldur x0, [x29, #-0x8]`) — enforces live-configurable vertical padding floor (`bits 6..7`: `0 = 11 dp` standard default, `1 = 8 dp` compact, `2 = 14 dp` spacious, `3 = system`) while preserving HyperOS's automatic concentric corner calculation (`vPad + scaledIcon/60 * 16`)
 24. `HotseatLayoutCalculator.calculate` Site B (`stur d6, [x29, #-0x28]`) — sets `bgPaddingHorizontal = max(cellSideGap, vPad - cellSideGap)` so total left/right outer glass margin (`cellSideGap + bgPaddingHorizontal`) equals `vPad` for symmetrical 4-sided concentric proportions
 
-When `kh_pad_dock_boot_active == 0`, every trampoline replays the untouched original instruction and branch target verbatim.
+When `kh_pad_dock_boot_active == 0`, every Phase A trampoline replays the untouched original instruction and branch target verbatim.
+
+### Phase B in-app Floating Dock contract (8 sites, independently fail-closed)
+
+Phase B resolves independently inside `ResolvePadDock` (`PadDockSites::floating`). Any missing or ambiguous Phase B site fail-closes `PAD_DOCK_FLOATING` to `0` without affecting Phase A. All 8 trampolines are gated by a dedicated boot-latched `kh_pad_dock_floating_boot_active` (set to `1` only when both `bit 0` `enabled` and `bit 8` `floatingDock` are enabled at pre-Dart Binder bootstrap) and replay original instructions verbatim when `0`:
+
+1. `DockWindowAddon._waitForInitializationAndCreateWindow` (`tbz w1, #4, proceed`) — allows launcher startup to initialize `DockStateManager`, relay/activity listeners, and invoke `createHotseatWindow()` on Phone (anchored via callgraph from `_buildDockLayout` `type=0xbb5`/`gravity=0x51`/`flags=0x1050328`)
+2. `GlobalHotseatWindowManager.createHotseatWindow` (`tbz w1, #4, +0x20`) — creates the `type=2997` `"Floating Dock"` light overlay window while preserving `isFloatingDockDisabled()` low-RAM guards
+3. `GestureTouchEventTracker.getSafeAreaHeight` (`tbnz w0, #4, +0x50` after `isInFoldDeviceLargeScreenMode`) — falls through to `GlobalHotseatWindowManager.isDockGestureEnabled()` to select the Pad/Dock bottom safe-area height
+4. `GestureModeAppWidgetState._shouldSkipPreStart` (`tbz w1, #4, check_range`) — skips eager `PreStartRecentsManager.startRecents()` on finger-down in the full bottom gesture region (`touchRange == 2`) so a gentle swipe-up can claim Floating Dock cleanly
+5. `GestureModeAppWidgetState.startGestureAppMode` (`tbz w1, #4, defer_check`, supporting both `+0x64` on `7722..0343` and `+0x9c` on `1029..1036`) — defers `_startRecentsAnimation()` while the gesture remains inside the Dock safe area (`recents deferred`), keeping quick bottom flicks (Home) and high swipe+hold (Recents) intact
+6. `RemoteAnimationManager.dockExists` (`tbnz w1, #4, +0x0c`) — reports Floating Dock presence during remote app transition animations
+7. `_dockHasFloatingWindow` (`tbnz w1, #4, fallback`, supporting both `0x90`/`+0x0c` on `7722..0308` and `0xe8`/`+0x64` on `0330..1036`) — coordinates `RecentsState.onEnter` so Floating Dock never lingers over Recents
+8. `FloatingDockAnimationTracker._shouldTrack` (`tbnz w1, #4, +0x74`) — enables Floating Dock show/hide transition tracking
 
 ## Boot-latched enable vs live options and IPC
 
 - **Synchronous pre-Dart bootstrap**: Before `libapp.so` starts its Flutter isolate, `FetchPadDockBootstrapConfig()` queries `system_server` synchronously over the authenticated `IPackageManager` Binder transaction (`0x4b484e`, word 3 = `2u`, fail-closed to `0u`). Switching Pad-style Dock on or off latches at launcher boot so `HotseatLayerGetxController` never mixes Phone and Pad controller lifetimes inside one process.
 - **One-tap launcher restart**: When the saved enable bit differs from `PAD_DOCK_ACTIVE` (or when `com.miui.home` predates an in-place module update), KeiHome displays an inline restart action powered by `LauncherRestartControl` (`os.kei.hyper.home.RESTART_LAUNCHER` authenticated ordered broadcast handled in `system_server` via `LauncherThemePoke.restart`) followed by bounded status settle polling.
 - **Live sub-option updates (no restart)**: Policy command `19` (`kNativePadDockCommand`) updates `kh_pad_dock_options` atomically and bumps the Dock refresh revision while `launcherControl.requestLauncherUpdate()` triggers `_onActiveGridConfigChanged` -> `_HotseatWidgetPadState._applyDiffWithAnimation` / `_recomputeDockBgParams`. Changing **Recent apps (`0..3`)**, **Pill padding (`Compact 8 dp` / `Standard 11 dp` / `Spacious 14 dp` / `Follow system`)**, **Search icon**, **XiaoAi icon**, or **Dock material** applies immediately with spring animation and without restarting `com.miui.home`.
-- **Wire bitfield (8 bits, validated `0..255`)**:
+- **Wire bitfield (9 bits, validated `0..511`, `0x1ff`)**:
   - Bit 0: `enabled` (boot-latched; live state reported via capability `PAD_DOCK_ACTIVE = 1 << 23` alongside `PAD_DOCK = 1 << 22`)
   - Bits 1–2: `recentCount` (`0..3`, default `3`)
-  - Bit 3: `compactSpacing` (default `true`, reserved for Phase B Floating Dock)
+  - Bit 3: `compactSpacing` (default `true`, reserved)
   - Bit 4: `showSearchIcon` (default `false`)
   - Bit 5: `showXiaoaiIcon` (default `false`)
   - Bits 6–7: `pillPadding` (`0 = Standard 11 dp` default for seamless upgrade of prior `0..63` configs, `1 = Compact 8 dp`, `2 = Spacious 14 dp`, `3 = Follow system`)
+  - Bit 8: `floatingDock` (default `false`, boot-latched; live state reported via `PAD_DOCK_FLOATING = 1 << 24` and `PAD_DOCK_FLOATING_ACTIVE = 1 << 25`; stripped automatically by `NativeMonetProtocol` when talking to an older resident `.so` predating Phase B so live Phase A controls still ACK cleanly prior to launcher restart)
 - **RuntimeStatus schema 17**: Appends `launcherPadDockOptions` (`-1` when absent/unsupported) for exact live ACK verification alongside `PAD_DOCK` / `PAD_DOCK_ACTIVE`.
 
 ### Why `Icon spacing` is omitted from Phase A UI
@@ -100,3 +113,23 @@ Evidence directory: `.artifacts/research/pad-dock-phone-20261219/`.
   - Updated `123001485 -> 123001488` with `--reload-native`: Java API 102 hot reload `9/9` succeeded, native PID `28055` reported `capabilities=0x3ff317` (tablet guard intact, zero Phone Pad Dock hooks).
 - **Physical Phone (`pandora`, Home `1036`)**:
   - Updated `123001485 -> 123001488` in place; native reload PID `15263` confirmed `Pad Dock bridge installed: sites=24 boot_active=0 options=0xe`, `capabilities=0x7ff3ff`, zero new tombstones (`64 -> 64`), with starting Soft Glass Plate, theme, and layout preserved.
+
+### Phase B Floating Dock receipts (`123001491`, 2026-12-19)
+
+- **Host & binary matrix**:
+  - `pad_dock_profile_test`: passed **22 / 22** Phone APKs (`sites=24 floating=8` on `0308`..`1036`, `sites=23 floating=8` on `7722`..`9263`, zero overlap across all 31/32 sites); confirmed independent fail-closed isolation (corrupting any Phase B site disables `floating` while keeping Phase A valid); rejected `pad-5490`.
+  - `scripts/tests/test-pad-dock-arm64.py` (Unicorn ARM64): passed all **32** stubs (`1024 bytes <= 4096`), covering Phase A + Phase B inert/active replay and all 512 option states.
+  - `test-monet-policy-server.sh` (ASan+UBSan), `scripts/checks.py --run i18n` (`0 error(s), 0 warning(s)`), 133 focused JVM unit tests, and `:app:assembleRelease` (`lintVitalRelease` + R8) passed.
+- **Phone AVD (`hongkong`, `emulator-5584`, Home `1032`)**:
+  - Updated `123001488 -> 123001491` with `--reload-native --rollback-on-failure`: Java API 102 hot reload `9/9` succeeded (`failed=0`), native PID `3193` confirmed `sites=24 floating_sites=8 boot_active=1 floating_boot_active=0 options=0x7`, `capabilities=0x1fff3ff`.
+  - Enabled `应用内悬浮 Dock` in KeiHome Dock UI -> inline `需重启系统桌面以生效` banner appeared -> one-tap `重启桌面` restarted `com.miui.home` (`PID 13901`) with `boot_active=1 floating_boot_active=1 options=0x107`, `capabilities=0x3fff3ff`, creating `Window{de96618 u0 Floating Dock}` (`type=2997`, `1120x481`, `HAS_DRAWN`, `mBaseLayer=31000`, `touchableRegion=[50,2136][1069,2436]`), zero tombstones (`0`).
+  - **Live visual & interaction proof** (`.artifacts/research/pad-dock-phone-20261219/phase-b-hongkong/`):
+    - Home screen shows a single Pad-style Dock (`Floating Dock` stays `alpha=0.0`, zero double Dock).
+    - Gentle bottom swipe-up (`~84 dp / 600 ms`) inside both `Settings` and `KeiHome` slides Floating Dock smoothly above the app with live backdrop blur and symmetrical concentric padding.
+    - Tapping outside dismisses Floating Dock cleanly (`alpha=0.0`).
+    - Tapping recent `KeiHome` or pinned `短信` (`com.android.mms`) on Floating Dock immediately launches/switches to that app and auto-dismisses Floating Dock (`alpha=0.0`).
+    - Fast bottom flick (`150 ms`) goes straight Home (`alpha=0.0`); high swipe+hold (`700 ms`) enters Phone Recents cleanly with Clear button and no lingering Floating Dock.
+- **Pad AVD (`yingtian`, `emulator-5582`, Home `1032`)**:
+  - Updated `123001488 -> 123001491` with `--reload-native`: Java API 102 hot reload `9/9` succeeded (`failed=0`), native PID `25312` reported `capabilities=0x3ff317` (tablet guard strictly skips both Phase A & Phase B, `KeiHomeGlass sites=2` intact, zero new tombstones).
+- **Physical Phone (`pandora`, Home `1036`)**:
+  - Updated `123001488 -> 123001491` in place; API 102 hot reload succeeded with old DEX retirement (`DEX closed=1 retry=0`) and critical process PIDs preserved (`system_server 4031`, `SystemUI 6850`, `thememanager 25578`, `miwallpaper 6470`); native reload PID `29411` confirmed `Pad Dock bridge installed: sites=24 floating_sites=8 boot_active=0 floating_boot_active=0 options=0xe`, `capabilities=0x17ff3ff`, zero new tombstones (`64 -> 64`), with starting Soft Glass Plate, theme (`完美图标补全计划 · HyperOS4.zip`), and layout preserved.

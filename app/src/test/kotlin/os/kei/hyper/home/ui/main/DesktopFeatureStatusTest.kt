@@ -585,4 +585,79 @@ class DesktopFeatureStatusTest {
     assertTrue(padDockRequiresRestart(enabledChoice, unsupported, now, version, launcherNeedsRestart = true))
     assertFalse(padDockRequiresRestart(disabledChoice, unsupported, now, version, launcherNeedsRestart = true))
   }
+
+  @Test fun tabletDockDetectionRemainsStableAcrossUpdateRestartAndPollingGaps() {
+    assertTrue(hasTabletCharacteristic("tablet"))
+    assertTrue(hasTabletCharacteristic("nosdcard, tablet ,xiaomi"))
+    assertFalse(hasTabletCharacteristic("default,nosdcard"))
+    assertFalse(hasTabletCharacteristic("tablet_like"))
+    assertFalse(hasTabletCharacteristic(""))
+
+    // A tablet device stays tablet even when capabilities are null (poll gap) or launcherNeedsRestart is true.
+    assertTrue(isTabletDockLauncher(tabletDevice = true, scopeChecking = true, dockSupported = null, padDockSupported = null, launcherNeedsRestart = true))
+    assertTrue(isTabletDockLauncher(tabletDevice = true, scopeChecking = false, dockSupported = false, padDockSupported = false, launcherNeedsRestart = true))
+
+    // A phone device never flips to tablet during scope checks, update restarts, or missing report polls.
+    assertFalse(isTabletDockLauncher(tabletDevice = false, scopeChecking = true, dockSupported = false, padDockSupported = false, launcherNeedsRestart = false))
+    assertFalse(isTabletDockLauncher(tabletDevice = false, scopeChecking = false, dockSupported = null, padDockSupported = null, launcherNeedsRestart = false))
+    assertFalse(isTabletDockLauncher(tabletDevice = false, scopeChecking = false, dockSupported = false, padDockSupported = false, launcherNeedsRestart = true))
+    // Fallback detects a tablet launcher binary when phone capabilities are confirmed absent on a settled process.
+    assertTrue(isTabletDockLauncher(tabletDevice = false, scopeChecking = false, dockSupported = false, padDockSupported = false, launcherNeedsRestart = false))
+  }
+
+  @Test fun padDockRestartReasonDistinguishesPadDockFloatingAndModuleUpdate() {
+    val activeNoFloatingCaps = LauncherRuntimeCapabilities.KNOWN and
+      LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE.inv()
+    val activeFloatingCaps = LauncherRuntimeCapabilities.KNOWN
+    val inactiveCaps = LauncherRuntimeCapabilities.KNOWN and
+      (LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE or LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE).inv()
+    val unsupportedCaps = LauncherRuntimeCapabilities.KNOWN and
+      (LauncherRuntimeCapabilities.PAD_DOCK or LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE or
+        LauncherRuntimeCapabilities.PAD_DOCK_FLOATING or LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE).inv()
+
+    val padOnly = PadDockChoice(enabled = true, floatingDock = false)
+    val padFloating = PadDockChoice(enabled = true, floatingDock = true)
+    val off = PadDockChoice(enabled = false)
+
+    val inactive = runtime.copy(report = report.copy(launcherCapabilities = inactiveCaps))
+    val activeNoFloating = runtime.copy(report = report.copy(launcherCapabilities = activeNoFloatingCaps))
+    val activeFloating = runtime.copy(report = report.copy(launcherCapabilities = activeFloatingCaps))
+    val unsupported = runtime.copy(report = report.copy(launcherCapabilities = unsupportedCaps))
+
+    assertEquals(PadDockRestartReason.PAD_DOCK, padDockRestartReason(padOnly, inactive, now, version))
+    assertEquals(PadDockRestartReason.PAD_DOCK, padDockRestartReason(padFloating, inactive, now, version))
+    assertEquals(PadDockRestartReason.NONE, padDockRestartReason(padOnly, activeNoFloating, now, version))
+    assertEquals(PadDockRestartReason.FLOATING_DOCK, padDockRestartReason(padFloating, activeNoFloating, now, version))
+    assertEquals(PadDockRestartReason.NONE, padDockRestartReason(padFloating, activeFloating, now, version))
+    assertEquals(PadDockRestartReason.FLOATING_DOCK, padDockRestartReason(padOnly, activeFloating, now, version))
+    assertEquals(PadDockRestartReason.PAD_DOCK, padDockRestartReason(off, activeFloating, now, version))
+    assertEquals(PadDockRestartReason.MODULE_UPDATE, padDockRestartReason(padOnly, unsupported, now, version, launcherNeedsRestart = true))
+  }
+
+  @Test fun defaultDockGeometryDisablesResetWhileAnyCustomizationEnablesIt() {
+    val defaultModern = DockGlassChoice(enabled = true)
+    assertFalse(defaultModern.hasCustomGeometry(layoutSupported = true))
+    assertFalse(desktopDockControls(defaultModern, controlsEnabled = true, layoutSupported = true).resetGeometry)
+
+    val customizedPadding = defaultModern.copy(verticalPaddingDp = 20)
+    assertTrue(customizedPadding.hasCustomGeometry(layoutSupported = true))
+    assertTrue(desktopDockControls(customizedPadding, controlsEnabled = true, layoutSupported = true).resetGeometry)
+
+    val customizedHorizontal = defaultModern.copy(horizontalPaddingDeltaDp = 4)
+    assertTrue(customizedHorizontal.hasCustomGeometry(layoutSupported = true))
+
+    val defaultLegacy = DockGlassChoice(
+      enabled = true,
+      cornerStyle = DockGlassCornerStyle.RECENTS,
+      verticalPaddingDp = DockGlassChoice.LEGACY_WIRE_VERTICAL_PADDING_DP,
+    )
+    assertFalse(defaultLegacy.hasCustomGeometry(layoutSupported = false))
+    assertFalse(desktopDockControls(defaultLegacy, controlsEnabled = true, layoutSupported = false).resetGeometry)
+    assertTrue(defaultModern.hasCustomGeometry(layoutSupported = false))
+    assertTrue(desktopDockControls(defaultModern, controlsEnabled = true, layoutSupported = false).resetGeometry)
+  }
+
+  @Test fun dockSectionPlacesStyleBeforeMaterialToMatchScreenOrder() {
+    assertEquals(listOf(DesktopFeature.DOCK_STYLE, DesktopFeature.DOCK_MATERIAL), DesktopSection.DOCK.features)
+  }
 }

@@ -122,15 +122,33 @@ internal class DesktopAppearanceCoordinator(
   }
 
   fun selectDockMode(mode: DockMode) {
-    val currentDock = dockGlass.state.value.pending ?: dockGlass.state.value.saved
-    val currentPad = padDock.state.value.pending ?: padDock.state.value.saved
+    if (_launcherRestarting.value) return
+    val dockUi = dockGlass.state.value
+    val padUi = padDock.state.value
+    val currentDock = dockUi.pending ?: dockUi.saved
+    val currentPad = padUi.pending ?: padUi.saved
+    if ((currentDock == null && !dockUi.unavailable) || (currentPad == null && !padUi.unavailable)) return
+    _launcherRestartFailed.value = false
     val wantDock = mode == DockMode.GLASS_PLATE
     val wantPad = mode == DockMode.PAD_DOCK
     if (currentPad != null && currentPad.enabled != wantPad) padDock.setEnabled(wantPad)
     if (currentDock != null && currentDock.enabled != wantDock) dockGlass.setEnabled(wantDock)
   }
 
-  fun restartLauncherForDock(onSettled: suspend () -> Unit) {
+  fun setPadDockFloating(enabled: Boolean) {
+    if (_launcherRestarting.value) return
+    _launcherRestartFailed.value = false
+    padDock.setFloatingDock(enabled)
+  }
+
+  fun clearLauncherRestartFailure() {
+    _launcherRestartFailed.value = false
+  }
+
+  fun restartLauncherForDock(
+    isSettled: () -> Boolean = { false },
+    refreshStatus: suspend () -> Unit,
+  ) {
     if (_launcherRestarting.value) return
     _launcherRestarting.value = true
     _launcherRestartFailed.value = false
@@ -138,9 +156,10 @@ internal class DesktopAppearanceCoordinator(
       try {
         val code = LauncherRestartControl.request(application)
         if (code == LauncherRestartControl.SENT) {
-          for (waitMs in longArrayOf(1_000L, 1_500L, 2_000L)) {
+          for (waitMs in longArrayOf(800L, 1_000L, 1_200L, 1_500L)) {
             kotlinx.coroutines.delay(waitMs)
-            onSettled()
+            refreshStatus()
+            if (isSettled()) break
           }
         } else {
           _launcherRestartFailed.value = true

@@ -19,7 +19,7 @@ internal enum class DesktopSection(
 
   val features: List<DesktopFeature> get() = when (this) {
     OVERVIEW, TOOLS, NAVIGATION, DARK_MODE, PERFORMANCE -> emptyList()
-    DOCK -> listOf(DesktopFeature.DOCK_MATERIAL, DesktopFeature.DOCK_STYLE)
+    DOCK -> listOf(DesktopFeature.DOCK_STYLE, DesktopFeature.DOCK_MATERIAL)
     APPEARANCE -> listOf(DesktopFeature.SEARCH_MATERIAL, DesktopFeature.LABELS)
     ICONS -> listOf(DesktopFeature.ICON_EFFECTS, DesktopFeature.SPLASH_ICONS)
   }

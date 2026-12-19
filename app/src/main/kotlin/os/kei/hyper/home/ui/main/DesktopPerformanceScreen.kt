@@ -361,7 +361,7 @@ internal fun DesktopPerformanceContent(
   )
 }
 
-private fun openLauncherAppInfo(context: Context) {
+internal fun openLauncherAppInfo(context: Context) {
   try {
     val intent = Intent(
       Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

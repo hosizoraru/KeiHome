@@ -90,8 +90,6 @@ internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSect
         } else {
           section.features.forEach { feature ->
             when (feature) {
-              DesktopFeature.DOCK_MATERIAL -> LauncherGlassSettingsCard(model)
-              DesktopFeature.DOCK_STYLE -> DockSectionContent(model)
               DesktopFeature.SEARCH_MATERIAL -> SearchGlassSettingsCard(model)
               DesktopFeature.LABELS -> LauncherLabelSettingsCard(model)
               else -> DesktopIconSettings(model, feature)

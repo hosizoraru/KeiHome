@@ -260,7 +260,36 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   fun readDockGlassSettings() = desktopCoordinator.readDockGlassSettings()
   fun readPadDockSettings() = desktopCoordinator.readPadDockSettings()
   fun selectDockMode(mode: DockMode) = desktopCoordinator.selectDockMode(mode)
-  fun restartLauncherForDock() = desktopCoordinator.restartLauncherForDock { refreshHomeScreenStatus() }
+  fun setPadDockFloating(enabled: Boolean) = desktopCoordinator.setPadDockFloating(enabled)
+  fun clearLauncherRestartFailure() = desktopCoordinator.clearLauncherRestartFailure()
+  fun restartLauncherForDock() = desktopCoordinator.restartLauncherForDock(
+    isSettled = {
+      val app = getApplication<Application>()
+      val updatedAt = runCatching {
+        app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
+      }.getOrDefault(0L)
+      val ticksPerSecond = runCatching {
+        android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK)
+      }.getOrDefault(100L)
+      val runtime = homeScreenRuntime.value
+      val now = SystemClock.elapsedRealtime()
+      val needsUpdateRestart = launcherNeedsRestartAfterUpdate(
+        launcherStartTicks = runtime.report?.launcherStartTicks,
+        ticksPerSecond = ticksPerSecond,
+        moduleLastUpdateTimeMs = updatedAt,
+        nowWallMs = System.currentTimeMillis(),
+        nowElapsedMs = now,
+      )
+      !padDockRequiresRestart(
+        saved = desktopCoordinator.padDock.state.value.saved,
+        runtime = runtime,
+        now = now,
+        moduleVersion = BuildConfig.VERSION_CODE.toLong(),
+        launcherNeedsRestart = needsUpdateRestart,
+      )
+    },
+    refreshStatus = { refreshHomeScreenStatus() },
+  )
   fun readLauncherGlassSettings() = desktopCoordinator.readLauncherGlassSettings()
   fun readLauncherLabelSettings() = desktopCoordinator.readLauncherLabelSettings()
   fun readLauncherIconDimmingSettings() = desktopCoordinator.readLauncherIconDimmingSettings()

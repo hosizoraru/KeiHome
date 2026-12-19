@@ -59,10 +59,46 @@ internal fun desktopDockLayoutEnabled(dockEnabled: Boolean, controlsEnabled: Boo
 
 internal data class DesktopDockControls(val cornerChooser: Boolean, val resetGeometry: Boolean, val geometry: Boolean)
 
+internal enum class PadDockRestartReason { NONE, MODULE_UPDATE, PAD_DOCK, FLOATING_DOCK }
+
+internal fun hasTabletCharacteristic(characteristics: String): Boolean =
+  characteristics.split(',').any { it.trim() == "tablet" }
+
+private val cachedTabletLauncherDevice: Boolean by lazy {
+  val value = runCatching {
+    val property = Class.forName("android.os.SystemProperties").getMethod("get", String::class.java)
+    (property.invoke(null, "ro.build.characteristics") as? String).orEmpty()
+  }.getOrDefault("")
+  hasTabletCharacteristic(value)
+}
+
+internal fun isTabletLauncherDevice(): Boolean = cachedTabletLauncherDevice
+
+internal fun isTabletDockLauncher(
+  tabletDevice: Boolean,
+  scopeChecking: Boolean,
+  dockSupported: Boolean?,
+  padDockSupported: Boolean?,
+  launcherNeedsRestart: Boolean,
+): Boolean = tabletDevice || (!scopeChecking && dockSupported == false && padDockSupported == false && !launcherNeedsRestart)
+
+internal fun DockGlassChoice.hasCustomGeometry(layoutSupported: Boolean?): Boolean {
+  val baseline = if (layoutSupported == false) {
+    DockGlassChoice(
+      enabled = enabled,
+      cornerStyle = DockGlassCornerStyle.RECENTS,
+      verticalPaddingDp = DockGlassChoice.LEGACY_WIRE_VERTICAL_PADDING_DP,
+    )
+  } else {
+    DockGlassChoice(enabled = enabled)
+  }
+  return this != baseline
+}
+
 internal fun desktopDockControls(choice: DockGlassChoice?, controlsEnabled: Boolean,
   layoutSupported: Boolean?): DesktopDockControls = DesktopDockControls(
   cornerChooser = controlsEnabled && choice?.enabled == true,
-  resetGeometry = controlsEnabled && choice != null,
+  resetGeometry = controlsEnabled && choice != null && choice.hasCustomGeometry(layoutSupported),
   geometry = desktopDockLayoutEnabled(choice?.enabled == true, controlsEnabled, layoutSupported),
 )
 
@@ -122,25 +158,33 @@ internal fun desktopDockStatus(
   return desktopReceiverStatus(runtime, report, supported, report?.acknowledgesDockGlass(state.saved) == true)
 }
 
+internal fun padDockRestartReason(
+  saved: PadDockChoice?,
+  runtime: RuntimeStatusUiState,
+  now: Long,
+  moduleVersion: Long,
+  launcherNeedsRestart: Boolean = false,
+): PadDockRestartReason {
+  if (saved == null) return PadDockRestartReason.NONE
+  val report = desktopRuntimeReport(runtime, now, moduleVersion) ?: return PadDockRestartReason.NONE
+  val supported = report.supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK)
+  if (supported == false && saved.enabled && launcherNeedsRestart) return PadDockRestartReason.MODULE_UPDATE
+  val runningActive = report.isPadDockBootActive() ?: return PadDockRestartReason.NONE
+  if (runningActive != saved.enabled) return PadDockRestartReason.PAD_DOCK
+  val wantFloating = saved.enabled && saved.floatingDock
+  val floatingSupported = report.supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK_FLOATING)
+  if (floatingSupported == false && wantFloating && launcherNeedsRestart) return PadDockRestartReason.MODULE_UPDATE
+  val runningFloating = report.isPadDockFloatingBootActive() ?: return PadDockRestartReason.NONE
+  return if (runningFloating != wantFloating) PadDockRestartReason.FLOATING_DOCK else PadDockRestartReason.NONE
+}
+
 internal fun padDockRequiresRestart(
   saved: PadDockChoice?,
   runtime: RuntimeStatusUiState,
   now: Long,
   moduleVersion: Long,
   launcherNeedsRestart: Boolean = false,
-): Boolean {
-  if (saved == null) return false
-  val report = desktopRuntimeReport(runtime, now, moduleVersion) ?: return false
-  val supported = report.supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK)
-  if (supported == false && saved.enabled && launcherNeedsRestart) return true
-  val runningActive = report.isPadDockBootActive() ?: return false
-  if (runningActive != saved.enabled) return true
-  val wantFloating = saved.enabled && saved.floatingDock
-  val floatingSupported = report.supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK_FLOATING)
-  if (floatingSupported == false && wantFloating && launcherNeedsRestart) return true
-  val runningFloating = report.isPadDockFloatingBootActive() ?: return false
-  return runningFloating != wantFloating
-}
+): Boolean = padDockRestartReason(saved, runtime, now, moduleVersion, launcherNeedsRestart) != PadDockRestartReason.NONE
 
 internal fun desktopPadDockStatus(
   state: PadDockUiState,

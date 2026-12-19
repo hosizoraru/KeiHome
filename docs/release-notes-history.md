@@ -184,3 +184,13 @@ resources independently. See
 [idle measurements](launcher-idle-rendering.md),
 [API 102 hot-reload notes](libxposed-api102-r8.md), and the
 [301cdfcc migration record](miuix/snapshots/miuix-snapshot-301cdfcc.md).
+
+## 1.24.0 (in development)
+
+Use `v1.23.0..HEAD` for the full 1.24.0 change history until release.
+This includes the post-1.23.0 icon rebuild and `FileObserver` fixes, DexKit
+scanner optimizations, superseded icon-pack pruning in Themes, HyperOS 4.1
+(`1032`) Phone/Pad compatibility, NBI bottom-bar lift preservation, HyperOS
+AI HD icons (Taiyi), Phone Pad-style Dock (Phase A & Phase B), in-app GitHub
+Latest update check, and Phone Pad-style Recents committed before the version
+prefix changed.

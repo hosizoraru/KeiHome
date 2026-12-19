@@ -133,14 +133,19 @@ internal fun SettingsContent(
     R.string.launcher_labels_summary, R.string.launcher_labels_native, R.string.launcher_labels_marquee,
     R.string.launcher_labels_two_lines)
   val dockGlass = migratedSearch && matches(SettingsSection.HOOK, R.string.navigation_desktop, R.string.launcher_labels_section,
-    R.string.dock_glass_title, R.string.dock_glass_summary, R.string.dock_glass_corner_title,
+    R.string.dock_glass_title, R.string.dock_glass_summary, R.string.dock_mode_title,
+    R.string.dock_mode_native, R.string.dock_mode_glass_plate, R.string.dock_mode_pad, R.string.dock_mode_pad_summary,
+    R.string.dock_geometry_entry_title, R.string.dock_geometry_sheet_title,
+    R.string.pad_dock_recent_title, R.string.pad_dock_recent_summary,
+    R.string.pad_dock_search_title, R.string.pad_dock_xiaoai_title,
+    R.string.dock_glass_corner_title,
     R.string.dock_glass_corner_summary, R.string.dock_glass_corner_recents, R.string.dock_glass_corner_rounded,
     R.string.dock_glass_corner_pad, R.string.dock_glass_corner_concentric, R.string.dock_glass_corner_custom,
     R.string.dock_glass_padding_title, R.string.dock_glass_padding_summary,
     R.string.dock_glass_horizontal_padding_title, R.string.dock_glass_horizontal_padding_summary,
     R.string.dock_glass_offset_title, R.string.dock_glass_offset_summary,
     R.string.dock_glass_radius_title, R.string.dock_glass_radius_summary,
-    R.string.dock_glass_reset, R.string.dock_glass_reset_summary)
+    R.string.dock_glass_reset, R.string.dock_glass_reset_summary, extra = "Pad Dock")
   val splashIconsVisible = migratedSearch && matches(SettingsSection.HOOK, R.string.splash_section, R.string.splash_icons_title, R.string.splash_icons_summary, R.string.splash_icons_help)
   val splashVisible = migratedSearch && matches(SettingsSection.HOOK, R.string.splash_section,
     R.string.splash_adapt, R.string.splash_adapt_summary, R.string.splash_adapt_help,

@@ -2,6 +2,7 @@ package os.kei.hyper.home.ui.main
 
 import os.kei.hyper.home.data.DockGlassChoice
 import os.kei.hyper.home.data.DockGlassCornerStyle
+import os.kei.hyper.home.data.PadDockChoice
 import os.kei.hyper.home.status.NativeRuntimeState
 import os.kei.hyper.home.status.LauncherRuntimeCapabilities
 import os.kei.hyper.home.status.RuntimeStatusReport
@@ -72,8 +73,11 @@ internal fun desktopDockCornerSelection(choice: DockGlassChoice, style: DockGlas
   layoutSupported: Boolean?): DockGlassChoice? {
   if (!desktopDockCornerStyleSupported(style, layoutSupported)) return null
   // Only an explicit legacy-style selection clears geometry that this receiver cannot accept.
-  return if (layoutSupported == false) DockGlassChoice(enabled = choice.enabled, cornerStyle = style)
-    else choice.copy(cornerStyle = style)
+  return if (layoutSupported == false) DockGlassChoice(
+    enabled = choice.enabled,
+    cornerStyle = style,
+    verticalPaddingDp = DockGlassChoice.LEGACY_WIRE_VERTICAL_PADDING_DP,
+  ) else choice.copy(cornerStyle = style)
 }
 
 internal fun desktopDockSaveSupported(choice: DockGlassChoice, dockSupported: Boolean?,
@@ -116,6 +120,42 @@ internal fun desktopDockStatus(
     report.supportsLauncherCapability(LauncherRuntimeCapabilities.DOCK_HORIZONTAL_PADDING) == false)
     return DesktopFeatureStatus.HORIZONTAL_PADDING_UNAVAILABLE
   return desktopReceiverStatus(runtime, report, supported, report?.acknowledgesDockGlass(state.saved) == true)
+}
+
+internal fun padDockRequiresRestart(
+  saved: PadDockChoice?,
+  runtime: RuntimeStatusUiState,
+  now: Long,
+  moduleVersion: Long,
+  launcherNeedsRestart: Boolean = false,
+): Boolean {
+  if (saved == null) return false
+  val report = desktopRuntimeReport(runtime, now, moduleVersion) ?: return false
+  val supported = report.supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK)
+  if (supported == false && saved.enabled && launcherNeedsRestart) return true
+  val runningActive = report.isPadDockBootActive() ?: return false
+  return runningActive != saved.enabled
+}
+
+internal fun desktopPadDockStatus(
+  state: PadDockUiState,
+  runtime: RuntimeStatusUiState,
+  inScope: Boolean,
+  now: Long,
+  moduleVersion: Long,
+  scopeChecking: Boolean = false,
+  launcherNeedsRestart: Boolean = false,
+): DesktopFeatureStatus {
+  desktopUnresolvedScopeStatus(scopeChecking, state.saving, state.failed, runtime)?.let { return it }
+  val report = desktopRuntimeReport(runtime, now, moduleVersion)
+  val supported = report?.supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK)
+  if (inScope && supported == false && launcherNeedsRestart) return DesktopFeatureStatus.RESTART_REQUIRED
+  desktopPreferenceStatus(inScope, state.unavailable, state.saving, state.failed, state.saved != null, supported)
+    ?.let { return it }
+  if (padDockRequiresRestart(state.saved, runtime, now, moduleVersion, launcherNeedsRestart)) {
+    return DesktopFeatureStatus.RESTART_REQUIRED
+  }
+  return desktopReceiverStatus(runtime, report, supported, report?.acknowledgesPadDock(state.saved) == true)
 }
 
 internal fun desktopLabelStatus(

@@ -76,6 +76,7 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
   val framework by model.framework.collectAsStateWithLifecycle()
   val runtime by model.homeScreenRuntime.collectAsStateWithLifecycle()
   val dock by model.dockGlass.state.collectAsStateWithLifecycle()
+  val padDock by model.padDock.state.collectAsStateWithLifecycle()
   val labels by model.launcherLabels.state.collectAsStateWithLifecycle()
   val glass by model.launcherGlass.state.collectAsStateWithLifecycle()
   val effects by model.themeEffects.collectAsStateWithLifecycle()
@@ -85,6 +86,7 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
   val now = SystemClock.elapsedRealtime()
   val version = BuildConfig.VERSION_CODE.toLong()
   val scopeChecking = framework.desktopScopeChecking()
+  val launcherNeedsRestart = rememberLauncherNeedsRestart(runtime)
   val glassLabels = listOf(R.string.launcher_glass_system, R.string.launcher_glass_light, R.string.launcher_glass_dark)
   val searchChoice = glass.saved?.let { saved -> glass.savedSearch?.let { search ->
     os.kei.hyper.home.data.LauncherGlassChoice(saved, search)
@@ -95,12 +97,26 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
         stringResource(glass.saved?.let { glassLabels[it.ordinal] } ?: R.string.theme_effects_loading),
         desktopGlassStatus(glass, runtime, framework.launcherGlassInScope(), now, version, scopeChecking),
         desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.GLASS))
-      DesktopFeature.DOCK_STYLE -> DesktopStatusEntry(feature, R.string.desktop_dock_status_title,
-        dock.saved?.let { if (!it.enabled) stringResource(R.string.desktop_feature_off)
-          else stringResource(R.string.desktop_dock_on, stringResource(it.cornerStyle.labelResource)) }
-          ?: stringResource(R.string.theme_effects_loading),
-        desktopDockStatus(dock, runtime, framework.dockGlassInScope(), now, version, scopeChecking),
-        desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.DOCK))
+      DesktopFeature.DOCK_STYLE -> {
+        val padActive = padDock.saved?.enabled == true
+        val padRestart = padDockRequiresRestart(padDock.saved, runtime, now, version, launcherNeedsRestart)
+        val value = when {
+          padActive -> stringResource(R.string.dock_mode_pad)
+          dock.saved == null && padDock.saved == null -> stringResource(R.string.theme_effects_loading)
+          dock.saved?.enabled == true -> stringResource(R.string.desktop_dock_on, stringResource(dock.saved!!.cornerStyle.labelResource))
+          else -> stringResource(R.string.dock_mode_native)
+        }
+        val status = when {
+          padActive || padRestart -> desktopPadDockStatus(padDock, runtime, framework.dockGlassInScope(), now, version, scopeChecking, launcherNeedsRestart)
+          else -> desktopDockStatus(dock, runtime, framework.dockGlassInScope(), now, version, scopeChecking)
+        }
+        val capability = if (padActive || padRestart) {
+          desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.PAD_DOCK)
+        } else {
+          desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.DOCK)
+        }
+        DesktopStatusEntry(feature, R.string.desktop_dock_status_title, value, status, capability)
+      }
       DesktopFeature.SEARCH_MATERIAL -> DesktopStatusEntry(feature, R.string.search_glass_title,
         stringResource(when (glass.savedSearch) {
           os.kei.hyper.home.data.SearchGlassStyle.FOLLOW_DOCK -> R.string.search_glass_follow_dock
@@ -130,7 +146,7 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
     }
     val choiceKey: Any? = when (feature) {
       DesktopFeature.DOCK_MATERIAL -> glass.pending ?: glass.saved
-      DesktopFeature.DOCK_STYLE -> dock.pending ?: dock.saved
+      DesktopFeature.DOCK_STYLE -> (dock.pending ?: dock.saved) to (padDock.pending ?: padDock.saved)
       DesktopFeature.SEARCH_MATERIAL -> searchChoice
       DesktopFeature.LABELS -> (labels.pending ?: labels.saved) to (labels.pendingOptions ?: labels.options)
       else -> null

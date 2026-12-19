@@ -16,6 +16,7 @@ import os.kei.hyper.home.data.WallpaperDimmingPreferences
 import os.kei.hyper.home.data.supportsLowBrightnessContrast
 import os.kei.hyper.home.status.DesktopAppearanceAction
 import os.kei.hyper.home.status.FrameworkConnection
+import os.kei.hyper.home.status.LauncherRestartControl
 import os.kei.hyper.home.status.RuntimeStatusProtocol
 import os.kei.hyper.home.status.RuntimeStatusUiState
 import os.kei.hyper.home.status.WallpaperPreviewProtocol
@@ -37,7 +38,7 @@ internal data class SplashDarkStyleUiState(
  * inline in [HomeViewModel].
  */
 internal class DesktopAppearanceCoordinator(
-  application: Application,
+  private val application: Application,
   private val scope: CoroutineScope,
   private val framework: StateFlow<FrameworkUiState>,
   private val onSaved: () -> Unit = {},
@@ -68,7 +69,12 @@ internal class DesktopAppearanceCoordinator(
     framework.value.connected && !framework.value.readFailed && framework.value.snapshot?.systemInScope == true
   }, onScopeChanged)
   val dockGlass = DockGlassSettings(scope, { framework.value.dockGlassInScope() }, onSaved)
+  val padDock = PadDockSettings(scope, { framework.value.dockGlassInScope() }, onSaved)
   val launcherGlass = LauncherGlassSettings(scope, { framework.value.launcherGlassInScope() }, onSaved)
+  private val _launcherRestarting = MutableStateFlow(false)
+  val launcherRestarting: StateFlow<Boolean> = _launcherRestarting
+  private val _launcherRestartFailed = MutableStateFlow(false)
+  val launcherRestartFailed: StateFlow<Boolean> = _launcherRestartFailed
   val splashIcons = RemoteBooleanSettings(
     scope, SplashAppearancePreferences::readIcons, SplashAppearancePreferences::saveIcons,
   ) { framework.value.splashAppearanceInScope() }
@@ -111,6 +117,44 @@ internal class DesktopAppearanceCoordinator(
     scope.launch { dockGlass.read() }
   }
 
+  fun readPadDockSettings() {
+    scope.launch { padDock.read() }
+  }
+
+  fun selectDockMode(mode: DockMode) {
+    val currentDock = dockGlass.state.value.pending ?: dockGlass.state.value.saved
+    val currentPad = padDock.state.value.pending ?: padDock.state.value.saved
+    val wantDock = mode == DockMode.GLASS_PLATE
+    val wantPad = mode == DockMode.PAD_DOCK
+    if (currentPad != null && currentPad.enabled != wantPad) padDock.setEnabled(wantPad)
+    if (currentDock != null && currentDock.enabled != wantDock) dockGlass.setEnabled(wantDock)
+  }
+
+  fun restartLauncherForDock(onSettled: suspend () -> Unit) {
+    if (_launcherRestarting.value) return
+    _launcherRestarting.value = true
+    _launcherRestartFailed.value = false
+    scope.launch {
+      try {
+        val code = LauncherRestartControl.request(application)
+        if (code == LauncherRestartControl.SENT) {
+          for (waitMs in longArrayOf(1_000L, 1_500L, 2_000L)) {
+            kotlinx.coroutines.delay(waitMs)
+            onSettled()
+          }
+        } else {
+          _launcherRestartFailed.value = true
+        }
+      } catch (cancelled: CancellationException) {
+        throw cancelled
+      } catch (_: Exception) {
+        _launcherRestartFailed.value = true
+      } finally {
+        _launcherRestarting.value = false
+      }
+    }
+  }
+
   fun readLauncherGlassSettings() {
     scope.launch { launcherGlass.read() }
   }
@@ -147,6 +191,7 @@ internal class DesktopAppearanceCoordinator(
     }
     if (section == null || section == DesktopSection.DOCK) {
       dockGlass.read()
+      padDock.read()
     }
     if (section == DesktopSection.ICONS) {
       readThemeEffects()
@@ -170,7 +215,7 @@ internal class DesktopAppearanceCoordinator(
     }
     else -> homeScreenRuntime.readFailed || homeScreenRuntime.timedOut ||
       when (desktopSection) {
-        DesktopSection.DOCK -> dockGlass.state.value.failed || launcherGlass.state.value.failed
+        DesktopSection.DOCK -> dockGlass.state.value.failed || padDock.state.value.failed || launcherGlass.state.value.failed
         DesktopSection.APPEARANCE -> launcherLabels.state.value.failed || launcherGlass.state.value.failed
         DesktopSection.PERFORMANCE -> launcherPerformance.state.value.failed
         DesktopSection.DARK_MODE -> false
@@ -358,6 +403,9 @@ internal class DesktopAppearanceCoordinator(
     launcherPerformance.reset()
     navigationBackdrop.reset()
     dockGlass.reset()
+    padDock.reset()
+    _launcherRestarting.value = false
+    _launcherRestartFailed.value = false
     launcherGlass.reset()
     _splashAppearance.value = ThemeEffectsUiState()
     _splashDarkStyle.value = SplashDarkStyleUiState()

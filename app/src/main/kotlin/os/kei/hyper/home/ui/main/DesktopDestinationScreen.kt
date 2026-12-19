@@ -85,13 +85,17 @@ internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSect
         if (section != DesktopSection.DARK_MODE && section != DesktopSection.PERFORMANCE) {
           DesktopStatusCard(model, section)
         }
-        section.features.forEach { feature ->
-          when (feature) {
-            DesktopFeature.DOCK_MATERIAL -> LauncherGlassSettingsCard(model)
-            DesktopFeature.DOCK_STYLE -> DockGlassSettingsCard(model)
-            DesktopFeature.SEARCH_MATERIAL -> SearchGlassSettingsCard(model)
-            DesktopFeature.LABELS -> LauncherLabelSettingsCard(model)
-            else -> DesktopIconSettings(model, feature)
+        if (section == DesktopSection.DOCK) {
+          DockSectionContent(model)
+        } else {
+          section.features.forEach { feature ->
+            when (feature) {
+              DesktopFeature.DOCK_MATERIAL -> LauncherGlassSettingsCard(model)
+              DesktopFeature.DOCK_STYLE -> DockSectionContent(model)
+              DesktopFeature.SEARCH_MATERIAL -> SearchGlassSettingsCard(model)
+              DesktopFeature.LABELS -> LauncherLabelSettingsCard(model)
+              else -> DesktopIconSettings(model, feature)
+            }
           }
         }
         if (section == DesktopSection.DARK_MODE) {

@@ -1,7 +1,10 @@
 package os.kei.hyper.home.ui.main
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -9,24 +12,40 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import os.kei.hyper.home.BuildConfig
 import kotlin.math.roundToInt
+import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.R
+import os.kei.hyper.home.data.DockGlassChoice
 import os.kei.hyper.home.data.DockGlassCornerStyle
 import os.kei.hyper.home.data.DockGlassOptions
 import os.kei.hyper.home.status.LauncherRuntimeCapabilities
+import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
+import os.kei.hyper.home.ui.components.Os4DetailsSheet
+import os.kei.hyper.home.ui.components.Os4InsetDivider
+import os.kei.hyper.home.ui.components.Os4TrailingChevron
+import os.kei.hyper.home.ui.components.OverlaySpinnerPreference
 import os.kei.hyper.home.ui.components.os4ContentSize
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.DropdownItem
-import os.kei.hyper.home.ui.components.OverlaySpinnerPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.preference.SliderPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal val DockGlassCornerStyle.labelResource: Int get() = when (this) {
   DockGlassCornerStyle.ROUNDED -> R.string.dock_glass_corner_rounded
@@ -39,24 +58,257 @@ internal val DockGlassCornerStyle.labelResource: Int get() = when (this) {
 private enum class DockEditedField { STYLE, CORNER, PADDING, HORIZONTAL_PADDING, OFFSET, RADIUS, RESET }
 
 @Composable
-internal fun DockGlassSettingsCard(model: HomeViewModel, modifier: Modifier = Modifier) {
-  val state by model.dockGlass.state.collectAsStateWithLifecycle()
+internal fun DockSectionContent(
+  model: HomeViewModel,
+  modifier: Modifier = Modifier,
+  includeGlassMaterial: Boolean = true,
+) {
+  val dockState by model.dockGlass.state.collectAsStateWithLifecycle()
+  val padState by model.padDock.state.collectAsStateWithLifecycle()
   val framework by model.framework.collectAsStateWithLifecycle()
   val runtime by model.homeScreenRuntime.collectAsStateWithLifecycle()
   val refreshes by model.refreshResults.collectAsStateWithLifecycle()
-  // Retain the target after the controller clears pending, until the native ACK arrives.
-  var lastEdited by remember { mutableStateOf(DockEditedField.STYLE) }
+  val restarting by model.launcherRestarting.collectAsStateWithLifecycle()
+  val restartFailed by model.launcherRestartFailed.collectAsStateWithLifecycle()
+  var showGeometrySheet by remember { mutableStateOf(false) }
+
   val inScope = framework.dockGlassInScope()
   val scopeChecking = framework.desktopScopeChecking()
-  val choice = state.pending ?: state.saved
+  val dockChoice = dockState.pending ?: dockState.saved
+  val padChoice = padState.pending ?: padState.saved
   val now = android.os.SystemClock.elapsedRealtime()
   val version = BuildConfig.VERSION_CODE.toLong()
-  val supported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.DOCK)
+  val launcherNeedsRestart = rememberLauncherNeedsRestart(runtime)
+
+  val dockSupported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.DOCK)
   val layoutSupported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.DOCK_LAYOUT)
   val horizontalPaddingSupported =
     desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.DOCK_HORIZONTAL_PADDING)
-  val controlsEnabled = desktopControlEnabled(inScope, state.saving, state.unavailable, state.saved != null,
-    supported, scopeChecking)
+  val padDockSupported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.PAD_DOCK)
+
+  // Real tablets report neither phone Dock Glass nor phone Pad Dock capabilities.
+  val isTabletLauncher = !scopeChecking && dockSupported == false && padDockSupported == false && !launcherNeedsRestart
+
+  val selectedMode = when {
+    padChoice?.enabled == true -> DockMode.PAD_DOCK
+    dockChoice?.enabled == true -> DockMode.GLASS_PLATE
+    else -> DockMode.NATIVE
+  }
+  val modeSaving = dockState.saving || padState.saving
+  val modeUnavailable = dockState.unavailable && padState.unavailable
+  val modeLoaded = dockState.saved != null || padState.saved != null
+  val modeEnabled = inScope && !scopeChecking && !modeSaving && !modeUnavailable && modeLoaded &&
+    (dockSupported != false || padDockSupported != false || launcherNeedsRestart)
+
+  val restartNeeded = padDockRequiresRestart(padState.saved, runtime, now, version, launcherNeedsRestart)
+  val dockStatus = rememberDesktopOperationStatus(
+    if (framework.readFailed) DesktopFeatureStatus.READ_FAILED
+    else desktopDockStatus(dockState, runtime, inScope, now, version, scopeChecking),
+    dockChoice, refreshes[5],
+  )
+  val padStatus = rememberDesktopOperationStatus(
+    if (framework.readFailed) DesktopFeatureStatus.READ_FAILED
+    else desktopPadDockStatus(padState, runtime, inScope, now, version, scopeChecking, launcherNeedsRestart),
+    padChoice, refreshes[5],
+  )
+  val activeModeStatus = when {
+    selectedMode == DockMode.PAD_DOCK || restartNeeded -> padStatus
+    else -> dockStatus
+  }
+
+  Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    if (!isTabletLauncher) {
+      val modeItems = listOf(
+        DropdownItem(
+          text = stringResource(R.string.dock_mode_native),
+          enabled = true,
+        ),
+        DropdownItem(
+          text = stringResource(R.string.dock_mode_glass_plate),
+          enabled = dockSupported != false,
+        ),
+        DropdownItem(
+          text = stringResource(R.string.dock_mode_pad),
+          enabled = padDockSupported != false || launcherNeedsRestart,
+        ),
+      )
+      val modeSummary = when (selectedMode) {
+        DockMode.NATIVE -> stringResource(R.string.dock_mode_native_summary)
+        DockMode.GLASS_PLATE -> stringResource(R.string.dock_mode_glass_plate_summary)
+        DockMode.PAD_DOCK -> if (!scopeChecking && padDockSupported == false && !launcherNeedsRestart) {
+          stringResource(R.string.dock_mode_pad_unavailable)
+        } else {
+          stringResource(R.string.dock_mode_pad_summary)
+        }
+      }
+      Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
+        OverlaySpinnerPreference(
+          title = stringResource(R.string.dock_mode_title),
+          summary = modeSummary,
+          items = modeItems,
+          selectedIndex = selectedMode.ordinal,
+          enabled = modeEnabled,
+          onSelectedIndexChange = { index ->
+            DockMode.entries.getOrNull(index)?.let { target ->
+              if (target != selectedMode) model.selectDockMode(target)
+            }
+          },
+          modifier = Modifier.testTag("dock-glass.switch"),
+        )
+        DesktopSettingProgress(activeModeStatus, tag = "desktop.feature.dock.progress")
+
+        Os4AnimatedVisibility(visible = restartNeeded && inScope, label = "dock-restart-banner") {
+          Column {
+            Os4InsetDivider()
+            BasicComponent(
+              title = stringResource(R.string.dock_restart_title),
+              summary = stringResource(if (restartFailed) R.string.dock_restart_failed else R.string.dock_restart_summary),
+              endActions = {
+                TextButton(
+                  text = stringResource(if (restarting) R.string.dock_restart_busy else R.string.dock_restart_action),
+                  onClick = model::restartLauncherForDock,
+                  enabled = !restarting && !modeSaving,
+                  colors = ButtonDefaults.textButtonColorsPrimary(),
+                  modifier = Modifier.testTag("dock.restart-launcher"),
+                )
+              },
+            )
+          }
+        }
+
+        Os4AnimatedVisibility(visible = (dockState.failed || padState.failed) && inScope, label = "dock-mode-retry") {
+          Column {
+            Os4InsetDivider()
+            BasicComponent(
+              title = stringResource(R.string.launcher_labels_retry),
+              enabled = !scopeChecking && !modeSaving,
+              onClick = {
+                if (dockState.failed) {
+                  dockState.pending?.let(model.dockGlass::save) ?: model.readDockGlassSettings()
+                }
+                if (padState.failed) {
+                  padState.pending?.let(model.padDock::save) ?: model.readPadDockSettings()
+                }
+              },
+            )
+          }
+        }
+      }
+
+      // Dynamic configuration area for Soft Glass Plate -> opens MIUIX GlassBottomSheet for sliders.
+      Os4AnimatedVisibility(visible = selectedMode == DockMode.GLASS_PLATE, label = "dock-glass-plate-section") {
+        val controlsEnabled = desktopControlEnabled(
+          inScope, dockState.saving, dockState.unavailable, dockState.saved != null, dockSupported, scopeChecking,
+        )
+        val geometrySummary = dockChoice?.let { formatDockGeometrySummary(it) }
+          ?: stringResource(R.string.dock_glass_corner_summary)
+        Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
+          BasicComponent(
+            title = stringResource(R.string.dock_geometry_entry_title),
+            summary = geometrySummary,
+            enabled = controlsEnabled || dockChoice != null,
+            endActions = { Os4TrailingChevron() },
+            onClick = { showGeometrySheet = true },
+            modifier = Modifier.testTag("dock-glass.geometry.open"),
+          )
+        }
+      }
+
+      // Dynamic configuration area for Pad-style Dock.
+      Os4AnimatedVisibility(visible = selectedMode == DockMode.PAD_DOCK, label = "pad-dock-section") {
+        val padControlsEnabled = desktopControlEnabled(
+          inScope, padState.saving, padState.unavailable, padState.saved != null,
+          if (launcherNeedsRestart) null else padDockSupported, scopeChecking,
+        )
+        val recentLabels = listOf(
+          stringResource(R.string.pad_dock_recent_off),
+          stringResource(R.string.pad_dock_recent_count_one),
+          stringResource(R.string.pad_dock_recent_count, 2),
+          stringResource(R.string.pad_dock_recent_count, 3),
+        )
+        Card(Modifier.fillMaxWidth().os4ContentSize().testTag("pad-dock.settings"), insideMargin = PaddingValues(0.dp)) {
+          OverlaySpinnerPreference(
+            title = stringResource(R.string.pad_dock_recent_title),
+            summary = stringResource(R.string.pad_dock_recent_summary),
+            items = recentLabels.map { DropdownItem(text = it) },
+            selectedIndex = (padChoice?.recentCount ?: 3).coerceIn(0, 3),
+            enabled = padControlsEnabled,
+            onSelectedIndexChange = { index ->
+              if (padControlsEnabled && index in 0..3 && index != padChoice?.recentCount) {
+                model.padDock.setRecentCount(index)
+              }
+            },
+            modifier = Modifier.testTag("pad-dock.recent-count"),
+          )
+          Os4InsetDivider()
+          SwitchPreference(
+            title = stringResource(R.string.pad_dock_search_title),
+            summary = stringResource(R.string.pad_dock_search_summary),
+            checked = padChoice?.showSearchIcon == true,
+            enabled = padControlsEnabled,
+            onCheckedChange = model.padDock::setShowSearchIcon,
+            modifier = Modifier.testTag("pad-dock.search-icon"),
+          )
+          Os4InsetDivider()
+          SwitchPreference(
+            title = stringResource(R.string.pad_dock_xiaoai_title),
+            summary = stringResource(R.string.pad_dock_xiaoai_summary),
+            checked = padChoice?.showXiaoaiIcon == true,
+            enabled = padControlsEnabled,
+            onCheckedChange = model.padDock::setShowXiaoaiIcon,
+            modifier = Modifier.testTag("pad-dock.xiaoai-icon"),
+          )
+        }
+      }
+    }
+
+    // Show Dock Glass Material whenever a glass surface is active, on tablets, or while disconnected/loading.
+    if (includeGlassMaterial) {
+      val showGlassMaterial = isTabletLauncher || !modeLoaded || selectedMode != DockMode.NATIVE
+      Os4AnimatedVisibility(visible = showGlassMaterial, label = "dock-glass-material-section") {
+        LauncherGlassSettingsCard(model)
+      }
+    }
+  }
+
+  DockGeometrySheet(
+    show = showGeometrySheet && selectedMode == DockMode.GLASS_PLATE,
+    onDismiss = { showGeometrySheet = false },
+    model = model,
+    choice = dockChoice,
+    supported = dockSupported,
+    layoutSupported = layoutSupported,
+    horizontalPaddingSupported = horizontalPaddingSupported,
+    controlsEnabled = desktopControlEnabled(
+      inScope, dockState.saving, dockState.unavailable, dockState.saved != null, dockSupported, scopeChecking,
+    ),
+    status = dockStatus,
+    scopeChecking = scopeChecking,
+  )
+}
+
+@Composable
+private fun DockGeometrySheet(
+  show: Boolean,
+  onDismiss: () -> Unit,
+  model: HomeViewModel,
+  choice: DockGlassChoice?,
+  supported: Boolean?,
+  layoutSupported: Boolean?,
+  horizontalPaddingSupported: Boolean?,
+  controlsEnabled: Boolean,
+  status: DesktopFeatureStatus,
+  scopeChecking: Boolean,
+) {
+  var lastEdited by remember { mutableStateOf(DockEditedField.CORNER) }
+  val dockControls = desktopDockControls(choice, controlsEnabled, layoutSupported)
+  val styles = listOf(
+    DockGlassCornerStyle.PAD,
+    DockGlassCornerStyle.RECENTS,
+    DockGlassCornerStyle.ROUNDED,
+    DockGlassCornerStyle.CONCENTRIC,
+    DockGlassCornerStyle.CUSTOM,
+  )
   val cornerSummary = when (choice?.cornerStyle) {
     DockGlassCornerStyle.RECENTS -> R.string.dock_glass_corner_recents_summary
     DockGlassCornerStyle.ROUNDED -> R.string.dock_glass_corner_rounded_summary
@@ -65,105 +317,182 @@ internal fun DockGlassSettingsCard(model: HomeViewModel, modifier: Modifier = Mo
     DockGlassCornerStyle.CUSTOM -> R.string.dock_glass_corner_custom_summary
     null -> R.string.dock_glass_corner_summary
   }
-  val dockControls = desktopDockControls(choice, controlsEnabled, layoutSupported)
-  val styles = listOf(DockGlassCornerStyle.RECENTS, DockGlassCornerStyle.ROUNDED,
-    DockGlassCornerStyle.PAD, DockGlassCornerStyle.CONCENTRIC, DockGlassCornerStyle.CUSTOM)
-  val status = rememberDesktopOperationStatus(
-    if (framework.readFailed) DesktopFeatureStatus.READ_FAILED
-    else desktopDockStatus(state, runtime, inScope, now, version, scopeChecking),
-    choice, refreshes[5])
-  val layoutHint = if (!scopeChecking && supported == true && layoutSupported == false)
-    "\n" + stringResource(R.string.dock_glass_layout_unavailable) else ""
-  Card(modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
-    SwitchPreference(title = stringResource(R.string.dock_glass_title),
-      summary = stringResource(R.string.dock_glass_summary),
-      checked = choice?.enabled == true,
-      enabled = controlsEnabled,
-      onCheckedChange = {
-        lastEdited = DockEditedField.STYLE
-        model.dockGlass.setEnabled(it)
-      },
-      modifier = Modifier.testTag("dock-glass.switch"))
-    DockOptionProgress(DockEditedField.STYLE, lastEdited, status)
-    Os4AnimatedVisibility(visible = choice?.enabled == true, label = "dock-glass-options") {
-      androidx.compose.foundation.layout.Column {
-        OverlaySpinnerPreference(title = stringResource(R.string.dock_glass_corner_title),
-          summary = stringResource(cornerSummary) + layoutHint,
-          items = styles.map { DropdownItem(text = stringResource(it.labelResource),
-            enabled = desktopDockCornerStyleSupported(it, layoutSupported)) },
-          selectedIndex = styles.indexOf(choice?.cornerStyle ?: DockGlassCornerStyle.RECENTS),
-          enabled = dockControls.cornerChooser,
-          onSelectedIndexChange = { index ->
-            if (dockControls.cornerChooser && choice != null) styles.getOrNull(index)?.let {
-              desktopDockCornerSelection(choice, it, layoutSupported)?.let { selection ->
+  val layoutHint = if (!scopeChecking && supported == true && layoutSupported == false) {
+    "\n" + stringResource(R.string.dock_glass_layout_unavailable)
+  } else ""
+
+  Os4DetailsSheet(
+    show = show,
+    onDismissRequest = onDismiss,
+    title = stringResource(R.string.dock_geometry_sheet_title),
+    insideMargin = GlassBottomSheetDefaults.InsideMargin,
+    startAction = {
+      IconButton(onClick = onDismiss) {
+        Icon(
+          rememberSymbolPainter(MiuixIcons.Symbol.Close1, defaultSize = 24.dp),
+          contentDescription = stringResource(R.string.pack_back),
+        )
+      }
+    },
+    endAction = {
+      IconButton(
+        onClick = {
+          lastEdited = DockEditedField.RESET
+          model.dockGlass.resetGeometry(layoutSupported)
+        },
+        enabled = dockControls.resetGeometry,
+        modifier = Modifier.testTag("dock-glass.reset-geometry.header"),
+      ) {
+        Icon(
+          rememberSymbolPainter(MiuixIcons.Symbol.Refresh, defaultSize = 24.dp),
+          contentDescription = stringResource(R.string.dock_glass_reset),
+        )
+      }
+    },
+  ) {
+    Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
+      OverlaySpinnerPreference(
+        title = stringResource(R.string.dock_glass_corner_title),
+        summary = stringResource(cornerSummary) + layoutHint,
+        items = styles.map {
+          DropdownItem(
+            text = stringResource(it.labelResource),
+            enabled = desktopDockCornerStyleSupported(it, layoutSupported),
+          )
+        },
+        selectedIndex = styles.indexOf(choice?.cornerStyle ?: DockGlassCornerStyle.PAD).coerceAtLeast(0),
+        enabled = dockControls.cornerChooser,
+        onSelectedIndexChange = { index ->
+          if (dockControls.cornerChooser && choice != null) {
+            styles.getOrNull(index)?.let { style ->
+              desktopDockCornerSelection(choice, style, layoutSupported)?.let { selection ->
                 lastEdited = DockEditedField.CORNER
                 model.dockGlass.save(selection)
               }
             }
-          },
-          modifier = Modifier.testTag("dock-glass.corner-style"))
-        DockOptionProgress(DockEditedField.CORNER, lastEdited, status)
-        DockGeometrySlider(value = choice?.verticalPaddingDp ?: 18, range = 0..32,
-          title = stringResource(R.string.dock_glass_padding_title),
-          summary = stringResource(R.string.dock_glass_padding_summary),
-          enabled = dockControls.geometry, onCommit = {
-            lastEdited = DockEditedField.PADDING
-            model.dockGlass.setVerticalPadding(it)
-          },
-          modifier = Modifier.testTag("dock-glass.vertical-padding"))
-        DockOptionProgress(DockEditedField.PADDING, lastEdited, status)
-        DockGeometrySlider(value = choice?.horizontalPaddingDeltaDp ?: 0, range = DockGlassOptions.HORIZONTAL_PADDING_RANGE,
-          title = stringResource(R.string.dock_glass_horizontal_padding_title),
-          summary = stringResource(if (supported == true && horizontalPaddingSupported == false)
-            R.string.dock_glass_horizontal_padding_unavailable else R.string.dock_glass_horizontal_padding_summary),
-          enabled = dockControls.geometry && horizontalPaddingSupported != false, onCommit = {
-            lastEdited = DockEditedField.HORIZONTAL_PADDING
-            model.dockGlass.setHorizontalPadding(it)
-          },
-          modifier = Modifier.testTag("dock-glass.horizontal-padding"))
-        DockOptionProgress(DockEditedField.HORIZONTAL_PADDING, lastEdited, status)
-        DockGeometrySlider(value = choice?.verticalOffsetDp ?: 0, range = -48..96,
-          title = stringResource(R.string.dock_glass_offset_title),
-          summary = stringResource(R.string.dock_glass_offset_summary),
-          enabled = dockControls.geometry, onCommit = {
-            lastEdited = DockEditedField.OFFSET
-            model.dockGlass.setVerticalOffset(it)
-          },
-          modifier = Modifier.testTag("dock-glass.vertical-offset"))
-        DockOptionProgress(DockEditedField.OFFSET, lastEdited, status)
-        Os4AnimatedVisibility(visible = choice?.cornerStyle == DockGlassCornerStyle.CUSTOM, label = "dock-custom-radius") {
-          androidx.compose.foundation.layout.Column {
-            DockGeometrySlider(value = choice?.customRadiusDp ?: 24, range = 0..64,
-              title = stringResource(R.string.dock_glass_radius_title),
-              summary = stringResource(R.string.dock_glass_radius_summary),
-              enabled = dockControls.geometry, onCommit = {
-                lastEdited = DockEditedField.RADIUS
-                model.dockGlass.setCustomRadius(it)
-              },
-              modifier = Modifier.testTag("dock-glass.custom-radius"))
-            DockOptionProgress(DockEditedField.RADIUS, lastEdited, status)
           }
-        }
-        BasicComponent(title = stringResource(R.string.dock_glass_reset),
-          summary = stringResource(R.string.dock_glass_reset_summary) + layoutHint,
-          enabled = dockControls.resetGeometry,
-          onClick = {
-            lastEdited = DockEditedField.RESET
-            model.dockGlass.resetGeometry()
+        },
+        modifier = Modifier.testTag("dock-glass.corner-style"),
+      )
+      DockOptionProgress(DockEditedField.CORNER, lastEdited, status)
+      Os4InsetDivider()
+      DockGeometrySlider(
+        value = choice?.verticalPaddingDp ?: DockGlassChoice.DEFAULT_VERTICAL_PADDING_DP,
+        range = 0..32,
+        title = stringResource(R.string.dock_glass_padding_title),
+        summary = stringResource(R.string.dock_glass_padding_summary),
+        enabled = dockControls.geometry,
+        onCommit = {
+          lastEdited = DockEditedField.PADDING
+          model.dockGlass.setVerticalPadding(it)
+        },
+        modifier = Modifier.testTag("dock-glass.vertical-padding"),
+      )
+      DockOptionProgress(DockEditedField.PADDING, lastEdited, status)
+      Os4InsetDivider()
+      DockGeometrySlider(
+        value = choice?.horizontalPaddingDeltaDp ?: 0,
+        range = DockGlassOptions.HORIZONTAL_PADDING_RANGE,
+        title = stringResource(R.string.dock_glass_horizontal_padding_title),
+        summary = stringResource(
+          if (supported == true && horizontalPaddingSupported == false) {
+            R.string.dock_glass_horizontal_padding_unavailable
+          } else {
+            R.string.dock_glass_horizontal_padding_summary
           },
-          modifier = Modifier.testTag("dock-glass.reset-geometry"))
-        DockOptionProgress(DockEditedField.RESET, lastEdited, status)
+        ),
+        enabled = dockControls.geometry && horizontalPaddingSupported != false,
+        onCommit = {
+          lastEdited = DockEditedField.HORIZONTAL_PADDING
+          model.dockGlass.setHorizontalPadding(it)
+        },
+        modifier = Modifier.testTag("dock-glass.horizontal-padding"),
+      )
+      DockOptionProgress(DockEditedField.HORIZONTAL_PADDING, lastEdited, status)
+      Os4InsetDivider()
+      DockGeometrySlider(
+        value = choice?.verticalOffsetDp ?: 0,
+        range = -48..96,
+        title = stringResource(R.string.dock_glass_offset_title),
+        summary = stringResource(R.string.dock_glass_offset_summary),
+        enabled = dockControls.geometry,
+        onCommit = {
+          lastEdited = DockEditedField.OFFSET
+          model.dockGlass.setVerticalOffset(it)
+        },
+        modifier = Modifier.testTag("dock-glass.vertical-offset"),
+      )
+      DockOptionProgress(DockEditedField.OFFSET, lastEdited, status)
+      Os4AnimatedVisibility(visible = choice?.cornerStyle == DockGlassCornerStyle.CUSTOM, label = "dock-custom-radius") {
+        Column {
+          Os4InsetDivider()
+          DockGeometrySlider(
+            value = choice?.customRadiusDp ?: 24,
+            range = 0..64,
+            title = stringResource(R.string.dock_glass_radius_title),
+            summary = stringResource(R.string.dock_glass_radius_summary),
+            enabled = dockControls.geometry,
+            onCommit = {
+              lastEdited = DockEditedField.RADIUS
+              model.dockGlass.setCustomRadius(it)
+            },
+            modifier = Modifier.testTag("dock-glass.custom-radius"),
+          )
+          DockOptionProgress(DockEditedField.RADIUS, lastEdited, status)
+        }
       }
-    }
-    Os4AnimatedVisibility(visible = state.failed && inScope, label = "dock-retry") {
-      BasicComponent(title = stringResource(R.string.launcher_labels_retry),
-        enabled = !scopeChecking && !state.saving && (state.pending?.let {
-          desktopDockSaveSupported(it, supported, layoutSupported, horizontalPaddingSupported)
-        } ?: true), onClick = {
-          state.pending?.let(model.dockGlass::save) ?: model.readDockGlassSettings()
-        })
+      Os4InsetDivider()
+      BasicComponent(
+        title = stringResource(R.string.dock_glass_reset),
+        summary = stringResource(R.string.dock_glass_reset_summary) + layoutHint,
+        enabled = dockControls.resetGeometry,
+        onClick = {
+          lastEdited = DockEditedField.RESET
+          model.dockGlass.resetGeometry(layoutSupported)
+        },
+        modifier = Modifier.testTag("dock-glass.reset-geometry"),
+      )
+      DockOptionProgress(DockEditedField.RESET, lastEdited, status)
     }
   }
+}
+
+@Composable
+private fun formatDockGeometrySummary(choice: DockGlassChoice): String {
+  val base = if (choice.cornerStyle == DockGlassCornerStyle.CUSTOM) {
+    stringResource(R.string.dock_geometry_summary_custom_radius, choice.customRadiusDp, choice.verticalPaddingDp)
+  } else {
+    stringResource(R.string.dock_geometry_summary_basic, stringResource(choice.cornerStyle.labelResource), choice.verticalPaddingDp)
+  }
+  val extras = buildList {
+    if (choice.horizontalPaddingDeltaDp != 0) {
+      add(stringResource(R.string.dock_geometry_summary_hpad, choice.horizontalPaddingDeltaDp))
+    }
+    if (choice.verticalOffsetDp != 0) {
+      add(stringResource(R.string.dock_geometry_summary_offset, choice.verticalOffsetDp))
+    }
+  }
+  return if (extras.isEmpty()) base else "$base · ${extras.joinToString(" · ")}"
+}
+
+@Composable
+internal fun rememberLauncherNeedsRestart(runtime: os.kei.hyper.home.status.RuntimeStatusUiState): Boolean {
+  val context = LocalContext.current
+  val moduleLastUpdateTimeMs = remember(context) {
+    runCatching {
+      context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+    }.getOrDefault(0L)
+  }
+  val ticksPerSecond = remember {
+    runCatching { android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK) }.getOrDefault(100L)
+  }
+  return launcherNeedsRestartAfterUpdate(
+    launcherStartTicks = runtime.report?.launcherStartTicks,
+    ticksPerSecond = ticksPerSecond,
+    moduleLastUpdateTimeMs = moduleLastUpdateTimeMs,
+    nowWallMs = System.currentTimeMillis(),
+    nowElapsedMs = android.os.SystemClock.elapsedRealtime(),
+  )
 }
 
 @Composable
@@ -183,12 +512,16 @@ private fun DockGeometrySlider(
 ) {
   // Keep drag samples local; one complete preference snapshot is saved on release.
   var draft by remember(value, enabled) { mutableIntStateOf(value) }
-  SliderPreference(value = draft.toFloat(),
+  SliderPreference(
+    value = draft.toFloat(),
     onValueChange = { draft = it.roundToInt().coerceIn(range) },
     onValueChangeFinished = { if (enabled && draft != value) onCommit(draft) },
     valueRange = range.first.toFloat()..range.last.toFloat(),
     steps = range.last - range.first - 1,
-    title = title, summary = summary,
+    title = title,
+    summary = summary,
     valueText = stringResource(R.string.dock_glass_dp, draft),
-    enabled = enabled, modifier = modifier)
+    enabled = enabled,
+    modifier = modifier,
+  )
 }

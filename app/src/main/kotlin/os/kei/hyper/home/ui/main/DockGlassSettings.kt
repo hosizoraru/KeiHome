@@ -78,9 +78,15 @@ internal class DockGlassSettings(
     (state.value.pending ?: state.value.saved)?.let { save(it.copy(customRadiusDp = value.coerceIn(0, 64))) }
   }
 
-  fun resetGeometry() {
+  fun resetGeometry(layoutSupported: Boolean? = null) {
     (state.value.pending ?: state.value.saved)?.let {
-      save(DockGlassChoice(enabled = it.enabled))
+      save(
+        if (layoutSupported == false) DockGlassChoice(
+          enabled = it.enabled,
+          cornerStyle = DockGlassCornerStyle.RECENTS,
+          verticalPaddingDp = DockGlassChoice.LEGACY_WIRE_VERTICAL_PADDING_DP,
+        ) else DockGlassChoice(enabled = it.enabled),
+      )
     }
   }
 

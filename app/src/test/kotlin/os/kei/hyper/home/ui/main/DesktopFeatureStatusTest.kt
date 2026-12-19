@@ -9,6 +9,7 @@ import os.kei.hyper.home.data.DockGlassChoice
 import os.kei.hyper.home.data.DockGlassCornerStyle
 import os.kei.hyper.home.data.LauncherGlassStyle
 import os.kei.hyper.home.data.LauncherLabelMode
+import os.kei.hyper.home.data.PadDockChoice
 import os.kei.hyper.home.status.NativeRuntimeDiagnostic
 import os.kei.hyper.home.status.LauncherRuntimeCapabilities
 import os.kei.hyper.home.status.NativeRuntimeState
@@ -45,7 +46,7 @@ class DesktopFeatureStatusTest {
     dockGlassEnabled = true,
     dockGlassPid = 9700,
     dockGlassStartTicks = 3210,
-    dockGlassCornerStyle = DockGlassCornerStyle.RECENTS.nativeValue,
+    dockGlassCornerStyle = dock.saved!!.options,
     launcherGlassAvailable = true,
     launcherGlassStyle = LauncherGlassStyle.DARK.nativeValue,
     launcherCapabilities = LauncherRuntimeCapabilities.KNOWN,
@@ -384,14 +385,24 @@ class DesktopFeatureStatusTest {
   }
 
   @Test fun missingLayoutCapabilityPreservesBasicDockControlAndSavedGeometry() {
-    val state = runtime.copy(report = report.copy(launcherCapabilities = LauncherRuntimeCapabilities.DOCK))
+    val legacyChoice = DockGlassChoice(
+      enabled = true,
+      cornerStyle = DockGlassCornerStyle.RECENTS,
+      verticalPaddingDp = DockGlassChoice.LEGACY_WIRE_VERTICAL_PADDING_DP,
+    )
+    val legacyDock = DockGlassUiState(saved = legacyChoice)
+    val state = runtime.copy(report = report.copy(
+      launcherCapabilities = LauncherRuntimeCapabilities.DOCK,
+      dockGlassCornerStyle = legacyChoice.options,
+    ))
     val basicEnabled = desktopControlEnabled(true, false, false, true, desktopCapability(state, now, version, 8))
     assertTrue(basicEnabled)
-    assertTrue(desktopDockSaveSupported(requireNotNull(dock.saved), true, false))
-    assertFalse(desktopDockSaveSupported(requireNotNull(dock.saved), false, false))
+    assertTrue(desktopDockSaveSupported(legacyChoice, true, false))
+    assertFalse(desktopDockSaveSupported(legacyChoice, false, false))
     assertFalse(desktopDockLayoutEnabled(true, basicEnabled, desktopCapability(state, now, version, 32)))
-    assertEquals(DesktopFeatureStatus.ACCEPTED, desktopDockStatus(dock, state, true, now, version))
+    assertEquals(DesktopFeatureStatus.ACCEPTED, desktopDockStatus(legacyDock, state, true, now, version))
     for (choice in listOf(
+      DockGlassChoice(enabled = true),
       DockGlassChoice(enabled = true, cornerStyle = DockGlassCornerStyle.PAD),
       DockGlassChoice(enabled = true, verticalPaddingDp = 24),
       DockGlassChoice(enabled = true, verticalOffsetDp = 8),
@@ -456,7 +467,11 @@ class DesktopFeatureStatusTest {
         verticalPaddingDp = 26, verticalOffsetDp = 37, customRadiusDp = 42)
       for (target in listOf(DockGlassCornerStyle.RECENTS, DockGlassCornerStyle.ROUNDED)) {
         val selected = requireNotNull(desktopDockCornerSelection(saved, target, false))
-        assertEquals(DockGlassChoice(enabled = enabled, cornerStyle = target), selected)
+        assertEquals(DockGlassChoice(
+          enabled = enabled,
+          cornerStyle = target,
+          verticalPaddingDp = DockGlassChoice.LEGACY_WIRE_VERTICAL_PADDING_DP,
+        ), selected)
         assertTrue(desktopDockSaveSupported(selected, true, false))
         assertTrue(selected.options in 0..1)
         val pending = runtime.copy(report = report.copy(launcherCapabilities = LauncherRuntimeCapabilities.DOCK,
@@ -494,5 +509,60 @@ class DesktopFeatureStatusTest {
     assertFalse(desktopControlEnabled(true, true, false, true, true))
     assertFalse(desktopControlEnabled(true, false, true, true, true))
     assertFalse(desktopControlEnabled(true, false, false, false, true))
+  }
+
+  @Test fun padDockTracksBootLatchRestartRequirementAndLiveOptionsAck() {
+    val activeCaps = LauncherRuntimeCapabilities.KNOWN
+    val inactiveCaps = LauncherRuntimeCapabilities.KNOWN and LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE.inv()
+    val unsupportedCaps = LauncherRuntimeCapabilities.KNOWN and
+      (LauncherRuntimeCapabilities.PAD_DOCK or LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE).inv()
+
+    val enabledChoice = PadDockChoice(enabled = true, recentCount = 2, compactSpacing = false, showSearchIcon = true)
+    val disabledChoice = PadDockChoice(enabled = false)
+
+    // Boot-inactive launcher with Pad Dock enabled in prefs requires restart.
+    val bootInactive = runtime.copy(report = report.copy(
+      launcherCapabilities = inactiveCaps,
+      launcherPadDockOptions = enabledChoice.options,
+    ))
+    assertTrue(padDockRequiresRestart(enabledChoice, bootInactive, now, version))
+    assertEquals(DesktopFeatureStatus.RESTART_REQUIRED,
+      desktopPadDockStatus(PadDockUiState(saved = enabledChoice), bootInactive, true, now, version))
+    assertFalse(padDockRequiresRestart(disabledChoice, bootInactive, now, version))
+    assertEquals(DesktopFeatureStatus.ACCEPTED,
+      desktopPadDockStatus(PadDockUiState(saved = disabledChoice), bootInactive.copy(
+        report = bootInactive.report!!.copy(launcherPadDockOptions = disabledChoice.options),
+      ), true, now, version))
+
+    // Boot-active launcher with matching live options is ACCEPTED; live option mismatch stays PENDING.
+    val bootActive = runtime.copy(report = report.copy(
+      launcherCapabilities = activeCaps,
+      launcherPadDockOptions = enabledChoice.options,
+    ))
+    assertFalse(padDockRequiresRestart(enabledChoice, bootActive, now, version))
+    assertEquals(DesktopFeatureStatus.ACCEPTED,
+      desktopPadDockStatus(PadDockUiState(saved = enabledChoice), bootActive, true, now, version))
+    assertEquals(DesktopFeatureStatus.PENDING,
+      desktopPadDockStatus(
+        PadDockUiState(saved = enabledChoice.copy(showXiaoaiIcon = true)),
+        bootActive, true, now, version,
+      ))
+
+    // Disabling Pad Dock while launcher booted active requires restart to restore phone hotseat.
+    assertTrue(padDockRequiresRestart(disabledChoice, bootActive, now, version))
+    assertEquals(DesktopFeatureStatus.RESTART_REQUIRED,
+      desktopPadDockStatus(PadDockUiState(saved = disabledChoice), bootActive, true, now, version))
+
+    // Missing PAD_DOCK capability means UNAVAILABLE on tablets, or RESTART_REQUIRED right after module update.
+    val unsupported = runtime.copy(report = report.copy(
+      launcherCapabilities = unsupportedCaps,
+      launcherPadDockOptions = null,
+    ))
+    assertEquals(DesktopFeatureStatus.UNAVAILABLE,
+      desktopPadDockStatus(PadDockUiState(saved = enabledChoice), unsupported, true, now, version, launcherNeedsRestart = false))
+    assertEquals(DesktopFeatureStatus.RESTART_REQUIRED,
+      desktopPadDockStatus(PadDockUiState(saved = enabledChoice), unsupported, true, now, version, launcherNeedsRestart = true))
+    assertTrue(padDockRequiresRestart(enabledChoice, unsupported, now, version, launcherNeedsRestart = true))
+    assertFalse(padDockRequiresRestart(disabledChoice, unsupported, now, version, launcherNeedsRestart = true))
   }
 }

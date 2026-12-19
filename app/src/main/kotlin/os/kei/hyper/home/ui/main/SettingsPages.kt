@@ -172,7 +172,7 @@ internal fun SettingsSectionContent(model: HomeViewModel, section: SettingsSecti
     themeEffects, framework, model::setPreserveSystemMaterials, query, section,
     onOpenNotices = { onNavigate("notices") }, showEmptySearch = showEmptySearch,
     launcherLabelsContent = { LauncherLabelSettingsCard(model) },
-    dockGlassContent = { DockGlassSettingsCard(model) },
+    dockGlassContent = { DockSectionContent(model, includeGlassMaterial = false) },
     launcherGlassContent = { LauncherGlassSettingsCard(model) },
     searchGlassContent = { SearchGlassSettingsCard(model) },
     wallpaperDimmingContent = { WallpaperDimmingSettingsCard(model) },

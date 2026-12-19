@@ -246,7 +246,10 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   val launcherPerformance: LauncherPerformanceSettings get() = desktopCoordinator.launcherPerformance
   val navigationBackdrop: NavigationBackdropSettings get() = desktopCoordinator.navigationBackdrop
   val dockGlass: DockGlassSettings get() = desktopCoordinator.dockGlass
+  val padDock: PadDockSettings get() = desktopCoordinator.padDock
   val launcherGlass: LauncherGlassSettings get() = desktopCoordinator.launcherGlass
+  val launcherRestarting: StateFlow<Boolean> get() = desktopCoordinator.launcherRestarting
+  val launcherRestartFailed: StateFlow<Boolean> get() = desktopCoordinator.launcherRestartFailed
   val splashIcons: RemoteBooleanSettings get() = desktopCoordinator.splashIcons
   val wallpaperDimming: RemoteBooleanSettings get() = desktopCoordinator.wallpaperDimming
   val lowBrightnessContrast: RemoteBooleanSettings get() = desktopCoordinator.lowBrightnessContrast
@@ -255,6 +258,9 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
 
   fun readDesktopAppearance(refresh: Boolean = false) = desktopCoordinator.readDesktopAppearance(refresh)
   fun readDockGlassSettings() = desktopCoordinator.readDockGlassSettings()
+  fun readPadDockSettings() = desktopCoordinator.readPadDockSettings()
+  fun selectDockMode(mode: DockMode) = desktopCoordinator.selectDockMode(mode)
+  fun restartLauncherForDock() = desktopCoordinator.restartLauncherForDock { refreshHomeScreenStatus() }
   fun readLauncherGlassSettings() = desktopCoordinator.readLauncherGlassSettings()
   fun readLauncherLabelSettings() = desktopCoordinator.readLauncherLabelSettings()
   fun readLauncherIconDimmingSettings() = desktopCoordinator.readLauncherIconDimmingSettings()
@@ -291,6 +297,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     val glassInScope = scope.launcherGlassInScope()
     return listOf(
       desktopDockStatus(desktopCoordinator.dockGlass.state.value, runtime, scope.dockGlassInScope(), now, version),
+      desktopPadDockStatus(desktopCoordinator.padDock.state.value, runtime, scope.dockGlassInScope(), now, version),
       desktopGlassStatus(glass, runtime, glassInScope, now, version),
       desktopSearchGlassStatus(glass, runtime, glassInScope, now, version),
       desktopLabelStatus(desktopCoordinator.launcherLabels.state.value, runtime, launcherInScope, now, version),

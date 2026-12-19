@@ -28,7 +28,7 @@ All hook sites in `libapp.so` resolve structurally from mapped AOT instructions 
 11. `DockFunctionIconAdapter.shouldShowSearch` (`+0x08`) — optional left Search icon
 12. `DockFunctionIconAdapter.shouldShowXiaoai` (`+0x08`) — optional left XiaoAi icon
 13. `HomePageState._realBuild.<closure>` `mount_closing` (`isFold` `tbnz w1, #4, +0xa0`) — mount `_hotseatLayerSlot(closing = true)` for folder-closing z-order
-14. `HomePageState._realBuild.<closure>` `mount_normal` (`isFold` `tbnz w1, #4, +0xa0`) — mount `_hotseatLayerSlot(closing = false)` on home screen
+14. `HomePageState._realBuild.<closure>` `mount_normal` (`isPad` Slot 3 `tbnz w1, #4, +0x6c`, above `LauncherBlurLayer` and below `FolderClingLayer`) — mounts `_hotseatLayerSlot(closing = false)` on home screen so Pad Dock renders crisp and unblurred at the bottom of Pad Recents while keeping open folders cleanly above the Dock
 
 ### Interaction, Hero animation, context-menu, cancel-uninstall & concentric layout sites (9 mandatory + 1 optional)
 
@@ -47,7 +47,7 @@ When `kh_pad_dock_boot_active == 0`, every Phase A trampoline replays the untouc
 
 ### Phase B in-app Floating Dock contract (8 sites, independently fail-closed)
 
-Phase B resolves independently inside `ResolvePadDock` (`PadDockSites::floating`). Any missing or ambiguous Phase B site fail-closes `PAD_DOCK_FLOATING` to `0` without affecting Phase A. All 8 trampolines are gated by a dedicated boot-latched `kh_pad_dock_floating_boot_active` (set to `1` only when both `bit 0` `enabled` and `bit 8` `floatingDock` are enabled at pre-Dart Binder bootstrap) and replay original instructions verbatim when `0`:
+Phase B resolves independently inside `ResolvePadDock` (`PadDockSites::floating`). Any missing or ambiguous Phase B site fail-closes `PAD_DOCK_FLOATING` to `0` without affecting Phase A. Site 1 (`b1_addon_init`) is gated by `kh_pad_dock_boot_active` so `DockStateManager` also initializes for Phase A-only Pad Dock (driving Dock show/hide transactions in Recents), while Sites 2–8 (`createHotseatWindow` and all floating-window/gesture hooks) stay strictly gated by boot-latched `kh_pad_dock_floating_boot_active` (set to `1` only when both `bit 0` `enabled` and `bit 8` `floatingDock` are enabled at pre-Dart Binder bootstrap) and replay original instructions verbatim when `0`:
 
 1. `DockWindowAddon._waitForInitializationAndCreateWindow` (`tbz w1, #4, proceed`) — allows launcher startup to initialize `DockStateManager`, relay/activity listeners, and invoke `createHotseatWindow()` on Phone (anchored via callgraph from `_buildDockLayout` `type=0xbb5`/`gravity=0x51`/`flags=0x1050328`)
 2. `GlobalHotseatWindowManager.createHotseatWindow` (`tbz w1, #4, +0x20`) — creates the `type=2997` `"Floating Dock"` light overlay window while preserving `isFloatingDockDisabled()` low-RAM guards

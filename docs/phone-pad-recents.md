@@ -8,10 +8,11 @@ HyperOS 4 merged the Phone and Tablet launcher codebases (`8.01.03.*`). Phone bu
   - Does **not** spoof `DeviceConfig.isPad` globally. Home workspace grids, widgets, Dock, status bar, orientation, and folders remain untouched.
   - Uses an atomic revision counter (`kh_pad_recents_revision` vs `kh_pad_recents_applied`) synced lazily inside three void `RecentsViewController` entry points (`setRecentsStart`, `refreshRecents`, `cancelHomeToRecentsFallbackTimer`) by tail-calling `RecentsViewController.refreshLayoutType(rc)` (`x1 = this`).
   - Because `refreshLayoutType` is invoked only from a tail-call frame after the hooked epilogue pops its callee frame (never mid-body), Dart's `CompressedStackMaps` GC invariants remain 100% intact.
-- **Strict real-Tablet guard**: On real Tablets (`ro.build.characteristics` contains the exact token `tablet`), native discovery skips Pad Recents (`PAD_RECENTS` capability bit 26 stays `0`), and KeiHome hides both the Phone-only `Pad-style Recents` card in `Desktop appearance` and the Recents status pill so native Tablet Recents remains untouched.
+- **Strict real-Tablet guard**: On real Tablets (`ro.build.characteristics` contains the exact token `tablet`), native discovery skips Pad Recents (`PAD_RECENTS` capability bit 26 stays `0`), and KeiHome hides both the Phone-only `Pad-style Recents` card in `Dock` and the Recents status pill so native Tablet Recents remains untouched.
+- **Native Pad Dock inside Pad Recents (Phase A & Phase A+B)**: When Pad-style Dock is active on Phone, Pad-style Recents surfaces the live, crisp, interactive Pad Dock at the bottom of Recents (matching HyperOS Tablet) while automatically hiding Pad Dock via `TransactionComposer.belowScreen` whenever Pad Recents is toggled OFF so stock Phone Recents + bottom `×` stays unobstructed.
 - **Zero overlap with `pad_dock`**: Verified across all 22 archived Phone launcher APKs that `ResolvePadRecents` and `ResolvePadDock` share zero instruction addresses, enabling independent or simultaneous use with Pad-style Dock and Floating Dock.
 
-## Native 52..58-site structural contract
+## Native 56..62-site structural contract
 
 All hook sites in `libapp.so` resolve structurally from mapped AOT instructions (`app/src/main/cpp/pad_recents_profile.cpp`, `pad_recents_hooks.cpp`, `pad_recents_bridge.S`) with strict `count == 1` matching (plus `0..1` fail-closed guards for version-conditional sites present on `9209+` / `0308+` / `1029+`) and zero version/hash/RVA tables or `.gnu_debugdata` symbol names:
 
@@ -27,14 +28,14 @@ All hook sites in `libapp.so` resolve structurally from mapped AOT instructions 
 
 Each sync stub checks `kh_pad_recents_revision == kh_pad_recents_applied` in a 3-instruction fast path. On mismatch (i.e. right after the user toggles the switch), it restores `x1 = RecentsViewController this`, publishes `kh_pad_recents_applied = rev`, and tail-jumps (`br x16`) directly into `RecentsViewController.refreshLayoutType(rc)` to switch `RecentsLayoutType` (`padFold` <-> `stacked`/`grid`) live.
 
-### 3. Branch & direct-store sites (45..51 branches + 3 direct bool stores)
+### 3. Branch & direct-store sites (49..55 branches + 3 direct bool stores)
 
-When `kh_pad_recents_enabled == 0`, every trampoline replays the untouched original instruction and branch target verbatim:
+When `kh_pad_recents_enabled == 0`, every standard trampoline replays the untouched original instruction and branch target verbatim (except `RecentsState.onEnter#hide`, which uses `force_take_when_off = true` / `cbz w16, +12` to hide Phone's active Pad Dock in stock Phone Recents when Pad Recents is OFF):
 
 - **Group A — Layout routing & grid selection (4 sites)**:
   `RecentsViewController.getLayoutType`, `_RecentsLayoutWidgetState.build.<innerObx>`, `_RecentsLayoutWidgetState.build.<outerObx>`, `_RecentsLayoutWidgetState.didChangeDependencies`.
-- **Group B — Overlays, Clear All pill, MemoryInfo suppression & Empty state (12 sites)**:
-  `RecentsPageState._initHideAndShowRecentsAnimation.<postFrame>`, `RecentsPageState.build` (`#1`, `#2`), `RecentsPageState.build.<Obx>` MemoryInfo suppression in both the dock-in-recents closure (`tbnz w0, #4, +0x2c`) and the Pad/standard top-bar closure (`tbnz w0, #4, +0x268` -> `SizedBox.shrink()`, preventing Phone's `X.X G 可用` indicator from colliding with the top-right Pad `Clear all` pill when `miui_recents_show_mem_info=1` without modifying the system setting), `RecentsViewController.doClearAnim`, `_RecentsClearAllButtonState.build` (`#1..#4`), `_RecentsEmptyWidgetState.initState`, `_RecentsEmptyWidgetState.build`.
+- **Group B — Overlays, Dock-in-Recents passthrough & visibility, Clear All pill, MemoryInfo suppression & Empty state (16 sites)**:
+  `RecentsPageState._initHideAndShowRecentsAnimation.<postFrame>`, `RecentsPageState.build` (`#1`, `#2`, and `#3` `tbnz w1, #4, +0x34` wrapping `Listener` in `HitTestPassthrough(_isDockArea, nonDockClip)` so taps inside the bottom Pad Dock pass through to `HotseatLayerPad` instead of hitting `RecentsLayoutWidget onTap`, while safely returning `false`/`null` when `dockAreaProvider` is unset under stock/Soft Glass Dock), `_RecentsPageRoute.buildModalBarrier` (`tbnz w2, #4, +0x74` returning `SizedBox.shrink()` when Pad Recents is ON so the route barrier never blocks bottom Dock taps), `RecentsState.onEnter` (`+0xd0` `force_take_when_off` forcing `belowScreen` when Pad Recents is OFF to keep stock Phone Recents + bottom `×` unobstructed; `+0xd8` bypassing `_dockHasFloatingWindow`'s `visible=false` branch when Pad Recents is ON so Phase A-only Pad Dock without Floating Dock also stays crisp and interactive in Pad Recents), `RecentsPageState.build.<Obx>` MemoryInfo suppression in both the dock-in-recents closure (`tbnz w0, #4, +0x2c`) and the Pad/standard top-bar closure (`tbnz w0, #4, +0x268` -> `SizedBox.shrink()`, preventing Phone's `X.X G 可用` indicator from colliding with the top-right Pad `Clear all` pill when `miui_recents_show_mem_info=1` without modifying the system setting), `RecentsViewController.doClearAnim`, `_RecentsClearAllButtonState.build` (`#1..#4`), `_RecentsEmptyWidgetState.initState`, `_RecentsEmptyWidgetState.build`.
 - **Group C — Pad grid & task header geometry (6 + up to 3 optional sites)**:
   `RecentUtils.taskViewHeaderHeight`, `PadFoldGridRecentsWidget._handleScrollUpdate` (`#1`, `#2`), `_TaskWidgetState._buildTaskHeader`, `_TaskWidgetState._headerIconSize`, `_TaskWidgetState._buildAccessibleIcon`, plus version-conditional `PadFold._buildAnimatedItem` (`#1`, `#2`) and `PadFold._onSlideAnimationStatus`.
 - **Group D — Swipe-up dismiss, drag, open & appear physics (10 + 1 optional + 3 store sites)**:
@@ -42,7 +43,7 @@ When `kh_pad_recents_enabled == 0`, every trampoline replays the untouched origi
 - **Group E — App-to-Recents gesture, follow card & Hero flight (13 + up to 2 optional sites)**:
   `_GestureAnimTaskListWidgetState._maxVisibleCards`, `_isCardInVisibleRange`, `_buildAnimTaskCardWidget`, `_buildTaskList`, optional `_buildCardWidgets` (`9209+`), `_FollowingTaskCardState._computeCardSize`, `TaskCardTypeExtension` width fractions (`#1..#3`), `TaskFlightAnimationDriver.startPush` (`#1`, optional `#2` on `1029+`), `extraVerticalOffset`, `extraHorizontalOffset`, `RecentsViewController.resetTaskViewsEnterAnimation`, `ActionPerformer._performHomeToRecents`.
 
-The entire relocation-free `.rodata.pad_recents` assembly page (`app/src/main/cpp/pad_recents_bridge.S`) compiles to **1,520 bytes** (<= 4 KiB) with 52 branch slots + 4 store slots + caller-guarded screen-aware stub + 2 live-sync stubs.
+The entire relocation-free `.rodata.pad_recents` assembly page (`app/src/main/cpp/pad_recents_bridge.S`) compiles to **1,616 bytes** (<= 4 KiB) with 56 branch slots + 4 store slots + caller-guarded screen-aware stub + 2 live-sync stubs.
 
 ## Policy IPC, lease, RuntimeStatus & UI
 
@@ -52,8 +53,8 @@ The entire relocation-free `.rodata.pad_recents` assembly page (`app/src/main/cp
 - **RuntimeStatus schema 18**:
   - Appends `launcherPadRecentsEnabled` (backward-compatible default `false` for older schemas) and `acknowledgesPadRecents(expectedEnabled)` for live status-card confirmation.
 - **MIUIX UI & localization**:
-  - `PadRecentsSettingsCard` sits in `DesktopSection.APPEARANCE` (`桌面外观`) directly below `SearchGlassSettingsCard` and above `LauncherLabelSettingsCard`, visible above the fold on Phone and hidden on Tablet.
-  - `DesktopStatusCard` renders the live `最近任务 · 平板样式` / `最近任务 · 系统默认` confirmation pill; `SettingsContent` indexes the toggle for global settings search across `values`, `values-zh-rCN`, and `values-ja`.
+  - `PadRecentsSettingsCard` sits in `DesktopSection.DOCK` (`Dock`) directly below the Dock style / Pad Dock controls and above `LauncherGlassSettingsCard` (`Dock 质感`), visible on Phone and hidden on Tablet. Its summary dynamically mentions showing the Dock at the bottom of Recents (`pad_recents_summary_with_dock`) whenever Pad-style Dock is currently running.
+  - `DesktopStatusCard` in `Dock` renders the live `最近任务 · 平板样式` / `最近任务 · 系统默认` confirmation pill alongside `Dock 样式` and `Dock 质感` (`3 / 3` on Phone, `1 / 1` on Tablet); `SettingsContent` indexes the toggle under `Dock` without duplicating search entries across `values`, `values-zh-rCN`, and `values-ja`.
 
 ## Verification receipts (2026-12-19)
 
@@ -73,3 +74,18 @@ Evidence directory: `.artifacts/research/pad-recents-20261219/`.
   - Launcher native reload (PID `27875`) reported `launcher state=READY pid=27875 caps=0x7ffffff recentsWb=true` (all 27 capability bits active) with zero new tombstones (`0` delta) and zero crashes.
   - Live toggle ON (PID stayed `27875`, zero restart) verified physical Xiaomi 17 Pro (`1220x2656 @ 520dpi`) camera punch-hole clearance, zero MemoryInfo overlap (`miui_recents_show_mem_info=1`), crisp 2-row Pad grid with locked app badges and third-party themed icons, and live `最近任务 · 平板样式` confirmation.
   - Live toggle OFF (PID stayed `27875`, zero restart) instantaneously restored stock Phone stacked Recents + `11.4 G 可用|16.0+6.0 G` MemoryInfo + `最近任务 · 系统默认` pill, returning `pandora` cleanly to Home with layout, Soft Glass Plate, theme, and palette intact.
+
+### Dock-in-Recents & Dock-page migration receipts (`123001510`, 2026-12-19)
+
+- **Host & binary matrix**:
+  - `app/src/test/cpp/pad_recents_profile_test.cpp` + `pad_dock_profile_test.cpp`: passed **22 / 22** archived Phone launcher APKs (`7722`..`8607`: 56 total / 49 branches / 3 stores; `9209`..`9263`: 60 total / 53 branches / 3 stores; `0308`..`0343`: 61 total / 54 branches / 3 stores; `1029`..`1036`: 62 total / 55 branches / 3 stores), zero site overlap with `ResolvePadDock`, fail-closed mutation probes passed, and `pad-5490` rejected by both.
+  - Unicorn ARM64 verifiers: `test-pad-dock-arm64.py` passed (`32 stubs, 1024 bytes <= 4096`, `b1_addon_init` gated by `boot_active` for Phase A `DockStateManager` init while `b2_create_win` stays gated by `floating_boot_active`); `test-pad-recents-arm64.py` passed (`1616 bytes <= 4096`, `force_take_when_off` `cbz w16, +12`, exact APK parity `sha256=1f741a77f26f19bf`).
+  - `scripts/checks.py --run i18n` (2,865 resources, `0 error(s), 0 warning(s)`), `desktop-state`, `desktop-materials`, `test-monet-policy-server.sh`, and `:app:assembleRelease` (`lintVitalRelease` + R8 + CMake `-Werror`) passed.
+- **Phone AVD (`hongkong`, `emulator-5584`, Home `1032`, `b1510`)**:
+  - Deployed `123001509 -> 123001510` with `--reload-native --rollback-on-failure`: API 102 `9/9` (`failed=0`), native PID `7054`, zero tombstones (`0 -> 0`).
+  - **Phase A+B (`Floating Dock ON`) & Phase A-only (`Floating Dock OFF`, zero floating window created)**: both render crisp, unblurred Pad Dock cleanly above `LauncherBlurLayer` at the bottom of Pad Recents (entering from Home and from `Settings`), Home folder opening (`系统工具`) preserves clean z-order above Dock, and tapping pinned Dock icons (`短信`, `相机`, `电话`) directly launches the target app (`t219`, `t220`, `t221`) instead of triggering `RecentsLayoutWidget onTap`.
+  - **Live toggle OFF (PID unchanged, zero launcher restart)**: verified under both Phase A+B (`PID 14451`) and Phase A-only (`PID 7054`) that `RecentsState.onEnter#hide` hides Pad Dock via `belowScreen` so stock Phone Recents + bottom `×` + MemoryInfo stay unobstructed, and returning Home smoothly restores Pad Dock.
+- **Pad AVD (`yingtian`, `emulator-5582`, Home `1032`, `tablet`, `b1510`)**:
+  - Deployed `123001509 -> 123001510` with `--reload-native --rollback-on-failure`: API 102 `9/9` (`failed=0`), native PID `28730`, zero new tombstones (`4 -> 4`); KeiHome `Dock` page cleanly hides both Phone-only `Dock 样式` and `平板样式最近任务` (`1 / 1 项受支持的设置已确认`, `Dock 质感 · 跟随系统`).
+- **Physical Phone (`pandora`, Xiaomi 17 Pro, `OS4.0.10.0.XBLCNXM`, Home `1036`, `b1510`)**:
+  - Installed in place `123001504 -> 123001510` with all critical host PIDs preserved (`com.miui.home=27875`, `SystemUI=6850`, `thememanager=30583`, `miwallpaper=6470`), zero new tombstones (`20 -> 20`, newest `tombstone_03` unchanged), and KeiHome `Dock` page visually verified showing `平板样式最近任务` with dynamic Dock-in-Recents copy (`并在最近任务底部显示 Dock`) while preserving user's layout and settings.

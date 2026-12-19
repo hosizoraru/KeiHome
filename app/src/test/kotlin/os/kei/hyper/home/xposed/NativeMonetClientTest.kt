@@ -58,7 +58,8 @@ class NativeMonetClientTest {
   }
 
   @Test fun padDockCommandValidatesOptionsAndRequiresCapability() {
-    for (opts in listOf(0, 14, 15, 63, 192, 255)) {
+    val fullCaps = NativeMonetProtocol.PAD_DOCK_CAPABILITY or NativeMonetProtocol.PAD_DOCK_FLOATING_CAPABILITY
+    for (opts in listOf(0, 14, 15, 63, 192, 255, 256, 271, 511)) {
       val request = NativeMonetProtocol.padDockRequest(opts)
       val output = ByteArrayOutputStream()
       assertFalse(NativeMonetProtocol.exchangeOnEstablished(
@@ -66,16 +67,23 @@ class NativeMonetClientTest {
       ))
       assertEquals(0, output.size())
       assertTrue(NativeMonetProtocol.exchangeOnEstablished(
-        ByteArrayInputStream(ack()), output, NativeMonetProtocol.PAD_DOCK_CAPABILITY, request,
+        ByteArrayInputStream(ack()), output, fullCaps, request,
       ))
       assertArrayEquals(words(magic, 1, 19, opts, 0, 0), output.toByteArray())
+
+      // Legacy launcher lacking PAD_DOCK_FLOATING strips bit 8 so live Phase A options still ACK.
+      val legacyOut = ByteArrayOutputStream()
+      assertTrue(NativeMonetProtocol.exchangeOnEstablished(
+        ByteArrayInputStream(ack()), legacyOut, NativeMonetProtocol.PAD_DOCK_CAPABILITY, request,
+      ))
+      assertArrayEquals(words(magic, 1, 19, opts and 0xff, 0, 0), legacyOut.toByteArray())
     }
-    assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(256) }
+    assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(512) }
     assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(-1) }
     val outInvalid = ByteArrayOutputStream()
     assertFalse(NativeMonetProtocol.exchangeOnEstablished(
-      ByteArrayInputStream(ack()), outInvalid, NativeMonetProtocol.PAD_DOCK_CAPABILITY,
-      words(magic, 1, 19, 256, 0, 0),
+      ByteArrayInputStream(ack()), outInvalid, fullCaps,
+      words(magic, 1, 19, 512, 0, 0),
     ))
     assertEquals(0, outInvalid.size())
   }
@@ -1140,7 +1148,7 @@ class NativeMonetClientTest {
   fun launcherHandshakeDiagnosticReportsRecentsWhiteBackingBitCleanly() {
     val process = NativeMonetProcessIdentity(pid = 1234, startTicks = 5678L)
     assertEquals(
-      "launcher state=READY pid=1234 start=5678 caps=0xffffff recentsWb=true",
+      "launcher state=READY pid=1234 start=5678 caps=0x3ffffff recentsWb=true",
       formatLauncherHandshakeDiagnostic(
         os.kei.hyper.home.status.NativeRuntimeState.READY,
         process,
@@ -1148,7 +1156,7 @@ class NativeMonetClientTest {
       ),
     )
     assertEquals(
-      "launcher state=READY pid=1234 start=5678 caps=0xffbfff recentsWb=false",
+      "launcher state=READY pid=1234 start=5678 caps=0x3ffbfff recentsWb=false",
       formatLauncherHandshakeDiagnostic(
         os.kei.hyper.home.status.NativeRuntimeState.READY,
         process,

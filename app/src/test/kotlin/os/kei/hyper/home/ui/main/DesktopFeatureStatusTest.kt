@@ -512,12 +512,17 @@ class DesktopFeatureStatusTest {
   }
 
   @Test fun padDockTracksBootLatchRestartRequirementAndLiveOptionsAck() {
-    val activeCaps = LauncherRuntimeCapabilities.KNOWN
-    val inactiveCaps = LauncherRuntimeCapabilities.KNOWN and LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE.inv()
+    val activeFloatingCaps = LauncherRuntimeCapabilities.KNOWN
+    val activeNoFloatingCaps = LauncherRuntimeCapabilities.KNOWN and
+      LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE.inv()
+    val inactiveCaps = LauncherRuntimeCapabilities.KNOWN and
+      (LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE or LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE).inv()
     val unsupportedCaps = LauncherRuntimeCapabilities.KNOWN and
-      (LauncherRuntimeCapabilities.PAD_DOCK or LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE).inv()
+      (LauncherRuntimeCapabilities.PAD_DOCK or LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE or
+        LauncherRuntimeCapabilities.PAD_DOCK_FLOATING or LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE).inv()
 
     val enabledChoice = PadDockChoice(enabled = true, recentCount = 2, compactSpacing = false, showSearchIcon = true)
+    val floatingChoice = enabledChoice.copy(floatingDock = true)
     val disabledChoice = PadDockChoice(enabled = false)
 
     // Boot-inactive launcher with Pad Dock enabled in prefs requires restart.
@@ -534,19 +539,34 @@ class DesktopFeatureStatusTest {
         report = bootInactive.report!!.copy(launcherPadDockOptions = disabledChoice.options),
       ), true, now, version))
 
-    // Boot-active launcher with matching live options is ACCEPTED; live option mismatch stays PENDING.
+    // Boot-active launcher (floating inactive) with matching live options is ACCEPTED;
+    // enabling floatingDock requires restart; live option mismatch stays PENDING.
     val bootActive = runtime.copy(report = report.copy(
-      launcherCapabilities = activeCaps,
+      launcherCapabilities = activeNoFloatingCaps,
       launcherPadDockOptions = enabledChoice.options,
     ))
     assertFalse(padDockRequiresRestart(enabledChoice, bootActive, now, version))
     assertEquals(DesktopFeatureStatus.ACCEPTED,
       desktopPadDockStatus(PadDockUiState(saved = enabledChoice), bootActive, true, now, version))
+    assertTrue(padDockRequiresRestart(floatingChoice, bootActive, now, version))
+    assertEquals(DesktopFeatureStatus.RESTART_REQUIRED,
+      desktopPadDockStatus(PadDockUiState(saved = floatingChoice), bootActive, true, now, version))
     assertEquals(DesktopFeatureStatus.PENDING,
       desktopPadDockStatus(
         PadDockUiState(saved = enabledChoice.copy(showXiaoaiIcon = true)),
         bootActive, true, now, version,
       ))
+
+    // Boot-active launcher with floating active accepts floatingChoice and requires restart to disable floating.
+    val bootFloatingActive = runtime.copy(report = report.copy(
+      launcherCapabilities = activeFloatingCaps,
+      launcherPadDockOptions = floatingChoice.options,
+    ))
+    assertFalse(padDockRequiresRestart(floatingChoice, bootFloatingActive, now, version))
+    assertEquals(DesktopFeatureStatus.ACCEPTED,
+      desktopPadDockStatus(PadDockUiState(saved = floatingChoice), bootFloatingActive, true, now, version))
+    assertTrue(padDockRequiresRestart(enabledChoice, bootFloatingActive, now, version))
+    assertTrue(padDockRequiresRestart(disabledChoice, bootFloatingActive, now, version))
 
     // Disabling Pad Dock while launcher booted active requires restart to restore phone hotseat.
     assertTrue(padDockRequiresRestart(disabledChoice, bootActive, now, version))

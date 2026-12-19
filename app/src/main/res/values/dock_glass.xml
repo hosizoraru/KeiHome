@@ -42,7 +42,7 @@
     <string name="dock_geometry_summary_hpad">H-pad %1$+d dp</string>
     <string name="dock_geometry_summary_offset">Offset %1$+d dp</string>
     <string name="dock_restart_title">Restart System Launcher to apply</string>
-    <string name="dock_restart_summary">Switching Pad-style Dock on or off takes effect on the next launcher start.</string>
+    <string name="dock_restart_summary">Switching Pad-style Dock or in-app Floating Dock takes effect on the next launcher start.</string>
     <string name="dock_restart_action">Restart</string>
     <string name="dock_restart_busy">Restarting…</string>
     <string name="dock_restart_failed">Could not restart System Launcher. Restart it manually or reboot.</string>
@@ -61,4 +61,7 @@
     <string name="pad_dock_padding_standard">Standard (11 dp, default)</string>
     <string name="pad_dock_padding_spacious">Spacious (14 dp)</string>
     <string name="pad_dock_padding_system">Follow system</string>
+    <string name="pad_dock_floating_title">In-app Floating Dock</string>
+    <string name="pad_dock_floating_summary">Swipe up gently from the bottom edge inside apps to summon the Pad-style Floating Dock; quick swipes still go Home. Requires restarting System Launcher.</string>
+    <string name="pad_dock_floating_unavailable">This home screen version does not support in-app Floating Dock.</string>
 </resources>

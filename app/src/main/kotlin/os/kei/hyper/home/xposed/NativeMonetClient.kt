@@ -678,6 +678,8 @@ internal object NativeMonetProtocol {
   const val CAROUSEL_IDLE_CAPABILITY = LauncherRuntimeCapabilities.CAROUSEL_IDLE
   const val PAD_DOCK_CAPABILITY = LauncherRuntimeCapabilities.PAD_DOCK
   const val PAD_DOCK_ACTIVE_CAPABILITY = LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE
+  const val PAD_DOCK_FLOATING_CAPABILITY = LauncherRuntimeCapabilities.PAD_DOCK_FLOATING
+  const val PAD_DOCK_FLOATING_ACTIVE_CAPABILITY = LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE
   const val PERSISTENT_CHANNEL_CAPABILITY = LauncherRuntimeCapabilities.PERSISTENT_CHANNEL
   private const val ENABLED = 1
   private const val THEME_MATERIALS = 2
@@ -896,6 +898,11 @@ internal object NativeMonetProtocol {
         PAD_DOCK -> {
           val options = ByteBuffer.wrap(request).order(ByteOrder.LITTLE_ENDIAN).getInt(3 * Int.SIZE_BYTES)
           if (!PadDockOptions.isValid(options)) return reject("native Pad Dock options invalid")
+          // Older resident launcher builds predating Phase B accept only bits 0..7; strip boot-latched
+          // bit 8 so live Phase A options still ACK cleanly until the launcher restarts.
+          if (capabilities and PAD_DOCK_FLOATING_CAPABILITY == 0 && (options and PadDockOptions.FLOATING_BIT) != 0) {
+            outgoing = padDockRequest(options and PadDockOptions.FLOATING_BIT.inv())
+          }
           PAD_DOCK_CAPABILITY
         }
         else -> return reject("native request opcode unsupported")

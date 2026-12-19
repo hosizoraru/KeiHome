@@ -42,7 +42,7 @@
     <string name="dock_geometry_summary_hpad">左右 %1$+d dp</string>
     <string name="dock_geometry_summary_offset">偏移 %1$+d dp</string>
     <string name="dock_restart_title">需重启系统桌面以生效</string>
-    <string name="dock_restart_summary">开启或关闭平板样式 Dock 会在下次桌面启动时生效。</string>
+    <string name="dock_restart_summary">切换平板样式 Dock 或应用内悬浮 Dock 会在下次桌面启动时生效。</string>
     <string name="dock_restart_action">重启桌面</string>
     <string name="dock_restart_busy">正在重启…</string>
     <string name="dock_restart_failed">无法重启系统桌面，请手动重启桌面或重启设备。</string>
@@ -61,4 +61,7 @@
     <string name="pad_dock_padding_standard">标准（11 dp，默认）</string>
     <string name="pad_dock_padding_spacious">宽大（14 dp）</string>
     <string name="pad_dock_padding_system">跟随系统</string>
+    <string name="pad_dock_floating_title">应用内悬浮 Dock</string>
+    <string name="pad_dock_floating_summary">在应用内从屏幕底部轻缓上滑呼出平板样式悬浮 Dock，快速上滑仍返回桌面。切换需重启系统桌面。</string>
+    <string name="pad_dock_floating_unavailable">当前桌面版本不支持应用内悬浮 Dock。</string>
 </resources>

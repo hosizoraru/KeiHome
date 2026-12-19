@@ -86,6 +86,8 @@ internal fun DockSectionContent(
   val horizontalPaddingSupported =
     desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.DOCK_HORIZONTAL_PADDING)
   val padDockSupported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.PAD_DOCK)
+  val padDockFloatingSupported =
+    desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.PAD_DOCK_FLOATING)
 
   // Real tablets report neither phone Dock Glass nor phone Pad Dock capabilities.
   val isTabletLauncher = !scopeChecking && dockSupported == false && padDockSupported == false && !launcherNeedsRestart
@@ -234,7 +236,20 @@ internal fun DockSectionContent(
           PadDockPillPadding.SYSTEM to stringResource(R.string.pad_dock_padding_system),
         )
         val currentPadding = padChoice?.pillPadding ?: PadDockPillPadding.STANDARD
+        val floatingAvailable = padDockFloatingSupported != false || launcherNeedsRestart
         Card(Modifier.fillMaxWidth().os4ContentSize().testTag("pad-dock.settings"), insideMargin = PaddingValues(0.dp)) {
+          SwitchPreference(
+            title = stringResource(R.string.pad_dock_floating_title),
+            summary = stringResource(
+              if (!scopeChecking && !floatingAvailable) R.string.pad_dock_floating_unavailable
+              else R.string.pad_dock_floating_summary,
+            ),
+            checked = padChoice?.floatingDock == true,
+            enabled = padControlsEnabled && floatingAvailable,
+            onCheckedChange = model.padDock::setFloatingDock,
+            modifier = Modifier.testTag("pad-dock.floating-dock"),
+          )
+          Os4InsetDivider()
           OverlaySpinnerPreference(
             title = stringResource(R.string.pad_dock_recent_title),
             summary = stringResource(R.string.pad_dock_recent_summary),

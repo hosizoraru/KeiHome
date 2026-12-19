@@ -28,6 +28,7 @@ internal data class PadDockChoice(
   val showSearchIcon: Boolean = false,
   val showXiaoaiIcon: Boolean = false,
   val pillPadding: PadDockPillPadding = PadDockPillPadding.STANDARD,
+  val floatingDock: Boolean = false,
 ) {
   init {
     require(recentCount in 0..3)
@@ -39,10 +40,12 @@ internal data class PadDockChoice(
 /**
  * Packed command 19 / Binder bootstrap word:
  * bit0=enabled, bits1..2=recentCount(0..3), bit3=compactSpacing,
- * bit4=search, bit5=xiaoai, bits6..7=pillPadding(0=standard,1=compact,2=spacious,3=system).
+ * bit4=search, bit5=xiaoai, bits6..7=pillPadding(0=standard,1=compact,2=spacious,3=system),
+ * bit8=floatingDock (boot-latched in-app Floating Dock, active only when bit0 is also set).
  */
 internal object PadDockOptions {
-  private const val MAX_MASK = 0xff
+  const val FLOATING_BIT = 1 shl 8
+  private const val MAX_MASK = 0x1ff
 
   fun encode(choice: PadDockChoice): Int =
     (if (choice.enabled) 1 else 0) or
@@ -50,7 +53,8 @@ internal object PadDockOptions {
       (if (choice.compactSpacing) 8 else 0) or
       (if (choice.showSearchIcon) 16 else 0) or
       (if (choice.showXiaoaiIcon) 32 else 0) or
-      (choice.pillPadding.wireValue shl 6)
+      (choice.pillPadding.wireValue shl 6) or
+      (if (choice.floatingDock) FLOATING_BIT else 0)
 
   fun isValid(options: Int): Boolean = (options and MAX_MASK.inv()) == 0
 
@@ -63,6 +67,7 @@ internal object PadDockOptions {
       showSearchIcon = (options and 16) != 0,
       showXiaoaiIcon = (options and 32) != 0,
       pillPadding = PadDockPillPadding.fromWire((options ushr 6) and 3),
+      floatingDock = (options and FLOATING_BIT) != 0,
     )
   }
 }
@@ -75,9 +80,11 @@ internal object PadDockPreferences {
   const val SHOW_SEARCH_KEY = "pad_dock_show_search"
   const val SHOW_XIAOAI_KEY = "pad_dock_show_xiaoai"
   const val PILL_PADDING_KEY = "pad_dock_pill_padding"
+  const val FLOATING_DOCK_KEY = "pad_dock_floating_dock"
 
   fun isPreferenceKey(key: String?): Boolean = when (key) {
-    null, KEY, RECENT_COUNT_KEY, COMPACT_SPACING_KEY, SHOW_SEARCH_KEY, SHOW_XIAOAI_KEY, PILL_PADDING_KEY -> true
+    null, KEY, RECENT_COUNT_KEY, COMPACT_SPACING_KEY, SHOW_SEARCH_KEY, SHOW_XIAOAI_KEY,
+    PILL_PADDING_KEY, FLOATING_DOCK_KEY -> true
     else -> false
   }
 
@@ -94,6 +101,7 @@ internal object PadDockPreferences {
       showSearchIcon = values[SHOW_SEARCH_KEY] as? Boolean ?: false,
       showXiaoaiIcon = values[SHOW_XIAOAI_KEY] as? Boolean ?: false,
       pillPadding = PadDockPillPadding.fromWire(rawPadding),
+      floatingDock = values[FLOATING_DOCK_KEY] as? Boolean ?: false,
     )
   }
 
@@ -119,6 +127,7 @@ internal object PadDockPreferences {
           .putBoolean(SHOW_SEARCH_KEY, choice.showSearchIcon)
           .putBoolean(SHOW_XIAOAI_KEY, choice.showXiaoaiIcon)
           .putInt(PILL_PADDING_KEY, choice.pillPadding.wireValue)
+          .putBoolean(FLOATING_DOCK_KEY, choice.floatingDock)
           .commit(),
       ) { "Remote save is unconfirmed" }
       unconfirmed.remove(preferences)

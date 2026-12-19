@@ -35,7 +35,9 @@ internal object LauncherRuntimeCapabilities {
   const val INDEPENDENT_TITLES = 1 shl 21
   const val PAD_DOCK = 1 shl 22
   const val PAD_DOCK_ACTIVE = 1 shl 23
-  const val KNOWN = (1 shl 24) - 1
+  const val PAD_DOCK_FLOATING = 1 shl 24
+  const val PAD_DOCK_FLOATING_ACTIVE = 1 shl 25
+  const val KNOWN = (1 shl 26) - 1
 
   fun validAppearance(options: Int): Boolean =
     options in 0..255 && options and 3 != 3 && options and 48 != 48
@@ -48,6 +50,9 @@ internal object LauncherRuntimeCapabilities {
 
   fun isValid(bits: Int): Boolean = bits in 0..KNOWN &&
     (bits and PAD_DOCK_ACTIVE == 0 || bits and PAD_DOCK != 0) &&
+    (bits and PAD_DOCK_FLOATING == 0 || bits and PAD_DOCK != 0) &&
+    (bits and PAD_DOCK_FLOATING_ACTIVE == 0 ||
+      bits and (PAD_DOCK_FLOATING or PAD_DOCK_ACTIVE) == (PAD_DOCK_FLOATING or PAD_DOCK_ACTIVE)) &&
     (bits and INDEPENDENT_TITLES == 0 || bits and APPEARANCE != 0) &&
     (bits and APPEARANCE == 0 || bits and LABELS != 0) && (bits and GLASS_PAIR == 0 || bits and GLASS != 0) &&
     (bits and DOCK_HORIZONTAL_PADDING == 0 || bits and (DOCK or DOCK_LAYOUT) == (DOCK or DOCK_LAYOUT))
@@ -168,14 +173,22 @@ internal data class RuntimeStatusReport(
       supportsLauncherCapability(LauncherRuntimeCapabilities.CAROUSEL_IDLE) == true &&
       launcherCarouselIdleEnabled == enabled
 
-  fun acknowledgesPadDock(choice: os.kei.hyper.home.data.PadDockChoice?): Boolean =
-    choice != null &&
-      supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK) == true &&
-      launcherPadDockOptions == choice.options
+  fun acknowledgesPadDock(choice: os.kei.hyper.home.data.PadDockChoice?): Boolean {
+    if (choice == null || supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK) != true) return false
+    val legacyOptions = choice.options and PadDockOptions.FLOATING_BIT.inv()
+    return launcherPadDockOptions == choice.options ||
+      (supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK_FLOATING) != true &&
+        launcherPadDockOptions == legacyOptions)
+  }
 
   fun isPadDockBootActive(): Boolean? =
     if (supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK) == true) {
       supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE) == true
+    } else null
+
+  fun isPadDockFloatingBootActive(): Boolean? =
+    if (supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK_FLOATING) == true) {
+      supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE) == true
     } else null
 
   fun isFresh(now: Long): Boolean = now >= checkedAtElapsed && now - checkedAtElapsed <= FRESHNESS_MS

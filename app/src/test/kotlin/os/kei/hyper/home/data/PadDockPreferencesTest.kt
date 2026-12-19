@@ -14,12 +14,12 @@ class PadDockPreferencesTest {
   @Test fun defaultsAndWireEncodingRoundTripEveryValidCombination() {
     assertEquals(PadDockChoice(), PadDockPreferences.readChoice(null))
     assertEquals(0 or (3 shl 1) or 8, PadDockChoice().options)
-    for (opts in 0..255) {
+    for (opts in 0..511) {
       assertTrue(PadDockOptions.isValid(opts))
       val decoded = requireNotNull(PadDockOptions.decode(opts))
       assertEquals(opts, decoded.options)
     }
-    for (invalid in listOf(-1, 256, 512, 0x1000, Int.MIN_VALUE, Int.MAX_VALUE)) {
+    for (invalid in listOf(-1, 512, 1024, 0x1000, Int.MIN_VALUE, Int.MAX_VALUE)) {
       assertFalse(PadDockOptions.isValid(invalid))
       assertNull(PadDockOptions.decode(invalid))
     }
@@ -36,6 +36,7 @@ class PadDockPreferencesTest {
       showSearchIcon = true,
       showXiaoaiIcon = true,
       pillPadding = PadDockPillPadding.SPACIOUS,
+      floatingDock = true,
     )
     PadDockPreferences.save(remote.preferences, custom)
     assertEquals(custom, PadDockPreferences.readConfirmed(remote.preferences))
@@ -67,6 +68,7 @@ class PadDockPreferencesTest {
       PadDockPreferences.SHOW_SEARCH_KEY,
       PadDockPreferences.SHOW_XIAOAI_KEY,
       PadDockPreferences.PILL_PADDING_KEY,
+      PadDockPreferences.FLOATING_DOCK_KEY,
     )) {
       assertTrue(PadDockPreferences.isPreferenceKey(key))
     }

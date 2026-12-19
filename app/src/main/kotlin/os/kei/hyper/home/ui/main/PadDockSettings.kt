@@ -83,6 +83,12 @@ internal class PadDockSettings(
     }
   }
 
+  fun setFloatingDock(enabled: Boolean) {
+    (state.value.pending ?: state.value.saved)?.let {
+      if (it.floatingDock != enabled) save(it.copy(floatingDock = enabled))
+    }
+  }
+
   fun save(choice: PadDockChoice) {
     if (state.value.unavailable) return
     saves.enqueue(

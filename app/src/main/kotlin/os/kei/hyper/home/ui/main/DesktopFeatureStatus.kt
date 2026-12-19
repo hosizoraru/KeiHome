@@ -134,7 +134,12 @@ internal fun padDockRequiresRestart(
   val supported = report.supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK)
   if (supported == false && saved.enabled && launcherNeedsRestart) return true
   val runningActive = report.isPadDockBootActive() ?: return false
-  return runningActive != saved.enabled
+  if (runningActive != saved.enabled) return true
+  val wantFloating = saved.enabled && saved.floatingDock
+  val floatingSupported = report.supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK_FLOATING)
+  if (floatingSupported == false && wantFloating && launcherNeedsRestart) return true
+  val runningFloating = report.isPadDockFloatingBootActive() ?: return false
+  return runningFloating != wantFloating
 }
 
 internal fun desktopPadDockStatus(

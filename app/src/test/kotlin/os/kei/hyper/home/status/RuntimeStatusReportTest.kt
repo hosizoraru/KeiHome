@@ -50,9 +50,10 @@ class RuntimeStatusReportTest {
     val choice = os.kei.hyper.home.data.PadDockChoice(
       enabled = true, recentCount = 2, compactSpacing = false, showSearchIcon = true, showXiaoaiIcon = false,
       pillPadding = os.kei.hyper.home.data.PadDockPillPadding.SPACIOUS,
+      floatingDock = true,
     )
     val inactiveBoot = ready.copy(
-      launcherCapabilities = LauncherRuntimeCapabilities.PAD_DOCK,
+      launcherCapabilities = LauncherRuntimeCapabilities.PAD_DOCK or LauncherRuntimeCapabilities.PAD_DOCK_FLOATING,
       launcherPadDockOptions = choice.options,
     )
     val decodedInactive = requireNotNull(RuntimeStatusReport.decode(inactiveBoot.encode()))
@@ -61,17 +62,35 @@ class RuntimeStatusReportTest {
     assertFalse(decodedInactive.acknowledgesPadDock(choice.copy(recentCount = 3)))
     assertFalse(decodedInactive.acknowledgesPadDock(choice.copy(pillPadding = os.kei.hyper.home.data.PadDockPillPadding.COMPACT)))
     assertEquals(false, decodedInactive.isPadDockBootActive())
+    assertEquals(false, decodedInactive.isPadDockFloatingBootActive())
+
+    // Legacy resident launcher without PAD_DOCK_FLOATING still ACKs stripped bits 0..7.
+    val legacyBoot = ready.copy(
+      launcherCapabilities = LauncherRuntimeCapabilities.PAD_DOCK or LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE,
+      launcherPadDockOptions = choice.options and os.kei.hyper.home.data.PadDockOptions.FLOATING_BIT.inv(),
+    )
+    assertTrue(legacyBoot.acknowledgesPadDock(choice))
+    assertNull(legacyBoot.isPadDockFloatingBootActive())
 
     val activeBoot = inactiveBoot.copy(
-      launcherCapabilities = LauncherRuntimeCapabilities.PAD_DOCK or LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE,
+      launcherCapabilities = LauncherRuntimeCapabilities.PAD_DOCK or
+        LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE or
+        LauncherRuntimeCapabilities.PAD_DOCK_FLOATING or
+        LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE,
     )
     val decodedActive = requireNotNull(RuntimeStatusReport.decode(activeBoot.encode()))
     assertEquals(true, decodedActive.isPadDockBootActive())
+    assertEquals(true, decodedActive.isPadDockFloatingBootActive())
     assertTrue(decodedActive.acknowledgesPadDock(choice))
 
-    // PAD_DOCK_ACTIVE without PAD_DOCK is rejected as invalid capability mask.
+    // PAD_DOCK_ACTIVE without PAD_DOCK, or FLOATING/FLOATING_ACTIVE without prerequisites, are rejected.
     assertFalse(LauncherRuntimeCapabilities.isValid(LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE))
-    assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|') + "|256"))
+    assertFalse(LauncherRuntimeCapabilities.isValid(LauncherRuntimeCapabilities.PAD_DOCK_FLOATING))
+    assertFalse(LauncherRuntimeCapabilities.isValid(
+      LauncherRuntimeCapabilities.PAD_DOCK or LauncherRuntimeCapabilities.PAD_DOCK_FLOATING or
+        LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE,
+    ))
+    assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|') + "|512"))
     assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|')))
   }
 
@@ -226,25 +245,56 @@ class RuntimeStatusReportTest {
     assertEquals(16384, LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING)
     assertEquals(1 shl 22, LauncherRuntimeCapabilities.PAD_DOCK)
     assertEquals(1 shl 23, LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE)
-    assertEquals(16777215, LauncherRuntimeCapabilities.KNOWN)
-    for (bits in 0..LauncherRuntimeCapabilities.KNOWN) {
+    assertEquals(1 shl 24, LauncherRuntimeCapabilities.PAD_DOCK_FLOATING)
+    assertEquals(1 shl 25, LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE)
+    assertEquals((1 shl 26) - 1, LauncherRuntimeCapabilities.KNOWN)
+    val constrainedBits = intArrayOf(
+      LauncherRuntimeCapabilities.LABELS,
+      LauncherRuntimeCapabilities.DOCK,
+      LauncherRuntimeCapabilities.GLASS,
+      LauncherRuntimeCapabilities.DOCK_LAYOUT,
+      LauncherRuntimeCapabilities.GLASS_PAIR,
+      LauncherRuntimeCapabilities.DOCK_HORIZONTAL_PADDING,
+      LauncherRuntimeCapabilities.APPEARANCE,
+      LauncherRuntimeCapabilities.INDEPENDENT_TITLES,
+      LauncherRuntimeCapabilities.PAD_DOCK,
+      LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE,
+      LauncherRuntimeCapabilities.PAD_DOCK_FLOATING,
+      LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE,
+    )
+    val unconstrainedMask = LauncherRuntimeCapabilities.KNOWN and constrainedBits.fold(0, Int::or).inv()
+    for (mask in 0 until (1 shl constrainedBits.size)) {
+      var constrained = 0
+      for (i in constrainedBits.indices) {
+        if (mask and (1 shl i) != 0) constrained = constrained or constrainedBits[i]
+      }
       val expectedValid =
-        (bits and (1 shl 23) == 0 || bits and (1 shl 22) != 0) &&
-        (bits and (1 shl 21) == 0 || bits and 65536 != 0) &&
-        (bits and 65536 == 0 || bits and 4 != 0) &&
-        (bits and 64 == 0 || bits and 16 != 0) &&
-        (bits and 128 == 0 || bits and 40 == 40)
-      assertEquals("isValid mismatch for $bits", expectedValid, LauncherRuntimeCapabilities.isValid(bits))
+        (constrained and (1 shl 23) == 0 || constrained and (1 shl 22) != 0) &&
+        (constrained and (1 shl 24) == 0 || constrained and (1 shl 22) != 0) &&
+        (constrained and (1 shl 25) == 0 ||
+          constrained and ((1 shl 24) or (1 shl 23)) == ((1 shl 24) or (1 shl 23))) &&
+        (constrained and (1 shl 21) == 0 || constrained and 65536 != 0) &&
+        (constrained and 65536 == 0 || constrained and 4 != 0) &&
+        (constrained and 64 == 0 || constrained and 16 != 0) &&
+        (constrained and 128 == 0 || constrained and 40 == 40)
+      assertEquals("isValid mismatch for $constrained", expectedValid, LauncherRuntimeCapabilities.isValid(constrained))
+      assertEquals(
+        "isValid mismatch with unconstrained bits for $constrained",
+        expectedValid,
+        LauncherRuntimeCapabilities.isValid(constrained or unconstrainedMask),
+      )
     }
     val sampled = buildSet {
       add(0)
       add(LauncherRuntimeCapabilities.KNOWN)
-      for (bit in 0..23) {
+      for (bit in 0..25) {
         add(1 shl bit)
         add(LauncherRuntimeCapabilities.KNOWN and (1 shl bit).inv())
       }
       add(LauncherRuntimeCapabilities.DOCK or LauncherRuntimeCapabilities.DOCK_LAYOUT or LauncherRuntimeCapabilities.DOCK_HORIZONTAL_PADDING)
       add(LauncherRuntimeCapabilities.PAD_DOCK or LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE)
+      add(LauncherRuntimeCapabilities.PAD_DOCK or LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE or
+        LauncherRuntimeCapabilities.PAD_DOCK_FLOATING or LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE)
       add(LauncherRuntimeCapabilities.GLASS or LauncherRuntimeCapabilities.GLASS_PAIR)
       add(LauncherRuntimeCapabilities.LABELS or LauncherRuntimeCapabilities.APPEARANCE or LauncherRuntimeCapabilities.INDEPENDENT_TITLES)
     }
@@ -255,6 +305,7 @@ class RuntimeStatusReportTest {
       else assertNull("Extension capability needs its base capabilities: $bits", RuntimeStatusReport.decode(report.encode()))
     }
     for (bits in listOf(-2, Int.MIN_VALUE, 64, 65, 128, 65536, LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE,
+      LauncherRuntimeCapabilities.PAD_DOCK_FLOATING, LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE,
       LauncherRuntimeCapabilities.KNOWN + 1, Int.MAX_VALUE))
       assertNull(RuntimeStatusReport.decode(ready.copy(launcherCapabilities = bits).encode()))
     val recentsReport = ready.copy(launcherCapabilities = LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING)

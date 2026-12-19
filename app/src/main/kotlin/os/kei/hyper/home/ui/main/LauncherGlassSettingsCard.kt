@@ -1,5 +1,6 @@
 package os.kei.hyper.home.ui.main
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -14,6 +15,7 @@ import os.kei.hyper.home.R
 import os.kei.hyper.home.data.LauncherGlassStyle
 import os.kei.hyper.home.status.LauncherRuntimeCapabilities
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
+import os.kei.hyper.home.ui.components.Os4InsetDivider
 import os.kei.hyper.home.ui.components.os4ContentSize
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
@@ -47,18 +49,21 @@ internal fun LauncherGlassSettingsCard(model: HomeViewModel) {
       modifier = Modifier.testTag("launcher-glass.style"))
     DesktopSettingProgress(status, tag = "desktop.feature.glass.progress")
     Os4AnimatedVisibility(visible = state.failed && inScope, label = "launcher-glass-retry") {
-      BasicComponent(title = stringResource(R.string.launcher_labels_retry),
-        enabled = !scopeChecking && !state.saving && when {
-          state.pendingSearch != null -> searchSupported != false
-          state.pending != null -> supported != false
-          else -> true
-        }, onClick = {
-          when {
-            state.pendingSearch != null -> model.launcherGlass.saveSearch(state.pendingSearch!!)
-            state.pending != null -> model.launcherGlass.save(state.pending!!)
-            else -> model.readLauncherGlassSettings()
-          }
-        })
+      Column {
+        Os4InsetDivider(start = 16.dp)
+        BasicComponent(title = stringResource(R.string.launcher_labels_retry),
+          enabled = !scopeChecking && !state.saving && when {
+            state.pendingSearch != null -> searchSupported != false
+            state.pending != null -> supported != false
+            else -> true
+          }, onClick = {
+            when {
+              state.pendingSearch != null -> model.launcherGlass.saveSearch(state.pendingSearch!!)
+              state.pending != null -> model.launcherGlass.save(state.pending!!)
+              else -> model.readLauncherGlassSettings()
+            }
+          })
+      }
     }
   }
 }

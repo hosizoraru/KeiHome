@@ -194,6 +194,7 @@ internal fun SettingsSectionContent(model: HomeViewModel, section: SettingsSecti
     onOpenAiHdIcons = onOpenPerfectIcons?.let { open -> { open("ai-hd-icons") } },
     splashDarkStyle = splashDarkStyle,
     onSplashDarkStyleChange = model::setSplashDarkStyle,
+    showDockStyle = !isTabletLauncherDevice(),
     desktopStatusObserver = {
       LaunchedEffect(model, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.observeDesktopStatus() }

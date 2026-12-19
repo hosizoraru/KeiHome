@@ -7,6 +7,9 @@
     <string name="desktop_labels_status_title">App names</string>
     <string name="desktop_glass_status_title">Dock material</string>
     <string name="desktop_dock_on">On &#183; %1$s</string>
+    <string name="desktop_dock_glass_plate_value">Soft glass &#183; %1$s</string>
+    <string name="desktop_dock_pad_short">Pad-style</string>
+    <string name="desktop_dock_pad_floating">Pad-style &#183; Floating</string>
     <string name="desktop_feature_off">Off</string>
     <string name="desktop_status_not_ready">Not ready</string>
     <string name="desktop_status_error">Sync error</string>
@@ -15,6 +18,8 @@
     <string name="desktop_refresh_completed">Launcher settings refreshed at %1$s.</string>
     <string name="desktop_ready_title">Settings confirmed</string>
     <string name="desktop_pending_title">Settings sync pending</string>
+    <string name="desktop_restart_required_title">Restart Home screen</string>
+    <string name="desktop_restart_required_summary">Some changes take effect after restarting System Launcher.</string>
     <string name="desktop_error_title">Settings sync issue</string>
     <string name="desktop_dock_status_title">Dock style</string>
     <string name="desktop_status_badge">%1$s &#183; %2$s</string>

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.testTag
@@ -37,6 +38,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun DesktopPage(model: HomeViewModel, onOpenSection: (String) -> Unit) {
+  val isTabletDevice = remember { isTabletLauncherDevice() }
   Column(Modifier.fillMaxWidth().testTag("desktop.settings"),
     verticalArrangement = Arrangement.spacedBy(12.dp)) {
     DesktopConnectionCard(model)
@@ -53,9 +55,14 @@ internal fun DesktopPage(model: HomeViewModel, onOpenSection: (String) -> Unit) 
           DesktopSection.NAVIGATION -> MiuixIcons.Symbol.FullScreen.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Teal
           else -> actionIcon(PageActionIcon.PACKS) to MiuixTheme.colorScheme.primary
         }
+        val summaryRes = if (section == DesktopSection.DOCK && isTabletDevice) {
+          R.string.desktop_dock_tablet_summary
+        } else {
+          section.summary
+        }
         os.kei.hyper.home.ui.components.Os4NavigationRow(
           title = stringResource(section.title),
-          summary = stringResource(section.summary),
+          summary = stringResource(summaryRes),
           icon = icon,
           tint = tint,
           modifier = Modifier.testTag("desktop.open.${section.route}"),
@@ -87,11 +94,40 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
   val version = BuildConfig.VERSION_CODE.toLong()
   val scopeChecking = framework.desktopScopeChecking()
   val launcherNeedsRestart = rememberLauncherNeedsRestart(runtime)
+  val isTabletDevice = remember { isTabletLauncherDevice() }
+  val dockSupported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.DOCK)
+  val padDockSupported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.PAD_DOCK)
+  val isTabletLauncher = isTabletDockLauncher(
+    tabletDevice = isTabletDevice,
+    scopeChecking = scopeChecking,
+    dockSupported = dockSupported,
+    padDockSupported = padDockSupported,
+    launcherNeedsRestart = launcherNeedsRestart,
+  )
+  val runningPadActive = desktopRuntimeReport(runtime, now, version)?.isPadDockBootActive() == true
+  val dockModeLoaded = (dock.saved != null || dock.unavailable) && (padDock.saved != null || padDock.unavailable)
+  val selectedDockMode = when {
+    (padDock.pending ?: padDock.saved)?.enabled == true -> DockMode.PAD_DOCK
+    (dock.pending ?: dock.saved)?.enabled == true -> DockMode.GLASS_PLATE
+    else -> DockMode.NATIVE
+  }
+  val showDockMaterial = isTabletLauncher || !dockModeLoaded || selectedDockMode != DockMode.NATIVE || runningPadActive
+  val visibleFeatures = if (section == DesktopSection.DOCK) {
+    section.features.filter { feature ->
+      when (feature) {
+        DesktopFeature.DOCK_STYLE -> !isTabletLauncher
+        DesktopFeature.DOCK_MATERIAL -> showDockMaterial
+        else -> true
+      }
+    }
+  } else {
+    section.features
+  }
   val glassLabels = listOf(R.string.launcher_glass_system, R.string.launcher_glass_light, R.string.launcher_glass_dark)
   val searchChoice = glass.saved?.let { saved -> glass.savedSearch?.let { search ->
     os.kei.hyper.home.data.LauncherGlassChoice(saved, search)
   } }
-  val entries = section.features.map { feature ->
+  val entries = visibleFeatures.map { feature ->
     val raw = when (feature) {
       DesktopFeature.DOCK_MATERIAL -> DesktopStatusEntry(feature, R.string.desktop_glass_status_title,
         stringResource(glass.saved?.let { glassLabels[it.ordinal] } ?: R.string.theme_effects_loading),
@@ -100,21 +136,23 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
       DesktopFeature.DOCK_STYLE -> {
         val padActive = padDock.saved?.enabled == true
         val padRestart = padDockRequiresRestart(padDock.saved, runtime, now, version, launcherNeedsRestart)
+        val usePadTrack = padActive || padRestart || padDock.failed || padDock.saving
         val value = when {
-          padActive -> stringResource(R.string.dock_mode_pad)
-          dock.saved == null && padDock.saved == null -> stringResource(R.string.theme_effects_loading)
-          dock.saved?.enabled == true -> stringResource(R.string.desktop_dock_on, stringResource(dock.saved!!.cornerStyle.labelResource))
+          padActive && padDock.saved?.floatingDock == true -> stringResource(R.string.desktop_dock_pad_floating)
+          padActive -> stringResource(R.string.desktop_dock_pad_short)
+          !dockModeLoaded -> stringResource(R.string.theme_effects_loading)
+          dock.saved?.enabled == true -> stringResource(
+            R.string.desktop_dock_glass_plate_value,
+            stringResource(dock.saved!!.cornerStyle.shortLabelResource),
+          )
           else -> stringResource(R.string.dock_mode_native)
         }
         val status = when {
-          padActive || padRestart -> desktopPadDockStatus(padDock, runtime, framework.dockGlassInScope(), now, version, scopeChecking, launcherNeedsRestart)
+          usePadTrack -> desktopPadDockStatus(padDock, runtime, framework.dockGlassInScope(), now, version, scopeChecking, launcherNeedsRestart)
+          !dockModeLoaded && !scopeChecking && !dock.failed && !dock.saving -> DesktopFeatureStatus.LOADING
           else -> desktopDockStatus(dock, runtime, framework.dockGlassInScope(), now, version, scopeChecking)
         }
-        val capability = if (padActive || padRestart) {
-          desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.PAD_DOCK)
-        } else {
-          desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.DOCK)
-        }
+        val capability = if (usePadTrack) padDockSupported else dockSupported
         DesktopStatusEntry(feature, R.string.desktop_dock_status_title, value, status, capability)
       }
       DesktopFeature.SEARCH_MATERIAL -> DesktopStatusEntry(feature, R.string.search_glass_title,
@@ -158,18 +196,21 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
   val sync = desktopSyncSummary(statuses, entries.map { it.capability })
   val allUnsupported = entries.all { it.capability == false && it.status == DesktopFeatureStatus.UNAVAILABLE }
   val compatibilityUnknown = statuses.any { it == DesktopFeatureStatus.UNKNOWN }
+  val restartRequired = DesktopFeatureStatus.RESTART_REQUIRED in statuses
   val tone = desktopAggregateTone(statuses, sync.ready, allUnsupported)
   val storedOnly = section == DesktopSection.ICONS
   StatusOverviewCard(title = stringResource(when {
     tone == StatusTone.ERROR -> R.string.desktop_error_title
     tone == StatusTone.CHECKING -> if (DesktopFeatureStatus.CHECKING in statuses)
       R.string.desktop_status_checking else R.string.theme_effects_loading
+    restartRequired -> R.string.desktop_restart_required_title
     storedOnly && sync.ready -> R.string.desktop_saved_title
     sync.ready -> R.string.desktop_ready_title
     allUnsupported -> R.string.desktop_compatibility_title
     else -> R.string.desktop_pending_title
   }), summary = stringResource(when {
     tone == StatusTone.CHECKING -> R.string.theme_effects_loading
+    restartRequired -> R.string.desktop_restart_required_summary
     allUnsupported -> R.string.desktop_no_supported_settings
     compatibilityUnknown -> R.string.desktop_compatibility_pending
     storedOnly -> R.string.desktop_stored_count

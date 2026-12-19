@@ -70,6 +70,7 @@ internal fun SettingsContent(
   onOpenAiHdIcons: (() -> Unit)? = null,
   splashDarkStyle: SplashDarkStyleUiState = SplashDarkStyleUiState(),
   onSplashDarkStyleChange: (os.kei.hyper.home.data.SplashDarkStyle) -> Unit = {},
+  showDockStyle: Boolean = true,
   fallbackContent: @Composable () -> Unit,
 ) {
   val context = LocalContext.current
@@ -132,14 +133,17 @@ internal fun SettingsContent(
   val labels = migratedSearch && matches(SettingsSection.HOOK, R.string.navigation_desktop, R.string.launcher_labels_section, R.string.launcher_labels_title,
     R.string.launcher_labels_summary, R.string.launcher_labels_native, R.string.launcher_labels_marquee,
     R.string.launcher_labels_two_lines)
-  val dockGlass = migratedSearch && matches(SettingsSection.HOOK, R.string.navigation_desktop, R.string.launcher_labels_section,
+  val dockGlass = migratedSearch && showDockStyle && matches(SettingsSection.HOOK, R.string.navigation_desktop, R.string.launcher_labels_section,
+    R.string.desktop_dock_title, R.string.desktop_dock_summary,
     R.string.dock_glass_title, R.string.dock_glass_summary, R.string.dock_mode_title,
     R.string.dock_mode_native, R.string.dock_mode_glass_plate, R.string.dock_mode_pad, R.string.dock_mode_pad_summary,
     R.string.dock_geometry_entry_title, R.string.dock_geometry_sheet_title,
     R.string.pad_dock_floating_title, R.string.pad_dock_floating_summary,
     R.string.pad_dock_recent_title, R.string.pad_dock_recent_summary,
     R.string.pad_dock_padding_title, R.string.pad_dock_padding_summary,
-    R.string.pad_dock_search_title, R.string.pad_dock_xiaoai_title,
+    R.string.pad_dock_padding_compact, R.string.pad_dock_padding_standard, R.string.pad_dock_padding_spacious,
+    R.string.pad_dock_search_title, R.string.pad_dock_search_summary,
+    R.string.pad_dock_xiaoai_title, R.string.pad_dock_xiaoai_summary,
     R.string.dock_glass_corner_title,
     R.string.dock_glass_corner_summary, R.string.dock_glass_corner_recents, R.string.dock_glass_corner_rounded,
     R.string.dock_glass_corner_pad, R.string.dock_glass_corner_concentric, R.string.dock_glass_corner_custom,
@@ -147,7 +151,7 @@ internal fun SettingsContent(
     R.string.dock_glass_horizontal_padding_title, R.string.dock_glass_horizontal_padding_summary,
     R.string.dock_glass_offset_title, R.string.dock_glass_offset_summary,
     R.string.dock_glass_radius_title, R.string.dock_glass_radius_summary,
-    R.string.dock_glass_reset, R.string.dock_glass_reset_summary, extra = "Pad Dock")
+    R.string.dock_glass_reset, R.string.dock_glass_reset_summary, extra = "Pad Dock Floating hotseat")
   val splashIconsVisible = migratedSearch && matches(SettingsSection.HOOK, R.string.splash_section, R.string.splash_icons_title, R.string.splash_icons_summary, R.string.splash_icons_help)
   val splashVisible = migratedSearch && matches(SettingsSection.HOOK, R.string.splash_section,
     R.string.splash_adapt, R.string.splash_adapt_summary, R.string.splash_adapt_help,
@@ -181,7 +185,7 @@ internal fun SettingsContent(
   val channel = matches(SettingsSection.ABOUT, R.string.polish_settings_about,
     R.string.update_channel, R.string.update_channel_summary, extra = "Telegram TG @${UpdateChannel.USERNAME}")
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    if (showEmptySearch && listOf(appTheme, language, fallback, recommendedMappings, aiHdIcons, effects, staticScope, launcherGlass, labels, dockGlass, splashVisible, splashIconsVisible, darkIcons, wallpaperDimming, wallpaperPresets, autoApply, manualThemeFallback, installedIconsOnly, rememberMenus, keepLatestGeneratedPacks,
+    if (showEmptySearch && listOf(appTheme, language, fallback, recommendedMappings, aiHdIcons, effects, staticScope, launcherGlass, searchGlass, labels, dockGlass, splashVisible, splashIconsVisible, darkIcons, wallpaperDimming, wallpaperPresets, autoApply, manualThemeFallback, installedIconsOnly, rememberMenus, keepLatestGeneratedPacks,
         pageScroll, pagerMode, previews, clear, about, aboutPackage, aboutApi, source, notices, hideIcon, channel).none { it }) {
       Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
         Text(stringResource(R.string.settings_search_empty), style = MiuixTheme.textStyles.body2,
@@ -226,7 +230,7 @@ internal fun SettingsContent(
     if (language) {
       Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) { LanguagePreference() }
     }
-    if (launcherGlass || labels || dockGlass || wallpaperDimming || wallpaperPresets) desktopStatusObserver()
+    if (launcherGlass || searchGlass || labels || dockGlass || wallpaperDimming || wallpaperPresets) desktopStatusObserver()
     if (effects || launcherGlass) {
       SmallTitle(stringResource(R.string.settings_system_appearance), modifier = Modifier.semantics { heading() })
       if (effects) ThemeEffectsCard(themeEffects, framework, onThemeEffectsChange)

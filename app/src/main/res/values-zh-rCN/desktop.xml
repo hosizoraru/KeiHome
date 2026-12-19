@@ -6,6 +6,9 @@
     <string name="desktop_labels_status_title">应用名称</string>
     <string name="desktop_glass_status_title">Dock 质感</string>
     <string name="desktop_dock_on">已开启 · %1$s</string>
+    <string name="desktop_dock_glass_plate_value">柔光 · %1$s</string>
+    <string name="desktop_dock_pad_short">平板样式</string>
+    <string name="desktop_dock_pad_floating">平板样式 · 含悬浮</string>
     <string name="desktop_feature_off">未开启</string>
     <string name="desktop_status_not_ready">未就绪</string>
     <string name="desktop_status_error">同步异常</string>
@@ -14,6 +17,8 @@
     <string name="desktop_refresh_completed">桌面设置与接收状态已于 %1$s 刷新。</string>
     <string name="desktop_ready_title">设置已确认</string>
     <string name="desktop_pending_title">设置待同步</string>
+    <string name="desktop_restart_required_title">需重启系统桌面</string>
+    <string name="desktop_restart_required_summary">部分更改将在重启系统桌面后生效。</string>
     <string name="desktop_error_title">设置同步异常</string>
     <string name="desktop_dock_status_title">Dock 样式</string>
     <string name="desktop_status_badge">%1$s · %2$s</string>

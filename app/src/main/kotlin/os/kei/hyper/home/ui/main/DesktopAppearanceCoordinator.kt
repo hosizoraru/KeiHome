@@ -198,7 +198,6 @@ internal class DesktopAppearanceCoordinator(
   suspend fun readDesktopSettings(section: DesktopSection?, darkPage: DarkModePage?) {
     if (section == null || section == DesktopSection.APPEARANCE) {
       launcherLabels.read()
-      if (!isTabletLauncherDevice()) padRecents.read()
     }
     if (section == null || darkPage == DarkModePage.ICONS) launcherIconDimming.read()
     if (section == null || darkPage == DarkModePage.WALLPAPER) {
@@ -217,6 +216,7 @@ internal class DesktopAppearanceCoordinator(
     if (section == null || section == DesktopSection.DOCK) {
       dockGlass.read()
       padDock.read()
+      if (!isTabletLauncherDevice()) padRecents.read()
     }
     if (section == DesktopSection.ICONS) {
       readThemeEffects()
@@ -240,9 +240,9 @@ internal class DesktopAppearanceCoordinator(
     }
     else -> homeScreenRuntime.readFailed || homeScreenRuntime.timedOut ||
       when (desktopSection) {
-        DesktopSection.DOCK -> dockGlass.state.value.failed || padDock.state.value.failed || launcherGlass.state.value.failed
-        DesktopSection.APPEARANCE -> launcherLabels.state.value.failed || launcherGlass.state.value.failed ||
-          (!isTabletLauncherDevice() && padRecents.state.value.failed)
+        DesktopSection.DOCK -> dockGlass.state.value.failed || padDock.state.value.failed ||
+          launcherGlass.state.value.failed || (!isTabletLauncherDevice() && padRecents.state.value.failed)
+        DesktopSection.APPEARANCE -> launcherLabels.state.value.failed || launcherGlass.state.value.failed
         DesktopSection.PERFORMANCE -> launcherPerformance.state.value.failed
         DesktopSection.DARK_MODE -> false
         else -> false

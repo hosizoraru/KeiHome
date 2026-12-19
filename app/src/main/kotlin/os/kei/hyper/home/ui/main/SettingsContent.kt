@@ -132,8 +132,9 @@ internal fun SettingsContent(
   val searchGlass = migratedSearch && matches(SettingsSection.HOOK,
     R.string.search_glass_title, R.string.search_glass_summary, R.string.search_glass_follow_dock)
   val padRecents = migratedSearch && showDockStyle && matches(SettingsSection.HOOK,
-    R.string.navigation_desktop, R.string.desktop_display_title, R.string.pad_recents_title,
-    R.string.pad_recents_summary, R.string.desktop_pad_recents_status_title,
+    R.string.navigation_desktop, R.string.desktop_dock_title, R.string.pad_recents_title,
+    R.string.pad_recents_summary, R.string.pad_recents_summary_with_dock,
+    R.string.desktop_pad_recents_status_title,
     R.string.pad_recents_status_pad, extra = "Pad Recents recent tasks")
   val labels = migratedSearch && matches(SettingsSection.HOOK, R.string.navigation_desktop, R.string.launcher_labels_section, R.string.launcher_labels_title,
     R.string.launcher_labels_summary, R.string.launcher_labels_native, R.string.launcher_labels_marquee,

@@ -75,6 +75,7 @@ internal fun DockSectionContent(
   model: HomeViewModel,
   modifier: Modifier = Modifier,
   includeGlassMaterial: Boolean = true,
+  includePadRecents: Boolean = true,
 ) {
   val context = LocalContext.current
   val dockState by model.dockGlass.state.collectAsStateWithLifecycle()
@@ -365,6 +366,10 @@ internal fun DockSectionContent(
             }
           }
         }
+      }
+
+      if (includePadRecents) {
+        PadRecentsSettingsCard(model)
       }
     }
 

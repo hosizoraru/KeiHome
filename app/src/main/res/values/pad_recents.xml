@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pad_recents_title">Tablet-style Recents</string>
-    <string name="pad_recents_summary">Use the two-row tablet task grid and top Clear All bar on phones; takes effect immediately.</string>
+    <string name="pad_recents_summary">Use the two-row tablet task grid and top Clear All bar immediately; enable Pad-style Dock to also keep the Dock visible at the bottom.</string>
+    <string name="pad_recents_summary_with_dock">Use the two-row tablet task grid, top Clear All bar, and bottom Dock in Recents; takes effect immediately.</string>
     <string name="pad_recents_unavailable">Current launcher build does not support tablet-style Recents.</string>
     <string name="pad_recents_restart_summary">Restart the launcher once after updating the module to enable tablet-style Recents.</string>
     <string name="desktop_pad_recents_status_title">Recents</string>

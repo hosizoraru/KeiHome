@@ -55,10 +55,10 @@ internal fun DesktopPage(model: HomeViewModel, onOpenSection: (String) -> Unit) 
           DesktopSection.NAVIGATION -> MiuixIcons.Symbol.FullScreen.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Teal
           else -> actionIcon(PageActionIcon.PACKS) to MiuixTheme.colorScheme.primary
         }
-        val summaryRes = when {
-          section == DesktopSection.DOCK && isTabletDevice -> R.string.desktop_dock_tablet_summary
-          section == DesktopSection.APPEARANCE && isTabletDevice -> R.string.desktop_display_tablet_summary
-          else -> section.summary
+        val summaryRes = if (section == DesktopSection.DOCK && isTabletDevice) {
+          R.string.desktop_dock_tablet_summary
+        } else {
+          section.summary
         }
         os.kei.hyper.home.ui.components.Os4NavigationRow(
           title = stringResource(section.title),
@@ -117,12 +117,10 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
     DesktopSection.DOCK -> section.features.filter { feature ->
       when (feature) {
         DesktopFeature.DOCK_STYLE -> !isTabletLauncher
+        DesktopFeature.PAD_RECENTS -> !isTabletDevice
         DesktopFeature.DOCK_MATERIAL -> showDockMaterial
         else -> true
       }
-    }
-    DesktopSection.APPEARANCE -> section.features.filter { feature ->
-      feature != DesktopFeature.PAD_RECENTS || !isTabletDevice
     }
     else -> section.features
   }

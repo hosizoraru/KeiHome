@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="pad_recents_title">平板样式最近任务</string>
-    <string name="pad_recents_summary">在手机上使用双排横向平板任务卡片与顶部全部清除栏，切换即时生效。</string>
+    <string name="pad_recents_summary">使用双排横向平板任务卡片与顶部全部清除栏，切换即时生效；开启平板样式 Dock 后还可在最近任务底部显示 Dock。</string>
+    <string name="pad_recents_summary_with_dock">使用双排横向平板任务卡片、顶部全部清除栏，并在最近任务底部显示 Dock，切换即时生效。</string>
     <string name="pad_recents_unavailable">当前桌面版本不支持平板样式最近任务。</string>
     <string name="pad_recents_restart_summary">模块更新后需重启一次桌面以载入平板样式最近任务。</string>
     <string name="desktop_pad_recents_status_title">最近任务</string>

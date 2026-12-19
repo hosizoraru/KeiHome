@@ -34,6 +34,7 @@ internal fun PadRecentsSettingsCard(model: HomeViewModel) {
   val version = BuildConfig.VERSION_CODE.toLong()
   val launcherNeedsRestart = rememberLauncherNeedsRestart(runtime)
   val supported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.PAD_RECENTS)
+  val runningPadDockActive = desktopRuntimeReport(runtime, now, version)?.isPadDockBootActive() == true
   val status = rememberDesktopOperationStatus(
     if (framework.readFailed) DesktopFeatureStatus.READ_FAILED
     else desktopPadRecentsStatus(state, runtime, inScope, now, version, scopeChecking, launcherNeedsRestart),
@@ -43,6 +44,7 @@ internal fun PadRecentsSettingsCard(model: HomeViewModel) {
   val summaryRes = when {
     status == DesktopFeatureStatus.RESTART_REQUIRED -> R.string.pad_recents_restart_summary
     !scopeChecking && supported == false -> R.string.pad_recents_unavailable
+    runningPadDockActive -> R.string.pad_recents_summary_with_dock
     else -> R.string.pad_recents_summary
   }
   Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {

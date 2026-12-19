@@ -688,7 +688,11 @@ class DesktopFeatureStatusTest {
     assertTrue(desktopDockControls(defaultModern, controlsEnabled = true, layoutSupported = false).resetGeometry)
   }
 
-  @Test fun dockSectionPlacesStyleBeforeMaterialToMatchScreenOrder() {
-    assertEquals(listOf(DesktopFeature.DOCK_STYLE, DesktopFeature.DOCK_MATERIAL), DesktopSection.DOCK.features)
+  @Test fun dockSectionPlacesStyleRecentsAndMaterialToMatchScreenOrder() {
+    assertEquals(
+      listOf(DesktopFeature.DOCK_STYLE, DesktopFeature.PAD_RECENTS, DesktopFeature.DOCK_MATERIAL),
+      DesktopSection.DOCK.features,
+    )
+    assertEquals(listOf(DesktopFeature.SEARCH_MATERIAL, DesktopFeature.LABELS), DesktopSection.APPEARANCE.features)
   }
 }

@@ -92,7 +92,6 @@ internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSect
             when (feature) {
               DesktopFeature.SEARCH_MATERIAL -> SearchGlassSettingsCard(model)
               DesktopFeature.LABELS -> LauncherLabelSettingsCard(model)
-              DesktopFeature.PAD_RECENTS -> PadRecentsSettingsCard(model)
               else -> DesktopIconSettings(model, feature)
             }
           }

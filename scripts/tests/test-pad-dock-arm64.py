@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Unicorn ARM64 verification for all 24 pad_dock_bridge.S stubs."""
+"""Unicorn ARM64 verification for all 32 pad_dock_bridge.S stubs (24 Phase A + 8 Phase B)."""
 
 from pathlib import Path
 import math
@@ -41,6 +41,7 @@ BASE = 0x10000
 DATA = 0x12000
 BOOT_ADDR = DATA + 0x00
 OPTS_ADDR = DATA + 0x08
+FLOATING_BOOT_ADDR = DATA + 0x10
 STACK_TOP = 0x22000
 RET_PC = 0x18000
 NULL_OBJ = 0x30000
@@ -49,6 +50,8 @@ FALSE_OBJ = NULL_OBJ + 0x30  # bit 4 == 1 (0x30030 & 0x10 == 0x10!)
 
 struct.pack_into("<Q", code, symbols["kh_pad_boot_ptr"], BOOT_ADDR)
 struct.pack_into("<Q", code, symbols["kh_pad_opts_ptr"], OPTS_ADDR)
+struct.pack_into("<Q", code, symbols["kh_pad_floating_boot_ptr"], FLOATING_BOOT_ADDR)
+assert len(code) <= 4096, f"pad_dock_bridge exceeds 4 KiB page: {len(code)}"
 
 vm = uc.Uc(uc.UC_ARCH_ARM64, uc.UC_MODE_ARM)
 vm.mem_map(BASE, 0x20000)
@@ -59,9 +62,10 @@ CALLER_FP = 0x22400
 vm.mem_write(STACK_TOP, struct.pack("<QQ", CALLER_FP, RET_PC))
 
 
-def set_state(boot_active: int, options: int):
+def set_state(boot_active: int, options: int, floating_boot_active: int = 0):
     vm.mem_write(BOOT_ADDR, struct.pack("<I", boot_active))
     vm.mem_write(OPTS_ADDR, struct.pack("<I", options))
+    vm.mem_write(FLOATING_BOOT_ADDR, struct.pack("<I", floating_boot_active))
 
 
 def run_to_label(entry: str, expected_label: str, regs=None, check_nzcv=True):
@@ -281,8 +285,8 @@ for pad_mode, expected_vpad in ((0, 11.0), (1, 8.0), (2, 14.0), (3, None)):
     if expected_vpad is not None:
         assert math.isclose(side_gap + got_hpad, expected_vpad, abs_tol=1e-9)
 
-for opts in range(256):
-    set_state(1, opts)
+for opts in range(512):
+    set_state(1, opts, 0)
     recent = (opts >> 1) & 3
     compact = (opts >> 3) & 1
     search = (opts >> 4) & 1
@@ -293,4 +297,35 @@ for opts in range(256):
     assert run_return("show_search") == (TRUE_OBJ if search else FALSE_OBJ), (opts, search)
     assert run_return("show_xiaoai") == (TRUE_OBJ if xiaoai else FALSE_OBJ), (opts, xiaoai)
 
-print("Pad Dock ARM64 bridge Unicorn verification passed (24 stubs x inert + all 256 option states)")
+# --- Phase B (B1..B8): strictly gated by floating_boot_active (even when Phase A boot_active == 1!) ---
+set_state(1, 0x1FF, 0)
+# Inert when floating_boot_active == 0:
+run_to_label("b1_addon_init", "b1_addon_init_proceed", {1: TRUE_OBJ})
+run_to_label("b1_addon_init", "b1_addon_init_fall", {1: FALSE_OBJ})
+run_to_label("b2_create_win", "b2_create_win_proceed", {1: TRUE_OBJ})
+run_to_label("b2_create_win", "b2_create_win_fall", {1: FALSE_OBJ})
+run_to_label("b3_safe_area", "b3_safe_area_fall", {0: TRUE_OBJ})
+run_to_label("b3_safe_area", "b3_safe_area_skip", {0: FALSE_OBJ})
+run_to_label("b4_skip_pre", "b4_skip_pre_check", {1: TRUE_OBJ})
+run_to_label("b4_skip_pre", "b4_skip_pre_fall", {1: FALSE_OBJ})
+run_to_label("b5_start_mode", "b5_start_mode_defer", {1: TRUE_OBJ})
+run_to_label("b5_start_mode", "b5_start_mode_fall", {1: FALSE_OBJ})
+run_to_label("b6_dock_exists", "b6_dock_exists_fall", {1: TRUE_OBJ})
+run_to_label("b6_dock_exists", "b6_dock_exists_skip", {1: FALSE_OBJ})
+run_to_label("b7_has_floating", "b7_has_floating_fall", {1: TRUE_OBJ})
+run_to_label("b7_has_floating", "b7_has_floating_fallback", {1: FALSE_OBJ})
+run_to_label("b8_track_anim", "b8_track_anim_fall", {1: TRUE_OBJ})
+run_to_label("b8_track_anim", "b8_track_anim_skip", {1: FALSE_OBJ})
+
+# Active when floating_boot_active == 1: bypasses all 8 gates regardless of FALSE_OBJ!
+set_state(1, 0x1FF, 1)
+run_to_label("b1_addon_init", "b1_addon_init_proceed", {1: FALSE_OBJ})
+run_to_label("b2_create_win", "b2_create_win_proceed", {1: FALSE_OBJ})
+run_to_label("b3_safe_area", "b3_safe_area_fall", {0: FALSE_OBJ})
+run_to_label("b4_skip_pre", "b4_skip_pre_check", {1: FALSE_OBJ})
+run_to_label("b5_start_mode", "b5_start_mode_defer", {1: FALSE_OBJ})
+run_to_label("b6_dock_exists", "b6_dock_exists_fall", {1: FALSE_OBJ})
+run_to_label("b7_has_floating", "b7_has_floating_fall", {1: FALSE_OBJ})
+run_to_label("b8_track_anim", "b8_track_anim_fall", {1: FALSE_OBJ})
+
+print(f"Pad Dock ARM64 bridge Unicorn verification passed (32 stubs, {len(code)} bytes <= 4096, inert + active + 512 option states)")

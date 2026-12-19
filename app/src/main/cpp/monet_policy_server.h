@@ -29,6 +29,8 @@ constexpr uint32_t kNativeDrawerIdleCapability = 524288u;
 constexpr uint32_t kNativeCarouselIdleCapability = 1048576u;
 constexpr uint32_t kNativePadDockCapability = 1u << 22u;
 constexpr uint32_t kNativePadDockActiveCapability = 1u << 23u;
+constexpr uint32_t kNativePadDockFloatingCapability = 1u << 24u;
+constexpr uint32_t kNativePadDockFloatingActiveCapability = 1u << 25u;
 constexpr uint32_t kNativePersistentChannelCapability = 8192u;
 constexpr uint32_t kNativeRecentsWhiteBackingCapability = 16384u;
 constexpr uint32_t kNativeMonetMaxPackages = 512u;
@@ -145,6 +147,8 @@ extern uint32_t kh_drawer_idle_enabled;
 extern uint32_t kh_carousel_idle_enabled;
 extern uint32_t kh_pad_dock_installed;
 extern uint32_t kh_pad_dock_boot_active;
+extern uint32_t kh_pad_dock_floating_installed;
+extern uint32_t kh_pad_dock_floating_boot_active;
 extern uint32_t kh_pad_dock_options;
 extern uint32_t kh_recents_white_backing_installed;
 }

@@ -7,7 +7,7 @@
 .balign 8
 
 .global kh_pad_start, kh_pad_end
-.global kh_pad_boot_ptr, kh_pad_opts_ptr
+.global kh_pad_boot_ptr, kh_pad_opts_ptr, kh_pad_floating_boot_ptr
 
 .global kh_pad_ctrl_to, kh_pad_ctrl_to_fall, kh_pad_ctrl_to_pad
 .global kh_pad_compute_show, kh_pad_compute_show_true, kh_pad_compute_show_check
@@ -33,6 +33,14 @@
 .global kh_pad_cancel_uninstall, kh_pad_cancel_uninstall_pad, kh_pad_cancel_uninstall_phone
 .global kh_pad_calc_height, kh_pad_calc_height_resume
 .global kh_pad_calc_hpad, kh_pad_calc_hpad_resume
+.global kh_pad_b1_addon_init, kh_pad_b1_addon_init_fall, kh_pad_b1_addon_init_proceed
+.global kh_pad_b2_create_win, kh_pad_b2_create_win_fall, kh_pad_b2_create_win_proceed
+.global kh_pad_b3_safe_area, kh_pad_b3_safe_area_fall, kh_pad_b3_safe_area_skip
+.global kh_pad_b4_skip_pre, kh_pad_b4_skip_pre_fall, kh_pad_b4_skip_pre_check
+.global kh_pad_b5_start_mode, kh_pad_b5_start_mode_fall, kh_pad_b5_start_mode_defer
+.global kh_pad_b6_dock_exists, kh_pad_b6_dock_exists_fall, kh_pad_b6_dock_exists_skip
+.global kh_pad_b7_has_floating, kh_pad_b7_has_floating_fall, kh_pad_b7_has_floating_fallback
+.global kh_pad_b8_track_anim, kh_pad_b8_track_anim_fall, kh_pad_b8_track_anim_skip
 
 kh_pad_start:
 
@@ -393,11 +401,116 @@ kh_pad_calc_hpad:
 kh_pad_calc_hpad_resume:
     nop
 
+// ---- Phase B: In-app Floating Dock (gated strictly by kh_pad_dock_floating_boot_active) ----
+
+// B1. DockWindowAddon._waitForInitializationAndCreateWindow: tbz w1, #4, proceed
+kh_pad_b1_addon_init:
+    ldr x16, .Lfloating_boot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lb1_proceed
+    tbz w1, #4, .Lb1_proceed
+kh_pad_b1_addon_init_fall:
+    nop
+kh_pad_b1_addon_init_proceed:
+.Lb1_proceed:
+    nop
+
+// B2. GlobalHotseatWindowManager.createHotseatWindow: tbz w1, #4, +0x20
+kh_pad_b2_create_win:
+    ldr x16, .Lfloating_boot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lb2_proceed
+    tbz w1, #4, .Lb2_proceed
+kh_pad_b2_create_win_fall:
+    nop
+kh_pad_b2_create_win_proceed:
+.Lb2_proceed:
+    nop
+
+// B3. GestureTouchEventTracker.getSafeAreaHeight: tbnz w0, #4, +0x50
+kh_pad_b3_safe_area:
+    ldr x16, .Lfloating_boot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lb3_fall
+    tbnz w0, #4, .Lb3_skip
+kh_pad_b3_safe_area_fall:
+.Lb3_fall:
+    nop
+kh_pad_b3_safe_area_skip:
+.Lb3_skip:
+    nop
+
+// B4. GestureModeAppWidgetState._shouldSkipPreStart: tbz w1, #4, check_range
+kh_pad_b4_skip_pre:
+    ldr x16, .Lfloating_boot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lb4_check
+    tbz w1, #4, .Lb4_check
+kh_pad_b4_skip_pre_fall:
+    nop
+kh_pad_b4_skip_pre_check:
+.Lb4_check:
+    nop
+
+// B5. GestureModeAppWidgetState.startGestureAppMode: tbz w1, #4, defer_check
+kh_pad_b5_start_mode:
+    ldr x16, .Lfloating_boot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lb5_defer
+    tbz w1, #4, .Lb5_defer
+kh_pad_b5_start_mode_fall:
+    nop
+kh_pad_b5_start_mode_defer:
+.Lb5_defer:
+    nop
+
+// B6. RemoteAnimationManager.dockExists: tbnz w1, #4, +0x0c
+kh_pad_b6_dock_exists:
+    ldr x16, .Lfloating_boot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lb6_fall
+    tbnz w1, #4, .Lb6_skip
+kh_pad_b6_dock_exists_fall:
+.Lb6_fall:
+    nop
+kh_pad_b6_dock_exists_skip:
+.Lb6_skip:
+    nop
+
+// B7. _dockHasFloatingWindow: tbnz w1, #4, fallback (+0x0c or +0x64)
+kh_pad_b7_has_floating:
+    ldr x16, .Lfloating_boot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lb7_fall
+    tbnz w1, #4, .Lb7_fallback
+kh_pad_b7_has_floating_fall:
+.Lb7_fall:
+    nop
+kh_pad_b7_has_floating_fallback:
+.Lb7_fallback:
+    nop
+
+// B8. FloatingDockAnimationTracker._shouldTrack: tbnz w1, #4, +0x74
+kh_pad_b8_track_anim:
+    ldr x16, .Lfloating_boot_ptr
+    ldar w16, [x16]
+    cbnz w16, .Lb8_fall
+    tbnz w1, #4, .Lb8_skip
+kh_pad_b8_track_anim_fall:
+.Lb8_fall:
+    nop
+kh_pad_b8_track_anim_skip:
+.Lb8_skip:
+    nop
+
 .balign 8
 kh_pad_boot_ptr:
 .Lboot_ptr:
     .quad 0
 kh_pad_opts_ptr:
 .Lopts_ptr:
+    .quad 0
+kh_pad_floating_boot_ptr:
+.Lfloating_boot_ptr:
     .quad 0
 kh_pad_end:

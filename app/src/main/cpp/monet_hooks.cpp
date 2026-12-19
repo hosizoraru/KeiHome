@@ -157,11 +157,16 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
         highlight_ready = ResolveIconHighlight(image, &highlight_profile, &highlight_why, &index);
         if (!tablet) {
             const char* pad_dock_why = nullptr;
-            pad_dock = ResolvePadDock(index, &pad_dock_why);
+            const char* floating_why = nullptr;
+            pad_dock = ResolvePadDock(index, &pad_dock_why, &floating_why);
             if (!pad_dock) {
                 __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
                         "Pad Dock contract unavailable: %s",
                         pad_dock_why ? pad_dock_why : "incomplete profile");
+            } else if (!pad_dock.floating) {
+                __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
+                        "Pad Dock Floating contract unavailable: %s",
+                        floating_why ? floating_why : "incomplete profile");
             }
         }
         labels = InstallLauncherLabelsForVerifiedImage(verified, &index);

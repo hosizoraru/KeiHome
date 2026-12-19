@@ -108,7 +108,8 @@ int main(int argc, char** argv) {
         IconHighlightImage im{mem.data(), mem.size(), ranges.data(), ranges.size()};
         Arm64DartEntryIndex idx(im);
         const char* why = nullptr;
-        const PadDockSites sites = ResolvePadDock(idx, &why);
+        const char* floating_why = nullptr;
+        const PadDockSites sites = ResolvePadDock(idx, &why, &floating_why);
         if (expect_fail) {
             if (sites) {
                 fprintf(stderr, "UNEXPECTED MATCH on %s\n", path);
@@ -120,7 +121,12 @@ int main(int argc, char** argv) {
                 fprintf(stderr, "FAILED %s: %s\n", path, why ? why : "unknown");
                 return 1;
             }
-            // Verify zero patch-site overlap among all resolved sites (23 or 24).
+            if (!sites.floating) {
+                fprintf(stderr, "FAILED FLOATING %s: %s\n", path,
+                        floating_why ? floating_why : "unknown");
+                return 1;
+            }
+            // Verify zero patch-site overlap among all resolved Phase A + Phase B sites (31 or 32).
             std::vector<size_t> all = {
                 sites.ctrl_to, sites.compute_show, sites.show_normal, sites.dispatch_tbnz,
                 sites.hs_is_pad, sites.dc_is_pad, sites.is_pad_hotseat, sites.large_dock_item,
@@ -129,6 +135,9 @@ int main(int argc, char** argv) {
                 sites.handle_down, sites.build_tag, sites.start_app, sites.start_app_pre,
                 sites.cell_width_fold, sites.cell_width_pad, sites.cancel_uninstall,
                 sites.calc_height, sites.calc_hpad,
+                sites.floating.addon_init, sites.floating.create_window, sites.floating.safe_area,
+                sites.floating.skip_pre_start, sites.floating.start_app_mode,
+                sites.floating.dock_exists, sites.floating.has_floating, sites.floating.track_anim,
             };
             if (sites.hit_test != 0u) all.push_back(sites.hit_test);
             for (size_t a = 0; a < all.size(); ++a) {
@@ -136,7 +145,7 @@ int main(int argc, char** argv) {
                     assert(all[a] != all[b]);
                 }
             }
-            // Corrupting a resolved site word must cause fail-closed rejection.
+            // Corrupting a Phase A site word must cause fail-closed rejection.
             for (size_t probe : {sites.item_spacing, sites.mount_normal,
                                  sites.handle_down, sites.cell_width_pad, sites.calc_height}) {
                 uint32_t saved = 0;
@@ -148,11 +157,28 @@ int main(int argc, char** argv) {
                 assert(!ResolvePadDock(idx_bad, &bad_why));
                 memcpy(mem.data() + probe, &saved, 4);
             }
+            // Corrupting a Phase B site must fail-close Floating ONLY while keeping Phase A valid.
+            for (size_t probe : {sites.floating.addon_init, sites.floating.create_window,
+                                 sites.floating.safe_area, sites.floating.start_app_mode,
+                                 sites.floating.has_floating}) {
+                uint32_t saved = 0;
+                memcpy(&saved, mem.data() + probe, 4);
+                uint32_t zero = 0u;
+                memcpy(mem.data() + probe, &zero, 4);
+                Arm64DartEntryIndex idx_bad(im);
+                const char* bad_why = nullptr;
+                const char* bad_fwhy = nullptr;
+                const PadDockSites partial = ResolvePadDock(idx_bad, &bad_why, &bad_fwhy);
+                assert(partial);
+                assert(!partial.floating);
+                assert(bad_fwhy != nullptr);
+                memcpy(mem.data() + probe, &saved, 4);
+            }
 
             ++resolved;
-            printf("OK: %s (sites=%zu ctrl=0x%zx hd=0x%zx ht=0x%zx calc=0x%zx/0x%zx)\n",
-                   path, all.size(), sites.ctrl_to, sites.handle_down, sites.hit_test,
-                   sites.calc_height, sites.calc_hpad);
+            printf("OK: %s (sites=%zu floating=8 ctrl=0x%zx b1=0x%zx b5=0x%zx)\n",
+                   path, all.size() - 8u, sites.ctrl_to, sites.floating.addon_init,
+                   sites.floating.start_app_mode);
         }
     }
     printf("All %d Pad Dock fixture contracts verified\n", resolved);

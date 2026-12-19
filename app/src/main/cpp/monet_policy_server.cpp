@@ -80,6 +80,8 @@ uint32_t kh_drawer_idle_enabled = 0u;
 uint32_t kh_carousel_idle_enabled = 0u;
 uint32_t kh_pad_dock_installed = 0u;
 uint32_t kh_pad_dock_boot_active = 0u;
+uint32_t kh_pad_dock_floating_installed = 0u;
+uint32_t kh_pad_dock_floating_boot_active = 0u;
 uint32_t kh_pad_dock_options = 0u;
 uint32_t kh_recents_white_backing_installed = 0u;
 }
@@ -191,12 +193,20 @@ uint32_t InstalledCapabilities() {
     const uint32_t carousel_idle =
         __atomic_load_n(&kh_carousel_idle_installed, __ATOMIC_ACQUIRE) == 1u
             ? kNativeCarouselIdleCapability : 0u;
+    const bool pad_dock_installed =
+        __atomic_load_n(&kh_pad_dock_installed, __ATOMIC_ACQUIRE) == 1u;
+    const bool pad_dock_boot_active =
+        pad_dock_installed && __atomic_load_n(&kh_pad_dock_boot_active, __ATOMIC_ACQUIRE) == 1u;
+    const bool pad_dock_floating_installed =
+        pad_dock_installed && __atomic_load_n(&kh_pad_dock_floating_installed, __ATOMIC_ACQUIRE) == 1u;
+    const bool pad_dock_floating_boot_active =
+        pad_dock_floating_installed && pad_dock_boot_active &&
+        __atomic_load_n(&kh_pad_dock_floating_boot_active, __ATOMIC_ACQUIRE) == 1u;
     const uint32_t pad_dock =
-        __atomic_load_n(&kh_pad_dock_installed, __ATOMIC_ACQUIRE) == 1u
-            ? (kNativePadDockCapability |
-               (__atomic_load_n(&kh_pad_dock_boot_active, __ATOMIC_ACQUIRE) == 1u
-                    ? kNativePadDockActiveCapability : 0u))
-            : 0u;
+        (pad_dock_installed ? kNativePadDockCapability : 0u) |
+        (pad_dock_boot_active ? kNativePadDockActiveCapability : 0u) |
+        (pad_dock_floating_installed ? kNativePadDockFloatingCapability : 0u) |
+        (pad_dock_floating_boot_active ? kNativePadDockFloatingActiveCapability : 0u);
     const uint32_t recents_white_backing =
         __atomic_load_n(&kh_recents_white_backing_installed, __ATOMIC_ACQUIRE) == 1u
             ? kNativeRecentsWhiteBackingCapability : 0u;

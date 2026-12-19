@@ -1494,18 +1494,27 @@ int main() {
         __atomic_store_n(&kh_monet_installed, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_pad_dock_installed, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_pad_dock_boot_active, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_pad_dock_floating_installed, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_pad_dock_floating_boot_active, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_pad_dock_options, 0u, __ATOMIC_RELEASE);
         PolicyState pad_state{};
         assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x0fu, 0u, {}), 10u));
         __atomic_store_n(&kh_pad_dock_installed, 1u, __ATOMIC_RELEASE);
         assert(InstalledCapabilities() == kNativePadDockCapability);
-        assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x100u, 0u, {}), 11u));
+        assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x200u, 0u, {}), 11u));
         assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x0fu, 1u, {}), 11u));
-        assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0xcfu, 0u, {}), 12u));
-        assert(kh_pad_dock_options == 0xcfu);
+        assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x1cfu, 0u, {}), 12u));
+        assert(kh_pad_dock_options == 0x1cfu);
         assert(kh_pad_dock_boot_active == 0u);  // Command 19 never flips boot_active mid-process.
+        assert(kh_pad_dock_floating_boot_active == 0u);
+        // Floating active bit is never advertised without both floating_installed and boot_active.
+        __atomic_store_n(&kh_pad_dock_floating_installed, 1u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_pad_dock_floating_boot_active, 1u, __ATOMIC_RELEASE);
+        assert(InstalledCapabilities() == (kNativePadDockCapability | kNativePadDockFloatingCapability));
         __atomic_store_n(&kh_pad_dock_boot_active, 1u, __ATOMIC_RELEASE);
-        assert(InstalledCapabilities() == (kNativePadDockCapability | kNativePadDockActiveCapability));
+        assert(InstalledCapabilities() ==
+               (kNativePadDockCapability | kNativePadDockActiveCapability |
+                kNativePadDockFloatingCapability | kNativePadDockFloatingActiveCapability));
         const uint64_t rev_before = kh_dock_glass_revision;
         __atomic_store_n(&kh_dock_glass_installed, 1u, __ATOMIC_RELEASE);
         assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x1du, 0u, {}), 13u));
@@ -1515,6 +1524,8 @@ int main() {
         assert(kh_dock_glass_revision == rev_before + 1u);  // Unchanged renewal does not bump revision.
         __atomic_store_n(&kh_pad_dock_installed, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_pad_dock_boot_active, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_pad_dock_floating_installed, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_pad_dock_floating_boot_active, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_pad_dock_options, 0u, __ATOMIC_RELEASE);
     }
     TestConcurrentReaders();

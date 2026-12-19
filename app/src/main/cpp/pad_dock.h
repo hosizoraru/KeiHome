@@ -4,6 +4,34 @@
 #include "arm64_dart_entry_index.h"
 #include "pad_dock_options.h"
 
+struct PadDockFloatingSites {
+    size_t addon_init = 0;           // B1: DockWindowAddon._waitForInitializationAndCreateWindow tbz w1, #4
+    size_t addon_init_proceed = 0;   // Target of addon_init tbz
+    uint32_t addon_init_word = 0;
+    size_t create_window = 0;        // B2: GlobalHotseatWindowManager.createHotseatWindow tbz w1, #4, +0x20
+    size_t safe_area = 0;            // B3: GestureTouchEventTracker.getSafeAreaHeight tbnz w0, #4, +0x50
+    size_t skip_pre_start = 0;       // B4: GestureModeAppWidgetState._shouldSkipPreStart tbz w1, #4
+    size_t skip_pre_start_check = 0; // Target of skip_pre_start tbz
+    uint32_t skip_pre_start_word = 0;
+    size_t start_app_mode = 0;       // B5: GestureModeAppWidgetState.startGestureAppMode tbz w1, #4
+    size_t start_app_mode_defer = 0; // Target of start_app_mode tbz
+    uint32_t start_app_mode_word = 0;
+    size_t dock_exists = 0;          // B6: RemoteAnimationManager.dockExists tbnz w1, #4, +0x0c
+    size_t has_floating = 0;         // B7: _dockHasFloatingWindow tbnz w1, #4, fallback (+0x0c or +0x64)
+    size_t has_floating_fallback = 0;
+    uint32_t has_floating_word = 0;
+    size_t track_anim = 0;           // B8: FloatingDockAnimationTracker._shouldTrack tbnz w1, #4, +0x74
+
+    explicit operator bool() const {
+        return addon_init && addon_init_proceed && addon_init_word &&
+               create_window && safe_area &&
+               skip_pre_start && skip_pre_start_check && skip_pre_start_word &&
+               start_app_mode && start_app_mode_defer && start_app_mode_word &&
+               dock_exists && has_floating && has_floating_fallback && has_floating_word &&
+               track_anim;
+    }
+};
+
 struct PadDockSites {
     size_t ctrl_to = 0;           // HotseatLayerGetxController.to + 0x84 (tbz w1, #4, pad)
     size_t compute_show = 0;      // _HotseatLayerPadState._computeShouldShow + 0xf4 (tbnz w4, #4, check)
@@ -38,6 +66,8 @@ struct PadDockSites {
     size_t cancel_uninstall = 0;  // UninstallDialogGetxController.getDragSourceForCancelUninstall tbnz w0, #4, +0x20
     size_t calc_height = 0;       // HotseatLayoutCalculator.calculate ldur x0, [x29, #-0x8] (vertical padding floor)
     size_t calc_hpad = 0;         // HotseatLayoutCalculator.calculate stur d6, [x29, #-0x28] (concentric outer padding)
+    // Optional, independently fail-closed Phase B sites (never invalidate Phase A).
+    PadDockFloatingSites floating{};
 
     explicit operator bool() const {
         const bool hit_test_ok =
@@ -53,6 +83,7 @@ struct PadDockSites {
     }
 };
 
-PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why = nullptr);
+PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why = nullptr,
+                            const char** floating_why = nullptr);
 bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& sites,
                     uint32_t bootstrap_options);

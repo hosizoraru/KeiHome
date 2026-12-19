@@ -36,10 +36,35 @@ bool ValidBoolField(int32_t off) {
     return off > 0 && (off & 3) == 3;
 }
 
+int32_t LdrUimm64Off(uint32_t word, uint32_t rn, uint32_t rt) {
+    if ((word & 0xffc003ffu) != (0xf9400000u | (rn << 5u) | rt)) return -1;
+    return static_cast<int32_t>(((word >> 10u) & 0xfffu) * 8u);
+}
+
+size_t FindPrologueBefore(const IconHighlightImage& im, size_t from, size_t min_va, size_t max_back) {
+    const size_t floor_va = (from > min_va + max_back) ? (from - max_back) : min_va;
+    for (size_t va = from; va >= floor_va; va -= 4u) {
+        if (Word(im, va) == kPrologue0 && Word(im, va + 4u) == kPrologue1) return va;
+        if (va < floor_va + 4u) break;
+    }
+    return 0u;
+}
+
+bool BodyCallsTarget(const IconHighlightImage& im, size_t fn, size_t start_off, size_t max_off,
+                     size_t target) {
+    for (size_t d = start_off; d + 8u <= max_off; d += 4u) {
+        if (Word(im, fn + d) == kPrologue0 && Word(im, fn + d + 4u) == kPrologue1) return false;
+        if (Call(im, fn + d) == target) return true;
+    }
+    return false;
+}
+
 }  // namespace
 
-PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why) {
+PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
+                            const char** floating_why) {
     if (why) *why = nullptr;
+    if (floating_why) *floating_why = nullptr;
     const IconHighlightImage& im = index;
     if (!ValidateArm64DartImage(im)) {
         Fail(why, "invalid Dart image");
@@ -420,6 +445,14 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why) 
     size_t cell_width_fold = 0u, cell_width_pad = 0u, cell_width_hits = 0u;
     size_t cancel_uninstall = 0u, cancel_uninstall_hits = 0u;
     size_t calc_height = 0u, calc_hpad = 0u, calc_hits = 0u;
+    // Phase B (Floating Dock) text-scan anchors folded into the same single pass.
+    size_t build_layout_fn = 0u, build_layout_hits = 0u;
+    size_t safe_area = 0u, safe_area_hits = 0u;
+    int32_t hwm_static_off = -1;
+    size_t skip_pre_start = 0u, skip_pre_start_check = 0u, skip_pre_start_hits = 0u;
+    uint32_t skip_pre_start_word = 0u;
+    size_t start_app_mode = 0u, start_app_mode_defer = 0u, start_app_mode_hits = 0u;
+    uint32_t start_app_mode_word = 0u;
 
     for (size_t ri = 0u; ri < im.range_count; ++ri) {
         const IconHighlightRange& r = im.ranges[ri];
@@ -428,6 +461,22 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why) 
         const size_t scan_end = r.end & ~size_t{3u};
         for (size_t off = scan_start; off + 0x40u <= scan_end; off += 4u) {
             const uint32_t w0 = Word(im, off);
+
+            // Phase B anchor: GlobalHotseatWindowManager._buildDockLayout
+            // (gravity=0x51, flags=0x1050328, window type=0xbb5/2997).
+            if (w0 == 0xd2800a21u &&                     // mov x1, #0x51
+                Word(im, off + 0x04u) == 0xf8027001u &&  // stur x1, [x0, #0x27]
+                Word(im, off + 0x08u) == 0xd2806501u &&  // mov x1, #0x328
+                Word(im, off + 0x0cu) == 0xf2a020a1u &&  // movk x1, #0x105, lsl #16
+                Word(im, off + 0x10u) == 0xf802f001u &&  // stur x1, [x0, #0x2f]
+                Word(im, off + 0x14u) == 0xd28176a1u &&  // mov x1, #0xbb5 (2997)
+                Word(im, off + 0x18u) == 0xf8037001u) {  // stur x1, [x0, #0x37]
+                const size_t fn = FindPrologueBefore(im, off, scan_start, 0x240u);
+                if (fn != 0u) {
+                    build_layout_fn = fn;
+                    ++build_layout_hits;
+                }
+            }
 
             // 23-24. HotseatLayoutCalculator.calculate (10-word FP sequence, 22/22 identical).
             if (w0 == 0x1e661001u &&  // fmov d1, #16.0
@@ -580,6 +629,75 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why) 
                 cancel_uninstall = off + 4u;
                 ++cancel_uninstall_hits;
             }
+
+            // B3. GestureTouchEventTracker.getSafeAreaHeight (22/22).
+            if (w_next == 0x37200280u &&              // tbnz w0, #4, +0x50
+                Word(im, off + 0x08u) == 0xf9403f40u &&  // ldr x0, [x26, #0x78]
+                Word(im, off + 0x44u) == 0x37200080u &&  // tbnz w0, #4, +0x10 (after isDockGestureEnabled)
+                Call(im, off + 0x40u) != 0u &&
+                Word(im, off + 0x64u) == 0x1e611840u &&  // fdiv d0, d2, d1
+                Word(im, off + 0x70u) == kRet) {
+                const int32_t so = LdrUimm64Off(Word(im, off + 0x0cu), 0u, 0u);
+                if (so > 0) {
+                    safe_area = off + 4u;
+                    hwm_static_off = so;
+                    ++safe_area_hits;
+                }
+            }
+
+            // B4. GestureModeAppWidgetState._shouldSkipPreStart (22/22).
+            if (w_next == 0x37200320u &&              // tbnz w0, #4, +0x64
+                off >= scan_start + 0xc0u &&
+                Word(im, off + 0x08u) == 0xf85f83a0u &&  // ldur x0, [x29, #-0x8]
+                Word(im, off + 0x0cu) == 0xf8423001u &&  // ldur x1, [x0, #0x23]
+                Word(im, off + 0x10u) == 0xf100083fu &&  // cmp x1, #0x2
+                Word(im, off + 0x14u) == 0x540002a1u) {  // b.ne +0x54
+                for (size_t back = 0x60u; back < 0xc0u; back += 4u) {
+                    const size_t p = off - back;
+                    const uint32_t w_ld = Word(im, p - 8u);
+                    if (IsLdurW(w_ld, 0u, 1u) &&
+                        kh::arm64::DecodeSignedImm9(w_ld) == off_is_pad &&
+                        Word(im, p - 4u) == 0x8b1c8021u &&
+                        DecodeTbz14(im, p, 0x36000000u, 1u, 4u) == off + 8u) {
+                        skip_pre_start = p;
+                        skip_pre_start_check = off + 8u;
+                        skip_pre_start_word = Word(im, p);
+                        ++skip_pre_start_hits;
+                        break;
+                    }
+                }
+            }
+
+            // B5. GestureModeAppWidgetState.startGestureAppMode (22/22).
+            if (w_next == 0x37200240u &&              // tbnz w0, #4, +0x48
+                off >= scan_start + 0xc0u) {
+                bool has_defer = false;
+                for (size_t fwd = 0x20u; fwd < 0x40u; fwd += 4u) {
+                    if (Word(im, off + fwd) == 0xf100083fu &&              // cmp x1, #0x2
+                        (Word(im, off + fwd + 4u) & 0xff00001fu) == 0x54000001u &&  // b.ne
+                        Word(im, off + fwd + 8u) == 0xf85f83a0u &&         // ldur x0, [x29, #-0x8]
+                        Word(im, off + fwd + 0x0cu) == 0x910082c1u) {      // add x1, x22, #0x20
+                        has_defer = true;
+                        break;
+                    }
+                }
+                if (has_defer) {
+                    for (size_t back = 0x50u; back < 0xc0u; back += 4u) {
+                        const size_t p = off - back;
+                        const uint32_t w_ld = Word(im, p - 8u);
+                        if (IsLdurW(w_ld, 0u, 1u) &&
+                            kh::arm64::DecodeSignedImm9(w_ld) == off_is_pad &&
+                            Word(im, p - 4u) == 0x8b1c8021u &&
+                            DecodeTbz14(im, p, 0x36000000u, 1u, 4u) == off + 8u) {
+                            start_app_mode = p;
+                            start_app_mode_defer = off + 8u;
+                            start_app_mode_word = Word(im, p);
+                            ++start_app_mode_hits;
+                            break;
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -656,5 +774,179 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why) 
     out.cancel_uninstall = cancel_uninstall;
     out.calc_height = calc_height;
     out.calc_hpad = calc_hpad;
+
+    // Optional Phase B (Floating Dock): fail-closed independently so Phase A never fails.
+    size_t b2_fn = 0u, b2_hits = 0u;
+    size_t dock_exists = 0u, dock_exists_hits = 0u;
+    int32_t dock_settings_off = -1;
+    int32_t off_dock_rx = -1;
+
+    index.VisitEntries([&](size_t va, uint32_t w8) {
+        // B2. GlobalHotseatWindowManager.createHotseatWindow (caller of _buildDockLayout).
+        if (build_layout_hits == 1u &&
+            (w8 & 0xffc003ffu) == 0xd10001efu &&
+            Word(im, va + 0x64u) == 0x36200101u &&  // tbz w1, #4, +0x20
+            Word(im, va + 0x60u) == 0x8b1c8021u &&
+            IsLdurW(Word(im, va + 0x5cu), 0u, 1u) &&
+            kh::arm64::DecodeSignedImm9(Word(im, va + 0x5cu)) == off_is_pad &&
+            Call(im, va + 0x58u) == inst_find_fn &&
+            BodyCallsTarget(im, va, 0x80u, 0x580u, build_layout_fn)) {
+            b2_fn = va;
+            ++b2_hits;
+        }
+
+        // B6. RemoteAnimationManager.dockExists (0xe0).
+        if (w8 == 0xd10021efu &&
+            Call(im, va + 0x44u) == inst_find_fn &&
+            IsLdurW(Word(im, va + 0x48u), 0u, 1u) &&
+            kh::arm64::DecodeSignedImm9(Word(im, va + 0x48u)) == off_is_pad &&
+            Word(im, va + 0x4cu) == 0x8b1c8021u &&
+            Word(im, va + 0x50u) == 0x37200061u &&  // tbnz w1, #4, +0xc
+            Word(im, va + 0x54u) == 0x910082c0u &&  // add x0, x22, #0x20
+            Word(im, va + 0x58u) == 0x1400001fu &&  // b +0x7c
+            Call(im, va + 0x94u) == inst_find_fn &&
+            IsLdurW(Word(im, va + 0x98u), 0u, 1u) &&
+            kh::arm64::DecodeSignedImm9(Word(im, va + 0x98u)) == off_is_fold &&
+            Word(im, va + 0xa0u) == 0x37200181u &&  // tbnz w1, #4, +0x30
+            Call(im, va + 0xc8u) == rx_value_fn &&
+            Word(im, va + 0xd0u) == 0x9100c2c0u &&
+            Word(im, va + 0xdcu) == kRet) {
+            const int32_t ds = LdrUimm64Off(Word(im, va + 0xa8u), 0u, 0u);
+            const uint32_t w_rx = Word(im, va + 0xc0u);
+            const int32_t rx_f = IsLdurW(w_rx, 0u, 1u) ? kh::arm64::DecodeSignedImm9(w_rx) : -1;
+            if (ds > 0 && ValidBoolField(rx_f)) {
+                dock_exists = va + 0x50u;
+                dock_settings_off = ds;
+                off_dock_rx = rx_f;
+                ++dock_exists_hits;
+            }
+        }
+        return true;
+    });
+
+    size_t addon_init = 0u, addon_init_proceed = 0u, addon_init_hits = 0u;
+    uint32_t addon_init_word = 0u;
+    size_t has_floating = 0u, has_floating_fallback = 0u, has_floating_hits = 0u;
+    uint32_t has_floating_word = 0u;
+    size_t track_anim = 0u, track_anim_hits = 0u;
+
+    if (b2_hits == 1u && dock_exists_hits == 1u && safe_area_hits == 1u) {
+        index.VisitEntries([&](size_t va, uint32_t w8) {
+            // B1. DockWindowAddon._waitForInitializationAndCreateWindow (caller of createHotseatWindow).
+            if ((w8 & 0xffc003ffu) == 0xd10001efu &&
+                Word(im, va + 0x110u) == 0x8b1c8021u &&
+                IsLdurW(Word(im, va + 0x10cu), 0u, 1u) &&
+                kh::arm64::DecodeSignedImm9(Word(im, va + 0x10cu)) == off_is_pad &&
+                Word(im, va + 0x158u) == 0x8b1c8021u &&
+                IsLdurW(Word(im, va + 0x154u), 0u, 1u) &&
+                kh::arm64::DecodeSignedImm9(Word(im, va + 0x154u)) == off_is_fold) {
+                const size_t t1 = DecodeTbz14(im, va + 0x114u, 0x36000000u, 1u, 4u);
+                const size_t t2 = DecodeTbz14(im, va + 0x15cu, 0x36000000u, 1u, 4u);
+                if (t1 > va + 0x114u && t1 == t2 &&
+                    BodyCallsTarget(im, va, 0x180u, 0x740u, b2_fn)) {
+                    addon_init = va + 0x114u;
+                    addon_init_proceed = t1;
+                    addon_init_word = Word(im, addon_init);
+                    ++addon_init_hits;
+                }
+            }
+
+            if ((w8 == 0xd10021efu || w8 == 0xd10041efu) &&
+                Call(im, va + 0x44u) == inst_find_fn &&
+                IsLdurW(Word(im, va + 0x48u), 0u, 1u) &&
+                kh::arm64::DecodeSignedImm9(Word(im, va + 0x48u)) == off_is_pad &&
+                Word(im, va + 0x4cu) == 0x8b1c8021u) {
+                // B7a. _dockHasFloatingWindow (7722..0308, 0x90).
+                if (w8 == 0xd10021efu &&
+                    Word(im, va + 0x50u) == 0x37200061u &&
+                    Word(im, va + 0x54u) == 0x910082c0u &&
+                    Word(im, va + 0x58u) == 0x1400000bu &&
+                    LdrUimm64Off(Word(im, va + 0x60u), 0u, 0u) == dock_settings_off &&
+                    IsLdurW(Word(im, va + 0x78u), 0u, 1u) &&
+                    kh::arm64::DecodeSignedImm9(Word(im, va + 0x78u)) == off_dock_rx &&
+                    Call(im, va + 0x80u) == rx_value_fn &&
+                    Word(im, va + 0x8cu) == kRet) {
+                    has_floating = va + 0x50u;
+                    has_floating_fallback = va + 0x5cu;
+                    has_floating_word = 0x37200061u;
+                    ++has_floating_hits;
+                // B7b. _dockHasFloatingWindow (0330..1036, 0xe8).
+                } else if (w8 == 0xd10041efu &&
+                           Word(im, va + 0x50u) == 0x37200321u &&
+                           LdrUimm64Off(Word(im, va + 0x58u), 0u, 0u) == hwm_static_off &&
+                           Word(im, va + 0xa8u) == 0x36200060u &&
+                           Word(im, va + 0xacu) == 0x910082c0u &&
+                           Word(im, va + 0xb0u) == 0x1400000bu &&
+                           LdrUimm64Off(Word(im, va + 0xb8u), 0u, 0u) == dock_settings_off &&
+                           IsLdurW(Word(im, va + 0xd0u), 0u, 1u) &&
+                           kh::arm64::DecodeSignedImm9(Word(im, va + 0xd0u)) == off_dock_rx &&
+                           Call(im, va + 0xd8u) == rx_value_fn &&
+                           Word(im, va + 0xe4u) == kRet) {
+                    has_floating = va + 0x50u;
+                    has_floating_fallback = va + 0xb4u;
+                    has_floating_word = 0x37200321u;
+                    ++has_floating_hits;
+                // B8. FloatingDockAnimationTracker._shouldTrack (0xd4).
+                } else if (w8 == 0xd10041efu &&
+                           Word(im, va + 0x50u) == 0x372003a1u &&
+                           LdrUimm64Off(Word(im, va + 0x58u), 0u, 0u) == dock_settings_off &&
+                           Call(im, va + 0x78u) == rx_value_fn &&
+                           Word(im, va + 0x7cu) == 0x36200240u &&
+                           LdrUimm64Off(Word(im, va + 0x84u), 0u, 0u) == hwm_static_off &&
+                           Word(im, va + 0xb4u) == 0xb840f022u &&
+                           Word(im, va + 0xc4u) == 0x9100c2c0u &&
+                           Word(im, va + 0xd0u) == kRet) {
+                    track_anim = va + 0x50u;
+                    ++track_anim_hits;
+                }
+            }
+            return true;
+        });
+    }
+
+    if (build_layout_hits != 1u) {
+        Fail(floating_why, build_layout_hits ? "ambiguous _buildDockLayout" : "missing _buildDockLayout");
+    } else if (b2_hits != 1u) {
+        Fail(floating_why, b2_hits ? "ambiguous createHotseatWindow" : "missing createHotseatWindow");
+    } else if (addon_init_hits != 1u) {
+        Fail(floating_why, addon_init_hits ? "ambiguous DockWindowAddon._waitForInitializationAndCreateWindow"
+                                           : "missing DockWindowAddon._waitForInitializationAndCreateWindow");
+    } else if (safe_area_hits != 1u) {
+        Fail(floating_why, safe_area_hits ? "ambiguous GestureTouchEventTracker.getSafeAreaHeight"
+                                          : "missing GestureTouchEventTracker.getSafeAreaHeight");
+    } else if (skip_pre_start_hits != 1u) {
+        Fail(floating_why, skip_pre_start_hits ? "ambiguous GestureModeAppWidgetState._shouldSkipPreStart"
+                                               : "missing GestureModeAppWidgetState._shouldSkipPreStart");
+    } else if (start_app_mode_hits != 1u) {
+        Fail(floating_why, start_app_mode_hits ? "ambiguous GestureModeAppWidgetState.startGestureAppMode"
+                                               : "missing GestureModeAppWidgetState.startGestureAppMode");
+    } else if (dock_exists_hits != 1u) {
+        Fail(floating_why, dock_exists_hits ? "ambiguous RemoteAnimationManager.dockExists"
+                                            : "missing RemoteAnimationManager.dockExists");
+    } else if (has_floating_hits != 1u) {
+        Fail(floating_why, has_floating_hits ? "ambiguous _dockHasFloatingWindow"
+                                             : "missing _dockHasFloatingWindow");
+    } else if (track_anim_hits != 1u) {
+        Fail(floating_why, track_anim_hits ? "ambiguous FloatingDockAnimationTracker._shouldTrack"
+                                           : "missing FloatingDockAnimationTracker._shouldTrack");
+    } else {
+        out.floating.addon_init = addon_init;
+        out.floating.addon_init_proceed = addon_init_proceed;
+        out.floating.addon_init_word = addon_init_word;
+        out.floating.create_window = b2_fn + 0x64u;
+        out.floating.safe_area = safe_area;
+        out.floating.skip_pre_start = skip_pre_start;
+        out.floating.skip_pre_start_check = skip_pre_start_check;
+        out.floating.skip_pre_start_word = skip_pre_start_word;
+        out.floating.start_app_mode = start_app_mode;
+        out.floating.start_app_mode_defer = start_app_mode_defer;
+        out.floating.start_app_mode_word = start_app_mode_word;
+        out.floating.dock_exists = dock_exists;
+        out.floating.has_floating = has_floating;
+        out.floating.has_floating_fallback = has_floating_fallback;
+        out.floating.has_floating_word = has_floating_word;
+        out.floating.track_anim = track_anim;
+    }
+
     return out;
 }

@@ -4,6 +4,7 @@
 #include "monet_policy_server.h"
 #include "dock_glass_options.h"
 #include "launcher_glass_policy.h"
+#include "pad_dock_options.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -77,6 +78,9 @@ uint32_t kh_folder_blur_enabled = 0u;
 uint32_t kh_drawer_blur_enabled = 0u;
 uint32_t kh_drawer_idle_enabled = 0u;
 uint32_t kh_carousel_idle_enabled = 0u;
+uint32_t kh_pad_dock_installed = 0u;
+uint32_t kh_pad_dock_boot_active = 0u;
+uint32_t kh_pad_dock_options = 0u;
 uint32_t kh_recents_white_backing_installed = 0u;
 }
 
@@ -187,6 +191,12 @@ uint32_t InstalledCapabilities() {
     const uint32_t carousel_idle =
         __atomic_load_n(&kh_carousel_idle_installed, __ATOMIC_ACQUIRE) == 1u
             ? kNativeCarouselIdleCapability : 0u;
+    const uint32_t pad_dock =
+        __atomic_load_n(&kh_pad_dock_installed, __ATOMIC_ACQUIRE) == 1u
+            ? (kNativePadDockCapability |
+               (__atomic_load_n(&kh_pad_dock_boot_active, __ATOMIC_ACQUIRE) == 1u
+                    ? kNativePadDockActiveCapability : 0u))
+            : 0u;
     const uint32_t recents_white_backing =
         __atomic_load_n(&kh_recents_white_backing_installed, __ATOMIC_ACQUIRE) == 1u
             ? kNativeRecentsWhiteBackingCapability : 0u;
@@ -197,7 +207,7 @@ uint32_t InstalledCapabilities() {
             groups == 1u ? kAppearanceCapability : 0u;
     return appearance | label_badge_dimming | monet | materials | labels | dock | glass | wallpaper_reconnect |
             icon_dimming | maml_zip_share | maml_zip_release | bg_thread_priority | folder_blur | drawer_blur | drawer_idle | carousel_idle |
-            recents_white_backing;
+            pad_dock | recents_white_backing;
 }
 
 uint32_t GreetingCapabilities() {
@@ -273,6 +283,9 @@ bool ValidateIconDimming(const RequestHeader& h) {
                 ? h.background <= kNativeIconDimmingMaxBrightness
                 : (h.background >= kNativeIconDimmingMinBrightness &&
                    h.background <= kNativeIconDimmingMaxBrightness));
+}
+bool ValidatePadDock(const RequestHeader& h) {
+    return ValidPadDockOptions(h.foreground) && h.background == 0u && h.count == 0u;
 }
 
 const CommandSpec* FindCommandSpec(uint32_t opcode);
@@ -651,6 +664,16 @@ bool CommitCarouselIdleCommand(PolicyState* state, const RequestHeader& header, 
     __atomic_store_n(&kh_carousel_idle_enabled, header.foreground, __ATOMIC_RELEASE);
     return true;
 }
+bool CommitPadDockCommand(PolicyState*, const RequestHeader& header, uint64_t) {
+    // Live sub-options update atomically without flipping boot_active mid-process.
+    const uint32_t previous = __atomic_exchange_n(&kh_pad_dock_options, header.foreground, __ATOMIC_ACQ_REL);
+    if (previous != header.foreground &&
+            __atomic_load_n(&kh_pad_dock_boot_active, __ATOMIC_ACQUIRE) == 1u &&
+            __atomic_load_n(&kh_dock_glass_installed, __ATOMIC_ACQUIRE) == 1u) {
+        __atomic_fetch_add(&kh_dock_glass_revision, uint64_t{1}, __ATOMIC_ACQ_REL);
+    }
+    return true;
+}
 
 bool CommitBgThreadPriorityCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
     const bool enabled = header.foreground == 1u;
@@ -703,6 +726,8 @@ constexpr CommandSpec kCommandSpecs[] = {
      CommitDrawerIdleCommand},
     {kNativeCarouselIdleCommand, kNativeCarouselIdleCapability, ValidateThemeMaterials,
      CommitCarouselIdleCommand},
+    {kNativePadDockCommand, kNativePadDockCapability, ValidatePadDock,
+     CommitPadDockCommand},
 
 };
 
@@ -828,19 +853,17 @@ struct ChannelAttempt {
     int32_t reply_status = 0;
 };
 
-// The platform forbids new system_server <-> app socket connections. Binder
-// may transfer an already connected pair instead. The private transaction is
-// authenticated by the Java hook before allocation; ordinary PackageManager
-// calls retain their original behavior. No service or SELinux rule is added.
-int RequestPolicyChannel(ChannelAttempt* out) {
 #if defined(__ANDROID__)
-    constexpr transaction_code_t kOpenChannel = 0x4b484du;
+pthread_mutex_t g_package_binder_lock = PTHREAD_MUTEX_INITIALIZER;
+
+AIBinder* AcquireAssociatedPackageBinder(ChannelStage* stage_out) {
     constexpr char kDescriptor[] = "android.content.pm.IPackageManager";
     using CheckService = AIBinder* (*)(const char*);
     using GetDescriptor = const char* (*)(const AIBinder_Class*);
-    // ServiceManager is a platform export. Retry lookup until it resolves.
     static CheckService check_service = nullptr;
     static GetDescriptor get_descriptor = nullptr;
+    static AIBinder_Class* channel_class = nullptr;
+    pthread_mutex_lock(&g_package_binder_lock);
     if (check_service == nullptr) {
         void* library = dlopen("libbinder_ndk.so", RTLD_NOW | RTLD_NOLOAD);
         if (library != nullptr) {
@@ -852,55 +875,75 @@ int RequestPolicyChannel(ChannelAttempt* out) {
             dlclose(library);
         }
     }
-    AIBinder* service = check_service != nullptr ? check_service("package") : nullptr;
-    if (service == nullptr) return -1;
-
-    const AIBinder_Class* existing = AIBinder_getClass(service);
-    const char* descriptor = existing != nullptr && get_descriptor != nullptr
-            ? get_descriptor(existing) : nullptr;
-    const bool already_associated = descriptor != nullptr && strcmp(descriptor, kDescriptor) == 0;
-    // Only this worker initializes the class. It and the resident hooks have
-    // process lifetime; an APK/Java reload never unloads their executable code.
-    static AIBinder_Class* channel_class = nullptr;
-    if (!already_associated && channel_class == nullptr) {
+    if (channel_class == nullptr) {
         channel_class = AIBinder_Class_define(kDescriptor,
                 [](void* data) -> void* { return data; }, [](void*) {},
                 [](AIBinder*, transaction_code_t, const AParcel*, AParcel*) {
                     return static_cast<binder_status_t>(STATUS_UNKNOWN_TRANSACTION);
                 });
     }
+    CheckService fn_check = check_service;
+    GetDescriptor fn_desc = get_descriptor;
+    AIBinder_Class* cls = channel_class;
+    pthread_mutex_unlock(&g_package_binder_lock);
+
+    AIBinder* service = fn_check != nullptr ? fn_check("package") : nullptr;
+    if (service == nullptr) {
+        if (stage_out) *stage_out = kChannelNoService;
+        return nullptr;
+    }
+    const AIBinder_Class* existing = AIBinder_getClass(service);
+    const char* descriptor = existing != nullptr && fn_desc != nullptr
+            ? fn_desc(existing) : nullptr;
+    const bool already_associated = descriptor != nullptr && strcmp(descriptor, kDescriptor) == 0;
+    if (!already_associated && (cls == nullptr || !AIBinder_associateClass(service, cls))) {
+        AIBinder_decStrong(service);
+        if (stage_out) *stage_out = kChannelAssociateFailed;
+        return nullptr;
+    }
+    return service;
+}
+#endif
+
+// The platform forbids new system_server <-> app socket connections. Binder
+// may transfer an already connected pair instead. The private transaction is
+// authenticated by the Java hook before allocation; ordinary PackageManager
+// calls retain their original behavior. No service or SELinux rule is added.
+int RequestPolicyChannel(ChannelAttempt* out) {
+#if defined(__ANDROID__)
+    constexpr transaction_code_t kOpenChannel = 0x4b484du;
+    AIBinder* service = AcquireAssociatedPackageBinder(&out->stage);
+    if (service == nullptr) return -1;
+
     int result = -1;
     AParcel* request = nullptr;
     AParcel* reply = nullptr;
-    out->stage = kChannelAssociateFailed;
-    if (already_associated || (channel_class != nullptr && AIBinder_associateClass(service, channel_class))) {
-        out->stage = kChannelTransactFailed;
-        auto& code = out->code;
-        if ((code = AIBinder_prepareTransaction(service, &request)) == STATUS_OK &&
-                (code = AParcel_writeInt32(request, kNativeMonetMagic)) == STATUS_OK &&
-                (code = AParcel_writeInt32(request, kNativeMonetProtocolVersion)) == STATUS_OK &&
-                (code = AParcel_writeInt32(request, static_cast<int32_t>(getuid()))) == STATUS_OK &&
-                (code = AParcel_writeInt32(request, kNativeMonetProfileVersion)) == STATUS_OK &&
-                (code = AIBinder_transact(service, kOpenChannel, &request, &reply, 0)) == STATUS_OK) {
-            out->stage = kChannelReplyRejected;
-            int32_t exception = -1, magic = 0, version = 0;
-            if ((code = AParcel_readInt32(reply, &exception)) == STATUS_OK && exception != 0) {
-                code = exception;
-            } else if (code == STATUS_OK &&
-                    (code = AParcel_readInt32(reply, &magic)) == STATUS_OK &&
-                    static_cast<uint32_t>(magic) == kNativeMonetMagic &&
-                    (code = AParcel_readInt32(reply, &version)) == STATUS_OK &&
-                    version == kNativeMonetProtocolVersion &&
-                    (code = AParcel_readInt32(reply, &out->reply_status)) == STATUS_OK &&
-                    out->reply_status == 0) {
-                code = AParcel_readParcelFileDescriptor(reply, &result);
-                if (code != STATUS_OK || result < 0) {
-                    if (result >= 0) close(result);
-                    result = -1;
-                    out->stage = kChannelNoFd;
-                } else {
-                    out->stage = kChannelOk;
-                }
+    out->stage = kChannelTransactFailed;
+    auto& code = out->code;
+    if ((code = AIBinder_prepareTransaction(service, &request)) == STATUS_OK &&
+            (code = AParcel_writeInt32(request, kNativeMonetMagic)) == STATUS_OK &&
+            (code = AParcel_writeInt32(request, kNativeMonetProtocolVersion)) == STATUS_OK &&
+            (code = AParcel_writeInt32(request, static_cast<int32_t>(getuid()))) == STATUS_OK &&
+            (code = AParcel_writeInt32(request, kNativeMonetProfileVersion)) == STATUS_OK &&
+            (code = AIBinder_transact(service, kOpenChannel, &request, &reply, 0)) == STATUS_OK) {
+        out->stage = kChannelReplyRejected;
+        int32_t exception = -1, magic = 0, version = 0;
+        if ((code = AParcel_readInt32(reply, &exception)) == STATUS_OK && exception != 0) {
+            code = exception;
+        } else if (code == STATUS_OK &&
+                (code = AParcel_readInt32(reply, &magic)) == STATUS_OK &&
+                static_cast<uint32_t>(magic) == kNativeMonetMagic &&
+                (code = AParcel_readInt32(reply, &version)) == STATUS_OK &&
+                version == kNativeMonetProtocolVersion &&
+                (code = AParcel_readInt32(reply, &out->reply_status)) == STATUS_OK &&
+                out->reply_status == 0) {
+            code = AParcel_readParcelFileDescriptor(reply, &result);
+            if (code != STATUS_OK || result < 0) {
+                if (result >= 0) close(result);
+                result = -1;
+                out->stage = kChannelNoFd;
+            } else {
+                out->stage = kChannelOk;
             }
         }
     }
@@ -1247,6 +1290,57 @@ bool IsLauncherProcess() {
     return IsLauncherCmdline(name, length);
 #else
     return false;
+#endif
+}
+
+uint32_t FetchPadDockBootstrapConfig() {
+#if defined(__ANDROID__)
+    if (!IsLauncherProcess()) return 0u;
+    constexpr transaction_code_t kPadDockBootstrap = 0x4b484eu;
+    constexpr int32_t kBootstrapRequestKind = 2;
+    ChannelStage stage = kChannelNoService;
+    AIBinder* service = AcquireAssociatedPackageBinder(&stage);
+    if (service == nullptr) {
+        __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
+                "Pad Dock bootstrap unavailable (stage=%d); defaulting off", int(stage));
+        return 0u;
+    }
+    uint32_t result = 0u;
+    AParcel* request = nullptr;
+    AParcel* reply = nullptr;
+    binder_status_t code = STATUS_UNKNOWN_ERROR;
+    if ((code = AIBinder_prepareTransaction(service, &request)) == STATUS_OK &&
+            (code = AParcel_writeInt32(request, kNativeMonetMagic)) == STATUS_OK &&
+            (code = AParcel_writeInt32(request, kNativeMonetProtocolVersion)) == STATUS_OK &&
+            (code = AParcel_writeInt32(request, static_cast<int32_t>(getuid()))) == STATUS_OK &&
+            (code = AParcel_writeInt32(request, kBootstrapRequestKind)) == STATUS_OK &&
+            (code = AIBinder_transact(service, kPadDockBootstrap, &request, &reply, 0)) == STATUS_OK) {
+        int32_t exception = -1, magic = 0, version = 0, status = -1, options = 0;
+        if (AParcel_readInt32(reply, &exception) == STATUS_OK && exception == 0 &&
+                AParcel_readInt32(reply, &magic) == STATUS_OK &&
+                static_cast<uint32_t>(magic) == kNativeMonetMagic &&
+                AParcel_readInt32(reply, &version) == STATUS_OK &&
+                version == kNativeMonetProtocolVersion &&
+                AParcel_readInt32(reply, &status) == STATUS_OK &&
+                status == 0 &&
+                AParcel_readInt32(reply, &options) == STATUS_OK &&
+                ValidPadDockOptions(static_cast<uint32_t>(options))) {
+            result = static_cast<uint32_t>(options);
+        } else {
+            __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
+                    "Pad Dock bootstrap reply rejected (exc=%d status=%d opts=0x%x)",
+                    exception, status, options);
+        }
+    } else {
+        __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
+                "Pad Dock bootstrap transact failed (code=%d); defaulting off", int(code));
+    }
+    if (request != nullptr) AParcel_delete(request);
+    if (reply != nullptr) AParcel_delete(reply);
+    AIBinder_decStrong(service);
+    return result;
+#else
+    return 0u;
 #endif
 }
 

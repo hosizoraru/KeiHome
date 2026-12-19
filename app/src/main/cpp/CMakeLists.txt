@@ -41,6 +41,9 @@ add_library(keihome_hyos_lsp SHARED
     dock_glass_refresh.cpp
     dock_glass_hooks.cpp
     dock_glass_payload.S
+    pad_dock_profile.cpp
+    pad_dock_hooks.cpp
+    pad_dock_bridge.S
     launcher_glass_policy.cpp
     launcher_glass_material_profile.cpp
     launcher_glass_material_hooks.cpp

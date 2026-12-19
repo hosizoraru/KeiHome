@@ -27,6 +27,8 @@ constexpr uint32_t kNativeFolderBlurCapability = 131072u;
 constexpr uint32_t kNativeDrawerBlurCapability = 262144u;
 constexpr uint32_t kNativeDrawerIdleCapability = 524288u;
 constexpr uint32_t kNativeCarouselIdleCapability = 1048576u;
+constexpr uint32_t kNativePadDockCapability = 1u << 22u;
+constexpr uint32_t kNativePadDockActiveCapability = 1u << 23u;
 constexpr uint32_t kNativePersistentChannelCapability = 8192u;
 constexpr uint32_t kNativeRecentsWhiteBackingCapability = 16384u;
 constexpr uint32_t kNativeMonetMaxPackages = 512u;
@@ -48,6 +50,7 @@ constexpr uint32_t kNativeFolderBlurCommand = 15u;
 constexpr uint32_t kNativeDrawerBlurCommand = 16u;
 constexpr uint32_t kNativeDrawerIdleCommand = 17u;
 constexpr uint32_t kNativeCarouselIdleCommand = 18u;
+constexpr uint32_t kNativePadDockCommand = 19u;
 constexpr uint32_t kNativeIconDimmingMinBrightness = 128u;
 constexpr uint32_t kNativeIconDimmingMaxBrightness = 255u;
 // Command 8 word 4: logical dp * 256; zero selects the native fallback.
@@ -140,6 +143,9 @@ extern uint32_t kh_folder_blur_enabled;
 extern uint32_t kh_drawer_blur_enabled;
 extern uint32_t kh_drawer_idle_enabled;
 extern uint32_t kh_carousel_idle_enabled;
+extern uint32_t kh_pad_dock_installed;
+extern uint32_t kh_pad_dock_boot_active;
+extern uint32_t kh_pad_dock_options;
 extern uint32_t kh_recents_white_backing_installed;
 }
 
@@ -161,6 +167,9 @@ inline void ReleaseNativeMonetPolicy() {
 }
 
 bool IsLauncherProcess();
+// Synchronously reads packed Pad Dock bootstrap options from system_server before
+// Dart isolate startup. Returns 0 (disabled) on any failure or non-launcher process.
+uint32_t FetchPadDockBootstrapConfig();
 
 // Call from the target libapp child after native hook setup. The greeting
 // advertises the installed capabilities, including zero for status-only use.

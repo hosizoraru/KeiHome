@@ -106,8 +106,8 @@ GROUPS = {
         "scripts/tests/test_pack_builtin_icons.py",
         "scripts/tests/test_repair_native_calendar_weekdays.py",
         "scripts/tests/test_retirement_acceptance.py")),
-    "release-notes": ("jvm", "Fresh installs, real upgrades, skipped releases and acknowledgment", (
-        "ReleaseNotesPolicyTest", "ReleaseNotesMarkdownTest")),
+    "release-notes": ("jvm", "Fresh installs, real upgrades, skipped releases, update checks and acknowledgment", (
+        "ReleaseNotesPolicyTest", "ReleaseNotesMarkdownTest", "AppUpdateCheckerTest")),
     "ui-release-notes": ("device", "Changelog navigation, persistence, disclosures and large text", (
         "os.kei.hyper.home.data.LocalStoragePersistenceDeviceTest",
         "os.kei.hyper.home.ui.main.ReleaseNotesNavigationTest")),

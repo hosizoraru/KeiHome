@@ -98,6 +98,7 @@ class PublishedAiHdPackEnhancementTest {
 
     assertTrue(AiHdIconProtocol.validBroadcast(AiHdIconProtocol.OP_QUERY_STATUS, 1_000L + 3_000L, 1_000L))
     assertTrue(AiHdIconProtocol.validBroadcast(AiHdIconProtocol.OP_RESET_FEATURE_CACHE, 1_000L + AiHdIconProtocol.BROADCAST_DEADLINE_MS, 1_000L))
+    assertTrue(AiHdIconProtocol.validBroadcast(AiHdIconProtocol.OP_QUERY_EXCLUSIONS, 1_000L + AiHdIconProtocol.BROADCAST_DEADLINE_MS, 1_000L))
     assertFalse(AiHdIconProtocol.validBroadcast(0, 4_000L, 1_000L))
     assertFalse(AiHdIconProtocol.validBroadcast(99, 4_000L, 1_000L))
     assertFalse(AiHdIconProtocol.validBroadcast(AiHdIconProtocol.OP_GENERATE_APPS, 1_000L, 1_000L))

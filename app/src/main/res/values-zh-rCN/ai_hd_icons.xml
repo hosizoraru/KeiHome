@@ -62,6 +62,8 @@
     <string name="ai_hd_icon_backfill_running">正在生成 %1$d / %2$d…</string>
     <string name="ai_hd_icon_backfill_running_pkg">正在生成 %1$d / %2$d · %3$s</string>
     <string name="ai_hd_icon_backfill_done">已生成 %1$d 个图标（跳过 %2$d 个，失败 %3$d 个）。</string>
+    <string name="ai_hd_icon_backfill_done_clean">已生成 %1$d 个 AI 高清图标。</string>
+    <string name="ai_hd_icon_backfill_done_skipped_only">系统跳过 %1$d 个不符合条件的应用，已自动从可补齐列表移除。</string>
     <string name="ai_hd_icon_delete_done">已删除 %1$d 个系统 AI 高清图标。</string>
     <string name="ai_hd_icon_pack_cache_cleared">已清理 %1$d 项第三方图标包超分缓存。</string>
     <string name="ai_hd_icon_action_failed">操作失败：%1$s</string>
@@ -90,9 +92,13 @@
     <string name="ai_hd_icon_detail_regenerate">重新生成</string>
     <string name="ai_hd_icon_detail_delete">删除此 AI 图标</string>
     <string name="ai_hd_icon_detail_reason_blacklist">位于系统内置排除列表</string>
+    <string name="ai_hd_icon_detail_reason_cloud_blacklist">位于系统云控排除列表</string>
+    <string name="ai_hd_icon_detail_reason_secret_blacklist">位于系统调测排除列表</string>
     <string name="ai_hd_icon_detail_reason_optout">应用开发者已声明禁用</string>
-    <string name="ai_hd_icon_detail_reason_alias">包含多个桌面启动入口</string>
+    <string name="ai_hd_icon_detail_reason_alias">包含桌面启动别名（系统跳过）</string>
+    <string name="ai_hd_icon_detail_reason_oem_skipped">系统判定当前版本不满足生成条件，已自动排除</string>
     <string name="ai_hd_icon_detail_reason_hd">原始图标已满足系统高清阈值</string>
+    <string name="ai_hd_icon_detail_reason_generated_no_regen">当前版本原图标已不满足重新生成条件；如需恢复原图标可点击删除</string>
 
     <string name="ai_hd_icon_diag_section_gate">系统门控与服务</string>
     <string name="ai_hd_icon_diag_native_flag">原生 support_ai_hd_icon</string>
@@ -101,6 +107,9 @@
     <string name="ai_hd_icon_diag_status_prop">状态属性掩码</string>
     <string name="ai_hd_icon_diag_framework">IconCustomizer 框架接口</string>
     <string name="ai_hd_icon_diag_service">主题 IMiuiModIcon 服务</string>
+    <string name="ai_hd_icon_diag_exclusions">系统排除列表</string>
+    <string name="ai_hd_icon_diag_exclusions_probed">内置 %1$d · 云控 %2$d · 调测 %3$d</string>
+    <string name="ai_hd_icon_diag_exclusions_builtin_only">内置 %1$d（未读取主题云控）</string>
 
     <string name="ai_hd_icon_diag_section_assets">模型与插件资产</string>
     <string name="ai_hd_icon_diag_taiyi_config">Taiyi 配置</string>

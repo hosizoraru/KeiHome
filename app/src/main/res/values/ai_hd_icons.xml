@@ -62,6 +62,8 @@
     <string name="ai_hd_icon_backfill_running">Generating %1$d / %2$d…</string>
     <string name="ai_hd_icon_backfill_running_pkg">Generating %1$d / %2$d · %3$s</string>
     <string name="ai_hd_icon_backfill_done">Generated %1$d icons (%2$d skipped, %3$d failed).</string>
+    <string name="ai_hd_icon_backfill_done_clean">Generated %1$d AI HD icons.</string>
+    <string name="ai_hd_icon_backfill_done_skipped_only">HyperOS skipped %1$d ineligible apps and removed them from the eligible list.</string>
     <string name="ai_hd_icon_delete_done">Removed %1$d system AI HD icons.</string>
     <string name="ai_hd_icon_pack_cache_cleared">Cleared %1$d cached third-party upscaled icons.</string>
     <string name="ai_hd_icon_action_failed">Operation failed: %1$s</string>
@@ -89,10 +91,14 @@
     <string name="ai_hd_icon_detail_generate">Generate AI HD icon</string>
     <string name="ai_hd_icon_detail_regenerate">Regenerate</string>
     <string name="ai_hd_icon_detail_delete">Delete AI HD icon</string>
-    <string name="ai_hd_icon_detail_reason_blacklist">In HyperOS blacklist</string>
+    <string name="ai_hd_icon_detail_reason_blacklist">In HyperOS built-in blacklist</string>
+    <string name="ai_hd_icon_detail_reason_cloud_blacklist">In HyperOS cloud blacklist</string>
+    <string name="ai_hd_icon_detail_reason_secret_blacklist">In HyperOS debug blacklist</string>
     <string name="ai_hd_icon_detail_reason_optout">Disabled by app developer</string>
-    <string name="ai_hd_icon_detail_reason_alias">Multiple launcher aliases</string>
+    <string name="ai_hd_icon_detail_reason_alias">Uses launcher activity-alias (skipped by HyperOS)</string>
+    <string name="ai_hd_icon_detail_reason_oem_skipped">Skipped by HyperOS on this app version</string>
     <string name="ai_hd_icon_detail_reason_hd">Original icon already meets HD threshold</string>
+    <string name="ai_hd_icon_detail_reason_generated_no_regen">Current app version is no longer eligible for regeneration; delete to restore the original icon</string>
 
     <string name="ai_hd_icon_diag_section_gate">Feature gate &amp; services</string>
     <string name="ai_hd_icon_diag_native_flag">Native support_ai_hd_icon</string>
@@ -101,6 +107,9 @@
     <string name="ai_hd_icon_diag_status_prop">Status property bitmask</string>
     <string name="ai_hd_icon_diag_framework">IconCustomizer framework</string>
     <string name="ai_hd_icon_diag_service">Themes IMiuiModIcon service</string>
+    <string name="ai_hd_icon_diag_exclusions">System exclusion lists</string>
+    <string name="ai_hd_icon_diag_exclusions_probed">Built-in %1$d · Cloud %2$d · Debug %3$d</string>
+    <string name="ai_hd_icon_diag_exclusions_builtin_only">Built-in %1$d (Themes cloud unread)</string>
 
     <string name="ai_hd_icon_diag_section_assets">Model &amp; plugin assets</string>
     <string name="ai_hd_icon_diag_taiyi_config">Taiyi config</string>

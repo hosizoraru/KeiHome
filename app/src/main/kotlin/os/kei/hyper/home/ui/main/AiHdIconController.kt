@@ -1,8 +1,8 @@
 package os.kei.hyper.home.ui.main
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
@@ -21,6 +21,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.AiHdIconEnvironmentSnapshot
+import os.kei.hyper.home.data.AiHdIconExcludeReason
 import os.kei.hyper.home.data.AiHdIconOemRules
 import os.kei.hyper.home.data.AiHdIconPreferences
 import os.kei.hyper.home.data.AiHdIconRemoteChoice
@@ -39,12 +40,6 @@ internal enum class AiHdIconAppStatus {
   EXCLUDED,
 }
 
-internal enum class AiHdIconExcludeReason {
-  BLACKLIST,
-  DEVELOPER_OPT_OUT,
-  MULTIPLE_ALIASES,
-}
-
 internal data class AiHdIconAppItem(
   val packageName: String,
   val label: String,
@@ -54,6 +49,7 @@ internal data class AiHdIconAppItem(
   val originalHeightPx: Int,
   val generatedEntry: AiHdIconSystemEntry? = null,
   val excludeReason: AiHdIconExcludeReason? = null,
+  val canRegenerate: Boolean = false,
 )
 
 internal data class AiHdIconUiState(
@@ -92,6 +88,10 @@ internal class AiHdIconCoordinator(
   val state: StateFlow<AiHdIconUiState> = _state.asStateFlow()
   val progress: StateFlow<AiHdIconBatchProgress?> = AiHdIconInbox.progress
 
+  private val oemSkipPrefs by lazy {
+    application.getSharedPreferences(OEM_SKIP_PREFS, Context.MODE_PRIVATE)
+  }
+
   private var refreshJob: Job? = null
 
   fun refresh(includeApps: Boolean = true, syncMirror: Boolean = true, clearMessages: Boolean = false) {
@@ -108,13 +108,16 @@ internal class AiHdIconCoordinator(
       val remoteRead = if (service != null) {
         runCatching { AiHdIconPreferences.read(service) }.getOrNull()
       } else null
-      val snapshot = AiHdIconClient.queryStatus(application)
+      var snapshot = AiHdIconClient.queryStatus(application)
+      if (includeApps && snapshot != null && snapshot.serviceAvailable && (!snapshot.exclusionsProbed || clearMessages)) {
+        AiHdIconClient.queryExclusions(application, forceRefresh = clearMessages)?.let { snapshot = it }
+      }
       var mirrorBumped = false
       if (syncMirror && snapshot != null) {
         mirrorBumped = AiHdIconLocalStore.syncSystemMirror(application)
       }
       val apps = if (includeApps) {
-        scanUserApps(snapshot?.generatedEntries.orEmpty())
+        scanUserApps(snapshot)
       } else {
         _state.value.apps
       }
@@ -196,10 +199,27 @@ internal class AiHdIconCoordinator(
       _state.update { it.copy(operating = true, error = null, notice = null) }
       try {
         val result = AiHdIconClient.generateApps(application, packages, refresh = true)
+        if (result.skippedPackages.isNotEmpty()) {
+          withContext(Dispatchers.IO) { recordOemSkippedPackages(result.skippedPackages) }
+        }
         val synced = AiHdIconLocalStore.syncSystemMirror(application)
         val snapshot = result.snapshot ?: AiHdIconClient.queryStatus(application)
-        val apps = scanUserApps(snapshot?.generatedEntries.orEmpty())
+        val apps = scanUserApps(snapshot)
         val mirrorBytes = withContext(Dispatchers.IO) { AiHdIconLocalStore.measureSystemMirrorBytes(application) }
+        val noticeText = when {
+          result.succeeded > 0 && result.skipped == 0 && result.failed == 0 ->
+            application.getString(R.string.ai_hd_icon_backfill_done_clean, result.succeeded)
+          result.succeeded == 0 && result.skipped > 0 && result.failed == 0 ->
+            application.getString(R.string.ai_hd_icon_backfill_done_skipped_only, result.skipped)
+          result.ok || result.succeeded > 0 || result.skipped > 0 ->
+            application.getString(
+              R.string.ai_hd_icon_backfill_done,
+              result.succeeded,
+              result.skipped,
+              result.failed,
+            )
+          else -> null
+        }
         _state.update { current ->
           current.copy(
             snapshot = snapshot ?: current.snapshot,
@@ -208,14 +228,7 @@ internal class AiHdIconCoordinator(
             operating = false,
             systemMirrorBytes = mirrorBytes,
             mirrorRevision = if (synced) current.mirrorRevision + 1L else current.mirrorRevision,
-            notice = if (result.ok || result.succeeded > 0 || result.skipped > 0) {
-              application.getString(
-                R.string.ai_hd_icon_backfill_done,
-                result.succeeded,
-                result.skipped,
-                result.failed,
-              )
-            } else null,
+            notice = noticeText,
             error = if (!result.ok && result.succeeded == 0 && result.skipped == 0) {
               application.getString(R.string.ai_hd_icon_action_failed, result.detail ?: "unknown")
             } else null,
@@ -245,7 +258,7 @@ internal class AiHdIconCoordinator(
         val result = AiHdIconClient.deleteIcons(application, packages = packages, clearAll = clearAll)
         val synced = AiHdIconLocalStore.syncSystemMirror(application)
         val snapshot = result.snapshot ?: AiHdIconClient.queryStatus(application)
-        val apps = scanUserApps(snapshot?.generatedEntries.orEmpty())
+        val apps = scanUserApps(snapshot)
         val mirrorBytes = withContext(Dispatchers.IO) { AiHdIconLocalStore.measureSystemMirrorBytes(application) }
         _state.update { current ->
           current.copy(
@@ -294,16 +307,18 @@ internal class AiHdIconCoordinator(
 
   fun localMirrorFile(packageName: String): File? = AiHdIconLocalStore.systemIconFile(application, packageName)
 
-  private suspend fun scanUserApps(generatedEntries: List<AiHdIconSystemEntry>): List<AiHdIconAppItem> =
+  private suspend fun scanUserApps(snapshot: AiHdIconEnvironmentSnapshot?): List<AiHdIconAppItem> =
     withContext(Dispatchers.IO) {
       val pm = application.packageManager
-      val dm = application.resources.displayMetrics
-      val hdThresholdPx = TypedValue.applyDimension(
+      val fallbackThresholdPx = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP,
         AiHdIconOemRules.HD_THRESHOLD_DP,
-        dm,
+        application.resources.displayMetrics,
       ).toInt()
+      val generatedEntries = snapshot?.generatedEntries.orEmpty()
       val generatedByPkg = generatedEntries.associateBy { it.packageName }
+      val cloudBlacklist = snapshot?.cloudBlacklist.orEmpty().toSet()
+      val secretBlacklist = snapshot?.secretBlacklist.orEmpty().toSet()
 
       val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
       val resolved = pm.queryIntentActivities(
@@ -326,17 +341,29 @@ internal class AiHdIconCoordinator(
           )
         }.getOrNull() ?: continue
         val generated = generatedByPkg[pkg]
-        val isUserInstalled = appInfo.sourceDir?.startsWith("/data/app/") == true &&
-          (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) == 0
+        val isUserInstalled = AiHdIconOemRules.isUserInstalledApp(appInfo.sourceDir, appInfo.flags)
         if (!isUserInstalled && generated == null) continue
+
+        if (generated != null && oemSkipPrefs.contains(pkg)) {
+          oemSkipPrefs.edit().remove(pkg).apply()
+        }
 
         val label = runCatching { pm.getApplicationLabel(appInfo).toString().trim() }
           .getOrNull()?.takeIf { it.isNotEmpty() } ?: pkg
 
-        val drawable = runCatching {
-          if (appInfo.icon == 0) null
-          else pm.getResourcesForApplication(appInfo).getDrawable(appInfo.icon, null)
-        }.getOrNull()
+        val (drawable, hdThresholdPx) = runCatching {
+          if (appInfo.icon == 0) {
+            null to fallbackThresholdPx
+          } else {
+            val res = pm.getResourcesForApplication(appInfo)
+            val threshold = TypedValue.applyDimension(
+              TypedValue.COMPLEX_UNIT_DIP,
+              AiHdIconOemRules.HD_THRESHOLD_DP,
+              res.displayMetrics,
+            ).toInt().takeIf { it > 0 } ?: fallbackThresholdPx
+            res.getDrawable(appInfo.icon, null) to threshold
+          }
+        }.getOrDefault(null to fallbackThresholdPx)
 
         val isAdaptiveOrVector = drawable is AdaptiveIconDrawable ||
           drawable is VectorDrawable ||
@@ -348,25 +375,27 @@ internal class AiHdIconCoordinator(
 
         val hasLauncherAlias = aliasesByPkg[pkg]?.any { it.activityInfo?.targetActivity != null } == true
         val devAllowed = appInfo.metaData?.getBoolean(AiHdIconOemRules.META_ALLOW_SYSTEM_HD_ICON, true) ?: true
+        val oemSkipped = isOemSkippedForCurrentVersion(pm, pkg)
 
-        var excludeReason: AiHdIconExcludeReason? = null
+        val assessment = AiHdIconOemRules.assessEligibility(
+          packageName = pkg,
+          isUserInstalled = isUserInstalled,
+          devAllowed = devAllowed,
+          hasLauncherAlias = hasLauncherAlias,
+          isAdaptiveOrVectorOrNull = isAdaptiveOrVector || drawable == null,
+          bitmapWidthPx = origW,
+          bitmapDensity = origDensity,
+          hdThresholdPx = hdThresholdPx,
+          cloudBlacklist = cloudBlacklist,
+          secretBlacklist = secretBlacklist,
+          oemSkipped = oemSkipped,
+        )
+
         val status = when {
           generated != null -> AiHdIconAppStatus.GENERATED
-          pkg in AiHdIconOemRules.HARDCODED_BLACKLIST -> {
-            excludeReason = AiHdIconExcludeReason.BLACKLIST
-            AiHdIconAppStatus.EXCLUDED
-          }
-          !devAllowed -> {
-            excludeReason = AiHdIconExcludeReason.DEVELOPER_OPT_OUT
-            AiHdIconAppStatus.EXCLUDED
-          }
-          hasLauncherAlias -> {
-            excludeReason = AiHdIconExcludeReason.MULTIPLE_ALIASES
-            AiHdIconAppStatus.EXCLUDED
-          }
-          isAdaptiveOrVector || drawable == null -> AiHdIconAppStatus.ALREADY_HD
-          !AiHdIconOemRules.isApkBitmapLowRes(origW, origDensity, hdThresholdPx) -> AiHdIconAppStatus.ALREADY_HD
-          else -> AiHdIconAppStatus.ELIGIBLE
+          assessment.eligible -> AiHdIconAppStatus.ELIGIBLE
+          assessment.alreadyHd -> AiHdIconAppStatus.ALREADY_HD
+          else -> AiHdIconAppStatus.EXCLUDED
         }
 
         items.add(
@@ -378,7 +407,8 @@ internal class AiHdIconCoordinator(
             originalWidthPx = origW,
             originalHeightPx = origH,
             generatedEntry = generated,
-            excludeReason = excludeReason,
+            excludeReason = if (generated != null) null else assessment.excludeReason,
+            canRegenerate = assessment.eligible,
           ),
         )
       }
@@ -394,4 +424,33 @@ internal class AiHdIconCoordinator(
         }.thenBy { it.label.lowercase() },
       )
     }
+
+  private fun recordOemSkippedPackages(packages: List<String>) {
+    val pm = application.packageManager
+    val editor = oemSkipPrefs.edit()
+    var changed = false
+    for (pkg in packages) {
+      val versionCode = runCatching {
+        pm.getPackageInfo(pkg, PackageManager.PackageInfoFlags.of(0L)).longVersionCode
+      }.getOrNull() ?: continue
+      editor.putLong(pkg, versionCode)
+      changed = true
+    }
+    if (changed) editor.apply()
+  }
+
+  private fun isOemSkippedForCurrentVersion(pm: PackageManager, packageName: String): Boolean {
+    if (!oemSkipPrefs.contains(packageName)) return false
+    val recorded = oemSkipPrefs.getLong(packageName, Long.MIN_VALUE)
+    val current = runCatching {
+      pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0L)).longVersionCode
+    }.getOrNull()
+    if (current != null && recorded == current) return true
+    oemSkipPrefs.edit().remove(packageName).apply()
+    return false
+  }
+
+  private companion object {
+    const val OEM_SKIP_PREFS = "ai_hd_icon_oem_skips"
+  }
 }

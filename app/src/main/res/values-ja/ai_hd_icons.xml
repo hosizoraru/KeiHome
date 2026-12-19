@@ -62,6 +62,8 @@
     <string name="ai_hd_icon_backfill_running">生成中 %1$d / %2$d…</string>
     <string name="ai_hd_icon_backfill_running_pkg">生成中 %1$d / %2$d · %3$s</string>
     <string name="ai_hd_icon_backfill_done">%1$d 件を生成しました（スキップ %2$d 件、失敗 %3$d 件）。</string>
+    <string name="ai_hd_icon_backfill_done_clean">%1$d 件の AI 高画質アイコンを生成しました。</string>
+    <string name="ai_hd_icon_backfill_done_skipped_only">対象外の %1$d 件はシステムによりスキップされ、補完リストから自動で除外されました。</string>
     <string name="ai_hd_icon_delete_done">システム AI 高画質アイコンを %1$d 件削除しました。</string>
     <string name="ai_hd_icon_pack_cache_cleared">パック超解像キャッシュを %1$d 件削除しました。</string>
     <string name="ai_hd_icon_action_failed">操作に失敗しました：%1$s</string>
@@ -89,10 +91,14 @@
     <string name="ai_hd_icon_detail_generate">AI 高画質アイコンを生成</string>
     <string name="ai_hd_icon_detail_regenerate">再生成</string>
     <string name="ai_hd_icon_detail_delete">この AI アイコンを削除</string>
-    <string name="ai_hd_icon_detail_reason_blacklist">システム除外リストに含まれます</string>
+    <string name="ai_hd_icon_detail_reason_blacklist">システム内蔵除外リストに含まれます</string>
+    <string name="ai_hd_icon_detail_reason_cloud_blacklist">システムクラウド除外リストに含まれます</string>
+    <string name="ai_hd_icon_detail_reason_secret_blacklist">システムデバッグ除外リストに含まれます</string>
     <string name="ai_hd_icon_detail_reason_optout">アプリ開発者により無効化されています</string>
-    <string name="ai_hd_icon_detail_reason_alias">複数のランチャーエイリアスがあります</string>
+    <string name="ai_hd_icon_detail_reason_alias">ランチャーエイリアスを使用（システムによりスキップ）</string>
+    <string name="ai_hd_icon_detail_reason_oem_skipped">このバージョンはシステム側で対象外と判定されました</string>
     <string name="ai_hd_icon_detail_reason_hd">元アイコンはすでに高解像度基準を満たしています</string>
+    <string name="ai_hd_icon_detail_reason_generated_no_regen">現在のバージョンでは再生成対象外です。元のアイコンに戻す場合は削除してください</string>
 
     <string name="ai_hd_icon_diag_section_gate">システムゲートとサービス</string>
     <string name="ai_hd_icon_diag_native_flag">標準 support_ai_hd_icon</string>
@@ -101,6 +107,9 @@
     <string name="ai_hd_icon_diag_status_prop">状態プロパティのビットマスク</string>
     <string name="ai_hd_icon_diag_framework">IconCustomizer フレームワーク</string>
     <string name="ai_hd_icon_diag_service">テーマ IMiuiModIcon サービス</string>
+    <string name="ai_hd_icon_diag_exclusions">システム除外リスト</string>
+    <string name="ai_hd_icon_diag_exclusions_probed">内蔵 %1$d · クラウド %2$d · 検証 %3$d</string>
+    <string name="ai_hd_icon_diag_exclusions_builtin_only">内蔵 %1$d（テーマ未取得）</string>
 
     <string name="ai_hd_icon_diag_section_assets">モデル・プラグイン資産</string>
     <string name="ai_hd_icon_diag_taiyi_config">Taiyi 設定</string>

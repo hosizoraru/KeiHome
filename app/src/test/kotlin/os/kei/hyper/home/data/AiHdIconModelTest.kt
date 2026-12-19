@@ -267,7 +267,13 @@ class AiHdIconModelTest {
     assertFalse(nativeEnabled.canUnlock)
     assertTrue(nativeEnabled.isGenerationReady)
 
-    val unlocked = base.copy(unlockRequested = true, effectiveSupported = true)
+    val unlocked = base.copy(
+      unlockRequested = true,
+      effectiveSupported = true,
+      cloudBlacklist = listOf("com.cloud.excluded"),
+      secretBlacklist = listOf("com.debug.excluded"),
+      exclusionsProbed = true,
+    )
     assertEquals(AiHdIconSupportState.UNLOCKED_BY_KEIHOME, unlocked.supportState)
     assertTrue(unlocked.isGenerationReady)
 
@@ -320,5 +326,83 @@ class AiHdIconModelTest {
     assertTrue(AiHdIconOemRules.isApkBitmapLowRes(144, 480, 384))
     assertFalse(AiHdIconOemRules.isApkBitmapLowRes(384, 480, 384))
     assertTrue(AiHdIconOemRules.isApkBitmapLowRes(512, 0, 384))
+
+    assertTrue(AiHdIconOemRules.isUserInstalledApp("/data/app/~~abc/com.demo/base.apk", 0))
+    assertFalse(AiHdIconOemRules.isUserInstalledApp("/system/app/Demo/Demo.apk", 0))
+    assertFalse(AiHdIconOemRules.isUserInstalledApp("/data/app/~~abc/com.demo/base.apk", AiHdIconOemRules.FLAG_SYSTEM))
+    assertFalse(
+      AiHdIconOemRules.isUserInstalledApp(
+        "/data/app/~~abc/com.demo/base.apk",
+        AiHdIconOemRules.FLAG_UPDATED_SYSTEM_APP,
+      ),
+    )
+
+    val cloudExcluded = AiHdIconOemRules.assessEligibility(
+      packageName = "com.cloud.app",
+      isUserInstalled = true,
+      devAllowed = true,
+      hasLauncherAlias = false,
+      isAdaptiveOrVectorOrNull = false,
+      bitmapWidthPx = 144,
+      bitmapDensity = 480,
+      hdThresholdPx = 416,
+      cloudBlacklist = setOf("com.cloud.app"),
+    )
+    assertFalse(cloudExcluded.eligible)
+    assertEquals(AiHdIconExcludeReason.CLOUD_BLACKLIST, cloudExcluded.excludeReason)
+
+    val secretExcluded = AiHdIconOemRules.assessEligibility(
+      packageName = "com.secret.app",
+      isUserInstalled = true,
+      devAllowed = true,
+      hasLauncherAlias = false,
+      isAdaptiveOrVectorOrNull = false,
+      bitmapWidthPx = 144,
+      bitmapDensity = 480,
+      hdThresholdPx = 416,
+      secretBlacklist = setOf("com.secret.app"),
+    )
+    assertFalse(secretExcluded.eligible)
+    assertEquals(AiHdIconExcludeReason.SECRET_BLACKLIST, secretExcluded.excludeReason)
+
+    val aliasExcluded = AiHdIconOemRules.assessEligibility(
+      packageName = "com.alias.app",
+      isUserInstalled = true,
+      devAllowed = true,
+      hasLauncherAlias = true,
+      isAdaptiveOrVectorOrNull = false,
+      bitmapWidthPx = 144,
+      bitmapDensity = 480,
+      hdThresholdPx = 416,
+    )
+    assertFalse(aliasExcluded.eligible)
+    assertEquals(AiHdIconExcludeReason.MULTIPLE_ALIASES, aliasExcluded.excludeReason)
+
+    val runtimeSkipped = AiHdIconOemRules.assessEligibility(
+      packageName = "com.future.oem.rule",
+      isUserInstalled = true,
+      devAllowed = true,
+      hasLauncherAlias = false,
+      isAdaptiveOrVectorOrNull = false,
+      bitmapWidthPx = 144,
+      bitmapDensity = 480,
+      hdThresholdPx = 416,
+      oemSkipped = true,
+    )
+    assertFalse(runtimeSkipped.eligible)
+    assertEquals(AiHdIconExcludeReason.OEM_SKIPPED, runtimeSkipped.excludeReason)
+
+    val eligible = AiHdIconOemRules.assessEligibility(
+      packageName = "com.lowres.app",
+      isUserInstalled = true,
+      devAllowed = true,
+      hasLauncherAlias = false,
+      isAdaptiveOrVectorOrNull = false,
+      bitmapWidthPx = 144,
+      bitmapDensity = 480,
+      hdThresholdPx = 416,
+    )
+    assertTrue(eligible.eligible)
+    assertNull(eligible.excludeReason)
   }
 }

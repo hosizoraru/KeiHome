@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.AiHdIconEnvironmentSnapshot
+import os.kei.hyper.home.data.AiHdIconOemRules
 import os.kei.hyper.home.ui.components.BlurredBar
 import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
 import os.kei.hyper.home.ui.components.KeiHomeScaffold as Scaffold
@@ -114,7 +115,7 @@ internal fun AiHdIconDiagnosticsScreen(
           actions = {
             Os4RefreshIconButton(
               busy = ui.loading || ui.operating,
-              onClick = { model.aiHdIcon.refresh(includeApps = true, syncMirror = true) },
+              onClick = { model.aiHdIcon.refresh(includeApps = true, syncMirror = true, clearMessages = true) },
               contentDescription = stringResource(R.string.refresh),
               modifier = Modifier.testTag("ai-hd-icons.diag.refresh"),
             )
@@ -191,6 +192,23 @@ internal fun AiHdIconDiagnosticsScreen(
             DiagRow(
               label = stringResource(R.string.ai_hd_icon_diag_service),
               value = snapshot?.let { if (it.serviceAvailable) yes else no } ?: "\u2014",
+            )
+            Os4InsetDivider(start = 16.dp)
+            DiagRow(
+              label = stringResource(R.string.ai_hd_icon_diag_exclusions),
+              value = when {
+                snapshot == null -> "\u2014"
+                snapshot.exclusionsProbed -> stringResource(
+                  R.string.ai_hd_icon_diag_exclusions_probed,
+                  AiHdIconOemRules.HARDCODED_BLACKLIST.size,
+                  snapshot.cloudBlacklist.size,
+                  snapshot.secretBlacklist.size,
+                )
+                else -> stringResource(
+                  R.string.ai_hd_icon_diag_exclusions_builtin_only,
+                  AiHdIconOemRules.HARDCODED_BLACKLIST.size,
+                )
+              },
             )
           }
 
@@ -398,6 +416,18 @@ private fun formatAiHdIconDiagnosticReport(
   appendLine("statusPropRaw=0x${snapshot.statusPropRaw.toString(16)}")
   appendLine("frameworkAvailable=${snapshot.frameworkAvailable}")
   appendLine("serviceAvailable=${snapshot.serviceAvailable}")
+  appendLine(
+    "exclusionsProbed=${snapshot.exclusionsProbed} " +
+      "builtin=${AiHdIconOemRules.HARDCODED_BLACKLIST.size} " +
+      "cloud=${snapshot.cloudBlacklist.size} " +
+      "secret=${snapshot.secretBlacklist.size}",
+  )
+  if (snapshot.cloudBlacklist.isNotEmpty()) {
+    appendLine("cloudBlacklistSample=${snapshot.cloudBlacklist.take(20).joinToString(",")}")
+  }
+  if (snapshot.secretBlacklist.isNotEmpty()) {
+    appendLine("secretBlacklistSample=${snapshot.secretBlacklist.take(20).joinToString(",")}")
+  }
   snapshot.taiyiAsset?.let { t ->
     appendLine("taiyi.config=${t.configName} (${t.configFile})")
     appendLine("taiyi.parent=${t.parentRuntime}")

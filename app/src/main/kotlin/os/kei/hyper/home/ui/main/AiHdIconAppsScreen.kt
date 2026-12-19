@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.text.format.Formatter
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +46,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import os.kei.hyper.home.R
+import os.kei.hyper.home.data.AiHdIconExcludeReason
 import os.kei.hyper.home.ui.components.BlurredBar
 import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
 import os.kei.hyper.home.ui.components.KeiHomeScaffold as Scaffold
@@ -57,7 +59,9 @@ import os.kei.hyper.home.ui.components.Os4RefreshIconButton
 import os.kei.hyper.home.ui.components.Os4ViewTabs
 import os.kei.hyper.home.ui.components.keiHomeTopBarScroll
 import os.kei.hyper.home.ui.components.os4Clickable
+import os.kei.hyper.home.ui.components.os4ReadableAccent
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
+import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
@@ -232,6 +236,28 @@ internal fun AiHdIconAppsScreen(
               } else {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
               }
+            }
+          }
+        }
+      }
+
+      if (!ui.error.isNullOrBlank() || !ui.notice.isNullOrBlank()) {
+        item("feedback") {
+          val isError = !ui.error.isNullOrBlank()
+          val message = ui.error ?: ui.notice.orEmpty()
+          val accent = if (isError) Os4BadgePalette.Pink else Os4BadgePalette.Success
+          AnimatedVisibility(visible = message.isNotBlank()) {
+            Card(
+              Modifier
+                .fillMaxWidth()
+                .testTag(if (isError) "ai-hd-icons.apps.error" else "ai-hd-icons.apps.notice"),
+              insideMargin = PaddingValues(14.dp),
+            ) {
+              Text(
+                text = message,
+                style = MiuixTheme.textStyles.body2,
+                color = os4ReadableAccent(accent, LocalKeiHomeDarkTheme.current),
+              )
             }
           }
         }
@@ -459,12 +485,20 @@ private fun AiHdAppDetailContent(
       val reason = when {
         item.excludeReason == AiHdIconExcludeReason.BLACKLIST ->
           stringResource(R.string.ai_hd_icon_detail_reason_blacklist)
+        item.excludeReason == AiHdIconExcludeReason.CLOUD_BLACKLIST ->
+          stringResource(R.string.ai_hd_icon_detail_reason_cloud_blacklist)
+        item.excludeReason == AiHdIconExcludeReason.SECRET_BLACKLIST ->
+          stringResource(R.string.ai_hd_icon_detail_reason_secret_blacklist)
         item.excludeReason == AiHdIconExcludeReason.DEVELOPER_OPT_OUT ->
           stringResource(R.string.ai_hd_icon_detail_reason_optout)
         item.excludeReason == AiHdIconExcludeReason.MULTIPLE_ALIASES ->
           stringResource(R.string.ai_hd_icon_detail_reason_alias)
+        item.excludeReason == AiHdIconExcludeReason.OEM_SKIPPED ->
+          stringResource(R.string.ai_hd_icon_detail_reason_oem_skipped)
         item.status == AiHdIconAppStatus.ALREADY_HD ->
           stringResource(R.string.ai_hd_icon_detail_reason_hd)
+        item.status == AiHdIconAppStatus.GENERATED && !item.canRegenerate ->
+          stringResource(R.string.ai_hd_icon_detail_reason_generated_no_regen)
         else -> null
       }
       if (reason != null) {
@@ -479,7 +513,8 @@ private fun AiHdAppDetailContent(
     }
 
     val canGenerate = generationReady && !operating &&
-      (item.status == AiHdIconAppStatus.ELIGIBLE || item.status == AiHdIconAppStatus.GENERATED)
+      (item.status == AiHdIconAppStatus.ELIGIBLE ||
+        (item.status == AiHdIconAppStatus.GENERATED && item.canRegenerate))
     Row(
       Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.spacedBy(10.dp),

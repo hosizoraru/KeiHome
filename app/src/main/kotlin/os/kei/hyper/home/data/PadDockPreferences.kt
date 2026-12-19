@@ -1,0 +1,111 @@
+package os.kei.hyper.home.data
+
+import android.content.SharedPreferences
+import io.github.libxposed.service.XposedService
+import java.util.WeakHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+@androidx.compose.runtime.Immutable
+internal data class PadDockChoice(
+  val enabled: Boolean = false,
+  val recentCount: Int = 3,
+  val compactSpacing: Boolean = true,
+  val showSearchIcon: Boolean = false,
+  val showXiaoaiIcon: Boolean = false,
+) {
+  init {
+    require(recentCount in 0..3)
+  }
+
+  val options: Int get() = PadDockOptions.encode(this)
+}
+
+/** Packed command 19 / Binder bootstrap word: bit0=enabled, bits1..2=recentCount(0..3), bit3=compactSpacing, bit4=search, bit5=xiaoai. */
+internal object PadDockOptions {
+  private const val MAX_MASK = 0x3f
+
+  fun encode(choice: PadDockChoice): Int =
+    (if (choice.enabled) 1 else 0) or
+      (choice.recentCount shl 1) or
+      (if (choice.compactSpacing) 8 else 0) or
+      (if (choice.showSearchIcon) 16 else 0) or
+      (if (choice.showXiaoaiIcon) 32 else 0)
+
+  fun isValid(options: Int): Boolean = (options and MAX_MASK.inv()) == 0
+
+  fun decode(options: Int): PadDockChoice? {
+    if (!isValid(options)) return null
+    return PadDockChoice(
+      enabled = (options and 1) != 0,
+      recentCount = (options ushr 1) and 3,
+      compactSpacing = (options and 8) != 0,
+      showSearchIcon = (options and 16) != 0,
+      showXiaoaiIcon = (options and 32) != 0,
+    )
+  }
+}
+
+internal object PadDockPreferences {
+  const val GROUP = ThemeEffectsPreferences.GROUP
+  const val KEY = "pad_dock_enabled"
+  const val RECENT_COUNT_KEY = "pad_dock_recent_count"
+  const val COMPACT_SPACING_KEY = "pad_dock_compact_spacing"
+  const val SHOW_SEARCH_KEY = "pad_dock_show_search"
+  const val SHOW_XIAOAI_KEY = "pad_dock_show_xiaoai"
+
+  fun isPreferenceKey(key: String?): Boolean = when (key) {
+    null, KEY, RECENT_COUNT_KEY, COMPACT_SPACING_KEY, SHOW_SEARCH_KEY, SHOW_XIAOAI_KEY -> true
+    else -> false
+  }
+
+  private val mutex = Mutex()
+  private val unconfirmed = WeakHashMap<SharedPreferences, Boolean>()
+
+  fun readChoice(preferences: SharedPreferences?): PadDockChoice {
+    val values = preferences?.all.orEmpty()
+    return PadDockChoice(
+      enabled = values[KEY] as? Boolean ?: false,
+      recentCount = (values[RECENT_COUNT_KEY] as? Int)?.takeIf { it in 0..3 } ?: 3,
+      compactSpacing = values[COMPACT_SPACING_KEY] as? Boolean ?: true,
+      showSearchIcon = values[SHOW_SEARCH_KEY] as? Boolean ?: false,
+      showXiaoaiIcon = values[SHOW_XIAOAI_KEY] as? Boolean ?: false,
+    )
+  }
+
+  suspend fun read(service: XposedService): PadDockChoice = withContext(Dispatchers.IO) { readConfirmed(remote(service)) }
+
+  internal suspend fun readConfirmed(preferences: SharedPreferences): PadDockChoice = withContext(Dispatchers.IO) {
+    mutex.withLock {
+      check(!unconfirmed.containsKey(preferences)) { "Remote save is unconfirmed" }
+      readChoice(preferences)
+    }
+  }
+
+  suspend fun save(service: XposedService, choice: PadDockChoice) = withContext(Dispatchers.IO) { save(remote(service), choice) }
+
+  internal suspend fun save(preferences: SharedPreferences, choice: PadDockChoice) = withContext(Dispatchers.IO) {
+    mutex.withLock {
+      unconfirmed[preferences] = true
+      check(
+        preferences.edit()
+          .putBoolean(KEY, choice.enabled)
+          .putInt(RECENT_COUNT_KEY, choice.recentCount)
+          .putBoolean(COMPACT_SPACING_KEY, choice.compactSpacing)
+          .putBoolean(SHOW_SEARCH_KEY, choice.showSearchIcon)
+          .putBoolean(SHOW_XIAOAI_KEY, choice.showXiaoaiIcon)
+          .commit(),
+      ) { "Remote save is unconfirmed" }
+      unconfirmed.remove(preferences)
+      Unit
+    }
+  }
+
+  private fun remote(service: XposedService): SharedPreferences {
+    if (service.apiVersion < 102 || service.frameworkProperties and XposedService.PROP_CAP_REMOTE == 0L)
+      throw UnsupportedOperationException("Framework remote preferences unavailable")
+    return service.getRemotePreferences(GROUP)
+  }
+}

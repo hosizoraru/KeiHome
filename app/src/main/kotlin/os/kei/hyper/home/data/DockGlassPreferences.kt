@@ -11,15 +11,15 @@ import kotlinx.coroutines.withContext
 internal enum class DockGlassCornerStyle(val nativeValue: Int) {
   ROUNDED(0), RECENTS(1), PAD(2), CONCENTRIC(3), CUSTOM(4);
   companion object {
-    fun from(value: Int) = entries.firstOrNull { it.nativeValue == (value and 7) } ?: RECENTS
+    fun from(value: Int) = entries.firstOrNull { it.nativeValue == (value and 7) } ?: PAD
   }
 }
 
 @androidx.compose.runtime.Immutable
 internal data class DockGlassChoice(
   val enabled: Boolean = false,
-  val cornerStyle: DockGlassCornerStyle = DockGlassCornerStyle.RECENTS,
-  val verticalPaddingDp: Int = 18,
+  val cornerStyle: DockGlassCornerStyle = DockGlassCornerStyle.PAD,
+  val verticalPaddingDp: Int = DEFAULT_VERTICAL_PADDING_DP,
   val verticalOffsetDp: Int = 0,
   val customRadiusDp: Int = 24,
   val horizontalPaddingDeltaDp: Int = 0,
@@ -32,6 +32,11 @@ internal data class DockGlassChoice(
   }
 
   val options: Int get() = DockGlassOptions.encode(this)
+
+  companion object {
+    const val DEFAULT_VERTICAL_PADDING_DP = 15
+    const val LEGACY_WIRE_VERTICAL_PADDING_DP = 18
+  }
 }
 
 /** Command 8 word 5. Default Rounded/Recents remain byte-for-byte compatible with old payloads. */
@@ -96,8 +101,8 @@ internal object DockGlassPreferences {
     val values = preferences?.all.orEmpty()
     return DockGlassChoice(
       enabled = values[KEY] as? Boolean ?: false,
-      cornerStyle = DockGlassCornerStyle.from((values[CORNER_STYLE_KEY] as? Int)?.takeIf { it in 0..4 } ?: 1),
-      verticalPaddingDp = (values[VERTICAL_PADDING_KEY] as? Int)?.takeIf { it in 0..32 } ?: 18,
+      cornerStyle = DockGlassCornerStyle.from((values[CORNER_STYLE_KEY] as? Int)?.takeIf { it in 0..4 } ?: DockGlassCornerStyle.PAD.nativeValue),
+      verticalPaddingDp = (values[VERTICAL_PADDING_KEY] as? Int)?.takeIf { it in 0..32 } ?: DockGlassChoice.DEFAULT_VERTICAL_PADDING_DP,
       verticalOffsetDp = (values[VERTICAL_OFFSET_KEY] as? Int)?.takeIf { it in -48..96 } ?: 0,
       customRadiusDp = (values[CUSTOM_RADIUS_KEY] as? Int)?.takeIf { it in 0..64 } ?: 24,
       horizontalPaddingDeltaDp = (values[HORIZONTAL_PADDING_KEY] as? Int)

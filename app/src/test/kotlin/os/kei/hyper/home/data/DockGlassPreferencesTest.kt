@@ -7,9 +7,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DockGlassPreferencesTest {
-  @Test fun newAndLegacyPreferencesDefaultToRecentsWithoutEnablingDock() = runBlocking {
+  @Test fun newAndLegacyPreferencesDefaultToPadAlignedWithoutEnablingDock() = runBlocking {
     val remote = Preferences()
     assertEquals("theme_effects", DockGlassPreferences.GROUP)
+    assertEquals(DockGlassCornerStyle.PAD, DockGlassChoice().cornerStyle)
+    assertEquals(15, DockGlassChoice().verticalPaddingDp)
     assertEquals(DockGlassChoice(), DockGlassPreferences.readChoice(null))
     assertEquals(DockGlassChoice(), DockGlassPreferences.readConfirmed(remote.preferences))
     remote.values[DockGlassPreferences.KEY] = true
@@ -34,14 +36,15 @@ class DockGlassPreferencesTest {
     assertEquals(DockGlassCornerStyle.entries.size * 3, remote.commits)
   }
 
-  @Test fun invalidStoredStylesFallBackToRecentsAndAbiValuesRemainStable() {
+  @Test fun invalidStoredStylesFallBackToPadAndAbiValuesRemainStable() {
     assertEquals(0, DockGlassCornerStyle.ROUNDED.nativeValue)
     assertEquals(1, DockGlassCornerStyle.RECENTS.nativeValue)
+    assertEquals(2, DockGlassCornerStyle.PAD.nativeValue)
     val remote = Preferences()
     assertEquals(listOf(0, 1, 2, 3, 4), DockGlassCornerStyle.entries.map { it.nativeValue })
     for (invalid in listOf(-1, 5, Int.MAX_VALUE)) {
       remote.values[DockGlassPreferences.CORNER_STYLE_KEY] = invalid
-      assertEquals(DockGlassCornerStyle.RECENTS, DockGlassPreferences.readChoice(remote.preferences).cornerStyle)
+      assertEquals(DockGlassCornerStyle.PAD, DockGlassPreferences.readChoice(remote.preferences).cornerStyle)
     }
   }
 
@@ -155,15 +158,25 @@ class DockGlassPreferencesTest {
     }
   }
 
-  @Test fun defaultsKeepTheLegacyWordsAndUnusedRadiusDoesNotChangeIdentity() {
-    assertEquals(0, DockGlassChoice(cornerStyle = DockGlassCornerStyle.ROUNDED).options)
-    assertEquals(1, DockGlassChoice().options)
+  @Test fun legacyWordsRemainCompatibleAndPadDefaultsEncodeExplicitPadding() {
+    val legacyRounded = DockGlassChoice(
+      cornerStyle = DockGlassCornerStyle.ROUNDED,
+      verticalPaddingDp = DockGlassChoice.LEGACY_WIRE_VERTICAL_PADDING_DP,
+    )
+    val legacyRecents = DockGlassChoice(
+      cornerStyle = DockGlassCornerStyle.RECENTS,
+      verticalPaddingDp = DockGlassChoice.LEGACY_WIRE_VERTICAL_PADDING_DP,
+    )
+    assertEquals(0, legacyRounded.options)
+    assertEquals(1, legacyRecents.options)
+    assertEquals(2 or (16 shl 3), DockGlassChoice().options)
     for (style in DockGlassCornerStyle.entries.filter { it != DockGlassCornerStyle.CUSTOM }) {
       assertEquals(DockGlassChoice(cornerStyle = style).options,
         DockGlassChoice(cornerStyle = style, customRadiusDp = 64).options)
     }
-    assertEquals(DockGlassChoice(), DockGlassOptions.decode(1))
-    assertEquals(DockGlassChoice(cornerStyle = DockGlassCornerStyle.ROUNDED), DockGlassOptions.decode(0))
+    assertEquals(legacyRecents, DockGlassOptions.decode(1))
+    assertEquals(legacyRounded, DockGlassOptions.decode(0))
+    assertEquals(DockGlassChoice(), DockGlassOptions.decode(DockGlassChoice().options))
   }
 
   @Test fun everyStyleAndEveryValidPaddingOffsetAndCustomRadiusRoundTrips() {

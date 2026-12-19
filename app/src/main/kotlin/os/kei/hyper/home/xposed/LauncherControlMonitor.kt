@@ -15,6 +15,7 @@ internal class LauncherControlMonitor(
   private val navigationStatus: () -> Pair<Boolean, String>,
   private val notifyIcon: (Context, String, Long, () -> Boolean) -> Int,
   private val notifyLauncher: (Context, () -> Boolean) -> Int,
+  private val restartLauncher: (Int, () -> Boolean) -> String = { _, _ -> "unavailable" },
   private val wallpaperPreferences: () -> SharedPreferences,
   private val wallpaperSurfaces: () -> WallpaperSurfaceDimming?,
   private val onReady: (Context, Handler) -> Unit,
@@ -121,6 +122,11 @@ internal class LauncherControlMonitor(
         }
         try {
           registerSingleIconRefresh(context, handler, registrations, { !closed }, notifyIcon, onFailure)
+        } catch (failure: Exception) {
+          if (!closed) onFailure(failure)
+        }
+        try {
+          registerLauncherRestart(context, handler, registrations, { !closed }, restartLauncher, onFailure)
         } catch (failure: Exception) {
           if (!closed) onFailure(failure)
         }

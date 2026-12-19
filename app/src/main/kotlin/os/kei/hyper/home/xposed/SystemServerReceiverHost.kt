@@ -83,6 +83,9 @@ internal class SystemServerReceiverHost(
     navigationStatus = { navigationBackdropReady to navigationBackdrop.fingerprint() },
     notifyLauncher = onNotifyLauncherAppearance,
     notifyIcon = onNotifyIcon,
+    restartLauncher = { user, stillDue ->
+      LauncherThemePoke.restart(launcherUid(), user, "KeiHome Dock mode switch", stillDue)
+    },
     wallpaperPreferences = { xposed.getRemotePreferences(WallpaperDimmingPreferences.GROUP) },
     wallpaperSurfaces = { wallpaperSurfaces },
     onReady = { context, handler ->
@@ -207,6 +210,10 @@ internal class SystemServerReceiverHost(
     },
     onDockGlassChanged = {
       xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Dock glass choice acknowledged; notifying native home screen")
+      launcherControl.requestLauncherUpdate()
+    },
+    onPadDockChanged = {
+      xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Pad Dock choice acknowledged; notifying native home screen")
       launcherControl.requestLauncherUpdate()
     },
     onLauncherGlassChanged = {

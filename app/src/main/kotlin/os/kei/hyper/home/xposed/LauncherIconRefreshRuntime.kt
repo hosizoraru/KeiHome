@@ -148,6 +148,14 @@ internal class LauncherIconRefreshRuntime(
           override fun onLauncherRebuildRequested() {
             receiverHost.iconPackImportMonitor.requestLauncherRebuild()
           }
+
+          override fun onReadPadDockBootstrapOptions(): Int = try {
+            os.kei.hyper.home.data.PadDockPreferences.readChoice(
+              xposed.getRemotePreferences(os.kei.hyper.home.data.PadDockPreferences.GROUP),
+            ).options
+          } catch (_: Throwable) {
+            0
+          }
         },
       )
       receiverHost.nativeBrokerReady = hookResult.nativeBrokerReady

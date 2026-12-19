@@ -3,6 +3,7 @@ package os.kei.hyper.home.status
 import androidx.compose.runtime.Immutable
 import java.util.Base64
 import os.kei.hyper.home.data.DockGlassOptions
+import os.kei.hyper.home.data.PadDockOptions
 
 @Immutable
 internal data class IconRefreshReceipt(val callbacks: Int, val completedAtMillis: Long)
@@ -32,7 +33,9 @@ internal object LauncherRuntimeCapabilities {
   const val LABEL_BADGE_DIMMING = 32768
   const val APPEARANCE = 65536
   const val INDEPENDENT_TITLES = 1 shl 21
-  const val KNOWN = 4194303
+  const val PAD_DOCK = 1 shl 22
+  const val PAD_DOCK_ACTIVE = 1 shl 23
+  const val KNOWN = (1 shl 24) - 1
 
   fun validAppearance(options: Int): Boolean =
     options in 0..255 && options and 3 != 3 && options and 48 != 48
@@ -44,6 +47,7 @@ internal object LauncherRuntimeCapabilities {
   }
 
   fun isValid(bits: Int): Boolean = bits in 0..KNOWN &&
+    (bits and PAD_DOCK_ACTIVE == 0 || bits and PAD_DOCK != 0) &&
     (bits and INDEPENDENT_TITLES == 0 || bits and APPEARANCE != 0) &&
     (bits and APPEARANCE == 0 || bits and LABELS != 0) && (bits and GLASS_PAIR == 0 || bits and GLASS != 0) &&
     (bits and DOCK_HORIZONTAL_PADDING == 0 || bits and (DOCK or DOCK_LAYOUT) == (DOCK or DOCK_LAYOUT))
@@ -97,6 +101,7 @@ internal data class RuntimeStatusReport(
   val launcherDrawerIdleEnabled: Boolean? = null,
   val launcherCarouselIdleEnabled: Boolean? = null,
   val launcherLabelBadgeDimmingActive: Boolean? = null,
+  val launcherPadDockOptions: Int? = null,
   // Sent alongside the versioned report so older apps can still decode the core status.
   val retirement: RetirementSnapshot? = null,
 ) {
@@ -163,6 +168,16 @@ internal data class RuntimeStatusReport(
       supportsLauncherCapability(LauncherRuntimeCapabilities.CAROUSEL_IDLE) == true &&
       launcherCarouselIdleEnabled == enabled
 
+  fun acknowledgesPadDock(choice: os.kei.hyper.home.data.PadDockChoice?): Boolean =
+    choice != null &&
+      supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK) == true &&
+      launcherPadDockOptions == choice.options
+
+  fun isPadDockBootActive(): Boolean? =
+    if (supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK) == true) {
+      supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE) == true
+    } else null
+
   fun isFresh(now: Long): Boolean = now >= checkedAtElapsed && now - checkedAtElapsed <= FRESHNESS_MS
 
   fun matches(request: RuntimeStatusRequest, now: Long): Boolean = request.isPending(now) && requestId == request.id &&
@@ -176,6 +191,7 @@ internal data class RuntimeStatusReport(
   // Append only the fields supported by this launcher. A carousel receipt
   // can be present without a drawer receipt, represented by -1 in field 30.
   private val schema get() = when {
+    launcherPadDockOptions != null -> 17
     launcherCarouselIdleEnabled != null -> 16
     launcherDrawerIdleEnabled != null -> 15
     hasBlurAck -> 14
@@ -209,6 +225,7 @@ internal data class RuntimeStatusReport(
     }
     if (schema >= 15) append('|').append(launcherDrawerIdleEnabled?.compareTo(false) ?: -1)
     if (schema >= 16) append('|').append(launcherCarouselIdleEnabled?.compareTo(false) ?: -1)
+    if (schema >= 17) append('|').append(launcherPadDockOptions ?: -1)
   }
 
   companion object {
@@ -225,7 +242,9 @@ internal data class RuntimeStatusReport(
           (fields.size == 27 && fields[0] == "12") || (fields.size == 28 && fields[0] == "13") ||
           (((fields.size == 30 && fields[0] == "14") ||
             (fields.size == 31 && fields[0] == "15" && fields[30].toInt() in 0..1) ||
-            (fields.size == 32 && fields[0] == "16" && fields[30].toInt() in -1..1 && fields[31].toInt() in 0..1)) &&
+            (fields.size == 32 && fields[0] == "16" && fields[30].toInt() in -1..1 && fields[31].toInt() in 0..1) ||
+            (fields.size == 33 && fields[0] == "17" && fields[30].toInt() in -1..1 && fields[31].toInt() in -1..1 &&
+              PadDockOptions.isValid(fields[32].toInt()))) &&
             fields[27].toInt() >= -1 &&
             fields[28].toInt() in -1..1 && fields[29].toInt() in -1..1))) null else {
         val state = NativeRuntimeState.valueOf(fields[5])
@@ -245,6 +264,7 @@ internal data class RuntimeStatusReport(
           launcherDrawerBlurEnabled = fields.getOrNull(29)?.toInt()?.takeIf { it >= 0 }?.let { it == 1 },
           launcherDrawerIdleEnabled = fields.getOrNull(30)?.toInt()?.takeIf { it >= 0 }?.let { it == 1 },
           launcherCarouselIdleEnabled = fields.getOrNull(31)?.toInt()?.takeIf { it >= 0 }?.let { it == 1 },
+          launcherPadDockOptions = fields.getOrNull(32)?.toInt()?.takeIf(PadDockOptions::isValid),
           launcherLabelMode = fields.getOrNull(12)?.toInt()?.takeIf { it in 0..2 },
           dockGlassEnabled = fields.getOrNull(13)?.toInt()?.takeIf { it in 0..1 }?.let { it == 1 },
           dockGlassPid = fields.getOrNull(14)?.toInt()?.takeIf { it > 0 },

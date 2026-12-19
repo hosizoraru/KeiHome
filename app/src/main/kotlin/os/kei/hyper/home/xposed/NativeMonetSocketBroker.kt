@@ -29,6 +29,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal object NativeMonetSocketBroker {
   const val TRANSACTION = 0x4b484d
+  const val TRANSACTION_PAD_DOCK_BOOTSTRAP = 0x4b484e
   const val DESCRIPTOR = "android.content.pm.IPackageManager"
   const val HOOK_ID = "keihome_monet_package_fd"
   private const val MAGIC = 0x334d484b
@@ -56,8 +57,9 @@ internal object NativeMonetSocketBroker {
   fun resolveTransaction(loader: ClassLoader): Method {
     val stub = Class.forName("android.content.pm.IPackageManager\$Stub", false, loader)
     check(stub.declaredFields.none {
-      it.name.startsWith("TRANSACTION_") && it.type == Int::class.javaPrimitiveType &&
-        Modifier.isStatic(it.modifiers) && it.apply { isAccessible = true }.getInt(null) == TRANSACTION
+      val value = if (it.name.startsWith("TRANSACTION_") && it.type == Int::class.javaPrimitiveType &&
+        Modifier.isStatic(it.modifiers)) it.apply { isAccessible = true }.getInt(null) else null
+      value == TRANSACTION || value == TRANSACTION_PAD_DOCK_BOOTSTRAP
     }) { "Monet transaction collides with a generated PackageManager transaction" }
     return stub.getDeclaredMethod(
       "onTransact", Int::class.javaPrimitiveType, Parcel::class.java,
@@ -181,6 +183,48 @@ internal object NativeMonetSocketBroker {
         lastFailure = reason
         lastOutcome = BrokerOutcome(reason, System.nanoTime())
       }
+      return replyStatus(reply, STATUS_REJECTED)
+    }
+  }
+
+  /** Synchronous pre-Dart bootstrap read for Pad Dock; allocates no sockets or broker leases. */
+  fun onPadDockBootstrapTransact(
+    data: Parcel,
+    reply: Parcel?,
+    flags: Int,
+    readOptions: () -> Int,
+  ): Boolean {
+    if (!NativeMonetBrokerRequest.isSynchronous(reply != null, flags)) return true
+    requireNotNull(reply)
+    try {
+      val callerUid = Binder.getCallingUid()
+      val callerPid = Binder.getCallingPid()
+      data.enforceInterface(DESCRIPTOR)
+      val hasDescriptors = data.hasFileDescriptors()
+      require(data.dataAvail() == 4 * Int.SIZE_BYTES) {
+        "invalid bootstrap request length or descriptors"
+      }
+      require(NativeMonetBrokerRequest.matchesBootstrap(
+        IntArray(4) { data.readInt() }, callerUid, callerPid, Process.myPid(), hasDescriptors,
+      )) { "invalid bootstrap request identity" }
+      data.enforceNoDataAvail()
+      val ownerContext = synchronized(lock) { context?.takeIf { accepting } }
+        ?: return replyStatus(reply, STATUS_INACTIVE)
+      val token = Binder.clearCallingIdentity()
+      try {
+        val target = NativeMonetLauncherIdentity.resolve(ownerContext, requireContextUser = false)
+        require(callerUid == target.uid) { "bootstrap caller is not the foreground launcher" }
+        NativeMonetProcessIdentity.read(callerPid, callerUid)
+        require(NativeMonetLauncherIdentity.resolve(ownerContext, false) == target) { "foreground user changed" }
+        val options = readOptions()
+        require(os.kei.hyper.home.data.PadDockOptions.isValid(options)) { "invalid Pad Dock bootstrap options" }
+        replyStatus(reply, 0)
+        reply.writeInt(options)
+        return true
+      } finally {
+        Binder.restoreCallingIdentity(token)
+      }
+    } catch (_: Exception) {
       return replyStatus(reply, STATUS_REJECTED)
     }
   }
@@ -505,6 +549,13 @@ internal object NativeMonetBrokerRequest {
   ): Boolean = !hasFileDescriptors &&
     words.size == 4 && words[0] == 0x334d484b && words[1] == 1 && words[2] == callerUid &&
       words[3] == 1 && callerUid >= 0 && callerPid > 0 && callerPid != serverPid
+
+  fun matchesBootstrap(
+    words: IntArray, callerUid: Int, callerPid: Int, serverPid: Int,
+    hasFileDescriptors: Boolean = false,
+  ): Boolean = !hasFileDescriptors &&
+    words.size == 4 && words[0] == 0x334d484b && words[1] == 1 && words[2] == callerUid &&
+      words[3] == 2 && callerUid >= 0 && callerPid > 0 && callerPid != serverPid
 }
 
 internal data class NativeMonetLauncherIdentity(val userId: Int, val uid: Int) {

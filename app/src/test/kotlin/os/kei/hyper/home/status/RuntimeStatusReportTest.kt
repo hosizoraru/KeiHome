@@ -46,6 +46,33 @@ class RuntimeStatusReportTest {
     assertNull(RuntimeStatusReport.decode(report.encode().substringBeforeLast('|')))
   }
 
+  @Test fun padDockReceiptAndBootActiveCapabilityAreStrictAndSchema17Safe() {
+    val choice = os.kei.hyper.home.data.PadDockChoice(
+      enabled = true, recentCount = 2, compactSpacing = false, showSearchIcon = true, showXiaoaiIcon = false,
+    )
+    val inactiveBoot = ready.copy(
+      launcherCapabilities = LauncherRuntimeCapabilities.PAD_DOCK,
+      launcherPadDockOptions = choice.options,
+    )
+    val decodedInactive = requireNotNull(RuntimeStatusReport.decode(inactiveBoot.encode()))
+    assertEquals(choice.options, decodedInactive.launcherPadDockOptions)
+    assertTrue(decodedInactive.acknowledgesPadDock(choice))
+    assertFalse(decodedInactive.acknowledgesPadDock(choice.copy(recentCount = 3)))
+    assertEquals(false, decodedInactive.isPadDockBootActive())
+
+    val activeBoot = inactiveBoot.copy(
+      launcherCapabilities = LauncherRuntimeCapabilities.PAD_DOCK or LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE,
+    )
+    val decodedActive = requireNotNull(RuntimeStatusReport.decode(activeBoot.encode()))
+    assertEquals(true, decodedActive.isPadDockBootActive())
+    assertTrue(decodedActive.acknowledgesPadDock(choice))
+
+    // PAD_DOCK_ACTIVE without PAD_DOCK is rejected as invalid capability mask.
+    assertFalse(LauncherRuntimeCapabilities.isValid(LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE))
+    assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|') + "|64"))
+    assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|')))
+  }
+
   @Test fun transitionCapabilitiesRequireIndividualAcknowledgements() {
     val report = ready.copy(launcherCapabilities = LauncherRuntimeCapabilities.FOLDER_BLUR or
       LauncherRuntimeCapabilities.DRAWER_BLUR, launcherFolderBlurEnabled = false,
@@ -195,15 +222,38 @@ class RuntimeStatusReportTest {
   @Test fun capabilitiesAllowZeroAndRequireKnownBitsAndAResidentLauncherIdentity() {
     assertEquals(8192, LauncherRuntimeCapabilities.PERSISTENT_CHANNEL)
     assertEquals(16384, LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING)
-    assertEquals(4194303, LauncherRuntimeCapabilities.KNOWN)
+    assertEquals(1 shl 22, LauncherRuntimeCapabilities.PAD_DOCK)
+    assertEquals(1 shl 23, LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE)
+    assertEquals(16777215, LauncherRuntimeCapabilities.KNOWN)
     for (bits in 0..LauncherRuntimeCapabilities.KNOWN) {
+      val expectedValid =
+        (bits and (1 shl 23) == 0 || bits and (1 shl 22) != 0) &&
+        (bits and (1 shl 21) == 0 || bits and 65536 != 0) &&
+        (bits and 65536 == 0 || bits and 4 != 0) &&
+        (bits and 64 == 0 || bits and 16 != 0) &&
+        (bits and 128 == 0 || bits and 40 == 40)
+      assertEquals("isValid mismatch for $bits", expectedValid, LauncherRuntimeCapabilities.isValid(bits))
+    }
+    val sampled = buildSet {
+      add(0)
+      add(LauncherRuntimeCapabilities.KNOWN)
+      for (bit in 0..23) {
+        add(1 shl bit)
+        add(LauncherRuntimeCapabilities.KNOWN and (1 shl bit).inv())
+      }
+      add(LauncherRuntimeCapabilities.DOCK or LauncherRuntimeCapabilities.DOCK_LAYOUT or LauncherRuntimeCapabilities.DOCK_HORIZONTAL_PADDING)
+      add(LauncherRuntimeCapabilities.PAD_DOCK or LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE)
+      add(LauncherRuntimeCapabilities.GLASS or LauncherRuntimeCapabilities.GLASS_PAIR)
+      add(LauncherRuntimeCapabilities.LABELS or LauncherRuntimeCapabilities.APPEARANCE or LauncherRuntimeCapabilities.INDEPENDENT_TITLES)
+    }
+    for (bits in sampled) {
       val report = ready.copy(launcherCapabilities = bits)
-      if ((bits and (1 shl 21) == 0 || bits and 65536 != 0) &&
-        (bits and 65536 == 0 || bits and 4 != 0) && (bits and 64 == 0 || bits and 16 != 0) && (bits and 128 == 0 || bits and 40 == 40))
+      if (LauncherRuntimeCapabilities.isValid(bits))
         assertEquals(report, RuntimeStatusReport.decode(report.encode()))
       else assertNull("Extension capability needs its base capabilities: $bits", RuntimeStatusReport.decode(report.encode()))
     }
-    for (bits in listOf(-2, Int.MIN_VALUE, 64, 65, 128, 65536, Int.MAX_VALUE))
+    for (bits in listOf(-2, Int.MIN_VALUE, 64, 65, 128, 65536, LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE,
+      LauncherRuntimeCapabilities.KNOWN + 1, Int.MAX_VALUE))
       assertNull(RuntimeStatusReport.decode(ready.copy(launcherCapabilities = bits).encode()))
     val recentsReport = ready.copy(launcherCapabilities = LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING)
     assertEquals(true, recentsReport.supportsLauncherCapability(LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING))
@@ -310,7 +360,11 @@ class RuntimeStatusReportTest {
   }
 
   @Test fun dockStyleRequiresAnExactCompleteAckAndV4CanOnlyAcknowledgeRounded() {
-    val choice = os.kei.hyper.home.data.DockGlassChoice(true)
+    val choice = os.kei.hyper.home.data.DockGlassChoice(
+      enabled = true,
+      cornerStyle = os.kei.hyper.home.data.DockGlassCornerStyle.RECENTS,
+      verticalPaddingDp = os.kei.hyper.home.data.DockGlassChoice.LEGACY_WIRE_VERTICAL_PADDING_DP,
+    )
     val report = ready.copy(dockGlassEnabled = true, dockGlassPid = 9701,
       dockGlassStartTicks = 3211, dockGlassCornerStyle = 1)
     for (style in 0..1) for (enabled in listOf(false, true)) {
@@ -354,9 +408,15 @@ class RuntimeStatusReportTest {
       assertNull(RuntimeStatusReport.decode(report.copy(dockGlassCornerStyle = invalid).encode()))
     }
     val legacy = report.copy(dockGlassCornerStyle = 1)
-    assertTrue(legacy.acknowledgesDockGlass(os.kei.hyper.home.data.DockGlassChoice(true)))
-    assertFalse(legacy.acknowledgesDockGlass(os.kei.hyper.home.data.DockGlassChoice(true, verticalPaddingDp = 0)))
-    assertFalse(legacy.acknowledgesDockGlass(os.kei.hyper.home.data.DockGlassChoice(true, verticalOffsetDp = 1)))
+    val legacyChoice = os.kei.hyper.home.data.DockGlassChoice(
+      enabled = true,
+      cornerStyle = os.kei.hyper.home.data.DockGlassCornerStyle.RECENTS,
+      verticalPaddingDp = os.kei.hyper.home.data.DockGlassChoice.LEGACY_WIRE_VERTICAL_PADDING_DP,
+    )
+    assertTrue(legacy.acknowledgesDockGlass(legacyChoice))
+    assertFalse(legacy.acknowledgesDockGlass(os.kei.hyper.home.data.DockGlassChoice(true)))
+    assertFalse(legacy.acknowledgesDockGlass(legacyChoice.copy(verticalPaddingDp = 0)))
+    assertFalse(legacy.acknowledgesDockGlass(legacyChoice.copy(verticalOffsetDp = 1)))
   }
 
   @Test fun appearanceAckRequiresCurrentLabelSupportAndValidBits() {
@@ -458,5 +518,17 @@ class RuntimeStatusReportTest {
     assertNull(RuntimeStatusReport.decode(ready.encode().replace("READY", "RUNNING")))
     assertNull(RuntimeStatusReport.decode(ready.encode() + "|extra"))
     assertNull(RuntimeStatusReport.decode(ready.encode() + "not base64!"))
+  }
+
+  @Test
+  fun launcherRestartOutcomeMapsRestartedAndNoProcessToSent() {
+    assertEquals(LauncherRestartControl.SENT, LauncherRestartControl.resultCodeForOutcome("restarted"))
+    assertEquals(LauncherRestartControl.SENT, LauncherRestartControl.resultCodeForOutcome("restarted uid=0"))
+    assertEquals(LauncherRestartControl.SENT, LauncherRestartControl.resultCodeForOutcome("no launcher process"))
+    assertEquals(LauncherRestartControl.UNAVAILABLE, LauncherRestartControl.resultCodeForOutcome("skipped"))
+    assertEquals(LauncherRestartControl.UNAVAILABLE, LauncherRestartControl.resultCodeForOutcome("failed"))
+    assertTrue(LauncherRestartControl.valid(deadline = 1_500L, now = 1_000L))
+    assertFalse(LauncherRestartControl.valid(deadline = 1_000L, now = 1_000L))
+    assertFalse(LauncherRestartControl.valid(deadline = 10_000L, now = 1_000L))
   }
 }

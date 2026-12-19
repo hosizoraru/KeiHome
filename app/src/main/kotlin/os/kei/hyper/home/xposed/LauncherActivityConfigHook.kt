@@ -38,6 +38,7 @@ internal class LauncherActivityConfigHook(
     fun onPokeLauncher(reason: String): Boolean
     fun onFastSwappedArchive()
     fun onLauncherRebuildRequested()
+    fun onReadPadDockBootstrapOptions(): Int = 0
   }
 
   fun install(
@@ -145,19 +146,30 @@ internal class LauncherActivityConfigHook(
         nativeTransaction,
         XposedInterface.Hooker { chain ->
           // Normal generated PackageManager calls are never parsed or modified.
-          if (chain.getArg(0) as? Int != NativeMonetSocketBroker.TRANSACTION) {
+          val code = chain.getArg(0) as? Int
+          if (code != NativeMonetSocketBroker.TRANSACTION &&
+            code != NativeMonetSocketBroker.TRANSACTION_PAD_DOCK_BOOTSTRAP
+          ) {
             chain.proceed()
           } else lifecycle.trackHook {
             callbacks.onStartMonitors()
-            NativeMonetSocketBroker.onTransact(
-              chain.getArg(1) as Parcel,
-              chain.getArg(2) as? Parcel,
-              chain.getArg(3) as Int,
-            ) {
-              try {
-                callbacks.onRequestLauncherMaterials()
-              } catch (failure: Exception) {
-                logFailure("could not queue launcher material replay", failure)
+            if (code == NativeMonetSocketBroker.TRANSACTION_PAD_DOCK_BOOTSTRAP) {
+              NativeMonetSocketBroker.onPadDockBootstrapTransact(
+                chain.getArg(1) as Parcel,
+                chain.getArg(2) as? Parcel,
+                chain.getArg(3) as Int,
+              ) { callbacks.onReadPadDockBootstrapOptions() }
+            } else {
+              NativeMonetSocketBroker.onTransact(
+                chain.getArg(1) as Parcel,
+                chain.getArg(2) as? Parcel,
+                chain.getArg(3) as Int,
+              ) {
+                try {
+                  callbacks.onRequestLauncherMaterials()
+                } catch (failure: Exception) {
+                  logFailure("could not queue launcher material replay", failure)
+                }
               }
             }
           }

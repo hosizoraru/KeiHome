@@ -57,6 +57,29 @@ class NativeMonetClientTest {
     }
   }
 
+  @Test fun padDockCommandValidatesOptionsAndRequiresCapability() {
+    for (opts in listOf(0, 14, 15, 63)) {
+      val request = NativeMonetProtocol.padDockRequest(opts)
+      val output = ByteArrayOutputStream()
+      assertFalse(NativeMonetProtocol.exchangeOnEstablished(
+        ByteArrayInputStream(ack()), output, NativeMonetProtocol.DOCK_GLASS_CAPABILITY, request,
+      ))
+      assertEquals(0, output.size())
+      assertTrue(NativeMonetProtocol.exchangeOnEstablished(
+        ByteArrayInputStream(ack()), output, NativeMonetProtocol.PAD_DOCK_CAPABILITY, request,
+      ))
+      assertArrayEquals(words(magic, 1, 19, opts, 0, 0), output.toByteArray())
+    }
+    assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(64) }
+    assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(-1) }
+    val outInvalid = ByteArrayOutputStream()
+    assertFalse(NativeMonetProtocol.exchangeOnEstablished(
+      ByteArrayInputStream(ack()), outInvalid, NativeMonetProtocol.PAD_DOCK_CAPABILITY,
+      words(magic, 1, 19, 64, 0, 0),
+    ))
+    assertEquals(0, outInvalid.size())
+  }
+
   @Test fun appearanceRequiresNativeSupportAndDoesNotChangeLegacyLabelMode() {
     for (options in 0..256) {
       if (options and 3 == 3 || options and 48 == 48 || options > 255) {
@@ -1117,7 +1140,7 @@ class NativeMonetClientTest {
   fun launcherHandshakeDiagnosticReportsRecentsWhiteBackingBitCleanly() {
     val process = NativeMonetProcessIdentity(pid = 1234, startTicks = 5678L)
     assertEquals(
-      "launcher state=READY pid=1234 start=5678 caps=0x3fffff recentsWb=true",
+      "launcher state=READY pid=1234 start=5678 caps=0xffffff recentsWb=true",
       formatLauncherHandshakeDiagnostic(
         os.kei.hyper.home.status.NativeRuntimeState.READY,
         process,
@@ -1125,7 +1148,7 @@ class NativeMonetClientTest {
       ),
     )
     assertEquals(
-      "launcher state=READY pid=1234 start=5678 caps=0x3fbfff recentsWb=false",
+      "launcher state=READY pid=1234 start=5678 caps=0xffbfff recentsWb=false",
       formatLauncherHandshakeDiagnostic(
         os.kei.hyper.home.status.NativeRuntimeState.READY,
         process,

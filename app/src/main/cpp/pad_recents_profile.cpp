@@ -653,11 +653,15 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
     size_t postframe_hits = 0u;
     PadRecentsBranchSite postframe_site{};
     size_t recents_page_build_hits = 0u;
-    PadRecentsBranchSite recents_page_s1{}, recents_page_s2{};
+    PadRecentsBranchSite recents_page_s1{}, recents_page_s2{}, recents_page_s3{};
     size_t hide_mem_info_hits = 0u;
     PadRecentsBranchSite hide_mem_info_site{};
     size_t hide_mem_info_pad_hits = 0u;
     PadRecentsBranchSite hide_mem_info_pad_site{};
+    size_t modal_barrier_hits = 0u;
+    PadRecentsBranchSite modal_barrier_site{};
+    size_t recents_dock_enter_hits = 0u;
+    PadRecentsBranchSite recents_dock_enter_site{}, recents_dock_show_site{};
     size_t empty_init_hits = 0u;
     PadRecentsBranchSite empty_init_site{};
     size_t empty_build_hits = 0u;
@@ -801,21 +805,26 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
             }
         }
 
-        // RecentsPageState.build (site 1: fneg d1, d0 + fmov d0, #6.0; site 2: tbz w1, #4, +0x10).
+        // RecentsPageState.build (site 1: fneg d1, d0 + fmov d0, #6.0; site 2: tbz w1, #4, +0x10;
+        // site 3: tbnz w1, #4, +0x34 wrapping Listener in HitTestPassthrough(_isDockArea, nonDockClip)).
         if (w8 == 0xd10141efu || w8 == 0xd10161efu) {
             const size_t end = FunctionEnd(im, va, 0x9c0u);
             size_t fneg_at = 0u;
             if (BodyHasWord(im, va, end, 0x1e614001u, &fneg_at) &&  // fneg d1, d0
                 fneg_at + 0x20u < end &&
                 Word(im, fneg_at + 0x20u) == 0x1e631000u) {  // fmov d0, #6.0
-                PadRecentsBranchSite s1{}, s2{};
+                PadRecentsBranchSite s1{}, s2{}, s3{};
                 if (FindIsPadBranch(im, va, va + 0x100u, fneg_at, off_is_pad, dc_slot, inst_find_fn,
                                     kTbnzOp, false, &s1) &&
                     FindIsPadBranch(im, va, fneg_at, fneg_at + 0x200u, off_is_pad, dc_slot,
                                     inst_find_fn, kTbzOp, true, &s2) &&
-                    s2.word == 0x36200081u) {
+                    s2.word == 0x36200081u &&
+                    FindIsPadBranch(im, va, s2.site + 0x200u, end, off_is_pad, dc_slot,
+                                    inst_find_fn, kTbnzOp, false, &s3) &&
+                    s3.word == 0x372001a1u) {
                     recents_page_s1 = s1;
                     recents_page_s2 = s2;
+                    recents_page_s3 = s3;
                     ++recents_page_build_hits;
                 }
             }
@@ -862,6 +871,40 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
                     }
                 }
             }
+        }
+
+        // _RecentsPageRoute.buildModalBarrier (0x88): return SizedBox.shrink() when Pad Recents
+        // is enabled so taps inside the bottom Pad Dock pass through HitTestPassthrough(_isDockArea)
+        // directly to HotseatLayerPad.
+        if (w8 == 0xd10021efu &&
+            Call(im, va + 0x44u) == inst_find_fn &&
+            IsLdurW(Word(im, va + 0x54u), 1u, 2u) &&
+            kh::arm64::DecodeSignedImm9(Word(im, va + 0x54u)) == off_is_pad &&
+            Word(im, va + 0x58u) == 0x8b1c8042u &&
+            Word(im, va + 0x5cu) == 0x372000c2u &&  // tbnz w2, #4, +0x74
+            Word(im, va + 0x70u) == kRet &&
+            Word(im, va + 0x84u) == kRet) {
+            modal_barrier_site = {va + 0x5cu, va + 0x74u, 0x372000c2u, false, false};
+            ++modal_barrier_hits;
+        }
+
+        // RecentsState.onEnter (0x1e0):
+        //   +0xd0 (force_take_when_off): slide Pad Dock below screen when Pad Recents is OFF
+        //         (so Stock Phone Recents + bottom Clear button stays clear).
+        //   +0xd8 (force_take=false): bypass _dockHasFloatingWindow's visible=false branch when
+        //         Pad Recents is ON so Phase A-only Pad Dock (without Floating Dock) also stays
+        //         visible at the bottom of Pad Recents.
+        if (w8 == 0xd10101efu &&
+            Word(im, va + 0xc8u) == 0x8b1c8021u &&
+            Call(im, va + 0xccu) == rx_get_fn &&
+            Word(im, va + 0xd0u) == 0x372005c0u &&  // tbnz w0, #4, +0x188 (belowScreen)
+            Call(im, va + 0xd4u) != 0u &&           // _dockHasFloatingWindow
+            Word(im, va + 0xd8u) == 0x37200300u &&  // tbnz w0, #4, +0x138 (visible=false)
+            Word(im, va + 0x190u) == 0xd27c0002u && // eor x2, x0, #0x10
+            Word(im, va + 0x1dcu) == kRet) {
+            recents_dock_enter_site = {va + 0xd0u, va + 0x188u, 0x372005c0u, false, true};
+            recents_dock_show_site = {va + 0xd8u, va + 0x138u, 0x37200300u, false, false};
+            ++recents_dock_enter_hits;
         }
 
         // _RecentsEmptyWidgetState.initState.
@@ -1117,6 +1160,8 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
     if (recents_page_build_hits != 1u) return Fail(why, "RecentsPageState.build mismatch"), PadRecentsSites{};
     if (hide_mem_info_hits != 1u) return Fail(why, "RecentsPageState.build.<Obx> memoryInfo mismatch"), PadRecentsSites{};
     if (hide_mem_info_pad_hits != 1u) return Fail(why, "RecentsPageState.build.<Obx> memoryInfoPad mismatch"), PadRecentsSites{};
+    if (modal_barrier_hits != 1u) return Fail(why, "_RecentsPageRoute.buildModalBarrier mismatch"), PadRecentsSites{};
+    if (recents_dock_enter_hits != 1u) return Fail(why, "RecentsState.onEnter mismatch"), PadRecentsSites{};
     if (empty_init_hits != 1u) return Fail(why, "_RecentsEmptyWidgetState.initState mismatch"), PadRecentsSites{};
     if (empty_build_hits != 1u) return Fail(why, "_RecentsEmptyWidgetState.build mismatch"), PadRecentsSites{};
     if (do_clear_hits != 1u) return Fail(why, "RecentsViewController.doClearAnim mismatch"), PadRecentsSites{};
@@ -1417,8 +1462,12 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
         AddBranch(&out, postframe_site, why, "RecentsPageState.postFrame") &&
         AddBranch(&out, recents_page_s1, why, "RecentsPageState.build#1") &&
         AddBranch(&out, recents_page_s2, why, "RecentsPageState.build#2") &&
+        AddBranch(&out, recents_page_s3, why, "RecentsPageState.build#3") &&
         AddBranch(&out, hide_mem_info_site, why, "RecentsPageState.hideMemoryInfo") &&
         AddBranch(&out, hide_mem_info_pad_site, why, "RecentsPageState.hideMemoryInfoPad") &&
+        AddBranch(&out, modal_barrier_site, why, "_RecentsPageRoute.buildModalBarrier") &&
+        AddBranch(&out, recents_dock_enter_site, why, "RecentsState.onEnter#hide") &&
+        AddBranch(&out, recents_dock_show_site, why, "RecentsState.onEnter#show") &&
         AddBranch(&out, do_clear_site, why, "RecentsViewController.doClearAnim") &&
         AddBranch(&out, clear_btn_sites[0], why, "_RecentsClearAllButtonState#1") &&
         AddBranch(&out, clear_btn_sites[1], why, "_RecentsClearAllButtonState#2") &&

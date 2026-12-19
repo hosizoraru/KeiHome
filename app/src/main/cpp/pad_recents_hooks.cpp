@@ -20,8 +20,9 @@ extern const uint8_t kh_pr_sync_start[], kh_pr_sync_epilogue[], kh_pr_tail_refre
 
 namespace {
 constexpr size_t kSlotBytes = 24u;
-constexpr uint32_t kCbnzW16Plus8 = 0x35000050u;   // cbnz w16, +0x08 (force fallthrough -> +0x10)
-constexpr uint32_t kCbnzW16Plus12 = 0x35000070u;  // cbnz w16, +0x0c (force taken       -> +0x14)
+constexpr uint32_t kCbnzW16Plus8 = 0x35000050u;   // cbnz w16, +0x08 (force fallthrough when on  -> +0x10)
+constexpr uint32_t kCbnzW16Plus12 = 0x35000070u;  // cbnz w16, +0x0c (force taken when on        -> +0x14)
+constexpr uint32_t kCbzW16Plus12 = 0x34000070u;   // cbz  w16, +0x0c (force taken when off       -> +0x14)
 constexpr uint32_t kMovX15X29 = 0xaa1d03efu;
 constexpr uint32_t kRetWord = 0xd65f03c0u;
 
@@ -106,7 +107,10 @@ bool InstallPadRecents(const IconHighlightImage& image, const PadRecentsSites& s
 
     for (size_t i = 0u; linked && i < s.branch_count; ++i) {
         const size_t slot = branch_table_off + i * kSlotBytes;
-        put_word_at(slot + 0x08u, s.branches[i].force_take ? kCbnzW16Plus12 : kCbnzW16Plus8);
+        const uint32_t gate = s.branches[i].force_take_when_off
+            ? kCbzW16Plus12
+            : (s.branches[i].force_take ? kCbnzW16Plus12 : kCbnzW16Plus8);
+        put_word_at(slot + 0x08u, gate);
         put_word_at(slot + 0x0cu, RetargetTbzPlus8(s.branches[i].word));
         linked = link_at(slot + 0x10u, base + s.branches[i].site + 4u) &&
                  link_at(slot + 0x14u, base + s.branches[i].target);

@@ -9,6 +9,7 @@ struct PadRecentsBranchSite {
     size_t target = 0u;
     uint32_t word = 0u;
     bool force_take = false;
+    bool force_take_when_off = false;
 
     explicit operator bool() const {
         return site != 0u && target != 0u && word != 0u;
@@ -25,7 +26,7 @@ struct PadRecentsStoreSite {
 };
 
 // Maximum slots allocated in pad_recents_bridge.S (.rodata.pad_recents).
-constexpr size_t kPadRecentsMaxBranchSites = 52u;
+constexpr size_t kPadRecentsMaxBranchSites = 56u;
 constexpr size_t kPadRecentsMaxStoreSites = 4u;
 
 struct PadRecentsSites {

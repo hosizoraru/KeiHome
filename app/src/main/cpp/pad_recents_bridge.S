@@ -16,11 +16,11 @@
 
 kh_pr_start:
 
-// Uniform 24-byte slot for tbz/tbnz branch sites (52 slots = 1248 bytes).
+// Uniform 24-byte slot for tbz/tbnz branch sites (56 slots = 1344 bytes).
 // Layout per slot (installed dynamically from verified original instruction):
 //   +0x00: ldr x16, .Lenabled_ptr
 //   +0x04: ldar w16, [x16]
-//   +0x08: cbnz w16, +8 (force_fall -> +0x10) OR cbnz w16, +12 (force_take -> +0x14)
+//   +0x08: cbnz w16, +8 (force_fall when on) / cbnz w16, +12 (force_take when on) / cbz w16, +12 (force_take when off)
 //   +0x0c: original tbz/tbnz w<rt>, #4, +8 (-> +0x14)
 //   +0x10: B (site + 4)
 //   +0x14: B target
@@ -51,7 +51,7 @@ kh_pr_start:
 .endm
 
 kh_pr_branch_table:
-.rept 52
+.rept 56
     pr_branch_slot
 .endr
 

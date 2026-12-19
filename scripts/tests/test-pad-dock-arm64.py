@@ -297,11 +297,15 @@ for opts in range(512):
     assert run_return("show_search") == (TRUE_OBJ if search else FALSE_OBJ), (opts, search)
     assert run_return("show_xiaoai") == (TRUE_OBJ if xiaoai else FALSE_OBJ), (opts, xiaoai)
 
-# --- Phase B (B1..B8): strictly gated by floating_boot_active (even when Phase A boot_active == 1!) ---
-set_state(1, 0x1FF, 0)
-# Inert when floating_boot_active == 0:
+# --- Phase B: B1 initializes DockStateManager under Phase A boot_active; B2..B8 strictly gated by floating_boot_active ---
+set_state(0, 0x1FF, 0)
 run_to_label("b1_addon_init", "b1_addon_init_proceed", {1: TRUE_OBJ})
 run_to_label("b1_addon_init", "b1_addon_init_fall", {1: FALSE_OBJ})
+
+set_state(1, 0x1FF, 0)
+# B1 is active whenever Phase A Pad Dock is boot-active (even with floating_boot_active == 0):
+run_to_label("b1_addon_init", "b1_addon_init_proceed", {1: FALSE_OBJ})
+# B2..B8 remain inert when floating_boot_active == 0:
 run_to_label("b2_create_win", "b2_create_win_proceed", {1: TRUE_OBJ})
 run_to_label("b2_create_win", "b2_create_win_fall", {1: FALSE_OBJ})
 run_to_label("b3_safe_area", "b3_safe_area_fall", {0: TRUE_OBJ})

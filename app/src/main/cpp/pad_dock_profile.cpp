@@ -401,7 +401,11 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
                     Word(im, slot_fn) == kPrologue0 &&
                     Word(im, slot_fn + 0x60u) == kRet) {
                     mount_closing_site = c1_tbnz;
-                    mount_normal_site = c2_tbnz;
+                    // Mount normal HotseatLayerPad in Slot 3 (isPad, above LauncherBlurLayer)
+                    // rather than Slot 2 (isFold, below LauncherBlurLayer) so Pad Dock stays
+                    // sharp and interactive at the bottom of Pad Recents while RecentsState.onEnter
+                    // slides it below screen when stock Phone Recents is active.
+                    mount_normal_site = c3_tbnz;
                     ++mount_hits;
                     break;
                 }

@@ -401,11 +401,13 @@ kh_pad_calc_hpad:
 kh_pad_calc_hpad_resume:
     nop
 
-// ---- Phase B: In-app Floating Dock (gated strictly by kh_pad_dock_floating_boot_active) ----
+// ---- Phase B: In-app Floating Dock (B1 initializes DockStateManager for Phase A too; B2..B8 strictly Floating Dock) ----
 
 // B1. DockWindowAddon._waitForInitializationAndCreateWindow: tbz w1, #4, proceed
+// Gated by kh_pad_dock_boot_active so DockStateManager initializes even when Floating Dock
+// is off (createHotseatWindow in B2 remains strictly gated by kh_pad_dock_floating_boot_active).
 kh_pad_b1_addon_init:
-    ldr x16, .Lfloating_boot_ptr
+    ldr x16, .Lboot_ptr
     ldar w16, [x16]
     cbnz w16, .Lb1_proceed
     tbz w1, #4, .Lb1_proceed

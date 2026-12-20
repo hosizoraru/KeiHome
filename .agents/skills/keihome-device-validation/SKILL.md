@@ -12,9 +12,9 @@ identities match live inputs. For read-only status and log snapshots, use
 `--serial SERIAL` before the subcommand.
 
 Current managed validation fleet (always re-verify live via `device-inspect.py devices`):
-- **Phone AVD (`hongkong`, `emulator-5584` / legacy `emulator-5580`)**: HyperOS 4.1 (`OS4.0.100.1`), Home `1032`, `1120×2436 @ 480 dpi`, primary touchscreen `/dev/input/event1` (`virtio_input_multi_touch_1`, `0..32767`).
+- **Phone AVD (`hongkong`, `emulator-5584` / legacy `emulator-5580`)**: HyperOS 4.1 (`OS4.0.100.1`), Home `1383` (`versionCode=801031383`, upgraded from `1032`), `1120×2436 @ 480 dpi`, primary touchscreen `/dev/input/event1` (`virtio_input_multi_touch_1`, `0..32767`).
 - **Pad AVD (`yingtian`, `emulator-5582`)**: HyperOS 4.1 (`OS4.0.100.1`), Home `1032` (byte-identical unified APK), `2272×3408 @ 400 dpi`, `ro.build.characteristics=tablet`. Supports `--reload-native`; always verify tablet guards hide/skip Phone-only hooks and UI while keeping shared capabilities intact.
-- **Physical Phone (`pandora`, Xiaomi 17 Pro)**: `OS4.0.10.0.XBLCNXM`, Home `1036`, `1220×2656 @ 520 dpi`. Strictly preserve user layout, theme, palette, and preferences; note `device-inspect.py lspd-log` takes `--scan-lines` / `--pattern` (not `--tail`/`--lines`) and may exit non-zero under physical root-shell limits—fall back to `status`, `tombstones` (`delta == 0`), and bounded tag-filtered `adb -s SERIAL logcat -d -t N -s ...`.
+- **Physical Phone (`pandora`, Xiaomi 17 Pro)**: `OS4.0.10.0.XBLCNXM`, Home `1383` (`versionCode=801031383`), `1220×2656 @ 520 dpi`. Strictly preserve user layout, theme, palette, and preferences; note `device-inspect.py lspd-log` takes `--scan-lines` / `--pattern` (not `--tail`/`--lines`) and may exit non-zero under physical root-shell limits—fall back to `status`, `tombstones` (`delta == 0`), and bounded tag-filtered `adb -s SERIAL logcat -d -t N -s ...`.
 
 For a multi-stage Codex task, pick one reported surface and one exact fixture
 first. Name the observations that would pass or fail the requested device gate;

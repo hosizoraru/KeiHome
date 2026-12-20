@@ -392,7 +392,7 @@ internal object ThemeSupersededIconPruner {
 
   /**
    * Calls native `IThemePCService.deleteResources("Icon", localId)` (Binder opcode 6, verified
-   * identical across Themes 11540..11622). Deletes the Icon sub-resource, its Compound parent
+   * identical across Themes 11540..11670). Deletes the Icon sub-resource, its Compound parent
    * `.mrm`/`.mrc`/`preview/theme/<parentId>/`, and updates `MemoryDataManager`.
    */
   private fun deleteNativeIcon(native: IBinder, localId: String): Boolean {

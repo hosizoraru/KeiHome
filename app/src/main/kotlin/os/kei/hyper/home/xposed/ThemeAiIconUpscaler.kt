@@ -99,7 +99,7 @@ internal object ThemeAiIconUpscaler {
     )
   }
 
-  private data class ReflectedAiUtils(
+  internal data class ReflectedAiUtils(
     val isFeatureSupported: Method?,
     val loadModel: Method,
     val processBuffer: Method,
@@ -413,44 +413,49 @@ internal object ThemeAiIconUpscaler {
     }
   }
 
+  internal fun resolveAiUtilsFromClass(cls: Class<*>): ReflectedAiUtils? {
+    val methods = cls.declaredMethods
+    val featureMatches = methods.filter { method ->
+      Modifier.isPublic(method.modifiers) &&
+        Modifier.isStatic(method.modifiers) &&
+        method.returnType == Boolean::class.javaPrimitiveType &&
+        method.parameterTypes.size == 1 &&
+        method.parameterTypes[0] == Context::class.java
+    }
+    if (featureMatches.size > 1) return null
+    val isFeatureSupported = featureMatches.singleOrNull()
+    val loadModel = methods.singleOrNull { method ->
+      Modifier.isPublic(method.modifiers) &&
+        Modifier.isStatic(method.modifiers) &&
+        method.returnType == Void.TYPE &&
+        method.parameterTypes.size == 1 &&
+        method.parameterTypes[0] == Context::class.java
+    } ?: return null
+    val processBuffer = methods.singleOrNull { method ->
+      Modifier.isPublic(method.modifiers) &&
+        Modifier.isStatic(method.modifiers) &&
+        method.returnType == ByteBuffer::class.java &&
+        method.parameterTypes.size == 1 &&
+        method.parameterTypes[0] == ByteBuffer::class.java
+    } ?: return null
+    val releaseModel = methods.singleOrNull { method ->
+      Modifier.isPublic(method.modifiers) &&
+        Modifier.isStatic(method.modifiers) &&
+        Modifier.isSynchronized(method.modifiers) &&
+        method.returnType == Void.TYPE &&
+        method.parameterTypes.isEmpty()
+    } ?: return null
+    isFeatureSupported?.isAccessible = true
+    loadModel.isAccessible = true
+    processBuffer.isAccessible = true
+    releaseModel.isAccessible = true
+    return ReflectedAiUtils(isFeatureSupported, loadModel, processBuffer, releaseModel)
+  }
+
   private fun resolveAiUtils(loader: ClassLoader): ReflectedAiUtils? {
     cachedUtils?.let { (ref, utils) -> if (ref.get() === loader) return utils }
     val resolved = runCatching {
-      val cls = Class.forName(UTILS_CLASS, false, loader)
-      val methods = cls.declaredMethods
-      val isFeatureSupported = methods.firstOrNull { method ->
-        Modifier.isPublic(method.modifiers) &&
-          Modifier.isStatic(method.modifiers) &&
-          method.returnType == Boolean::class.javaPrimitiveType &&
-          method.parameterTypes.size == 1 &&
-          method.parameterTypes[0] == Context::class.java
-      }
-      val loadModel = methods.firstOrNull { method ->
-        Modifier.isPublic(method.modifiers) &&
-          Modifier.isStatic(method.modifiers) &&
-          method.returnType == Void.TYPE &&
-          method.parameterTypes.size == 1 &&
-          method.parameterTypes[0] == Context::class.java
-      } ?: return@runCatching null
-      val processBuffer = methods.firstOrNull { method ->
-        Modifier.isPublic(method.modifiers) &&
-          Modifier.isStatic(method.modifiers) &&
-          method.returnType == ByteBuffer::class.java &&
-          method.parameterTypes.size == 1 &&
-          method.parameterTypes[0] == ByteBuffer::class.java
-      } ?: return@runCatching null
-      val releaseModel = methods.firstOrNull { method ->
-        Modifier.isPublic(method.modifiers) &&
-          Modifier.isStatic(method.modifiers) &&
-          Modifier.isSynchronized(method.modifiers) &&
-          method.returnType == Void.TYPE &&
-          method.parameterTypes.isEmpty()
-      } ?: return@runCatching null
-      isFeatureSupported?.isAccessible = true
-      loadModel.isAccessible = true
-      processBuffer.isAccessible = true
-      releaseModel.isAccessible = true
-      ReflectedAiUtils(isFeatureSupported, loadModel, processBuffer, releaseModel)
+      resolveAiUtilsFromClass(Class.forName(UTILS_CLASS, false, loader))
     }.getOrNull()
     if (resolved != null) cachedUtils = WeakReference(loader) to resolved
     return resolved

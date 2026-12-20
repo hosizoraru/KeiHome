@@ -1,8 +1,11 @@
 package os.kei.hyper.home.xposed
 
+import android.content.Context
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -67,5 +70,41 @@ class ThemeAiIconUpscalerTest {
       assertTrue(((argb ushr 8) and 0xFF) in 126..130)
       assertTrue((argb and 0xFF) in 189..193)
     }
+  }
+
+  private object ValidAiUtilsFixture {
+    @JvmStatic fun f7l8(context: Context): Boolean = true
+    @JvmStatic @Synchronized fun s(context: Context) = Unit
+    @JvmStatic @Synchronized fun q(buffer: ByteBuffer): ByteBuffer = buffer
+    @JvmStatic @Synchronized fun ld6() = Unit
+  }
+
+  private object AmbiguousLoadAiUtilsFixture {
+    @JvmStatic fun f7l8(context: Context): Boolean = true
+    @JvmStatic @Synchronized fun s(context: Context) = Unit
+    @JvmStatic fun extra(context: Context) = Unit
+    @JvmStatic @Synchronized fun q(buffer: ByteBuffer): ByteBuffer = buffer
+    @JvmStatic @Synchronized fun ld6() = Unit
+  }
+
+  private object AmbiguousFeatureAiUtilsFixture {
+    @JvmStatic fun f7l8(context: Context): Boolean = true
+    @JvmStatic fun otherCheck(context: Context): Boolean = false
+    @JvmStatic @Synchronized fun s(context: Context) = Unit
+    @JvmStatic @Synchronized fun q(buffer: ByteBuffer): ByteBuffer = buffer
+    @JvmStatic @Synchronized fun ld6() = Unit
+  }
+
+  @Test
+  fun resolveAiUtilsFromClass_resolvesUniqueMethodsAndFailsClosedOnAmbiguity() {
+    val resolved = ThemeAiIconUpscaler.resolveAiUtilsFromClass(ValidAiUtilsFixture::class.java)
+    assertNotNull(resolved)
+    assertEquals("f7l8", resolved?.isFeatureSupported?.name)
+    assertEquals("s", resolved?.loadModel?.name)
+    assertEquals("q", resolved?.processBuffer?.name)
+    assertEquals("ld6", resolved?.releaseModel?.name)
+
+    assertNull(ThemeAiIconUpscaler.resolveAiUtilsFromClass(AmbiguousLoadAiUtilsFixture::class.java))
+    assertNull(ThemeAiIconUpscaler.resolveAiUtilsFromClass(AmbiguousFeatureAiUtilsFixture::class.java))
   }
 }

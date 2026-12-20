@@ -10,6 +10,9 @@ production does not select a contract by an OEM version number.
 | 11.5.4.1 / 11541 | `.artifacts/inputs/themes/Themes-11541.apk` | `65db2e6521e3059a36e2e4fab3a97f31ab711a0dbd483235088079ace1f44fc3` | 11 / 11 (historical) |
 | 11.5.6.0 / 11560 | `.artifacts/inputs/themes/Themes-11560.apk` | `cbae7d380763a4d7844c33a53852ac4b4e77bee7b70a86646e142b79fca047fa` | 12 / 12 |
 | 11.6.0.0 / 11600 | `.artifacts/inputs/themes/Themes-11600.apk` | `60020e69a2c8aa8adc98e1fa4fc81bcef5a1f1637a56860f49f967bf85119f68` | 12 / 12 |
+| 11.6.2.2 / 11622 | `.artifacts/inputs/themes/Themes-11622.apk` | `9898efd265886aad1aa50dddbfc5977dc13450c77c1021f009ee75d6699c1ec4` | 13 / 13 |
+| 11.6.5.0 / 11650 | `.artifacts/inputs/themes/Themes-11650.apk` | `46c34957cc406cedf7b20d0328c79c4df131e8a3a966a6ca6762228af5f1e67f` | 13 / 13 |
+| 11.6.7.0 / 11670 | `.artifacts/inputs/themes/Themes-11670.apk` | `c4745e92cfac5c3c6a020cc606429da4c9e2cca197f6fa94d4cbab7d03faa36c` | 13 / 13 |
 
 The user-provided 11.5.6.0 APK was moved from Downloads to the path above,
 preserving its bytes; 11.6.0.0 was copied into `.artifacts/inputs/themes/Themes-11600.apk`.
@@ -269,3 +272,51 @@ compatibility and surfaced targeted runtime hardening:
   - Note: live icon-pack import and auto-apply were not triggered on `pandora` to preserve the
     device's active theme and launcher state; API 102 hot reload of `com.android.thememanager`
     `11.6.2.2` (`11622`) was verified in place after installing the clean Release APK.
+
+## Themes 11.6.5.0 (11650) & 11.6.7.0 (11670) audit and 7-version verification (December 20)
+
+DexSQL inspection of `com.android.thememanager` `11.6.7.0` (`versionCode=11670`,
+`minSdkVersion=34`, `targetSdkVersion=35`, `compileSdkVersion=36`, 6 DEX files, `78,596,338` bytes,
+SHA-256 `c4745e92cfac5c3c6a020cc606429da4c9e2cca197f6fa94d4cbab7d03faa36c`, signing cert
+`c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`, retained at
+`.artifacts/inputs/themes/Themes-11670.apk`) against `11.6.5.0` (`11650`, SHA-256
+`46c34957cc406cedf7b20d0328c79c4df131e8a3a966a6ca6762228af5f1e67f`, pulled from `hongkong` Phone
+AVD and retained at `.artifacts/inputs/themes/Themes-11650.apk`):
+
+- **Bytecode & manifest diff (`11650` -> `11670`)**:
+  - All 13/13 `ThemeImportProfile` roles have 100% identical descriptors, access flags,
+    instruction counts, and raw `opcode_hex`.
+  - All 164 methods across `ThemePCService`, `IThemePCService$Stub` (opcodes `2`
+    `importResource`, `5` `getLocalResources`, `6` `deleteResources`), `ThemeProvider`
+    (`getUsingIconInfo`/`isDefaultIcon`), `ThemeRuntimeDataProvider` (`icons` projection),
+    `ResourceRightsHelper`, `ResourceApplyHelper` (`args[8]` = `withRelateResource`),
+    `DrmService` (`GettingRightsResponse(int)` + `RIGHTS_SUCCESS = 100000`),
+    `ApplyValidateThemeTask` (single `Set` + single `Resource`), `ApplyThemeTask`
+    (`ThemeStatus.status = 98`), and `ThemeApplyUtils` are unchanged.
+  - All 163 methods across `com.android.thememanager.aiicon.*` and
+    `com.xiaomi.taiyi.api.iconisr.*`, `MiuiModIconService` (`com.miui.icon.IMiuiModIcon`, return
+    codes `0`/`-3`, process `com.android.thememanager.aiicon`), SharedPreferences exclusion keys
+    (`ai_hd_icon_cloud`/`cloudBlacklist`, `ai_hd_icon`/`secretCodeBlacklist`), and the 38-package
+    hardcoded blacklist `a9` are unchanged.
+  - The sole delta in `ThemeImportManager` (`fu4`, `o1t`) adds `ThemeLogger` persistent file
+    logging with no behavioral change.
+- **Runtime hardening**:
+  - `ThemeAiIconUpscaler.resolveAiUtilsFromClass` switched from `firstOrNull` to fail-closed
+    uniqueness checks (`singleOrNull` for `loadModel`/`processBuffer`/`releaseModel`, and
+    rejecting `> 1` matches for optional `isFeatureSupported`) with unit test coverage in
+    `ThemeAiIconUpscalerTest`.
+- **7-version AVD verification & live runtime acceptance (`hongkong` / `emulator-5584`, `OS4.0.100.1`, SDK 37)**:
+  - Updated `com.android.thememanager` in place on `hongkong` from `11.6.5.0` (`11650`) to
+    `11.6.7.0` (`11670`).
+  - `ThemeImportProfileDeviceTest` passed `OK (2 tests)` in `4.038s` across all 7 real Themes
+    APKs (`11540`..`11650` + live installed `11670`, `399–790 ms` per APK, `610 ms` on `11670`)
+    and refused an unrelated APK.
+  - Clean Release deployment (`124001419 -> 124001420`) succeeded via API 102 hot reload across
+    all 10 observed targets (`failed=0, unknown=0`), including live `com.android.thememanager`
+    `11.6.7.0` (PID `17159`: `Installed private Themes import and converted-icon approval hooks`,
+    `794 ms`).
+  - Live `ThemeProvider` (`getUsingIconInfo`, `isDefaultIcon`), `ThemeRuntimeDataProvider`
+    (`icons`), `ThemePcBridge` (`READ_AI_ICON_EXCLUSIONS` -> `Loaded OEM AI HD icon exclusions:
+    cloud=0 secret=0`), and `AiHdIcon` Taiyi NPU environment probe all succeeded on `11.6.7.0`
+    with `tombstones delta == 0` and an empty crash buffer. Note: full end-to-end MTZ import +
+    auto-apply mutation was not re-triggered to preserve the AVD's existing applied pack.

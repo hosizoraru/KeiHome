@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -246,7 +247,9 @@ private fun SearchCapsuleAppPickerSheet(
   val queryState = rememberTextFieldState()
   var apps by remember { mutableStateOf<List<LaunchableAppEntry>>(emptyList()) }
   LaunchedEffect(show) {
-    if (!show || apps.isNotEmpty()) return@LaunchedEffect
+    if (!show) return@LaunchedEffect
+    queryState.clearText()
+    if (apps.isNotEmpty()) return@LaunchedEffect
     apps = withContext(Dispatchers.IO) {
       val pm = context.packageManager
       val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)

@@ -8,6 +8,7 @@
 #include "pad_recents_options.h"
 #include "small_folder_scale.h"
 #include "drawer_background.h"
+#include "maml_hd_scale.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -95,6 +96,11 @@ uint32_t kh_small_folder_scale_installed = 0u;
 uint32_t kh_small_folder_scale_pct = kNativeSmallFolderScaleDefaultPct;
 uint32_t kh_drawer_bg_installed = 0u;
 uint32_t kh_drawer_bg_options = 0u;
+uint32_t kh_maml_hd_scale_installed = 0u;
+uint32_t kh_maml_hd_scale_mode = kNativeMamlHdScaleSystem;
+uint32_t kh_search_capsule_installed = 0u;
+uint32_t kh_search_capsule_enabled = 0u;
+int32_t kh_search_capsule_eventfd = -1;
 }
 
 namespace {
@@ -148,6 +154,8 @@ struct PolicyState {
     uint64_t pad_recents_expires_at;
     uint64_t small_folder_scale_expires_at;
     uint64_t drawer_bg_expires_at;
+    uint64_t maml_hd_scale_expires_at;
+    uint64_t search_capsule_expires_at;
 };
 
 struct RequestHeader {
@@ -233,6 +241,12 @@ uint32_t InstalledCapabilities() {
     const uint32_t drawer_bg =
         __atomic_load_n(&kh_drawer_bg_installed, __ATOMIC_ACQUIRE) == 1u
             ? kNativeDrawerBackgroundCapability : 0u;
+    const uint32_t maml_hd_scale =
+        __atomic_load_n(&kh_maml_hd_scale_installed, __ATOMIC_ACQUIRE) == 1u
+            ? kNativeMamlHdScaleCapability : 0u;
+    const uint32_t search_capsule =
+        __atomic_load_n(&kh_search_capsule_installed, __ATOMIC_ACQUIRE) == 1u
+            ? kNativeSearchCapsuleCapability : 0u;
     const uint32_t label_badge_dimming = __atomic_load_n(&kh_label_badge_dimming_installed, __ATOMIC_ACQUIRE)
             ? kNativeLabelBadgeDimmingCapability : 0u;
     const uint32_t groups = labels ? __atomic_load_n(&kh_appearance_installed, __ATOMIC_ACQUIRE) : 0u;
@@ -240,7 +254,8 @@ uint32_t InstalledCapabilities() {
             groups == 1u ? kAppearanceCapability : 0u;
     return appearance | label_badge_dimming | monet | materials | labels | dock | glass | wallpaper_reconnect |
             icon_dimming | maml_zip_share | maml_zip_release | bg_thread_priority | folder_blur | drawer_blur | drawer_idle | carousel_idle |
-            pad_dock | pad_recents | recents_white_backing | small_folder_scale | drawer_bg;
+            pad_dock | pad_recents | recents_white_backing | small_folder_scale | drawer_bg |
+            maml_hd_scale | search_capsule;
 }
 
 uint32_t GreetingCapabilities() {
@@ -328,6 +343,9 @@ bool ValidateSmallFolderScale(const RequestHeader& h) {
 }
 bool ValidateDrawerBackground(const RequestHeader& h) {
     return ValidDrawerBackgroundOptions(h.foreground) && h.background == 0u && h.count == 0u;
+}
+bool ValidateMamlHdScale(const RequestHeader& h) {
+    return ValidMamlHdScaleMode(h.foreground) && h.background == 0u && h.count == 0u;
 }
 
 const CommandSpec* FindCommandSpec(uint32_t opcode);
@@ -553,6 +571,12 @@ void DisableSmallFolderScale() {
 void DisableDrawerBackground() {
     __atomic_store_n(&kh_drawer_bg_options, uint32_t{0}, __ATOMIC_RELEASE);
 }
+void DisableMamlHdScale() {
+    __atomic_store_n(&kh_maml_hd_scale_mode, kNativeMamlHdScaleSystem, __ATOMIC_RELEASE);
+}
+void DisableSearchCapsule() {
+    __atomic_store_n(&kh_search_capsule_enabled, uint32_t{0}, __ATOMIC_RELEASE);
+}
 
 void DisableBgThreadPriority() {
 #if defined(__ANDROID__)
@@ -584,6 +608,8 @@ constexpr PolicyFeatureSlot kPolicyFeatureSlots[] = {
     {&PolicyState::pad_recents_expires_at, &kh_pad_recents_installed, DisablePadRecents},
     {&PolicyState::small_folder_scale_expires_at, &kh_small_folder_scale_installed, DisableSmallFolderScale},
     {&PolicyState::drawer_bg_expires_at, &kh_drawer_bg_installed, DisableDrawerBackground},
+    {&PolicyState::maml_hd_scale_expires_at, &kh_maml_hd_scale_installed, DisableMamlHdScale},
+    {&PolicyState::search_capsule_expires_at, &kh_search_capsule_installed, DisableSearchCapsule},
 };
 
 void MaintainPolicy(PolicyState* state, uint64_t now) {
@@ -760,6 +786,19 @@ bool CommitDrawerBackgroundCommand(PolicyState* state, const RequestHeader& head
     __atomic_store_n(&kh_drawer_bg_options, header.foreground, __ATOMIC_RELEASE);
     return true;
 }
+bool CommitMamlHdScaleCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
+    state->maml_hd_scale_expires_at = header.foreground != kNativeMamlHdScaleSystem
+            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    __atomic_store_n(&kh_maml_hd_scale_mode, header.foreground, __ATOMIC_RELEASE);
+    return true;
+}
+bool CommitSearchCapsuleCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
+    const uint32_t enabled = header.foreground == 1u ? 1u : 0u;
+    state->search_capsule_expires_at = enabled != 0u
+            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    __atomic_store_n(&kh_search_capsule_enabled, enabled, __ATOMIC_RELEASE);
+    return true;
+}
 
 bool CommitBgThreadPriorityCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
     const bool enabled = header.foreground == 1u;
@@ -820,6 +859,10 @@ constexpr CommandSpec kCommandSpecs[] = {
      CommitSmallFolderScaleCommand},
     {kNativeDrawerBackgroundCommand, kNativeDrawerBackgroundCapability, ValidateDrawerBackground,
      CommitDrawerBackgroundCommand},
+    {kNativeMamlHdScaleCommand, kNativeMamlHdScaleCapability, ValidateMamlHdScale,
+     CommitMamlHdScaleCommand},
+    {kNativeSearchCapsuleCommand, kNativeSearchCapsuleCapability, ValidateThemeMaterials,
+     CommitSearchCapsuleCommand},
 
 };
 
@@ -1099,6 +1142,37 @@ uint64_t NowNs() {
 
 enum class WaitResult { Ready, Timeout, Failed };
 
+void DispatchSearchCapsuleLaunch() {
+#if defined(__ANDROID__)
+    constexpr transaction_code_t kSearchCapsuleAction = 0x4b484fu;
+    constexpr int32_t kSearchCapsuleRequestKind = 3;
+    ChannelStage stage = kChannelNoService;
+    AIBinder* service = AcquireAssociatedPackageBinder(&stage);
+    if (service == nullptr) return;
+    AParcel* request = nullptr;
+    AParcel* reply = nullptr;
+    if (AIBinder_prepareTransaction(service, &request) == STATUS_OK &&
+            AParcel_writeInt32(request, kNativeMonetMagic) == STATUS_OK &&
+            AParcel_writeInt32(request, kNativeMonetProtocolVersion) == STATUS_OK &&
+            AParcel_writeInt32(request, static_cast<int32_t>(getuid())) == STATUS_OK &&
+            AParcel_writeInt32(request, kSearchCapsuleRequestKind) == STATUS_OK) {
+        AIBinder_transact(service, kSearchCapsuleAction, &request, &reply, 0);
+    }
+    if (request != nullptr) AParcel_delete(request);
+    if (reply != nullptr) AParcel_delete(reply);
+    AIBinder_decStrong(service);
+#endif
+}
+
+void DrainSearchCapsuleEventfd(int efd) {
+    if (efd < 0) return;
+    uint64_t count = 0u;
+    const ssize_t n = read(efd, &count, sizeof(count));
+    if (n == static_cast<ssize_t>(sizeof(count)) && count > 0u) {
+        DispatchSearchCapsuleLaunch();
+    }
+}
+
 WaitResult WaitForFd(int fd, short events, uint64_t deadline,
                      PolicyState* policies) {
     for (;;) {
@@ -1117,15 +1191,23 @@ WaitResult WaitForFd(int fd, short events, uint64_t deadline,
         }
         const int timeout = static_cast<int>(
                 (wake - now + kNanosecondsPerMs - 1u) / kNanosecondsPerMs);
-        pollfd descriptor{fd, events, 0};
-        const int result = poll(&descriptor, 1u, timeout);
+        const int efd = __atomic_load_n(&kh_search_capsule_eventfd, __ATOMIC_ACQUIRE);
+        pollfd fds[2] = {
+            {fd, events, 0},
+            {efd, POLLIN, 0},
+        };
+        const nfds_t nfds = efd >= 0 ? 2u : 1u;
+        const int result = poll(fds, nfds, timeout);
         if (result < 0 && errno == EINTR) continue;
         if (result < 0) return WaitResult::Failed;
         if (result == 0) continue;
+        if (nfds == 2u && (fds[1].revents & POLLIN) != 0) {
+            DrainSearchCapsuleEventfd(efd);
+        }
         // A peer can close after sending its request: drain readable bytes even
         // when POLLHUP is also set, then let recv report EOF on an incomplete one.
-        if ((descriptor.revents & events) != 0) return WaitResult::Ready;
-        if ((descriptor.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
+        if ((fds[0].revents & events) != 0) return WaitResult::Ready;
+        if ((fds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
             return WaitResult::Failed;
         }
     }
@@ -1341,9 +1423,18 @@ void* PolicyWorker(void* data) {
             if (attempt.reply_status == kBrokerStatusBusy) retry_ms = kMinPolicyRetryMs;
             const uint64_t delay_ns = NextMaintenanceWake(&server->policies,
                     after_request + retry_ms * kNanosecondsPerMs) - after_request;
-            timespec delay{static_cast<time_t>(delay_ns / 1000000000u),
-                           static_cast<long>(delay_ns % 1000000000u)};
-            nanosleep(&delay, nullptr);
+            const int efd = __atomic_load_n(&kh_search_capsule_eventfd, __ATOMIC_ACQUIRE);
+            if (efd >= 0) {
+                pollfd wake_fd{efd, POLLIN, 0};
+                const int wait_ms = static_cast<int>((delay_ns + kNanosecondsPerMs - 1u) / kNanosecondsPerMs);
+                if (poll(&wake_fd, 1u, wait_ms) > 0 && (wake_fd.revents & POLLIN) != 0) {
+                    DrainSearchCapsuleEventfd(efd);
+                }
+            } else {
+                timespec delay{static_cast<time_t>(delay_ns / 1000000000u),
+                               static_cast<long>(delay_ns % 1000000000u)};
+                nanosleep(&delay, nullptr);
+            }
             retry_ms = NextPolicyRetryMs(retry_ms, attempt.reply_status);
         }
     }

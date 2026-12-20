@@ -32,6 +32,12 @@ add_library(keihome_hyos_lsp SHARED
     drawer_background_profile.cpp
     drawer_background.cpp
     drawer_background.S
+    maml_hd_scale_profile.cpp
+    maml_hd_scale.cpp
+    maml_hd_scale.S
+    search_capsule_profile.cpp
+    search_capsule.cpp
+    search_capsule.S
     icon_highlight_hooks.cpp
     icon_highlight_bridge.S
     icon_dimming_profile.cpp

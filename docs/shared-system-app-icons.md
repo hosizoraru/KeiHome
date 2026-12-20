@@ -266,6 +266,32 @@ and Bilibili checks used selected DEX files from the installed packages.
 The launcher is outside this pass. Version labels and obfuscated class names
 are evidence only and do not select runtime hooks.
 
+## SecurityCenter 14.2.1 / 14.2.2-261216.0.1 audit (2026-12-20)
+
+DexSQL comparison of `com.miui.securitycenter` `14.2.2-261216.0.1` (`versionCode=40001422`,
+`minSdk=26`, `targetSdk=36`, `compileSdk=36`, 4 DEX files, `67,766,270` bytes, SHA-256
+`2944513c6d0ccc135e1e46bbf68f72dcdbc8ac98940ea632daa31e3e26a1705f`, MIUI V3 signer
+`c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`, retained at
+`.artifacts/inputs/securitycenter/安全服务_14.2.2-261216.0.1-2944513c6d0c/securitycenter.apk`)
+against `14.2.1-261211.0.1` (`40001421`, SHA-256 `fc17ccabb2c1c9cdc90788271838fb8736f773f6e84fb22fea7abf8e9c526e6d`):
+
+- **Sidebar profile & MAML entry**: All 33 `pkg_icon://` + `pkg_icon_xspace://` seeds, all 400
+  `com.miui.dock.*` / `com.miui.gamebooster.windowmanager.*` classes, all 11 sidebar profile
+  methods (`Lv7/a;->H`, `Lv7/m;->v`, `Model$App;->n`, `Lz7/c;->e`, `Lz7/c;->g`, `w0->{e,g,a}`,
+  `Lvl/e->{h,i,b}` — byte-identical `opcode_hex`), resource `id/icon_view` (`0x7f0b05f4`), and
+  the `AppIconsHelper.getIconDrawable(..., long)` dispatch chain are unchanged.
+- **Passive UID 1000 workers**: Manifest inspection surfaced two additional `android.uid.system`
+  background processes (`com.miui.securitycenter.cache` for `CacheService` and
+  `com.miui.securitycenter.bootaware` for `SimLockMonitorService`/`BootCompleteReceiver`). Both
+  were added to `isPassiveSystemWorker` in `ReloadProcess.kt` so API 102 passive DEX retirement
+  covers every UID 1000 SecurityCenter worker without marking them as active hook owners or
+  auto-recovery targets.
+- **Isolated device matrix (no installation)**: `HyperOsSidebarMatrixDeviceTest` passed
+  `OK (1 test)` in `4.47s` on `hongkong` (`emulator-5584`, leaving installed `14.2.1` untouched)
+  across `13.8.0`, `13.8.1`, `14.2.1`, and `14.2.2-261216.0.1` in isolated `PathClassLoader`s,
+  alongside `HyperOsSidebarProfileDeviceTest` (`OK (7 tests)` in `1.298s`). Live visual
+  acceptance on an installed `14.2.2` host remains outside this theoretical-adaptation pass.
+
 ### Weather notification ownership on HyperOS 4
 
 On pandora OS4.0.10.0, SystemUI's IconManager can use NotifSmallIcon

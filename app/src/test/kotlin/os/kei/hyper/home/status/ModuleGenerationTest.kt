@@ -21,7 +21,8 @@ class ModuleGenerationTest {
     for (process in listOf("com.miui.securitycenter", "com.miui.securitycenter:ui", "tv.danmaku.bili",
       "com.android.settings", "com.android.systemui", "com.android.thememanager", "com.android.intentresolver"))
       assertTrue(process, ownsReloadableJava(process, 10324))
-    for (process in listOf("com.miui.securitycenter:cache", "com.miui.securitycenter.remote",
+    for (process in listOf("com.miui.securitycenter:cache", "com.miui.securitycenter.cache",
+      "com.miui.securitycenter.bootaware", "com.miui.securitycenter.remote",
       "com.miui.securitycenter.power", "com.android.thememanager.aiicon",
       "com.android.settings:provider", "com.android.settings:remote",
       "tv.danmaku.bili:download", "tv.danmaku.bili:web", "com.miui.home", "system:ui", "unrelated"))
@@ -42,7 +43,8 @@ class ModuleGenerationTest {
   }
 
   @Test fun passiveSystemWorkersRetireWithoutBecomingAutoRecoveryTargets() {
-    for (process in listOf("com.miui.securitycenter:cache", "com.miui.securitycenter.remote",
+    for (process in listOf("com.miui.securitycenter:cache", "com.miui.securitycenter.cache",
+      "com.miui.securitycenter.bootaware", "com.miui.securitycenter.remote",
       "com.miui.securitycenter.power")) {
       assertTrue(isPassiveSystemWorker(process, 1000))
       assertFalse(isPassiveSystemWorker(process, 10342))

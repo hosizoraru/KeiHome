@@ -1,11 +1,16 @@
 # Native launcher compatibility matrix
 
+The latest Phone fixture is **1383** (2026-12-21),
+`RELEASE-8.01.03.1383-261207-12101349-R` (`versionCode=801031383`), bringing the
+retained launcher inventory to 23 builds. See the
+[1036 to 1383 full delta teardown](launcher-1383-delta.md) and
+[1383 adaptation, hongkong acceptance, and feature opportunities](launcher-1383-compatibility.md).
+
 HyperOS 4.1 (`OS4.0.100.1`, Android 17 / API 37) Phone + Pad AVDs ship unified
-fixture **1032** (`RELEASE-8.01.03.1032-261123-12102056-R`), bringing the
-retained launcher inventory to 22 builds and extending shared native support
-(excluding Phone-only Dock injection and Search Capsule) to unified HyperOS 4
-Pad launchers while keeping legacy `pad-5490` fail-closed. See the
-[HyperOS 4.1 & 1032 Phone/Pad compatibility record](launcher-1032-hyperos41-compatibility.md).
+fixture **1032** (`RELEASE-8.01.03.1032-261123-12102056-R`), extending shared
+native support (excluding Phone-only Dock injection and Search Capsule) to
+unified HyperOS 4 Pad launchers while keeping legacy `pad-5490` fail-closed.
+See the [HyperOS 4.1 & 1032 Phone/Pad compatibility record](launcher-1032-hyperos41-compatibility.md).
 
 The latest Phone fixture is **1036** (2026-12-15),
 `RELEASE-8.01.03.1036-261123-12141725-R`, bringing the retained Phone inventory

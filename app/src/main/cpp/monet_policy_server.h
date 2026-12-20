@@ -32,6 +32,8 @@ constexpr uint32_t kNativePadDockActiveCapability = 1u << 23u;
 constexpr uint32_t kNativePadDockFloatingCapability = 1u << 24u;
 constexpr uint32_t kNativePadDockFloatingActiveCapability = 1u << 25u;
 constexpr uint32_t kNativePadRecentsCapability = 1u << 26u;
+constexpr uint32_t kNativeSmallFolderScaleCapability = 1u << 27u;
+constexpr uint32_t kNativeDrawerBackgroundCapability = 1u << 28u;
 constexpr uint32_t kNativePersistentChannelCapability = 8192u;
 constexpr uint32_t kNativeRecentsWhiteBackingCapability = 16384u;
 constexpr uint32_t kNativeMonetMaxPackages = 512u;
@@ -55,6 +57,8 @@ constexpr uint32_t kNativeDrawerIdleCommand = 17u;
 constexpr uint32_t kNativeCarouselIdleCommand = 18u;
 constexpr uint32_t kNativePadDockCommand = 19u;
 constexpr uint32_t kNativePadRecentsCommand = 20u;
+constexpr uint32_t kNativeSmallFolderScaleCommand = 21u;
+constexpr uint32_t kNativeDrawerBackgroundCommand = 22u;
 constexpr uint32_t kNativeIconDimmingMinBrightness = 128u;
 constexpr uint32_t kNativeIconDimmingMaxBrightness = 255u;
 // Command 8 word 4: logical dp * 256; zero selects the native fallback.
@@ -157,6 +161,10 @@ extern uint32_t kh_pad_recents_enabled;
 extern uint32_t kh_pad_recents_revision;
 extern uint32_t kh_pad_recents_applied;
 extern uint32_t kh_recents_white_backing_installed;
+extern uint32_t kh_small_folder_scale_installed;
+extern uint32_t kh_small_folder_scale_pct;
+extern uint32_t kh_drawer_bg_installed;
+extern uint32_t kh_drawer_bg_options;
 }
 
 // Reader ABI, including the null-pointer path:

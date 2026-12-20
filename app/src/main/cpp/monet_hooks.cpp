@@ -19,6 +19,8 @@
 #include "dock_glass_refresh.h"
 #include "pad_dock.h"
 #include "pad_recents.h"
+#include "small_folder_scale.h"
+#include "drawer_background.h"
 #include "launcher_form_factor.h"
 #include "verified_elf_image.h"
 
@@ -122,6 +124,8 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
     MamlIconUpdate iconUpdate{};
     PadDockSites pad_dock{};
     PadRecentsSites pad_recents{};
+    SmallFolderScaleSites small_folder_scale{};
+    DrawerBackgroundSites drawer_bg{};
     const bool first_discovery =
             verified.valid && g_shared_discovery_attempted.exchange(1, std::memory_order_acq_rel) == 0;
     if (first_discovery) {
@@ -131,6 +135,8 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
         blur = ResolveTransitionBlur(index);
         carousel = ResolveCarouselIdle(index);
         iconUpdate = ResolveMamlIconUpdate(index);
+        small_folder_scale = ResolveSmallFolderScale(index);
+        drawer_bg = ResolveDrawerBackground(index);
         LauncherLabelProfile state{};
         DockGlassRefreshProfile refresh{};
         const char* why = nullptr;
@@ -195,6 +201,14 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
         InstallTransitionBlur(verified.HighlightView(), blur);
         InstallCarouselIdle(verified.HighlightView(), carousel);
         InstallMamlIconUpdate(verified.HighlightView(), iconUpdate);
+        if (small_folder_scale && !InstallSmallFolderScale(verified.HighlightView(), small_folder_scale)) {
+            __android_log_print(ANDROID_LOG_WARN, "KeiHomeMaterial",
+                    "1x1 small folder scale installation failed");
+        }
+        if (drawer_bg && !InstallDrawerBackground(verified.HighlightView(), drawer_bg)) {
+            __android_log_print(ANDROID_LOG_WARN, "KeiHomeMaterial",
+                    "Drawer background installation failed");
+        }
         if (!tablet && pad_dock) {
             const uint32_t bootstrap = FetchPadDockBootstrapConfig();
             if (!InstallPadDock(verified.HighlightView(), pad_dock, bootstrap)) {
@@ -230,9 +244,11 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
     const bool carousel_idle = __atomic_load_n(&kh_carousel_idle_installed, __ATOMIC_ACQUIRE) != 0u;
     const bool pad_dock_installed = __atomic_load_n(&kh_pad_dock_installed, __ATOMIC_ACQUIRE) != 0u;
     const bool pad_recents_installed = __atomic_load_n(&kh_pad_recents_installed, __ATOMIC_ACQUIRE) != 0u;
+    const bool sfs_installed = __atomic_load_n(&kh_small_folder_scale_installed, __ATOMIC_ACQUIRE) != 0u;
+    const bool dbg_installed = __atomic_load_n(&kh_drawer_bg_installed, __ATOMIC_ACQUIRE) != 0u;
     if (!(monet || highlight || labels || dock || glass || icon_dimming || recents_wb_installed ||
             folder_blur || drawer_blur || drawer_idle || carousel_idle || pad_dock_installed ||
-            pad_recents_installed)) {
+            pad_recents_installed || sfs_installed || dbg_installed)) {
         __android_log_print(ANDROID_LOG_INFO, "KeiHomeMonet",
                 "No native feature contract admitted; status-only transport requested");
     }

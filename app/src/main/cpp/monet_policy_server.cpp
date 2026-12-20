@@ -6,6 +6,8 @@
 #include "launcher_glass_policy.h"
 #include "pad_dock_options.h"
 #include "pad_recents_options.h"
+#include "small_folder_scale.h"
+#include "drawer_background.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -89,6 +91,10 @@ uint32_t kh_pad_recents_enabled = 0u;
 uint32_t kh_pad_recents_revision = 0u;
 uint32_t kh_pad_recents_applied = 0u;
 uint32_t kh_recents_white_backing_installed = 0u;
+uint32_t kh_small_folder_scale_installed = 0u;
+uint32_t kh_small_folder_scale_pct = kNativeSmallFolderScaleDefaultPct;
+uint32_t kh_drawer_bg_installed = 0u;
+uint32_t kh_drawer_bg_options = 0u;
 }
 
 namespace {
@@ -140,6 +146,8 @@ struct PolicyState {
     uint64_t drawer_idle_expires_at;
     uint64_t carousel_idle_expires_at;
     uint64_t pad_recents_expires_at;
+    uint64_t small_folder_scale_expires_at;
+    uint64_t drawer_bg_expires_at;
 };
 
 struct RequestHeader {
@@ -219,6 +227,12 @@ uint32_t InstalledCapabilities() {
     const uint32_t recents_white_backing =
         __atomic_load_n(&kh_recents_white_backing_installed, __ATOMIC_ACQUIRE) == 1u
             ? kNativeRecentsWhiteBackingCapability : 0u;
+    const uint32_t small_folder_scale =
+        __atomic_load_n(&kh_small_folder_scale_installed, __ATOMIC_ACQUIRE) == 1u
+            ? kNativeSmallFolderScaleCapability : 0u;
+    const uint32_t drawer_bg =
+        __atomic_load_n(&kh_drawer_bg_installed, __ATOMIC_ACQUIRE) == 1u
+            ? kNativeDrawerBackgroundCapability : 0u;
     const uint32_t label_badge_dimming = __atomic_load_n(&kh_label_badge_dimming_installed, __ATOMIC_ACQUIRE)
             ? kNativeLabelBadgeDimmingCapability : 0u;
     const uint32_t groups = labels ? __atomic_load_n(&kh_appearance_installed, __ATOMIC_ACQUIRE) : 0u;
@@ -226,7 +240,7 @@ uint32_t InstalledCapabilities() {
             groups == 1u ? kAppearanceCapability : 0u;
     return appearance | label_badge_dimming | monet | materials | labels | dock | glass | wallpaper_reconnect |
             icon_dimming | maml_zip_share | maml_zip_release | bg_thread_priority | folder_blur | drawer_blur | drawer_idle | carousel_idle |
-            pad_dock | pad_recents | recents_white_backing;
+            pad_dock | pad_recents | recents_white_backing | small_folder_scale | drawer_bg;
 }
 
 uint32_t GreetingCapabilities() {
@@ -308,6 +322,12 @@ bool ValidatePadDock(const RequestHeader& h) {
 }
 bool ValidatePadRecents(const RequestHeader& h) {
     return ValidPadRecentsOptions(h.foreground) && h.background == 0u && h.count == 0u;
+}
+bool ValidateSmallFolderScale(const RequestHeader& h) {
+    return ValidSmallFolderScalePct(h.foreground) && h.background == 0u && h.count == 0u;
+}
+bool ValidateDrawerBackground(const RequestHeader& h) {
+    return ValidDrawerBackgroundOptions(h.foreground) && h.background == 0u && h.count == 0u;
 }
 
 const CommandSpec* FindCommandSpec(uint32_t opcode);
@@ -523,6 +543,16 @@ void SetPadRecentsEnabled(uint32_t enabled) {
     }
 }
 void DisablePadRecents() { SetPadRecentsEnabled(0u); }
+void DisableSmallFolderScale() {
+    if (__atomic_exchange_n(&kh_small_folder_scale_pct, kNativeSmallFolderScaleDefaultPct, __ATOMIC_ACQ_REL) !=
+            kNativeSmallFolderScaleDefaultPct &&
+        __atomic_load_n(&kh_launcher_labels_installed, __ATOMIC_ACQUIRE) == 1u) {
+        __atomic_fetch_add(&kh_launcher_label_revision, uint64_t{1}, __ATOMIC_ACQ_REL);
+    }
+}
+void DisableDrawerBackground() {
+    __atomic_store_n(&kh_drawer_bg_options, uint32_t{0}, __ATOMIC_RELEASE);
+}
 
 void DisableBgThreadPriority() {
 #if defined(__ANDROID__)
@@ -552,6 +582,8 @@ constexpr PolicyFeatureSlot kPolicyFeatureSlots[] = {
     {&PolicyState::drawer_idle_expires_at, &kh_drawer_idle_installed, DisableDrawerIdle},
     {&PolicyState::carousel_idle_expires_at, &kh_carousel_idle_installed, DisableCarouselIdle},
     {&PolicyState::pad_recents_expires_at, &kh_pad_recents_installed, DisablePadRecents},
+    {&PolicyState::small_folder_scale_expires_at, &kh_small_folder_scale_installed, DisableSmallFolderScale},
+    {&PolicyState::drawer_bg_expires_at, &kh_drawer_bg_installed, DisableDrawerBackground},
 };
 
 void MaintainPolicy(PolicyState* state, uint64_t now) {
@@ -712,6 +744,22 @@ bool CommitPadRecentsCommand(PolicyState* state, const RequestHeader& header, ui
     SetPadRecentsEnabled(enabled ? 1u : 0u);
     return true;
 }
+bool CommitSmallFolderScaleCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
+    const uint32_t pct = header.foreground;
+    state->small_folder_scale_expires_at = pct != kNativeSmallFolderScaleDefaultPct
+            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    const uint32_t prev = __atomic_exchange_n(&kh_small_folder_scale_pct, pct, __ATOMIC_ACQ_REL);
+    if (prev != pct && __atomic_load_n(&kh_launcher_labels_installed, __ATOMIC_ACQUIRE) == 1u) {
+        __atomic_fetch_add(&kh_launcher_label_revision, uint64_t{1}, __ATOMIC_ACQ_REL);
+    }
+    return true;
+}
+bool CommitDrawerBackgroundCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
+    state->drawer_bg_expires_at = header.foreground != 0u
+            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    __atomic_store_n(&kh_drawer_bg_options, header.foreground, __ATOMIC_RELEASE);
+    return true;
+}
 
 bool CommitBgThreadPriorityCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
     const bool enabled = header.foreground == 1u;
@@ -768,6 +816,10 @@ constexpr CommandSpec kCommandSpecs[] = {
      CommitPadDockCommand},
     {kNativePadRecentsCommand, kNativePadRecentsCapability, ValidatePadRecents,
      CommitPadRecentsCommand},
+    {kNativeSmallFolderScaleCommand, kNativeSmallFolderScaleCapability, ValidateSmallFolderScale,
+     CommitSmallFolderScaleCommand},
+    {kNativeDrawerBackgroundCommand, kNativeDrawerBackgroundCapability, ValidateDrawerBackground,
+     CommitDrawerBackgroundCommand},
 
 };
 

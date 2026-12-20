@@ -26,6 +26,12 @@ add_library(keihome_hyos_lsp SHARED
     transition_blur.S
     small_folder_material.cpp
     small_folder_material_bridge.S
+    small_folder_scale_profile.cpp
+    small_folder_scale.cpp
+    small_folder_scale.S
+    drawer_background_profile.cpp
+    drawer_background.cpp
+    drawer_background.S
     icon_highlight_hooks.cpp
     icon_highlight_bridge.S
     icon_dimming_profile.cpp

@@ -1153,7 +1153,10 @@ bool Transfer(int fd, const uint8_t* bytes, size_t length, uint64_t deadline, Po
 #endif
 
 #if defined(__linux__)
-bool HandleConnection(ServerState* server, int fd, uint64_t accepted_at) {
+bool HandleConnection(ServerState* server, int fd, uint64_t accepted_at,
+                      bool* rejected_out = nullptr, bool* empty_fast_out = nullptr) {
+    if (rejected_out) *rejected_out = false;
+    if (empty_fast_out) *empty_fast_out = false;
     if (!AuthenticatePeer(fd)) return false;
     const timeval timeout{1, 0};
     if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 ||
@@ -1217,16 +1220,20 @@ bool HandleConnection(ServerState* server, int fd, uint64_t accepted_at) {
             break;
         }
     }
-    if (rejected) return false;
-    if (accepted_any || capability_changed) return true;
-    const uint64_t ended_at = NowNs();
-    return ended_at > accepted_at && (ended_at - accepted_at) >= 250u * kNanosecondsPerMs;
+    if (rejected_out) *rejected_out = rejected;
+    if (empty_fast_out) {
+        const uint64_t ended_at = NowNs();
+        *empty_fast_out = !accepted_any && !rejected && !capability_changed &&
+                (ended_at <= accepted_at || (ended_at - accepted_at) < 250u * kNanosecondsPerMs);
+    }
+    return true;
 }
 
 void* PolicyWorker(void* data) {
     auto* server = static_cast<ServerState*>(data);
     if (getpid() == server->pid && getuid() == server->uid && IsLauncherProcess()) {
         uint32_t retry_ms = kMinPolicyRetryMs;
+        uint32_t consecutive_empty_fast = 0u;
 #if defined(__ANDROID__)
         ChannelAttempt last_attempt{kChannelOk};
 #endif
@@ -1242,9 +1249,12 @@ void* PolicyWorker(void* data) {
             MaintainPolicy(&server->policies, now);
             ChannelAttempt attempt;
             const int connection = RequestPolicyChannel(&attempt);
+            bool rejected = false;
+            bool empty_fast = false;
             if (connection >= 0) {
                 const uint64_t accepted_at = NowNs();
-                const bool greeted = accepted_at != 0u && HandleConnection(server, connection, accepted_at);
+                const bool greeted = accepted_at != 0u &&
+                        HandleConnection(server, connection, accepted_at, &rejected, &empty_fast);
                 close(connection);  // Only the worker owns accepted descriptors.
                 if (!greeted) attempt.stage = kChannelGreetingFailed;
             }
@@ -1262,8 +1272,15 @@ void* PolicyWorker(void* data) {
             last_attempt = attempt;
 #endif
             if (attempt.stage == kChannelOk) {
-                retry_ms = kMinPolicyRetryMs;
-                continue;
+                consecutive_empty_fast = empty_fast ? (consecutive_empty_fast + 1u) : 0u;
+                // Allow normal greeting-only probes to reconnect immediately, but back off
+                // if a peer repeatedly disconnects empty or sends rejected requests.
+                if (!rejected && consecutive_empty_fast < 4u) {
+                    retry_ms = kMinPolicyRetryMs;
+                    continue;
+                }
+            } else {
+                consecutive_empty_fast = 0u;
             }
             // A retiring Java owner closes its pair and temporarily rejects acquisition.
             const uint64_t after_request = NowNs();

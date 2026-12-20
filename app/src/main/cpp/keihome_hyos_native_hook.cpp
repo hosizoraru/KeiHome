@@ -12,6 +12,7 @@
 #include "monet_hooks.h"
 #include "monet_policy_server.h"
 #include "recents_white_backing_hooks.h"
+#include "top_task_guard.h"
 #include "wallpaper_reconnect_hooks.h"
 #include "launcher_form_factor.h"
 
@@ -121,6 +122,7 @@ void BackfillLoadedLibraries() {
     BackfillLoadedLibrary(kDartLibraryName);
     BackfillLoadedLibrary("librust_maml_sdk.so");
     InstallWallpaperReconnect();
+    InstallTopTaskGuard();
     InstallBgThreadPriority();
     if (__atomic_load_n(&g_dart_ready_for_transport, __ATOMIC_ACQUIRE) == 0u && IsDartLibraryMapped()) {
         __atomic_store_n(&g_existing_snapshot, 1u, __ATOMIC_RELEASE);
@@ -156,6 +158,7 @@ void HandleLoadedLibrary(const char* name, void* handle, bool fresh_load) {
     if (maml) InstallMamlZipRelease();
     if (launcher || dart) InstallWallpaperReconnect();
     if (runtime) EnsureLsposedMadviseGuard(name);
+    if (launcher || runtime || dart) InstallTopTaskGuard();
     if (dart) {
         if (!fresh_load) __atomic_store_n(&g_existing_snapshot, 1u, __ATOMIC_RELEASE);
         const bool tablet = IsTabletLauncherDevice();

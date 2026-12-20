@@ -74,6 +74,9 @@ add_library(keihome_hyos_lsp SHARED
     maml_zip_share_profile.cpp
     wallpaper_reconnect_profile.cpp
     wallpaper_reconnect_hooks.cpp
+    top_task_guard_profile.cpp
+    top_task_guard_hooks.cpp
+    top_task_guard_bridge.S
 )
 
 target_include_directories(keihome_hyos_lsp PRIVATE

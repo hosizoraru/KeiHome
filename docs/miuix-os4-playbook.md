@@ -47,9 +47,9 @@ Compose Android 项目规划和实施 OS4 UI 使用。重点是材质、采样�
 
 ## 2. 版本、模块与源码核对
 
-2026-12-14 的迁移使用 `0.9.5-301cdfcc-SNAPSHOT`、AndroidX Compose `1.13.1`、`kotlinx.coroutines` `1.11.0` 与 Kotlin `2.5.0`。
+2026-12-20 的迁移使用 `0.9.5-35646348-SNAPSHOT`、AndroidX Compose `1.13.1`、`androidx.activity` `1.13.1`、`kotlinx.coroutines` `1.11.0` 与 Kotlin `2.5.0`。
 以[当前版本目录](../gradle/libs.versions.toml)为准。
-构件、调用链和验证范围见 [301cdfcc 迁移记录](miuix/snapshots/miuix-snapshot-301cdfcc.md)。
+构件、调用链和验证范围见 [35646348 迁移记录](miuix/snapshots/miuix-snapshot-35646348.md)。
 
 Glass 输入通过 `TextFieldState`
 编辑 Monet 色值、缓存预算、连接设置和日志自定义时长。共用搜索控件继续管理查询、
@@ -661,6 +661,10 @@ nested scroll 不足以禁用下拉。后台加载时还需关闭内层 spring �
 
 ## 14. 版本记录与依据
 
+- [35646348 迁移](miuix/snapshots/miuix-snapshot-35646348.md)记录 `miuix-squircle` 凸路径保证与零分配角轮廓缓存、
+  Android 弹窗 `WindowComponentHost` 系统栏图标与对比度同步、`ColorPalette` 移除 `indicatorRadius` 与宽屏紧凑比例、
+  `ColorPicker` 点击定位与弹簧滑块、`SliderPreference` 数值与滑轨右对齐、`GlassSearchOverlay` 提升 `queryState`
+  以及 `androidx.activity` `1.13.1` 对齐。
 - [301cdfcc 迁移](miuix/snapshots/miuix-snapshot-301cdfcc.md)记录导航栏底部 inset 统一与紧凑化、
   可滚动 Glass 标签边缘阴影、`miuix-squircle` 平滑端盖与无离屏内描边、About 图标 `squircleSurface`、
   主题预览图实时 Monet 配色以及 `InfoFill` 可变符号核对。

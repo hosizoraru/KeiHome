@@ -44,6 +44,26 @@ internal class ThemeBridgeDispatcher(
     ThemeAiIconUpscaler.OemExclusions()
   },
 ) {
+  private val activeLongTxThreads =
+    java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<Thread, Boolean>())
+
+  fun interruptActiveLongTransactions() {
+    for (thread in activeLongTxThreads) {
+      thread.interrupt()
+    }
+  }
+
+  private inline fun <T> runInterruptibleLongTx(block: () -> T): T {
+    val thread = Thread.currentThread()
+    activeLongTxThreads.add(thread)
+    return try {
+      block()
+    } finally {
+      activeLongTxThreads.remove(thread)
+      Thread.interrupted()
+    }
+  }
+
   fun createBinder(native: IBinder, context: Context): IBinder = object : Binder() {
     init { attachInterface(null, ThemeIconImportRuntime.PC_DESCRIPTOR) }
 
@@ -276,7 +296,9 @@ internal class ThemeBridgeDispatcher(
     require(data.dataAvail() == 0)
     try {
       check(isGrantsReady()) { "Converted approval hooks unavailable" }
-      val result = pruneSupersededIcons(native, context, keepLocalIds, activeLocalId, activeHash)
+      val result = runInterruptibleLongTx {
+        pruneSupersededIcons(native, context, keepLocalIds, activeLocalId, activeHash)
+      }
       out.writeNoException()
       out.writeInt(1)
       out.writeInt(result.deletedLocalIds.size)
@@ -316,7 +338,9 @@ internal class ThemeBridgeDispatcher(
     val targetSizePx = data.readInt()
     require(data.dataAvail() == 0)
     val result = try {
-      upscaleAiIconBatch(context, inputFd, outputFd, targetSizePx)
+      runInterruptibleLongTx {
+        upscaleAiIconBatch(context, inputFd, outputFd, targetSizePx)
+      }
     } finally {
       try { inputFd.close() } catch (_: Throwable) {}
       try { outputFd.close() } catch (_: Throwable) {}

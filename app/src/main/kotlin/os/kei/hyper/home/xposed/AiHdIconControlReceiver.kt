@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.util.Log
 import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -40,7 +41,7 @@ import os.kei.hyper.home.status.RuntimeStatusInbox
 internal class AiHdIconControlReceiver(
   private val runActive: (() -> Unit) -> Unit,
   private val runtime: AiHdIconSystemRuntime,
-  private val onNotifyIcon: (Context, String, Long, () -> Boolean) -> Int,
+  private val onNotifyIcon: (Context, String, Long?, () -> Boolean) -> Int,
   private val onNotifyLauncher: (Context, () -> Boolean) -> Int,
   private val onLog: (Int, String) -> Unit,
   private val onFailure: (Throwable) -> Unit,
@@ -170,7 +171,13 @@ internal class AiHdIconControlReceiver(
       val deletedPackages = ArrayList<String>()
       val dir = File(AiHdIconEnvironmentSnapshot.AI_ICON_DIR)
       val targets = if (clearAll) {
-        AiHdIconAssetProbe.listGeneratedIcons(dir).map { it.packageName }
+        dir.listFiles()
+          ?.asSequence()
+          ?.filter { it.isFile && it.name.endsWith(".png") }
+          ?.map { it.name.removeSuffix(".png") }
+          ?.filter { NavigationBackdropPreferences.validPackage(it) }
+          ?.toList()
+          .orEmpty()
       } else {
         requested
       }
@@ -190,9 +197,8 @@ internal class AiHdIconControlReceiver(
       if (clearAll && deleted > 0) {
         try { val _ = onNotifyLauncher(context, accepting) } catch (_: Throwable) {}
       } else {
-        val now = SystemClock.uptimeMillis()
         deletedPackages.forEach { pkg ->
-          if (accepting()) try { val _ = onNotifyIcon(context, pkg, now, accepting) } catch (_: Throwable) {}
+          if (accepting()) try { val _ = onNotifyIcon(context, pkg, null, accepting) } catch (_: Throwable) {}
         }
       }
       val snapshot = runtime.probeEnvironment(context)
@@ -326,7 +332,7 @@ internal class AiHdIconControlReceiver(
     val generatedPackages = ArrayList<String>()
     val skippedPackages = ArrayList<String>()
     try {
-      bound = context.bindService(bindIntent, connection, Context.BIND_AUTO_CREATE)
+      bound = context.bindService(bindIntent, Context.BIND_AUTO_CREATE, Executor { it.run() }, connection)
       if (!bound || !boundLatch.await(8L, TimeUnit.SECONDS)) {
         deliverDone(context, requestId, ok = false, detail = "Failed to bind ThemeManager IMiuiModIcon service")
         return
@@ -369,12 +375,11 @@ internal class AiHdIconControlReceiver(
 
     if (refresh && generatedPackages.isNotEmpty() && accepting()) {
       clearSystemIconCache()
-      val now = SystemClock.uptimeMillis()
       if (generatedPackages.size > 12) {
         try { val _ = onNotifyLauncher(context, accepting) } catch (_: Throwable) {}
       } else {
         generatedPackages.forEach { pkg ->
-          if (accepting()) try { val _ = onNotifyIcon(context, pkg, now, accepting) } catch (_: Throwable) {}
+          if (accepting()) try { val _ = onNotifyIcon(context, pkg, null, accepting) } catch (_: Throwable) {}
         }
       }
     }

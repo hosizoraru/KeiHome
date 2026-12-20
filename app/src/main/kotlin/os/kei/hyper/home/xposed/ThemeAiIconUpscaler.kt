@@ -8,10 +8,12 @@ import android.graphics.Paint
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.ByteArrayOutputStream
+import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.locks.ReentrantLock
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -37,6 +39,27 @@ internal object ThemeAiIconUpscaler {
   private val srgbToLinear = FloatArray(256) { i ->
     val v = i / 255f
     if (v <= 0.04045f) v / 12.92f else ((v + 0.055f) / 1.055f).pow(2.4f)
+  }
+
+  private const val LINEAR_LUT_MAX = 4095
+  private val linearToSrgbLut = ByteArray(LINEAR_LUT_MAX + 1) { i ->
+    val c = i / LINEAR_LUT_MAX.toFloat()
+    val srgb = if (c <= 0.0031308f) c * 12.92f else 1.055f * c.pow(1f / 2.4f) - 0.055f
+    (srgb * 255f + 0.5f).toInt().coerceIn(0, 255).toByte()
+  }
+
+  private val upscaleLock = ReentrantLock()
+  @Volatile private var cachedUtils: Pair<WeakReference<ClassLoader>, ReflectedAiUtils>? = null
+
+  private class BatchScratch(targetSizePx: Int) {
+    val inputPixels = IntArray(MODEL_INPUT_SIZE * MODEL_INPUT_SIZE)
+    val inputBuffer: ByteBuffer =
+      ByteBuffer.allocateDirect(MODEL_INPUT_SIZE * MODEL_INPUT_SIZE * 12).order(ByteOrder.nativeOrder())
+    val srcRgb = FloatArray(MODEL_OUTPUT_SIZE * MODEL_OUTPUT_SIZE * 3)
+    val rgbPixels = IntArray(targetSizePx * targetSizePx)
+    val alphaPixels = IntArray(targetSizePx * targetSizePx)
+    val outStream = ByteArrayOutputStream(32 * 1024)
+    val crc = CRC32()
   }
 
   internal data class BatchResult(
@@ -109,12 +132,16 @@ internal object ThemeAiIconUpscaler {
       )
     }
 
+    if (!upscaleLock.tryLock()) {
+      return BatchResult(false, 0, 0, "AI icon upscaler is busy with another batch")
+    }
     var succeeded = 0
     var failed = 0
     var loaded = false
     try {
       utils.loadModel.invoke(null, appContext)
       loaded = true
+      val scratch = BatchScratch(clampedTarget)
 
       ZipInputStream(ParcelFileDescriptor.AutoCloseInputStream(inputFd).buffered()).use { zipIn ->
         ZipOutputStream(ParcelFileDescriptor.AutoCloseOutputStream(outputFd).buffered()).use { zipOut ->
@@ -130,7 +157,7 @@ internal object ThemeAiIconUpscaler {
               val rawBytes = readBoundedBytes(zipIn, MAX_ENTRY_BYTES)
               val upscaledPng = if (rawBytes != null) {
                 runCatching {
-                  upscaleSinglePng(rawBytes, clampedTarget, utils.processBuffer)
+                  upscaleSinglePng(rawBytes, clampedTarget, utils.processBuffer, scratch)
                 }.onFailure { err ->
                   log(Log.WARN, "AI upscale failed for $name: ${err.message}", null)
                 }.getOrNull()
@@ -138,11 +165,13 @@ internal object ThemeAiIconUpscaler {
                 null
               }
               if (upscaledPng != null) {
+                scratch.crc.reset()
+                scratch.crc.update(upscaledPng)
                 val outEntry = ZipEntry(name).apply {
                   method = ZipEntry.STORED
                   size = upscaledPng.size.toLong()
                   compressedSize = upscaledPng.size.toLong()
-                  crc = CRC32().apply { update(upscaledPng) }.value
+                  crc = scratch.crc.value
                 }
                 zipOut.putNextEntry(outEntry)
                 zipOut.write(upscaledPng)
@@ -176,6 +205,7 @@ internal object ThemeAiIconUpscaler {
       if (loaded) {
         try { utils.releaseModel.invoke(null) } catch (_: Throwable) {}
       }
+      upscaleLock.unlock()
     }
   }
 
@@ -183,6 +213,7 @@ internal object ThemeAiIconUpscaler {
     pngBytes: ByteArray,
     targetSizePx: Int,
     processBuffer: Method,
+    scratch: BatchScratch,
   ): ByteArray? {
     val opts = BitmapFactory.Options().apply {
       inPreferredConfig = Bitmap.Config.ARGB_8888
@@ -202,7 +233,7 @@ internal object ThemeAiIconUpscaler {
         Bitmap.createScaledBitmap(source, MODEL_INPUT_SIZE, MODEL_INPUT_SIZE, true)
       }
       val inputBuffer = try {
-        bitmapToRgbFloatBuffer(prepared)
+        bitmapToRgbFloatBuffer(prepared, scratch.inputPixels, scratch.inputBuffer)
       } finally {
         if (prepared !== source) prepared.recycle()
       }
@@ -211,12 +242,14 @@ internal object ThemeAiIconUpscaler {
       val expectedBytes = MODEL_OUTPUT_SIZE * MODEL_OUTPUT_SIZE * 3 * 4
       if (outputBuffer.capacity() < expectedBytes) return null
 
-      val rgbPixels = downscaleFloatRgbLinear(outputBuffer, MODEL_OUTPUT_SIZE, targetSizePx)
-      val finalBitmap = mergeAlphaChannel(source, rgbPixels, targetSizePx)
+      val rgbPixels = downscaleFloatRgbLinear(
+        outputBuffer, MODEL_OUTPUT_SIZE, targetSizePx, scratch.srcRgb, scratch.rgbPixels,
+      )
+      val finalBitmap = mergeAlphaChannel(source, rgbPixels, targetSizePx, scratch.alphaPixels)
       try {
-        val out = ByteArrayOutputStream(32 * 1024)
-        if (!finalBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) return null
-        return out.toByteArray()
+        scratch.outStream.reset()
+        if (!finalBitmap.compress(Bitmap.CompressFormat.PNG, 100, scratch.outStream)) return null
+        return scratch.outStream.toByteArray()
       } finally {
         finalBitmap.recycle()
       }
@@ -226,13 +259,22 @@ internal object ThemeAiIconUpscaler {
   }
 
   /** Converts a `192x192` ARGB_8888 bitmap into native-order RGB float32 `[0..1]` buffer. */
-  internal fun bitmapToRgbFloatBuffer(bitmap: Bitmap): ByteBuffer {
+  internal fun bitmapToRgbFloatBuffer(
+    bitmap: Bitmap,
+    reusablePixels: IntArray? = null,
+    reusableBuffer: ByteBuffer? = null,
+  ): ByteBuffer {
     val w = bitmap.width
     val h = bitmap.height
     val count = w * h
-    val pixels = IntArray(count)
+    val pixels = if (reusablePixels != null && reusablePixels.size == count) reusablePixels else IntArray(count)
     bitmap.getPixels(pixels, 0, w, 0, 0, w, h)
-    val buffer = ByteBuffer.allocateDirect(count * 12).order(ByteOrder.nativeOrder())
+    val buffer = if (reusableBuffer != null && reusableBuffer.capacity() >= count * 12) {
+      reusableBuffer.clear()
+      reusableBuffer.order(ByteOrder.nativeOrder())
+    } else {
+      ByteBuffer.allocateDirect(count * 12).order(ByteOrder.nativeOrder())
+    }
     for (i in 0 until count) {
       val argb = pixels[i]
       val a = (argb ushr 24) and 0xFF
@@ -256,15 +298,25 @@ internal object ThemeAiIconUpscaler {
     buffer: ByteBuffer,
     srcSize: Int,
     dstSize: Int,
+    reusableSrcRgb: FloatArray? = null,
+    reusableOut: IntArray? = null,
   ): IntArray {
     val dup = buffer.duplicate().order(ByteOrder.nativeOrder())
     dup.rewind()
     val floats = dup.asFloatBuffer()
     val totalFloats = srcSize * srcSize * 3
-    val srcRgb = FloatArray(totalFloats)
+    val srcRgb = if (reusableSrcRgb != null && reusableSrcRgb.size == totalFloats) {
+      reusableSrcRgb
+    } else {
+      FloatArray(totalFloats)
+    }
     floats.get(srcRgb)
 
-    val out = IntArray(dstSize * dstSize)
+    val out = if (reusableOut != null && reusableOut.size == dstSize * dstSize) {
+      reusableOut
+    } else {
+      IntArray(dstSize * dstSize)
+    }
     val scale = srcSize.toDouble() / dstSize.toDouble()
     for (dy in 0 until dstSize) {
       val sy0 = dy * scale
@@ -317,14 +369,15 @@ internal object ThemeAiIconUpscaler {
 
   private fun linearToSrgbByte(linear: Float): Int {
     val c = linear.coerceIn(0f, 1f)
-    val srgb = if (c <= 0.0031308f) c * 12.92f else 1.055f * c.pow(1f / 2.4f) - 0.055f
-    return (srgb * 255f + 0.5f).toInt().coerceIn(0, 255)
+    val idx = (c * LINEAR_LUT_MAX + 0.5f).toInt().coerceIn(0, LINEAR_LUT_MAX)
+    return linearToSrgbLut[idx].toInt() and 0xFF
   }
 
   private fun mergeAlphaChannel(
     source: Bitmap,
     rgbPixels: IntArray,
     targetSizePx: Int,
+    reusableAlphaPixels: IntArray? = null,
   ): Bitmap {
     val scaledSource = if (source.width == targetSizePx && source.height == targetSizePx) {
       source
@@ -342,7 +395,11 @@ internal object ThemeAiIconUpscaler {
     }
     try {
       val count = targetSizePx * targetSizePx
-      val alphaPixels = IntArray(count)
+      val alphaPixels = if (reusableAlphaPixels != null && reusableAlphaPixels.size == count) {
+        reusableAlphaPixels
+      } else {
+        IntArray(count)
+      }
       scaledSource.getPixels(alphaPixels, 0, targetSizePx, 0, 0, targetSizePx, targetSizePx)
       for (i in 0 until count) {
         val alpha = alphaPixels[i] and (0xFF shl 24)
@@ -356,43 +413,48 @@ internal object ThemeAiIconUpscaler {
     }
   }
 
-  private fun resolveAiUtils(loader: ClassLoader): ReflectedAiUtils? = runCatching {
-    val cls = Class.forName(UTILS_CLASS, false, loader)
-    val methods = cls.declaredMethods
-    val isFeatureSupported = methods.firstOrNull { method ->
-      Modifier.isPublic(method.modifiers) &&
-        Modifier.isStatic(method.modifiers) &&
-        method.returnType == Boolean::class.javaPrimitiveType &&
-        method.parameterTypes.size == 1 &&
-        method.parameterTypes[0] == Context::class.java
-    }
-    val loadModel = methods.firstOrNull { method ->
-      Modifier.isPublic(method.modifiers) &&
-        Modifier.isStatic(method.modifiers) &&
-        method.returnType == Void.TYPE &&
-        method.parameterTypes.size == 1 &&
-        method.parameterTypes[0] == Context::class.java
-    } ?: return null
-    val processBuffer = methods.firstOrNull { method ->
-      Modifier.isPublic(method.modifiers) &&
-        Modifier.isStatic(method.modifiers) &&
-        method.returnType == ByteBuffer::class.java &&
-        method.parameterTypes.size == 1 &&
-        method.parameterTypes[0] == ByteBuffer::class.java
-    } ?: return null
-    val releaseModel = methods.firstOrNull { method ->
-      Modifier.isPublic(method.modifiers) &&
-        Modifier.isStatic(method.modifiers) &&
-        Modifier.isSynchronized(method.modifiers) &&
-        method.returnType == Void.TYPE &&
-        method.parameterTypes.isEmpty()
-    } ?: return null
-    isFeatureSupported?.isAccessible = true
-    loadModel.isAccessible = true
-    processBuffer.isAccessible = true
-    releaseModel.isAccessible = true
-    ReflectedAiUtils(isFeatureSupported, loadModel, processBuffer, releaseModel)
-  }.getOrNull()
+  private fun resolveAiUtils(loader: ClassLoader): ReflectedAiUtils? {
+    cachedUtils?.let { (ref, utils) -> if (ref.get() === loader) return utils }
+    val resolved = runCatching {
+      val cls = Class.forName(UTILS_CLASS, false, loader)
+      val methods = cls.declaredMethods
+      val isFeatureSupported = methods.firstOrNull { method ->
+        Modifier.isPublic(method.modifiers) &&
+          Modifier.isStatic(method.modifiers) &&
+          method.returnType == Boolean::class.javaPrimitiveType &&
+          method.parameterTypes.size == 1 &&
+          method.parameterTypes[0] == Context::class.java
+      }
+      val loadModel = methods.firstOrNull { method ->
+        Modifier.isPublic(method.modifiers) &&
+          Modifier.isStatic(method.modifiers) &&
+          method.returnType == Void.TYPE &&
+          method.parameterTypes.size == 1 &&
+          method.parameterTypes[0] == Context::class.java
+      } ?: return@runCatching null
+      val processBuffer = methods.firstOrNull { method ->
+        Modifier.isPublic(method.modifiers) &&
+          Modifier.isStatic(method.modifiers) &&
+          method.returnType == ByteBuffer::class.java &&
+          method.parameterTypes.size == 1 &&
+          method.parameterTypes[0] == ByteBuffer::class.java
+      } ?: return@runCatching null
+      val releaseModel = methods.firstOrNull { method ->
+        Modifier.isPublic(method.modifiers) &&
+          Modifier.isStatic(method.modifiers) &&
+          Modifier.isSynchronized(method.modifiers) &&
+          method.returnType == Void.TYPE &&
+          method.parameterTypes.isEmpty()
+      } ?: return@runCatching null
+      isFeatureSupported?.isAccessible = true
+      loadModel.isAccessible = true
+      processBuffer.isAccessible = true
+      releaseModel.isAccessible = true
+      ReflectedAiUtils(isFeatureSupported, loadModel, processBuffer, releaseModel)
+    }.getOrNull()
+    if (resolved != null) cachedUtils = WeakReference(loader) to resolved
+    return resolved
+  }
 
   private fun readBoundedBytes(input: ZipInputStream, maxBytes: Int): ByteArray? {
     val out = ByteArrayOutputStream()

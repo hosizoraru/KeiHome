@@ -446,31 +446,74 @@ internal class SystemUiStatusBarIconRuntime(
     return result
   }
 
+  private val refreshAllGeneration = java.util.concurrent.atomic.AtomicLong()
+
   /**
    * Rebuilds every live status-bar notification descriptor via `IconManager.updateIconsSafe`,
    * matching HyperOS's native theme-change fan-out (`IconManager$attach$2.onMiuiThemeChanged`).
    *
-   * Returns the number of entries refreshed, or -1 when the native owner/bootstrap graph is
-   * unavailable so callers can retain the legacy `adoptNative`/`rescanUnbound` fallback.
+   * Processes the first [chunkSize] entries immediately so typical notification counts finish
+   * in a single frame, while chunking large notification queues across main-thread frames to
+   * prevent main-thread ANR spikes when caches are cold.
+   *
+   * Returns the total number of live entries scheduled/refreshed, or -1 when the native
+   * owner/bootstrap graph is unavailable so callers can retain legacy fallback paths.
    */
-  fun refreshAllEntries(maxEntries: Int = 128): Int {
+  fun refreshAllEntries(maxEntries: Int = 128, chunkSize: Int = 16): Int {
     if (stopped || !isMain() || !lifecycle.enter()) return -1
     try {
       return replayGuard.run(-1) {
         val entryProfile = profile.bootstrap ?: return@run -1
         val owner = witnessedOwner?.get() ?: return@run -1
         val entries = liveEntries(maxEntries)
+        val generation = refreshAllGeneration.incrementAndGet()
+        val effectiveChunk = chunkSize.coerceAtLeast(1)
+        val firstCount = minOf(entries.size, effectiveChunk)
         var refreshed = 0
-        for (entry in entries) {
+        for (index in 0 until firstCount) {
           if (stopped) break
-          entryProfile.updateEntry.invoke(owner, entry)
+          entryProfile.updateEntry.invoke(owner, entries[index])
           refreshed++
         }
         nativeDirty.set(false)
-        if (refreshed > 0) onBootstrap("Status-bar native descriptors refreshed=$refreshed")
-        refreshed
+        if (entries.size > firstCount && !stopped) {
+          scheduleRemainingRefreshEntries(owner, entryProfile, entries, firstCount, effectiveChunk, generation, refreshed)
+        } else if (refreshed > 0) {
+          onBootstrap("Status-bar native descriptors refreshed=$refreshed")
+        }
+        entries.size
       }
     } finally { lifecycle.leave() }
+  }
+
+  private fun scheduleRemainingRefreshEntries(
+    owner: Any,
+    entryProfile: SystemUiStatusBarEntryProfile,
+    entries: List<Any>,
+    startIndex: Int,
+    chunkSize: Int,
+    generation: Long,
+    refreshedSoFar: Int,
+  ) {
+    post {
+      if (stopped || refreshAllGeneration.get() != generation || !lifecycle.enter()) return@post
+      try {
+        replayGuard.run(Unit) {
+          val endIndex = minOf(entries.size, startIndex + chunkSize)
+          var refreshed = refreshedSoFar
+          for (index in startIndex until endIndex) {
+            if (stopped || refreshAllGeneration.get() != generation) return@run
+            entryProfile.updateEntry.invoke(owner, entries[index])
+            refreshed++
+          }
+          if (endIndex < entries.size && !stopped && refreshAllGeneration.get() == generation) {
+            scheduleRemainingRefreshEntries(owner, entryProfile, entries, endIndex, chunkSize, generation, refreshed)
+          } else if (refreshed > 0) {
+            onBootstrap("Status-bar native descriptors refreshed=$refreshed")
+          }
+        }
+      } finally { lifecycle.leave() }
+    }
   }
   private val userHandle = UserHandle.getUserHandleForUid(currentUser * 100_000)
   private val recomputing = ThreadLocal<Boolean>()
@@ -1041,6 +1084,7 @@ internal class SystemUiStatusBarIconRuntime(
 
   private fun linkEntries(owner: Any, rows: List<WeakReference<Any>>, views: List<Existing>) {
     val entryProfile = profile.bootstrap ?: return
+    val liveRows = rows.mapNotNull { it.get() }
     for (candidate in views) {
       val view = candidate.view.get() ?: continue
       val icon = candidate.icon.get() ?: continue
@@ -1052,7 +1096,7 @@ internal class SystemUiStatusBarIconRuntime(
         for (field in path) value = value?.takeIf { field.declaringClass.isInstance(it) }?.let { field.get(it) }
         (value as? Map<*, *>)?.takeIf { it.size <= 1_024 }?.get(notification.key)
       }
-      val matches = (rows.mapNotNull { it.get() } + byKey).distinctByIdentity().filter { entry ->
+      val matches = (liveRows + byKey).distinctByIdentity().filter { entry ->
         linked(owner, entry, view, notification, entryProfile)
       }
       val entry = matches.singleOrNull() ?: continue
@@ -1161,7 +1205,14 @@ internal class SystemUiStatusBarIconRuntime(
     if (worker === Thread.currentThread()) return false
     if (worker.isAlive && !isMain()) {
       val millis = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
-      if (millis > 0) worker.join(millis)
+      if (millis > 0) {
+        try {
+          worker.join(millis)
+        } catch (_: InterruptedException) {
+          Thread.currentThread().interrupt()
+          return false
+        }
+      }
     }
     return !worker.isAlive
   }

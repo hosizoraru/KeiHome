@@ -319,6 +319,7 @@ internal class ThemeIconImportRuntime(
           initializationCancelled = true
           initializationThread?.interrupt()
         }
+        bridgeDispatcher.interruptActiveLongTransactions()
         cancelPendingAutoApplyPosts()
       },
     ) {

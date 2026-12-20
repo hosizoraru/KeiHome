@@ -28,7 +28,7 @@ internal class SystemServerReceiverHost(
   private val onPokeLauncher: (String) -> Boolean,
   private val onArchiveReplaced: () -> Unit,
   private val onSchedulePaletteRefresh: () -> Unit,
-  private val onNotifyIcon: (Context, String, Long, () -> Boolean) -> Int,
+  private val onNotifyIcon: (Context, String, Long?, () -> Boolean) -> Int,
   private val onNotifyLauncherAppearance: (Context, () -> Boolean) -> Int,
   private val onPackageResourcesChanged: (String) -> Unit,
   private val onOverlayResourcesChanged: (String) -> Unit,
@@ -304,7 +304,7 @@ internal class SystemServerReceiverHost(
     frameworkManager.stop()
     aiHdIconControl.stop()
     aiHdIconRuntime.stop()
-    synchronized(lock) { NativeMonetSocketBroker.stop() }
+    NativeMonetSocketBroker.stop()
     monetColorMonitor.stop()
     navigationBackdrop.stop()
     launcherControl.stop()

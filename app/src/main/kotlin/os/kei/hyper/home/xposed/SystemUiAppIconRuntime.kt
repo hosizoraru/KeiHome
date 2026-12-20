@@ -96,6 +96,7 @@ internal class SystemUiAppIconRuntime(
   private val pendingNativeRefreshEpoch = java.util.concurrent.atomic.AtomicLong(-1L)
   private val lastNativeRefreshEpoch = java.util.concurrent.atomic.AtomicLong(-1L)
   @Volatile private var lastNativeRefreshState: NativeRefreshState? = null
+  @Volatile private var lastDeliveredNightMask: Int = android.content.res.Configuration.UI_MODE_NIGHT_UNDEFINED
   @Volatile private var lastNativeDescriptorsRefreshed = false
 
   /**
@@ -118,13 +119,17 @@ internal class SystemUiAppIconRuntime(
     } finally { lifecycle.leave() }
   }
 
-  private fun currentNativeRefreshState(nightMaskOverride: Int? = null): NativeRefreshState =
-    NativeRefreshState(
+  private fun currentNativeRefreshState(nightMaskOverride: Int? = null): NativeRefreshState {
+    val deliveredNight = lastDeliveredNightMask
+    val resolvedNight = nightMaskOverride
+      ?: deliveredNight.takeIf { it != android.content.res.Configuration.UI_MODE_NIGHT_UNDEFINED }
+      ?: (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+    return NativeRefreshState(
       stamp = sharedStore?.archive?.currentStamp(),
-      nightMask = nightMaskOverride
-        ?: (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK),
+      nightMask = resolvedNight,
       paletteRevision = cache?.paletteRevision ?: 0L,
     )
+  }
 
   private fun refreshNativeCachesAndClearNotificationIcons(state: NativeRefreshState): List<Pair<String, Bitmap>> {
     lastNativeRefreshState = state
@@ -170,6 +175,7 @@ internal class SystemUiAppIconRuntime(
 
   private fun adoptIconManagerFromController(controller: Any) {
     val runtime = statusBar ?: return
+    if (runtime.hasOwner()) return
     val listenersField = configControllerListenersField ?: return
     if (!listenersField.declaringClass.isInstance(controller)) return
     val ownerType = runtime.ownerClass
@@ -230,9 +236,12 @@ internal class SystemUiAppIconRuntime(
           var shouldRefreshNative = false
           var dropped: List<Pair<String, Bitmap>> = emptyList()
           configGuard.run(Unit) {
-            adoptIconManagerFromController(controller)
+            if (statusBar?.hasOwner() != true) adoptIconManagerFromController(controller)
             val previousNight = uiModeField.getInt(controller) and android.content.res.Configuration.UI_MODE_NIGHT_MASK
             val nextNight = incoming.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+            if (nextNight != android.content.res.Configuration.UI_MODE_NIGHT_UNDEFINED) {
+              lastDeliveredNightMask = nextNight
+            }
             nightChanged = nextNight != android.content.res.Configuration.UI_MODE_NIGHT_UNDEFINED &&
               nextNight != previousNight
             cache?.onHostConfigurationChanged(incoming)
@@ -446,10 +455,14 @@ internal class SystemUiAppIconRuntime(
       SystemUiHookGuard { reportFailure("native icon caches", it) }.run(Unit) {
         val ownerType = statusProfile.nativeCaches.first().declaringClass
         val knownCaches = statusProfile.nativeCaches.toSet()
+        // Strictly clear verified HyperOS AppIconsManager auxiliary icon caches rather than
+        // arbitrary SparseArray/Map host state that could hold non-cache configuration.
+        val verifiedAuxCacheNames = setOf("mIconStyledCache", "mCustomAppIconCache")
         val extraCaches = ownerType.declaredFields.filter { field ->
           !Modifier.isStatic(field.modifiers) && field !in knownCaches &&
+            field.name in verifiedAuxCacheNames &&
             (field.type === android.util.SparseArray::class.java || Map::class.java.isAssignableFrom(field.type))
-        }.take(4).onEach { it.isAccessible = true }
+        }.onEach { it.isAccessible = true }
         nativeCaches = SystemUiNativeIconCaches(
           requireNotNull(nativeManager), statusProfile.nativeCaches, currentUser,
           extraCaches = extraCaches,
@@ -930,7 +943,9 @@ internal class SystemUiAppIconRuntime(
     configControllerListenersField = null
     configControllerRef = null
     lastNativeRefreshState = null
+    lastDeliveredNightMask = android.content.res.Configuration.UI_MODE_NIGHT_UNDEFINED
     lastNativeDescriptorsRefreshed = false
+    statusBar?.requestStop()
     replayGate.clearAll()
     replayGate.removeCallbacks(refreshNative)
     nativeCaches = null

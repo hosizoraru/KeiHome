@@ -37,7 +37,7 @@ internal object NavigationRuleOverlay {
     disableUnlistedInLaunchOnly: Boolean = false,
   ): String? {
     if (launchOnly && launchActivity == null) return null
-    if (raw.length > MAX_RULE_BYTES || raw.toByteArray(Charsets.UTF_8).size > MAX_RULE_BYTES) return null
+    if (raw.length > MAX_RULE_BYTES || utf8ByteLength(raw) > MAX_RULE_BYTES) return null
     if (raw.isNotEmpty() && raw.firstOrNull { !it.isWhitespace() } != '{') return null
     var depth = 0
     var finished = false
@@ -92,7 +92,28 @@ internal object NavigationRuleOverlay {
         rules.put(launchActivity, sampledRule())
       }
     }
-    return rules.toString().takeIf { it.toByteArray(Charsets.UTF_8).size <= MAX_RULE_BYTES }
+    return rules.toString().takeIf { utf8ByteLength(it) <= MAX_RULE_BYTES }
+  }
+
+  private fun utf8ByteLength(value: String): Int {
+    var bytes = 0
+    var i = 0
+    val len = value.length
+    while (i < len) {
+      val c = value[i].code
+      if (c < 0x80) {
+        bytes += 1
+      } else if (c < 0x800) {
+        bytes += 2
+      } else if (c in 0xD800..0xDBFF && i + 1 < len && value[i + 1].code in 0xDC00..0xDFFF) {
+        bytes += 4
+        i++
+      } else {
+        bytes += 3
+      }
+      i++
+    }
+    return bytes
   }
 
   private fun sampledRule(): JSONObject = JSONObject().put("mode", 0).put("sf_sampling_mode", 1)

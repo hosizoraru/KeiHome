@@ -711,7 +711,7 @@ internal class MonetColorSynchronizer(
         customization.paletteOverrides.isEmpty())
     ) {
       val seed = if (customization.source == os.kei.hyper.home.data.MonetSeedSource.SYSTEM_COLOR)
-        readFrameworkPalette(context)?.get("primary50") else customization.seed(wallpaper)
+        readFrameworkPrimary50(context) else customization.seed(wallpaper)
       if (seed == null) return SynchronizationResult.NoPalette
       val systemDark = uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK ==
         android.content.res.Configuration.UI_MODE_NIGHT_YES
@@ -998,21 +998,13 @@ internal class MonetColorSynchronizer(
     }
   }
 
-  private fun readFrameworkPalette(context: Context): Map<String, Int>? {
+  @Volatile private var cachedFrameworkPaletteIds: List<Pair<String, Int>>? = null
+
+  private fun frameworkPaletteIds(context: Context): List<Pair<String, Int>> {
+    cachedFrameworkPaletteIds?.let { return it }
     val tones = listOf(
-      1000 to 0,
-      900 to 10,
-      800 to 20,
-      700 to 30,
-      600 to 40,
-      500 to 50,
-      400 to 60,
-      300 to 70,
-      200 to 80,
-      100 to 90,
-      50 to 95,
-      10 to 99,
-      0 to 100,
+      1000 to 0, 900 to 10, 800 to 20, 700 to 30, 600 to 40, 500 to 50,
+      400 to 60, 300 to 70, 200 to 80, 100 to 90, 50 to 95, 10 to 99, 0 to 100,
     )
     val families = listOf(
       "primary" to "system_accent1",
@@ -1021,23 +1013,36 @@ internal class MonetColorSynchronizer(
       "neutral" to "system_neutral1",
       "neutral-variant" to "system_neutral2",
     )
-    return try {
-      families.flatMap { (name, prefix) ->
-        tones.mapNotNull { (suffix, tone) ->
-          val id = context.resources.getIdentifier(
-            "${prefix}_$suffix",
-            "color",
-            "android",
-          )
-          if (id == 0) return@mapNotNull null
-          try {
-            val color = context.resources.getColor(id, context.theme)
-            "${name}$tone" to color
-          } catch (_: Throwable) {
-            null
-          }
+    val resolved = buildList(families.size * tones.size) {
+      for ((name, prefix) in families) {
+        for ((suffix, tone) in tones) {
+          val id = context.resources.getIdentifier("${prefix}_$suffix", "color", "android")
+          if (id != 0) add("${name}$tone" to id)
         }
-      }.toMap().takeIf { it.isNotEmpty() }
+      }
+    }
+    if (resolved.isNotEmpty()) cachedFrameworkPaletteIds = resolved
+    return resolved
+  }
+
+  private fun readFrameworkPrimary50(context: Context): Int? = try {
+    val id = frameworkPaletteIds(context).firstOrNull { it.first == "primary50" }?.second ?: 0
+    if (id == 0) null else context.resources.getColor(id, context.theme)
+  } catch (_: Throwable) {
+    null
+  }
+
+  private fun readFrameworkPalette(context: Context): Map<String, Int>? {
+    return try {
+      val ids = frameworkPaletteIds(context)
+      if (ids.isEmpty()) return null
+      val out = LinkedHashMap<String, Int>(ids.size)
+      for ((key, id) in ids) {
+        try {
+          out[key] = context.resources.getColor(id, context.theme)
+        } catch (_: Throwable) {}
+      }
+      out.takeIf { it.isNotEmpty() }
     } catch (_: Throwable) {
       null
     }

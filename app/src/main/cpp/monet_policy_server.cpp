@@ -1366,8 +1366,11 @@ uint32_t FetchPadDockBootstrapConfig() {
     if (!IsLauncherProcess()) return 0u;
     constexpr transaction_code_t kPadDockBootstrap = 0x4b484eu;
     constexpr int32_t kBootstrapRequestKind = 2;
-    constexpr int kMaxAttempts = 3;
-    constexpr long kBackoffNs[kMaxAttempts] = {50L * 1000000L, 100L * 1000000L, 0L};
+    constexpr int32_t kBrokerStatusInactive = 3;
+    constexpr int kMaxAttempts = 4;
+    constexpr long kBackoffNs[kMaxAttempts] = {
+        50L * 1000000L, 100L * 1000000L, 200L * 1000000L, 0L,
+    };
 
     for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
         ChannelStage stage = kChannelNoService;
@@ -1379,11 +1382,12 @@ uint32_t FetchPadDockBootstrapConfig() {
                 continue;
             }
             __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
-                    "Pad Dock bootstrap unavailable (stage=%d); defaulting off", int(stage));
+                    "Pad Dock bootstrap unavailable (stage=%d attempt=%d); defaulting off",
+                    int(stage), attempt + 1);
             return 0u;
         }
         uint32_t result = 0u;
-        bool retryable_busy = false;
+        bool retryable_transient = false;
         AParcel* request = nullptr;
         AParcel* reply = nullptr;
         binder_status_t code = STATUS_UNKNOWN_ERROR;
@@ -1404,26 +1408,29 @@ uint32_t FetchPadDockBootstrapConfig() {
                         AParcel_readInt32(reply, &options) == STATUS_OK &&
                         ValidPadDockOptions(static_cast<uint32_t>(options))) {
                     result = static_cast<uint32_t>(options);
-                } else if (status == kBrokerStatusBusy && attempt + 1 < kMaxAttempts) {
-                    retryable_busy = true;
+                } else if ((status == kBrokerStatusBusy || status == kBrokerStatusInactive) &&
+                        attempt + 1 < kMaxAttempts) {
+                    // Transient broker busy / cold-boot or hot-reload inactive window.
+                    retryable_transient = true;
                 } else {
                     __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
-                            "Pad Dock bootstrap reply rejected (exc=%d status=%d opts=0x%x)",
-                            exception, status, options);
+                            "Pad Dock bootstrap reply rejected (exc=%d status=%d opts=0x%x attempt=%d)",
+                            exception, status, options, attempt + 1);
                 }
             } else {
                 __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
-                        "Pad Dock bootstrap reply rejected (exc=%d status=%d opts=0x%x)",
-                        exception, status, options);
+                        "Pad Dock bootstrap reply rejected (exc=%d status=%d opts=0x%x attempt=%d)",
+                        exception, status, options, attempt + 1);
             }
         } else {
             __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
-                    "Pad Dock bootstrap transact failed (code=%d); defaulting off", int(code));
+                    "Pad Dock bootstrap transact failed (code=%d attempt=%d); defaulting off",
+                    int(code), attempt + 1);
         }
         if (request != nullptr) AParcel_delete(request);
         if (reply != nullptr) AParcel_delete(reply);
         AIBinder_decStrong(service);
-        if (retryable_busy) {
+        if (retryable_transient) {
             timespec delay{0, kBackoffNs[attempt]};
             nanosleep(&delay, nullptr);
             continue;

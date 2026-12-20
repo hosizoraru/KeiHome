@@ -107,7 +107,11 @@ internal class LauncherIconRefreshRuntime(
           }
 
           override fun onStartMonitors() {
-            startMonitors()
+            startMonitors(allowSystemContextFallback = false)
+          }
+
+          override fun onStartMonitorsForBinder() {
+            startMonitors(allowSystemContextFallback = true)
           }
 
           override fun onRequestLauncherMaterials() {
@@ -149,12 +153,13 @@ internal class LauncherIconRefreshRuntime(
             receiverHost.iconPackImportMonitor.requestLauncherRebuild()
           }
 
-          override fun onReadPadDockBootstrapOptions(): Int = try {
+          override fun onReadPadDockBootstrapOptions(): Int? = try {
             os.kei.hyper.home.data.PadDockPreferences.readChoice(
               xposed.getRemotePreferences(os.kei.hyper.home.data.PadDockPreferences.GROUP),
             ).options
-          } catch (_: Throwable) {
-            0
+          } catch (failure: Throwable) {
+            logFailure("could not read Pad Dock bootstrap preferences", failure)
+            null
           }
         },
       )
@@ -228,9 +233,14 @@ internal class LauncherIconRefreshRuntime(
     // The import worker also schedules the Home rebuild for drawer items and unmounted entries.
   }
 
-  private fun startMonitors() {
+  private fun startMonitors(allowSystemContextFallback: Boolean = false) {
     try {
-      val context = dispatcher.resolveActiveContext() ?: return
+      if (dispatcher.service == null) {
+        hostLoader?.let(dispatcher::recoverServiceIfMissing)
+      }
+      val context = dispatcher.resolveActiveContext()
+        ?: (if (allowSystemContextFallback) dispatcher.resolveSystemContextIfReady() else null)
+        ?: return
       dispatcher.ensureLauncherUid(context)
       receiverHost.startMonitors(context)
     } catch (failure: Throwable) {

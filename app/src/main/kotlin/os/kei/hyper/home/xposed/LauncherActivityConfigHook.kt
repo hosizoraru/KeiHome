@@ -2,6 +2,7 @@ package os.kei.hyper.home.xposed
 
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.os.Binder
 import android.os.Parcel
 import android.os.Trace
 import android.util.Log
@@ -29,6 +30,7 @@ internal class LauncherActivityConfigHook(
   interface Callbacks {
     fun onLauncherListenerRegistered(service: Any?)
     fun onStartMonitors()
+    fun onStartMonitorsForBinder() = onStartMonitors()
     fun onRequestLauncherMaterials()
     fun onThemeOrResourceChanged(themeChanged: Boolean)
     fun onNightModeChanged(previous: Int, current: Int)
@@ -38,7 +40,7 @@ internal class LauncherActivityConfigHook(
     fun onPokeLauncher(reason: String): Boolean
     fun onFastSwappedArchive()
     fun onLauncherRebuildRequested()
-    fun onReadPadDockBootstrapOptions(): Int = 0
+    fun onReadPadDockBootstrapOptions(): Int? = 0
   }
 
   fun install(
@@ -152,7 +154,12 @@ internal class LauncherActivityConfigHook(
           ) {
             chain.proceed()
           } else lifecycle.trackHook {
-            callbacks.onStartMonitors()
+            val token = Binder.clearCallingIdentity()
+            try {
+              callbacks.onStartMonitorsForBinder()
+            } finally {
+              Binder.restoreCallingIdentity(token)
+            }
             if (code == NativeMonetSocketBroker.TRANSACTION_PAD_DOCK_BOOTSTRAP) {
               NativeMonetSocketBroker.onPadDockBootstrapTransact(
                 chain.getArg(1) as Parcel,

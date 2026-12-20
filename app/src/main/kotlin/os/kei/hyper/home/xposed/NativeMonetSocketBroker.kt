@@ -192,7 +192,7 @@ internal object NativeMonetSocketBroker {
     data: Parcel,
     reply: Parcel?,
     flags: Int,
-    readOptions: () -> Int,
+    readOptions: () -> Int?,
   ): Boolean {
     if (!NativeMonetBrokerRequest.isSynchronous(reply != null, flags)) return true
     requireNotNull(reply)
@@ -216,7 +216,7 @@ internal object NativeMonetSocketBroker {
         require(callerUid == target.uid) { "bootstrap caller is not the foreground launcher" }
         NativeMonetProcessIdentity.read(callerPid, callerUid)
         require(NativeMonetLauncherIdentity.resolve(ownerContext, false) == target) { "foreground user changed" }
-        val options = readOptions()
+        val options = readOptions() ?: return replyStatus(reply, STATUS_BUSY)
         require(os.kei.hyper.home.data.PadDockOptions.isValid(options)) { "invalid Pad Dock bootstrap options" }
         replyStatus(reply, 0)
         reply.writeInt(options)
@@ -224,7 +224,10 @@ internal object NativeMonetSocketBroker {
       } finally {
         Binder.restoreCallingIdentity(token)
       }
-    } catch (_: Exception) {
+    } catch (failure: Exception) {
+      synchronized(lock) {
+        lastFailure = nativeMonetFailure("bootstrap request", failure)
+      }
       return replyStatus(reply, STATUS_REJECTED)
     }
   }

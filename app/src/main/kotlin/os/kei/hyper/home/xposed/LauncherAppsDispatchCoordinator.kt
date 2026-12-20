@@ -114,6 +114,30 @@ internal class LauncherAppsDispatchCoordinator(
     }
   }
 
+  /**
+   * Lazily recovers `LauncherAppsImpl` after cold boot: `onSystemServerStarting` runs before
+   * `SystemServer.startOtherServices` publishes `LauncherAppsServiceInternal`, while `com.miui.home`
+   * loads `libapp.so` and requests Pad Dock bootstrap before registering its `LauncherApps` callback.
+   */
+  fun recoverServiceIfMissing(loader: ClassLoader): Boolean {
+    if (service != null) return true
+    if (!hooksReady || lifecycle.retiring || lifecycle.retired) return false
+    val currentService = profile.findExistingService(loader) ?: return false
+    val recovered = synchronized(lock) {
+      if (service == null && hooksReady && !lifecycle.retiring && !lifecycle.retired) {
+        service = currentService
+        postPendingLocked()
+        true
+      } else {
+        service != null
+      }
+    }
+    if (recovered) {
+      xposed.log(Log.INFO, TAG, "Recovered existing LauncherApps service on first launcher handshake")
+    }
+    return service != null
+  }
+
   fun onLauncherListenerRegistered(instance: Any?) {
     synchronized(lock) {
       service = instance
@@ -135,6 +159,18 @@ internal class LauncherAppsDispatchCoordinator(
   fun resolveActiveContext(): Context? = synchronized(lock) {
     if (!hooksReady || lifecycle.retiring || lifecycle.retired) null
     else profile.resolveContext(service)
+  }
+
+  fun resolveSystemContextIfReady(): Context? {
+    if (!hooksReady || lifecycle.retiring || lifecycle.retired) return null
+    return try {
+      val thread = Class.forName("android.app.ActivityThread")
+        .getDeclaredMethod("currentActivityThread")
+        .invoke(null) ?: return null
+      thread.javaClass.getDeclaredMethod("getSystemContext").invoke(thread) as? Context
+    } catch (_: Throwable) {
+      null
+    }
   }
 
   fun ensureLauncherUid(context: Context) {

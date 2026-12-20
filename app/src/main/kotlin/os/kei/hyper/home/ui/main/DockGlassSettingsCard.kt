@@ -595,20 +595,39 @@ private fun formatDockGeometrySummary(choice: DockGlassChoice): String {
   return if (extras.isEmpty()) base else "$base · ${extras.joinToString(" · ")}"
 }
 
+private object ProcessLauncherRestartTiming {
+  @Volatile private var cachedUpdateTimeMs: Long = Long.MIN_VALUE
+  val ticksPerSecond: Long by lazy {
+    runCatching { android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK) }.getOrDefault(100L)
+  }
+
+  fun peekLastUpdateTimeMs(): Long? = cachedUpdateTimeMs.takeIf { it != Long.MIN_VALUE }
+
+  suspend fun loadLastUpdateTimeMs(context: android.content.Context): Long {
+    cachedUpdateTimeMs.takeIf { it != Long.MIN_VALUE }?.let { return it }
+    val appContext = context.applicationContext ?: context
+    return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+      val resolved = runCatching {
+        appContext.packageManager.getPackageInfo(appContext.packageName, 0).lastUpdateTime
+      }.getOrDefault(0L)
+      cachedUpdateTimeMs = resolved
+      resolved
+    }
+  }
+}
+
 @Composable
 internal fun rememberLauncherNeedsRestart(runtime: os.kei.hyper.home.status.RuntimeStatusUiState): Boolean {
   val context = LocalContext.current
-  val moduleLastUpdateTimeMs = remember(context) {
-    runCatching {
-      context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
-    }.getOrDefault(0L)
-  }
-  val ticksPerSecond = remember {
-    runCatching { android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK) }.getOrDefault(100L)
+  val moduleLastUpdateTimeMs by androidx.compose.runtime.produceState(
+    initialValue = ProcessLauncherRestartTiming.peekLastUpdateTimeMs() ?: 0L,
+    key1 = context.packageName,
+  ) {
+    value = ProcessLauncherRestartTiming.loadLastUpdateTimeMs(context)
   }
   return launcherNeedsRestartAfterUpdate(
     launcherStartTicks = runtime.report?.launcherStartTicks,
-    ticksPerSecond = ticksPerSecond,
+    ticksPerSecond = ProcessLauncherRestartTiming.ticksPerSecond,
     moduleLastUpdateTimeMs = moduleLastUpdateTimeMs,
     nowWallMs = System.currentTimeMillis(),
     nowElapsedMs = android.os.SystemClock.elapsedRealtime(),

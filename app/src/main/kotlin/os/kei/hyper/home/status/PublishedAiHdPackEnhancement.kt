@@ -1,12 +1,14 @@
 package os.kei.hyper.home.status
 
 import android.content.Context
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CancellationException
 import os.kei.hyper.home.data.AiHdIconEnvironmentSnapshot
 import os.kei.hyper.home.data.AiHdIconOemRules
 import os.kei.hyper.home.iconpack.AiHdIconLocalStore
@@ -33,7 +35,11 @@ internal object PublishedAiHdPackEnhancement {
   private const val LAYER_ANIM_PREFIX = "layer_animating_icons/"
   private const val ANIM_PREFIX = "animating_icons/"
   private const val MAX_PNG_BYTES = 4 * 1024 * 1024
-  private const val MAX_BATCH_CHUNK = 128
+  // Smaller chunks keep each Themes Binder transact short for fast cancellation & API 102 reloads.
+  private const val MAX_BATCH_CHUNK = 32
+  private val HEX_DIGITS = charArrayOf(
+    '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f',
+  )
 
   internal data class CandidateIcon(
     val nativeName: String,
@@ -189,13 +195,17 @@ internal object PublishedAiHdPackEnhancement {
       val chunks = bytesBySha.entries.chunked(MAX_BATCH_CHUNK)
       for (chunk in chunks) {
         check()
-        val produced = runNpuChunk(context, chunk, targetSizePx)
+        val produced = runNpuChunk(context, chunk, targetSizePx, check)
         for ((sha, pngBytes) in produced) {
-          AiHdIconLocalStore.writePackUpscale(context, sha, targetSizePx, pngBytes)
+          AiHdIconLocalStore.writePackUpscale(context, sha, targetSizePx, pngBytes, trim = false)
           upscaledBySha[sha] = pngBytes
           npuUpscaled++
         }
         if (produced.isEmpty()) break // Bridge unavailable on this device: fail soft immediately.
+      }
+      bytesBySha.clear()
+      if (npuUpscaled > 0) {
+        AiHdIconLocalStore.trimPackUpscaleCache(context)
       }
     }
 
@@ -244,6 +254,7 @@ internal object PublishedAiHdPackEnhancement {
     context: Context,
     entries: List<Map.Entry<String, ByteArray>>,
     targetSizePx: Int,
+    check: () -> Unit,
   ): Map<String, ByteArray> {
     val token = AiHdIconHandoffStorage.newToken()
     val inFile = AiHdIconHandoffStorage.upscaleInputFile(context, token)
@@ -259,13 +270,15 @@ internal object PublishedAiHdPackEnhancement {
         )
         return emptyMap()
       }
-      val decoded = readOutputZip(outFile, targetSizePx)
+      val decoded = readOutputZip(outFile, targetSizePx, check)
       AppLogStore.record(
         context,
         AppLogStore.Level.INFO,
         "AI HD icon Stage 3.5 NPU batch completed: requested=${entries.size} produced=${decoded.size} failed=${result.failed} target=${targetSizePx}px",
       )
       decoded
+    } catch (cancelled: CancellationException) {
+      throw cancelled
     } catch (failure: Exception) {
       AppLogStore.record(
         context,
@@ -279,13 +292,16 @@ internal object PublishedAiHdPackEnhancement {
   }
 
   private fun writeInputZip(file: File, entries: List<Map.Entry<String, ByteArray>>) {
+    val crc = CRC32()
     ZipOutputStream(file.outputStream().buffered()).use { zip ->
       for ((sha, bytes) in entries) {
+        crc.reset()
+        crc.update(bytes)
         val entry = ZipEntry("$sha.png").apply {
           method = ZipEntry.STORED
           size = bytes.size.toLong()
           compressedSize = bytes.size.toLong()
-          crc = CRC32().apply { update(bytes) }.value
+          this.crc = crc.value
         }
         zip.putNextEntry(entry)
         zip.write(bytes)
@@ -294,17 +310,19 @@ internal object PublishedAiHdPackEnhancement {
     }
   }
 
-  private fun readOutputZip(file: File, expectedSizePx: Int): Map<String, ByteArray> {
+  private fun readOutputZip(file: File, expectedSizePx: Int, check: () -> Unit): Map<String, ByteArray> {
     val out = HashMap<String, ByteArray>()
+    val buf = ByteArray(8192)
     ZipInputStream(file.inputStream().buffered()).use { zip ->
       var entry = zip.nextEntry
       while (entry != null) {
+        check()
         val name = entry.name
         if (!entry.isDirectory && '/' !in name && '\\' !in name && name.endsWith(".png")) {
           val sha = name.removeSuffix(".png")
-          val bytes = zip.readBytes()
-          val size = runCatching { GeneratedIconPng.squareSize(bytes) }.getOrNull()
-          if (size == expectedSizePx) {
+          val bytes = readBoundedZipEntry(zip, buf, MAX_PNG_BYTES)
+          val size = bytes?.let { runCatching { GeneratedIconPng.squareSize(it) }.getOrNull() }
+          if (bytes != null && size == expectedSizePx) {
             out[sha] = bytes
           }
         }
@@ -315,6 +333,27 @@ internal object PublishedAiHdPackEnhancement {
     return out
   }
 
-  private fun sha256Hex(bytes: ByteArray): String =
-    MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+  private fun readBoundedZipEntry(zip: ZipInputStream, buf: ByteArray, limit: Int): ByteArray? {
+    val out = ByteArrayOutputStream(32 * 1024)
+    var total = 0
+    while (true) {
+      val read = zip.read(buf)
+      if (read < 0) break
+      total += read
+      if (total > limit) return null
+      out.write(buf, 0, read)
+    }
+    return out.toByteArray()
+  }
+
+  private fun sha256Hex(bytes: ByteArray): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+    val chars = CharArray(digest.size * 2)
+    for (i in digest.indices) {
+      val b = digest[i].toInt() and 0xFF
+      chars[i * 2] = HEX_DIGITS[b ushr 4]
+      chars[i * 2 + 1] = HEX_DIGITS[b and 0x0F]
+    }
+    return String(chars)
+  }
 }

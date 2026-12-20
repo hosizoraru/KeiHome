@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -83,7 +82,6 @@ internal fun AiHdIconAppsScreen(
   onBack: () -> Unit,
 ) {
   val ui by model.aiHdIcon.state.collectAsStateWithLifecycle()
-  val batchProgress by model.aiHdIcon.progress.collectAsStateWithLifecycle()
   val context = LocalContext.current
 
   LaunchedEffect(model) {
@@ -103,10 +101,10 @@ internal fun AiHdIconAppsScreen(
       2 -> ui.apps.filter { it.status == AiHdIconAppStatus.ELIGIBLE }
       else -> ui.apps
     }
-    val trimmed = query.trim().lowercase()
+    val trimmed = query.trim()
     if (trimmed.isEmpty()) tabFiltered
     else tabFiltered.filter {
-      it.label.lowercase().contains(trimmed) || it.packageName.lowercase().contains(trimmed)
+      it.label.contains(trimmed, ignoreCase = true) || it.packageName.contains(trimmed, ignoreCase = true)
     }
   }
 
@@ -198,7 +196,7 @@ internal fun AiHdIconAppsScreen(
       verticalArrangement = Arrangement.spacedBy(8.dp),
       topAppBarScrollBehavior = behavior,
     ) {
-      item("search") {
+      item("search", contentType = "search") {
         Os4SearchField(
           query = query,
           onQueryChange = { query = it },
@@ -210,39 +208,13 @@ internal fun AiHdIconAppsScreen(
       }
 
       if (ui.operating) {
-        item("progress") {
-          Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-              val progress = batchProgress
-              if (progress != null && progress.total > 0) {
-                LinearProgressIndicator(
-                  progress = (progress.completed.toFloat() / progress.total.toFloat()).coerceIn(0f, 1f),
-                  modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                  text = if (!progress.currentPackage.isNullOrBlank()) {
-                    stringResource(
-                      R.string.ai_hd_icon_backfill_running_pkg,
-                      progress.completed,
-                      progress.total,
-                      progress.currentPackage,
-                    )
-                  } else {
-                    stringResource(R.string.ai_hd_icon_backfill_running, progress.completed, progress.total)
-                  },
-                  style = MiuixTheme.textStyles.footnote1,
-                  color = MiuixTheme.colorScheme.onSurfaceSecondary,
-                )
-              } else {
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-              }
-            }
-          }
+        item("progress", contentType = "progress") {
+          AiHdAppsBatchProgressCard(model.aiHdIcon.progress)
         }
       }
 
       if (!ui.error.isNullOrBlank() || !ui.notice.isNullOrBlank()) {
-        item("feedback") {
+        item("feedback", contentType = "feedback") {
           val isError = !ui.error.isNullOrBlank()
           val message = ui.error ?: ui.notice.orEmpty()
           val accent = if (isError) Os4BadgePalette.Pink else Os4BadgePalette.Success
@@ -264,7 +236,7 @@ internal fun AiHdIconAppsScreen(
       }
 
       if (filtered.isEmpty() && !ui.loading) {
-        item("empty") {
+        item("empty", contentType = "empty") {
           Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
             Text(
               text = stringResource(R.string.ai_hd_icon_apps_empty),
@@ -274,10 +246,12 @@ internal fun AiHdIconAppsScreen(
           }
         }
       } else {
-        itemsIndexed(
-          items = filtered,
-          key = { _, item -> item.packageName },
-        ) { _, item ->
+        items(
+          count = filtered.size,
+          key = { index -> filtered[index].packageName },
+          contentType = { "app" },
+        ) { index ->
+          val item = filtered[index]
           AiHdAppRowCard(
             item = item,
             mirrorRevision = ui.mirrorRevision,
@@ -320,23 +294,59 @@ internal fun AiHdIconAppsScreen(
 }
 
 @Composable
+private fun AiHdAppsBatchProgressCard(
+  progressFlow: kotlinx.coroutines.flow.StateFlow<os.kei.hyper.home.status.AiHdIconBatchProgress?>,
+) {
+  val progress by progressFlow.collectAsStateWithLifecycle()
+  Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+      val active = progress
+      if (active != null && active.total > 0) {
+        LinearProgressIndicator(
+          progress = (active.completed.toFloat() / active.total.toFloat()).coerceIn(0f, 1f),
+          modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+          text = if (!active.currentPackage.isNullOrBlank()) {
+            stringResource(
+              R.string.ai_hd_icon_backfill_running_pkg,
+              active.completed,
+              active.total,
+              active.currentPackage,
+            )
+          } else {
+            stringResource(R.string.ai_hd_icon_backfill_running, active.completed, active.total)
+          },
+          style = MiuixTheme.textStyles.footnote1,
+          color = MiuixTheme.colorScheme.onSurfaceSecondary,
+        )
+      } else {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+      }
+    }
+  }
+}
+
+@Composable
 private fun AiHdAppRowCard(
   item: AiHdIconAppItem,
   mirrorRevision: Long,
   context: Context,
   onClick: () -> Unit,
 ) {
+  val isMirror = item.status == AiHdIconAppStatus.GENERATED
+  val cacheKey = "${item.packageName}|${if (isMirror) "m$mirrorRevision" else "o"}"
   val thumbnail by produceState<ImageBitmap?>(
-    initialValue = null,
-    key1 = item.packageName,
-    key2 = item.status,
-    key3 = mirrorRevision,
+    initialValue = AiHdThumbnailCache.get(cacheKey),
+    key1 = cacheKey,
   ) {
-    value = withContext(Dispatchers.IO) {
-      if (item.status == AiHdIconAppStatus.GENERATED) {
-        loadMirrorBitmap(context, item.packageName) ?: loadOriginalBitmap(context, item.packageName)
+    if (value != null) return@produceState
+    value = AiHdThumbnailCache.load(cacheKey) {
+      if (isMirror) {
+        loadMirrorBitmap(context, item.packageName, targetPx = 132)
+          ?: loadOriginalBitmap(context, item.packageName, targetPx = 132)
       } else {
-        loadOriginalBitmap(context, item.packageName)
+        loadOriginalBitmap(context, item.packageName, targetPx = 132)
       }
     }
   }
@@ -607,21 +617,52 @@ private fun DetailKeyValueRow(label: String, value: String) {
   }
 }
 
-private fun loadMirrorBitmap(context: Context, packageName: String): ImageBitmap? {
+private object AiHdThumbnailCache {
+  private val cache = object : android.util.LruCache<String, ImageBitmap>(4 * 1024 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap): Int =
+      (value.width * value.height * 4).coerceAtLeast(1)
+  }
+  private val limiter = kotlinx.coroutines.sync.Semaphore(3)
+
+  fun get(key: String): ImageBitmap? = cache.get(key)
+
+  suspend fun load(key: String, decode: () -> ImageBitmap?): ImageBitmap? {
+    cache.get(key)?.let { return it }
+    return limiter.acquire().let {
+      try {
+        cache.get(key)?.let { return@let it }
+        withContext(Dispatchers.IO) { decode() }?.also { cache.put(key, it) }
+      } finally {
+        limiter.release()
+      }
+    }
+  }
+}
+
+private fun loadMirrorBitmap(context: Context, packageName: String, targetPx: Int = 0): ImageBitmap? {
   val file = os.kei.hyper.home.iconpack.AiHdIconLocalStore.systemIconFile(context, packageName) ?: return null
   val opts = BitmapFactory.Options().apply {
     inPreferredConfig = Bitmap.Config.ARGB_8888
     inScaled = false
+    if (targetPx > 0) {
+      inJustDecodeBounds = true
+      BitmapFactory.decodeFile(file.absolutePath, this)
+      val maxDim = maxOf(outWidth, outHeight)
+      var sample = 1
+      while (maxDim / (sample * 2) >= targetPx) sample *= 2
+      inSampleSize = sample
+      inJustDecodeBounds = false
+    }
   }
   return runCatching { BitmapFactory.decodeFile(file.absolutePath, opts)?.asImageBitmap() }.getOrNull()
 }
 
-private fun loadOriginalBitmap(context: Context, packageName: String): ImageBitmap? = runCatching {
+private fun loadOriginalBitmap(context: Context, packageName: String, targetPx: Int = 192): ImageBitmap? = runCatching {
   val pm = context.packageManager
   val info = pm.getApplicationInfo(packageName, android.content.pm.PackageManager.ApplicationInfoFlags.of(0L))
   if (info.icon == 0) return null
   val drawable = pm.getResourcesForApplication(info).getDrawable(info.icon, null)?.mutate() ?: return null
-  val size = 192
+  val size = targetPx.coerceIn(64, 192)
   val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
   val canvas = Canvas(bitmap)
   drawable.setBounds(0, 0, size, size)

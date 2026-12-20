@@ -9,7 +9,8 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.VectorDrawable
 import android.util.TypedValue
-import java.io.File
+import androidx.compose.runtime.Immutable
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -40,6 +41,7 @@ internal enum class AiHdIconAppStatus {
   EXCLUDED,
 }
 
+@Immutable
 internal data class AiHdIconAppItem(
   val packageName: String,
   val label: String,
@@ -52,6 +54,7 @@ internal data class AiHdIconAppItem(
   val canRegenerate: Boolean = false,
 )
 
+@Immutable
 internal data class AiHdIconUiState(
   val snapshot: AiHdIconEnvironmentSnapshot? = null,
   val remoteChoice: AiHdIconRemoteChoice = AiHdIconRemoteChoice(),
@@ -68,11 +71,11 @@ internal data class AiHdIconUiState(
   val systemMirrorBytes: Long = 0L,
   val mirrorRevision: Long = 0L,
 ) {
-  val generatedCount: Int
-    get() = snapshot?.generatedEntries?.size ?: apps.count { it.status == AiHdIconAppStatus.GENERATED }
+  val generatedCount: Int =
+    snapshot?.generatedEntries?.size ?: apps.count { it.status == AiHdIconAppStatus.GENERATED }
+  val eligibleCount: Int = apps.count { it.status == AiHdIconAppStatus.ELIGIBLE }
   val eligibleApps: List<AiHdIconAppItem>
     get() = apps.filter { it.status == AiHdIconAppStatus.ELIGIBLE }
-  val eligibleCount: Int get() = eligibleApps.size
 }
 
 /**
@@ -165,6 +168,8 @@ internal class AiHdIconCoordinator(
             savingUnlock = false,
           )
         }
+      } catch (cancelled: CancellationException) {
+        throw cancelled
       } catch (failure: Exception) {
         _state.update {
           it.copy(
@@ -234,6 +239,8 @@ internal class AiHdIconCoordinator(
             } else null,
           )
         }
+      } catch (cancelled: CancellationException) {
+        throw cancelled
       } catch (failure: Exception) {
         _state.update {
           it.copy(
@@ -276,6 +283,8 @@ internal class AiHdIconCoordinator(
             } else null,
           )
         }
+      } catch (cancelled: CancellationException) {
+        throw cancelled
       } catch (failure: Exception) {
         _state.update {
           it.copy(
@@ -305,8 +314,6 @@ internal class AiHdIconCoordinator(
     _state.update { it.copy(notice = null, error = null) }
   }
 
-  fun localMirrorFile(packageName: String): File? = AiHdIconLocalStore.systemIconFile(application, packageName)
-
   private suspend fun scanUserApps(snapshot: AiHdIconEnvironmentSnapshot?): List<AiHdIconAppItem> =
     withContext(Dispatchers.IO) {
       val pm = application.packageManager
@@ -333,6 +340,7 @@ internal class AiHdIconCoordinator(
         .distinct()
 
       val items = ArrayList<AiHdIconAppItem>(candidatePackages.size)
+      val staleSkipRemovals = ArrayList<String>()
       for (pkg in candidatePackages) {
         val appInfo = runCatching {
           pm.getApplicationInfo(
@@ -345,16 +353,28 @@ internal class AiHdIconCoordinator(
         if (!isUserInstalled && generated == null) continue
 
         if (generated != null && oemSkipPrefs.contains(pkg)) {
-          oemSkipPrefs.edit().remove(pkg).apply()
+          staleSkipRemovals.add(pkg)
         }
 
         val label = runCatching { pm.getApplicationLabel(appInfo).toString().trim() }
           .getOrNull()?.takeIf { it.isNotEmpty() } ?: pkg
 
-        val (drawable, hdThresholdPx) = runCatching {
-          if (appInfo.icon == 0) {
-            null to fallbackThresholdPx
-          } else {
+        val hasLauncherAlias = aliasesByPkg[pkg]?.any { it.activityInfo?.targetActivity != null } == true
+        val devAllowed = appInfo.metaData?.getBoolean(AiHdIconOemRules.META_ALLOW_SYSTEM_HD_ICON, true) ?: true
+        val oemSkipped = isOemSkippedForCurrentVersion(pm, pkg)
+        val cheapExclusion = generated == null && (
+          !isUserInstalled ||
+            !devAllowed ||
+            hasLauncherAlias ||
+            pkg in cloudBlacklist ||
+            pkg in secretBlacklist ||
+            oemSkipped
+          )
+
+        val (drawable, hdThresholdPx) = if (cheapExclusion || appInfo.icon == 0) {
+          null to fallbackThresholdPx
+        } else {
+          runCatching {
             val res = pm.getResourcesForApplication(appInfo)
             val threshold = TypedValue.applyDimension(
               TypedValue.COMPLEX_UNIT_DIP,
@@ -362,8 +382,8 @@ internal class AiHdIconCoordinator(
               res.displayMetrics,
             ).toInt().takeIf { it > 0 } ?: fallbackThresholdPx
             res.getDrawable(appInfo.icon, null) to threshold
-          }
-        }.getOrDefault(null to fallbackThresholdPx)
+          }.getOrDefault(null to fallbackThresholdPx)
+        }
 
         val isAdaptiveOrVector = drawable is AdaptiveIconDrawable ||
           drawable is VectorDrawable ||
@@ -372,10 +392,6 @@ internal class AiHdIconCoordinator(
         val origW = rawBitmap?.width ?: 0
         val origH = rawBitmap?.height ?: 0
         val origDensity = rawBitmap?.density ?: 0
-
-        val hasLauncherAlias = aliasesByPkg[pkg]?.any { it.activityInfo?.targetActivity != null } == true
-        val devAllowed = appInfo.metaData?.getBoolean(AiHdIconOemRules.META_ALLOW_SYSTEM_HD_ICON, true) ?: true
-        val oemSkipped = isOemSkippedForCurrentVersion(pm, pkg)
 
         val assessment = AiHdIconOemRules.assessEligibility(
           packageName = pkg,
@@ -411,6 +427,11 @@ internal class AiHdIconCoordinator(
             canRegenerate = assessment.eligible,
           ),
         )
+      }
+      if (staleSkipRemovals.isNotEmpty()) {
+        val editor = oemSkipPrefs.edit()
+        for (pkg in staleSkipRemovals) editor.remove(pkg)
+        editor.apply()
       }
 
       items.sortedWith(

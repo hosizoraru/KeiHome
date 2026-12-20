@@ -84,7 +84,13 @@ internal object AiHdIconLocalStore {
     return bytes
   }
 
-  fun writePackUpscale(context: Context, sha256Hex: String, expectedSizePx: Int, pngBytes: ByteArray) {
+  fun writePackUpscale(
+    context: Context,
+    sha256Hex: String,
+    expectedSizePx: Int,
+    pngBytes: ByteArray,
+    trim: Boolean = true,
+  ) {
     if (!sha256Pattern.matches(sha256Hex)) return
     val size = runCatching { GeneratedIconPng.squareSize(pngBytes) }.getOrNull() ?: return
     if (size != expectedSizePx) return
@@ -94,10 +100,15 @@ internal object AiHdIconLocalStore {
     try {
       tmp.writeBytes(pngBytes)
       if (!tmp.renameTo(target)) tmp.delete()
-      trimPackCacheIfNeeded(dir)
+      if (trim) trimPackCacheIfNeeded(dir)
     } catch (_: Throwable) {
       tmp.delete()
     }
+  }
+
+  fun trimPackUpscaleCache(context: Context) {
+    val dir = packUpscaleDir(context)
+    if (dir.isDirectory) trimPackCacheIfNeeded(dir)
   }
 
   fun measureSystemMirrorBytes(context: Context): Long = measureDirBytes(systemMirrorDir(context))

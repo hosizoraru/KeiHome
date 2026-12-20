@@ -163,7 +163,7 @@ internal fun ReleaseNotesScreen(
   val activeScroll = if (unreadOnly) unreadScroll else allScroll
   val activeBehavior = if (unreadOnly) unreadBehavior else allBehavior
   LaunchedEffect(activeScroll, activeBehavior) {
-    snapshotFlow { activeScroll.value == 0 && !activeScroll.canScrollForward }
+    snapshotFlow { !activeScroll.canScrollBackward && !activeScroll.canScrollForward }
       .distinctUntilChanged()
       .collect { nonScrollable ->
         if (nonScrollable) {

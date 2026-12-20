@@ -492,4 +492,64 @@ class CompletionProbeCoordinatorTest {
       scope.cancel()
     }
   }
+
+  @Test
+  fun aiHdIconSwitchesFlowIntoCurrentPackBuildFingerprintAndMatchPreparedFingerprint() = runTest {
+    val dispatcher = StandardTestDispatcher(testScheduler)
+    val pack = samplePack()
+    val applied = matchingBrowserSource(pack)
+    val preferences = MutableStateFlow(
+      AppPreferencesState(
+        iconMaskMode = IconMaskMode.OFF,
+        aiHdIconUseForFallback = false,
+        aiHdIconEnhanceThirdPartyPack = false,
+      ),
+    )
+    val backend = FakeBackend()
+    val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    try {
+      val coordinator = CompletionProbeCoordinator(
+        scope = scope,
+        browserSource = MutableStateFlow(applied),
+        iconPacks = MutableStateFlow(IconPacksUiState(scanned = true)),
+        preferences = preferences,
+        packageInventoryRevision = MutableStateFlow(0),
+        perfectCatalogKey = MutableStateFlow(null),
+        customMaskDigest = MutableStateFlow(null),
+        customIconRevision = MutableStateFlow(0L),
+        resolveActivePack = { pack },
+        backend = backend,
+        ioDispatcher = dispatcher,
+        debounceMs = 0L,
+      )
+      advanceUntilIdle()
+      val baseFp = coordinator.currentPackBuildFingerprint.value
+      assertEquals(
+        coordinator.computePreparedFingerprint(pack.id, IconPackAppearance.SYSTEM, preferences.value, pack),
+        baseFp,
+      )
+
+      val withFallback = preferences.value.copy(aiHdIconUseForFallback = true)
+      preferences.value = withFallback
+      advanceUntilIdle()
+      val fallbackFp = coordinator.currentPackBuildFingerprint.value
+      assertNotEquals(baseFp, fallbackFp)
+      assertEquals(
+        coordinator.computePreparedFingerprint(pack.id, IconPackAppearance.SYSTEM, withFallback, pack),
+        fallbackFp,
+      )
+
+      val withEnhance = withFallback.copy(aiHdIconEnhanceThirdPartyPack = true)
+      preferences.value = withEnhance
+      advanceUntilIdle()
+      val enhanceFp = coordinator.currentPackBuildFingerprint.value
+      assertNotEquals(fallbackFp, enhanceFp)
+      assertEquals(
+        coordinator.computePreparedFingerprint(pack.id, IconPackAppearance.SYSTEM, withEnhance, pack),
+        enhanceFp,
+      )
+    } finally {
+      scope.cancel()
+    }
+  }
 }

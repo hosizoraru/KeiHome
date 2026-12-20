@@ -54,12 +54,11 @@ internal data class GitHubLatestRelease(
   val apkAsset: GitHubReleaseAsset?,
   val fromRedirectFallback: Boolean = false,
 ) {
-  val publishedDate: String?
-    get() = publishedAt?.let { timestamp ->
-      runCatching {
-        OffsetDateTime.parse(timestamp).toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)
-      }.getOrNull()
-    }
+  val publishedDate: String? = publishedAt?.let { timestamp ->
+    runCatching {
+      OffsetDateTime.parse(timestamp).toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE)
+    }.getOrNull()
+  }
 }
 
 internal sealed interface AppUpdateCheckOutcome {
@@ -316,7 +315,7 @@ internal class AppUpdateChecker(
     val checkedAt = clockMillis()
     return when (response.statusCode) {
       200 -> {
-        val parsed = parseLatestReleaseJson(response.body)
+        val parsed = withContext(Dispatchers.Default) { parseLatestReleaseJson(response.body) }
           ?: return AppUpdateCheckOutcome.Failure(
             AppUpdateFailureKind.INVALID_RESPONSE,
             httpStatus = 200,
@@ -340,7 +339,7 @@ internal class AppUpdateChecker(
         if (fallback != null) {
           successOutcome(fallback, current, clockMillis())
         } else {
-          val kind = if (response.statusCode == 429 || response.rateLimitRemaining == 0 || response.statusCode == 403) {
+          val kind = if (response.statusCode == 429 || response.rateLimitRemaining == 0) {
             AppUpdateFailureKind.RATE_LIMITED
           } else {
             AppUpdateFailureKind.HTTP_ERROR

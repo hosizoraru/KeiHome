@@ -66,15 +66,22 @@ internal class PadDockSettings(
   }
 
   fun setRecentCount(count: Int) {
-    (state.value.pending ?: state.value.saved)?.let { save(it.copy(recentCount = count.coerceIn(0, 3))) }
+    val clamped = count.coerceIn(0, 3)
+    (state.value.pending ?: state.value.saved)?.let {
+      if (it.recentCount != clamped) save(it.copy(recentCount = clamped))
+    }
   }
 
   fun setShowSearchIcon(show: Boolean) {
-    (state.value.pending ?: state.value.saved)?.let { save(it.copy(showSearchIcon = show)) }
+    (state.value.pending ?: state.value.saved)?.let {
+      if (it.showSearchIcon != show) save(it.copy(showSearchIcon = show))
+    }
   }
 
   fun setShowXiaoaiIcon(show: Boolean) {
-    (state.value.pending ?: state.value.saved)?.let { save(it.copy(showXiaoaiIcon = show)) }
+    (state.value.pending ?: state.value.saved)?.let {
+      if (it.showXiaoaiIcon != show) save(it.copy(showXiaoaiIcon = show))
+    }
   }
 
   fun setPillPadding(padding: PadDockPillPadding) {

@@ -89,11 +89,12 @@ internal fun AiHdIconScreen(
   onNavigate: (String) -> Unit,
 ) {
   val ui by model.aiHdIcon.state.collectAsStateWithLifecycle()
-  val batchProgress by model.aiHdIcon.progress.collectAsStateWithLifecycle()
   val prefs by model.preferences.state.collectAsStateWithLifecycle()
 
   LaunchedEffect(model) {
-    model.aiHdIcon.refresh(includeApps = true, syncMirror = true)
+    if (!ui.appsScanned || ui.snapshot == null) {
+      model.aiHdIcon.refresh(includeApps = true, syncMirror = true)
+    }
   }
 
   val backdrop = rememberKeiHomeBlurBackdrop()
@@ -182,7 +183,7 @@ internal fun AiHdIconScreen(
         ) {
           AiHdIconOverviewCard(
             ui = ui,
-            progress = batchProgress,
+            progressFlow = model.aiHdIcon.progress,
           )
 
           AnimatedVisibility(visible = !ui.error.isNullOrBlank() || !ui.notice.isNullOrBlank()) {
@@ -332,7 +333,7 @@ internal fun AiHdIconScreen(
 @Composable
 private fun AiHdIconOverviewCard(
   ui: AiHdIconUiState,
-  progress: os.kei.hyper.home.status.AiHdIconBatchProgress?,
+  progressFlow: kotlinx.coroutines.flow.StateFlow<os.kei.hyper.home.status.AiHdIconBatchProgress?>,
 ) {
   val dark = LocalKeiHomeDarkTheme.current
   val snapshot = ui.snapshot
@@ -419,32 +420,40 @@ private fun AiHdIconOverviewCard(
         }
 
         if (ui.operating) {
-          Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val active = progress
-            if (active != null && active.total > 0) {
-              val fraction = (active.completed.toFloat() / active.total.toFloat()).coerceIn(0f, 1f)
-              LinearProgressIndicator(progress = fraction, modifier = Modifier.fillMaxWidth())
-              val label = if (!active.currentPackage.isNullOrBlank()) {
-                stringResource(
-                  R.string.ai_hd_icon_backfill_running_pkg,
-                  active.completed,
-                  active.total,
-                  active.currentPackage,
-                )
-              } else {
-                stringResource(R.string.ai_hd_icon_backfill_running, active.completed, active.total)
-              }
-              Text(
-                text = label,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onSurfaceSecondary,
-              )
-            } else {
-              LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-          }
+          AiHdBatchProgressSection(progressFlow)
         }
       }
+    }
+  }
+}
+
+@Composable
+private fun AiHdBatchProgressSection(
+  progressFlow: kotlinx.coroutines.flow.StateFlow<os.kei.hyper.home.status.AiHdIconBatchProgress?>,
+) {
+  val active by progressFlow.collectAsStateWithLifecycle()
+  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    if (active != null && active!!.total > 0) {
+      val current = active!!
+      val fraction = (current.completed.toFloat() / current.total.toFloat()).coerceIn(0f, 1f)
+      LinearProgressIndicator(progress = fraction, modifier = Modifier.fillMaxWidth())
+      val label = if (!current.currentPackage.isNullOrBlank()) {
+        stringResource(
+          R.string.ai_hd_icon_backfill_running_pkg,
+          current.completed,
+          current.total,
+          current.currentPackage,
+        )
+      } else {
+        stringResource(R.string.ai_hd_icon_backfill_running, current.completed, current.total)
+      }
+      Text(
+        text = label,
+        style = MiuixTheme.textStyles.footnote1,
+        color = MiuixTheme.colorScheme.onSurfaceSecondary,
+      )
+    } else {
+      LinearProgressIndicator(Modifier.fillMaxWidth())
     }
   }
 }

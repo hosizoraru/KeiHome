@@ -189,6 +189,16 @@ class AppUpdateCheckerTest {
     assertEquals(AppUpdateFailureKind.HTTP_ERROR, failure502.kind)
     assertEquals(502, failure502.httpStatus)
 
+    val checker403NonRateLimit = AppUpdateChecker(
+      transport = FakeTransport(
+        apiResponses = ArrayDeque(listOf { AppUpdateHttpResponse(statusCode = 403, rateLimitRemaining = 59) }),
+        redirectResponse = { null },
+      ),
+    )
+    val failure403 = checker403NonRateLimit.check("1.23.0") as AppUpdateCheckOutcome.Failure
+    assertEquals(AppUpdateFailureKind.HTTP_ERROR, failure403.kind)
+    assertEquals(403, failure403.httpStatus)
+
     val checkerPrerelease = AppUpdateChecker(
       transport = FakeTransport(
         ArrayDeque(listOf { AppUpdateHttpResponse(statusCode = 200, body = sampleReleaseJson(prerelease = true)) }),

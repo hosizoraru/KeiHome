@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,6 +67,8 @@ internal data class CompletionProbePrefs(
   val extraIconStyle: os.kei.hyper.home.iconpack.ExtraIconStyle =
     os.kei.hyper.home.iconpack.ExtraIconStyle.DEFAULT,
   val dynamicIconIdleRate: Boolean = false,
+  val aiHdIconUseForFallback: Boolean = false,
+  val aiHdIconEnhanceThirdPartyPack: Boolean = false,
 ) {
   val completeSystemIconConfig: Boolean
     get() = iconMaskMode != IconMaskMode.OFF
@@ -87,6 +90,8 @@ internal data class CompletionProbePrefs(
       darkIconDimmingScope = state.darkIconDimmingScope,
       extraIconStyle = state.extraIconStyle,
       dynamicIconIdleRate = state.dynamicIconIdleRate,
+      aiHdIconUseForFallback = state.aiHdIconUseForFallback,
+      aiHdIconEnhanceThirdPartyPack = state.aiHdIconEnhanceThirdPartyPack,
     )
   }
 }
@@ -126,6 +131,8 @@ internal data class BuildFingerprintBase(
   val extraIconStyle: os.kei.hyper.home.iconpack.ExtraIconStyle =
     os.kei.hyper.home.iconpack.ExtraIconStyle.DEFAULT,
   val dynamicIconIdleRate: Boolean = false,
+  val aiHdIconUseForFallback: Boolean = false,
+  val aiHdIconEnhanceThirdPartyPack: Boolean = false,
   val colorOsComponents: Map<String, Boolean> = emptyMap(),
   val packForPolicy: IconPackDescriptor? = null,
   val includePalette: Boolean = false,
@@ -163,6 +170,8 @@ internal data class BuildFingerprintBase(
       darkIconDimmingScope = effectiveDim.scope,
       extraIconStyle = extraIconStyle,
       dynamicIconIdleRate = dynamicIconIdleRate,
+      aiHdIconUseForFallback = aiHdIconUseForFallback,
+      aiHdIconEnhanceThirdPartyPack = aiHdIconEnhanceThirdPartyPack,
     )
   }
 }
@@ -296,6 +305,8 @@ internal class CompletionProbeCoordinator(
   private val resolveActivePack: () -> IconPackDescriptor?,
   private val backend: CompletionProbeBackend,
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+  private val defaultDispatcher: CoroutineDispatcher =
+    if (ioDispatcher === Dispatchers.IO) Dispatchers.Default else ioDispatcher,
   private val debounceMs: Long = 250L,
   private val onWarning: (Throwable) -> Unit = { failure ->
     android.util.Log.w("KeiHomePackUpdate", "Icon update inventory unavailable", failure)
@@ -365,11 +376,12 @@ internal class CompletionProbeCoordinator(
     val probePrefsFlow = preferences.map(CompletionProbePrefs::from).distinctUntilChanged()
     val appearancePrefsFlow = preferences.map(AppearanceFingerprintPrefs::from).distinctUntilChanged()
 
-    // Stage B: Pure CPU fingerprint & unified update assessment (zero debounce, zero IO on appearance/static toggles).
+    // Stage B: Pure CPU fingerprint & unified update assessment on Default dispatcher
+    // (zero debounce, zero IO, never blocks the UI thread on large icon packs).
     scope.launch {
       combine(fingerprintBase, appearancePrefsFlow) { base, appearance ->
         base?.fingerprintFor(appearance)
-      }.distinctUntilChanged().collect { fingerprint ->
+      }.flowOn(defaultDispatcher).distinctUntilChanged().collect { fingerprint ->
         _currentPackBuildFingerprint.value = fingerprint
       }
     }
@@ -377,7 +389,7 @@ internal class CompletionProbeCoordinator(
       combine(stageAState, appearancePrefsFlow, staticAppearanceMode.distinctUntilChanged()) { world, appearance, staticMode ->
         if (world == null) IconPackUpdateAssessment.UP_TO_DATE
         else assessWorld(world, appearance, staticMode)
-      }.distinctUntilChanged().collect(::publishAssessment)
+      }.flowOn(defaultDispatcher).distinctUntilChanged().collect(::publishAssessment)
     }
 
     // Stage A: Single key projection with distinctUntilChanged + lastCompletedKey deduplication.
@@ -594,6 +606,8 @@ internal class CompletionProbeCoordinator(
         darkIconDimmingScope = prefs.darkIconDimmingScope,
         extraIconStyle = prefs.extraIconStyle,
         dynamicIconIdleRate = prefs.dynamicIconIdleRate,
+        aiHdIconUseForFallback = prefs.aiHdIconUseForFallback,
+        aiHdIconEnhanceThirdPartyPack = prefs.aiHdIconEnhanceThirdPartyPack,
         colorOsComponents = prefs.colorOsComponents,
         packForPolicy = pack,
         includePalette = includePalette,

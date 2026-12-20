@@ -3,7 +3,7 @@
 // an unboxed page number. A collision evicts the old result, never aliases it.
 .section .rodata.carousel_idle,"a",%progbits
 .balign 8
-.global kh_card_single
+.global kh_card_single, kh_card_id_offset
 .global kh_card_start, kh_card_prepare, kh_card_prepared, kh_card_eager
 .global kh_card_resume, kh_card_skip, kh_card_visible, kh_card_return
 .global kh_card_page, kh_card_drag, kh_card_dragged, kh_card_flag, kh_card_cells, kh_card_end
@@ -21,7 +21,7 @@
 
 // x16 = cell model -> w17 = Smi id, x16 = numeric slot address.
 .macro slot miss
-    mov x17, #0x143
+    ldr w17, .Lid_offset
     ldr w17, [x16, x17]
     tbnz w17, #0, \miss
     cmp w17, #0
@@ -150,4 +150,6 @@ kh_card_cells:
 9:  .quad 0
 kh_card_single:
 .Lsingle: .word 0
+kh_card_id_offset:
+.Lid_offset: .word 0x143
 kh_card_end:

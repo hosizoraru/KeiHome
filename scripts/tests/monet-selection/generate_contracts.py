@@ -47,9 +47,11 @@ ROLES = [
     ('CacheQuery', 'IconCacheV2.getDesktopIconImage'),
     ('DeleteIcon', 'DeleteIconContainer._buildNormalOrMonochromeIcon'),
     ('PreviewUpdate', 'IconCustomizePreviewGetxController._updateMonochromeState'),
+    ('AppIconBuild', 'AppIcon.build'),
+    ('PairSubIcon', None),
 ]
 ROLE_IDS = {n: i for i, (n, _) in enumerate(ROLES)}
-OPTIONAL_ROLES = {'DeleteIcon', 'IconQueryCallback', 'CacheQuery', 'PreviewUpdate'}
+OPTIONAL_ROLES = {'DeleteIcon', 'IconQueryCallback', 'CacheQuery', 'PreviewUpdate', 'AppIconBuild', 'PairSubIcon'}
 
 
 def branch(pc, w):
@@ -99,11 +101,14 @@ def canonical(words, base, scope_size=None):
         double_pair = next_word & 0xffc003e0 == 0xfd400000 | reg << 5
         if w & 0xffc003e0 == 0x91400360 and (pointer_pair or double_pair):
             slot = ((w >> 10) & 4095)*4096 + ((next_word >> 10) & 4095)*8
-            assert 256 <= slot <= 0x100000
+            assert 256 <= slot <= 0x200000
             out[i] = w & ~0x003ffc00
             out[i+1] = (next_word & ~0x003ffc00) | ordinal(pools, slot) << 10
-        # LDR Xt, [THR, #0x78]; LDR Xt, [Xt, #static_slot].
-        if w & ~31 == 0xf9403f40 and next_word & 0xffc003ff == 0xf9400000 | reg << 5 | reg:
+        # LDR Xt, [THR, #0x78]; LDR Xt, [Xt, #static_slot] or STR Xv, [Xt, #static_slot].
+        if w & ~31 == 0xf9403f40 and (
+            next_word & 0xffc003ff == 0xf9400000 | reg << 5 | reg or
+            next_word & 0xffc003e0 == 0xf9000000 | reg << 5
+        ):
             out[i+1] = (next_word & ~0x003ffc00) | ordinal(statics, (next_word >> 10) & 4095) << 10
     return struct.pack('<' + 'I'*len(out), *out)
 
@@ -135,7 +140,7 @@ class Fixture:
         # Cache/preview paths are accepted only when their actual bodies call
         # the same String-taking Should role. Other cache implementations are
         # dependencies, not alternative direct-caller contracts.
-        for role in ('CacheQuery', 'PreviewUpdate', 'DeleteIcon'):
+        for role in ('CacheQuery', 'PreviewUpdate', 'DeleteIcon', 'AppIconBuild'):
             if role not in self.roles:
                 continue
             start, size = self.roles[role]
@@ -158,9 +163,13 @@ class Fixture:
             start, length = self.roles[exclude]
             excluded = [(start, length)]
             if role == 'IconQueryCallback':
-                excluded += [self.roles[r] for r in ('CacheQuery', 'PreviewUpdate', 'DeleteIcon') if r in self.roles]
+                excluded += [self.roles[r] for r in ('CacheQuery', 'PreviewUpdate', 'DeleteIcon', 'AppIconBuild') if r in self.roles]
             callers = [pc for pc, link in self.incoming[self.roles[callee][0]] if link and
                        not any(a <= pc < a+s for a, s in excluded)]
+            if role == 'IconQueryCallback' and 'AppIconBuild' in self.roles:
+                assert len(callers) == 1, ('PairSubIcon', callers)
+                self.roles['PairSubIcon'] = (callers[0] - 0x2c, 0x170)
+                continue
             if not callers and role == 'IconQueryCallback':
                 assert 'CacheQuery' in self.roles and 'PreviewUpdate' in self.roles
                 continue
@@ -227,7 +236,7 @@ def emit(fixtures):
         for role in ['Has', 'Should', 'Update', 'Resource']:
             ev['incoming'][role] = f.incoming[f.roles[role][0]]
             cached = 'CacheQuery' in f.roles and 'PreviewUpdate' in f.roles
-            expected = (3 + int('DeleteIcon' in f.roles)) if role == 'Should' and cached else 1 if role == 'Resource' and cached else 2
+            expected = (3 + int('DeleteIcon' in f.roles) + int('AppIconBuild' in f.roles) + int('PairSubIcon' in f.roles)) if role == 'Should' and cached else 1 if role == 'Resource' and cached else 2
             assert len(ev['incoming'][role]) == expected and all(link for _, link in ev['incoming'][role]), role
         evidence.append(ev)
 

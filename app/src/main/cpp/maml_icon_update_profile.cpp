@@ -45,14 +45,16 @@ bool sameProxy(const IconHighlightImage& im, size_t p, bool& copiesWidgetFields)
            w(tail+16) == 0xa8c179fd && w(tail+20) == 0xd65f03c0 && DecodeBranch26(im, p+tail+24);
 }
 
-// Copy only the proven timer displacement. Some earlier builds have one
-// fewer compressed field. A non-null timer always needs the stock cancel.
-uint32_t clockTimerLoad(const IconHighlightImage& im, size_t p) {
-    if (!p || !Contains(im, p, 0x78)) return 0;
+// Copy only the proven timer and clock-flag displacements. Some builds add or
+// drop a compressed widget field. A non-null timer always needs the stock cancel.
+bool clockLoads(const IconHighlightImage& im, size_t p, uint32_t* timerOut, uint32_t* flagOut) {
+    if (!p || !Contains(im, p, 0x78)) return false;
     const auto w = [&](size_t at) { return ReadWord(im, p + at); };
     const uint32_t timer = w(0x28);
     if (!((timer == 0xb843b001 && w(0x48) == 0xb803b076) ||
-          (timer == 0xb843f001 && w(0x48) == 0xb803f076))) return 0;
+          (timer == 0xb843f001 && w(0x48) == 0xb803f076))) return false;
+    const uint32_t flag = w(0x5c);
+    if (flag != 0xb8433001 && flag != 0xb842f001) return false;
     if (w(0) != 0xa9bf79fd || w(4) != 0xaa0f03fd || w(8) != 0xd10081ef ||
         w(12) != 0xf81f83a1 || w(0x10) != 0xd2800061 || !DecodeBranch26(im, p+0x14) ||
         w(0x18) != 0xaa0003e2 || w(0x1c) != 0xf85f83a0 || w(0x20) != 0xf81f03a2 ||
@@ -60,11 +62,14 @@ uint32_t clockTimerLoad(const IconHighlightImage& im, size_t p) {
         w(0x34) != 0x54000061 || w(0x38) != 0xaa0003e3 || w(0x3c) != 0x14000003 ||
         !DecodeBranch26(im, p+0x40) || w(0x44) != 0xf85f83a3 || w(0x4c) != 0xb840b060 ||
         w(0x50) != 0x8b1c8000 || w(0x54) != 0x6b16001f || w(0x58) != 0x54000c40 ||
-        w(0x5c) != 0xb8433001 || w(0x60) != 0x8b1c8021 || w(0x64) != 0x362000a1 ||
+        w(0x60) != 0x8b1c8021 || w(0x64) != 0x362000a1 ||
         w(0x68) != 0xaa1603e0 || w(0x6c) != 0xaa1d03ef || w(0x70) != 0xa8c179fd ||
-        w(0x74) != 0xd65f03c0) return 0;
+        w(0x74) != 0xd65f03c0) return false;
     // ldur w1, [x0, #timer] -> ldur w16, [x1, #timer].
-    return (timer & ~0x3ffu) | 0x30u;
+    *timerOut = (timer & ~0x3ffu) | 0x30u;
+    // ldur w1, [x0, #flag] -> ldur w17, [x16, #flag].
+    *flagOut = (flag & ~0x3ffu) | (16u << 5) | 17u;
+    return true;
 }
 
 // Visibility.build uses the replacement field on the false path when
@@ -106,7 +111,7 @@ bool coverSite(const IconHighlightImage& image, size_t read) {
     // pure lookup and the unmounted RawImage, never the live child.
     const auto w = [&](size_t at) { return ReadWord(image, read + at); };
     const auto field = ReadWord(image, read - 0x5c);
-    if ((field != 0xb8447003 && field != 0xb844b003) ||
+    if ((field != 0xb8447003 && field != 0xb844b003 && field != 0xb844f003) ||
         ReadWord(image, read - 0x58) != 0x8b1c8063 ||
         ReadWord(image, read - 0x54) != 0xf81f03a3 ||
         ReadWord(image, read - 8) != 0xaa0303e2 || ReadWord(image, read - 4) != 0xaa0403e3 ||
@@ -166,13 +171,13 @@ MamlIconUpdate ResolveMamlIconUpdate(const Arm64DartEntryIndex& image) {
         const size_t proxy = DecodeBranch26(image, e+0x98);
         bool copiesWidgetFields = false;
         if (proxy != e + 0xb4 || !sameProxy(image, proxy, copiesWidgetFields)) return true;
-        const uint32_t timer = clockTimerLoad(image, DecodeBranch26(image, e+0xa0));
-        if (!timer) return true;
+        uint32_t timer = 0, clockFlag = 0;
+        if (!clockLoads(image, DecodeBranch26(image, e+0xa0), &timer, &clockFlag)) return true;
         if (result) {
             result = {};
             return false;
         }
-        result = {e+0x98, e+0xa0, w(0x98), w(0xa0), timer};
+        result = {e+0x98, e+0xa0, w(0x98), w(0xa0), timer, clockFlag};
         result.copiesWidgetFields = copiesWidgetFields;
         return true;
     });

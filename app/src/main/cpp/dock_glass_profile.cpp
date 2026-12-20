@@ -49,6 +49,8 @@ bool Match(const IconHighlightImage& im,size_t p,const DockPattern& pat) {
         if((word&expected_mask)!=expected_word)return false;
         if(expected_mask==0xffc003ffu &&
            (expected_word&0xffc00000u)==0x91000000u) {
+            if(expected_word==0x9100001eu && j+1<pat.count &&
+               kh::arm64::ReadWordUnchecked(im,p+(j+1)*4)==0xf87e7abeu)continue;
             // A movable low address must remain part of the authenticated
             // PP page + ADD + closure entry/context pair + BLR sequence.
             const uint32_t reg=word&31u;
@@ -296,12 +298,17 @@ template<size_t N> size_t DispatchRole(const IconHighlightImage& im,const std::v
                                      size_t selector,size_t bytes,uint32_t widget_tag,
                                      const DockPattern(&roles)[N]) {
     size_t found=0;const size_t cid=widget_tag>>12;
-    for(size_t at=selector;at+12<=selector+bytes;at+=4) {
+    for(size_t at=selector;at+8<=selector+bytes;at+=4) {
         const uint32_t word=Word(im,at);
-        if((word&0xffe0001fu)!=0xd2800011u)continue;
-        size_t after=at+4,bias=word>>5&65535u;
-        if((Word(im,after)&0xffe0001fu)==0xf2a00011u){bias|=size_t(Word(im,after)>>5&65535u)<<16;after+=4;}
-        if(Word(im,after)!=0x8b11001eu||Word(im,after+4)!=0xf87e7abeu)continue;
+        size_t bias=0;
+        if((word&0xffc003ffu)==0x9100001eu && Word(im,at+4)==0xf87e7abeu) {
+            bias=(word>>10)&4095u;
+        } else {
+            if(at+12>selector+bytes||(word&0xffe0001fu)!=0xd2800011u)continue;
+            size_t after=at+4;bias=word>>5&65535u;
+            if((Word(im,after)&0xffe0001fu)==0xf2a00011u){bias|=size_t(Word(im,after)>>5&65535u)<<16;after+=4;}
+            if(after+8>selector+bytes||Word(im,after)!=0x8b11001eu||Word(im,after+4)!=0xf87e7abeu)continue;
+        }
         const size_t index=4096+bias+cid;
         if(index>=table.size()||!Role(im,table[index],roles))continue;
         if(found)return 0;found=table[index];

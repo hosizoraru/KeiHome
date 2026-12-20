@@ -665,40 +665,44 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
                 ++build_tag_hits;
             }
 
-            // 18. AppLauncherHelper.startApp (22/22): bl fold_large; stur x0, [x29, #-0x20]; ...
-            // later ldur x<rt>, [x29, #-0x20] feeding BOTH isDock (-101..-106) and isRecent (-102/-103).
-            if (w_next == 0xf81e03a0u) {
-                for (size_t d = 0x80u; d < 0x200u; d += 4u) {
-                    const uint32_t w_ld = Word(im, off + d);
-                    if ((w_ld & 0xffffffe0u) != 0xf85e03a0u) continue;
-                    const uint32_t rt = w_ld & 0x1fu;
-                    if (rt != 0u && rt != 4u) continue;
-                    const size_t skip1 = DecodeTbz14(im, off + d + 4u, 0x37000000u, rt, 4u);
-                    if (!skip1 || skip1 <= off + d + 4u) continue;
-                    const size_t delta1 = skip1 - (off + d + 4u);
-                    if (delta1 < 0x30u || delta1 > 0x70u) continue;
-                    bool has_cmn = false;
-                    for (size_t c = 0x08u; c < 0x24u; c += 4u) {
-                        if ((Word(im, off + d + c) & 0xfffffc1fu) == 0xb101941fu &&
-                            (Word(im, off + d + c + 0x08u) & 0xfffffc1fu) == 0xb101981fu &&
-                            (Word(im, off + d + c + 0x10u) & 0xfffffc1fu) == 0xb1019c1fu &&
-                            (Word(im, off + d + c + 0x18u) & 0xfffffc1fu) == 0xb101a41fu) {
-                            has_cmn = true;
+            // 18. AppLauncherHelper.startApp: bl fold_large; stur x0, [x29, #slot]; ...
+            // later ldur x<rt>, [x29, #slot] feeding BOTH isDock (-101..-106) and isRecent (-102/-103).
+            if ((w_next & 0xffe00fffu) == 0xf80003a0u) {
+                const int32_t spill = kh::arm64::DecodeSignedImm9(w_next);
+                if (spill < 0 && (spill & 7) == 0) {
+                    const uint32_t ldur_slot = 0xf84003a0u | (w_next & 0x001ff000u);
+                    for (size_t d = 0x80u; d < 0x200u; d += 4u) {
+                        const uint32_t w_ld = Word(im, off + d);
+                        if ((w_ld & 0xffffffe0u) != ldur_slot) continue;
+                        const uint32_t rt = w_ld & 0x1fu;
+                        if (rt != 0u && rt != 4u) continue;
+                        const size_t skip1 = DecodeTbz14(im, off + d + 4u, 0x37000000u, rt, 4u);
+                        if (!skip1 || skip1 <= off + d + 4u) continue;
+                        const size_t delta1 = skip1 - (off + d + 4u);
+                        if (delta1 < 0x30u || delta1 > 0x70u) continue;
+                        bool has_cmn = false;
+                        for (size_t c = 0x08u; c < 0x24u; c += 4u) {
+                            if ((Word(im, off + d + c) & 0xfffffc1fu) == 0xb101941fu &&
+                                (Word(im, off + d + c + 0x08u) & 0xfffffc1fu) == 0xb101981fu &&
+                                (Word(im, off + d + c + 0x10u) & 0xfffffc1fu) == 0xb1019c1fu &&
+                                (Word(im, off + d + c + 0x18u) & 0xfffffc1fu) == 0xb101a41fu) {
+                                has_cmn = true;
+                                break;
+                            }
+                        }
+                        bool has_second_tbnz = false;
+                        for (size_t t = 4u; t <= 12u; t += 4u) {
+                            if (DecodeTbz14(im, skip1 + t, 0x37000000u, rt, 4u) != 0u) {
+                                has_second_tbnz = true;
+                                break;
+                            }
+                        }
+                        if (has_cmn && has_second_tbnz) {
+                            start_app = off + d;
+                            start_app_word = w_ld;
+                            ++start_app_hits;
                             break;
                         }
-                    }
-                    bool has_second_tbnz = false;
-                    for (size_t t = 4u; t <= 12u; t += 4u) {
-                        if (DecodeTbz14(im, skip1 + t, 0x37000000u, rt, 4u) != 0u) {
-                            has_second_tbnz = true;
-                            break;
-                        }
-                    }
-                    if (has_cmn && has_second_tbnz) {
-                        start_app = off + d;
-                        start_app_word = w_ld;
-                        ++start_app_hits;
-                        break;
                     }
                 }
             }

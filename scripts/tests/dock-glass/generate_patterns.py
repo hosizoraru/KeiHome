@@ -10,7 +10,7 @@ elf=importlib.util.module_from_spec(spec);spec.loader.exec_module(elf)
 def mask(w,role=''):
     # Paint dispatch checks name native render classes. Their CIDs are linked
     # to the creation allocator by the resolver, never admitted as constants.
-    if role=='StackPaint' and w&0xffe0001f==0xd2800011:return 0xffe0001f
+    if role=='StackPaint' and w&0xffe0001f in (0xd2800011, 0x92800011):return 0xffe0001f
     if role in ('RecentsSuperUpdate','RecentsRectUpdate') and w&0xffe0001f==0xd2800011:return 0xffe0001f
     if (role in ('RecentsStacked','RecentsTaskRadius') or role=='RecentsRadiusCaller' and w&31==3) and w&0xffe01fe0==0x1e601000:return 0xffe01fff
     if w&0xfc000000==0x94000000:return 0xfc000000
@@ -30,6 +30,20 @@ def body_masks(words, role):
         for offset in (0x24, 0x4c):
             assert words[offset//4] & 0xff00001f == 0x54000000
             result[offset//4] = 0xff00001f
+    for i in range(1, len(words)):
+        if (words[i-1] & 0xffffffe0 == 0xf9403f40 and
+            words[i] & 0xffc003e0 == 0xf9000000 | ((words[i-1] & 31) << 5)):
+            result[i] = 0xffc003ff
+    for i in range(len(words) - 1):
+        if words[i] & 0xffc003ff == 0x9100001e and words[i+1] == 0xf87e7abe:
+            result[i] = 0xffc003ff
+        if i + 2 < len(words) and words[i] & 0xffe0001f == 0xd2800011:
+            if words[i+1] == 0x8b11001e and words[i+2] == 0xf87e7abe:
+                result[i] = 0xffe0001f
+            elif (i + 3 < len(words) and words[i+1] & 0xffe0001f == 0xf2a00011 and
+                  words[i+2] == 0x8b11001e and words[i+3] == 0xf87e7abe):
+                result[i] = 0xffe0001f
+                result[i+1] = 0xffe0001f
     for i in range(1, len(words) - 2):
         reg = words[i] & 31
         # Retain the complete PP-derived closure entry/context load and call.
@@ -48,8 +62,10 @@ def branch(im,pc,link=True):
 
 def dispatch_biases(words):
  out=[]
- for i,w in enumerate(words[:-2]):
-  if w&0xffe0001f!=0xd2800011:continue
+ for i,w in enumerate(words[:-1]):
+  if w&0xffc003ff==0x9100001e and words[i+1]==0xf87e7abe:
+   out.append((w>>10)&4095);continue
+  if i+2>=len(words) or w&0xffe0001f!=0xd2800011:continue
   bias=(w>>5)&65535;j=i+1
   if j+2<len(words) and words[j]&0xffe0001f==0xf2a00011:
    bias|=((words[j]>>5)&65535)<<16;j+=1

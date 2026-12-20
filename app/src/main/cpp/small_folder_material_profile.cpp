@@ -40,10 +40,17 @@ bool ResolveSmallFolderMaterial(const Arm64DartEntryIndex& image, SmallFolderMat
         }
         // _build1x1Background has a color-only return and a second call to
         // the same color builder for the theme drawable's fallback.
-        if (word(12) == 0xaa0303e0 && word(40) == 0xf81e03a5 && word(108) == 0xaa0403e0 &&
-                word(116) == 0x8b1c8021 && word(120) == 0x37200261 &&
+        const bool classic1x1 =
+                word(120) == 0x37200261 &&
                 call(128) && call(128) == call(268) && call(180) && call(180) == call(320) &&
-                word(192) == 0xd65f03c0 && call(204) && call(256) && call(340)) {
+                word(192) == 0xd65f03c0 && call(204) && call(256) && call(340);
+        const bool poco1x1 =
+                word(120) == 0x37200281 &&
+                call(128) && call(128) == call(272) && call(184) && call(184) == call(328) &&
+                word(196) == 0xd65f03c0 && call(208) && call(260) &&
+                call(392) == call(100) && call(412) && word(424) == 0xd65f03c0;
+        if (word(12) == 0xaa0303e0 && word(40) == 0xf81e03a5 && word(108) == 0xaa0403e0 &&
+                word(116) == 0x8b1c8021 && (classic1x1 || poco1x1)) {
             ++backgrounds;
             p.background = entry + 112;
             backgroundFind = call(100);

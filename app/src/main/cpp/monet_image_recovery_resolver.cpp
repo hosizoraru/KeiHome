@@ -55,6 +55,12 @@ bool ImageCidCheck(const MonetSelectionImageView& v, uintptr_t pc) {
         Word(pc-8) == 0xf85ff004u && Word(pc-4) == 0xd34c7c84u &&
         Word(pc+4) == 0xeb11009fu && (Word(pc+8) & 0xff00001fu) == 0x54000000u;
 }
+bool AlignmentCidCheck(const MonetSelectionImageView& v, uintptr_t pc) {
+    return pc >= 8 && Contains(v, pc-8, 20) &&
+        (Word(pc) & 0xffe0001fu) == 0xd2800011u &&
+        (Word(pc-8) & 0xfffffc1fu) == 0xf85ff001u && Word(pc-4) == 0xd34c7c21u &&
+        Word(pc+4) == 0xeb11003fu && (Word(pc+8) & 0xff00001fu) == 0x54000000u;
+}
 bool PrefixMatches(uintptr_t pc, const Pattern& p) {
     if (Word(pc) != p.prefix[0] || Word(pc + 4) != p.prefix[1]) return false;
     uint32_t w2 = Word(pc + 8);
@@ -105,6 +111,8 @@ bool Matches(const MonetSelectionImageView& v, uintptr_t pc, const Pattern& p) {
         if ((w & 0xffc003e0u) == 0xf9400360u && ((w >> 10) & 4095)*8 >= 256)
             normalized[i] = w & ~0x003ffc00u;
         if (p.role == kRawUpdate && i == 15) normalized[i] = w & 0xffe0001fu;
+        if ((p.role == kRawUpdate || p.role == kRawCreate) && i >= 2 && i+2 < p.count &&
+            AlignmentCidCheck(v, pc+i*4)) normalized[i] = w & 0xffe0001fu;
         if (p.role == kGuardedClone && i >= 2 && i+2 < p.count &&
             ImageCidCheck(v, pc+i*4)) normalized[i] = w & 0xffe0001fu;
     }

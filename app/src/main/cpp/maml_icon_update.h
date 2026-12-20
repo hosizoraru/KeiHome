@@ -9,10 +9,11 @@ struct MamlIconUpdate {
     uint32_t proxyBranch = 0;
     uint32_t clockBranch = 0;
     uint32_t timerLoad = 0;
+    uint32_t clockFlagLoad = 0;
     size_t cover = 0;
     uint32_t replacement = 0;
     bool copiesWidgetFields = false;
-    explicit operator bool() const { return proxyCall && clockCall && timerLoad; }
+    explicit operator bool() const { return proxyCall && clockCall && timerLoad && clockFlagLoad; }
 };
 
 MamlIconUpdate ResolveMamlIconUpdate(const Arm64DartEntryIndex& image);

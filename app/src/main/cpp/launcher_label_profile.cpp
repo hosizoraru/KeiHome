@@ -479,7 +479,17 @@ bool ResolveLauncherLabels(const IconHighlightImage& source, LauncherLabelProfil
     }
     if (title) {
         const auto adaptive = Find(im, kAdaptiveMask);
-        const auto big = Find(im, kBigStyle);
+        const auto big = FindWhere(im, kBigStyle, [&](size_t start) {
+            const uint32_t d1 = Word(im, start + 0x60);
+            const uint32_t d2 = Word(im, start + 0xb4);
+            const uint32_t l1 = Word(im, start + 0x114);
+            const uint32_t l2 = Word(im, start + 0x118);
+            const bool order_a = d1 == 0x910082c7u && d2 == 0xaa1603e0u &&
+                    l1 == 0xf85f83b0u && l2 == 0xf85f03beu;
+            const bool order_b = d1 == 0xaa1603e7u && d2 == 0x910082c0u &&
+                    l1 == 0xf85f03b0u && l2 == 0xf85f83beu;
+            return order_a || order_b;
+        });
         const auto clip = big ? Call(im, big + 0xc4) : 0;
         if (adaptive && big && clip && Matches(im, clip, kBigClip) &&
                 Call(im, adaptive + 0x3c) && Call(im, big + 0x134)) {

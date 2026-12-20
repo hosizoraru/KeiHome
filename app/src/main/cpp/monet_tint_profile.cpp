@@ -225,7 +225,7 @@ bool PoolPair(uintptr_t pc, uintptr_t* offset) {
     if ((add & 0xffc003e0u) != 0x91400360u ||
         (ldr & 0xffc003ffu) != (0xf9400000u | (reg << 5) | reg)) return false;
     *offset = ((add >> 10) & 0xfffu) * 4096u + ((ldr >> 10) & 0xfffu) * 8u;
-    return *offset != 0 && *offset < 0x100000;
+    return *offset != 0 && *offset < 0x200000;
 }
 uintptr_t TableSlot(uintptr_t pc) { return ((Word(pc) >> 10) & 4095u) * 8u; }
 bool AllocatorCid(const MonetTintImageView& image, uintptr_t pc, uint32_t size_tag,

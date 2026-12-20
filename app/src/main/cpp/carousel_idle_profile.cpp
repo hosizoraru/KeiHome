@@ -11,6 +11,7 @@ CarouselIdleSites ResolveCarouselIdle(const Arm64DartEntryIndex& image) {
     size_t hostFoldCheck = 0, visibilityFoldCheck = 0;
     uint32_t registerArgs = 0, resumeArgs = 0;
     bool modernPrepare = false, modernContext = false, modernVisibility = false, modernDrag = false;
+    bool shiftedModel = false, shiftedWidget = false;
     unsigned prepare = 0, eager = 0, visible = 0, drag = 0, parent = 0, context = 0;
     image.VisitCandidates(true, [&](size_t e, uint32_t first) {
         if (first != 0xa9bf79fd || ReadWord(image, e+4) != 0xaa0f03fd) return true;
@@ -24,13 +25,16 @@ CarouselIdleSites ResolveCarouselIdle(const Arm64DartEntryIndex& image) {
             w(0x29c) == 0xf85d03a2 && w(0x2c0) == 0xaa0203e1 &&
             (w(0x2c4) & 0xffc003ff) == 0xf9400364 && call(0x2c8) && w(0x2cc) == 0xf85d03a0) {
             const auto model = call(0xe4);
-            if (model && ReadWord(image, model+0x25c) == 0xd2802871 &&
+            const uint32_t modelIdWord = model ? ReadWord(image, model+0x25c) : 0u;
+            if (model && (modelIdWord == 0xd2802871 || modelIdWord == 0xd28028f1) &&
                 ReadWord(image, model+0x260) == 0xb8316860 &&
                 ReadWord(image, model+0x390) == 0x92800ce0 &&
                 ReadWord(image, model+0x394) == 0xf8047060) {
                 sites.prepare = e+0x2c0;
+                sites.idOffset = (modelIdWord >> 5) & 0xffffu;
                 registerArgs = w(0x2c4);
                 modernPrepare = w(0x270) == 0xb845b022;
+                shiftedModel = modelIdWord == 0xd28028f1;
                 ++prepare;
             }
         }
@@ -55,8 +59,10 @@ CarouselIdleSites ResolveCarouselIdle(const Arm64DartEntryIndex& image) {
         if (w(8) == 0xd10161ef && w(0x38) == 0xf85e83a2 && w(0x3c) == 0xb8017022 &&
             w(0x60) == 0xb8417040 && w(0x68) == 0xd28022f1 && w(0x94) == 0xb801b060 &&
             w(0xb0) == 0xb8417061 &&
-            (w(0xbc) == 0xb80d7080 || w(0xbc) == 0xb80cb080 || w(0xbc) == 0xb80c7080)) {
-            modernContext = w(0xbc) == 0xb80d7080;
+            (w(0xbc) == 0xb80db080 || w(0xbc) == 0xb80d7080 ||
+             w(0xbc) == 0xb80cb080 || w(0xbc) == 0xb80c7080)) {
+            modernContext = w(0xbc) == 0xb80d7080 || w(0xbc) == 0xb80db080;
+            shiftedWidget = w(0xbc) == 0xb80db080;
             ++context;
         }
         if (w(8) == 0xf9400fa0 && w(12) == 0xb8417001 && w(0x14) == 0xb840f020 &&
@@ -109,6 +115,7 @@ CarouselIdleSites ResolveCarouselIdle(const Arm64DartEntryIndex& image) {
     const bool modern = sites.host == Host::CurrentOrFallback;
     if (!hostFoldCheck || hostFoldCheck != visibilityFoldCheck || registerArgs != resumeArgs ||
         modernPrepare != modern || modernContext != modern ||
-        modernVisibility != modern || modernDrag != modern) return {};
+        modernVisibility != modern || modernDrag != modern ||
+        shiftedModel != shiftedWidget) return {};
     return sites;
 }

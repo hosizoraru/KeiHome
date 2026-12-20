@@ -96,6 +96,14 @@ def normalize(words, role, tail_indices=()):
     if role == 'RawUpdate':
         assert words[15] & 0xffe0001f == 0xd2800011
         out[15] &= 0xffe0001f  # RenderImage CID independently tied to allocator
+    if role in ('RawUpdate', 'RawCreate'):
+        for i in range(2, len(words) - 2):
+            if (words[i] & 0xffe0001f == 0xd2800011
+                    and words[i-2] & 0xfffffc1f == 0xf85ff001
+                    and words[i-1] == 0xd34c7c21
+                    and words[i+1] == 0xeb11003f
+                    and words[i+2] & 0xff00001f == 0x54000000):
+                out[i] &= 0xffe0001f  # Alignment devirtualized CID check
     if role == 'GuardedClone':
         checks = [i for i in range(2, len(words)-2)
                   if words[i] & 0xffe0001f == 0xd2800011

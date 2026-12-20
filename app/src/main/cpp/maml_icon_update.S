@@ -3,7 +3,7 @@
 // the original return address. A miss tail-branches to the original target.
 .section .rodata.maml_icon_update,"a",%progbits
 .balign 8
-.global kh_update_proxy, kh_update_sync, kh_update_clock, kh_update_refresh, kh_update_end
+.global kh_update_proxy, kh_update_sync, kh_update_clock, kh_update_clock_flag, kh_update_refresh, kh_update_end
 // Only the extended sync body copies these two fields. x0 and x2 are
 // overwritten by the stock callee before use. Keep x1 for every miss.
 .global kh_update_fields
@@ -56,7 +56,9 @@ kh_update_clock:
     cmp w16, w22
     b.eq 2f
     add x16, x16, x28, lsl #32
-    ldur w17, [x16, #0x33]
+kh_update_clock_flag:
+    // The installer supplies the verified clock-flag load.
+    nop
     add x16, x22, #0x30
     cmp w17, w16
     b.ne 2f

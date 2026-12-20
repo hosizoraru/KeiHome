@@ -9,7 +9,7 @@
 extern "C" {
 extern const uint8_t kh_cover_start[], kh_cover_child[], kh_cover_wrapper[], kh_cover_read[], kh_cover_end[];
 extern const uint8_t kh_update_fields[], kh_update_proxy[], kh_update_sync[], kh_update_clock[],
-    kh_update_refresh[];
+    kh_update_clock_flag[], kh_update_refresh[];
 }
 
 void InstallMamlIconUpdate(const IconHighlightImage& image, MamlIconUpdate update) {
@@ -29,6 +29,7 @@ void InstallMamlIconUpdate(const IconHighlightImage& image, MamlIconUpdate updat
     if (!code) return;
     memcpy(code, kh_update_fields, offset(kh_cover_end));
     memcpy(code + offset(kh_update_clock), &update.timerLoad, sizeof(update.timerLoad));
+    memcpy(code + offset(kh_update_clock_flag), &update.clockFlagLoad, sizeof(update.clockFlagLoad));
     if (update.cover) {
         // Load the same immutable widget that Visibility would select.
         // Preserve the live child and every GC-visible stack slot across

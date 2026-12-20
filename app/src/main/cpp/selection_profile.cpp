@@ -57,7 +57,8 @@ struct Pattern { size_t role; uint32_t prefix[4]; uint16_t body; bool requires_d
 #include "monet_selection_patterns.h"
 constexpr auto kEntryFilter = MakeArm64EntryFilter(kPatterns);
 bool OptionalRole(size_t role) {
-    return role == kDeleteIcon || role == kIconQueryCallback || role == kCacheQuery || role == kPreviewUpdate;
+    return role == kDeleteIcon || role == kIconQueryCallback || role == kCacheQuery ||
+        role == kPreviewUpdate || role == kAppIconBuild || role == kPairSubIcon;
 }
 struct Candidate { uintptr_t address; const Pattern* pattern; };
 // Relocated bodies can have several dependency contracts at the same entry.
@@ -239,13 +240,14 @@ bool Match(const View& view, uintptr_t base, const Body& body) {
         const bool double_pair = (next & 0xffc003e0u) == (0xfd400000u | (reg << 5u));
         if ((w & 0xffc003e0u) == 0x91400360u && (pointer_pair || double_pair)) {
             const uintptr_t slot = ((w >> 10u) & 4095u) * 4096u + ((next >> 10u) & 4095u) * 8u;
-            if (slot < 256 || slot > 0x100000 ||
+            if (slot < 256 || slot > 0x200000 ||
                 !SlotOrdinal(pools, &pool_count, slot, &ordinal)) return false;
             words[i] = w & ~0x003ffc00u;
             words[i + 1] = (next & ~0x003ffc00u) | (ordinal << 10u);
         }
         if ((w & ~31u) == 0xf9403f40u &&
-            (next & 0xffc003ffu) == (0xf9400000u | (reg << 5u) | reg)) {
+            ((next & 0xffc003ffu) == (0xf9400000u | (reg << 5u) | reg) ||
+             (next & 0xffc003e0u) == (0xf9000000u | (reg << 5u)))) {
             if (!SlotOrdinal(statics, &static_count, (next >> 10u) & 4095u, &ordinal)) return false;
             words[i + 1] = (next & ~0x003ffc00u) | (ordinal << 10u);
         }
@@ -395,8 +397,10 @@ bool CheckIncoming(const View& view, const uintptr_t r[kPatternCount],
     // A partially matched optional family must not hide a damaged caller.
     // Each reviewed graph has either the legacy query closure, or both the
     // cache query and preview update. None/mixed is an unknown contract.
-    const bool legacy = !r[kDeleteIcon] && r[kIconQueryCallback] && !r[kCacheQuery] && !r[kPreviewUpdate];
-    const bool cache = !r[kIconQueryCallback] && r[kCacheQuery] && r[kPreviewUpdate];
+    const bool legacy = !r[kDeleteIcon] && !r[kAppIconBuild] && !r[kPairSubIcon] &&
+        r[kIconQueryCallback] && !r[kCacheQuery] && !r[kPreviewUpdate];
+    const bool cache = !r[kIconQueryCallback] && r[kCacheQuery] && r[kPreviewUpdate] &&
+        ((r[kAppIconBuild] != 0) == (r[kPairSubIcon] != 0));
     if (!legacy && !cache) return false;
     if (selected[kShould]->requires_delete != (r[kDeleteIcon] != 0)) return false;
     size_t seen[4]{};
@@ -434,9 +438,13 @@ bool CheckIncoming(const View& view, const uintptr_t r[kPatternCount],
             }
         }
     }
+    const size_t expected_should = cache
+        ? (3u + (r[kDeleteIcon] != 0 ? 1u : 0u) +
+           (r[kAppIconBuild] != 0 ? 1u : 0u) + (r[kPairSubIcon] != 0 ? 1u : 0u))
+        : 2u;
     if (expected_count[kHas] != 2 || expected_count[kUpdate] != 2 ||
         expected_count[kResource] != (cache ? 1u : 2u) ||
-        expected_count[kShould] != (cache ? (r[kDeleteIcon] ? 4u : 3u) : 2u)) return false;
+        expected_count[kShould] != expected_should) return false;
     for (size_t root = 0; root < 4; ++root)
         if (seen[root] != expected_count[root]) return false;
     return true;
@@ -450,7 +458,7 @@ bool PoolPair(uintptr_t pc, uintptr_t* offset) {
         ((ldr >> 5u) & 31u) != reg || (ldr & 31u) != reg) return false;
     *offset = static_cast<uintptr_t>((add >> 10u) & 0xfffu) << ((add & (1u << 22u)) ? 12u : 0u);
     *offset += ((ldr >> 10u) & 0xfffu) * 8u;
-    return *offset >= 8 && *offset <= 0x100000 && (*offset & 7u) == 0;
+    return *offset >= 8 && *offset <= 0x200000 && (*offset & 7u) == 0;
 }
 }  // namespace
 
@@ -531,10 +539,10 @@ bool PublishMonetSelectionProfile(const MonetSelectionProfile& p,
         entry > UINTPTR_MAX - 16 || p.resume != entry + 16 ||
         p.entry == nullptr || p.resource_probe_entry == 0 || p.update_callback_entry == 0 ||
         (p.resource_probe_entry & 3u) || (p.update_callback_entry & 3u) ||
-        p.factory_pool_offset == 0 || p.factory_pool_offset > 0x100000 ||
-        p.update_callback_pool_offset == 0 || p.update_callback_pool_offset > 0x100000 ||
+        p.factory_pool_offset == 0 || p.factory_pool_offset > 0x200000 ||
+        p.update_callback_pool_offset == 0 || p.update_callback_pool_offset > 0x200000 ||
         (p.factory_pool_offset & 7u) || (p.update_callback_pool_offset & 7u) ||
-        p.controller_type_pool_offset == 0 || p.controller_type_pool_offset > 0x100000 ||
+        p.controller_type_pool_offset == 0 || p.controller_type_pool_offset > 0x200000 ||
         (p.controller_type_pool_offset & 7u) ||
         p.factory_pool_offset == p.update_callback_pool_offset ||
         p.factory_pool_offset == p.controller_type_pool_offset ||

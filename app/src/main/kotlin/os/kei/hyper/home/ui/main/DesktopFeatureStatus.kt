@@ -314,6 +314,42 @@ internal fun desktopDrawerBackgroundStatus(
   return desktopReceiverStatus(runtime, report, supported, report?.acknowledgesDrawerBackground(state.saved) == true)
 }
 
+internal fun desktopMamlHdScaleStatus(
+  state: MamlHdScaleUiState,
+  runtime: RuntimeStatusUiState,
+  inScope: Boolean,
+  now: Long,
+  moduleVersion: Long,
+  scopeChecking: Boolean = false,
+  launcherNeedsRestart: Boolean = false,
+): DesktopFeatureStatus {
+  desktopUnresolvedScopeStatus(scopeChecking, state.saving, state.failed, runtime)?.let { return it }
+  val report = desktopRuntimeReport(runtime, now, moduleVersion)
+  val supported = report?.supportsLauncherCapability(LauncherRuntimeCapabilities.MAML_HD_SCALE)
+  if (inScope && supported == false && launcherNeedsRestart) return DesktopFeatureStatus.RESTART_REQUIRED
+  desktopPreferenceStatus(inScope, state.unavailable, state.saving, state.failed, state.saved != null, supported)
+    ?.let { return it }
+  return desktopReceiverStatus(runtime, report, supported, report?.acknowledgesMamlHdScale(state.saved) == true)
+}
+
+internal fun desktopSearchCapsuleStatus(
+  state: SearchCapsuleUiState,
+  runtime: RuntimeStatusUiState,
+  inScope: Boolean,
+  now: Long,
+  moduleVersion: Long,
+  scopeChecking: Boolean = false,
+  launcherNeedsRestart: Boolean = false,
+): DesktopFeatureStatus {
+  desktopUnresolvedScopeStatus(scopeChecking, state.saving, state.failed, runtime)?.let { return it }
+  val report = desktopRuntimeReport(runtime, now, moduleVersion)
+  val supported = report?.supportsLauncherCapability(LauncherRuntimeCapabilities.SEARCH_CAPSULE)
+  if (inScope && supported == false && launcherNeedsRestart) return DesktopFeatureStatus.RESTART_REQUIRED
+  desktopPreferenceStatus(inScope, state.unavailable, state.saving, state.failed, state.saved != null, supported)
+    ?.let { return it }
+  return desktopReceiverStatus(runtime, report, supported, report?.acknowledgesSearchCapsule(state.saved) == true)
+}
+
 internal fun desktopLabelStatus(
   state: LauncherLabelUiState,
   runtime: RuntimeStatusUiState,

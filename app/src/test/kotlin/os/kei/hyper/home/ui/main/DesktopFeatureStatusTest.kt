@@ -696,6 +696,7 @@ class DesktopFeatureStatusTest {
     assertEquals(
       listOf(
         DesktopFeature.SEARCH_MATERIAL,
+        DesktopFeature.SEARCH_ACTION,
         DesktopFeature.LABELS,
         DesktopFeature.SMALL_FOLDER_SCALE,
         DesktopFeature.DRAWER_BACKGROUND,
@@ -744,6 +745,36 @@ class DesktopFeatureStatusTest {
     assertEquals(
       DesktopFeatureStatus.ACCEPTED,
       desktopDrawerBackgroundStatus(dbgState, readyLauncher, inScope = true, now, version),
+    )
+
+    val mhdChoice = os.kei.hyper.home.data.MamlHdScaleChoice(os.kei.hyper.home.data.MamlHdScaleMode.HD_1_5X)
+    val mhdState = MamlHdScaleUiState(saved = mhdChoice)
+    val scChoice = os.kei.hyper.home.data.SearchCapsuleChoice(os.kei.hyper.home.data.SearchCapsuleMode.GLOBAL_SEARCH)
+    val scState = SearchCapsuleUiState(saved = scChoice)
+    assertEquals(
+      DesktopFeatureStatus.UNAVAILABLE,
+      desktopMamlHdScaleStatus(mhdState, oldLauncher, inScope = true, now, version, launcherNeedsRestart = false),
+    )
+    assertEquals(
+      DesktopFeatureStatus.RESTART_REQUIRED,
+      desktopSearchCapsuleStatus(scState, oldLauncher, inScope = true, now, version, launcherNeedsRestart = true),
+    )
+    val wave3Launcher = RuntimeStatusUiState(
+      report = RuntimeStatusReport(
+        requestId = "r", userId = 0, moduleVersion = version, checkedAtElapsed = now,
+        nativeState = NativeRuntimeState.READY, launcherPid = 100, launcherStartTicks = 200,
+        launcherCapabilities = LauncherRuntimeCapabilities.MAML_HD_SCALE or LauncherRuntimeCapabilities.SEARCH_CAPSULE,
+        launcherMamlHdScaleMode = mhdChoice.wireValue,
+        launcherSearchCapsuleEnabled = true,
+      ),
+    )
+    assertEquals(
+      DesktopFeatureStatus.ACCEPTED,
+      desktopMamlHdScaleStatus(mhdState, wave3Launcher, inScope = true, now, version),
+    )
+    assertEquals(
+      DesktopFeatureStatus.ACCEPTED,
+      desktopSearchCapsuleStatus(scState, wave3Launcher, inScope = true, now, version),
     )
   }
 

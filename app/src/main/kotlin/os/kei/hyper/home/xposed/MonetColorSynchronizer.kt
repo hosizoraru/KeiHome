@@ -133,6 +133,11 @@ internal class MonetColorSynchronizer(
     isActiveValue = { it != 0 },
     notifyOnFirstAck = false,
   )
+  private val mamlHdScale = LauncherPolicyLease<Int>(
+    isActiveValue = { it != 0 },
+    notifyOnFirstAck = false,
+  )
+  private val searchCapsule = LauncherPerformanceToggleLease()
   private val launcherGlass = LauncherGlassLease()
   private val iconDimming = LauncherIconDimmingLease()
   private val mamlZipShare = LauncherPerformanceToggleLease()
@@ -235,6 +240,34 @@ internal class MonetColorSynchronizer(
     }
     return drawerBackground.synchronize(options, user, SystemClock::elapsedRealtime, current) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetDrawerBackground(options), attempted)
+    }
+  }
+
+  fun synchronizeMamlHdScale(baseContext: Context, preferences: SharedPreferences?, mayWrite: () -> Boolean): Boolean {
+    if (!mayWrite() || Thread.currentThread().isInterrupted) return false
+    val user = currentUserId() ?: return false
+    val context = contextForUser(baseContext, user) ?: return false
+    val mode = os.kei.hyper.home.data.MamlHdScalePreferences.readChoice(preferences).wireValue
+    val current = {
+      mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
+        os.kei.hyper.home.data.MamlHdScalePreferences.readChoice(preferences).wireValue == mode
+    }
+    return mamlHdScale.synchronize(mode, user, SystemClock::elapsedRealtime, current) { attempted ->
+      native.executeForProcess(context, LauncherBridgeCommand.SetMamlHdScale(mode), attempted)
+    }
+  }
+
+  fun synchronizeSearchCapsule(baseContext: Context, preferences: SharedPreferences?, mayWrite: () -> Boolean): Boolean {
+    if (!mayWrite() || Thread.currentThread().isInterrupted) return false
+    val user = currentUserId() ?: return false
+    val context = contextForUser(baseContext, user) ?: return false
+    val enabled = os.kei.hyper.home.data.SearchCapsulePreferences.readChoice(preferences).nativeEnabled
+    val current = {
+      mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
+        os.kei.hyper.home.data.SearchCapsulePreferences.readChoice(preferences).nativeEnabled == enabled
+    }
+    return searchCapsule.synchronize(enabled, user, SystemClock::elapsedRealtime, current) { attempted ->
+      native.executeForProcess(context, LauncherBridgeCommand.SetSearchCapsule(enabled), attempted)
     }
   }
 
@@ -546,6 +579,10 @@ internal class MonetColorSynchronizer(
       greeting.capabilities and NativeMonetProtocol.SMALL_FOLDER_SCALE_CAPABILITY != 0
     val drawerBackgroundAvailable = greeting != null &&
       greeting.capabilities and NativeMonetProtocol.DRAWER_BACKGROUND_CAPABILITY != 0
+    val mamlHdScaleAvailable = greeting != null &&
+      greeting.capabilities and NativeMonetProtocol.MAML_HD_SCALE_CAPABILITY != 0
+    val searchCapsuleAvailable = greeting != null &&
+      greeting.capabilities and NativeMonetProtocol.SEARCH_CAPSULE_CAPABILITY != 0
     val perfCheckedAt = SystemClock.elapsedRealtime()
     val report = RuntimeStatusReport(
       requestId = request.id, userId = request.userId,
@@ -604,6 +641,12 @@ internal class MonetColorSynchronizer(
       ),
       launcherDrawerBgOptions = drawerBackground.acknowledged(
         acknowledgementProcess.takeIf { drawerBackgroundAvailable }, request.userId, perfCheckedAt,
+      ),
+      launcherMamlHdScaleMode = mamlHdScale.acknowledged(
+        acknowledgementProcess.takeIf { mamlHdScaleAvailable }, request.userId, perfCheckedAt,
+      ),
+      launcherSearchCapsuleEnabled = searchCapsule.acknowledgedEnabled(
+        acknowledgementProcess.takeIf { searchCapsuleAvailable }, request.userId, perfCheckedAt,
       ),
       iconTheme = if (request.includeIconTheme && activeUser == request.userId) {
         fun describeForStatus(s: ThemeAppearanceVariants.ActiveAppearanceStatus?): SystemIconThemeReport {

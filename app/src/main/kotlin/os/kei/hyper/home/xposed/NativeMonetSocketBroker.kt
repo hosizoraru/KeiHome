@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal object NativeMonetSocketBroker {
   const val TRANSACTION = 0x4b484d
   const val TRANSACTION_PAD_DOCK_BOOTSTRAP = 0x4b484e
+  const val TRANSACTION_SEARCH_CAPSULE = 0x4b484f
   const val DESCRIPTOR = "android.content.pm.IPackageManager"
   const val HOOK_ID = "keihome_monet_package_fd"
   private const val MAGIC = 0x334d484b
@@ -59,7 +60,7 @@ internal object NativeMonetSocketBroker {
     check(stub.declaredFields.none {
       val value = if (it.name.startsWith("TRANSACTION_") && it.type == Int::class.javaPrimitiveType &&
         Modifier.isStatic(it.modifiers)) it.apply { isAccessible = true }.getInt(null) else null
-      value == TRANSACTION || value == TRANSACTION_PAD_DOCK_BOOTSTRAP
+      value == TRANSACTION || value == TRANSACTION_PAD_DOCK_BOOTSTRAP || value == TRANSACTION_SEARCH_CAPSULE
     }) { "Monet transaction collides with a generated PackageManager transaction" }
     return stub.getDeclaredMethod(
       "onTransact", Int::class.javaPrimitiveType, Parcel::class.java,
@@ -227,6 +228,55 @@ internal object NativeMonetSocketBroker {
     } catch (failure: Exception) {
       synchronized(lock) {
         lastFailure = nativeMonetFailure("bootstrap request", failure)
+      }
+      return replyStatus(reply, STATUS_REJECTED)
+    }
+  }
+
+  /** Authenticated Search Capsule launch trigger from com.miui.home; dispatches off-Binder. */
+  fun onSearchCapsuleTransact(
+    data: Parcel,
+    reply: Parcel?,
+    flags: Int,
+    onLaunch: (Context, Int) -> Unit,
+  ): Boolean {
+    if (!NativeMonetBrokerRequest.isSynchronous(reply != null, flags)) return true
+    requireNotNull(reply)
+    try {
+      val callerUid = Binder.getCallingUid()
+      val callerPid = Binder.getCallingPid()
+      data.enforceInterface(DESCRIPTOR)
+      val hasDescriptors = data.hasFileDescriptors()
+      require(data.dataAvail() == 4 * Int.SIZE_BYTES) {
+        "invalid search capsule request length or descriptors"
+      }
+      require(NativeMonetBrokerRequest.matchesSearchCapsule(
+        IntArray(4) { data.readInt() }, callerUid, callerPid, Process.myPid(), hasDescriptors,
+      )) { "invalid search capsule request identity" }
+      data.enforceNoDataAvail()
+      val owner = synchronized(lock) {
+        context?.takeIf { accepting }?.let { Owner(it, generation, checkNotNull(worker)) }
+      } ?: return replyStatus(reply, STATUS_INACTIVE)
+      val token = Binder.clearCallingIdentity()
+      try {
+        val target = NativeMonetLauncherIdentity.resolve(owner.context, requireContextUser = false)
+        require(callerUid == target.uid) { "search capsule caller is not the foreground launcher" }
+        NativeMonetProcessIdentity.read(callerPid, callerUid)
+        require(NativeMonetLauncherIdentity.resolve(owner.context, false) == target) { "foreground user changed" }
+        owner.worker.execute {
+          try {
+            onLaunch(owner.context, target.userId)
+          } catch (_: Throwable) {
+            // Launch errors are logged by the callback; keep the broker worker alive.
+          }
+        }
+        return replyStatus(reply, 0)
+      } finally {
+        Binder.restoreCallingIdentity(token)
+      }
+    } catch (failure: Exception) {
+      synchronized(lock) {
+        lastFailure = nativeMonetFailure("search capsule request", failure)
       }
       return replyStatus(reply, STATUS_REJECTED)
     }
@@ -559,6 +609,13 @@ internal object NativeMonetBrokerRequest {
   ): Boolean = !hasFileDescriptors &&
     words.size == 4 && words[0] == 0x334d484b && words[1] == 1 && words[2] == callerUid &&
       words[3] == 2 && callerUid >= 0 && callerPid > 0 && callerPid != serverPid
+
+  fun matchesSearchCapsule(
+    words: IntArray, callerUid: Int, callerPid: Int, serverPid: Int,
+    hasFileDescriptors: Boolean = false,
+  ): Boolean = !hasFileDescriptors &&
+    words.size == 4 && words[0] == 0x334d484b && words[1] == 1 && words[2] == callerUid &&
+      words[3] == 3 && callerUid >= 0 && callerPid > 0 && callerPid != serverPid
 }
 
 internal data class NativeMonetLauncherIdentity(val userId: Int, val uid: Int) {

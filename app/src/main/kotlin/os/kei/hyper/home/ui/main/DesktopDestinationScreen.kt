@@ -91,6 +91,7 @@ internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSect
           section.features.forEach { feature ->
             when (feature) {
               DesktopFeature.SEARCH_MATERIAL -> SearchGlassSettingsCard(model)
+              DesktopFeature.SEARCH_ACTION -> SearchCapsuleSettingsCard(model)
               DesktopFeature.LABELS -> LauncherLabelSettingsCard(model)
               DesktopFeature.SMALL_FOLDER_SCALE -> SmallFolderScaleSettingsCard(model)
               DesktopFeature.DRAWER_BACKGROUND -> DrawerBackgroundSettingsCard(model)

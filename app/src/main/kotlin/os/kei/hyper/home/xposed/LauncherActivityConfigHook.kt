@@ -1,6 +1,7 @@
 package os.kei.hyper.home.xposed
 
 import android.content.pm.ActivityInfo
+import android.content.Context
 import android.content.res.Configuration
 import android.os.Binder
 import android.os.Parcel
@@ -41,6 +42,7 @@ internal class LauncherActivityConfigHook(
     fun onFastSwappedArchive()
     fun onLauncherRebuildRequested()
     fun onReadPadDockBootstrapOptions(): Int? = 0
+    fun onSearchCapsuleTriggered(context: Context, userId: Int) = Unit
   }
 
   fun install(
@@ -150,7 +152,8 @@ internal class LauncherActivityConfigHook(
           // Normal generated PackageManager calls are never parsed or modified.
           val code = chain.getArg(0) as? Int
           if (code != NativeMonetSocketBroker.TRANSACTION &&
-            code != NativeMonetSocketBroker.TRANSACTION_PAD_DOCK_BOOTSTRAP
+            code != NativeMonetSocketBroker.TRANSACTION_PAD_DOCK_BOOTSTRAP &&
+            code != NativeMonetSocketBroker.TRANSACTION_SEARCH_CAPSULE
           ) {
             chain.proceed()
           } else lifecycle.trackHook {
@@ -166,6 +169,14 @@ internal class LauncherActivityConfigHook(
                 chain.getArg(2) as? Parcel,
                 chain.getArg(3) as Int,
               ) { callbacks.onReadPadDockBootstrapOptions() }
+            } else if (code == NativeMonetSocketBroker.TRANSACTION_SEARCH_CAPSULE) {
+              NativeMonetSocketBroker.onSearchCapsuleTransact(
+                chain.getArg(1) as Parcel,
+                chain.getArg(2) as? Parcel,
+                chain.getArg(3) as Int,
+              ) { ownerContext, userId ->
+                callbacks.onSearchCapsuleTriggered(ownerContext, userId)
+              }
             } else {
               NativeMonetSocketBroker.onTransact(
                 chain.getArg(1) as Parcel,

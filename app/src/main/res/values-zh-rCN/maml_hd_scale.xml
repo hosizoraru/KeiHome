@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maml_hd_scale_title">动态图标高清倍率</string>
+    <string name="maml_hd_scale_summary">提高或跳过动态图标（MAML）的降采样目标像素，缩放时更清晰，会略微增加纹理内存占用。</string>
+    <string name="maml_hd_scale_unavailable">当前桌面版本不含动态图标降采样控制（需要系统桌面 1383 及以上版本）。</string>
+    <string name="maml_hd_scale_restart_summary">模块更新后需重启一次桌面以载入动态图标高清倍率。</string>
+    <string name="maml_hd_scale_system">系统默认（1.0×）</string>
+    <string name="maml_hd_scale_15x">高清（1.5×）</string>
+    <string name="maml_hd_scale_20x">超清（2.0×）</string>
+    <string name="maml_hd_scale_raw">原始无缩放</string>
+    <string name="maml_hd_scale_section_title">动态图标清晰度</string>
+</resources>

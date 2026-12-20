@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_capsule_title">検索バーのタップ動作</string>
+    <string name="search_capsule_summary">ホーム画面の検索バーやグローバル検索入口をタップした際の起動先を変更します。変更は即時反映されます。</string>
+    <string name="search_capsule_unavailable">現在のホームバージョンは検索バーのカスタム動作に対応していません。</string>
+    <string name="search_capsule_restart_summary">モジュール更新後はホームを一度再起動すると検索バーのカスタム動作が利用できます。</string>
+    <string name="search_capsule_mode_system">システム標準</string>
+    <string name="search_capsule_mode_global">Android グローバル検索</string>
+    <string name="search_capsule_mode_custom_app">指定アプリ</string>
+    <string name="search_capsule_app_title">起動するアプリ</string>
+    <string name="search_capsule_app_unset">タップしてアプリを選択</string>
+    <string name="search_capsule_picker_title">検索アプリを選択</string>
+    <string name="search_capsule_picker_filter">アプリ名またはパッケージ名で絞り込み</string>
+    <string name="desktop_search_capsule_status_title">検索動作</string>
+    <string name="search_capsule_status_global">グローバル検索</string>
+    <string name="search_capsule_status_custom">指定アプリ</string>
+    <string name="search_capsule_status_default">システム標準</string>
+</resources>

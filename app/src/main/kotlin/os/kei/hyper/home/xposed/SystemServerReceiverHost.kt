@@ -226,6 +226,12 @@ internal class SystemServerReceiverHost(
     onDrawerBackgroundChanged = {
       xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "App drawer background blur choice acknowledged")
     },
+    onMamlHdScaleChanged = {
+      xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "MAML dynamic icon HD scale acknowledged")
+    },
+    onSearchCapsuleChanged = {
+      xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Desktop search capsule action acknowledged")
+    },
     onLauncherGlassChanged = {
       xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Launcher wallpaper glass material accepted; notifying native home screen")
       launcherControl.requestLauncherUpdate()

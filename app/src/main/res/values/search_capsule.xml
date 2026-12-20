@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_capsule_title">Search bar tap action</string>
+    <string name="search_capsule_summary">Choose what opens when tapping the home screen search bar or global search entry; takes effect immediately.</string>
+    <string name="search_capsule_unavailable">Current launcher build does not support custom search bar actions.</string>
+    <string name="search_capsule_restart_summary">Restart the launcher once after updating the module to enable custom search bar actions.</string>
+    <string name="search_capsule_mode_system">System default</string>
+    <string name="search_capsule_mode_global">Android global search</string>
+    <string name="search_capsule_mode_custom_app">Custom app</string>
+    <string name="search_capsule_app_title">Target app</string>
+    <string name="search_capsule_app_unset">Tap to choose an app</string>
+    <string name="search_capsule_picker_title">Choose search app</string>
+    <string name="search_capsule_picker_filter">Filter by app name or package</string>
+    <string name="desktop_search_capsule_status_title">Search action</string>
+    <string name="search_capsule_status_global">Global search</string>
+    <string name="search_capsule_status_custom">Custom app</string>
+    <string name="search_capsule_status_default">System default</string>
+</resources>

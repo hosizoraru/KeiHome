@@ -137,6 +137,38 @@ class NativeMonetClientTest {
     assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.drawerBackgroundRequest(256) }
   }
 
+  @Test fun wave3CommandsValidateArgumentsAndRequireCapabilities() {
+    for (mode in 0..3) {
+      val request = NativeMonetProtocol.mamlHdScaleRequest(mode)
+      val outReject = ByteArrayOutputStream()
+      assertFalse(NativeMonetProtocol.exchangeOnEstablished(
+        ByteArrayInputStream(ack()), outReject, NativeMonetProtocol.SEARCH_CAPSULE_CAPABILITY, request,
+      ))
+      assertEquals(0, outReject.size())
+      val outAccept = ByteArrayOutputStream()
+      assertTrue(NativeMonetProtocol.exchangeOnEstablished(
+        ByteArrayInputStream(ack()), outAccept, NativeMonetProtocol.MAML_HD_SCALE_CAPABILITY, request,
+      ))
+      assertArrayEquals(words(magic, 1, 23, mode, 0, 0), outAccept.toByteArray())
+    }
+    assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.mamlHdScaleRequest(-1) }
+    assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.mamlHdScaleRequest(4) }
+
+    for (enabled in listOf(false, true)) {
+      val request = NativeMonetProtocol.searchCapsuleRequest(enabled)
+      val outReject = ByteArrayOutputStream()
+      assertFalse(NativeMonetProtocol.exchangeOnEstablished(
+        ByteArrayInputStream(ack()), outReject, NativeMonetProtocol.MAML_HD_SCALE_CAPABILITY, request,
+      ))
+      assertEquals(0, outReject.size())
+      val outAccept = ByteArrayOutputStream()
+      assertTrue(NativeMonetProtocol.exchangeOnEstablished(
+        ByteArrayInputStream(ack()), outAccept, NativeMonetProtocol.SEARCH_CAPSULE_CAPABILITY, request,
+      ))
+      assertArrayEquals(words(magic, 1, 24, if (enabled) 1 else 0, 0, 0), outAccept.toByteArray())
+    }
+  }
+
   @Test fun appearanceRequiresNativeSupportAndDoesNotChangeLegacyLabelMode() {
     for (options in 0..256) {
       if (options and 3 == 3 || options and 48 == 48 || options > 255) {
@@ -1197,7 +1229,7 @@ class NativeMonetClientTest {
   fun launcherHandshakeDiagnosticReportsRecentsWhiteBackingBitCleanly() {
     val process = NativeMonetProcessIdentity(pid = 1234, startTicks = 5678L)
     assertEquals(
-      "launcher state=READY pid=1234 start=5678 caps=0x1fffffff recentsWb=true",
+      "launcher state=READY pid=1234 start=5678 caps=0x7fffffff recentsWb=true",
       formatLauncherHandshakeDiagnostic(
         os.kei.hyper.home.status.NativeRuntimeState.READY,
         process,
@@ -1205,7 +1237,7 @@ class NativeMonetClientTest {
       ),
     )
     assertEquals(
-      "launcher state=READY pid=1234 start=5678 caps=0x1fffbfff recentsWb=false",
+      "launcher state=READY pid=1234 start=5678 caps=0x7fffbfff recentsWb=false",
       formatLauncherHandshakeDiagnostic(
         os.kei.hyper.home.status.NativeRuntimeState.READY,
         process,

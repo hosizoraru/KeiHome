@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_capsule_title">搜索胶囊点击动作</string>
+    <string name="search_capsule_summary">自定义点击桌面搜索栏或全局搜索入口时打开的目标，切换后即时生效。</string>
+    <string name="search_capsule_unavailable">当前桌面版本不支持自定义搜索胶囊点击动作。</string>
+    <string name="search_capsule_restart_summary">模块更新后需重启一次桌面以载入搜索胶囊点击动作。</string>
+    <string name="search_capsule_mode_system">系统默认</string>
+    <string name="search_capsule_mode_global">系统全局搜索</string>
+    <string name="search_capsule_mode_custom_app">指定应用</string>
+    <string name="search_capsule_app_title">目标应用</string>
+    <string name="search_capsule_app_unset">点击选择要打开的应用</string>
+    <string name="search_capsule_picker_title">选择目标应用</string>
+    <string name="search_capsule_picker_filter">按应用名称或包名筛选</string>
+    <string name="desktop_search_capsule_status_title">搜索动作</string>
+    <string name="search_capsule_status_global">全局搜索</string>
+    <string name="search_capsule_status_custom">指定应用</string>
+    <string name="search_capsule_status_default">系统默认</string>
+</resources>

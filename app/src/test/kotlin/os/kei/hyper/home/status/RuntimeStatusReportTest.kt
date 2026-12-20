@@ -120,6 +120,34 @@ class RuntimeStatusReportTest {
     assertNull(RuntimeStatusReport.decode(dbg.encode().substringBeforeLast('|') + "|256"))
   }
 
+  @Test fun wave3ReceiptsAreIndependentAndStrictAcrossSchemas21And22() {
+    val mhdChoice = os.kei.hyper.home.data.MamlHdScaleChoice(os.kei.hyper.home.data.MamlHdScaleMode.ULTRA_2X)
+    val mhd = ready.copy(
+      launcherCapabilities = LauncherRuntimeCapabilities.MAML_HD_SCALE,
+      launcherMamlHdScaleMode = mhdChoice.wireValue,
+    )
+    val decodedMhd = requireNotNull(RuntimeStatusReport.decode(mhd.encode()))
+    assertEquals(2, decodedMhd.launcherMamlHdScaleMode)
+    assertNull(decodedMhd.launcherSearchCapsuleEnabled)
+    assertTrue(decodedMhd.acknowledgesMamlHdScale(mhdChoice))
+    assertFalse(decodedMhd.acknowledgesMamlHdScale(os.kei.hyper.home.data.MamlHdScaleChoice()))
+    assertNull(RuntimeStatusReport.decode(mhd.encode().substringBeforeLast('|') + "|4"))
+
+    val scChoice = os.kei.hyper.home.data.SearchCapsuleChoice(
+      os.kei.hyper.home.data.SearchCapsuleMode.CUSTOM_APP, "com.android.chrome",
+    )
+    val sc = ready.copy(
+      launcherCapabilities = LauncherRuntimeCapabilities.SEARCH_CAPSULE,
+      launcherSearchCapsuleEnabled = true,
+    )
+    val decodedSc = requireNotNull(RuntimeStatusReport.decode(sc.encode()))
+    assertNull(decodedSc.launcherMamlHdScaleMode)
+    assertEquals(true, decodedSc.launcherSearchCapsuleEnabled)
+    assertTrue(decodedSc.acknowledgesSearchCapsule(scChoice))
+    assertFalse(decodedSc.acknowledgesSearchCapsule(os.kei.hyper.home.data.SearchCapsuleChoice()))
+    assertNull(RuntimeStatusReport.decode(sc.encode().substringBeforeLast('|') + "|2"))
+  }
+
   @Test fun transitionCapabilitiesRequireIndividualAcknowledgements() {
     val report = ready.copy(launcherCapabilities = LauncherRuntimeCapabilities.FOLDER_BLUR or
       LauncherRuntimeCapabilities.DRAWER_BLUR, launcherFolderBlurEnabled = false,
@@ -276,7 +304,9 @@ class RuntimeStatusReportTest {
     assertEquals(1 shl 26, LauncherRuntimeCapabilities.PAD_RECENTS)
     assertEquals(1 shl 27, LauncherRuntimeCapabilities.SMALL_FOLDER_SCALE)
     assertEquals(1 shl 28, LauncherRuntimeCapabilities.DRAWER_BACKGROUND)
-    assertEquals((1 shl 29) - 1, LauncherRuntimeCapabilities.KNOWN)
+    assertEquals(1 shl 29, LauncherRuntimeCapabilities.MAML_HD_SCALE)
+    assertEquals(1 shl 30, LauncherRuntimeCapabilities.SEARCH_CAPSULE)
+    assertEquals(Int.MAX_VALUE, LauncherRuntimeCapabilities.KNOWN)
     val constrainedBits = intArrayOf(
       LauncherRuntimeCapabilities.LABELS,
       LauncherRuntimeCapabilities.DOCK,
@@ -316,7 +346,7 @@ class RuntimeStatusReportTest {
     val sampled = buildSet {
       add(0)
       add(LauncherRuntimeCapabilities.KNOWN)
-      for (bit in 0..26) {
+      for (bit in 0..30) {
         add(1 shl bit)
         add(LauncherRuntimeCapabilities.KNOWN and (1 shl bit).inv())
       }
@@ -333,9 +363,9 @@ class RuntimeStatusReportTest {
         assertEquals(report, RuntimeStatusReport.decode(report.encode()))
       else assertNull("Extension capability needs its base capabilities: $bits", RuntimeStatusReport.decode(report.encode()))
     }
-    for (bits in listOf(-2, Int.MIN_VALUE, 64, 65, 128, 65536, LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE,
-      LauncherRuntimeCapabilities.PAD_DOCK_FLOATING, LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE,
-      LauncherRuntimeCapabilities.KNOWN + 1, Int.MAX_VALUE))
+    for (bits in listOf(-2, Int.MIN_VALUE, Int.MIN_VALUE or 1, 64, 65, 128, 65536,
+      LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE,
+      LauncherRuntimeCapabilities.PAD_DOCK_FLOATING, LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE))
       assertNull(RuntimeStatusReport.decode(ready.copy(launcherCapabilities = bits).encode()))
     val recentsReport = ready.copy(launcherCapabilities = LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING)
     assertEquals(true, recentsReport.supportsLauncherCapability(LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING))

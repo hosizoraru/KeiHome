@@ -87,6 +87,7 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
   val padRecents by model.padRecents.state.collectAsStateWithLifecycle()
   val smallFolderScale by model.smallFolderScale.state.collectAsStateWithLifecycle()
   val drawerBackground by model.drawerBackground.state.collectAsStateWithLifecycle()
+  val searchCapsule by model.searchCapsule.state.collectAsStateWithLifecycle()
   val labels by model.launcherLabels.state.collectAsStateWithLifecycle()
   val glass by model.launcherGlass.state.collectAsStateWithLifecycle()
   val effects by model.themeEffects.collectAsStateWithLifecycle()
@@ -167,6 +168,18 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
           null -> R.string.theme_effects_loading
         }), desktopSearchGlassStatus(glass, runtime, framework.launcherGlassInScope(), now, version, scopeChecking),
         desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.GLASS_PAIR))
+      DesktopFeature.SEARCH_ACTION -> DesktopStatusEntry(feature, R.string.desktop_search_capsule_status_title,
+        stringResource(when (searchCapsule.saved?.mode) {
+          os.kei.hyper.home.data.SearchCapsuleMode.GLOBAL_SEARCH -> R.string.search_capsule_status_global
+          os.kei.hyper.home.data.SearchCapsuleMode.CUSTOM_APP ->
+            if (searchCapsule.saved?.nativeEnabled == true) R.string.search_capsule_status_custom
+            else R.string.search_capsule_status_default
+          os.kei.hyper.home.data.SearchCapsuleMode.SYSTEM -> R.string.search_capsule_status_default
+          null -> R.string.theme_effects_loading
+        }), desktopSearchCapsuleStatus(
+          searchCapsule, runtime, framework.launcherLabelsInScope(), now, version, scopeChecking, launcherNeedsRestart,
+        ),
+        desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.SEARCH_CAPSULE))
       DesktopFeature.LABELS -> DesktopStatusEntry(feature, R.string.desktop_labels_status_title,
         stringResource(when (labels.saved) {
           LauncherLabelMode.NATIVE -> R.string.launcher_labels_native
@@ -222,6 +235,7 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
       DesktopFeature.DOCK_MATERIAL -> glass.pending ?: glass.saved
       DesktopFeature.DOCK_STYLE -> (dock.pending ?: dock.saved) to (padDock.pending ?: padDock.saved)
       DesktopFeature.SEARCH_MATERIAL -> searchChoice
+      DesktopFeature.SEARCH_ACTION -> searchCapsule.pending ?: searchCapsule.saved
       DesktopFeature.LABELS -> (labels.pending ?: labels.saved) to (labels.pendingOptions ?: labels.options)
       DesktopFeature.SMALL_FOLDER_SCALE -> smallFolderScale.pending ?: smallFolderScale.saved
       DesktopFeature.DRAWER_BACKGROUND -> drawerBackground.pending ?: drawerBackground.saved

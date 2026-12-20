@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maml_hd_scale_title">動的アイコン高解像度倍率</string>
+    <string name="maml_hd_scale_summary">対応ホームで動的アイコン（MAML）の縮小目標を引き上げるか無効化し、拡大表示を鮮明にします（テクスチャメモリ使用量がやや増加します）。</string>
+    <string name="maml_hd_scale_unavailable">現在のホームバージョンには動的アイコン縮小制御がありません（HyperOS ホーム 1383 以降が必要です）。</string>
+    <string name="maml_hd_scale_restart_summary">モジュール更新後はホームを一度再起動すると動的アイコン高解像度倍率が利用できます。</string>
+    <string name="maml_hd_scale_system">システム標準 (1.0×)</string>
+    <string name="maml_hd_scale_15x">高精細 (1.5×)</string>
+    <string name="maml_hd_scale_20x">超高精細 (2.0×)</string>
+    <string name="maml_hd_scale_raw">原寸（縮小なし）</string>
+    <string name="maml_hd_scale_section_title">動的アイコンの鮮明さ</string>
+</resources>

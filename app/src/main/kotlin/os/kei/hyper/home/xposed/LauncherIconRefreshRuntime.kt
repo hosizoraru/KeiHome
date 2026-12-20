@@ -2,6 +2,7 @@ package os.kei.hyper.home.xposed
 
 import os.kei.hyper.home.status.RetirementSnapshot
 
+import android.content.Context
 import android.util.Log
 import io.github.libxposed.api.XposedInterface
 import java.util.concurrent.TimeUnit
@@ -160,6 +161,19 @@ internal class LauncherIconRefreshRuntime(
           } catch (failure: Throwable) {
             logFailure("could not read Pad Dock bootstrap preferences", failure)
             null
+          }
+
+          override fun onSearchCapsuleTriggered(context: Context, userId: Int) {
+            try {
+              val choice = os.kei.hyper.home.data.SearchCapsulePreferences.readChoice(
+                xposed.getRemotePreferences(os.kei.hyper.home.data.SearchCapsulePreferences.GROUP),
+              )
+              SearchCapsuleLauncher.launch(context, userId, choice) { priority, message ->
+                xposed.log(priority, LauncherAppsDispatchCoordinator.TAG, message)
+              }
+            } catch (failure: Throwable) {
+              logFailure("search capsule launch failed", failure)
+            }
           }
         },
       )

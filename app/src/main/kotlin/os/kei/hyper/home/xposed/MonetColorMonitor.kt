@@ -18,8 +18,10 @@ import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicBoolean
 import os.kei.hyper.home.data.DockGlassPreferences
 import os.kei.hyper.home.data.DrawerBackgroundPreferences
+import os.kei.hyper.home.data.MamlHdScalePreferences
 import os.kei.hyper.home.data.PadDockPreferences
 import os.kei.hyper.home.data.PadRecentsPreferences
+import os.kei.hyper.home.data.SearchCapsulePreferences
 import os.kei.hyper.home.data.SmallFolderScalePreferences
 import os.kei.hyper.home.data.LauncherGlassPreferences
 import os.kei.hyper.home.data.LauncherIconDimmingPreferences
@@ -50,6 +52,8 @@ internal class MonetColorMonitor(
   private val onPadRecentsChanged: () -> Unit = {},
   private val onSmallFolderScaleChanged: () -> Unit = {},
   private val onDrawerBackgroundChanged: () -> Unit = {},
+  private val onMamlHdScaleChanged: () -> Unit = {},
+  private val onSearchCapsuleChanged: () -> Unit = {},
   private val onLauncherGlassChanged: () -> Unit = {},
   private val onPackageResourcesChanged: (String) -> Unit = {},
   private val onOverlayResourcesChanged: (String) -> Unit = {},
@@ -84,7 +88,7 @@ internal class MonetColorMonitor(
   fun awaitStopped(deadlineNanos: Long): Boolean = lifecycle.awaitStopped(deadlineNanos) &&
     synchronizer.awaitStopped(deadlineNanos)
 
-  private enum class Material { BG_PRIORITY, FOLDER_BLUR, DRAWER_BLUR, DRAWER_IDLE, CAROUSEL_IDLE, ZIP_SHARE, ZIP_RELEASE, GLASS, DOCK, PAD_DOCK, PAD_RECENTS, SMALL_FOLDER_SCALE, DRAWER_BACKGROUND, LABELS, DIMMING, THEME }
+  private enum class Material { BG_PRIORITY, FOLDER_BLUR, DRAWER_BLUR, DRAWER_IDLE, CAROUSEL_IDLE, ZIP_SHARE, ZIP_RELEASE, MAML_HD_SCALE, GLASS, DOCK, PAD_DOCK, PAD_RECENTS, SMALL_FOLDER_SCALE, DRAWER_BACKGROUND, SEARCH_CAPSULE, LABELS, DIMMING, THEME }
 
   private inner class Watch(private val context: Context) : MonitorWorker {
     // In system_server, service calls can hold AMS/Settings locks on this thread.
@@ -164,6 +168,8 @@ internal class MonetColorMonitor(
         PadRecentsPreferences.isPreferenceKey(key) -> Material.PAD_RECENTS
         SmallFolderScalePreferences.isPreferenceKey(key) -> Material.SMALL_FOLDER_SCALE
         DrawerBackgroundPreferences.isPreferenceKey(key) -> Material.DRAWER_BACKGROUND
+        MamlHdScalePreferences.isPreferenceKey(key) -> Material.MAML_HD_SCALE
+        SearchCapsulePreferences.isPreferenceKey(key) -> Material.SEARCH_CAPSULE
         key == LauncherGlassPreferences.KEY || key == LauncherGlassPreferences.SEARCH_KEY -> Material.GLASS
         else -> return@OnSharedPreferenceChangeListener
       }
@@ -289,12 +295,14 @@ internal class MonetColorMonitor(
             Material.CAROUSEL_IDLE -> synchronizer.synchronizeCarouselIdle(context, materialPreferences) { !closed }
             Material.ZIP_SHARE -> synchronizer.synchronizeMamlZipShare(context, materialPreferences) { !closed }
             Material.ZIP_RELEASE -> synchronizer.synchronizeMamlZipRelease(context, materialPreferences) { !closed }
+            Material.MAML_HD_SCALE -> synchronizer.synchronizeMamlHdScale(context, materialPreferences) { !closed }
             Material.GLASS -> synchronizer.synchronizeLauncherGlass(context, materialPreferences) { !closed }
             Material.DOCK -> synchronizer.synchronizeDockGlass(context, materialPreferences) { !closed }
             Material.PAD_DOCK -> synchronizer.synchronizePadDock(context, materialPreferences) { !closed }
             Material.PAD_RECENTS -> synchronizer.synchronizePadRecents(context, materialPreferences) { !closed }
             Material.SMALL_FOLDER_SCALE -> synchronizer.synchronizeSmallFolderScale(context, materialPreferences) { !closed }
             Material.DRAWER_BACKGROUND -> synchronizer.synchronizeDrawerBackground(context, materialPreferences) { !closed }
+            Material.SEARCH_CAPSULE -> synchronizer.synchronizeSearchCapsule(context, materialPreferences) { !closed }
             Material.LABELS -> synchronizer.synchronizeLauncherLabels(context, materialPreferences) { !closed }
             Material.DIMMING -> synchronizer.synchronizeIconDimming(context, materialPreferences) { !closed }
             Material.THEME -> synchronizer.synchronizeThemeMaterials(context, materialPreferences, { !closed })
@@ -311,6 +319,8 @@ internal class MonetColorMonitor(
             Material.PAD_RECENTS -> onPadRecentsChanged()
             Material.SMALL_FOLDER_SCALE -> onSmallFolderScaleChanged()
             Material.DRAWER_BACKGROUND -> onDrawerBackgroundChanged()
+            Material.MAML_HD_SCALE -> onMamlHdScaleChanged()
+            Material.SEARCH_CAPSULE -> onSearchCapsuleChanged()
             Material.LABELS -> onLauncherLabelsChanged()
             Material.DIMMING -> onLauncherIconDimmingChanged()
             Material.THEME -> onThemeMaterialsChanged()

@@ -343,6 +343,11 @@ internal fun DesktopPerformanceContent(
         state.pending?.let(model.launcherPerformance::save) ?: model.readLauncherPerformanceSettings()
       },
     )
+    if (page == PerformancePage.BACKGROUND) {
+      PerformanceSettingsGroup(R.string.maml_hd_scale_section_title) {
+        MamlHdScaleSettingsCard(model)
+      }
+    }
   }
 
   DesktopPerformanceDiagnosticsSheet(

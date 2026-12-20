@@ -280,6 +280,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   val padRecents: PadRecentsSettings get() = desktopCoordinator.padRecents
   val smallFolderScale: SmallFolderScaleSettings get() = desktopCoordinator.smallFolderScale
   val drawerBackground: DrawerBackgroundSettings get() = desktopCoordinator.drawerBackground
+  val mamlHdScale: MamlHdScaleSettings get() = desktopCoordinator.mamlHdScale
+  val searchCapsule: SearchCapsuleSettings get() = desktopCoordinator.searchCapsule
   val launcherGlass: LauncherGlassSettings get() = desktopCoordinator.launcherGlass
   val launcherRestarting: StateFlow<Boolean> get() = desktopCoordinator.launcherRestarting
   val launcherRestartFailed: StateFlow<Boolean> get() = desktopCoordinator.launcherRestartFailed
@@ -295,6 +297,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   fun readPadRecentsSettings() = desktopCoordinator.readPadRecentsSettings()
   fun readSmallFolderScaleSettings() = desktopCoordinator.readSmallFolderScaleSettings()
   fun readDrawerBackgroundSettings() = desktopCoordinator.readDrawerBackgroundSettings()
+  fun readMamlHdScaleSettings() = desktopCoordinator.readMamlHdScaleSettings()
+  fun readSearchCapsuleSettings() = desktopCoordinator.readSearchCapsuleSettings()
   fun selectDockMode(mode: DockMode) = desktopCoordinator.selectDockMode(mode)
   fun setPadDockFloating(enabled: Boolean) = desktopCoordinator.setPadDockFloating(enabled)
   fun clearLauncherRestartFailure() = desktopCoordinator.clearLauncherRestartFailure()
@@ -389,6 +393,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
       add(desktopLabelStatus(desktopCoordinator.launcherLabels.state.value, runtime, launcherInScope, now, version))
       add(desktopSmallFolderScaleStatus(desktopCoordinator.smallFolderScale.state.value, runtime, launcherInScope, now, version))
       add(desktopDrawerBackgroundStatus(desktopCoordinator.drawerBackground.state.value, runtime, launcherInScope, now, version))
+      add(desktopMamlHdScaleStatus(desktopCoordinator.mamlHdScale.state.value, runtime, launcherInScope, now, version))
+      add(desktopSearchCapsuleStatus(desktopCoordinator.searchCapsule.state.value, runtime, launcherInScope, now, version))
       add(desktopIconDimmingStatus(
         desktopCoordinator.launcherIconDimming.state.value, runtime, launcherInScope, dark, now, version,
       ))

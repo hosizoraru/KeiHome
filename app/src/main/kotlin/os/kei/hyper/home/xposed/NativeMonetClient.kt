@@ -26,6 +26,7 @@ import os.kei.hyper.home.status.NativeRuntimeDiagnostic
 import os.kei.hyper.home.status.LauncherRuntimeCapabilities
 import os.kei.hyper.home.data.DockGlassOptions
 import os.kei.hyper.home.data.DrawerBackgroundOptions
+import os.kei.hyper.home.data.MamlHdScaleOptions
 import os.kei.hyper.home.data.PadDockOptions
 import os.kei.hyper.home.data.SmallFolderScaleOptions
 
@@ -59,6 +60,8 @@ internal enum class BridgeChannel {
   PAD_RECENTS,
   SMALL_FOLDER_SCALE,
   DRAWER_BACKGROUND,
+  MAML_HD_SCALE,
+  SEARCH_CAPSULE,
 }
 
 /**
@@ -214,6 +217,20 @@ internal sealed class LauncherBridgeCommand(
   ) {
     override fun encodeWireRequest(): ByteArray =
       NativeMonetProtocol.drawerBackgroundRequest(options)
+  }
+  data class SetMamlHdScale(val mode: Int) : LauncherBridgeCommand(
+    channel = BridgeChannel.MAML_HD_SCALE,
+    readinessCapability = NativeMonetProtocol.MAML_HD_SCALE_CAPABILITY,
+  ) {
+    override fun encodeWireRequest(): ByteArray =
+      NativeMonetProtocol.mamlHdScaleRequest(mode)
+  }
+  data class SetSearchCapsule(val enabled: Boolean) : LauncherBridgeCommand(
+    channel = BridgeChannel.SEARCH_CAPSULE,
+    readinessCapability = NativeMonetProtocol.SEARCH_CAPSULE_CAPABILITY,
+  ) {
+    override fun encodeWireRequest(): ByteArray =
+      NativeMonetProtocol.searchCapsuleRequest(enabled)
   }
 }
 
@@ -709,6 +726,8 @@ internal object NativeMonetProtocol {
   const val PAD_RECENTS_CAPABILITY = LauncherRuntimeCapabilities.PAD_RECENTS
   const val SMALL_FOLDER_SCALE_CAPABILITY = LauncherRuntimeCapabilities.SMALL_FOLDER_SCALE
   const val DRAWER_BACKGROUND_CAPABILITY = LauncherRuntimeCapabilities.DRAWER_BACKGROUND
+  const val MAML_HD_SCALE_CAPABILITY = LauncherRuntimeCapabilities.MAML_HD_SCALE
+  const val SEARCH_CAPSULE_CAPABILITY = LauncherRuntimeCapabilities.SEARCH_CAPSULE
   const val PERSISTENT_CHANNEL_CAPABILITY = LauncherRuntimeCapabilities.PERSISTENT_CHANNEL
   private const val ENABLED = 1
   private const val THEME_MATERIALS = 2
@@ -728,6 +747,8 @@ internal object NativeMonetProtocol {
   private const val PAD_RECENTS = 20
   private const val SMALL_FOLDER_SCALE = 21
   private const val DRAWER_BACKGROUND = 22
+  private const val MAML_HD_SCALE = 23
+  private const val SEARCH_CAPSULE = 24
   private const val MAX_ENTRIES = 512
   private const val MAX_ENTRY_BYTES = 255
 
@@ -815,6 +836,12 @@ internal object NativeMonetProtocol {
     require(DrawerBackgroundOptions.isValid(options))
     return header(flags = DRAWER_BACKGROUND, foreground = options, background = 0, count = 0).array()
   }
+  fun mamlHdScaleRequest(mode: Int): ByteArray {
+    require(MamlHdScaleOptions.isValid(mode))
+    return header(flags = MAML_HD_SCALE, foreground = mode, background = 0, count = 0).array()
+  }
+  fun searchCapsuleRequest(enabled: Boolean): ByteArray =
+    header(flags = SEARCH_CAPSULE, foreground = if (enabled) 1 else 0, background = 0, count = 0).array()
 
   fun validGlassPolicy(policy: Int): Boolean =
     policy in 0..10 && (policy and 3) <= 2 && (policy ushr 2) <= 2
@@ -882,7 +909,8 @@ internal object NativeMonetProtocol {
       readinessCapability != DRAWER_BLUR_CAPABILITY &&
       readinessCapability != DRAWER_IDLE_CAPABILITY && readinessCapability != CAROUSEL_IDLE_CAPABILITY &&
       readinessCapability != PAD_DOCK_CAPABILITY && readinessCapability != PAD_RECENTS_CAPABILITY &&
-      readinessCapability != SMALL_FOLDER_SCALE_CAPABILITY && readinessCapability != DRAWER_BACKGROUND_CAPABILITY)
+      readinessCapability != SMALL_FOLDER_SCALE_CAPABILITY && readinessCapability != DRAWER_BACKGROUND_CAPABILITY &&
+      readinessCapability != MAML_HD_SCALE_CAPABILITY && readinessCapability != SEARCH_CAPSULE_CAPABILITY)
       return reject("native readiness capability unsupported")
     var outgoing = request
     val requiredCapability = if (request == null) readinessCapability else {
@@ -959,6 +987,12 @@ internal object NativeMonetProtocol {
           if (!DrawerBackgroundOptions.isValid(options)) return reject("native drawer background options invalid")
           DRAWER_BACKGROUND_CAPABILITY
         }
+        MAML_HD_SCALE -> {
+          val mode = ByteBuffer.wrap(request).order(ByteOrder.LITTLE_ENDIAN).getInt(3 * Int.SIZE_BYTES)
+          if (!MamlHdScaleOptions.isValid(mode)) return reject("native MAML HD scale mode invalid")
+          MAML_HD_SCALE_CAPABILITY
+        }
+        SEARCH_CAPSULE -> SEARCH_CAPSULE_CAPABILITY
         else -> return reject("native request opcode unsupported")
       }
     }
@@ -985,6 +1019,8 @@ internal object NativeMonetProtocol {
       else if (requiredCapability == PAD_RECENTS_CAPABILITY) "native Pad Recents capability unavailable"
       else if (requiredCapability == SMALL_FOLDER_SCALE_CAPABILITY) "native small folder scale capability unavailable"
       else if (requiredCapability == DRAWER_BACKGROUND_CAPABILITY) "native drawer background capability unavailable"
+      else if (requiredCapability == MAML_HD_SCALE_CAPABILITY) "native MAML HD scale capability unavailable"
+      else if (requiredCapability == SEARCH_CAPSULE_CAPABILITY) "native search capsule capability unavailable"
       else "native theme materials capability unavailable")
     }
     val command = outgoing ?: return true

@@ -73,6 +73,8 @@ internal class DesktopAppearanceCoordinator(
   val padRecents = PadRecentsSettings(scope, { framework.value.dockGlassInScope() }, onSaved)
   val smallFolderScale = SmallFolderScaleSettings(scope, { framework.value.launcherLabelsInScope() }, onSaved)
   val drawerBackground = DrawerBackgroundSettings(scope, { framework.value.launcherLabelsInScope() }, onSaved)
+  val mamlHdScale = MamlHdScaleSettings(scope, { framework.value.launcherLabelsInScope() }, onSaved)
+  val searchCapsule = SearchCapsuleSettings(scope, { framework.value.launcherLabelsInScope() }, onSaved)
   val launcherGlass = LauncherGlassSettings(scope, { framework.value.launcherGlassInScope() }, onSaved)
   private val _launcherRestarting = MutableStateFlow(false)
   val launcherRestarting: StateFlow<Boolean> = _launcherRestarting
@@ -134,6 +136,14 @@ internal class DesktopAppearanceCoordinator(
 
   fun readDrawerBackgroundSettings() {
     scope.launch { drawerBackground.read() }
+  }
+
+  fun readMamlHdScaleSettings() {
+    scope.launch { mamlHdScale.read() }
+  }
+
+  fun readSearchCapsuleSettings() {
+    scope.launch { searchCapsule.read() }
   }
 
   fun selectDockMode(mode: DockMode) {
@@ -218,6 +228,7 @@ internal class DesktopAppearanceCoordinator(
       launcherLabels.read()
       smallFolderScale.read()
       drawerBackground.read()
+      searchCapsule.read()
     }
     if (section == null || darkPage == DarkModePage.ICONS) launcherIconDimming.read()
     if (section == null || darkPage == DarkModePage.WALLPAPER) {
@@ -229,6 +240,7 @@ internal class DesktopAppearanceCoordinator(
     }
     if (section == null || section == DesktopSection.PERFORMANCE) {
       launcherPerformance.read()
+      mamlHdScale.read()
     }
     if (section == null || section == DesktopSection.APPEARANCE || section == DesktopSection.DOCK) {
       launcherGlass.read()
@@ -263,8 +275,9 @@ internal class DesktopAppearanceCoordinator(
         DesktopSection.DOCK -> dockGlass.state.value.failed || padDock.state.value.failed ||
           launcherGlass.state.value.failed || (!isTabletLauncherDevice() && padRecents.state.value.failed)
         DesktopSection.APPEARANCE -> launcherLabels.state.value.failed || launcherGlass.state.value.failed ||
-          smallFolderScale.state.value.failed || drawerBackground.state.value.failed
-        DesktopSection.PERFORMANCE -> launcherPerformance.state.value.failed
+          smallFolderScale.state.value.failed || drawerBackground.state.value.failed ||
+          searchCapsule.state.value.failed
+        DesktopSection.PERFORMANCE -> launcherPerformance.state.value.failed || mamlHdScale.state.value.failed
         DesktopSection.DARK_MODE -> false
         else -> false
       }
@@ -454,6 +467,8 @@ internal class DesktopAppearanceCoordinator(
     padRecents.reset()
     smallFolderScale.reset()
     drawerBackground.reset()
+    mamlHdScale.reset()
+    searchCapsule.reset()
     _launcherRestarting.value = false
     _launcherRestartFailed.value = false
     launcherGlass.reset()

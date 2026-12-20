@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import java.util.Base64
 import os.kei.hyper.home.data.DockGlassOptions
 import os.kei.hyper.home.data.DrawerBackgroundOptions
+import os.kei.hyper.home.data.MamlHdScaleOptions
 import os.kei.hyper.home.data.PadDockOptions
 import os.kei.hyper.home.data.SmallFolderScaleOptions
 
@@ -42,7 +43,9 @@ internal object LauncherRuntimeCapabilities {
   const val PAD_RECENTS = 1 shl 26
   const val SMALL_FOLDER_SCALE = 1 shl 27
   const val DRAWER_BACKGROUND = 1 shl 28
-  const val KNOWN = (1 shl 29) - 1
+  const val MAML_HD_SCALE = 1 shl 29
+  const val SEARCH_CAPSULE = 1 shl 30
+  const val KNOWN = Int.MAX_VALUE
 
   fun validAppearance(options: Int): Boolean =
     options in 0..255 && options and 3 != 3 && options and 48 != 48
@@ -115,6 +118,8 @@ internal data class RuntimeStatusReport(
   val launcherPadRecentsEnabled: Boolean? = null,
   val launcherSmallFolderScalePct: Int? = null,
   val launcherDrawerBgOptions: Int? = null,
+  val launcherMamlHdScaleMode: Int? = null,
+  val launcherSearchCapsuleEnabled: Boolean? = null,
   // Sent alongside the versioned report so older apps can still decode the core status.
   val retirement: RetirementSnapshot? = null,
 ) {
@@ -214,6 +219,16 @@ internal data class RuntimeStatusReport(
       supportsLauncherCapability(LauncherRuntimeCapabilities.DRAWER_BACKGROUND) == true &&
       launcherDrawerBgOptions == choice.options
 
+  fun acknowledgesMamlHdScale(choice: os.kei.hyper.home.data.MamlHdScaleChoice?): Boolean =
+    choice != null &&
+      supportsLauncherCapability(LauncherRuntimeCapabilities.MAML_HD_SCALE) == true &&
+      launcherMamlHdScaleMode == choice.wireValue
+
+  fun acknowledgesSearchCapsule(choice: os.kei.hyper.home.data.SearchCapsuleChoice?): Boolean =
+    choice != null &&
+      supportsLauncherCapability(LauncherRuntimeCapabilities.SEARCH_CAPSULE) == true &&
+      launcherSearchCapsuleEnabled == choice.nativeEnabled
+
   fun isFresh(now: Long): Boolean = now >= checkedAtElapsed && now - checkedAtElapsed <= FRESHNESS_MS
 
   fun matches(request: RuntimeStatusRequest, now: Long): Boolean = request.isPending(now) && requestId == request.id &&
@@ -227,6 +242,8 @@ internal data class RuntimeStatusReport(
   // Append only the fields supported by this launcher. A carousel receipt
   // can be present without a drawer receipt, represented by -1 in field 30.
   private val schema get() = when {
+    launcherSearchCapsuleEnabled != null -> 22
+    launcherMamlHdScaleMode != null -> 21
     launcherDrawerBgOptions != null -> 20
     launcherSmallFolderScalePct != null -> 19
     launcherPadRecentsEnabled != null -> 18
@@ -268,6 +285,8 @@ internal data class RuntimeStatusReport(
     if (schema >= 18) append('|').append(launcherPadRecentsEnabled?.compareTo(false) ?: -1)
     if (schema >= 19) append('|').append(launcherSmallFolderScalePct ?: -1)
     if (schema >= 20) append('|').append(launcherDrawerBgOptions ?: -1)
+    if (schema >= 21) append('|').append(launcherMamlHdScaleMode ?: -1)
+    if (schema >= 22) append('|').append(launcherSearchCapsuleEnabled?.compareTo(false) ?: -1)
   }
 
   companion object {
@@ -298,7 +317,20 @@ internal data class RuntimeStatusReport(
               (fields[32].toInt() == -1 || PadDockOptions.isValid(fields[32].toInt())) &&
               fields[33].toInt() in -1..1 &&
               (fields[34].toInt() == -1 || SmallFolderScaleOptions.isValid(fields[34].toInt())) &&
-              DrawerBackgroundOptions.isValid(fields[35].toInt()))) &&
+              DrawerBackgroundOptions.isValid(fields[35].toInt())) ||
+            (fields.size == 37 && fields[0] == "21" && fields[30].toInt() in -1..1 && fields[31].toInt() in -1..1 &&
+              (fields[32].toInt() == -1 || PadDockOptions.isValid(fields[32].toInt())) &&
+              fields[33].toInt() in -1..1 &&
+              (fields[34].toInt() == -1 || SmallFolderScaleOptions.isValid(fields[34].toInt())) &&
+              (fields[35].toInt() == -1 || DrawerBackgroundOptions.isValid(fields[35].toInt())) &&
+              MamlHdScaleOptions.isValid(fields[36].toInt())) ||
+            (fields.size == 38 && fields[0] == "22" && fields[30].toInt() in -1..1 && fields[31].toInt() in -1..1 &&
+              (fields[32].toInt() == -1 || PadDockOptions.isValid(fields[32].toInt())) &&
+              fields[33].toInt() in -1..1 &&
+              (fields[34].toInt() == -1 || SmallFolderScaleOptions.isValid(fields[34].toInt())) &&
+              (fields[35].toInt() == -1 || DrawerBackgroundOptions.isValid(fields[35].toInt())) &&
+              (fields[36].toInt() == -1 || MamlHdScaleOptions.isValid(fields[36].toInt())) &&
+              fields[37].toInt() in 0..1)) &&
             fields[27].toInt() >= -1 &&
             fields[28].toInt() in -1..1 && fields[29].toInt() in -1..1))) null else {
         val state = NativeRuntimeState.valueOf(fields[5])
@@ -322,6 +354,8 @@ internal data class RuntimeStatusReport(
           launcherPadRecentsEnabled = fields.getOrNull(33)?.toInt()?.takeIf { it >= 0 }?.let { it == 1 },
           launcherSmallFolderScalePct = fields.getOrNull(34)?.toInt()?.takeIf(SmallFolderScaleOptions::isValid),
           launcherDrawerBgOptions = fields.getOrNull(35)?.toInt()?.takeIf(DrawerBackgroundOptions::isValid),
+          launcherMamlHdScaleMode = fields.getOrNull(36)?.toInt()?.takeIf(MamlHdScaleOptions::isValid),
+          launcherSearchCapsuleEnabled = fields.getOrNull(37)?.toInt()?.takeIf { it >= 0 }?.let { it == 1 },
           launcherLabelMode = fields.getOrNull(12)?.toInt()?.takeIf { it in 0..2 },
           dockGlassEnabled = fields.getOrNull(13)?.toInt()?.takeIf { it in 0..1 }?.let { it == 1 },
           dockGlassPid = fields.getOrNull(14)?.toInt()?.takeIf { it > 0 },

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="maml_hd_scale_title">Dynamic icon HD resolution</string>
+    <string name="maml_hd_scale_summary">Raise or bypass dynamic icon (MAML) downsampling targets on supported launcher builds for sharper icon scaling, at slightly higher texture memory.</string>
+    <string name="maml_hd_scale_unavailable">Current launcher build does not include dynamic icon downsampling controls (requires HyperOS Home 1383 or newer).</string>
+    <string name="maml_hd_scale_restart_summary">Restart the launcher once after updating the module to enable dynamic icon HD resolution.</string>
+    <string name="maml_hd_scale_system">System default (1.0×)</string>
+    <string name="maml_hd_scale_15x">HD (1.5×)</string>
+    <string name="maml_hd_scale_20x">Ultra (2.0×)</string>
+    <string name="maml_hd_scale_raw">Original unscaled</string>
+    <string name="maml_hd_scale_section_title">Dynamic icon sharpness</string>
+</resources>

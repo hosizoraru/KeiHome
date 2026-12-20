@@ -36,6 +36,8 @@
 .global kh_pad_handle_pan_down, kh_pad_handle_pan_down_fall, kh_pad_handle_pan_down_skip
 .global kh_pad_ovl_hs_type, kh_pad_ovl_hs_type_pad, kh_pad_ovl_hs_type_normal
 .global kh_pad_ovl_hs_skip, kh_pad_ovl_hs_skip_fall, kh_pad_ovl_hs_skip_take
+.global kh_pad_margin_bottom, kh_pad_margin_bottom_resume
+.global kh_pad_pair_in_dock, kh_pad_pair_in_dock_true, kh_pad_pair_in_dock_fold
 .global kh_pad_b1_addon_init, kh_pad_b1_addon_init_fall, kh_pad_b1_addon_init_proceed
 .global kh_pad_b2_create_win, kh_pad_b2_create_win_fall, kh_pad_b2_create_win_proceed
 .global kh_pad_b3_safe_area, kh_pad_b3_safe_area_fall, kh_pad_b3_safe_area_skip
@@ -633,7 +635,44 @@ kh_pad_b13_dock_gest_false:
 .Lb13_false:
     nop
 
+// 27. GridController.hotSeatsMarginBottom tail: mov v0.16b, v2.16b (0x4ea21c40).
+// Adds live dp offset from options bits 9..11 (0=0, 1=-8, 2=-4, 3=+4, 4=+8, 5=+12, 6=+16, 7=+20),
+// clamped >= 0.0 via fmaxnm. Zero NZCV changes; d1/x16/x17 are dead before epilogue ret.
+kh_pad_margin_bottom:
+    mov v0.16b, v2.16b
+    ldr x16, .Lboot_ptr
+    ldr w16, [x16]
+    cbz w16, .Lmargin_bottom_resume
+    ldr x16, .Lopts_ptr
+    ldr w16, [x16]
+    ubfx w16, w16, #9, #3
+    cbz w16, .Lmargin_bottom_resume
+    adr x17, .Lmargin_lut
+    ldrsb w16, [x17, x16]
+    scvtf d1, w16
+    fadd d0, d0, d1
+    eor v1.16b, v1.16b, v1.16b
+    fmaxnm d0, d0, d1
+kh_pad_margin_bottom_resume:
+.Lmargin_bottom_resume:
+    nop
+
+// 28. AppLauncherHelper._isPairIconInDock + 0x54: tbnz w1, #4, +0x0c (isPad -> Pair hero animation).
+kh_pad_pair_in_dock:
+    ldr x16, .Lboot_ptr
+    ldr w16, [x16]
+    cbnz w16, .Lpair_in_dock_true
+    tbnz w1, #4, .Lpair_in_dock_fold
+kh_pad_pair_in_dock_true:
+.Lpair_in_dock_true:
+    nop
+kh_pad_pair_in_dock_fold:
+.Lpair_in_dock_fold:
+    nop
+
 .balign 8
+.Lmargin_lut:
+    .byte 0, -8, -4, 4, 8, 12, 16, 20
 kh_pad_boot_ptr:
 .Lboot_ptr:
     .quad 0

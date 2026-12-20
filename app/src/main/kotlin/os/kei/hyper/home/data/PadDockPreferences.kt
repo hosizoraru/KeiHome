@@ -21,6 +21,22 @@ internal enum class PadDockPillPadding(val wireValue: Int) {
 }
 
 @androidx.compose.runtime.Immutable
+internal enum class PadDockMarginBottom(val wireValue: Int, val offsetDp: Int) {
+  SYSTEM(0, 0),
+  LOWER_8(1, -8),
+  LOWER_4(2, -4),
+  RAISE_4(3, 4),
+  RAISE_8(4, 8),
+  RAISE_12(5, 12),
+  RAISE_16(6, 16),
+  RAISE_20(7, 20);
+
+  companion object {
+    fun fromWire(value: Int): PadDockMarginBottom = entries.firstOrNull { it.wireValue == value } ?: SYSTEM
+  }
+}
+
+@androidx.compose.runtime.Immutable
 internal data class PadDockChoice(
   val enabled: Boolean = false,
   val recentCount: Int = 3,
@@ -29,6 +45,7 @@ internal data class PadDockChoice(
   val showXiaoaiIcon: Boolean = false,
   val pillPadding: PadDockPillPadding = PadDockPillPadding.STANDARD,
   val floatingDock: Boolean = false,
+  val marginBottom: PadDockMarginBottom = PadDockMarginBottom.SYSTEM,
 ) {
   init {
     require(recentCount in 0..3)
@@ -41,11 +58,12 @@ internal data class PadDockChoice(
  * Packed command 19 / Binder bootstrap word:
  * bit0=enabled, bits1..2=recentCount(0..3), bit3=compactSpacing,
  * bit4=search, bit5=xiaoai, bits6..7=pillPadding(0=standard,1=compact,2=spacious,3=system),
- * bit8=floatingDock (boot-latched in-app Floating Dock, active only when bit0 is also set).
+ * bit8=floatingDock (boot-latched in-app Floating Dock, active only when bit0 is also set),
+ * bits9..11=marginBottom(0=system,1=-8dp,2=-4dp,3=+4dp,4=+8dp,5=+12dp,6=+16dp,7=+20dp).
  */
 internal object PadDockOptions {
   const val FLOATING_BIT = 1 shl 8
-  private const val MAX_MASK = 0x1ff
+  private const val MAX_MASK = 0xfff
 
   fun encode(choice: PadDockChoice): Int =
     (if (choice.enabled) 1 else 0) or
@@ -54,7 +72,8 @@ internal object PadDockOptions {
       (if (choice.showSearchIcon) 16 else 0) or
       (if (choice.showXiaoaiIcon) 32 else 0) or
       (choice.pillPadding.wireValue shl 6) or
-      (if (choice.floatingDock) FLOATING_BIT else 0)
+      (if (choice.floatingDock) FLOATING_BIT else 0) or
+      (choice.marginBottom.wireValue shl 9)
 
   fun isValid(options: Int): Boolean = (options and MAX_MASK.inv()) == 0
 
@@ -68,6 +87,7 @@ internal object PadDockOptions {
       showXiaoaiIcon = (options and 32) != 0,
       pillPadding = PadDockPillPadding.fromWire((options ushr 6) and 3),
       floatingDock = (options and FLOATING_BIT) != 0,
+      marginBottom = PadDockMarginBottom.fromWire((options ushr 9) and 7),
     )
   }
 }
@@ -81,10 +101,11 @@ internal object PadDockPreferences {
   const val SHOW_XIAOAI_KEY = "pad_dock_show_xiaoai"
   const val PILL_PADDING_KEY = "pad_dock_pill_padding"
   const val FLOATING_DOCK_KEY = "pad_dock_floating_dock"
+  const val MARGIN_BOTTOM_KEY = "pad_dock_margin_bottom"
 
   fun isPreferenceKey(key: String?): Boolean = when (key) {
     null, KEY, RECENT_COUNT_KEY, COMPACT_SPACING_KEY, SHOW_SEARCH_KEY, SHOW_XIAOAI_KEY,
-    PILL_PADDING_KEY, FLOATING_DOCK_KEY -> true
+    PILL_PADDING_KEY, FLOATING_DOCK_KEY, MARGIN_BOTTOM_KEY -> true
     else -> false
   }
 
@@ -94,6 +115,7 @@ internal object PadDockPreferences {
   fun readChoice(preferences: SharedPreferences?): PadDockChoice {
     val values = preferences?.all.orEmpty()
     val rawPadding = (values[PILL_PADDING_KEY] as? Int)?.takeIf { it in 0..3 } ?: PadDockPillPadding.STANDARD.wireValue
+    val rawMargin = (values[MARGIN_BOTTOM_KEY] as? Int)?.takeIf { it in 0..7 } ?: PadDockMarginBottom.SYSTEM.wireValue
     return PadDockChoice(
       enabled = values[KEY] as? Boolean ?: false,
       recentCount = (values[RECENT_COUNT_KEY] as? Int)?.takeIf { it in 0..3 } ?: 3,
@@ -102,6 +124,7 @@ internal object PadDockPreferences {
       showXiaoaiIcon = values[SHOW_XIAOAI_KEY] as? Boolean ?: false,
       pillPadding = PadDockPillPadding.fromWire(rawPadding),
       floatingDock = values[FLOATING_DOCK_KEY] as? Boolean ?: false,
+      marginBottom = PadDockMarginBottom.fromWire(rawMargin),
     )
   }
 
@@ -128,6 +151,7 @@ internal object PadDockPreferences {
           .putBoolean(SHOW_XIAOAI_KEY, choice.showXiaoaiIcon)
           .putInt(PILL_PADDING_KEY, choice.pillPadding.wireValue)
           .putBoolean(FLOATING_DOCK_KEY, choice.floatingDock)
+          .putInt(MARGIN_BOTTOM_KEY, choice.marginBottom.wireValue)
           .commit(),
       ) { "Remote save is unconfirmed" }
       unconfirmed.remove(preferences)

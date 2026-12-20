@@ -90,7 +90,7 @@ class RuntimeStatusReportTest {
       LauncherRuntimeCapabilities.PAD_DOCK or LauncherRuntimeCapabilities.PAD_DOCK_FLOATING or
         LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE,
     ))
-    assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|') + "|512"))
+    assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|') + "|4096"))
     assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|')))
   }
 

@@ -695,10 +695,10 @@ bool CommitCarouselIdleCommand(PolicyState* state, const RequestHeader& header, 
     return true;
 }
 bool CommitPadDockCommand(PolicyState*, const RequestHeader& header, uint64_t) {
-    // Live sub-options (bits 1..7) update atomically without flipping boot_active mid-process;
+    // Live sub-options (bits 1..7, 9..11) update atomically without flipping boot_active mid-process;
     // ignore boot-latched bits (bit 0 enabled / bit 8 floating) so toggling them does not churn Dock glass.
     const uint32_t previous = __atomic_exchange_n(&kh_pad_dock_options, header.foreground, __ATOMIC_ACQ_REL);
-    if (((previous ^ header.foreground) & 0xfeu) != 0u &&
+    if (((previous ^ header.foreground) & 0xefeu) != 0u &&
             __atomic_load_n(&kh_pad_dock_boot_active, __ATOMIC_ACQUIRE) == 1u &&
             __atomic_load_n(&kh_dock_glass_installed, __ATOMIC_ACQUIRE) == 1u) {
         __atomic_fetch_add(&kh_dock_glass_revision, uint64_t{1}, __ATOMIC_ACQ_REL);

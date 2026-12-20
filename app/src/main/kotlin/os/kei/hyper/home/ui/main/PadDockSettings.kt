@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import os.kei.hyper.home.data.PadDockChoice
+import os.kei.hyper.home.data.PadDockMarginBottom
 import os.kei.hyper.home.data.PadDockPillPadding
 import os.kei.hyper.home.data.PadDockPreferences
 import os.kei.hyper.home.status.FrameworkConnection
@@ -87,6 +88,12 @@ internal class PadDockSettings(
   fun setPillPadding(padding: PadDockPillPadding) {
     (state.value.pending ?: state.value.saved)?.let {
       if (it.pillPadding != padding) save(it.copy(pillPadding = padding))
+    }
+  }
+
+  fun setMarginBottom(margin: PadDockMarginBottom) {
+    (state.value.pending ?: state.value.saved)?.let {
+      if (it.marginBottom != margin) save(it.copy(marginBottom = margin))
     }
   }
 

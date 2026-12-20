@@ -14,12 +14,12 @@ class PadDockPreferencesTest {
   @Test fun defaultsAndWireEncodingRoundTripEveryValidCombination() {
     assertEquals(PadDockChoice(), PadDockPreferences.readChoice(null))
     assertEquals(0 or (3 shl 1) or 8, PadDockChoice().options)
-    for (opts in 0..511) {
+    for (opts in 0..4095) {
       assertTrue(PadDockOptions.isValid(opts))
       val decoded = requireNotNull(PadDockOptions.decode(opts))
       assertEquals(opts, decoded.options)
     }
-    for (invalid in listOf(-1, 512, 1024, 0x1000, Int.MIN_VALUE, Int.MAX_VALUE)) {
+    for (invalid in listOf(-1, 4096, 8192, 0x10000, Int.MIN_VALUE, Int.MAX_VALUE)) {
       assertFalse(PadDockOptions.isValid(invalid))
       assertNull(PadDockOptions.decode(invalid))
     }
@@ -37,6 +37,7 @@ class PadDockPreferencesTest {
       showXiaoaiIcon = true,
       pillPadding = PadDockPillPadding.SPACIOUS,
       floatingDock = true,
+      marginBottom = PadDockMarginBottom.RAISE_12,
     )
     PadDockPreferences.save(remote.preferences, custom)
     assertEquals(custom, PadDockPreferences.readConfirmed(remote.preferences))
@@ -58,6 +59,7 @@ class PadDockPreferencesTest {
     val remote = Preferences()
     remote.values[PadDockPreferences.RECENT_COUNT_KEY] = 99
     remote.values[PadDockPreferences.PILL_PADDING_KEY] = 99
+    remote.values[PadDockPreferences.MARGIN_BOTTOM_KEY] = 99
     remote.values[PadDockPreferences.KEY] = "yes"
     assertEquals(PadDockChoice(), PadDockPreferences.readChoice(remote.preferences))
     for (key in listOf(
@@ -69,6 +71,7 @@ class PadDockPreferencesTest {
       PadDockPreferences.SHOW_XIAOAI_KEY,
       PadDockPreferences.PILL_PADDING_KEY,
       PadDockPreferences.FLOATING_DOCK_KEY,
+      PadDockPreferences.MARGIN_BOTTOM_KEY,
     )) {
       assertTrue(PadDockPreferences.isPreferenceKey(key))
     }

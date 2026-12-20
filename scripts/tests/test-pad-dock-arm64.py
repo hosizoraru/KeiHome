@@ -205,6 +205,8 @@ run_to_label("ovl_hs_type", "ovl_hs_type_pad", {1: TRUE_OBJ})
 run_to_label("ovl_hs_type", "ovl_hs_type_normal", {1: FALSE_OBJ})
 run_to_label("ovl_hs_skip", "ovl_hs_skip_take", {0: TRUE_OBJ})
 run_to_label("ovl_hs_skip", "ovl_hs_skip_fall", {0: FALSE_OBJ})
+run_to_label("pair_in_dock", "pair_in_dock_true", {1: TRUE_OBJ})
+run_to_label("pair_in_dock", "pair_in_dock_fold", {1: FALSE_OBJ})
 
 # start_app (test both x0 and x4 register encodings) and start_app_pre (-0x8 and -0x18).
 vm.mem_write(STACK_TOP - 0x20, struct.pack("<Q", FALSE_OBJ))
@@ -252,6 +254,7 @@ run_to_label("cancel_uninstall", "cancel_uninstall_pad", {0: FALSE_OBJ})
 run_to_label("handle_pan_down", "handle_pan_down_fall", {1: FALSE_OBJ})
 run_to_label("ovl_hs_type", "ovl_hs_type_pad", {1: FALSE_OBJ})
 run_to_label("ovl_hs_skip", "ovl_hs_skip_take", {0: FALSE_OBJ})
+run_to_label("pair_in_dock", "pair_in_dock_true", {1: FALSE_OBJ})
 
 
 def d2u(val: float) -> int:
@@ -306,6 +309,23 @@ for pad_mode, expected_vpad in ((0, 11.0), (1, 8.0), (2, 14.0), (3, None)):
     assert math.isclose(got_hpad, want_hpad, abs_tol=1e-9), (pad_mode, got_hpad, want_hpad)
     if expected_vpad is not None:
         assert math.isclose(side_gap + got_hpad, expected_vpad, abs_tol=1e-9)
+
+# 27. GridController.hotSeatsMarginBottom offset (bits 9..11: 0, -8, -4, +4, +8, +12, +16, +20 dp).
+margin_deltas = (0.0, -8.0, -4.0, 4.0, 8.0, 12.0, 16.0, 20.0)
+# Inert mode preserves d0 = d2 and NZCV even when non-zero bits 9..11 are set.
+set_state(0, (5 << 9) | 0x0F)
+vm.reg_write(arm.UC_ARM64_REG_D2, d2u(14.5))
+run_to_label("margin_bottom", "margin_bottom_resume", check_nzcv=True)
+assert math.isclose(u2d(vm.reg_read(arm.UC_ARM64_REG_D0)), 14.5, abs_tol=1e-9)
+# Active mode across all 8 steps + clamp floor >= 0.0 (preserving NZCV on all paths).
+for step, delta in enumerate(margin_deltas):
+    set_state(1, (step << 9) | 0x0F)
+    for base_margin in (2.0, 18.5):
+        vm.reg_write(arm.UC_ARM64_REG_D2, d2u(base_margin))
+        run_to_label("margin_bottom", "margin_bottom_resume", check_nzcv=True)
+        got = u2d(vm.reg_read(arm.UC_ARM64_REG_D0))
+        want = max(0.0, base_margin + delta)
+        assert math.isclose(got, want, abs_tol=1e-9), (step, base_margin, got, want)
 
 for opts in range(512):
     set_state(1, opts, 0)
@@ -411,4 +431,4 @@ run_to_label("b10_qs_set", "b10_qs_set_fall", {1: FALSE_OBJ})
 run_to_label("b11_non_gest", "b11_non_gest_fall", {1: FALSE_OBJ})
 run_to_label("b12_vel_enabled", "b12_vel_enabled_fall", {2: FALSE_OBJ})
 
-print(f"Pad Dock ARM64 bridge Unicorn verification passed (40 stubs, {len(code)} bytes <= 4096, inert + active + 512 option states)")
+print(f"Pad Dock ARM64 bridge Unicorn verification passed (42 stubs, {len(code)} bytes <= 4096, inert + active + 512 option states + 8 margin steps)")

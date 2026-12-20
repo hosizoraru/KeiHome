@@ -315,6 +315,7 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     uint32_t handle_pan_down_word = 0u;
     size_t ovl_hs_type = 0u, ovl_hs_skip = 0u, ovl_hs_skip_target = 0u, ovl_hs_hits = 0u;
     uint32_t ovl_hs_skip_word = 0u;
+    size_t margin_bottom = 0u, margin_bottom_hits = 0u;
 
     index.VisitEntries([&](size_t va, uint32_t w8) {
         // 9. HotseatLayer._shouldShowHotseatNormal (0x118).
@@ -475,8 +476,40 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
                 if (matched) break;
             }
         }
+        // 27. HotSeatsConstants2.hotSeatsMarginBottom (0x78) -> GridController.hotSeatsMarginBottom.
+        if (w8 == 0xd10021efu &&
+            Word(im, va + 0x10u) == 0x37200060u &&  // tbnz w0, #4, +0x0c
+            Word(im, va + 0x14u) == 0x6e201c00u &&  // eor v0.16b, v0.16b, v0.16b
+            Word(im, va + 0x18u) == 0x14000015u &&  // b +0x54
+            Word(im, va + 0x1cu) == 0xf9403f40u &&  // ldr x0, [x26, #0x78]
+            Call(im, va + 0x58u) == inst_find_fn &&
+            Word(im, va + 0x6cu) == 0xaa1d03efu &&
+            Word(im, va + 0x70u) == 0xa8c179fdu &&
+            Word(im, va + 0x74u) == kRet) {
+            const size_t gc_fn = Call(im, va + 0x68u);
+            if (gc_fn != 0u && Word(im, gc_fn) == kPrologue0 && Word(im, gc_fn + 4u) == kPrologue1) {
+                constexpr size_t kTails[2] = {0x58u, 0x9cu};
+                for (size_t tail : kTails) {
+                    if (Word(im, gc_fn + tail) == 0x1e602822u &&         // fadd d2, d1, d0
+                        Word(im, gc_fn + tail + 4u) == 0x4ea21c40u &&    // mov v0.16b, v2.16b
+                        Word(im, gc_fn + tail + 8u) == 0xaa1d03efu &&    // mov x15, x29
+                        Word(im, gc_fn + tail + 12u) == 0xa8c179fdu &&   // ldp x29, x30, [x15], #0x10
+                        Word(im, gc_fn + tail + 16u) == kRet) {
+                        margin_bottom = gc_fn + tail + 4u;
+                        ++margin_bottom_hits;
+                        break;
+                    }
+                }
+            }
+        }
         return true;
     });
+
+    if (margin_bottom_hits != 1u) {
+        Fail(why, margin_bottom_hits ? "ambiguous GridController.hotSeatsMarginBottom"
+                                     : "missing GridController.hotSeatsMarginBottom");
+        return {};
+    }
 
     if (show_normal_hits != 1u) {
         Fail(why, show_normal_hits ? "ambiguous HotseatLayer._shouldShowHotseatNormal"
@@ -523,6 +556,7 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     size_t cell_width_fold = 0u, cell_width_pad = 0u, cell_width_hits = 0u;
     size_t cancel_uninstall = 0u, cancel_uninstall_hits = 0u;
     size_t calc_height = 0u, calc_hpad = 0u, calc_hits = 0u;
+    size_t pair_in_dock = 0u, pair_in_dock_hits = 0u;
     // Phase B (Floating Dock) text-scan anchors folded into the same single pass.
     size_t build_layout_fn = 0u, build_layout_hits = 0u;
     size_t safe_area = 0u, safe_area_hits = 0u;
@@ -707,6 +741,28 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
                 }
             }
 
+            // 28. AppLauncherHelper._isPairIconInDock (0xf8, 23/23): bl fold_large at +0xa8.
+            if (w_next == 0xaa0003e2u &&  // mov x2, x0
+                off >= scan_start + 0xa8u &&
+                Word(im, off - 0xa8u) == kPrologue0 &&
+                Word(im, off - 0xa4u) == kPrologue1 &&
+                Word(im, off - 0xa0u) == 0xd10041efu &&  // sub x15, x15, #0x10
+                Call(im, off - 0x60u) == inst_find_fn &&
+                IsLdurW(Word(im, off - 0x5cu), 0u, 1u) &&
+                kh::arm64::DecodeSignedImm9(Word(im, off - 0x5cu)) == off_is_pad &&
+                Word(im, off - 0x58u) == 0x8b1c8021u &&  // add x1, x1, x28, lsl #32
+                Word(im, off - 0x54u) == 0x37200061u &&  // tbnz w1, #4, +0x0c
+                Word(im, off - 0x50u) == 0x910082c2u &&  // add x2, x22, #0x20
+                Word(im, off + 0x10u) == 0xb101947fu &&  // cmn x3, #0x65 (-101)
+                Word(im, off + 0x18u) == 0xb101987fu &&  // cmn x3, #0x66 (-102)
+                Word(im, off + 0x20u) == 0xb1019c7fu &&  // cmn x3, #0x67 (-103)
+                Word(im, off + 0x28u) == 0xb101a47fu &&  // cmn x3, #0x69 (-105)
+                Word(im, off + 0x30u) == 0xb101a87fu &&  // cmn x3, #0x6a (-106)
+                Word(im, off + 0x4cu) == kRet) {
+                pair_in_dock = off - 0x54u;
+                ++pair_in_dock_hits;
+            }
+
             // 19. AppLauncherHelper.startAppPreStartup (22/22): bl fold_large; ldur x2, [x29, #simm9].
             if ((w_next & 0xffe00fffu) == 0xf84003a2u) {
                 for (size_t d = 0x10u; d < 0x38u; d += 4u) {
@@ -880,6 +936,11 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
                             : "missing HotseatLayoutCalculator.calculate");
         return {};
     }
+    if (pair_in_dock_hits != 1u) {
+        Fail(why, pair_in_dock_hits ? "ambiguous AppLauncherHelper._isPairIconInDock"
+                                    : "missing AppLauncherHelper._isPairIconInDock");
+        return {};
+    }
 
     PadDockSites out{};
     out.ctrl_to = ctrl_to_fn + 0x84u;
@@ -921,6 +982,8 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     out.ovl_hs_skip = ovl_hs_skip;
     out.ovl_hs_skip_target = ovl_hs_skip_target;
     out.ovl_hs_skip_word = ovl_hs_skip_word;
+    out.margin_bottom = margin_bottom;
+    out.pair_in_dock = pair_in_dock;
 
     // Optional Phase B (Floating Dock): fail-closed independently so Phase A never fails.
     size_t b2_fn = 0u, b2_hits = 0u;

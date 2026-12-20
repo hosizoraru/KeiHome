@@ -72,6 +72,11 @@
     <string name="pad_dock_padding_standard">標準 · 11 dp</string>
     <string name="pad_dock_padding_spacious">ゆったり · 14 dp</string>
     <string name="pad_dock_padding_system">システムに従う</string>
+    <string name="pad_dock_margin_title">下端オフセット</string>
+    <string name="pad_dock_margin_summary">タブレット Dock の下端からの高さを微調整します。即時に反映されます。</string>
+    <string name="pad_dock_margin_system">システムに従う</string>
+    <string name="pad_dock_margin_offset_dp">%1$d dp</string>
+    <string name="pad_dock_margin_offset_pos_dp">+%1$d dp</string>
     <string name="pad_dock_floating_title">アプリ内フローティング Dock</string>
     <string name="pad_dock_floating_summary">アプリ内で画面下端からゆっくり上スワイプしてDockを表示します。切替には再起動が必要です。</string>
     <string name="pad_dock_floating_unavailable">現在のホーム画面バージョンはアプリ内フローティングDockに対応していません。</string>

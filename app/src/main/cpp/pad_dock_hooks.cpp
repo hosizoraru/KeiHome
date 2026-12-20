@@ -40,6 +40,8 @@ extern const uint8_t kh_pad_calc_hpad[], kh_pad_calc_hpad_resume[];
 extern const uint8_t kh_pad_handle_pan_down[], kh_pad_handle_pan_down_fall[], kh_pad_handle_pan_down_skip[];
 extern const uint8_t kh_pad_ovl_hs_type[], kh_pad_ovl_hs_type_pad[], kh_pad_ovl_hs_type_normal[];
 extern const uint8_t kh_pad_ovl_hs_skip[], kh_pad_ovl_hs_skip_fall[], kh_pad_ovl_hs_skip_take[];
+extern const uint8_t kh_pad_margin_bottom[], kh_pad_margin_bottom_resume[];
+extern const uint8_t kh_pad_pair_in_dock[], kh_pad_pair_in_dock_true[], kh_pad_pair_in_dock_fold[];
 extern const uint8_t kh_pad_b1_addon_init[], kh_pad_b1_addon_init_fall[], kh_pad_b1_addon_init_proceed[];
 extern const uint8_t kh_pad_b2_create_win[], kh_pad_b2_create_win_fall[], kh_pad_b2_create_win_proceed[];
 extern const uint8_t kh_pad_b3_safe_area[], kh_pad_b3_safe_area_fall[], kh_pad_b3_safe_area_skip[];
@@ -67,8 +69,8 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     if (!s || !ValidPadDockOptions(bootstrap_options)) return false;
 
     const auto base = uintptr_t(image.base);
-    constexpr size_t kRequiredPhaseASites = 26u;
-    constexpr size_t kMaxPhaseASites = 27u;
+    constexpr size_t kRequiredPhaseASites = 28u;
+    constexpr size_t kMaxPhaseASites = 29u;
     constexpr size_t kMaxPhaseBSites = 13u;
     constexpr size_t kMaxSites = kMaxPhaseASites + kMaxPhaseBSites;
     const bool has_hit_test = s.hit_test != 0u;
@@ -111,6 +113,8 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     push(n++, base + s.handle_pan_down, s.handle_pan_down_word, kh_pad_handle_pan_down);
     push(n++, base + s.ovl_hs_type, 0x37200061u, kh_pad_ovl_hs_type);
     push(n++, base + s.ovl_hs_skip, s.ovl_hs_skip_word, kh_pad_ovl_hs_skip);
+    push(n++, base + s.margin_bottom, 0x4ea21c40u, kh_pad_margin_bottom);
+    push(n++, base + s.pair_in_dock, 0x37200061u, kh_pad_pair_in_dock);
     if (has_hit_test) {
         push(n++, base + s.hit_test, s.hit_test_word, kh_pad_hit_test);
     }
@@ -277,8 +281,11 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
         link(kh_pad_ovl_hs_type_normal, sites[24] + 0x0cu) &&
         link(kh_pad_ovl_hs_skip_fall, sites[25] + 4u) &&
         link(kh_pad_ovl_hs_skip_take, base + s.ovl_hs_skip_target) &&
+        link(kh_pad_margin_bottom_resume, sites[26] + 4u) &&
+        link(kh_pad_pair_in_dock_true, sites[27] + 4u) &&
+        link(kh_pad_pair_in_dock_fold, sites[27] + 0x0cu) &&
         (!has_hit_test ||
-         (link(kh_pad_hit_test_fall, sites[26] + 4u) &&
+         (link(kh_pad_hit_test_fall, sites[28] + 4u) &&
           link(kh_pad_hit_test_skip, base + s.hit_test_skip)));
 
     if (has_floating) {

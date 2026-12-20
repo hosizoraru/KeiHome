@@ -78,12 +78,12 @@ class NativeMonetClientTest {
       ))
       assertArrayEquals(words(magic, 1, 19, opts and 0xff, 0, 0), legacyOut.toByteArray())
     }
-    assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(512) }
+    assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(4096) }
     assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(-1) }
     val outInvalid = ByteArrayOutputStream()
     assertFalse(NativeMonetProtocol.exchangeOnEstablished(
       ByteArrayInputStream(ack()), outInvalid, fullCaps,
-      words(magic, 1, 19, 512, 0, 0),
+      words(magic, 1, 19, 4096, 0, 0),
     ))
     assertEquals(0, outInvalid.size())
   }

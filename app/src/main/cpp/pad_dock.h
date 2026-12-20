@@ -96,6 +96,8 @@ struct PadDockSites {
     size_t ovl_hs_skip = 0;           // _LauncherOverlayWidgetState._getHotseatLayer #2 isPad tbz w0, #4, shrink
     size_t ovl_hs_skip_target = 0;    // Target of ovl_hs_skip tbz
     uint32_t ovl_hs_skip_word = 0;
+    size_t margin_bottom = 0;         // GridController.hotSeatsMarginBottom tail mov v0.16b, v2.16b (0x4ea21c40)
+    size_t pair_in_dock = 0;          // AppLauncherHelper._isPairIconInDock + 0x54 isPad tbnz w1, #4, +0x0c
     // Optional, independently fail-closed Phase B sites (never invalidate Phase A).
     PadDockFloatingSites floating{};
 
@@ -111,7 +113,8 @@ struct PadDockSites {
                cell_width_fold && cell_width_pad && cancel_uninstall &&
                calc_height && calc_hpad &&
                handle_pan_down && handle_pan_down_skip && handle_pan_down_word &&
-               ovl_hs_type && ovl_hs_skip && ovl_hs_skip_target && ovl_hs_skip_word;
+               ovl_hs_type && ovl_hs_skip && ovl_hs_skip_target && ovl_hs_skip_word &&
+               margin_bottom && pair_in_dock;
     }
 };
 

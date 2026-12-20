@@ -72,6 +72,11 @@
     <string name="pad_dock_padding_standard">Standard · 11 dp</string>
     <string name="pad_dock_padding_spacious">Spacious · 14 dp</string>
     <string name="pad_dock_padding_system">Follow system</string>
+    <string name="pad_dock_margin_title">Bottom offset</string>
+    <string name="pad_dock_margin_summary">Raise or lower the Pad Dock above the bottom edge. Applies live.</string>
+    <string name="pad_dock_margin_system">Follow system</string>
+    <string name="pad_dock_margin_offset_dp">%1$d dp</string>
+    <string name="pad_dock_margin_offset_pos_dp">+%1$d dp</string>
     <string name="pad_dock_floating_title">In-app Floating Dock</string>
     <string name="pad_dock_floating_summary">Swipe up gently from the bottom inside apps to show the Dock. Requires launcher restart.</string>
     <string name="pad_dock_floating_unavailable">This home screen version does not support in-app Floating Dock.</string>

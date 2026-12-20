@@ -25,6 +25,7 @@ import os.kei.hyper.home.R
 import os.kei.hyper.home.data.DockGlassChoice
 import os.kei.hyper.home.data.DockGlassCornerStyle
 import os.kei.hyper.home.data.DockGlassOptions
+import os.kei.hyper.home.data.PadDockMarginBottom
 import os.kei.hyper.home.data.PadDockPillPadding
 import os.kei.hyper.home.status.LauncherRuntimeCapabilities
 import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
@@ -307,6 +308,17 @@ internal fun DockSectionContent(
           PadDockPillPadding.SYSTEM to stringResource(R.string.pad_dock_padding_system),
         )
         val currentPadding = padChoice?.pillPadding ?: PadDockPillPadding.STANDARD
+        val marginOptions = listOf(
+          PadDockMarginBottom.LOWER_8 to stringResource(R.string.pad_dock_margin_offset_dp, -8),
+          PadDockMarginBottom.LOWER_4 to stringResource(R.string.pad_dock_margin_offset_dp, -4),
+          PadDockMarginBottom.SYSTEM to stringResource(R.string.pad_dock_margin_system),
+          PadDockMarginBottom.RAISE_4 to stringResource(R.string.pad_dock_margin_offset_pos_dp, 4),
+          PadDockMarginBottom.RAISE_8 to stringResource(R.string.pad_dock_margin_offset_pos_dp, 8),
+          PadDockMarginBottom.RAISE_12 to stringResource(R.string.pad_dock_margin_offset_pos_dp, 12),
+          PadDockMarginBottom.RAISE_16 to stringResource(R.string.pad_dock_margin_offset_pos_dp, 16),
+          PadDockMarginBottom.RAISE_20 to stringResource(R.string.pad_dock_margin_offset_pos_dp, 20),
+        )
+        val currentMargin = padChoice?.marginBottom ?: PadDockMarginBottom.SYSTEM
         val floatingAvailable = padDockFloatingSupported != false || launcherNeedsRestart
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
           Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
@@ -349,6 +361,20 @@ internal fun DockSectionContent(
                 }
               },
               modifier = Modifier.testTag("pad-dock.pill-padding"),
+            )
+            Os4InsetDivider(start = 16.dp)
+            OverlaySpinnerPreference(
+              title = stringResource(R.string.pad_dock_margin_title),
+              summary = stringResource(R.string.pad_dock_margin_summary),
+              items = marginOptions.map { DropdownItem(text = it.second) },
+              selectedIndex = marginOptions.indexOfFirst { it.first == currentMargin }.coerceAtLeast(0),
+              enabled = padControlsEnabled,
+              onSelectedIndexChange = { index ->
+                if (padControlsEnabled) {
+                  marginOptions.getOrNull(index)?.first?.let(model.padDock::setMarginBottom)
+                }
+              },
+              modifier = Modifier.testTag("pad-dock.margin-bottom"),
             )
             Os4InsetDivider(start = 16.dp)
             SwitchPreference(

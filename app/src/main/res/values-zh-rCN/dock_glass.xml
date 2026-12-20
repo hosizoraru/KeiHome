@@ -72,6 +72,11 @@
     <string name="pad_dock_padding_standard">标准 · 11 dp</string>
     <string name="pad_dock_padding_spacious">宽大 · 14 dp</string>
     <string name="pad_dock_padding_system">跟随系统</string>
+    <string name="pad_dock_margin_title">底部偏移</string>
+    <string name="pad_dock_margin_summary">微调平板 Dock 距屏幕底边的高度，兼顾小白条间距，即时生效。</string>
+    <string name="pad_dock_margin_system">跟随系统</string>
+    <string name="pad_dock_margin_offset_dp">%1$d dp</string>
+    <string name="pad_dock_margin_offset_pos_dp">+%1$d dp</string>
     <string name="pad_dock_floating_title">应用内悬浮 Dock</string>
     <string name="pad_dock_floating_summary">应用内从底边轻缓上滑呼出悬浮 Dock，切换需重启桌面。</string>
     <string name="pad_dock_floating_unavailable">当前桌面版本不支持应用内悬浮 Dock。</string>

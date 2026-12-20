@@ -136,12 +136,13 @@ int main(int argc, char** argv) {
                 sites.cell_width_fold, sites.cell_width_pad, sites.cancel_uninstall,
                 sites.calc_height, sites.calc_hpad,
                 sites.handle_pan_down, sites.ovl_hs_type, sites.ovl_hs_skip,
+                sites.margin_bottom, sites.pair_in_dock,
                 sites.floating.addon_init, sites.floating.create_window, sites.floating.safe_area,
                 sites.floating.skip_pre_start, sites.floating.start_app_mode,
                 sites.floating.dock_exists, sites.floating.has_floating, sites.floating.track_anim,
                 sites.floating.qs_horiz, sites.floating.qs_set, sites.floating.dock_gest,
             };
-            size_t phase_a_n = 26u;
+            size_t phase_a_n = 28u;
             size_t phase_b_n = 11u;
             if (sites.hit_test != 0u) {
                 all.push_back(sites.hit_test);
@@ -163,7 +164,8 @@ int main(int argc, char** argv) {
             // Corrupting a Phase A site word must cause fail-closed rejection.
             for (size_t probe : {sites.item_spacing, sites.mount_normal,
                                  sites.handle_down, sites.cell_width_pad, sites.calc_height,
-                                 sites.handle_pan_down, sites.ovl_hs_skip}) {
+                                 sites.handle_pan_down, sites.ovl_hs_skip,
+                                 sites.margin_bottom, sites.pair_in_dock}) {
                 uint32_t saved = 0;
                 memcpy(&saved, mem.data() + probe, 4);
                 uint32_t zero = 0u;

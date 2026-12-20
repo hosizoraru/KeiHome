@@ -127,8 +127,12 @@ internal fun DockSectionContent(
 
   val restartReason = padDockRestartReason(padState.saved, runtime, now, version, launcherNeedsRestart)
   val restartNeeded = restartReason != PadDockRestartReason.NONE
-  LaunchedEffect(restartNeeded) {
-    if (!restartNeeded) model.clearLauncherRestartFailure()
+  var lastRestartReason by remember { mutableStateOf(restartReason) }
+  if (restartReason != PadDockRestartReason.NONE) lastRestartReason = restartReason
+  val displayRestartReason = if (restartReason != PadDockRestartReason.NONE) restartReason else lastRestartReason
+  val confirmedBootState = desktopRuntimeReport(runtime, now, version)?.isPadDockBootActive() != null
+  LaunchedEffect(restartNeeded, restarting, confirmedBootState) {
+    if (!restartNeeded && !restarting && confirmedBootState) model.clearLauncherRestartFailure()
   }
   LaunchedEffect(selectedMode) {
     if (selectedMode != DockMode.GLASS_PLATE) showGeometrySheet = false
@@ -181,8 +185,8 @@ internal fun DockSectionContent(
       }
       val restartSummaryRes = when {
         restartFailed -> R.string.dock_restart_failed
-        restartReason == PadDockRestartReason.MODULE_UPDATE -> R.string.dock_restart_summary_update
-        restartReason == PadDockRestartReason.FLOATING_DOCK -> R.string.dock_restart_summary_floating
+        displayRestartReason == PadDockRestartReason.MODULE_UPDATE -> R.string.dock_restart_summary_update
+        displayRestartReason == PadDockRestartReason.FLOATING_DOCK -> R.string.dock_restart_summary_floating
         else -> R.string.dock_restart_summary_pad
       }
       Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
@@ -203,7 +207,10 @@ internal fun DockSectionContent(
           DesktopSettingProgress(activeModeStatus, tag = "desktop.feature.dock.progress")
         }
 
-        Os4AnimatedVisibility(visible = restartNeeded && inScope, label = "dock-restart-banner") {
+        Os4AnimatedVisibility(
+          visible = (restartNeeded || restarting || restartFailed) && inScope,
+          label = "dock-restart-banner",
+        ) {
           Column {
             Os4InsetDivider(start = 16.dp)
             BasicComponent(

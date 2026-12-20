@@ -17,6 +17,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -293,7 +295,14 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   fun setPadDockFloating(enabled: Boolean) = desktopCoordinator.setPadDockFloating(enabled)
   fun clearLauncherRestartFailure() = desktopCoordinator.clearLauncherRestartFailure()
   fun restartLauncherForDock() = desktopCoordinator.restartLauncherForDock(
-    isSettled = {
+    currentLauncher = {
+      homeScreenRuntime.value.report?.let { report ->
+        val pid = report.launcherPid
+        val ticks = report.launcherStartTicks
+        if (pid != null && ticks != null) pid to ticks else null
+      }
+    },
+    isSettled = { previousLauncher ->
       val app = getApplication<Application>()
       val updatedAt = runCatching {
         app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
@@ -302,6 +311,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK)
       }.getOrDefault(100L)
       val runtime = homeScreenRuntime.value
+      val scope = framework.value
       val now = SystemClock.elapsedRealtime()
       val needsUpdateRestart = launcherNeedsRestartAfterUpdate(
         launcherStartTicks = runtime.report?.launcherStartTicks,
@@ -310,15 +320,23 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         nowWallMs = System.currentTimeMillis(),
         nowElapsedMs = now,
       )
-      !padDockRequiresRestart(
-        saved = desktopCoordinator.padDock.state.value.saved,
+      isDockRestartSettled(
+        padState = desktopCoordinator.padDock.state.value,
+        dockState = desktopCoordinator.dockGlass.state.value,
+        glassState = desktopCoordinator.launcherGlass.state.value,
+        padRecentsState = desktopCoordinator.padRecents.state.value,
         runtime = runtime,
+        previousLauncher = previousLauncher,
+        inScope = scope.dockGlassInScope(),
+        glassInScope = scope.launcherGlassInScope(),
+        isTabletDevice = isTabletLauncherDevice(),
         now = now,
         moduleVersion = BuildConfig.VERSION_CODE.toLong(),
         launcherNeedsRestart = needsUpdateRestart,
       )
     },
     refreshStatus = { refreshHomeScreenStatus() },
+    onUnsettled = { desktopStatusPollWake.tryEmit(Unit) },
   )
   fun readLauncherGlassSettings() = desktopCoordinator.readLauncherGlassSettings()
   fun readLauncherLabelSettings() = desktopCoordinator.readLauncherLabelSettings()
@@ -342,6 +360,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     }
   }
 
+  private val desktopStatusPollWake = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
   private fun desktopConfirmationPending(): Boolean {
     if (FrameworkConnection.service.value == null) return false
     val scope = framework.value
@@ -354,19 +374,22 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     val performance = desktopCoordinator.launcherPerformance.state.value
     val launcherInScope = scope.launcherLabelsInScope()
     val glassInScope = scope.launcherGlassInScope()
-    return listOf(
-      desktopDockStatus(desktopCoordinator.dockGlass.state.value, runtime, scope.dockGlassInScope(), now, version),
-      desktopPadDockStatus(desktopCoordinator.padDock.state.value, runtime, scope.dockGlassInScope(), now, version),
-      desktopGlassStatus(glass, runtime, glassInScope, now, version),
-      desktopSearchGlassStatus(glass, runtime, glassInScope, now, version),
-      desktopLabelStatus(desktopCoordinator.launcherLabels.state.value, runtime, launcherInScope, now, version),
-      desktopIconDimmingStatus(
+    return buildList {
+      add(desktopDockStatus(desktopCoordinator.dockGlass.state.value, runtime, scope.dockGlassInScope(), now, version))
+      add(desktopPadDockStatus(desktopCoordinator.padDock.state.value, runtime, scope.dockGlassInScope(), now, version))
+      if (!isTabletLauncherDevice()) {
+        add(desktopPadRecentsStatus(desktopCoordinator.padRecents.state.value, runtime, scope.dockGlassInScope(), now, version))
+      }
+      add(desktopGlassStatus(glass, runtime, glassInScope, now, version))
+      add(desktopSearchGlassStatus(glass, runtime, glassInScope, now, version))
+      add(desktopLabelStatus(desktopCoordinator.launcherLabels.state.value, runtime, launcherInScope, now, version))
+      add(desktopIconDimmingStatus(
         desktopCoordinator.launcherIconDimming.state.value, runtime, launcherInScope, dark, now, version,
-      ),
-      desktopMamlZipShareStatus(performance, runtime, launcherInScope, now, version),
-      desktopMamlZipReleaseStatus(performance, runtime, launcherInScope, now, version),
-      desktopBgThreadPriorityStatus(performance, runtime, launcherInScope, now, version),
-    ).any {
+      ))
+      add(desktopMamlZipShareStatus(performance, runtime, launcherInScope, now, version))
+      add(desktopMamlZipReleaseStatus(performance, runtime, launcherInScope, now, version))
+      add(desktopBgThreadPriorityStatus(performance, runtime, launcherInScope, now, version))
+    }.any {
       it == DesktopFeatureStatus.PENDING || it == DesktopFeatureStatus.UNKNOWN ||
         it == DesktopFeatureStatus.TIMED_OUT || it == DesktopFeatureStatus.READ_FAILED
     }
@@ -699,9 +722,17 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     if (section.needsLauncherReport(darkPage)) {
       FrameworkConnection.service.collectLatest { svc ->
         if (svc == null) return@collectLatest
+        var fastPolls = 0
         while (true) {
           refreshHomeScreenStatus()
-          delay(30_000L)
+          val current = homeScreenRuntime.value
+          val needsFastRetry = current.timedOut || current.readFailed ||
+            current.report?.nativeState != os.kei.hyper.home.status.NativeRuntimeState.READY ||
+            desktopConfirmationPending()
+          val delayMs = desktopPollDelayMs(needsFastRetry, fastPolls)
+          fastPolls = if (needsFastRetry) fastPolls + 1 else 0
+          val woken = withTimeoutOrNull(delayMs) { desktopStatusPollWake.first(); true } == true
+          if (woken) fastPolls = 0
         }
       }
     } else awaitCancellation()

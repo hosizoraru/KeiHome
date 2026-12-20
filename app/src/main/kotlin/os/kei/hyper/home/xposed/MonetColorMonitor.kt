@@ -227,6 +227,7 @@ internal class MonetColorMonitor(
 
     // All mutations, including preference notifications, are serialized on the monitor handler.
     private val dirtyMaterials = java.util.EnumSet.noneOf(Material::class.java)
+    private var lastFullMaterialSyncProcess: NativeMonetProcessIdentity? = null
 
     private fun requestMaterials(channel: Material? = null) {
       if (closed) return
@@ -241,7 +242,7 @@ internal class MonetColorMonitor(
 
     private val synchronizeMaterials = Runnable { syncDirtyMaterials() }
 
-    private fun syncDirtyMaterials() {
+    private fun syncDirtyMaterials(observedProcess: NativeMonetProcessIdentity? = null) {
       val canRun = synchronized(this@Watch) {
         if (closed || monitorStopped) return
         synchronizer.start()
@@ -255,6 +256,10 @@ internal class MonetColorMonitor(
       }
       ensureBrokerStarted(context)
       connectMaterialPreferences()
+      val activeProcess = observedProcess ?: NativeMonetSocketBroker.latestProcess()
+      if (activeProcess != null && activeProcess != lastFullMaterialSyncProcess) {
+        dirtyMaterials.addAll(Material.entries)
+      }
       var transportFailed = false
       for (channel in Material.entries) {
         if (closed) break
@@ -305,6 +310,12 @@ internal class MonetColorMonitor(
           if (!closed) onFailure(failure)
         }
       }
+      val syncedProcess = observedProcess ?: NativeMonetSocketBroker.latestProcess()
+      if (!transportFailed && !closed && dirtyMaterials.isEmpty() && syncedProcess != null &&
+        (activeProcess == null || syncedProcess == activeProcess)
+      ) {
+        lastFullMaterialSyncProcess = syncedProcess
+      }
     }
 
     private fun requestStatus() {
@@ -334,7 +345,19 @@ internal class MonetColorMonitor(
             RuntimeStatusProtocol.readRequest(runtimePreferences) == request
         }
         val started = SystemClock.elapsedRealtime()
-        val reported = synchronizer.reportRuntimeStatus(context, request, refreshReceipt(), isCurrent, onStatusDiagnostic)
+        val reported = synchronizer.reportRuntimeStatus(
+          context, request, refreshReceipt(), isCurrent, onStatusDiagnostic,
+          onLauncherObserved = { observed ->
+            if (!closed && !monitorStopped && isCurrent()) {
+              changes.drainTo(dirtyMaterials)
+              if (observed != lastFullMaterialSyncProcess || dirtyMaterials.isNotEmpty()) {
+                handler.removeCallbacks(synchronizeMaterials)
+                handler.removeCallbacks(collectChanges)
+                syncDirtyMaterials(observedProcess = observed)
+              }
+            }
+          },
+        )
         statusDiagnostic("report id=${request.id.take(8)} sent=$reported elapsed=${SystemClock.elapsedRealtime() - started}")
         if (reported) {
           lastStatusRequest = request.id

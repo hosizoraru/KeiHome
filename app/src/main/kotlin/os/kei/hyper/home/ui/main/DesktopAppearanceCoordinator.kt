@@ -151,20 +151,27 @@ internal class DesktopAppearanceCoordinator(
   }
 
   fun restartLauncherForDock(
-    isSettled: () -> Boolean = { false },
+    currentLauncher: () -> Pair<Int, Long>? = { null },
+    isSettled: (previousLauncher: Pair<Int, Long>?) -> Boolean = { false },
     refreshStatus: suspend () -> Unit,
+    onUnsettled: () -> Unit = {},
   ) {
     if (_launcherRestarting.value) return
     _launcherRestarting.value = true
     _launcherRestartFailed.value = false
+    val previousLauncher = currentLauncher()
     scope.launch {
+      var settled = false
       try {
         val code = LauncherRestartControl.request(application)
         if (code == LauncherRestartControl.SENT) {
-          for (waitMs in longArrayOf(800L, 1_000L, 1_200L, 1_500L)) {
+          for (waitMs in longArrayOf(800L, 900L, 1_100L, 1_300L, 1_600L, 2_000L)) {
             kotlinx.coroutines.delay(waitMs)
             refreshStatus()
-            if (isSettled()) break
+            if (isSettled(previousLauncher)) {
+              settled = true
+              break
+            }
           }
         } else {
           _launcherRestartFailed.value = true
@@ -175,6 +182,7 @@ internal class DesktopAppearanceCoordinator(
         _launcherRestartFailed.value = true
       } finally {
         _launcherRestarting.value = false
+        if (!settled && !_launcherRestartFailed.value) onUnsettled()
       }
     }
   }

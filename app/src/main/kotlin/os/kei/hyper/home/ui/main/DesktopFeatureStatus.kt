@@ -186,6 +186,59 @@ internal fun padDockRequiresRestart(
   launcherNeedsRestart: Boolean = false,
 ): Boolean = padDockRestartReason(saved, runtime, now, moduleVersion, launcherNeedsRestart) != PadDockRestartReason.NONE
 
+private fun DesktopFeatureStatus.isSettledAfterRestart(): Boolean =
+  this != DesktopFeatureStatus.PENDING &&
+    this != DesktopFeatureStatus.CHECKING &&
+    this != DesktopFeatureStatus.UNKNOWN &&
+    this != DesktopFeatureStatus.RESTART_REQUIRED
+
+/**
+ * Returns true only once a *new* live launcher process is confirmed connected, no longer requires
+ * a Pad/Floating Dock restart, and has acknowledged the Dock screen's active settings (avoiding
+ * premature exit on transient UNAVAILABLE polls or pre-material-sync snapshots).
+ */
+internal fun isDockRestartSettled(
+  padState: PadDockUiState,
+  dockState: DockGlassUiState,
+  glassState: LauncherGlassUiState,
+  padRecentsState: PadRecentsUiState,
+  runtime: RuntimeStatusUiState,
+  previousLauncher: Pair<Int, Long>?,
+  inScope: Boolean,
+  glassInScope: Boolean,
+  isTabletDevice: Boolean,
+  now: Long,
+  moduleVersion: Long,
+  launcherNeedsRestart: Boolean = false,
+): Boolean {
+  val report = desktopRuntimeReport(runtime, now, moduleVersion) ?: return false
+  val pid = report.launcherPid ?: return false
+  val startTicks = report.launcherStartTicks ?: return false
+  if (report.nativeState != NativeRuntimeState.READY) return false
+  if (previousLauncher != null && previousLauncher.first == pid && previousLauncher.second == startTicks) {
+    return false
+  }
+  if (padDockRequiresRestart(padState.saved, runtime, now, moduleVersion, launcherNeedsRestart)) {
+    return false
+  }
+  val statuses = buildList {
+    add(desktopPadDockStatus(padState, runtime, inScope, now, moduleVersion, launcherNeedsRestart = launcherNeedsRestart))
+    add(desktopDockStatus(dockState, runtime, inScope, now, moduleVersion))
+    add(desktopGlassStatus(glassState, runtime, glassInScope, now, moduleVersion))
+    if (!isTabletDevice) {
+      add(desktopPadRecentsStatus(padRecentsState, runtime, inScope, now, moduleVersion, launcherNeedsRestart = launcherNeedsRestart))
+    }
+  }
+  return statuses.all(DesktopFeatureStatus::isSettledAfterRestart)
+}
+
+private val DESKTOP_FAST_POLL_BACKOFF_MS = longArrayOf(3_000L, 3_000L, 5_000L, 10_000L, 30_000L)
+
+internal fun desktopPollDelayMs(needsFastRetry: Boolean, consecutiveFastPolls: Int): Long {
+  if (!needsFastRetry) return 30_000L
+  return DESKTOP_FAST_POLL_BACKOFF_MS[consecutiveFastPolls.coerceIn(0, DESKTOP_FAST_POLL_BACKOFF_MS.lastIndex)]
+}
+
 internal fun desktopPadDockStatus(
   state: PadDockUiState,
   runtime: RuntimeStatusUiState,

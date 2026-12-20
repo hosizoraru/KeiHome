@@ -7,8 +7,12 @@ import android.content.IntentFilter
 import android.os.Binder
 import android.os.Handler
 import android.os.SystemClock
+import android.os.UserHandle
 import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.status.LauncherRestartControl
+
+private const val LAUNCHER_WAKE_FALLBACK_DELAY_MS = 1_800L
+private const val LAUNCHER_WAKE_PROVIDER_AUTHORITY = "com.miui.launcher.wallpaper.palette"
 
 internal fun registerLauncherRestart(
   context: Context,
@@ -18,6 +22,7 @@ internal fun registerLauncherRestart(
   restartLauncher: (userId: Int, stillDue: () -> Boolean) -> String,
   failure: (Throwable) -> Unit,
 ) {
+  var pendingWake: Runnable? = null
   val receiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
       if (!active() || !isOrderedBroadcast || intent.action != LauncherRestartControl.ACTION) return
@@ -31,8 +36,21 @@ internal fun registerLauncherRestart(
           val userId = runCatching {
             Class.forName("android.app.ActivityManager").getMethod("getCurrentUser").invoke(null) as Int
           }.getOrDefault(0)
+          val previousProcess = NativeMonetSocketBroker.latestProcess()
           val outcome = restartLauncher(userId) { active() && SystemClock.elapsedRealtime() < deadline }
           resultCode = LauncherRestartControl.resultCodeForOutcome(outcome)
+          if (resultCode == LauncherRestartControl.SENT) {
+            pendingWake?.let(handler::removeCallbacks)
+            val wake = Runnable {
+              pendingWake = null
+              if (!active()) return@Runnable
+              val latest = NativeMonetSocketBroker.latestProcess()
+              if (latest != null && latest != previousProcess) return@Runnable
+              wakeLauncherInBackground(context, userId)
+            }
+            pendingWake = wake
+            handler.postDelayed(wake, LAUNCHER_WAKE_FALLBACK_DELAY_MS)
+          }
         } finally {
           Binder.restoreCallingIdentity(token)
         }
@@ -49,5 +67,30 @@ internal fun registerLauncherRestart(
     handler,
     Context.RECEIVER_EXPORTED,
   )
-  registrations.own { context.unregisterReceiver(receiver) }
+  registrations.own {
+    pendingWake?.let(handler::removeCallbacks)
+    pendingWake = null
+    context.unregisterReceiver(receiver)
+  }
+}
+
+private fun wakeLauncherInBackground(context: Context, userId: Int) {
+  val token = Binder.clearCallingIdentity()
+  try {
+    val userContext = if (userId == 0) context else {
+      val handle = UserHandle::class.java
+        .getDeclaredMethod("of", Int::class.javaPrimitiveType)
+        .invoke(null, userId) as UserHandle
+      Context::class.java
+        .getDeclaredMethod("createContextAsUser", UserHandle::class.java, Int::class.javaPrimitiveType)
+        .invoke(context, handle, 0) as Context
+    }
+    userContext.contentResolver
+      .acquireUnstableContentProviderClient(LAUNCHER_WAKE_PROVIDER_AUTHORITY)
+      ?.close()
+  } catch (_: Throwable) {
+    // Best-effort background wake only when TouchInteractionService did not auto-respawn Home.
+  } finally {
+    Binder.restoreCallingIdentity(token)
+  }
 }

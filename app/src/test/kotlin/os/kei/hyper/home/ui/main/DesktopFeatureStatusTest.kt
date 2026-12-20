@@ -695,4 +695,89 @@ class DesktopFeatureStatusTest {
     )
     assertEquals(listOf(DesktopFeature.SEARCH_MATERIAL, DesktopFeature.LABELS), DesktopSection.APPEARANCE.features)
   }
+
+  @Test fun dockRestartSettledRequiresNewReadyProcessAndMaterialAcknowledgements() {
+    val padChoice = PadDockChoice(enabled = true, floatingDock = false)
+    val dockChoice = DockGlassChoice(enabled = false)
+    val glassChoice = os.kei.hyper.home.data.LauncherGlassStyle.SYSTEM
+    val recentsChoice = os.kei.hyper.home.data.PadRecentsChoice(enabled = true)
+    val padState = PadDockUiState(saved = padChoice)
+    val dockState = DockGlassUiState(saved = dockChoice)
+    val glassState = LauncherGlassUiState(saved = glassChoice)
+    val recentsState = PadRecentsUiState(saved = recentsChoice)
+    val activeNoFloatingCaps = LauncherRuntimeCapabilities.KNOWN and
+      LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE.inv()
+    val previousLauncher = 1001 to 50_000L
+
+    fun settled(state: RuntimeStatusUiState) = isDockRestartSettled(
+      padState = padState,
+      dockState = dockState,
+      glassState = glassState,
+      padRecentsState = recentsState,
+      runtime = state,
+      previousLauncher = previousLauncher,
+      inScope = true,
+      glassInScope = true,
+      isTabletDevice = false,
+      now = now,
+      moduleVersion = version,
+      launcherNeedsRestart = false,
+    )
+
+    // Missing or UNAVAILABLE report while launcher is restarting must NOT mark settled.
+    assertFalse(settled(RuntimeStatusUiState(report = null, checking = true)))
+    assertFalse(settled(runtime.copy(report = report.copy(
+      nativeState = NativeRuntimeState.UNAVAILABLE,
+      launcherPid = null,
+      launcherStartTicks = null,
+      launcherCapabilities = null,
+    ))))
+
+    // Old launcher process identity must NOT mark settled even if ACKs happen to match.
+    val fullSettledNewReport = report.copy(
+      nativeState = NativeRuntimeState.READY,
+      launcherPid = 2002,
+      launcherStartTicks = 55_000L,
+      launcherCapabilities = activeNoFloatingCaps,
+      launcherPadDockOptions = padChoice.options,
+      dockGlassEnabled = dockChoice.enabled,
+      dockGlassCornerStyle = dockChoice.options,
+      dockGlassPid = 2002,
+      dockGlassStartTicks = 55_000L,
+      launcherGlassAvailable = true,
+      launcherGlassStyle = glassChoice.nativeValue,
+      launcherPadRecentsEnabled = recentsChoice.enabled,
+    )
+    assertFalse(settled(runtime.copy(report = fullSettledNewReport.copy(
+      launcherPid = previousLauncher.first,
+      launcherStartTicks = previousLauncher.second,
+    ))))
+
+    // New launcher process that connected before syncDirtyMaterials must NOT mark settled.
+    assertFalse(settled(runtime.copy(report = fullSettledNewReport.copy(
+      launcherPadDockOptions = null,
+      dockGlassEnabled = null,
+      launcherGlassStyle = null,
+      launcherPadRecentsEnabled = null,
+    ))))
+    assertFalse(settled(runtime.copy(report = fullSettledNewReport.copy(launcherPadRecentsEnabled = null))))
+
+    // New launcher with mismatched boot_active floating bit still requires restart.
+    assertFalse(settled(runtime.copy(report = fullSettledNewReport.copy(
+      launcherCapabilities = LauncherRuntimeCapabilities.KNOWN,
+    ))))
+
+    // New launcher with matching boot_active bits and all Dock-section ACKs settles immediately.
+    assertTrue(settled(runtime.copy(report = fullSettledNewReport)))
+  }
+
+  @Test fun desktopPollDelayBacksOffDuringPendingAndResetsWhenSettled() {
+    assertEquals(30_000L, desktopPollDelayMs(needsFastRetry = false, consecutiveFastPolls = 0))
+    assertEquals(3_000L, desktopPollDelayMs(needsFastRetry = true, consecutiveFastPolls = 0))
+    assertEquals(3_000L, desktopPollDelayMs(needsFastRetry = true, consecutiveFastPolls = 1))
+    assertEquals(5_000L, desktopPollDelayMs(needsFastRetry = true, consecutiveFastPolls = 2))
+    assertEquals(10_000L, desktopPollDelayMs(needsFastRetry = true, consecutiveFastPolls = 3))
+    assertEquals(30_000L, desktopPollDelayMs(needsFastRetry = true, consecutiveFastPolls = 4))
+    assertEquals(30_000L, desktopPollDelayMs(needsFastRetry = true, consecutiveFastPolls = 99))
+  }
 }

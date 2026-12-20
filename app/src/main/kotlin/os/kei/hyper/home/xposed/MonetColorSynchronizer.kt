@@ -434,6 +434,7 @@ internal class MonetColorSynchronizer(
     refresh: IconRefreshReceipt?,
     isCurrent: () -> Boolean,
     diagnostic: (String) -> Unit = {},
+    onLauncherObserved: (NativeMonetProcessIdentity) -> Unit = {},
   ): Boolean {
     if (!isCurrent()) return false
     val context = contextForUser(baseContext, request.userId) ?: return false
@@ -452,6 +453,11 @@ internal class MonetColorSynchronizer(
     if (activeUser == request.userId) {
       native.isAvailable(context)
       identities.observe(native.lastGreeting)
+      val observed = identities.process
+      if (observed != null && isCurrent()) {
+        onLauncherObserved(observed)
+        identities.observe(native.lastGreeting)
+      }
     }
     // Do not add another endpoint timeout when this optional feature has no ACK.
     val probeDock = activeUser == request.userId &&

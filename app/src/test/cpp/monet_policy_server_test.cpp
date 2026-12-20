@@ -1506,7 +1506,9 @@ int main() {
         assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x0fu, 0u, {}), 10u));
         __atomic_store_n(&kh_pad_dock_installed, 1u, __ATOMIC_RELEASE);
         assert(InstalledCapabilities() == kNativePadDockCapability);
-        assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x200u, 0u, {}), 11u));
+        assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x1000u, 0u, {}), 11u));
+        assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0xfffu, 0u, {}), 11u));
+        assert(kh_pad_dock_options == 0xfffu);
         assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x0fu, 1u, {}), 11u));
         assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x1cfu, 0u, {}), 12u));
         assert(kh_pad_dock_options == 0x1cfu);
@@ -1570,6 +1572,61 @@ int main() {
         __atomic_store_n(&kh_pad_recents_enabled, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_pad_recents_revision, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_pad_recents_applied, 0u, __ATOMIC_RELEASE);
+    }
+    {
+        // Wave 2B & Wave 3: SmallFolderScale (21), DrawerBackground (22), MamlHdScale (23), SearchCapsule (24).
+        InstalledFlagSnapshot flags;
+        __atomic_store_n(&kh_monet_installed, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_small_folder_scale_installed, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_drawer_bg_installed, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_maml_hd_scale_installed, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_search_capsule_installed, 0u, __ATOMIC_RELEASE);
+        PolicyState w_state{};
+
+        // Command 21: SmallFolderScale (85..115, default 100)
+        assert(!ApplyRequest(&w_state, Request(kNativeSmallFolderScaleCommand, 110u, 0u, {}), 10u));
+        __atomic_store_n(&kh_small_folder_scale_installed, 1u, __ATOMIC_RELEASE);
+        assert(InstalledCapabilities() == kNativeSmallFolderScaleCapability);
+        assert(!ApplyRequest(&w_state, Request(kNativeSmallFolderScaleCommand, 84u, 0u, {}), 11u));
+        assert(!ApplyRequest(&w_state, Request(kNativeSmallFolderScaleCommand, 116u, 0u, {}), 11u));
+        assert(ApplyRequest(&w_state, Request(kNativeSmallFolderScaleCommand, 110u, 0u, {}), 12u));
+        assert(kh_small_folder_scale_pct == 110u);
+        MaintainPolicy(&w_state, w_state.small_folder_scale_expires_at);
+        assert(kh_small_folder_scale_pct == kNativeSmallFolderScaleDefaultPct);
+
+        // Command 22: DrawerBackground (bit0 unlock, bits1..7 radius 0 or 10..120)
+        assert(!ApplyRequest(&w_state, Request(kNativeDrawerBackgroundCommand, 1u, 0u, {}), 20u));
+        __atomic_store_n(&kh_drawer_bg_installed, 1u, __ATOMIC_RELEASE);
+        assert(!ApplyRequest(&w_state, Request(kNativeDrawerBackgroundCommand, 18u, 0u, {}), 21u));
+        assert(!ApplyRequest(&w_state, Request(kNativeDrawerBackgroundCommand, 256u, 0u, {}), 21u));
+        const uint32_t dbg_opts = 1u | (80u << 1u);
+        assert(ApplyRequest(&w_state, Request(kNativeDrawerBackgroundCommand, dbg_opts, 0u, {}), 22u));
+        assert(kh_drawer_bg_options == dbg_opts);
+        MaintainPolicy(&w_state, w_state.drawer_bg_expires_at);
+        assert(kh_drawer_bg_options == 0u);
+
+        // Command 23: MamlHdScale (0..3)
+        assert(!ApplyRequest(&w_state, Request(kNativeMamlHdScaleCommand, 2u, 0u, {}), 30u));
+        __atomic_store_n(&kh_maml_hd_scale_installed, 1u, __ATOMIC_RELEASE);
+        assert(!ApplyRequest(&w_state, Request(kNativeMamlHdScaleCommand, 4u, 0u, {}), 31u));
+        assert(ApplyRequest(&w_state, Request(kNativeMamlHdScaleCommand, 2u, 0u, {}), 32u));
+        assert(kh_maml_hd_scale_mode == 2u);
+        MaintainPolicy(&w_state, w_state.maml_hd_scale_expires_at);
+        assert(kh_maml_hd_scale_mode == kNativeMamlHdScaleSystem);
+
+        // Command 24: SearchCapsule (0..1)
+        assert(!ApplyRequest(&w_state, Request(kNativeSearchCapsuleCommand, 1u, 0u, {}), 40u));
+        __atomic_store_n(&kh_search_capsule_installed, 1u, __ATOMIC_RELEASE);
+        assert(!ApplyRequest(&w_state, Request(kNativeSearchCapsuleCommand, 2u, 0u, {}), 41u));
+        assert(ApplyRequest(&w_state, Request(kNativeSearchCapsuleCommand, 1u, 0u, {}), 42u));
+        assert(kh_search_capsule_enabled == 1u);
+        MaintainPolicy(&w_state, w_state.search_capsule_expires_at);
+        assert(kh_search_capsule_enabled == 0u);
+
+        __atomic_store_n(&kh_small_folder_scale_installed, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_drawer_bg_installed, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_maml_hd_scale_installed, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_search_capsule_installed, 0u, __ATOMIC_RELEASE);
     }
     TestConcurrentReaders();
     puts("monet identity, capabilities, command isolation, leases and reader lifetime tests passed");

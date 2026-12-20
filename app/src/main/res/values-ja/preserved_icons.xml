@@ -2,7 +2,7 @@
 <resources>
     <string name="preserved_icons_title">元のアイコンを保持</string>
     <string name="preserved_icons_entry">アプリ本来のアイコンを使うアプリを選択</string>
-    <string name="preserved_icons_explanation">選択したアプリの元のアイコンを保持します。変更後はアイコン設定を再生成して適用してください。</string>
+    <string name="preserved_icons_explanation">選択したアプリの元のアイコンを保持します（対応ランチャーではドロワーや分割ペアにも反映）。変更後はアイコン設定を再生成して適用してください。</string>
     <string name="preserved_icons_saved">保持中（%1$d）</string>
     <string name="preserved_icons_all">すべてのアプリ</string>
     <string name="preserved_icons_filter">表示するアプリ：%1$s</string>

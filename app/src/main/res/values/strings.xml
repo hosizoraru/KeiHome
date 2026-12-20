@@ -156,7 +156,7 @@
     <string name="monet_themed_icons_off">Disabled</string>
     <string name="monet_themed_icons_unknown">Not reported</string>
     <string name="monet_icon_color">Reported monochrome color: %1$s</string>
-    <string name="monet_icon_rendering_note">Compatible launchers use light/dark color pairs and restore original icons for unusable masks.</string>
+    <string name="monet_icon_rendering_note">Compatible launchers use light/dark color pairs across home screen, app drawer, and split-pair icons, restoring originals for unusable masks.</string>
     <string name="monet_family_primary">Primary · accent 1</string>
     <string name="monet_family_secondary">Secondary · accent 2</string>
     <string name="monet_family_tertiary">Tertiary · accent 3</string>
@@ -184,7 +184,7 @@
     <string name="monet_preview_light">Light</string>
     <string name="monet_accent_and_neutral">Foreground / background</string>
     <string name="monet_apply_scheme">Apply colors</string>
-    <string name="monet_scope_hint">Supported app icons in the launcher and other system surfaces reuse the applied theme and palette. Each host needs its scope. Wallpaper colors update automatically; fixed colors stay fixed.</string>
+    <string name="monet_scope_hint">Supported app icons across the launcher (home screen, app drawer, and split pairs) and other system surfaces reuse the applied theme and palette. Each host needs its scope. Wallpaper colors update automatically; fixed colors stay fixed.</string>
     <string name="monet_show_details">View palette details</string>
     <string name="monet_hide_details">Hide palette details</string>
     <string name="monet_selected_palette">Selected icon palette</string>

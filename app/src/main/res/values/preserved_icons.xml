@@ -2,7 +2,7 @@
 <resources>
     <string name="preserved_icons_title">Keep original icons</string>
     <string name="preserved_icons_entry">Choose apps whose own icons you want to keep</string>
-    <string name="preserved_icons_explanation">Keep selected apps’ own icons. Regenerate and apply the scheme after changes.</string>
+    <string name="preserved_icons_explanation">Keep selected apps’ own icons across home screen, app drawer, and split pairs where supported. Regenerate and apply the scheme after changes.</string>
     <string name="preserved_icons_saved">Saved (%1$d)</string>
     <string name="preserved_icons_all">All apps</string>
     <string name="preserved_icons_filter">Show apps: %1$s</string>

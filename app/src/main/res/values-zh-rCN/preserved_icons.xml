@@ -2,7 +2,7 @@
 <resources>
     <string name="preserved_icons_title">保留原始图标</string>
     <string name="preserved_icons_entry">选择需要保留自身图标的应用</string>
-    <string name="preserved_icons_explanation">选中的应用保留自身图标。修改后，请重新生成并应用方案。</string>
+    <string name="preserved_icons_explanation">选中的应用保留自身图标（兼容桌面同步覆盖应用抽屉与分屏组合图标）。修改后，请重新生成并应用方案。</string>
     <string name="preserved_icons_saved">已保留（%1$d）</string>
     <string name="preserved_icons_all">所有应用</string>
     <string name="preserved_icons_filter">显示应用：%1$s</string>

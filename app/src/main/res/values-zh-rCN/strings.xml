@@ -153,7 +153,7 @@
     <string name="monet_themed_icons_off">已关闭</string>
     <string name="monet_themed_icons_unknown">未上报</string>
     <string name="monet_icon_color">上报的单色设置：%1$s</string>
-    <string name="monet_icon_rendering_note">兼容桌面支持深浅双色取色，异常图层自动使用原图标。</string>
+    <string name="monet_icon_rendering_note">兼容桌面支持深浅双色取色（含桌面、应用抽屉与分屏组合图标），异常图层自动使用原图标。</string>
     <string name="monet_family_primary">强调色 1</string>
     <string name="monet_family_secondary">强调色 2</string>
     <string name="monet_family_tertiary">强调色 3</string>
@@ -181,7 +181,7 @@
     <string name="monet_preview_light">浅色</string>
     <string name="monet_accent_and_neutral">前景 / 背景</string>
     <string name="monet_apply_scheme">应用配色</string>
-    <string name="monet_scope_hint">桌面及其他系统界面中受支持的应用图标会复用已应用的主题与取色，各宿主需对应作用域。壁纸取色自动更新，固定颜色保持不变。</string>
+    <string name="monet_scope_hint">桌面（含应用抽屉与分屏组合图标）及其他系统界面中受支持的应用图标会复用已应用的主题与取色，各宿主需对应作用域。壁纸取色自动更新，固定颜色保持不变。</string>
     <string name="monet_show_details">查看色阶详情</string>
     <string name="monet_hide_details">收起色阶详情</string>
     <string name="monet_selected_palette">所选图标配色</string>

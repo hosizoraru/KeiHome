@@ -153,7 +153,7 @@
     <string name="monet_themed_icons_off">無効</string>
     <string name="monet_themed_icons_unknown">未報告</string>
     <string name="monet_icon_color">報告された単色の設定: %1$s</string>
-    <string name="monet_icon_rendering_note">対応ランチャーでは明暗2色で表示し、不正なマスクは元のアイコンに戻します。</string>
+    <string name="monet_icon_rendering_note">対応ランチャーではホーム画面・アプリドロワー・分割ペアアイコンを明暗2色で表示し、不正なマスクは元のアイコンに戻します。</string>
     <string name="monet_family_primary">アクセント 1</string>
     <string name="monet_family_secondary">アクセント 2</string>
     <string name="monet_family_tertiary">アクセント 3</string>
@@ -181,7 +181,7 @@
     <string name="monet_preview_light">ライト</string>
     <string name="monet_accent_and_neutral">前景 / 背景</string>
     <string name="monet_apply_scheme">配色を適用</string>
-    <string name="monet_scope_hint">ランチャーや他のシステム画面の対応アプリアイコンは適用済みテーマと配色を使用します。各ホストのスコープが必要です。壁紙の色は自動更新され、固定色は維持されます。</string>
+    <string name="monet_scope_hint">ランチャー（ホーム画面・アプリドロワー・分割ペア）や他のシステム画面の対応アプリアイコンは適用済みテーマと配色を使用します。各ホストのスコープが必要です。壁紙の色は自動更新され、固定色は維持されます。</string>
     <string name="monet_show_details">パレットの詳細</string>
     <string name="monet_hide_details">詳細を閉じる</string>
     <string name="monet_selected_palette">選択したアイコン配色</string>

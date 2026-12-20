@@ -25,7 +25,9 @@ import java.util.concurrent.TimeoutException
 import os.kei.hyper.home.status.NativeRuntimeDiagnostic
 import os.kei.hyper.home.status.LauncherRuntimeCapabilities
 import os.kei.hyper.home.data.DockGlassOptions
+import os.kei.hyper.home.data.DrawerBackgroundOptions
 import os.kei.hyper.home.data.PadDockOptions
+import os.kei.hyper.home.data.SmallFolderScaleOptions
 
 /**
  * One authenticated exchange with the launcher; the monitor owns retries.
@@ -55,6 +57,8 @@ internal enum class BridgeChannel {
   CAROUSEL_IDLE,
   PAD_DOCK,
   PAD_RECENTS,
+  SMALL_FOLDER_SCALE,
+  DRAWER_BACKGROUND,
 }
 
 /**
@@ -196,6 +200,20 @@ internal sealed class LauncherBridgeCommand(
   ) {
     override fun encodeWireRequest(): ByteArray =
       NativeMonetProtocol.padRecentsRequest(enabled)
+  }
+  data class SetSmallFolderScale(val scalePercent: Int) : LauncherBridgeCommand(
+    channel = BridgeChannel.SMALL_FOLDER_SCALE,
+    readinessCapability = NativeMonetProtocol.SMALL_FOLDER_SCALE_CAPABILITY,
+  ) {
+    override fun encodeWireRequest(): ByteArray =
+      NativeMonetProtocol.smallFolderScaleRequest(scalePercent)
+  }
+  data class SetDrawerBackground(val options: Int) : LauncherBridgeCommand(
+    channel = BridgeChannel.DRAWER_BACKGROUND,
+    readinessCapability = NativeMonetProtocol.DRAWER_BACKGROUND_CAPABILITY,
+  ) {
+    override fun encodeWireRequest(): ByteArray =
+      NativeMonetProtocol.drawerBackgroundRequest(options)
   }
 }
 
@@ -689,6 +707,8 @@ internal object NativeMonetProtocol {
   const val PAD_DOCK_FLOATING_CAPABILITY = LauncherRuntimeCapabilities.PAD_DOCK_FLOATING
   const val PAD_DOCK_FLOATING_ACTIVE_CAPABILITY = LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE
   const val PAD_RECENTS_CAPABILITY = LauncherRuntimeCapabilities.PAD_RECENTS
+  const val SMALL_FOLDER_SCALE_CAPABILITY = LauncherRuntimeCapabilities.SMALL_FOLDER_SCALE
+  const val DRAWER_BACKGROUND_CAPABILITY = LauncherRuntimeCapabilities.DRAWER_BACKGROUND
   const val PERSISTENT_CHANNEL_CAPABILITY = LauncherRuntimeCapabilities.PERSISTENT_CHANNEL
   private const val ENABLED = 1
   private const val THEME_MATERIALS = 2
@@ -706,6 +726,8 @@ internal object NativeMonetProtocol {
   private const val CAROUSEL_IDLE = 18
   private const val PAD_DOCK = 19
   private const val PAD_RECENTS = 20
+  private const val SMALL_FOLDER_SCALE = 21
+  private const val DRAWER_BACKGROUND = 22
   private const val MAX_ENTRIES = 512
   private const val MAX_ENTRY_BYTES = 255
 
@@ -785,6 +807,14 @@ internal object NativeMonetProtocol {
   }
   fun padRecentsRequest(enabled: Boolean): ByteArray =
     header(flags = PAD_RECENTS, foreground = if (enabled) 1 else 0, background = 0, count = 0).array()
+  fun smallFolderScaleRequest(scalePercent: Int): ByteArray {
+    require(SmallFolderScaleOptions.isValid(scalePercent))
+    return header(flags = SMALL_FOLDER_SCALE, foreground = scalePercent, background = 0, count = 0).array()
+  }
+  fun drawerBackgroundRequest(options: Int): ByteArray {
+    require(DrawerBackgroundOptions.isValid(options))
+    return header(flags = DRAWER_BACKGROUND, foreground = options, background = 0, count = 0).array()
+  }
 
   fun validGlassPolicy(policy: Int): Boolean =
     policy in 0..10 && (policy and 3) <= 2 && (policy ushr 2) <= 2
@@ -851,7 +881,8 @@ internal object NativeMonetProtocol {
       readinessCapability != BG_THREAD_PRIORITY_CAPABILITY && readinessCapability != FOLDER_BLUR_CAPABILITY &&
       readinessCapability != DRAWER_BLUR_CAPABILITY &&
       readinessCapability != DRAWER_IDLE_CAPABILITY && readinessCapability != CAROUSEL_IDLE_CAPABILITY &&
-      readinessCapability != PAD_DOCK_CAPABILITY && readinessCapability != PAD_RECENTS_CAPABILITY)
+      readinessCapability != PAD_DOCK_CAPABILITY && readinessCapability != PAD_RECENTS_CAPABILITY &&
+      readinessCapability != SMALL_FOLDER_SCALE_CAPABILITY && readinessCapability != DRAWER_BACKGROUND_CAPABILITY)
       return reject("native readiness capability unsupported")
     var outgoing = request
     val requiredCapability = if (request == null) readinessCapability else {
@@ -918,6 +949,16 @@ internal object NativeMonetProtocol {
           PAD_DOCK_CAPABILITY
         }
         PAD_RECENTS -> PAD_RECENTS_CAPABILITY
+        SMALL_FOLDER_SCALE -> {
+          val pct = ByteBuffer.wrap(request).order(ByteOrder.LITTLE_ENDIAN).getInt(3 * Int.SIZE_BYTES)
+          if (!SmallFolderScaleOptions.isValid(pct)) return reject("native small folder scale invalid")
+          SMALL_FOLDER_SCALE_CAPABILITY
+        }
+        DRAWER_BACKGROUND -> {
+          val options = ByteBuffer.wrap(request).order(ByteOrder.LITTLE_ENDIAN).getInt(3 * Int.SIZE_BYTES)
+          if (!DrawerBackgroundOptions.isValid(options)) return reject("native drawer background options invalid")
+          DRAWER_BACKGROUND_CAPABILITY
+        }
         else -> return reject("native request opcode unsupported")
       }
     }
@@ -942,6 +983,8 @@ internal object NativeMonetProtocol {
       else if (requiredCapability == CAROUSEL_IDLE_CAPABILITY) "native carousel idle capability unavailable"
       else if (requiredCapability == PAD_DOCK_CAPABILITY) "native Pad Dock capability unavailable"
       else if (requiredCapability == PAD_RECENTS_CAPABILITY) "native Pad Recents capability unavailable"
+      else if (requiredCapability == SMALL_FOLDER_SCALE_CAPABILITY) "native small folder scale capability unavailable"
+      else if (requiredCapability == DRAWER_BACKGROUND_CAPABILITY) "native drawer background capability unavailable"
       else "native theme materials capability unavailable")
     }
     val command = outgoing ?: return true

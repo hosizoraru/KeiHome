@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="small_folder_scale_title">1×1 フォルダアイコン倍率</string>
+    <string name="small_folder_scale_summary">1×1 フォルダ内のミニアイコンと間隔を均一に拡大・縮小します。変更は即時反映されます。</string>
+    <string name="small_folder_scale_unavailable">現在のホームバージョンは 1×1 フォルダアイコン倍率に対応していません。</string>
+    <string name="small_folder_scale_restart_summary">モジュール更新後はホームを一度再起動すると 1×1 フォルダアイコン倍率が利用できます。</string>
+    <string name="small_folder_scale_system">システム標準 (100%)</string>
+    <string name="small_folder_scale_percent">%1$d%%</string>
+    <string name="desktop_small_folder_status_title">1×1 フォルダ</string>
+</resources>

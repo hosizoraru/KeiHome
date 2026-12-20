@@ -85,6 +85,8 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
   val dock by model.dockGlass.state.collectAsStateWithLifecycle()
   val padDock by model.padDock.state.collectAsStateWithLifecycle()
   val padRecents by model.padRecents.state.collectAsStateWithLifecycle()
+  val smallFolderScale by model.smallFolderScale.state.collectAsStateWithLifecycle()
+  val drawerBackground by model.drawerBackground.state.collectAsStateWithLifecycle()
   val labels by model.launcherLabels.state.collectAsStateWithLifecycle()
   val glass by model.launcherGlass.state.collectAsStateWithLifecycle()
   val effects by model.themeEffects.collectAsStateWithLifecycle()
@@ -173,6 +175,32 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
           null -> R.string.theme_effects_loading
         }), desktopLabelStatus(labels, runtime, framework.launcherLabelsInScope(), now, version, scopeChecking),
         desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.LABELS))
+      DesktopFeature.SMALL_FOLDER_SCALE -> DesktopStatusEntry(feature, R.string.desktop_small_folder_status_title,
+        smallFolderScale.saved?.let { saved ->
+          if (saved.scalePercent == os.kei.hyper.home.data.SmallFolderScaleOptions.DEFAULT_PCT) {
+            stringResource(R.string.pad_recents_status_default)
+          } else {
+            stringResource(R.string.small_folder_scale_percent, saved.scalePercent)
+          }
+        } ?: stringResource(R.string.theme_effects_loading),
+        desktopSmallFolderScaleStatus(
+          smallFolderScale, runtime, framework.launcherLabelsInScope(), now, version, scopeChecking, launcherNeedsRestart,
+        ),
+        desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.SMALL_FOLDER_SCALE))
+      DesktopFeature.DRAWER_BACKGROUND -> DesktopStatusEntry(feature, R.string.desktop_drawer_bg_status_title,
+        drawerBackground.saved?.let { saved ->
+          when {
+            saved.unlockBlur && saved.blurRadiusDp > 0 ->
+              stringResource(R.string.drawer_bg_status_unlocked_radius, saved.blurRadiusDp)
+            saved.unlockBlur -> stringResource(R.string.drawer_bg_status_unlocked)
+            saved.blurRadiusDp > 0 -> stringResource(R.string.drawer_bg_radius_dp, saved.blurRadiusDp)
+            else -> stringResource(R.string.drawer_bg_status_default)
+          }
+        } ?: stringResource(R.string.theme_effects_loading),
+        desktopDrawerBackgroundStatus(
+          drawerBackground, runtime, framework.launcherLabelsInScope(), now, version, scopeChecking, launcherNeedsRestart,
+        ),
+        desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.DRAWER_BACKGROUND))
       DesktopFeature.PAD_RECENTS -> DesktopStatusEntry(feature, R.string.desktop_pad_recents_status_title,
         stringResource(when (padRecents.saved?.enabled) {
           true -> R.string.pad_recents_status_pad
@@ -195,6 +223,8 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
       DesktopFeature.DOCK_STYLE -> (dock.pending ?: dock.saved) to (padDock.pending ?: padDock.saved)
       DesktopFeature.SEARCH_MATERIAL -> searchChoice
       DesktopFeature.LABELS -> (labels.pending ?: labels.saved) to (labels.pendingOptions ?: labels.options)
+      DesktopFeature.SMALL_FOLDER_SCALE -> smallFolderScale.pending ?: smallFolderScale.saved
+      DesktopFeature.DRAWER_BACKGROUND -> drawerBackground.pending ?: drawerBackground.saved
       DesktopFeature.PAD_RECENTS -> padRecents.pending ?: padRecents.saved
       else -> null
     }

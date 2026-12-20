@@ -125,6 +125,14 @@ internal class MonetColorSynchronizer(
   private val dockGlass = DockGlassLease()
   private val padDock = PadDockLease()
   private val padRecents = LauncherPerformanceToggleLease()
+  private val smallFolderScale = LauncherPolicyLease<Int>(
+    isActiveValue = { it != os.kei.hyper.home.data.SmallFolderScaleOptions.DEFAULT_PCT },
+    notifyOnFirstAck = false,
+  )
+  private val drawerBackground = LauncherPolicyLease<Int>(
+    isActiveValue = { it != 0 },
+    notifyOnFirstAck = false,
+  )
   private val launcherGlass = LauncherGlassLease()
   private val iconDimming = LauncherIconDimmingLease()
   private val mamlZipShare = LauncherPerformanceToggleLease()
@@ -199,6 +207,34 @@ internal class MonetColorSynchronizer(
     }
     return padRecents.synchronize(enabled, user, SystemClock::elapsedRealtime, current) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetPadRecents(enabled), attempted)
+    }
+  }
+
+  fun synchronizeSmallFolderScale(baseContext: Context, preferences: SharedPreferences?, mayWrite: () -> Boolean): Boolean {
+    if (!mayWrite() || Thread.currentThread().isInterrupted) return false
+    val user = currentUserId() ?: return false
+    val context = contextForUser(baseContext, user) ?: return false
+    val pct = os.kei.hyper.home.data.SmallFolderScalePreferences.readChoice(preferences).scalePercent
+    val current = {
+      mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
+        os.kei.hyper.home.data.SmallFolderScalePreferences.readChoice(preferences).scalePercent == pct
+    }
+    return smallFolderScale.synchronize(pct, user, SystemClock::elapsedRealtime, current) { attempted ->
+      native.executeForProcess(context, LauncherBridgeCommand.SetSmallFolderScale(pct), attempted)
+    }
+  }
+
+  fun synchronizeDrawerBackground(baseContext: Context, preferences: SharedPreferences?, mayWrite: () -> Boolean): Boolean {
+    if (!mayWrite() || Thread.currentThread().isInterrupted) return false
+    val user = currentUserId() ?: return false
+    val context = contextForUser(baseContext, user) ?: return false
+    val options = os.kei.hyper.home.data.DrawerBackgroundPreferences.readChoice(preferences).options
+    val current = {
+      mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
+        os.kei.hyper.home.data.DrawerBackgroundPreferences.readChoice(preferences).options == options
+    }
+    return drawerBackground.synchronize(options, user, SystemClock::elapsedRealtime, current) { attempted ->
+      native.executeForProcess(context, LauncherBridgeCommand.SetDrawerBackground(options), attempted)
     }
   }
 
@@ -506,6 +542,10 @@ internal class MonetColorSynchronizer(
       greeting.capabilities and NativeMonetProtocol.PAD_DOCK_CAPABILITY != 0
     val padRecentsAvailable = greeting != null &&
       greeting.capabilities and NativeMonetProtocol.PAD_RECENTS_CAPABILITY != 0
+    val smallFolderScaleAvailable = greeting != null &&
+      greeting.capabilities and NativeMonetProtocol.SMALL_FOLDER_SCALE_CAPABILITY != 0
+    val drawerBackgroundAvailable = greeting != null &&
+      greeting.capabilities and NativeMonetProtocol.DRAWER_BACKGROUND_CAPABILITY != 0
     val perfCheckedAt = SystemClock.elapsedRealtime()
     val report = RuntimeStatusReport(
       requestId = request.id, userId = request.userId,
@@ -558,6 +598,12 @@ internal class MonetColorSynchronizer(
       ),
       launcherPadRecentsEnabled = padRecents.acknowledgedEnabled(
         acknowledgementProcess.takeIf { padRecentsAvailable }, request.userId, perfCheckedAt,
+      ),
+      launcherSmallFolderScalePct = smallFolderScale.acknowledged(
+        acknowledgementProcess.takeIf { smallFolderScaleAvailable }, request.userId, perfCheckedAt,
+      ),
+      launcherDrawerBgOptions = drawerBackground.acknowledged(
+        acknowledgementProcess.takeIf { drawerBackgroundAvailable }, request.userId, perfCheckedAt,
       ),
       iconTheme = if (request.includeIconTheme && activeUser == request.userId) {
         fun describeForStatus(s: ThemeAppearanceVariants.ActiveAppearanceStatus?): SystemIconThemeReport {

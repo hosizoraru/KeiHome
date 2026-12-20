@@ -103,6 +103,40 @@ class NativeMonetClientTest {
     }
   }
 
+  @Test fun wave2bCommandsValidateArgumentsAndRequireCapabilities() {
+    for (pct in listOf(85, 100, 115)) {
+      val request = NativeMonetProtocol.smallFolderScaleRequest(pct)
+      val outReject = ByteArrayOutputStream()
+      assertFalse(NativeMonetProtocol.exchangeOnEstablished(
+        ByteArrayInputStream(ack()), outReject, NativeMonetProtocol.DRAWER_BACKGROUND_CAPABILITY, request,
+      ))
+      assertEquals(0, outReject.size())
+      val outAccept = ByteArrayOutputStream()
+      assertTrue(NativeMonetProtocol.exchangeOnEstablished(
+        ByteArrayInputStream(ack()), outAccept, NativeMonetProtocol.SMALL_FOLDER_SCALE_CAPABILITY, request,
+      ))
+      assertArrayEquals(words(magic, 1, 21, pct, 0, 0), outAccept.toByteArray())
+    }
+    assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.smallFolderScaleRequest(84) }
+    assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.smallFolderScaleRequest(116) }
+
+    for (opts in listOf(0, 1, 48, 49, 160, 161, 241)) {
+      val request = NativeMonetProtocol.drawerBackgroundRequest(opts)
+      val outReject = ByteArrayOutputStream()
+      assertFalse(NativeMonetProtocol.exchangeOnEstablished(
+        ByteArrayInputStream(ack()), outReject, NativeMonetProtocol.SMALL_FOLDER_SCALE_CAPABILITY, request,
+      ))
+      assertEquals(0, outReject.size())
+      val outAccept = ByteArrayOutputStream()
+      assertTrue(NativeMonetProtocol.exchangeOnEstablished(
+        ByteArrayInputStream(ack()), outAccept, NativeMonetProtocol.DRAWER_BACKGROUND_CAPABILITY, request,
+      ))
+      assertArrayEquals(words(magic, 1, 22, opts, 0, 0), outAccept.toByteArray())
+    }
+    assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.drawerBackgroundRequest(18) }
+    assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.drawerBackgroundRequest(256) }
+  }
+
   @Test fun appearanceRequiresNativeSupportAndDoesNotChangeLegacyLabelMode() {
     for (options in 0..256) {
       if (options and 3 == 3 || options and 48 == 48 || options > 255) {
@@ -1163,7 +1197,7 @@ class NativeMonetClientTest {
   fun launcherHandshakeDiagnosticReportsRecentsWhiteBackingBitCleanly() {
     val process = NativeMonetProcessIdentity(pid = 1234, startTicks = 5678L)
     assertEquals(
-      "launcher state=READY pid=1234 start=5678 caps=0x7ffffff recentsWb=true",
+      "launcher state=READY pid=1234 start=5678 caps=0x1fffffff recentsWb=true",
       formatLauncherHandshakeDiagnostic(
         os.kei.hyper.home.status.NativeRuntimeState.READY,
         process,
@@ -1171,7 +1205,7 @@ class NativeMonetClientTest {
       ),
     )
     assertEquals(
-      "launcher state=READY pid=1234 start=5678 caps=0x7ffbfff recentsWb=false",
+      "launcher state=READY pid=1234 start=5678 caps=0x1fffbfff recentsWb=false",
       formatLauncherHandshakeDiagnostic(
         os.kei.hyper.home.status.NativeRuntimeState.READY,
         process,

@@ -693,7 +693,58 @@ class DesktopFeatureStatusTest {
       listOf(DesktopFeature.DOCK_STYLE, DesktopFeature.PAD_RECENTS, DesktopFeature.DOCK_MATERIAL),
       DesktopSection.DOCK.features,
     )
-    assertEquals(listOf(DesktopFeature.SEARCH_MATERIAL, DesktopFeature.LABELS), DesktopSection.APPEARANCE.features)
+    assertEquals(
+      listOf(
+        DesktopFeature.SEARCH_MATERIAL,
+        DesktopFeature.LABELS,
+        DesktopFeature.SMALL_FOLDER_SCALE,
+        DesktopFeature.DRAWER_BACKGROUND,
+      ),
+      DesktopSection.APPEARANCE.features,
+    )
+  }
+
+  @Test fun wave2bStatusesHandleUnsupportedRestartAndAcceptanceCleanly() {
+    val sfsChoice = os.kei.hyper.home.data.SmallFolderScaleChoice(110)
+    val sfsState = SmallFolderScaleUiState(saved = sfsChoice)
+    val dbgChoice = os.kei.hyper.home.data.DrawerBackgroundChoice(unlockBlur = true, blurRadiusDp = 80)
+    val dbgState = DrawerBackgroundUiState(saved = dbgChoice)
+    val oldLauncher = RuntimeStatusUiState(
+      report = RuntimeStatusReport(
+        requestId = "r", userId = 0, moduleVersion = version, checkedAtElapsed = now,
+        nativeState = NativeRuntimeState.READY, launcherPid = 100, launcherStartTicks = 200,
+        launcherCapabilities = LauncherRuntimeCapabilities.LABELS,
+      ),
+    )
+    assertEquals(
+      DesktopFeatureStatus.UNAVAILABLE,
+      desktopSmallFolderScaleStatus(sfsState, oldLauncher, inScope = true, now, version, launcherNeedsRestart = false),
+    )
+    assertEquals(
+      DesktopFeatureStatus.RESTART_REQUIRED,
+      desktopSmallFolderScaleStatus(sfsState, oldLauncher, inScope = true, now, version, launcherNeedsRestart = true),
+    )
+    assertEquals(
+      DesktopFeatureStatus.RESTART_REQUIRED,
+      desktopDrawerBackgroundStatus(dbgState, oldLauncher, inScope = true, now, version, launcherNeedsRestart = true),
+    )
+    val readyLauncher = RuntimeStatusUiState(
+      report = RuntimeStatusReport(
+        requestId = "r", userId = 0, moduleVersion = version, checkedAtElapsed = now,
+        nativeState = NativeRuntimeState.READY, launcherPid = 100, launcherStartTicks = 200,
+        launcherCapabilities = LauncherRuntimeCapabilities.SMALL_FOLDER_SCALE or LauncherRuntimeCapabilities.DRAWER_BACKGROUND,
+        launcherSmallFolderScalePct = sfsChoice.scalePercent,
+        launcherDrawerBgOptions = dbgChoice.options,
+      ),
+    )
+    assertEquals(
+      DesktopFeatureStatus.ACCEPTED,
+      desktopSmallFolderScaleStatus(sfsState, readyLauncher, inScope = true, now, version),
+    )
+    assertEquals(
+      DesktopFeatureStatus.ACCEPTED,
+      desktopDrawerBackgroundStatus(dbgState, readyLauncher, inScope = true, now, version),
+    )
   }
 
   @Test fun dockRestartSettledRequiresNewReadyProcessAndMaterialAcknowledgements() {

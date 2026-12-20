@@ -278,6 +278,42 @@ internal fun desktopPadRecentsStatus(
   return desktopReceiverStatus(runtime, report, supported, report?.acknowledgesPadRecents(state.saved) == true)
 }
 
+internal fun desktopSmallFolderScaleStatus(
+  state: SmallFolderScaleUiState,
+  runtime: RuntimeStatusUiState,
+  inScope: Boolean,
+  now: Long,
+  moduleVersion: Long,
+  scopeChecking: Boolean = false,
+  launcherNeedsRestart: Boolean = false,
+): DesktopFeatureStatus {
+  desktopUnresolvedScopeStatus(scopeChecking, state.saving, state.failed, runtime)?.let { return it }
+  val report = desktopRuntimeReport(runtime, now, moduleVersion)
+  val supported = report?.supportsLauncherCapability(LauncherRuntimeCapabilities.SMALL_FOLDER_SCALE)
+  if (inScope && supported == false && launcherNeedsRestart) return DesktopFeatureStatus.RESTART_REQUIRED
+  desktopPreferenceStatus(inScope, state.unavailable, state.saving, state.failed, state.saved != null, supported)
+    ?.let { return it }
+  return desktopReceiverStatus(runtime, report, supported, report?.acknowledgesSmallFolderScale(state.saved) == true)
+}
+
+internal fun desktopDrawerBackgroundStatus(
+  state: DrawerBackgroundUiState,
+  runtime: RuntimeStatusUiState,
+  inScope: Boolean,
+  now: Long,
+  moduleVersion: Long,
+  scopeChecking: Boolean = false,
+  launcherNeedsRestart: Boolean = false,
+): DesktopFeatureStatus {
+  desktopUnresolvedScopeStatus(scopeChecking, state.saving, state.failed, runtime)?.let { return it }
+  val report = desktopRuntimeReport(runtime, now, moduleVersion)
+  val supported = report?.supportsLauncherCapability(LauncherRuntimeCapabilities.DRAWER_BACKGROUND)
+  if (inScope && supported == false && launcherNeedsRestart) return DesktopFeatureStatus.RESTART_REQUIRED
+  desktopPreferenceStatus(inScope, state.unavailable, state.saving, state.failed, state.saved != null, supported)
+    ?.let { return it }
+  return desktopReceiverStatus(runtime, report, supported, report?.acknowledgesDrawerBackground(state.saved) == true)
+}
+
 internal fun desktopLabelStatus(
   state: LauncherLabelUiState,
   runtime: RuntimeStatusUiState,

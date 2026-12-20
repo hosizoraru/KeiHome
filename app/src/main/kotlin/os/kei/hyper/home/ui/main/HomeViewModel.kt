@@ -278,6 +278,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   val dockGlass: DockGlassSettings get() = desktopCoordinator.dockGlass
   val padDock: PadDockSettings get() = desktopCoordinator.padDock
   val padRecents: PadRecentsSettings get() = desktopCoordinator.padRecents
+  val smallFolderScale: SmallFolderScaleSettings get() = desktopCoordinator.smallFolderScale
+  val drawerBackground: DrawerBackgroundSettings get() = desktopCoordinator.drawerBackground
   val launcherGlass: LauncherGlassSettings get() = desktopCoordinator.launcherGlass
   val launcherRestarting: StateFlow<Boolean> get() = desktopCoordinator.launcherRestarting
   val launcherRestartFailed: StateFlow<Boolean> get() = desktopCoordinator.launcherRestartFailed
@@ -291,6 +293,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   fun readDockGlassSettings() = desktopCoordinator.readDockGlassSettings()
   fun readPadDockSettings() = desktopCoordinator.readPadDockSettings()
   fun readPadRecentsSettings() = desktopCoordinator.readPadRecentsSettings()
+  fun readSmallFolderScaleSettings() = desktopCoordinator.readSmallFolderScaleSettings()
+  fun readDrawerBackgroundSettings() = desktopCoordinator.readDrawerBackgroundSettings()
   fun selectDockMode(mode: DockMode) = desktopCoordinator.selectDockMode(mode)
   fun setPadDockFloating(enabled: Boolean) = desktopCoordinator.setPadDockFloating(enabled)
   fun clearLauncherRestartFailure() = desktopCoordinator.clearLauncherRestartFailure()
@@ -383,6 +387,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
       add(desktopGlassStatus(glass, runtime, glassInScope, now, version))
       add(desktopSearchGlassStatus(glass, runtime, glassInScope, now, version))
       add(desktopLabelStatus(desktopCoordinator.launcherLabels.state.value, runtime, launcherInScope, now, version))
+      add(desktopSmallFolderScaleStatus(desktopCoordinator.smallFolderScale.state.value, runtime, launcherInScope, now, version))
+      add(desktopDrawerBackgroundStatus(desktopCoordinator.drawerBackground.state.value, runtime, launcherInScope, now, version))
       add(desktopIconDimmingStatus(
         desktopCoordinator.launcherIconDimming.state.value, runtime, launcherInScope, dark, now, version,
       ))

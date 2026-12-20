@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drawer_bg_unlock_title">App drawer live blur</string>
+    <string name="drawer_bg_unlock_summary">Keep real-time backdrop blur active in Light/Dark drawer themes and on lower device tiers; applies next time the drawer opens.</string>
+    <string name="drawer_bg_unavailable">Current launcher build does not support app drawer blur controls.</string>
+    <string name="drawer_bg_restart_summary">Restart the launcher once after updating the module to enable app drawer blur controls.</string>
+    <string name="drawer_bg_radius_title">App drawer blur strength</string>
+    <string name="drawer_bg_radius_summary">Override the live blur radius of the app drawer backdrop (system default 60 dp).</string>
+    <string name="drawer_bg_radius_system">System default (60 dp)</string>
+    <string name="drawer_bg_radius_dp">%1$d dp</string>
+    <string name="desktop_drawer_bg_status_title">Drawer blur</string>
+    <string name="drawer_bg_status_unlocked">Unlocked</string>
+    <string name="drawer_bg_status_unlocked_radius">Unlocked · %1$d dp</string>
+    <string name="drawer_bg_status_default">System default</string>
+</resources>

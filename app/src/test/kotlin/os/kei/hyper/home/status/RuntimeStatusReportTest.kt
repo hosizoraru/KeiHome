@@ -94,6 +94,32 @@ class RuntimeStatusReportTest {
     assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|')))
   }
 
+  @Test fun wave2bReceiptsAreIndependentAndStrictAcrossSchemas19And20() {
+    val sfs = ready.copy(
+      launcherCapabilities = LauncherRuntimeCapabilities.SMALL_FOLDER_SCALE,
+      launcherSmallFolderScalePct = 110,
+    )
+    val decodedSfs = requireNotNull(RuntimeStatusReport.decode(sfs.encode()))
+    assertEquals(110, decodedSfs.launcherSmallFolderScalePct)
+    assertNull(decodedSfs.launcherDrawerBgOptions)
+    assertTrue(decodedSfs.acknowledgesSmallFolderScale(os.kei.hyper.home.data.SmallFolderScaleChoice(110)))
+    assertFalse(decodedSfs.acknowledgesSmallFolderScale(os.kei.hyper.home.data.SmallFolderScaleChoice(100)))
+    assertNull(RuntimeStatusReport.decode(sfs.encode().substringBeforeLast('|') + "|84"))
+
+    val dbgChoice = os.kei.hyper.home.data.DrawerBackgroundChoice(unlockBlur = true, blurRadiusDp = 80)
+    val dbg = ready.copy(
+      launcherCapabilities = LauncherRuntimeCapabilities.DRAWER_BACKGROUND,
+      launcherDrawerBgOptions = dbgChoice.options,
+    )
+    val decodedDbg = requireNotNull(RuntimeStatusReport.decode(dbg.encode()))
+    assertNull(decodedDbg.launcherSmallFolderScalePct)
+    assertEquals(dbgChoice.options, decodedDbg.launcherDrawerBgOptions)
+    assertTrue(decodedDbg.acknowledgesDrawerBackground(dbgChoice))
+    assertFalse(decodedDbg.acknowledgesDrawerBackground(dbgChoice.copy(blurRadiusDp = 40)))
+    assertNull(RuntimeStatusReport.decode(dbg.encode().substringBeforeLast('|') + "|18"))
+    assertNull(RuntimeStatusReport.decode(dbg.encode().substringBeforeLast('|') + "|256"))
+  }
+
   @Test fun transitionCapabilitiesRequireIndividualAcknowledgements() {
     val report = ready.copy(launcherCapabilities = LauncherRuntimeCapabilities.FOLDER_BLUR or
       LauncherRuntimeCapabilities.DRAWER_BLUR, launcherFolderBlurEnabled = false,
@@ -248,7 +274,9 @@ class RuntimeStatusReportTest {
     assertEquals(1 shl 24, LauncherRuntimeCapabilities.PAD_DOCK_FLOATING)
     assertEquals(1 shl 25, LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE)
     assertEquals(1 shl 26, LauncherRuntimeCapabilities.PAD_RECENTS)
-    assertEquals((1 shl 27) - 1, LauncherRuntimeCapabilities.KNOWN)
+    assertEquals(1 shl 27, LauncherRuntimeCapabilities.SMALL_FOLDER_SCALE)
+    assertEquals(1 shl 28, LauncherRuntimeCapabilities.DRAWER_BACKGROUND)
+    assertEquals((1 shl 29) - 1, LauncherRuntimeCapabilities.KNOWN)
     val constrainedBits = intArrayOf(
       LauncherRuntimeCapabilities.LABELS,
       LauncherRuntimeCapabilities.DOCK,

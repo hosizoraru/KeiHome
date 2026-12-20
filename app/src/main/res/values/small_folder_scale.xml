@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="small_folder_scale_title">1×1 folder preview scale</string>
+    <string name="small_folder_scale_summary">Scale mini app icons and spacing inside standard 1×1 folders uniformly; takes effect immediately.</string>
+    <string name="small_folder_scale_unavailable">Current launcher build does not support 1×1 folder preview scaling.</string>
+    <string name="small_folder_scale_restart_summary">Restart the launcher once after updating the module to enable 1×1 folder preview scaling.</string>
+    <string name="small_folder_scale_system">System default (100%)</string>
+    <string name="small_folder_scale_percent">%1$d%%</string>
+    <string name="desktop_small_folder_status_title">1×1 folder</string>
+</resources>

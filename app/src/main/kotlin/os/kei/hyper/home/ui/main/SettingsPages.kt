@@ -175,6 +175,8 @@ internal fun SettingsSectionContent(model: HomeViewModel, section: SettingsSecti
     dockGlassContent = { DockSectionContent(model, includeGlassMaterial = false, includePadRecents = false) },
     launcherGlassContent = { LauncherGlassSettingsCard(model) },
     searchGlassContent = { SearchGlassSettingsCard(model) },
+    smallFolderScaleContent = { SmallFolderScaleSettingsCard(model) },
+    drawerBackgroundContent = { DrawerBackgroundSettingsCard(model) },
     padRecentsContent = { PadRecentsSettingsCard(model) },
     wallpaperDimmingContent = { WallpaperDimmingSettingsCard(model) },
     wallpaperPresetsContent = { WallpaperPresetSettingsCard(model) },

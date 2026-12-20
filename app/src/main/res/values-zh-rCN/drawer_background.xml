@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drawer_bg_unlock_title">抽屉背景实时模糊</string>
+    <string name="drawer_bg_unlock_summary">在浅色/深色抽屉背景及非高端机型上也保持实时背景模糊，下次展开抽屉时生效。</string>
+    <string name="drawer_bg_unavailable">当前桌面版本不支持抽屉背景模糊控制。</string>
+    <string name="drawer_bg_restart_summary">模块更新后需重启一次桌面以载入抽屉背景模糊控制。</string>
+    <string name="drawer_bg_radius_title">抽屉模糊强度</string>
+    <string name="drawer_bg_radius_summary">自定义应用抽屉背景的实时模糊半径（系统默认 60 dp）。</string>
+    <string name="drawer_bg_radius_system">系统默认（60 dp）</string>
+    <string name="drawer_bg_radius_dp">%1$d dp</string>
+    <string name="desktop_drawer_bg_status_title">抽屉模糊</string>
+    <string name="drawer_bg_status_unlocked">已解锁</string>
+    <string name="drawer_bg_status_unlocked_radius">已解锁 · %1$d dp</string>
+    <string name="drawer_bg_status_default">系统默认</string>
+</resources>

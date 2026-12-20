@@ -219,6 +219,13 @@ internal class SystemServerReceiverHost(
     onPadRecentsChanged = {
       xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Pad Recents choice acknowledged for live Recents layout")
     },
+    onSmallFolderScaleChanged = {
+      xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "1x1 small folder scale acknowledged; notifying native home screen")
+      launcherControl.requestLauncherUpdate()
+    },
+    onDrawerBackgroundChanged = {
+      xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "App drawer background blur choice acknowledged")
+    },
     onLauncherGlassChanged = {
       xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Launcher wallpaper glass material accepted; notifying native home screen")
       launcherControl.requestLauncherUpdate()

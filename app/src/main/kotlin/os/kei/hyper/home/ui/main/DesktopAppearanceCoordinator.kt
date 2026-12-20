@@ -71,6 +71,8 @@ internal class DesktopAppearanceCoordinator(
   val dockGlass = DockGlassSettings(scope, { framework.value.dockGlassInScope() }, onSaved)
   val padDock = PadDockSettings(scope, { framework.value.dockGlassInScope() }, onSaved)
   val padRecents = PadRecentsSettings(scope, { framework.value.dockGlassInScope() }, onSaved)
+  val smallFolderScale = SmallFolderScaleSettings(scope, { framework.value.launcherLabelsInScope() }, onSaved)
+  val drawerBackground = DrawerBackgroundSettings(scope, { framework.value.launcherLabelsInScope() }, onSaved)
   val launcherGlass = LauncherGlassSettings(scope, { framework.value.launcherGlassInScope() }, onSaved)
   private val _launcherRestarting = MutableStateFlow(false)
   val launcherRestarting: StateFlow<Boolean> = _launcherRestarting
@@ -124,6 +126,14 @@ internal class DesktopAppearanceCoordinator(
 
   fun readPadRecentsSettings() {
     scope.launch { padRecents.read() }
+  }
+
+  fun readSmallFolderScaleSettings() {
+    scope.launch { smallFolderScale.read() }
+  }
+
+  fun readDrawerBackgroundSettings() {
+    scope.launch { drawerBackground.read() }
   }
 
   fun selectDockMode(mode: DockMode) {
@@ -206,6 +216,8 @@ internal class DesktopAppearanceCoordinator(
   suspend fun readDesktopSettings(section: DesktopSection?, darkPage: DarkModePage?) {
     if (section == null || section == DesktopSection.APPEARANCE) {
       launcherLabels.read()
+      smallFolderScale.read()
+      drawerBackground.read()
     }
     if (section == null || darkPage == DarkModePage.ICONS) launcherIconDimming.read()
     if (section == null || darkPage == DarkModePage.WALLPAPER) {
@@ -250,7 +262,8 @@ internal class DesktopAppearanceCoordinator(
       when (desktopSection) {
         DesktopSection.DOCK -> dockGlass.state.value.failed || padDock.state.value.failed ||
           launcherGlass.state.value.failed || (!isTabletLauncherDevice() && padRecents.state.value.failed)
-        DesktopSection.APPEARANCE -> launcherLabels.state.value.failed || launcherGlass.state.value.failed
+        DesktopSection.APPEARANCE -> launcherLabels.state.value.failed || launcherGlass.state.value.failed ||
+          smallFolderScale.state.value.failed || drawerBackground.state.value.failed
         DesktopSection.PERFORMANCE -> launcherPerformance.state.value.failed
         DesktopSection.DARK_MODE -> false
         else -> false
@@ -439,6 +452,8 @@ internal class DesktopAppearanceCoordinator(
     dockGlass.reset()
     padDock.reset()
     padRecents.reset()
+    smallFolderScale.reset()
+    drawerBackground.reset()
     _launcherRestarting.value = false
     _launcherRestartFailed.value = false
     launcherGlass.reset()

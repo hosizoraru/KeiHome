@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="drawer_bg_unlock_title">ドロワー背景リアルタイムぼかし</string>
+    <string name="drawer_bg_unlock_summary">ライト・ダーク背景や中位機種でもアプリドロワーのリアルタイムぼかしを維持します。次回ドロワー表示時に反映されます。</string>
+    <string name="drawer_bg_unavailable">現在のホームバージョンはドロワー背景ぼかし制御に対応していません。</string>
+    <string name="drawer_bg_restart_summary">モジュール更新後はホームを一度再起動するとドロワー背景ぼかし制御が利用できます。</string>
+    <string name="drawer_bg_radius_title">ドロワーぼかし強度</string>
+    <string name="drawer_bg_radius_summary">アプリドロワー背景のリアルタイムぼかし半径を変更します（システム標準 60 dp）。</string>
+    <string name="drawer_bg_radius_system">システム標準 (60 dp)</string>
+    <string name="drawer_bg_radius_dp">%1$d dp</string>
+    <string name="desktop_drawer_bg_status_title">ドロワーぼかし</string>
+    <string name="drawer_bg_status_unlocked">有効</string>
+    <string name="drawer_bg_status_unlocked_radius">有効・%1$d dp</string>
+    <string name="drawer_bg_status_default">システム標準</string>
+</resources>

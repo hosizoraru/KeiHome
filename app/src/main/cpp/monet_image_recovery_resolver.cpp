@@ -111,6 +111,7 @@ bool Matches(const MonetSelectionImageView& v, uintptr_t pc, const Pattern& p) {
         if ((w & 0xffc003e0u) == 0xf9400360u && ((w >> 10) & 4095)*8 >= 256)
             normalized[i] = w & ~0x003ffc00u;
         if (p.role == kRawUpdate && i == 15) normalized[i] = w & 0xffe0001fu;
+        if (p.role == kSnappedUpdate && i == 14) normalized[i] = w & 0xffe0001fu;
         if ((p.role == kRawUpdate || p.role == kRawCreate) && i >= 2 && i+2 < p.count &&
             AlignmentCidCheck(v, pc+i*4)) normalized[i] = w & 0xffe0001fu;
         if (p.role == kGuardedClone && i >= 2 && i+2 < p.count &&
@@ -166,7 +167,7 @@ bool FindRoles(const MonetSelectionImageView& v, Match* out, unsigned* failed_ro
         }
     }
     // Keep scanning after every role was found: later duplicates must reject.
-    for (unsigned role = 0; role < kRoleCount; ++role)
+    for (unsigned role = 0; role < kRequiredRoleCount; ++role)
         if (!out[role].pc) {
             *failed_role = role;
             return false;
@@ -247,7 +248,9 @@ bool ResolveMonetImageRecovery(const MonetSelectionImageView& v, MonetImageRecov
     const char* failures[] = {"missing/ambiguous Image.clone", "missing/ambiguous Image.dispose",
         "missing/ambiguous RawImage update", "missing/ambiguous RawImage create",
         "missing/ambiguous RenderImage setter", "missing/ambiguous RenderImage dispose",
-        "missing/ambiguous guarded Image clone"};
+        "missing/ambiguous guarded Image clone",
+        "ambiguous SnappedRawImage update", "ambiguous SnappedRawImage create",
+        "ambiguous RenderSnappedRawImage setter", "ambiguous RenderSnappedRawImage dispose"};
     unsigned failed_role = 0;
     if (!FindRoles(v, roles, &failed_role)) return Reject(reason, failures[failed_role]);
     const uintptr_t clone = roles[kClone].pc, dispose = roles[kDispose].pc;
@@ -337,9 +340,59 @@ bool ResolveMonetImageRecovery(const MonetSelectionImageView& v, MonetImageRecov
         c.backing != uint32_t(Offset(Word(setter+0x50))) ||
         Word(clone+0xc) != 0xb841f020u) // unconditional x0 kill before any read/call
         return Reject(reason, "image-recovery field/frame contract");
+    // Optional second slot: _SnappedRawImage / _RenderSnappedRawImage (Home 1383+).
+    // All-or-none: older builds have none of the four roles; partial matches fail closed.
+    unsigned snapped_present = 0;
+    for (unsigned r = kSnappedUpdate; r <= kSnappedRenderDispose; ++r)
+        if (roles[r].pc) ++snapped_present;
+    if (snapped_present != 0 && snapped_present != 4)
+        return Reject(reason, "partial SnappedRawImage contract");
+    uintptr_t snapped_alloc = 0, snapped_alloc_call = 0;
+    if (snapped_present == 4) {
+        const uintptr_t su = roles[kSnappedUpdate].pc, sc = roles[kSnappedCreate].pc;
+        const uintptr_t ss = roles[kSnappedRenderSet].pc, sd = roles[kSnappedRenderDispose].pc;
+        const uint32_t snapped_render_image = uint32_t(Offset(Word(ss+0x1c)));
+        const uint32_t snapped_size_tag = snapped_render_image == 0x67 ? 0x81cu : 0u;
+        const uint32_t snapped_cid = (Word(su+0x38) >> 5) & 0xffffu;
+        if (!snapped_size_tag || snapped_cid == image_cid || snapped_cid == render_cid ||
+            !Direct(v, su+0x64, 0x94000000u, &target) || target != clone ||
+            !Direct(v, su+0x70, 0x94000000u, &target) || target != ss ||
+            !Direct(v, sc+0x1c, 0x94000000u, &target) || target != clone ||
+            CallsTo(v, roles[kSnappedRenderSet], dispose) != 2 ||
+            CallsTo(v, roles[kSnappedRenderDispose], dispose) != 1)
+            return Reject(reason, "snapped image-recovery call/layout contract");
+        for (size_t i = 0; i < roles[kSnappedCreate].words; ++i) {
+            const uintptr_t call = sc+i*4;
+            uintptr_t allocator, allocator_entry;
+            uint32_t allocator_cid;
+            if (!Direct(v, call, 0x94000000u, &allocator) ||
+                !Allocator(v, allocator, snapped_size_tag, &allocator_cid, &allocator_entry) ||
+                allocator_entry != generic || allocator_cid != snapped_cid) continue;
+            if (snapped_alloc_call) return Reject(reason, "ambiguous RenderSnappedRawImage allocation");
+            snapped_alloc = allocator;
+            snapped_alloc_call = call;
+        }
+        if (!snapped_alloc_call) return Reject(reason, "missing RenderSnappedRawImage allocation");
+        c.snapped_update_return = su+0x68;
+        c.snapped_frame_size = (Word(su+8) >> 10) & 4095u;
+        c.snapped_render_cid = snapped_cid;
+        c.snapped_receiver_spill = Offset(Word(su+0x1c));
+        c.snapped_render_image = snapped_render_image;
+        if (c.snapped_receiver_spill >= 0 || uint32_t(-c.snapped_receiver_spill) > c.snapped_frame_size ||
+            c.snapped_receiver_spill != Offset(Word(su+0x68)) ||
+            c.snapped_render_image != uint32_t(Offset(Word(sc+0x50))) ||
+            c.snapped_render_image != uint32_t(Offset(Word(ss+0xb0))) ||
+            c.snapped_render_image != uint32_t(Offset(Word(sd+0x14))) ||
+            c.backing != uint32_t(Offset(Word(ss+0x3c))) ||
+            c.backing != uint32_t(Offset(Word(ss+0x44))))
+            return Reject(reason, "snapped image-recovery field/frame contract");
+    }
     c.enabled = 1;
     *out = {clone, dispose, update, create, setter, teardown, image_allocator, render_allocator,
             guarded, cast, cid_check, cast_call, clone_call, render_alloc_call,
-            roles[kRawUpdate].words*4, c};
+            roles[kRawUpdate].words*4, c,
+            roles[kSnappedUpdate].pc, roles[kSnappedCreate].pc,
+            roles[kSnappedRenderSet].pc, roles[kSnappedRenderDispose].pc,
+            snapped_alloc, snapped_alloc_call, roles[kSnappedUpdate].words*4};
     return true;
 }

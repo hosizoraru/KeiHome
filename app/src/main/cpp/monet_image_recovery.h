@@ -12,7 +12,13 @@
 #define KH_IR_BACKING 28
 #define KH_IR_FRAME_SIZE 32
 #define KH_IR_ENABLED 36
-#define KH_IR_CONFIG_SIZE 40
+#define KH_IR_SNAPPED_OFFSET 40
+#define KH_IR_SNAPPED_RETURN 40
+#define KH_IR_SNAPPED_FRAME_SIZE 48
+#define KH_IR_SNAPPED_RENDER_CID 52
+#define KH_IR_SNAPPED_SPILL 56
+#define KH_IR_SNAPPED_RENDER_IMAGE 60
+#define KH_IR_CONFIG_SIZE 64
 
 #ifndef __ASSEMBLER__
 #include <stddef.h>
@@ -24,6 +30,11 @@ struct MonetImageRecoveryConfig {
     uint32_t image_cid, render_cid;
     int32_t receiver_spill;
     uint32_t render_image, disposed, backing, frame_size, enabled;
+    // Optional secondary recovery slot (_SnappedRawImage on Home 1383+); zero disables.
+    uintptr_t snapped_update_return;
+    uint32_t snapped_frame_size, snapped_render_cid;
+    int32_t snapped_receiver_spill;
+    uint32_t snapped_render_image;
 };
 static_assert(sizeof(MonetImageRecoveryConfig) == KH_IR_CONFIG_SIZE);
 static_assert(offsetof(MonetImageRecoveryConfig, update_return) == KH_IR_RETURN);
@@ -35,6 +46,14 @@ static_assert(offsetof(MonetImageRecoveryConfig, disposed) == KH_IR_DISPOSED);
 static_assert(offsetof(MonetImageRecoveryConfig, backing) == KH_IR_BACKING);
 static_assert(offsetof(MonetImageRecoveryConfig, frame_size) == KH_IR_FRAME_SIZE);
 static_assert(offsetof(MonetImageRecoveryConfig, enabled) == KH_IR_ENABLED);
+static_assert(offsetof(MonetImageRecoveryConfig, snapped_update_return) == KH_IR_SNAPPED_RETURN);
+static_assert(offsetof(MonetImageRecoveryConfig, snapped_frame_size) == KH_IR_SNAPPED_FRAME_SIZE);
+static_assert(offsetof(MonetImageRecoveryConfig, snapped_render_cid) == KH_IR_SNAPPED_RENDER_CID);
+static_assert(offsetof(MonetImageRecoveryConfig, snapped_receiver_spill) == KH_IR_SNAPPED_SPILL);
+static_assert(offsetof(MonetImageRecoveryConfig, snapped_render_image) == KH_IR_SNAPPED_RENDER_IMAGE);
+static_assert(KH_IR_SNAPPED_RENDER_CID == KH_IR_SNAPPED_OFFSET + KH_IR_RENDER_CID);
+static_assert(KH_IR_SNAPPED_SPILL == KH_IR_SNAPPED_OFFSET + KH_IR_SPILL);
+static_assert(KH_IR_SNAPPED_RENDER_IMAGE == KH_IR_SNAPPED_OFFSET + KH_IR_RENDER_IMAGE);
 
 struct MonetImageRecoveryProfile {
     uintptr_t clone, dispose, raw_update, raw_create, render_set, render_dispose;
@@ -44,6 +63,9 @@ struct MonetImageRecoveryProfile {
     uintptr_t render_alloc_call;
     size_t raw_update_size;
     MonetImageRecoveryConfig config;
+    uintptr_t snapped_update, snapped_create, snapped_render_set, snapped_render_dispose;
+    uintptr_t snapped_render_allocator, snapped_render_alloc_call;
+    size_t snapped_update_size;
 };
 bool ResolveMonetImageRecovery(const MonetSelectionImageView& image,
                               MonetImageRecoveryProfile* out, const char** reason);

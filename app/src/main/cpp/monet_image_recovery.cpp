@@ -35,10 +35,14 @@ void InstallMonetImageRecoveryAtLibraryLoad(const MonetSelectionImageView& image
     __android_log_print(ANDROID_LOG_INFO, kTag,
         "KHIMG_RECOVERY installed clone=%" PRIxPTR " update_return=%" PRIxPTR
         " image_cid=%u render_cid=%u spill=%d image_field=%u disposed_field=%u backing_field=%u"
+        " snapped_return=%" PRIxPTR " snapped_cid=%u snapped_spill=%d snapped_image_field=%u"
         " limit=%u repairs=0 update_only=1",
         p.clone-image.load_bias, p.config.update_return-image.load_bias,
         p.config.image_cid, p.config.render_cid, p.config.receiver_spill,
-        p.config.render_image, p.config.disposed, p.config.backing, KH_IMAGE_RECOVERY_LIMIT);
+        p.config.render_image, p.config.disposed, p.config.backing,
+        p.config.snapped_update_return ? p.config.snapped_update_return-image.load_bias : uintptr_t{0},
+        p.config.snapped_render_cid, p.config.snapped_receiver_spill, p.config.snapped_render_image,
+        KH_IMAGE_RECOVERY_LIMIT);
 }
 
 void ReportMonetImageRecovery(uint64_t now) {

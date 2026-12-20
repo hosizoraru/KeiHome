@@ -20,7 +20,7 @@ CPP = REPO/'app/src/main/cpp'
 spec = importlib.util.spec_from_file_location('tint_validation', HERE.parent/'monet-tint/validate.py')
 tint = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tint)
-from generate_contracts import Fixture, ROLES
+from generate_contracts import Fixture, OPTIONAL_ROLES, ROLES
 
 
 def main():
@@ -65,6 +65,12 @@ def main():
             key = {'RawUpdate': 'raw_update', 'RawCreate': 'raw_create', 'RenderSet': 'render_set',
                    'RenderDispose': 'render_dispose', 'GuardedClone': 'guarded_clone'}.get(role, role.lower())
             assert row[key] == f.role(name)[0], (path, key)
+        for role, name in OPTIONAL_ROLES:
+            key = {'SnappedUpdate': 'snapped_update', 'SnappedCreate': 'snapped_create',
+                   'SnappedRenderSet': 'snapped_render_set',
+                   'SnappedRenderDispose': 'snapped_render_dispose'}[role]
+            expected = f.role(name)[0] if name in f.symbols else 0
+            assert row[key] == expected, (path, key, row[key], expected)
         row['sha256'] = hashlib.sha256(path.read_bytes()).hexdigest()
         row['library'] = str(path)
         rows.append(row)

@@ -14,6 +14,7 @@ internal class SystemUiNotificationRowReplay(
   private val currentUser: Int,
   private val ready: () -> Boolean,
   private val onReattached: () -> Unit = {},
+  private val limit: Int = 64,
 ) {
   private class Row(view: View) {
     val view = WeakReference(view)
@@ -44,6 +45,7 @@ internal class SystemUiNotificationRowReplay(
 
   init {
     require(currentUser >= 0)
+    require(limit in 1..256)
     require(rebind.parameterCount == 0 && rebind.returnType == Void.TYPE &&
       !Modifier.isStatic(rebind.modifiers) && rebind.declaringClass.isAssignableFrom(rowType))
   }
@@ -51,6 +53,15 @@ internal class SystemUiNotificationRowReplay(
   fun remember(authenticatedImageView: View, notification: StatusBarNotification): Boolean = synchronized(lock) {
     if (stopped) return@synchronized false
     val view = rowFor(authenticatedImageView) ?: return@synchronized false
+    rememberRowLocked(view, notification)
+  }
+
+  fun rememberRow(row: View, notification: StatusBarNotification): Boolean = synchronized(lock) {
+    if (stopped || !rowType.isInstance(row)) return@synchronized false
+    rememberRowLocked(row, notification)
+  }
+
+  private fun rememberRowLocked(view: View, notification: StatusBarNotification): Boolean {
     rows.removeAll { it.view.get() == null }
     val existing = rows.firstOrNull { it.view.get() === view }
     if (notification.uid < 0 || notification.uid / 100000 != currentUser ||
@@ -59,16 +70,16 @@ internal class SystemUiNotificationRowReplay(
         view.removeOnAttachStateChangeListener(listener)
         rows.remove(existing)
       }
-      return@synchronized false
+      return false
     }
-    if (existing != null) return@synchronized false
-    if (rows.size >= 64) {
+    if (existing != null) return false
+    if (rows.size >= limit) {
       val detached = rows.indexOfFirst { !it.rebinding && it.view.get()?.isAttachedToWindow == false }
-      if (detached < 0) return@synchronized false
+      if (detached < 0) return false
       rows.removeAt(detached).view.get()?.removeOnAttachStateChangeListener(listener)
     }
     rows.add(Row(view))
-    true
+    return true
   }
 
   fun replay(): Int {

@@ -26,27 +26,52 @@ internal class SystemUiNativeIconCaches(
   private val caches: List<Field>,
   private val userId: Int,
   private val themeResources: () -> Any? = ::systemThemeResources,
+  private val extraCaches: List<Field> = emptyList(),
 ) {
   init {
     require(caches.isNotEmpty() && caches.all { it.type === SparseArray::class.java && it.declaringClass.isInstance(manager) })
+    require(extraCaches.all {
+      it.declaringClass.isInstance(manager) &&
+        (it.type === SparseArray::class.java || Map::class.java.isAssignableFrom(it.type))
+    })
   }
 
-  /** Returns the dropped package bitmaps that were still alive, at most [MAX_ENTRIES]. */
+  /** Returns the dropped package bitmaps for [userId] that were still alive, at most [MAX_ENTRIES]. */
   fun refresh(): List<Pair<String, Bitmap>> {
     themeResources()?.let { resources -> checkUpdate(resources.javaClass).invoke(resources) }
     val dropped = ArrayList<Pair<String, Bitmap>>()
     for (field in caches) {
       val cache = field.get(manager) as? SparseArray<*> ?: continue
-      // AppIconsManager mutates these maps under the SparseArray's monitor.
+      // AppIconsManager mutates these maps under the SparseArray's monitor; clear all users
+      // (including dual-app/work profiles), matching ConfigurationControllerImplInject.
       synchronized(cache) {
-        val values = cache.get(userId) as? MutableMap<*, *> ?: return@synchronized
-        for ((key, value) in values) {
-          if (dropped.size >= MAX_ENTRIES) break
-          val name = key as? String ?: continue
-          val bitmap = (value as? java.lang.ref.WeakReference<*>)?.get() as? Bitmap ?: continue
-          if (!bitmap.isRecycled) dropped += name to bitmap
+        val values = cache.get(userId) as? MutableMap<*, *>
+        if (values != null) {
+          for ((key, value) in values) {
+            if (dropped.size >= MAX_ENTRIES) break
+            val name = key as? String ?: continue
+            val bitmap = (value as? java.lang.ref.WeakReference<*>)?.get() as? Bitmap ?: continue
+            if (!bitmap.isRecycled) dropped += name to bitmap
+          }
         }
-        values.clear()
+        for (i in 0 until cache.size()) {
+          (cache.valueAt(i) as? MutableMap<*, *>)?.clear()
+        }
+        cache.clear()
+      }
+    }
+    for (field in extraCaches) {
+      val extra = field.get(manager) ?: continue
+      when (extra) {
+        is SparseArray<*> -> synchronized(extra) {
+          for (i in 0 until extra.size()) {
+            (extra.valueAt(i) as? MutableMap<*, *>)?.clear()
+          }
+          extra.clear()
+        }
+        is MutableMap<*, *> -> synchronized(extra) {
+          extra.clear()
+        }
       }
     }
     return dropped

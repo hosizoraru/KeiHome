@@ -53,6 +53,9 @@ internal class SystemUiAppIconRuntime(
   private var foldedInitialized = false
   private val foldedForceRebuild = AtomicBoolean()
   @Volatile private var notificationRows: SystemUiNotificationRowReplay? = null
+  @Volatile private var notificationProfile: SystemUiNotificationAppIconProfile? = null
+  @Volatile private var configControllerListenersField: java.lang.reflect.Field? = null
+  @Volatile private var configControllerRef: java.lang.ref.WeakReference<Any>? = null
   @Volatile private var island: SystemUiIslandAppIconAdapter? = null
   @Volatile private var islandCacheField: java.lang.reflect.Field? = null
   private val islandLock = Any()
@@ -60,8 +63,14 @@ internal class SystemUiAppIconRuntime(
   private val currentUser = Process.myUid() / 100000
   private val guard = SystemUiHookGuard { reportFailure("notification app icon lookup", it) }
   private val rowGuard = SystemUiHookGuard { reportFailure("native notification row replay", it) }
+  private val configGuard = SystemUiHookGuard { reportFailure("SystemUI configuration dark-mode sync", it) }
   private class Request { var name: String? = null }
   private data class Profile(val bitmap: Method, val consumer: Method)
+  private data class NativeRefreshState(
+    val stamp: ThemeFileStamp?,
+    val nightMask: Int,
+    val paletteRevision: Long,
+  )
   private val request = ThreadLocal<Request>()
   private val nativeRequest = ThreadLocal<android.service.notification.StatusBarNotification>()
   private val bindings = SystemUiAppIconBindings()
@@ -70,6 +79,7 @@ internal class SystemUiAppIconRuntime(
   private val appliedLogged = AtomicBoolean()
   private val customLogged = AtomicBoolean()
   private val statusBarLogged = AtomicBoolean()
+  private val configHookLogged = AtomicBoolean()
   private val replayGate = MainThreadReplayGate(onReplay = {
     if (stopped || !lifecycle.enter()) return@MainThreadReplayGate
     try {
@@ -85,13 +95,13 @@ internal class SystemUiAppIconRuntime(
 
   private val pendingNativeRefreshEpoch = java.util.concurrent.atomic.AtomicLong(-1L)
   private val lastNativeRefreshEpoch = java.util.concurrent.atomic.AtomicLong(-1L)
+  @Volatile private var lastNativeRefreshState: NativeRefreshState? = null
+  @Volatile private var lastNativeDescriptorsRefreshed = false
 
   /**
    * Main thread, like the framework's own theme-change check: ThemeZipFile readers are not
    * synchronized with its reopen, and SystemUI reads native icons on this thread.
    */
-  // Directory events and concurrent readers can observe several intermediate archives.
-  // Use one fixed window, never postpone a pending refresh when more events arrive.
   private val nativeQueued = AtomicBoolean()
   private val refreshNative = Runnable {
     nativeQueued.set(false)
@@ -99,16 +109,157 @@ internal class SystemUiAppIconRuntime(
     try {
       val epoch = pendingNativeRefreshEpoch.get()
       if (epoch >= 0L && lastNativeRefreshEpoch.getAndSet(epoch) == epoch) return@Runnable
+      val state = currentNativeRefreshState()
+      if (state == lastNativeRefreshState) return@Runnable
       guard.run(Unit) {
-        val dropped = nativeCaches?.refresh().orEmpty()
-        report(Log.INFO, TAG, "Native app-icon caches refreshed; dropped=${dropped.size}")
-        clearIslandNativeCache()
-        foldedForceRebuild.set(true)
-        statusBar?.adoptNative(dropped)
-        statusBar?.rescanUnbound()
-        queueReplay(refreshRows = true)
+        val dropped = refreshNativeCachesAndClearNotificationIcons(state)
+        finishNativeRefresh(dropped, configControllerRef?.get())
       }
     } finally { lifecycle.leave() }
+  }
+
+  private fun currentNativeRefreshState(nightMaskOverride: Int? = null): NativeRefreshState =
+    NativeRefreshState(
+      stamp = sharedStore?.archive?.currentStamp(),
+      nightMask = nightMaskOverride
+        ?: (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK),
+      paletteRevision = cache?.paletteRevision ?: 0L,
+    )
+
+  private fun refreshNativeCachesAndClearNotificationIcons(state: NativeRefreshState): List<Pair<String, Bitmap>> {
+    lastNativeRefreshState = state
+    val dropped = nativeCaches?.refresh().orEmpty()
+    report(Log.INFO, TAG, "Native app-icon caches refreshed; dropped=${dropped.size}")
+    clearIslandNativeCache()
+    clearPipelineNotificationAppIcons()
+    foldedForceRebuild.set(true)
+    return dropped
+  }
+
+  private fun finishNativeRefresh(dropped: List<Pair<String, Bitmap>>, controller: Any?) {
+    if (controller != null) adoptIconManagerFromController(controller)
+    syncPipelineRowsToReplay()
+    val refreshedEntries = statusBar?.refreshAllEntries() ?: -1
+    lastNativeDescriptorsRefreshed = refreshedEntries >= 0
+    if (refreshedEntries < 0) {
+      statusBar?.adoptNative(dropped)
+      statusBar?.rescanUnbound()
+    }
+    queueReplay(refreshRows = true)
+  }
+
+  private fun clearPipelineNotificationAppIcons() {
+    val profile = notificationProfile ?: return
+    val entries = statusBar?.liveEntries() ?: return
+    for (entry in entries) {
+      val sbn = profile.entryNotification(entry) ?: continue
+      profile.clearCached(sbn)
+    }
+  }
+
+  private fun syncPipelineRowsToReplay() {
+    val profile = notificationProfile ?: return
+    val rows = notificationRows ?: return
+    val entries = statusBar?.liveEntries() ?: return
+    for (entry in entries) {
+      val row = profile.entryRow(entry) ?: continue
+      val sbn = profile.entryNotification(entry) ?: continue
+      rows.rememberRow(row, sbn)
+    }
+  }
+
+  private fun adoptIconManagerFromController(controller: Any) {
+    val runtime = statusBar ?: return
+    val listenersField = configControllerListenersField ?: return
+    if (!listenersField.declaringClass.isInstance(controller)) return
+    val ownerType = runtime.ownerClass
+    try {
+      val raw = listenersField.get(controller) as? List<*> ?: return
+      val snapshot = synchronized(raw) { raw.toList() }
+      for (listener in snapshot.take(256)) {
+        if (listener == null) continue
+        if (ownerType.isInstance(listener)) {
+          runtime.adoptOwner(listener)
+          return
+        }
+        val fields = listener.javaClass.declaredFields
+        for (field in fields) {
+          if (Modifier.isStatic(field.modifiers) || !ownerType.isAssignableFrom(field.type)) continue
+          field.isAccessible = true
+          val candidate = field.get(listener)
+          if (candidate != null && ownerType.isInstance(candidate)) {
+            runtime.adoptOwner(candidate)
+            return
+          }
+        }
+      }
+    } catch (failure: Throwable) {
+      recoverableSystemUiFailure(failure)
+    }
+  }
+
+  private fun installConfigurationControllerHook(hostLoader: ClassLoader) {
+    configGuard.run(Unit) {
+      val controllerClass = Class.forName(
+        "com.android.systemui.statusbar.phone.ConfigurationControllerImpl", false, hostLoader,
+      )
+      val onConfigChanged = controllerClass.getDeclaredMethod(
+        "onConfigurationChanged", android.content.res.Configuration::class.java,
+      )
+      check(!Modifier.isStatic(onConfigChanged.modifiers) && onConfigChanged.returnType == Void.TYPE)
+      val uiModeField = controllerClass.getDeclaredField("uiMode").apply {
+        check(!Modifier.isStatic(modifiers) && type == Int::class.javaPrimitiveType)
+        isAccessible = true
+      }
+      val listenersField = controllerClass.getDeclaredField("listeners").apply {
+        check(!Modifier.isStatic(modifiers) && List::class.java.isAssignableFrom(type))
+        isAccessible = true
+      }
+      configControllerListenersField = listenersField
+      replace(onConfigChanged, "$HOOK_ID.config-controller.v1") { chain ->
+        val controller = chain.thisObject
+        val incoming = chain.getArg(0) as? android.content.res.Configuration
+        if (stopped || controller == null || incoming == null ||
+          Looper.myLooper() != Looper.getMainLooper() || !lifecycle.enter()
+        ) {
+          return@replace chain.proceed()
+        }
+        try {
+          configControllerRef = java.lang.ref.WeakReference(controller)
+          var nightChanged = false
+          var shouldRefreshNative = false
+          var dropped: List<Pair<String, Bitmap>> = emptyList()
+          configGuard.run(Unit) {
+            adoptIconManagerFromController(controller)
+            val previousNight = uiModeField.getInt(controller) and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+            val nextNight = incoming.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+            nightChanged = nextNight != android.content.res.Configuration.UI_MODE_NIGHT_UNDEFINED &&
+              nextNight != previousNight
+            cache?.onHostConfigurationChanged(incoming)
+            if (nightChanged) {
+              // Refresh ThemeResources, AppIconsManager caches, and stale ExpandedNotification.mAppIcon
+              // synchronously BEFORE ConfigurationController dispatches ViewConfigCoordinator.onUiModeChanged().
+              // Deduplicate across multiple HyperOS ConfigurationControllerImpl instances (main/subscreen).
+              val state = currentNativeRefreshState(nightMaskOverride = nextNight)
+              if (state != lastNativeRefreshState) {
+                shouldRefreshNative = true
+                dropped = refreshNativeCachesAndClearNotificationIcons(state)
+              }
+            }
+          }
+          val result = chain.proceed()
+          if (!stopped && (shouldRefreshNative || (nightChanged && !lastNativeDescriptorsRefreshed && statusBar?.hasOwner() == true))) {
+            configGuard.run(Unit) {
+              finishNativeRefresh(dropped, controller)
+            }
+          }
+          result
+        } finally {
+          lifecycle.leave()
+        }
+      }
+      logOnce(configHookLogged, "SystemUI configuration uiMode icon-refresh boundary enabled")
+    }
   }
 
   private fun clearIslandNativeCache() {
@@ -151,7 +302,7 @@ internal class SystemUiAppIconRuntime(
       systemPaletteEvents = true, refreshOnMinute = true, notifyOnMiss = true, watchThemeArchive = true,
       beforeAppearanceReload = {
         sharedStore?.let { pendingNativeRefreshEpoch.set(it.revision.get()) }
-        if (nativeQueued.compareAndSet(false, true) && !replayGate.postDelayed(refreshNative, 128L)) {
+        if (nativeQueued.compareAndSet(false, true) && !replayGate.post(refreshNative)) {
           nativeQueued.set(false)
         }
       },
@@ -194,9 +345,10 @@ internal class SystemUiAppIconRuntime(
           guard.run(original) {
             val name = chain.getArg(0) as? String ?: return@run original
             val user = chain.getArg(1) as? Int ?: return@run original
-            val info = chain.getArg(2) as? android.content.pm.ApplicationInfo ?: return@run original
-            if (user != currentUser || info.packageName != name ||
-              SystemUiAppIconIdentity.name(info, currentUser, name) == null) return@run original
+            val info = chain.getArg(2) as? android.content.pm.ApplicationInfo
+            if (user != currentUser || name.length > 240 || !validDottedName(name)) return@run original
+            if (info != null && (info.packageName != name ||
+                SystemUiAppIconIdentity.name(info, currentUser, name) == null)) return@run original
             val snapshot = cache?.get(name)?.takeUnless { it.isRecycled }
             val result = snapshot?.let { android.graphics.drawable.BitmapDrawable(context.resources, it) } ?: original
             if (result != null) bindings.remember(result, name)
@@ -216,6 +368,7 @@ internal class SystemUiAppIconRuntime(
       .run<SystemUiNotificationAppIconProfile?>(null) {
         SystemUiNotificationAppIconProfile.resolve(context, loader, dexSession, profileCache)
       }
+    notificationProfile = cachedProfile
     if (cachedProfile != null) {
       val failedCallers = cachedProfile.callers.filterNot(deoptimize)
       val deoptimizedCount = cachedProfile.callers.size - failedCallers.size
@@ -235,7 +388,7 @@ internal class SystemUiAppIconRuntime(
         val rebind = row.getDeclaredMethod("reInflateViews")
         check(!Modifier.isStatic(rebind.modifiers) && rebind.returnType == Void.TYPE)
         SystemUiNotificationRowReplay(row.asSubclass(android.view.View::class.java), rebind,
-          currentUser, { cache?.isSettled() == true }, { queueReplay() })
+          currentUser, { cache?.isSettled() == true }, { queueReplay() }, limit = 128)
       }
       cachedProfile.customMethod?.let { custom -> replace(custom, "$HOOK_ID.native-custom-header.v1") { chain ->
         val result = chain.proceed()
@@ -291,7 +444,16 @@ internal class SystemUiAppIconRuntime(
         })
       statusBar = runtime
       SystemUiHookGuard { reportFailure("native icon caches", it) }.run(Unit) {
-        nativeCaches = SystemUiNativeIconCaches(requireNotNull(nativeManager), statusProfile.nativeCaches, currentUser)
+        val ownerType = statusProfile.nativeCaches.first().declaringClass
+        val knownCaches = statusProfile.nativeCaches.toSet()
+        val extraCaches = ownerType.declaredFields.filter { field ->
+          !Modifier.isStatic(field.modifiers) && field !in knownCaches &&
+            (field.type === android.util.SparseArray::class.java || Map::class.java.isAssignableFrom(field.type))
+        }.take(4).onEach { it.isAccessible = true }
+        nativeCaches = SystemUiNativeIconCaches(
+          requireNotNull(nativeManager), statusProfile.nativeCaches, currentUser,
+          extraCaches = extraCaches,
+        )
       }
       replace(statusProfile.consumer, "$HOOK_ID.statusbar-descriptor.v1") { chain ->
         val owner = chain.thisObject ?: return@replace chain.proceed()
@@ -312,6 +474,7 @@ internal class SystemUiAppIconRuntime(
       statusBar = null
       reportFailure("status-bar app icon profile", failure)
     }
+    installConfigurationControllerHook(requireNotNull(profile.bitmap.declaringClass.classLoader))
     replace(Icon::class.java.getDeclaredMethod("createWithBitmap", Bitmap::class.java),
       "$HOOK_ID.bitmap-provenance.v1") { chain ->
       val result = chain.proceed()
@@ -630,8 +793,8 @@ internal class SystemUiAppIconRuntime(
         val view = chain.getArg(2) as? ImageView ?: return@run null
         val frameworkNotice = notification as? android.service.notification.StatusBarNotification
         val name = profile.identity(notification, currentUser) ?: return@run null
-        val cached = profile.cached(notification) ?: return@run null
-        if (view.drawable !== cached) {
+        val cached = profile.cached(notification)
+        if (cached == null || view.drawable !== cached) {
           if (bindings.associated(view, name)) {
             if (frameworkNotice != null &&
               notificationRows?.remember(view, frameworkNotice) == true) queueReplay()
@@ -763,6 +926,11 @@ internal class SystemUiAppIconRuntime(
       islandCacheField = null
     }
     notificationRows?.clear()
+    notificationProfile = null
+    configControllerListenersField = null
+    configControllerRef = null
+    lastNativeRefreshState = null
+    lastNativeDescriptorsRefreshed = false
     replayGate.clearAll()
     replayGate.removeCallbacks(refreshNative)
     nativeCaches = null

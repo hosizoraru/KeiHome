@@ -412,6 +412,66 @@ internal class SystemUiStatusBarIconRuntime(
   private val requests = ThreadLocal<Request>()
   fun buildingDescriptor(): Boolean = requests.get() != null
   fun ownsView(view: ImageView): Boolean = profile.drawable.declaringClass.isInstance(view)
+  val ownerClass: Class<*> get() = profile.consumer.declaringClass
+  fun hasOwner(): Boolean = witnessedOwner?.get() != null
+
+  fun adoptOwner(owner: Any) {
+    if (stopped || !isMain() || !profile.consumer.declaringClass.isInstance(owner)) return
+    if (witnessedOwner?.get() == null) witnessedOwner = WeakReference(owner)
+  }
+
+  /**
+   * Read-only main-thread snapshot of live `NotificationEntry` instances from `NotifPipeline`,
+   * avoiding view-tree scans that miss detached or hidden notifications while the screen is off.
+   */
+  fun liveEntries(maxEntries: Int = 128): List<Any> {
+    if (stopped || !isMain() || maxEntries <= 0) return emptyList()
+    val entryProfile = profile.bootstrap ?: return emptyList()
+    val owner = witnessedOwner?.get() ?: return emptyList()
+    val result = ArrayList<Any>()
+    val seen = java.util.IdentityHashMap<Any, Boolean>()
+    for (path in entryProfile.entryMaps) {
+      var value: Any? = owner
+      for (field in path) {
+        value = value?.takeIf { field.declaringClass.isInstance(it) }?.let { field.get(it) }
+      }
+      val map = (value as? Map<*, *>)?.takeIf { it.size <= 1_024 } ?: continue
+      for (entry in map.values) {
+        if (entry != null && profile.entryPack.declaringClass.isInstance(entry) && seen.put(entry, true) == null) {
+          result += entry
+          if (result.size >= maxEntries) return result
+        }
+      }
+    }
+    return result
+  }
+
+  /**
+   * Rebuilds every live status-bar notification descriptor via `IconManager.updateIconsSafe`,
+   * matching HyperOS's native theme-change fan-out (`IconManager$attach$2.onMiuiThemeChanged`).
+   *
+   * Returns the number of entries refreshed, or -1 when the native owner/bootstrap graph is
+   * unavailable so callers can retain the legacy `adoptNative`/`rescanUnbound` fallback.
+   */
+  fun refreshAllEntries(maxEntries: Int = 128): Int {
+    if (stopped || !isMain() || !lifecycle.enter()) return -1
+    try {
+      return replayGuard.run(-1) {
+        val entryProfile = profile.bootstrap ?: return@run -1
+        val owner = witnessedOwner?.get() ?: return@run -1
+        val entries = liveEntries(maxEntries)
+        var refreshed = 0
+        for (entry in entries) {
+          if (stopped) break
+          entryProfile.updateEntry.invoke(owner, entry)
+          refreshed++
+        }
+        nativeDirty.set(false)
+        if (refreshed > 0) onBootstrap("Status-bar native descriptors refreshed=$refreshed")
+        refreshed
+      }
+    } finally { lifecycle.leave() }
+  }
   private val userHandle = UserHandle.getUserHandleForUid(currentUser * 100_000)
   private val recomputing = ThreadLocal<Boolean>()
   private val overrides = ThreadLocal<HeldBitmap>()

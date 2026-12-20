@@ -1121,4 +1121,92 @@ class SystemUiStatusBarIconRuntimeDeviceTest {
     assertNull(bindings.name(icons.last()))
     assertNull(bindings.current(records.last()))
   }
+
+  @Test fun refreshAllEntriesRebuildsCoveredAndUncoveredNativeDescriptorsAcrossUsersAndStores() = fixture(entryBootstrap = true) {
+    val lightNative = bitmap(Color.RED)
+    val darkNative = bitmap(Color.DKGRAY)
+    val darkThemed = bitmap(Color.BLUE)
+    var currentNative = lightNative
+
+    val coveredEntry = Entry().apply {
+      notification = StatusBarNotification("os.kei.covered", "os.kei.covered", 1, null, 10001, 0, 0,
+        Notification(), Process.myUserHandle(), 1L)
+    }
+    val uncoveredEntry = Entry().apply {
+      notification = StatusBarNotification("os.kei.uncovered", "os.kei.uncovered", 2, null, 10002, 0, 0,
+        Notification(), Process.myUserHandle(), 2L)
+    }
+    val store = Store(manager, manager.pipeline)
+    val storeListener = StoreListener(store)
+    manager.listeners += storeListener
+    val pipeline = manager.pipeline as Pipeline
+    pipeline.collection.entries[coveredEntry.notification!!.key] = coveredEntry
+    pipeline.collection.entries[uncoveredEntry.notification!!.key] = uncoveredEntry
+
+    manager.make = { entry -> app(currentNative, name = entry.notification!!.packageName) }
+    val coveredView = View(context).apply { nativeLoaded = runtime::loaded; bridge = runtime::drawable }
+    val uncoveredView = View(context).apply { nativeLoaded = runtime::loaded; bridge = runtime::drawable }
+    coveredEntry.pack.statusBar = coveredView
+    store.views[uncoveredEntry.notification!!.key] = uncoveredView
+
+    // Before witnessing IconManager, refreshAllEntries fails closed (-1).
+    assertEquals(-1, runtime.refreshAllEntries())
+
+    // Initial light bind via native update (simulates pre-existing status-bar icons).
+    manager.updateSafe(coveredEntry)
+    manager.updateSafe(uncoveredEntry)
+    assertSame(lightNative, (coveredView.drawable as BitmapDrawable).bitmap)
+    assertSame(lightNative, (uncoveredView.drawable as BitmapDrawable).bitmap)
+
+    // Adopt IconManager (as ConfigurationControllerImpl listener discovery does).
+    runtime.adoptOwner(manager)
+    assertEquals(2, runtime.liveEntries().size)
+
+    // Switch to dark mode: native producer now yields darkNative, and only os.kei.covered has a snapshot.
+    currentNative = darkNative
+    cache["os.kei.covered"] = darkThemed
+    missingSnapshots += "os.kei.uncovered"
+
+    assertEquals(2, runtime.refreshAllEntries())
+    assertSame(darkThemed, (coveredView.drawable as BitmapDrawable).bitmap)
+    assertSame(darkNative, (uncoveredView.drawable as BitmapDrawable).bitmap)
+  }
+
+  @Test fun nativeIconCachesRefreshClearsAllUserSlotsAndExtraStyledAndCustomCaches() = fixture {
+    class MultiCacheManager {
+      @JvmField val mIconsCache = SparseArray<MutableMap<String, WeakReference<Bitmap>>>()
+      @JvmField val mQuietFancyIconsCache = SparseArray<MutableMap<String, WeakReference<Bitmap>>>()
+      @JvmField val mIconStyledCache = SparseArray<MutableMap<Bitmap, WeakReference<Bitmap>>>()
+      @JvmField val mCustomAppIconCache = HashMap<String, MutableMap<Int, WeakReference<Bitmap>>>()
+    }
+    val user0Bitmap = bitmap(Color.RED)
+    val user999Bitmap = bitmap(Color.GREEN)
+    val styledBitmap = bitmap(Color.BLUE)
+    val customBitmap = bitmap(Color.YELLOW)
+    val host = MultiCacheManager().apply {
+      mIconsCache.put(0, hashMapOf("os.kei.a" to WeakReference(user0Bitmap)))
+      mIconsCache.put(999, hashMapOf("os.kei.dual" to WeakReference(user999Bitmap)))
+      mIconStyledCache.put(0, hashMapOf(user0Bitmap to WeakReference(styledBitmap)))
+      mCustomAppIconCache["com.example"] = hashMapOf(1 to WeakReference(customBitmap))
+    }
+    val caches = SystemUiNativeIconCaches(
+      manager = host,
+      caches = listOf(
+        MultiCacheManager::class.java.getDeclaredField("mIconsCache"),
+        MultiCacheManager::class.java.getDeclaredField("mQuietFancyIconsCache"),
+      ),
+      userId = 0,
+      themeResources = { null },
+      extraCaches = listOf(
+        MultiCacheManager::class.java.getDeclaredField("mIconStyledCache"),
+        MultiCacheManager::class.java.getDeclaredField("mCustomAppIconCache"),
+      ),
+    )
+    val dropped = caches.refresh()
+    assertEquals(listOf("os.kei.a" to user0Bitmap), dropped)
+    assertEquals(0, host.mIconsCache.size())
+    assertEquals(0, host.mQuietFancyIconsCache.size())
+    assertEquals(0, host.mIconStyledCache.size())
+    assertTrue(host.mCustomAppIconCache.isEmpty())
+  }
 }

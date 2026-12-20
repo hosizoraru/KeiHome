@@ -264,6 +264,35 @@ class SystemUiNotificationRowReplayDeviceTest {
     assertEquals(0, f.replay.replay())
   }
 
+  @Test fun rememberRowRegistersDetachedPipelineRowsDirectlyAndRespectsCustomLimit() = onMain {
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    var requests = 0
+    val replay = SystemUiNotificationRowReplay(
+      FakeRow::class.java,
+      FakeRow::class.java.getDeclaredMethod("reInflateViews"),
+      currentUser = 0,
+      ready = { true },
+      onReattached = { requests++ },
+      limit = 80,
+    )
+    fun sbn(uid: Int = 10001, user: Int = 0) = StatusBarNotification(
+      "os.kei.test", "os.kei.test", 1, null, uid, 0, 0, Notification(),
+      UserHandle.getUserHandleForUid(user * 100000), 1L,
+    )
+    val rows = (0 until 72).map { FakeRow(context).apply { attached = false } }
+    rows.forEach { assertTrue(replay.rememberRow(it, sbn())) }
+    assertFalse(replay.rememberRow(FakeRow(context), sbn(uid = 1010001, user = 1)))
+    assertEquals(0, replay.replay())
+    rows.forEach { row ->
+      val listener = row.listeners.single()
+      row.attached = true
+      listener.onViewAttachedToWindow(row)
+    }
+    assertEquals(72, requests)
+    assertEquals(72, replay.replay())
+    rows.forEach { assertEquals(1, it.reinflations) }
+  }
+
   private fun weakRows(replay: SystemUiNotificationRowReplay): List<WeakReference<*>> {
     val rows = replay.javaClass.getDeclaredField("rows").apply { isAccessible = true }
       .get(replay) as List<*>

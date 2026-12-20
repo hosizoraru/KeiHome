@@ -34,7 +34,10 @@ internal class SystemUiNotificationAppIconProfile private constructor(
   private val iconField: Field,
   private val rowEntry: Method,
   private val privateLayout: Method,
+  private val publicLayout: Method?,
+  private val childrenContainer: Method?,
   private val entryNotification: Field,
+  private val entryRowField: Field?,
   private val headerId: Int,
 ) {
   fun existingNotification(view: ImageView): StatusBarNotification? {
@@ -44,7 +47,12 @@ internal class SystemUiNotificationAppIconProfile private constructor(
     repeat(12) {
       val current = parent ?: return null
       if (rowEntry.declaringClass.isInstance(current)) {
-        if (layout == null || privateLayout.invoke(current) !== layout) return null
+        val matchesHostSlot = layout != null && (
+          privateLayout.invoke(current) === layout ||
+            publicLayout?.invoke(current) === layout ||
+            childrenContainer?.invoke(current) === layout
+          )
+        if (!matchesHostSlot) return null
         val entry = rowEntry.invoke(current) ?: return null
         return entryNotification.get(entry) as? StatusBarNotification
       }
@@ -52,6 +60,29 @@ internal class SystemUiNotificationAppIconProfile private constructor(
       parent = current.parent as? View
     }
     return null
+  }
+
+  fun clearCached(sbn: Any): Boolean {
+    if (!owner.isInstance(sbn)) return false
+    return try {
+      if (iconField.get(sbn) == null) false else {
+        iconField.set(sbn, null)
+        true
+      }
+    } catch (_: ReflectiveOperationException) { false }
+  }
+
+  fun entryNotification(entry: Any): StatusBarNotification? {
+    if (!entryNotification.declaringClass.isInstance(entry)) return null
+    return try { entryNotification.get(entry) as? StatusBarNotification }
+    catch (_: ReflectiveOperationException) { null }
+  }
+
+  fun entryRow(entry: Any): View? {
+    val field = entryRowField ?: return null
+    if (!field.declaringClass.isInstance(entry)) return null
+    return try { field.get(entry) as? View }
+    catch (_: ReflectiveOperationException) { null }
   }
 
   fun identity(sbn: Any, currentUser: Int): String? {
@@ -133,13 +164,21 @@ internal class SystemUiNotificationAppIconProfile private constructor(
         val rowEntry = row.getMethod("getEntry")
         val privateLayout = row.getMethod("getPrivateLayout")
         check(View::class.java.isAssignableFrom(privateLayout.returnType))
+        val publicLayout = runCatching { row.getMethod("getPublicLayout") }
+          .getOrNull()?.takeIf { View::class.java.isAssignableFrom(it.returnType) }
+        val childrenContainer = runCatching { row.getMethod("getChildrenContainer") }
+          .getOrNull()?.takeIf { View::class.java.isAssignableFrom(it.returnType) }
         val entryNotification = rowEntry.returnType.declaredFields.single {
           it.type === expanded && !Modifier.isStatic(it.modifiers)
         }.apply { isAccessible = true }
+        val entryRowField = rowEntry.returnType.declaredFields.singleOrNull {
+          it.type === row && !Modifier.isStatic(it.modifiers)
+        }?.apply { isAccessible = true }
         val headerId = context.resources.getIdentifier("app_icon", "id", context.packageName)
         check(headerId != 0)
         return SystemUiNotificationAppIconProfile(method, custom, callers,
-          expanded, pkg, uid, icon, rowEntry, privateLayout, entryNotification, headerId)
+          expanded, pkg, uid, icon, rowEntry, privateLayout, publicLayout, childrenContainer,
+          entryNotification, entryRowField, headerId)
       }
       profileCache?.cachedNotification()?.let { cached ->
         val restored = runCatching {

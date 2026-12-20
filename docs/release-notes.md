@@ -68,7 +68,7 @@ reminder guides users to force-stop and reopen System Launcher once (with a
 direct shortcut to Launcher app info) and fall back to rebooting the device only
 if the new native build still does not load. Releases with native library
 updates (including `1.11.0`, `1.13.0`, `1.14.0`, `1.18.0`, `1.19.0`, `1.20.0`,
-`1.21.0`, `1.22.0`, and `1.23.0`) enable `recommendSystemRestart = true`.
+`1.21.0`, `1.22.0`, `1.23.0`, and `1.24.0`) enable `recommendSystemRestart = true`.
 First activation independently requires a full system restart after module
 enablement and scope authorization, followed by unlocking to the home screen.
 Finishing or skipping the guide and confirming version advice cannot satisfy
@@ -116,6 +116,18 @@ Home screen performance optimizations with diagnostics, and OS4 Glass rewrites
 across the Icon Packs status card, Release Notes, Onboarding Guide, Open-source
 Notices, and Contributors screens. Chinese, English and Japanese use matching
 version entries and feature groupings.
+
+The 1.24.0 entry covers Phone Pad-style Dock (Phase A & optional Phase B in-app
+Floating Dock), live-switchable Phone Pad-style Recents (continuous Dock
+visibility, restored memory info, landscape adaptation, and `TopTaskGuard`
+gesture recovery), HyperOS AI HD icons (Taiyi) system unlock and Stage 3.5
+third-party pack upscaling, automatic dark/light mode SystemUI notification and
+status-bar icon refresh fixes, in-app GitHub Latest update checks, gesture
+navigation-bar lift restoration (NBI), HyperOS 4.1 (Home 1032) Phone/Pad
+adaptation, rewritten icon-pack update assessment with automatic superseded
+pack pruning in Themes, native batch patching / DexKit 2.3.1 / Xposed / UI
+performance & ANR hardening, and MIUIX snapshot `35646348` (`androidx.activity`
+`1.13.1`).
 
 The 1.23.0 entry covers Home 1029 and 1036 (plus 0339/0343), six appearance
 controls, per-app adaptive icon editing with incremental rebuilds and live

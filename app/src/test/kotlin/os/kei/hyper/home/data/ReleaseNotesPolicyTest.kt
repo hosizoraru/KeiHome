@@ -192,6 +192,19 @@ class ReleaseNotesPolicyTest {
     assertFalse(ReleaseNotesCatalog.releases.first { it.version == "1.12.0" }.recommendSystemRestart)
   }
 
+  @Test fun release1240UpgradeOpensOnlyItsNotesAndRetainsNativeRestartAdvice() {
+    val upgraded = ReleaseNotesPolicy.observe(
+      ReleaseNotesState("1.23.0", "1.23.0"),
+      "1.24.0+gtest.b1413",
+      true,
+      ReleaseNotesCatalog.releases.map { it.version },
+      ReleaseNotesCatalog.releases.filter { it.recommendSystemRestart }.map { it.version },
+    )
+    assertEquals(listOf("1.24.0"), upgraded.pendingVersions)
+    assertEquals(listOf("1.24.0"), ReleaseNotesCatalog.initiallyExpandedVersions("1.24.0", upgrade = true))
+    assertEquals("1.24.0", ReleaseNotesPolicy.acknowledge(upgraded).restartReminderVersion)
+  }
+
   @Test fun release1230UpgradeOpensOnlyItsNotesAndRetainsNativeRestartAdvice() {
     val upgraded = ReleaseNotesPolicy.observe(
       ReleaseNotesState("1.22.0", "1.22.0"),

@@ -185,12 +185,27 @@ resources independently. See
 [API 102 hot-reload notes](libxposed-api102-r8.md), and the
 [301cdfcc migration record](miuix/snapshots/miuix-snapshot-301cdfcc.md).
 
-## 1.24.0 (in development)
+## 1.24.0 (pre-tag)
 
-Use `v1.23.0..HEAD` for the full 1.24.0 change history until release.
-This includes the post-1.23.0 icon rebuild and `FileObserver` fixes, DexKit
-scanner optimizations, superseded icon-pack pruning in Themes, HyperOS 4.1
-(`1032`) Phone/Pad compatibility, NBI bottom-bar lift preservation, HyperOS
-AI HD icons (Taiyi), Phone Pad-style Dock (Phase A & Phase B), in-app GitHub
-Latest update check, and Phone Pad-style Recents committed before the version
-prefix changed.
+The 1.24.0 notes cover `v1.23.0..HEAD` (pre-tag; `tag` and `committedAt` stay
+omitted until the `v1.24.0` release tag is cut).
+The three localized entries cover Phone Pad-style Dock (Phase A & opt-in Phase B
+in-app Floating Dock with B13 gesture gating), live-switchable Phone Pad-style
+Recents (continuous Dock continuity, restored memory info, landscape adaptation,
+and `TopTaskGuard` sparse-overwrite protection), HyperOS AI HD icons (Taiyi)
+dedicated OS4 screens, fail-closed system unlock, and Stage 3.5 NPU pack
+upscaling, screen-off automatic dark/light mode SystemUI notification and
+status-bar icon refresh (`ConfigurationControllerImpl` boundary, all-user +
+auxiliary cache clear, chunked `IconManager.updateIconsSafe`, and multi-controller
+deduplication), in-app GitHub Latest update checking, gesture navigation-bar lift
+restoration (`sf_sampling_mode=1` + launch-only isolation), HyperOS 4.1
+(`1032`) Phone/Pad compatibility, rewritten icon-pack update assessment (schema
+v35 + AI HD fingerprint parity) with automatic superseded pack pruning in Themes,
+boot structural primary-to-static rebuild and shared `FileObserver` fixes,
+native `PatchArm64InstructionsBatch` (`kMaxProtectedPages=512`, deferred inactive
+Pad Dock patches, O(log N) `ResolvePadRecents`, 120 Hz `ldar -> ldr`, and
+`PolicyWorker` backoff/bootstrap retry hardening), DexKit 2.3.1 shared
+`SystemUiDexKitSession` + `HostDescriptorReflector`, NPU LUT/buffer reuse,
+interruptible Themes long Binder transactions for API 102 hot reload, off-main
+Stage B probe / update JSON parsing, cached AI HD thumbnails, and MIUIX
+`35646348` (`androidx.activity` `1.13.1`).

@@ -440,6 +440,60 @@ class CrossSurfaceIconCacheWorkloadTest {
     } finally { file.delete() }
   }
 
+  @Test fun hostConfigurationDeliveryRecoversAutomaticNightModeAfterPreDispatchSwapRace() = fixture { file ->
+    val target = InstrumentationRegistry.getInstrumentation().targetContext
+    val mode = target.getSystemService(android.app.UiModeManager::class.java).nightMode
+    org.junit.Assume.assumeFalse(mode in listOf(android.app.UiModeManager.MODE_NIGHT_YES,
+      android.app.UiModeManager.MODE_NIGHT_NO))
+    fun configFor(night: Int) = Configuration(target.resources.configuration).apply {
+      uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or night
+    }
+    fun archive(destination: File) {
+      fun png(color: Int): ByteArray {
+        val bitmap = Bitmap.createBitmap(192, 192, Bitmap.Config.ARGB_8888)
+        return try {
+          bitmap.eraseColor(color)
+          ByteArrayOutputStream().also { assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            .toByteArray()
+        } finally { bitmap.recycle() }
+      }
+      ZipOutputStream(destination.outputStream()).use { zip ->
+        for ((path, bytes) in os.kei.hyper.home.iconpack.NativeDayNightIcon.entries(
+          name(0), png(Color.RED), png(Color.BLUE))) {
+          zip.putNextEntry(ZipEntry(path)); zip.write(bytes); zip.closeEntry()
+        }
+      }
+    }
+    archive(file)
+    // Simulate HyperOS SystemUI: ComponentCallbacks and BroadcastReceiver drop events,
+    // and host resources still show LIGHT when the pre-dispatch archive swap first lands.
+    val lightResources = target.createConfigurationContext(configFor(Configuration.UI_MODE_NIGHT_NO)).resources
+    val host = object : ContextWrapper(target) {
+      override fun getResources(): android.content.res.Resources = lightResources
+      override fun registerComponentCallbacks(callback: ComponentCallbacks) {}
+      override fun unregisterComponentCallbacks(callback: ComponentCallbacks) {}
+      override fun registerReceiver(receiver: BroadcastReceiver?, filter: IntentFilter,
+        broadcastPermission: String?, scheduler: Handler?, flags: Int): Intent? = null
+      override fun unregisterReceiver(receiver: BroadcastReceiver) {}
+    }
+    val ready = java.util.concurrent.LinkedBlockingQueue<Unit>()
+    val cache = CrossSurfaceIconCache(host, themeFile = file, paletteState = { 0L },
+      notifyOnMiss = true, watchThemeArchive = true, onReady = { ready.offer(Unit) })
+    try {
+      cache.start()
+      assertNull(cache.get(name(0)))
+      awaitSettled(cache)
+      assertEquals(Color.RED, requireNotNull(cache.get(name(0))).getPixel(96, 96))
+      ready.clear()
+
+      // ConfigurationControllerImpl delivers NIGHT_YES directly without ComponentCallbacks or file change.
+      assertNotNull(cache.onHostConfigurationChanged(configFor(Configuration.UI_MODE_NIGHT_YES)))
+      assertNotNull("Host configuration delivery must reload dark artwork", ready.poll(5, TimeUnit.SECONDS))
+      awaitSettled(cache)
+      assertEquals(Color.BLUE, requireNotNull(cache.get(name(0))).getPixel(96, 96))
+    } finally { assertTrue(cache.stop()) }
+  }
+
   private fun name(index: Int) = "com.keihome.workload.app$index"
 
   private fun fixture(body: (File) -> Unit) {

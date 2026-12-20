@@ -77,6 +77,7 @@ internal class SurfaceAppearanceObserver(
   private val configLock = Any()
   private var configurationKey = configurationKey(context.resources.configuration)
   private var appearanceConfiguration = Configuration(context.resources.configuration)
+  private var hasAuthoritativeDelivery = false
 
   private fun registry() = SurfaceObserverRegistry { stage, failure ->
     Log.w(TAG, "Appearance observer step '$stage' failed; fallback retained", failure)
@@ -106,7 +107,18 @@ internal class SurfaceAppearanceObserver(
     override fun onReceive(context: Context, intent: Intent) {
       if (isActive()) {
         if (intent.action == CrossSurfaceIconEvents.PALETTE_CHANGED) onPaletteChanged()
-        else onAppearanceChanged()
+        else {
+          if (intent.action == Intent.ACTION_CONFIGURATION_CHANGED) {
+            synchronized(configLock) {
+              if (!hasAuthoritativeDelivery) {
+                val live = this@SurfaceAppearanceObserver.context.resources.configuration
+                appearanceConfiguration = Configuration(live)
+                configurationKey = configurationKey(live)
+              }
+            }
+          }
+          onAppearanceChanged()
+        }
       }
     }
   }
@@ -138,8 +150,22 @@ internal class SurfaceAppearanceObserver(
     }
   }
 
-  fun snapshotConfiguration(): Configuration = synchronized(configLock) {
-    Configuration(appearanceConfiguration)
+  /**
+   * Records a host configuration delivered directly by SystemUI's `ConfigurationControllerImpl`
+   * (which HyperOS does not forward to `ComponentCallbacks` under automatic night mode).
+   */
+  fun recordHostConfiguration(config: Configuration): Boolean = synchronized(configLock) {
+    appearanceConfiguration = Configuration(config)
+    hasAuthoritativeDelivery = true
+    val next = configurationKey(config)
+    if (next == configurationKey) false else {
+      configurationKey = next
+      true
+    }
+  }
+
+  fun snapshotConfiguration(): Pair<Configuration, Boolean> = synchronized(configLock) {
+    Configuration(appearanceConfiguration) to hasAuthoritativeDelivery
   }
 
   fun register(handler: Handler) {

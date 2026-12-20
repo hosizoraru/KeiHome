@@ -72,6 +72,8 @@ internal class CrossSurfaceIconCache(
   }
   private var appearanceRefreshQueued = false
   private var observedPalette: Long? = null
+  private val paletteRevisionCounter = AtomicLong()
+  val paletteRevision: Long get() = paletteRevisionCounter.get()
   private val wanted = LinkedHashMap<Key, Unit>(16, 0.75f, true)
   private val pending = linkedSetOf<Key>()
   private val misses = hashSetOf<Key>()
@@ -114,7 +116,7 @@ internal class CrossSurfaceIconCache(
   }
   private var stamp: ThemeFileStamp? = null
   private var stampGeneration = -1L
-  private var lastLoadedDark: Boolean? = null
+  @Volatile private var lastLoadedDark: Boolean? = null
   // Worker-owned lease for one drain batch; releasing avoids retaining obsolete theme files.
   private var archiveLease: ProcessThemeArchive.Lease? = null
   private var archiveGeneration = -1L
@@ -184,6 +186,7 @@ internal class CrossSurfaceIconCache(
       val palette = paletteState()
       if (observedPalette == palette) return
       observedPalette = palette
+      paletteRevisionCounter.incrementAndGet()
       invalidate()
       runBeforeAppearanceReload()
     } catch (failure: Exception) {
@@ -273,16 +276,47 @@ internal class CrossSurfaceIconCache(
     }
   }
 
+  /**
+   * Handles a host configuration delivered synchronously by SystemUI's `ConfigurationControllerImpl`.
+   * Invalidates immediately when the night bit or locale changes, OR when an earlier pre-dispatch
+   * archive swap (`AppearanceFastSwap`) rendered snapshots against the previous night mode.
+   *
+   * Returns the bumped store revision when invalidation occurred, or null when unchanged.
+   */
+  fun onHostConfigurationChanged(config: android.content.res.Configuration): Long? {
+    val keyChanged = observers.recordHostConfiguration(config)
+    val nextNight = config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK
+    val nextDark = if (nextNight == android.content.res.Configuration.UI_MODE_NIGHT_UNDEFINED) null
+    else nextNight == android.content.res.Configuration.UI_MODE_NIGHT_YES
+    val staleDark = synchronized(lock) {
+      nextDark != null && lastLoadedDark != null && lastLoadedDark != nextDark
+    }
+    if (!keyChanged && !staleDark) return null
+    val bumped = synchronized(lock) {
+      if (!active) return null
+      val rev = store.bumpEpoch(notifyListeners = false)
+      clearSnapshotsLocked()
+      if (!appearanceRefreshQueued) {
+        appearanceRefreshQueued = handler.postDelayed(refreshAppearance, 64L)
+      }
+      rev
+    }
+    sharedStore?.notifyEpochChanged()
+    return bumped
+  }
+
   private fun verifyArchiveAndAppearance() {
     synchronized(lock) { archiveCheckQueued = false }
     if (!active) return
     val currentStamp = store.archive.currentStamp()
     val stampChanged = stampGeneration >= 0L && currentStamp != stamp
     val previousDark = lastLoadedDark
+    val (config, authoritative) = observers.snapshotConfiguration()
     val darkChanged = previousDark != null && ThemeAppearanceResolver.resolveDarkMode(
       context = context,
-      deliveredConfig = observers.snapshotConfiguration(),
+      deliveredConfig = config,
       preferHostResources = watchThemeArchive,
+      preferDeliveredConfig = authoritative,
       useNightModeOverride = false,
     ) != previousDark
     if (stampChanged || darkChanged) {
@@ -424,12 +458,13 @@ internal class CrossSurfaceIconCache(
         archiveGeneration = generation
       }
       val current = appearance ?: run {
-        val config = observers.snapshotConfiguration()
+        val (config, authoritative) = observers.snapshotConfiguration()
         val mode = store.readNightMode(context, generation)
         val dark = ThemeAppearanceResolver.resolveDarkMode(
           context = context,
           deliveredConfig = config,
           preferHostResources = watchThemeArchive,
+          preferDeliveredConfig = authoritative,
           nightModeOverride = mode,
           useNightModeOverride = true,
         )
@@ -438,6 +473,7 @@ internal class CrossSurfaceIconCache(
         val previousPalette = observedPalette
         if (previousPalette != null && previousPalette != palette) {
           observedPalette = palette
+          paletteRevisionCounter.incrementAndGet()
           closeArchive()
           invalidate()
           runBeforeAppearanceReload()
@@ -447,7 +483,7 @@ internal class CrossSurfaceIconCache(
         val locale = ThemeAppearanceResolver.resolveLocale(
           context = context,
           deliveredConfig = config,
-          preferHostResources = watchThemeArchive,
+          preferHostResources = watchThemeArchive && !authoritative,
         )
         Appearance(dark, locale, palette).also { appearance = it }
       }

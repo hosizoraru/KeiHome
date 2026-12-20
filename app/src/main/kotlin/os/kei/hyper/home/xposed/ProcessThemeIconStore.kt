@@ -250,6 +250,7 @@ internal object ThemeAppearanceResolver {
     context: Context,
     deliveredConfig: Configuration? = null,
     preferHostResources: Boolean = false,
+    preferDeliveredConfig: Boolean = false,
     nightModeOverride: Int? = null,
     useNightModeOverride: Boolean = false,
   ): Boolean {
@@ -264,7 +265,11 @@ internal object ThemeAppearanceResolver {
       else -> {
         val global = Resources.getSystem().configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val hostConfig = context.resources.configuration
-        val delivered = if (preferHostResources) {
+        val explicitDelivered = if (preferDeliveredConfig && deliveredConfig != null) {
+          (deliveredConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK)
+            .takeUnless { it == Configuration.UI_MODE_NIGHT_UNDEFINED }
+        } else null
+        val delivered = explicitDelivered ?: if (preferHostResources) {
           (hostConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK)
             .takeUnless { it == Configuration.UI_MODE_NIGHT_UNDEFINED }
             ?: ((deliveredConfig ?: hostConfig).uiMode and Configuration.UI_MODE_NIGHT_MASK)
@@ -272,7 +277,7 @@ internal object ThemeAppearanceResolver {
           (deliveredConfig ?: hostConfig).uiMode and Configuration.UI_MODE_NIGHT_MASK
         }
         val effective = if (global == Configuration.UI_MODE_NIGHT_UNDEFINED ||
-          (preferHostResources && delivered != Configuration.UI_MODE_NIGHT_UNDEFINED)
+          ((preferHostResources || explicitDelivered != null) && delivered != Configuration.UI_MODE_NIGHT_UNDEFINED)
         ) delivered else global
         effective == Configuration.UI_MODE_NIGHT_YES
       }

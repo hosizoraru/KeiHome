@@ -48,6 +48,8 @@
 .global kh_pad_b10_qs_set, kh_pad_b10_qs_set_fall, kh_pad_b10_qs_set_skip
 .global kh_pad_b11_non_gest, kh_pad_b11_non_gest_fall, kh_pad_b11_non_gest_skip
 .global kh_pad_b12_vel_enabled, kh_pad_b12_vel_enabled_fall, kh_pad_b12_vel_enabled_skip
+.global kh_pad_b13_dock_gest, kh_pad_b13_gmsm_slot, kh_pad_b13_gmsm_field
+.global kh_pad_b13_dock_gest_fall, kh_pad_b13_dock_gest_false
 
 kh_pad_start:
 
@@ -599,6 +601,36 @@ kh_pad_b12_vel_enabled_fall:
     nop
 kh_pad_b12_vel_enabled_skip:
 .Lb12_skip:
+    nop
+
+// B13. GlobalHotseatWindowManager.isDockGestureEnabled + 0x14: tbnz w0, #4, +0x88
+// When Floating Dock Phase B is boot-active on Phone, restrict isDockGestureEnabled()
+// to in-app mode (GestureModeStateManager._instance.shouldShowGestureModeAppWidget == true).
+// On Desktop/Recents (shouldShowGestureModeAppWidget == false), return false so Home->Recents
+// gestures use stock Phone safe-area thresholds instead of the ~204dp floating-dock dead zone.
+kh_pad_b13_dock_gest:
+    tbnz w0, #4, .Lb13_false
+    ldr x16, .Lfloating_boot_ptr
+    ldar w16, [x16]
+    cbz w16, .Lb13_fall
+    ldr x16, [x26, #0x78]
+    cbz x16, .Lb13_false
+kh_pad_b13_gmsm_slot:
+    nop
+    cmp w16, w22
+    b.eq .Lb13_false
+    ldr x17, [x27, #0x40]
+    cmp w16, w17
+    b.eq .Lb13_false
+    tbz x16, #0, .Lb13_false
+kh_pad_b13_gmsm_field:
+    nop
+    tbnz w16, #4, .Lb13_false
+kh_pad_b13_dock_gest_fall:
+.Lb13_fall:
+    nop
+kh_pad_b13_dock_gest_false:
+.Lb13_false:
     nop
 
 .balign 8

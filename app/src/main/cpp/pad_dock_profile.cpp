@@ -526,6 +526,9 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     // Phase B (Floating Dock) text-scan anchors folded into the same single pass.
     size_t build_layout_fn = 0u, build_layout_hits = 0u;
     size_t safe_area = 0u, safe_area_hits = 0u;
+    size_t dock_gest = 0u, dock_gest_hits = 0u;
+    uint32_t gmsm_slot_word = 0u, gmsm_field_word = 0u;
+    size_t gmsm_hits = 0u;
     int32_t hwm_static_off = -1;
     size_t skip_pre_start = 0u, skip_pre_start_check = 0u, skip_pre_start_hits = 0u;
     uint32_t skip_pre_start_word = 0u;
@@ -574,6 +577,44 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
                 calc_height = off - 0x0cu;
                 calc_hpad = off + 0x24u;
                 ++calc_hits;
+            }
+
+            // B13 anchor: _GestureModeHomeWidgetState.onTapDown (22/22).
+            // Extracts GestureModeStateManager._instance static slot and
+            // shouldShowGestureModeAppWidget compressed-bool field offset.
+            if (w0 == 0xf8407001u &&                     // ldur x1, [x0, #7]
+                off + 0xe8u <= scan_end &&
+                Word(im, off + 0x04u) == 0xd2807d00u &&  // mov x0, #0x3e8
+                Word(im, off + 0x08u) == 0x9ac00c22u &&  // sdiv x2, x1, x0
+                Word(im, off + 0x0cu) == 0xf9403f40u &&  // ldr x0, [x26, #0x78]
+                Word(im, off + 0x14u) == 0x6b16001fu &&  // cmp w0, w22
+                Word(im, off + 0x28u) == 0xb8423001u &&  // ldur w1, [x0, #0x23]
+                Word(im, off + 0x3cu) == 0xf81d83a0u &&  // stur x0, [x29, #-0x28]
+                Word(im, off + 0x40u) == 0xf9403f41u &&  // ldr x1, [x26, #0x78]
+                Word(im, off + 0x48u) == 0x6b16003fu &&  // cmp w1, w22
+                Word(im, off + 0x88u) == 0x362009e0u &&  // tbz w0, #4, +0x13c
+                Word(im, off + 0x8cu) == 0xf9403f40u &&  // ldr x0, [x26, #0x78]
+                Call(im, off + 0xc8u) == inst_find_fn &&
+                Word(im, off + 0xd0u) == 0x8b1c8021u &&  // add x1, x1, x28, lsl #32
+                Word(im, off + 0xd4u) == 0x37200061u &&  // tbnz w1, #4, +0xc
+                Word(im, off + 0xd8u) == 0xf85d83a0u &&  // ldur x0, [x29, #-0x28]
+                Word(im, off + 0xdcu) == 0x14000003u &&  // b +0xc
+                Word(im, off + 0xe0u) == 0xf85d83a0u &&  // ldur x0, [x29, #-0x28]
+                Word(im, off + 0xe4u) == 0x372006a0u) {  // tbnz w0, #4, +0xd4
+                const int32_t slot1 = LdrUimm64Off(Word(im, off + 0x44u), 1u, 1u);
+                const int32_t slot2 = LdrUimm64Off(Word(im, off + 0x90u), 0u, 0u);
+                const uint32_t w_fld = Word(im, off + 0xccu);
+                const int32_t fld = IsLdurW(w_fld, 0u, 1u)
+                    ? kh::arm64::DecodeSignedImm9(w_fld)
+                    : -1;
+                if (slot1 > 0 && slot1 == slot2 && (slot1 & 7) == 0 &&
+                    slot1 <= 0x7ff8 && ValidBoolField(fld)) {
+                    gmsm_slot_word =
+                        0xf9400210u | (static_cast<uint32_t>(slot1 >> 3) << 10u);
+                    gmsm_field_word =
+                        0xb8400210u | ((static_cast<uint32_t>(fld) & 0x1ffu) << 12u);
+                    ++gmsm_hits;
+                }
             }
 
             if ((w0 & 0xfc000000u) != 0x94000000u || Call(im, off) != fold_large_fn) continue;
@@ -708,7 +749,8 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
                 ++cancel_uninstall_hits;
             }
 
-            // B3. GestureTouchEventTracker.getSafeAreaHeight (22/22).
+            // B3. GestureTouchEventTracker.getSafeAreaHeight (22/22) +
+            // B13. GlobalHotseatWindowManager.isDockGestureEnabled (called at +0x40).
             if (w_next == 0x37200280u &&              // tbnz w0, #4, +0x50
                 Word(im, off + 0x08u) == 0xf9403f40u &&  // ldr x0, [x26, #0x78]
                 Word(im, off + 0x44u) == 0x37200080u &&  // tbnz w0, #4, +0x10 (after isDockGestureEnabled)
@@ -720,6 +762,22 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
                     safe_area = off + 4u;
                     hwm_static_off = so;
                     ++safe_area_hits;
+                    const size_t dg_fn = Call(im, off + 0x40u);
+                    if (dg_fn != 0u &&
+                        Word(im, dg_fn + 0x00u) == kPrologue0 &&
+                        Word(im, dg_fn + 0x04u) == kPrologue1 &&
+                        Word(im, dg_fn + 0x08u) == 0xd10041efu &&  // sub x15, x15, #0x10
+                        Word(im, dg_fn + 0x0cu) == 0xb840f020u &&  // ldur w0, [x1, #0xf]
+                        Word(im, dg_fn + 0x10u) == 0x8b1c8000u &&  // add x0, x0, x28, lsl #32
+                        Word(im, dg_fn + 0x14u) == 0x37200440u &&  // tbnz w0, #4, +0x88
+                        Word(im, dg_fn + 0x30u) == 0xf9402370u &&  // ldr x16, [x27, #0x40] (sentinel)
+                        Word(im, dg_fn + 0x9cu) == 0x9100c2c0u &&  // add x0, x22, #0x30 (return false)
+                        Word(im, dg_fn + 0xa0u) == 0xaa1d03efu &&  // mov x15, x29
+                        Word(im, dg_fn + 0xa4u) == 0xa8c179fdu &&  // ldp x29, x30, [x15], #0x10
+                        Word(im, dg_fn + 0xa8u) == kRet) {
+                        dock_gest = dg_fn + 0x14u;
+                        ++dock_gest_hits;
+                    }
                 }
             }
 
@@ -1128,6 +1186,12 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     } else if (qs_set_hits != 1u) {
         Fail(floating_why, qs_set_hits ? "ambiguous GestureGlobalController.isQuickSwitching="
                                        : "missing GestureGlobalController.isQuickSwitching=");
+    } else if (dock_gest_hits != 1u) {
+        Fail(floating_why, dock_gest_hits ? "ambiguous GlobalHotseatWindowManager.isDockGestureEnabled"
+                                          : "missing GlobalHotseatWindowManager.isDockGestureEnabled");
+    } else if (gmsm_hits != 1u) {
+        Fail(floating_why, gmsm_hits ? "ambiguous _GestureModeHomeWidgetState.onTapDown"
+                                     : "missing _GestureModeHomeWidgetState.onTapDown");
     } else if (non_gest_hits > 1u) {
         Fail(floating_why, "ambiguous GestureModeAppWidgetState._isPadNonGestureTouch");
     } else if (vel_enabled_hits > 1u) {
@@ -1161,6 +1225,9 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
         out.floating.vel_enabled = vel_enabled;
         out.floating.vel_enabled_skip = vel_enabled_skip;
         out.floating.vel_enabled_word = vel_enabled_word;
+        out.floating.dock_gest = dock_gest;
+        out.floating.gmsm_slot_word = gmsm_slot_word;
+        out.floating.gmsm_field_word = gmsm_field_word;
     }
 
     return out;

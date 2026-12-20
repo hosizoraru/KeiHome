@@ -33,6 +33,9 @@ struct PadDockFloatingSites {
     size_t vel_enabled = 0;          // Optional (1029+) B12: GestureAnimVelocityTracker.isEnabled tbnz w2, #4, skip
     size_t vel_enabled_skip = 0;
     uint32_t vel_enabled_word = 0;
+    size_t dock_gest = 0;            // B13: GlobalHotseatWindowManager.isDockGestureEnabled + 0x14 (tbnz w0, #4, +0x88)
+    uint32_t gmsm_slot_word = 0;     // Encoded: ldr x16, [x16, #GestureModeStateManager._instance]
+    uint32_t gmsm_field_word = 0;    // Encoded: ldur w16, [x16, #shouldShowGestureModeAppWidget]
 
     explicit operator bool() const {
         const bool non_gest_ok =
@@ -47,6 +50,7 @@ struct PadDockFloatingSites {
                track_anim &&
                qs_horiz && qs_horiz_proceed && qs_horiz_word &&
                qs_set && qs_set_skip && qs_set_word &&
+               dock_gest && gmsm_slot_word && gmsm_field_word &&
                non_gest_ok && vel_ok;
     }
 };

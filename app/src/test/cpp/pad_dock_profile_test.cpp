@@ -139,10 +139,10 @@ int main(int argc, char** argv) {
                 sites.floating.addon_init, sites.floating.create_window, sites.floating.safe_area,
                 sites.floating.skip_pre_start, sites.floating.start_app_mode,
                 sites.floating.dock_exists, sites.floating.has_floating, sites.floating.track_anim,
-                sites.floating.qs_horiz, sites.floating.qs_set,
+                sites.floating.qs_horiz, sites.floating.qs_set, sites.floating.dock_gest,
             };
             size_t phase_a_n = 26u;
-            size_t phase_b_n = 10u;
+            size_t phase_b_n = 11u;
             if (sites.hit_test != 0u) {
                 all.push_back(sites.hit_test);
                 ++phase_a_n;
@@ -177,7 +177,7 @@ int main(int argc, char** argv) {
             for (size_t probe : {sites.floating.addon_init, sites.floating.create_window,
                                  sites.floating.safe_area, sites.floating.start_app_mode,
                                  sites.floating.has_floating, sites.floating.qs_horiz,
-                                 sites.floating.qs_set}) {
+                                 sites.floating.qs_set, sites.floating.dock_gest}) {
                 uint32_t saved = 0;
                 memcpy(&saved, mem.data() + probe, 4);
                 uint32_t zero = 0u;
@@ -193,9 +193,10 @@ int main(int argc, char** argv) {
             }
 
             ++resolved;
-            printf("OK: %s (sites=%zu floating=%zu ctrl=0x%zx b1=0x%zx b9=0x%zx b11=0x%zx b12=0x%zx)\n",
+            printf("OK: %s (sites=%zu floating=%zu ctrl=0x%zx b1=0x%zx b9=0x%zx b11=0x%zx b12=0x%zx b13=0x%zx)\n",
                    path, phase_a_n, phase_b_n, sites.ctrl_to, sites.floating.addon_init,
-                   sites.floating.qs_horiz, sites.floating.non_gest, sites.floating.vel_enabled);
+                   sites.floating.qs_horiz, sites.floating.non_gest, sites.floating.vel_enabled,
+                   sites.floating.dock_gest);
         }
     }
     printf("All %d Pad Dock fixture contracts verified\n", resolved);

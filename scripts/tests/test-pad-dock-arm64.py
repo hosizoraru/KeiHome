@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Unicorn ARM64 verification for all 39 pad_dock_bridge.S stubs (27 Phase A + 12 Phase B) + APK parity."""
+"""Unicorn ARM64 verification for all 40 pad_dock_bridge.S stubs (27 Phase A + 13 Phase B) + APK parity."""
 
 from pathlib import Path
 import hashlib
@@ -351,7 +351,52 @@ run_to_label("b11_non_gest", "b11_non_gest_skip", {1: FALSE_OBJ})
 run_to_label("b12_vel_enabled", "b12_vel_enabled_fall", {2: TRUE_OBJ})
 run_to_label("b12_vel_enabled", "b12_vel_enabled_skip", {2: FALSE_OBJ})
 
-# Active when floating_boot_active == 1: bypasses all 12 gates regardless of FALSE_OBJ!
+# B13. GlobalHotseatWindowManager.isDockGestureEnabled desktop guard:
+# Map Dart Thread (x26), field_table_values_ ([x26, #0x78]), ObjectPool (x27), and GestureModeStateManager object.
+DART_MEM = 0x50000
+vm.mem_map(DART_MEM, 0x30000)
+THREAD_PTR = 0x50000
+FIELD_TABLE = 0x54000
+POOL_PTR = 0x60000
+SENTINEL_OBJ = 0x30060
+GMSM_RAW = 0x64000
+GMSM_TAGGED = GMSM_RAW | 1  # Dart heap object pointer (low bit == 1)
+
+vm.mem_write(THREAD_PTR + 0x78, struct.pack("<Q", FIELD_TABLE))
+vm.mem_write(POOL_PTR + 0x40, struct.pack("<Q", SENTINEL_OBJ))
+
+for slot_off, fld_off in ((0x2DF0, 0x2F), (0x2800, 0x2B)):
+    slot_word = 0xF9400210 | ((slot_off >> 3) << 10)
+    fld_word = 0xB8400210 | ((fld_off & 0x1FF) << 12)
+    vm.mem_write(BASE + symbols["kh_pad_b13_gmsm_slot"], struct.pack("<I", slot_word))
+    vm.mem_write(BASE + symbols["kh_pad_b13_gmsm_field"], struct.pack("<I", fld_word))
+    vm.ctl_flush_tb()
+
+    # Inert when floating_boot_active == 0 (preserves NZCV and stock tbnz w0, #4):
+    set_state(1, 0x1FF, 0)
+    run_to_label("b13_dock_gest", "b13_dock_gest_fall", {0: TRUE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=True)
+    run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: FALSE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=True)
+
+    # Active when floating_boot_active == 1:
+    set_state(1, 0x1FF, 1)
+    # 1) !_isWindowReady (w0 == FALSE_OBJ) always returns false even if in-app:
+    vm.mem_write(FIELD_TABLE + slot_off, struct.pack("<Q", GMSM_TAGGED))
+    vm.mem_write(GMSM_TAGGED + fld_off, struct.pack("<I", TRUE_OBJ))
+    run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: FALSE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=True)
+    # 2) In-app mode (shouldShowGestureModeAppWidget == TRUE_OBJ): falls through to stock flow:
+    run_to_label("b13_dock_gest", "b13_dock_gest_fall", {0: TRUE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False)
+    # 3) Desktop / Recents mode (shouldShowGestureModeAppWidget == FALSE_OBJ): returns false!
+    vm.mem_write(GMSM_TAGGED + fld_off, struct.pack("<I", FALSE_OBJ))
+    run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: TRUE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False)
+    # 4) Null / uninitialized sentinel / untagged Smi / null field table: fail-safe returns false!
+    for bad_obj in (NULL_OBJ, SENTINEL_OBJ, GMSM_RAW):
+        vm.mem_write(FIELD_TABLE + slot_off, struct.pack("<Q", bad_obj))
+        run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: TRUE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False)
+    vm.mem_write(THREAD_PTR + 0x78, struct.pack("<Q", 0))
+    run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: TRUE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False)
+    vm.mem_write(THREAD_PTR + 0x78, struct.pack("<Q", FIELD_TABLE))
+
+# Active when floating_boot_active == 1: bypasses B1..B12 gates regardless of FALSE_OBJ!
 set_state(1, 0x1FF, 1)
 run_to_label("b1_addon_init", "b1_addon_init_proceed", {1: FALSE_OBJ})
 run_to_label("b2_create_win", "b2_create_win_proceed", {1: FALSE_OBJ})
@@ -366,4 +411,4 @@ run_to_label("b10_qs_set", "b10_qs_set_fall", {1: FALSE_OBJ})
 run_to_label("b11_non_gest", "b11_non_gest_fall", {1: FALSE_OBJ})
 run_to_label("b12_vel_enabled", "b12_vel_enabled_fall", {2: FALSE_OBJ})
 
-print(f"Pad Dock ARM64 bridge Unicorn verification passed (39 stubs, {len(code)} bytes <= 4096, inert + active + 512 option states)")
+print(f"Pad Dock ARM64 bridge Unicorn verification passed (40 stubs, {len(code)} bytes <= 4096, inert + active + 512 option states)")

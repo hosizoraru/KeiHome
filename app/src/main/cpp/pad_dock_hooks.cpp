@@ -52,6 +52,8 @@ extern const uint8_t kh_pad_b9_qs_horiz[], kh_pad_b9_qs_horiz_fall[], kh_pad_b9_
 extern const uint8_t kh_pad_b10_qs_set[], kh_pad_b10_qs_set_fall[], kh_pad_b10_qs_set_skip[];
 extern const uint8_t kh_pad_b11_non_gest[], kh_pad_b11_non_gest_fall[], kh_pad_b11_non_gest_skip[];
 extern const uint8_t kh_pad_b12_vel_enabled[], kh_pad_b12_vel_enabled_fall[], kh_pad_b12_vel_enabled_skip[];
+extern const uint8_t kh_pad_b13_dock_gest[], kh_pad_b13_gmsm_slot[], kh_pad_b13_gmsm_field[];
+extern const uint8_t kh_pad_b13_dock_gest_fall[], kh_pad_b13_dock_gest_false[];
 }
 
 namespace {
@@ -67,7 +69,7 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     const auto base = uintptr_t(image.base);
     constexpr size_t kRequiredPhaseASites = 26u;
     constexpr size_t kMaxPhaseASites = 27u;
-    constexpr size_t kMaxPhaseBSites = 12u;
+    constexpr size_t kMaxPhaseBSites = 13u;
     constexpr size_t kMaxSites = kMaxPhaseASites + kMaxPhaseBSites;
     const bool has_hit_test = s.hit_test != 0u;
     const size_t phase_a_count = has_hit_test ? kMaxPhaseASites : kRequiredPhaseASites;
@@ -134,6 +136,7 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
         push(bn++, base + s.floating.track_anim, 0x372003a1u, kh_pad_b8_track_anim);
         push(bn++, base + s.floating.qs_horiz, s.floating.qs_horiz_word, kh_pad_b9_qs_horiz);
         push(bn++, base + s.floating.qs_set, s.floating.qs_set_word, kh_pad_b10_qs_set);
+        push(bn++, base + s.floating.dock_gest, 0x37200440u, kh_pad_b13_dock_gest);
         if (has_non_gest) {
             push(bn++, base + s.floating.non_gest, s.floating.non_gest_word, kh_pad_b11_non_gest);
         }
@@ -175,6 +178,10 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     put_word(kh_pad_start_app_true, 0x910082c0u | (s.start_app_word & 0x1fu));
     put_word(kh_pad_start_app_orig, s.start_app_word);
     put_word(kh_pad_start_app_pre_orig, s.start_app_pre_word);
+    if (has_floating) {
+        put_word(kh_pad_b13_gmsm_slot, s.floating.gmsm_slot_word);
+        put_word(kh_pad_b13_gmsm_field, s.floating.gmsm_field_word);
+    }
 
     const auto link = [&](const uint8_t* label, uintptr_t target) {
         auto* p = code + Offset(label);
@@ -271,8 +278,10 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
             link(kh_pad_b9_qs_horiz_fall, sites[fb + 8u] + 4u) &&
             link(kh_pad_b9_qs_horiz_proceed, base + s.floating.qs_horiz_proceed) &&
             link(kh_pad_b10_qs_set_fall, sites[fb + 9u] + 4u) &&
-            link(kh_pad_b10_qs_set_skip, base + s.floating.qs_set_skip);
-        size_t opt_idx = fb + 10u;
+            link(kh_pad_b10_qs_set_skip, base + s.floating.qs_set_skip) &&
+            link(kh_pad_b13_dock_gest_fall, sites[fb + 10u] + 4u) &&
+            link(kh_pad_b13_dock_gest_false, sites[fb + 10u] + 0x88u);
+        size_t opt_idx = fb + 11u;
         if (linked_b && has_non_gest) {
             linked_b = link(kh_pad_b11_non_gest_fall, sites[opt_idx] + 4u) &&
                        link(kh_pad_b11_non_gest_skip, base + s.floating.non_gest_skip);

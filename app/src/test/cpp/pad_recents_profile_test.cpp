@@ -178,6 +178,7 @@ int main(int argc, char** argv) {
                 dock_sites.push_back(dock.floating.track_anim);
                 dock_sites.push_back(dock.floating.qs_horiz);
                 dock_sites.push_back(dock.floating.qs_set);
+                dock_sites.push_back(dock.floating.dock_gest);
                 if (dock.floating.non_gest != 0u) dock_sites.push_back(dock.floating.non_gest);
                 if (dock.floating.vel_enabled != 0u) dock_sites.push_back(dock.floating.vel_enabled);
             }

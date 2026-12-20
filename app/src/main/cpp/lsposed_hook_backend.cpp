@@ -21,7 +21,7 @@ namespace {
 constexpr char kLogTag[] = "KeiHomeLspMadvise";
 constexpr char kHyperRuntimeName[] = "libhyper_os_flutter.so";
 constexpr size_t kMaxSegments = 16u;
-constexpr size_t kMaxProtectedPages = 256u;
+constexpr size_t kMaxProtectedPages = 512u;
 constexpr size_t kMaxPltSlots = 16u;
 constexpr size_t kMaxMadviseSlots = 8u;
 constexpr size_t kMaxSymbols = 1u << 24;
@@ -770,6 +770,139 @@ int PatchArm64Instruction(void* target, uint32_t expected,
     }
     pthread_mutex_unlock(&g_code_patch_mutex);
     return kHookFailed;
+}
+
+int PatchArm64InstructionsBatch(const uintptr_t* sites, const uint32_t* expected,
+                                const uint32_t* replacements, size_t count) {
+    if (count == 0u) return kHookSuccess;
+    constexpr size_t kMaxBatchSites = 256u;
+    if (sites == nullptr || expected == nullptr || replacements == nullptr ||
+            count > kMaxBatchSites || !EnsureLsposedMadviseGuard()) {
+        return kHookFailed;
+    }
+
+    const size_t page_size = PageSize();
+    uintptr_t unique_pages[kMaxBatchSites]{};
+    int page_prots[kMaxBatchSites]{};
+    size_t site_page_idx[kMaxBatchSites]{};
+    size_t page_count = 0u;
+
+    for (size_t i = 0u; i < count; ++i) {
+        const uintptr_t addr = sites[i];
+        if (addr == 0u || (addr & (sizeof(uint32_t) - 1u)) != 0u) return kHookFailed;
+        const uintptr_t page = PageStart(addr);
+        size_t p = 0u;
+        for (; p < page_count; ++p) {
+            if (unique_pages[p] == page) break;
+        }
+        if (p == page_count) {
+            unique_pages[page_count] = page;
+            page_prots[page_count] = -1;
+            ++page_count;
+        }
+        site_page_idx[i] = p;
+    }
+
+    pthread_mutex_lock(&g_code_patch_mutex);
+
+    FILE* maps = fopen("/proc/self/maps", "re");
+    if (maps == nullptr) {
+        pthread_mutex_unlock(&g_code_patch_mutex);
+        return kHookFailed;
+    }
+    char line[768]{};
+    size_t remaining = page_count;
+    while (remaining > 0u && fgets(line, sizeof(line), maps) != nullptr) {
+        if (strchr(line, '\n') == nullptr) {
+            int ch;
+            while ((ch = fgetc(maps)) != '\n' && ch != EOF) {}
+        }
+        unsigned long long begin = 0u;
+        unsigned long long end = 0u;
+        char permissions[5]{};
+        if (sscanf(line, "%llx-%llx %4s", &begin, &end, permissions) != 3) {
+            continue;
+        }
+        const int prot = (permissions[0] == 'r' ? PROT_READ : 0) |
+                (permissions[1] == 'w' ? PROT_WRITE : 0) |
+                (permissions[2] == 'x' ? PROT_EXEC : 0);
+        for (size_t p = 0u; p < page_count; ++p) {
+            if (page_prots[p] >= 0) continue;
+            if (unique_pages[p] >= begin && unique_pages[p] < end) {
+                page_prots[p] = prot;
+                --remaining;
+            }
+        }
+    }
+    fclose(maps);
+
+    if (remaining > 0u) {
+        pthread_mutex_unlock(&g_code_patch_mutex);
+        return kHookFailed;
+    }
+    for (size_t p = 0u; p < page_count; ++p) {
+        if ((page_prots[p] & PROT_EXEC) == 0 || !AddProtectedPage(unique_pages[p])) {
+            pthread_mutex_unlock(&g_code_patch_mutex);
+            return kHookFailed;
+        }
+    }
+
+    bool needs_write[kMaxBatchSites]{};
+    for (size_t i = 0u; i < count; ++i) {
+        uint32_t current = 0u;
+        memcpy(&current, reinterpret_cast<const void*>(sites[i]), sizeof(current));
+        if (current == replacements[i]) continue;
+        if (current != expected[i]) {
+            pthread_mutex_unlock(&g_code_patch_mutex);
+            return kHookFailed;
+        }
+        needs_write[i] = true;
+    }
+
+    for (size_t p = 0u; p < page_count; ++p) {
+        uintptr_t min_addr = UINTPTR_MAX;
+        uintptr_t max_addr = 0u;
+        for (size_t i = 0u; i < count; ++i) {
+            if (!needs_write[i] || site_page_idx[i] != p) continue;
+            if (sites[i] < min_addr) min_addr = sites[i];
+            if (sites[i] > max_addr) max_addr = sites[i];
+        }
+        if (min_addr == UINTPTR_MAX) continue;
+
+        const uintptr_t page = unique_pages[p];
+        const int prot = page_prots[p];
+        if (mprotect(reinterpret_cast<void*>(page), page_size, prot | PROT_WRITE) != 0) {
+            pthread_mutex_unlock(&g_code_patch_mutex);
+            return kHookFailed;
+        }
+        for (size_t i = 0u; i < count; ++i) {
+            if (!needs_write[i] || site_page_idx[i] != p) continue;
+            __atomic_store_n(reinterpret_cast<uint32_t*>(sites[i]), replacements[i],
+                             __ATOMIC_RELEASE);
+        }
+        __builtin___clear_cache(
+            reinterpret_cast<char*>(min_addr),
+            reinterpret_cast<char*>(max_addr) + sizeof(uint32_t));
+        if (mprotect(reinterpret_cast<void*>(page), page_size, prot) != 0) {
+            for (size_t i = 0u; i < count; ++i) {
+                if (!needs_write[i] || site_page_idx[i] != p) continue;
+                __atomic_store_n(reinterpret_cast<uint32_t*>(sites[i]), expected[i],
+                                 __ATOMIC_RELEASE);
+            }
+            __builtin___clear_cache(
+                reinterpret_cast<char*>(min_addr),
+                reinterpret_cast<char*>(max_addr) + sizeof(uint32_t));
+            if (mprotect(reinterpret_cast<void*>(page), page_size, prot) != 0) {
+                __android_log_print(ANDROID_LOG_ERROR, kLogTag,
+                                    "failed to restore code page protection in batch");
+            }
+            pthread_mutex_unlock(&g_code_patch_mutex);
+            return kHookFailed;
+        }
+    }
+
+    pthread_mutex_unlock(&g_code_patch_mutex);
+    return kHookSuccess;
 }
 
 int RemoveInlineHook(void* target) {

@@ -695,9 +695,10 @@ bool CommitCarouselIdleCommand(PolicyState* state, const RequestHeader& header, 
     return true;
 }
 bool CommitPadDockCommand(PolicyState*, const RequestHeader& header, uint64_t) {
-    // Live sub-options update atomically without flipping boot_active mid-process.
+    // Live sub-options (bits 1..7) update atomically without flipping boot_active mid-process;
+    // ignore boot-latched bits (bit 0 enabled / bit 8 floating) so toggling them does not churn Dock glass.
     const uint32_t previous = __atomic_exchange_n(&kh_pad_dock_options, header.foreground, __ATOMIC_ACQ_REL);
-    if (previous != header.foreground &&
+    if (((previous ^ header.foreground) & 0xfeu) != 0u &&
             __atomic_load_n(&kh_pad_dock_boot_active, __ATOMIC_ACQUIRE) == 1u &&
             __atomic_load_n(&kh_dock_glass_installed, __ATOMIC_ACQUIRE) == 1u) {
         __atomic_fetch_add(&kh_dock_glass_revision, uint64_t{1}, __ATOMIC_ACQ_REL);
@@ -1179,6 +1180,9 @@ bool HandleConnection(ServerState* server, int fd, uint64_t accepted_at) {
     }
 #endif
     BufferedSocketReader reader(fd, &server->policies);
+    bool accepted_any = false;
+    bool rejected = false;
+    bool capability_changed = false;
     for (;;) {
         const uint64_t idle_start = NowNs();
         if (idle_start == 0u) break;
@@ -1203,12 +1207,20 @@ bool HandleConnection(ServerState* server, int fd, uint64_t accepted_at) {
         WriteLe32(ack, kNativeMonetMagic);
         WriteLe32(ack + 4u, kNativeMonetProtocolVersion);
         WriteLe32(ack + 8u, accepted ? 0u : 1u);
+        if (!accepted) rejected = true;
+        else accepted_any = true;
         if (!Transfer(fd, ack, sizeof(ack), deadline, &server->policies) || !accepted) break;
         // Close after ACK if a lazy library (e.g. librust_maml_sdk) installed new hooks so the
         // next connection advertises the updated capability bitmask immediately.
-        if (GreetingCapabilities() != advertised_capabilities) break;
+        if (GreetingCapabilities() != advertised_capabilities) {
+            capability_changed = true;
+            break;
+        }
     }
-    return true;
+    if (rejected) return false;
+    if (accepted_any || capability_changed) return true;
+    const uint64_t ended_at = NowNs();
+    return ended_at > accepted_at && (ended_at - accepted_at) >= 250u * kNanosecondsPerMs;
 }
 
 void* PolicyWorker(void* data) {
@@ -1337,47 +1349,71 @@ uint32_t FetchPadDockBootstrapConfig() {
     if (!IsLauncherProcess()) return 0u;
     constexpr transaction_code_t kPadDockBootstrap = 0x4b484eu;
     constexpr int32_t kBootstrapRequestKind = 2;
-    ChannelStage stage = kChannelNoService;
-    AIBinder* service = AcquireAssociatedPackageBinder(&stage);
-    if (service == nullptr) {
-        __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
-                "Pad Dock bootstrap unavailable (stage=%d); defaulting off", int(stage));
-        return 0u;
-    }
-    uint32_t result = 0u;
-    AParcel* request = nullptr;
-    AParcel* reply = nullptr;
-    binder_status_t code = STATUS_UNKNOWN_ERROR;
-    if ((code = AIBinder_prepareTransaction(service, &request)) == STATUS_OK &&
-            (code = AParcel_writeInt32(request, kNativeMonetMagic)) == STATUS_OK &&
-            (code = AParcel_writeInt32(request, kNativeMonetProtocolVersion)) == STATUS_OK &&
-            (code = AParcel_writeInt32(request, static_cast<int32_t>(getuid()))) == STATUS_OK &&
-            (code = AParcel_writeInt32(request, kBootstrapRequestKind)) == STATUS_OK &&
-            (code = AIBinder_transact(service, kPadDockBootstrap, &request, &reply, 0)) == STATUS_OK) {
-        int32_t exception = -1, magic = 0, version = 0, status = -1, options = 0;
-        if (AParcel_readInt32(reply, &exception) == STATUS_OK && exception == 0 &&
-                AParcel_readInt32(reply, &magic) == STATUS_OK &&
-                static_cast<uint32_t>(magic) == kNativeMonetMagic &&
-                AParcel_readInt32(reply, &version) == STATUS_OK &&
-                version == kNativeMonetProtocolVersion &&
-                AParcel_readInt32(reply, &status) == STATUS_OK &&
-                status == 0 &&
-                AParcel_readInt32(reply, &options) == STATUS_OK &&
-                ValidPadDockOptions(static_cast<uint32_t>(options))) {
-            result = static_cast<uint32_t>(options);
+    constexpr int kMaxAttempts = 3;
+    constexpr long kBackoffNs[kMaxAttempts] = {50L * 1000000L, 100L * 1000000L, 0L};
+
+    for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
+        ChannelStage stage = kChannelNoService;
+        AIBinder* service = AcquireAssociatedPackageBinder(&stage);
+        if (service == nullptr) {
+            if (stage == kChannelNoService && attempt + 1 < kMaxAttempts) {
+                timespec delay{0, kBackoffNs[attempt]};
+                nanosleep(&delay, nullptr);
+                continue;
+            }
+            __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
+                    "Pad Dock bootstrap unavailable (stage=%d); defaulting off", int(stage));
+            return 0u;
+        }
+        uint32_t result = 0u;
+        bool retryable_busy = false;
+        AParcel* request = nullptr;
+        AParcel* reply = nullptr;
+        binder_status_t code = STATUS_UNKNOWN_ERROR;
+        if ((code = AIBinder_prepareTransaction(service, &request)) == STATUS_OK &&
+                (code = AParcel_writeInt32(request, kNativeMonetMagic)) == STATUS_OK &&
+                (code = AParcel_writeInt32(request, kNativeMonetProtocolVersion)) == STATUS_OK &&
+                (code = AParcel_writeInt32(request, static_cast<int32_t>(getuid()))) == STATUS_OK &&
+                (code = AParcel_writeInt32(request, kBootstrapRequestKind)) == STATUS_OK &&
+                (code = AIBinder_transact(service, kPadDockBootstrap, &request, &reply, 0)) == STATUS_OK) {
+            int32_t exception = -1, magic = 0, version = 0, status = -1, options = 0;
+            if (AParcel_readInt32(reply, &exception) == STATUS_OK && exception == 0 &&
+                    AParcel_readInt32(reply, &magic) == STATUS_OK &&
+                    static_cast<uint32_t>(magic) == kNativeMonetMagic &&
+                    AParcel_readInt32(reply, &version) == STATUS_OK &&
+                    version == kNativeMonetProtocolVersion &&
+                    AParcel_readInt32(reply, &status) == STATUS_OK) {
+                if (status == 0 &&
+                        AParcel_readInt32(reply, &options) == STATUS_OK &&
+                        ValidPadDockOptions(static_cast<uint32_t>(options))) {
+                    result = static_cast<uint32_t>(options);
+                } else if (status == kBrokerStatusBusy && attempt + 1 < kMaxAttempts) {
+                    retryable_busy = true;
+                } else {
+                    __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
+                            "Pad Dock bootstrap reply rejected (exc=%d status=%d opts=0x%x)",
+                            exception, status, options);
+                }
+            } else {
+                __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
+                        "Pad Dock bootstrap reply rejected (exc=%d status=%d opts=0x%x)",
+                        exception, status, options);
+            }
         } else {
             __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
-                    "Pad Dock bootstrap reply rejected (exc=%d status=%d opts=0x%x)",
-                    exception, status, options);
+                    "Pad Dock bootstrap transact failed (code=%d); defaulting off", int(code));
         }
-    } else {
-        __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
-                "Pad Dock bootstrap transact failed (code=%d); defaulting off", int(code));
+        if (request != nullptr) AParcel_delete(request);
+        if (reply != nullptr) AParcel_delete(reply);
+        AIBinder_decStrong(service);
+        if (retryable_busy) {
+            timespec delay{0, kBackoffNs[attempt]};
+            nanosleep(&delay, nullptr);
+            continue;
+        }
+        return result;
     }
-    if (request != nullptr) AParcel_delete(request);
-    if (reply != nullptr) AParcel_delete(reply);
-    AIBinder_decStrong(service);
-    return result;
+    return 0u;
 #else
     return 0u;
 #endif

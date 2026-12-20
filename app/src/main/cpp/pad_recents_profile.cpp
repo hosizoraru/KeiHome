@@ -57,17 +57,29 @@ int32_t LdrUimm64Off(uint32_t word, uint32_t rn, uint32_t rt) {
     return static_cast<int32_t>(((word >> 10u) & 0xfffu) * 8u);
 }
 
-size_t FunctionEnd(const IconHighlightImage& im, size_t fn, size_t max_len) {
-    for (size_t d = 8u; d + 8u <= max_len; d += 4u) {
-        if (Word(im, fn + d) == kPrologue0 && Word(im, fn + d + 4u) == kPrologue1) {
-            return fn + d;
-        }
-    }
-    return fn + max_len;
+size_t FunctionEnd(const Arm64DartEntryIndex& im, size_t fn, size_t max_len) {
+    return im.FunctionEnd(fn, max_len);
 }
 
-bool BodyHasCall(const IconHighlightImage& im, size_t fn, size_t end, size_t target,
+bool BodyHasCall(const Arm64DartEntryIndex& im, size_t fn, size_t end, size_t target,
                  size_t* first_site = nullptr) {
+    if (target == 0u || (target & 3u) != 0u || (fn & 3u) != 0u || end <= fn + 8u) return false;
+    const size_t limit = im.ExecutableRangeEnd(fn + 8u);
+    if (limit >= end) {
+        const auto* base = im.base;
+        for (size_t at = fn + 8u; at < end; at += 4u) {
+            const ptrdiff_t diff = static_cast<ptrdiff_t>(target) - static_cast<ptrdiff_t>(at);
+            if (diff < -0x08000000 || diff >= 0x08000000) continue;
+            const uint32_t want = 0x94000000u | (static_cast<uint32_t>(diff >> 2) & 0x03ffffffu);
+            uint32_t w = 0u;
+            memcpy(&w, base + at, sizeof(w));
+            if (w == want) {
+                if (first_site) *first_site = at;
+                return true;
+            }
+        }
+        return false;
+    }
     for (size_t at = fn + 8u; at < end; at += 4u) {
         if (Call(im, at) == target) {
             if (first_site) *first_site = at;
@@ -77,8 +89,22 @@ bool BodyHasCall(const IconHighlightImage& im, size_t fn, size_t end, size_t tar
     return false;
 }
 
-size_t BodyCallCount(const IconHighlightImage& im, size_t fn, size_t end, size_t target) {
+size_t BodyCallCount(const Arm64DartEntryIndex& im, size_t fn, size_t end, size_t target) {
+    if (target == 0u || (target & 3u) != 0u || (fn & 3u) != 0u || end <= fn + 8u) return 0u;
     size_t count = 0u;
+    const size_t limit = im.ExecutableRangeEnd(fn + 8u);
+    if (limit >= end) {
+        const auto* base = im.base;
+        for (size_t at = fn + 8u; at < end; at += 4u) {
+            const ptrdiff_t diff = static_cast<ptrdiff_t>(target) - static_cast<ptrdiff_t>(at);
+            if (diff < -0x08000000 || diff >= 0x08000000) continue;
+            const uint32_t want = 0x94000000u | (static_cast<uint32_t>(diff >> 2) & 0x03ffffffu);
+            uint32_t w = 0u;
+            memcpy(&w, base + at, sizeof(w));
+            if (w == want) ++count;
+        }
+        return count;
+    }
     for (size_t at = fn + 8u; at < end; at += 4u) {
         if (Call(im, at) == target) ++count;
     }
@@ -164,7 +190,7 @@ bool AddStore(PadRecentsSites* out, const PadRecentsStoreSite& st, const char** 
 
 PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char** why) {
     if (why) *why = nullptr;
-    const IconHighlightImage& im = index;
+    const Arm64DartEntryIndex& im = index;
     if (!ValidateArm64DartImage(im)) {
         Fail(why, "invalid Dart image");
         return {};
@@ -1451,15 +1477,17 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
             ++on_scene_start_hits;
         }
         if (va != extra_vert_fn &&
-            (w8 == 0xd10041efu || w8 == 0xd10061efu) &&
-            BodyHasCall(im, va, FunctionEnd(im, va, 0x240u), flight_scroll_delta_fn) &&
-            BodyHasCall(im, va, FunctionEnd(im, va, 0x240u), stacked_local_dx_fn)) {
-            PadRecentsBranchSite br{};
-            if (FindIsPadBranch(im, va, va + 0x20u, va + 0xa0u, off_is_pad, dc_slot, inst_find_fn,
-                                kTbnzOp, false, &br) &&
-                br.word == 0x37200241u) {
-                extra_horiz_site = br;
-                ++extra_horiz_hits;
+            (w8 == 0xd10041efu || w8 == 0xd10061efu)) {
+            const size_t h_end = FunctionEnd(im, va, 0x240u);
+            if (BodyHasCall(im, va, h_end, flight_scroll_delta_fn) &&
+                BodyHasCall(im, va, h_end, stacked_local_dx_fn)) {
+                PadRecentsBranchSite br{};
+                if (FindIsPadBranch(im, va, va + 0x20u, va + 0xa0u, off_is_pad, dc_slot, inst_find_fn,
+                                    kTbnzOp, false, &br) &&
+                    br.word == 0x37200241u) {
+                    extra_horiz_site = br;
+                    ++extra_horiz_hits;
+                }
             }
         }
         return true;
@@ -1523,10 +1551,12 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
         const auto& rng = im.ranges[r];
         if (!rng.executable || rng.end <= rng.begin + 16u) continue;
         for (size_t va = (rng.begin + 3u) & ~size_t(3u); va + 16u <= rng.end; va += 4u) {
-            if (Word(im, va) == 0x910082c2u &&      // add x2, x22, #0x20
-                Word(im, va + 4u) == set_start_w1 &&  // stur w2, [x1, #off_recents_start]
-                Word(im, va + 8u) == kMovX0Null &&
-                Word(im, va + 12u) == kRet) {
+            uint32_t words[4];
+            memcpy(words, im.base + va, sizeof(words));
+            if (words[0] == 0x910082c2u &&      // add x2, x22, #0x20
+                words[1] == set_start_w1 &&     // stur w2, [x1, #off_recents_start]
+                words[2] == kMovX0Null &&
+                words[3] == kRet) {
                 set_recents_start_fn = va;
                 ++set_recents_start_hits;
             }

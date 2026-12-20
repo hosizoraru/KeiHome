@@ -7,6 +7,7 @@
 
 #include <android/log.h>
 #include <link.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/mman.h>
@@ -24,7 +25,8 @@ constexpr char kTargetLibrary[] = "libapp_launcher.so";
 constexpr size_t kMaxImageSpan = 128u * 1024u * 1024u;
 constexpr size_t kMaxSegments = 16u;
 
-uint32_t g_installed = 0u;  // 0 idle, 1 installing, 2 installed, 3 disabled
+uint32_t g_installed = 0u;  // 0 idle, 2 installed, 3 disabled
+pthread_mutex_t g_install_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 size_t Offset(const uint8_t* label) {
     return uintptr_t(label) - uintptr_t(kh_top_task_guard_start);
@@ -121,29 +123,16 @@ bool VerifySegmentsMapped(MappedRange* segments, size_t count) {
     return true;
 }
 
-}  // namespace
-
-void InstallTopTaskGuard() {
-    uint32_t expected = 0u;
-    if (!__atomic_compare_exchange_n(&g_installed, &expected, uint32_t{1},
-                                     false, __ATOMIC_ACQ_REL,
-                                     __ATOMIC_ACQUIRE)) {
-        return;
-    }
-
-    LauncherImage loaded{};
-    dl_iterate_phdr(FindLauncherImage, &loaded);
-    if (loaded.matches == 0u) {
-        __atomic_store_n(&g_installed, uint32_t{0}, __ATOMIC_RELEASE);
-        return;
-    }
+void InstallTopTaskGuardLocked() {
+    if (__atomic_load_n(&g_installed, __ATOMIC_ACQUIRE) >= 2u) return;
 
     // Defer until libhyper_os_flutter.so is loaded so PatchArm64Instruction can
     // register the patched code page under the MADV_DONTNEED guard.
-    if (!EnsureLsposedMadviseGuard()) {
-        __atomic_store_n(&g_installed, uint32_t{0}, __ATOMIC_RELEASE);
-        return;
-    }
+    if (!EnsureLsposedMadviseGuard()) return;
+
+    LauncherImage loaded{};
+    dl_iterate_phdr(FindLauncherImage, &loaded);
+    if (loaded.matches == 0u) return;
 
     const char* why = "missing or duplicate libapp_launcher.so";
     TopTaskGuardProfile profile{};
@@ -217,6 +206,15 @@ void InstallTopTaskGuard() {
                         "top_task_guard installed: site=%p unlock=%p",
                         reinterpret_cast<void*>(site),
                         reinterpret_cast<void*>(unlock));
+}
+
+}  // namespace
+
+void InstallTopTaskGuard() {
+    if (__atomic_load_n(&g_installed, __ATOMIC_ACQUIRE) >= 2u) return;
+    if (pthread_mutex_lock(&g_install_mutex) != 0) return;
+    InstallTopTaskGuardLocked();
+    pthread_mutex_unlock(&g_install_mutex);
 }
 #else
 void InstallTopTaskGuard() {}

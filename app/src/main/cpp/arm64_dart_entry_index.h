@@ -52,6 +52,54 @@ public:
 
     bool HasEntries() const { return entries_ != nullptr; }
 
+    size_t ExecutableRangeEnd(size_t at) const {
+        if (!ranges) return 0u;
+        for (size_t i = 0u; i < range_count; ++i) {
+            const auto& r = ranges[i];
+            if (r.executable && at >= r.begin && at < r.end) return r.end;
+        }
+        return 0u;
+    }
+
+    // Returns the offset of the next standard Dart frame prologue within
+    // [fn + 8, fn + max_len - 8], or fn + max_len if none exists.
+    // O(log N) over L2-resident entries_ when indexed, avoiding cold .text page reads.
+    size_t FunctionEnd(size_t fn, size_t max_len) const {
+        if (max_len < 16u || fn > size) return fn + max_len;
+        const size_t cap = fn + max_len;
+        if (entries_) {
+            const size_t min_at = fn + 8u;
+            const size_t max_at = cap - 8u;
+            size_t lo = 0u, hi = count_;
+            while (lo < hi) {
+                const size_t mid = lo + ((hi - lo) >> 1u);
+                if (entries_[mid].at < min_at) lo = mid + 1u;
+                else hi = mid;
+            }
+            if (lo < count_ && entries_[lo].at <= max_at) return entries_[lo].at;
+            return cap;
+        }
+        const size_t limit = ExecutableRangeEnd(fn + 8u);
+        if (limit >= 8u && limit > fn + 8u) {
+            const size_t scan_end = cap < limit ? cap : limit;
+            for (size_t at = fn + 8u; at + 8u <= scan_end; at += 4u) {
+                uint32_t words[2];
+                memcpy(words, base + at, sizeof(words));
+                if (words[0] == kFrame && words[1] == kFramePointer) return at;
+            }
+            if (scan_end == cap) return cap;
+        }
+        for (size_t d = 8u; d + 8u <= max_len; d += 4u) {
+            const size_t at = fn + d;
+            const size_t end = ExecutableRangeEnd(at);
+            if (end == 0u || at + 8u > end) continue;
+            uint32_t words[2];
+            memcpy(words, base + at, sizeof(words));
+            if (words[0] == kFrame && words[1] == kFramePointer) return at;
+        }
+        return cap;
+    }
+
     ~IndexedArm64Image() { Clear(); }
     IndexedArm64Image(const IndexedArm64Image&) = delete;
     IndexedArm64Image& operator=(const IndexedArm64Image&) = delete;

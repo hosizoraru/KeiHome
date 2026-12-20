@@ -56,7 +56,7 @@ kh_pad_start:
 // 1. HotseatLayerGetxController.to + 0x84: tbz w1, #4, pad_branch
 kh_pad_ctrl_to:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lctrl_to_pad
     tbz w1, #4, .Lctrl_to_pad
 kh_pad_ctrl_to_fall:
@@ -68,7 +68,7 @@ kh_pad_ctrl_to_pad:
 // 2. _HotseatLayerPadState._computeShouldShow + 0xf4: tbnz w4, #4, check_fold
 kh_pad_compute_show:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lcompute_show_true
     tbnz w4, #4, .Lcompute_show_check
 kh_pad_compute_show_true:
@@ -81,7 +81,7 @@ kh_pad_compute_show_check:
 // 3. HotseatLayer._shouldShowHotseatNormal + 0xec: tbz w2, #4, return_false
 kh_pad_show_normal:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lshow_normal_false
     tbz w2, #4, .Lshow_normal_false
 kh_pad_show_normal_fall:
@@ -93,7 +93,7 @@ kh_pad_show_normal_false:
 // 4. WorkspaceDataDispatcher.dispatchToHotseat isFold tbnz w1, #4, phone_only
 kh_pad_dispatch:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Ldispatch_fold
     tbnz w1, #4, .Ldispatch_phone
 kh_pad_dispatch_fold:
@@ -107,7 +107,7 @@ kh_pad_dispatch_phone:
 kh_pad_hs_is_pad:
     mov x29, x15
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, .Lhs_is_pad_orig
     add x0, x22, #0x20
     mov x15, x29
@@ -120,7 +120,7 @@ kh_pad_hs_is_pad_orig:
 // 6. DeviceConfigExtension|isPadModeDisplay + 0x08: sub x15, x15, #0x10
 kh_pad_dc_is_pad:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, 1f
     add x0, x22, #0x20
     mov x15, x29
@@ -133,7 +133,7 @@ kh_pad_dc_is_pad_resume:
 // 7. WidgetPositionUtil.isPadHotseatMode + 0x68: tbnz w1, #4, check_fold
 kh_pad_hotseat_mode:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lhotseat_mode_true
     tbnz w1, #4, .Lhotseat_mode_fold
 kh_pad_hotseat_mode_true:
@@ -146,7 +146,7 @@ kh_pad_hotseat_mode_fold:
 // 8. ShortcutIconWidget._isLargeScreenDockItem + 0x80: tbnz w0, #4, check_fold
 kh_pad_large_dock_item:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Llarge_dock_item_true
     tbnz w0, #4, .Llarge_dock_item_fold
 kh_pad_large_dock_item_true:
@@ -159,10 +159,10 @@ kh_pad_large_dock_item_fold:
 // 9. HotSeatsConstants2.itemSpacing + 0x0c: tbnz w0, #4, return_8
 kh_pad_item_spacing:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, 2f
     ldr x16, .Lopts_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     tbnz w16, #3, .Litem_spacing_8
     b .Litem_spacing_16
 2:  tbnz w0, #4, .Litem_spacing_8
@@ -176,10 +176,10 @@ kh_pad_item_spacing_8:
 // 10. HotSeatsConstants2.recommendMaxCount tbz w0, #4, pad_branch
 kh_pad_recommend_max:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, 3f
     ldr x16, .Lopts_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     ubfx x0, x16, #1, #2
     mov x15, x29
     ldp x29, x30, [x15], #0x10
@@ -194,10 +194,10 @@ kh_pad_recommend_max_pad:
 // 11. DockFunctionIconAdapter.shouldShowSearch + 0x08: sub x15, x15, #0x10
 kh_pad_show_search:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, 5f
     ldr x16, .Lopts_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     tbnz w16, #4, 4f
     add x0, x22, #0x30
     mov x15, x29
@@ -214,10 +214,10 @@ kh_pad_show_search_resume:
 // 12. DockFunctionIconAdapter.shouldShowXiaoai + 0x08: sub x15, x15, #0x8
 kh_pad_show_xiaoai:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, 7f
     ldr x16, .Lopts_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     tbnz w16, #5, 6f
     add x0, x22, #0x30
     mov x15, x29
@@ -234,7 +234,7 @@ kh_pad_show_xiaoai_resume:
 // 13. HomePageState._realBuild.<closure> isPad tbnz w1, #4, +0xa0 (dock folder closing slot)
 kh_pad_mount_closing:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lmount_closing_mount
     tbnz w1, #4, .Lmount_closing_skip
 kh_pad_mount_closing_mount:
@@ -247,7 +247,7 @@ kh_pad_mount_closing_skip:
 // 14. HomePageState._realBuild.<closure> isPad tbnz w1, #4, +0xa0 (normal z-order slot)
 kh_pad_mount_normal:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lmount_normal_mount
     tbnz w1, #4, .Lmount_normal_skip
 kh_pad_mount_normal_mount:
@@ -260,7 +260,7 @@ kh_pad_mount_normal_skip:
 // 15. _IconGestureWrapperState._handleDown tbnz w0, #4, skip (container-gated to -101..-106)
 kh_pad_handle_down:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lhandle_down_fall
     tbnz w0, #4, .Lhandle_down_skip
 kh_pad_handle_down_fall:
@@ -273,7 +273,7 @@ kh_pad_handle_down_skip:
 // 16. _IconGestureWrapperState._hitTestIconHot tbnz w0, #4, skip (optional 0308+, container-gated)
 kh_pad_hit_test:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lhit_test_fall
     tbnz w0, #4, .Lhit_test_skip
 kh_pad_hit_test_fall:
@@ -286,7 +286,7 @@ kh_pad_hit_test_skip:
 // 17. SfAnimIconPreloader._buildTag tbnz w0, #4, +0x4c (container-gated Dock_ Hero tag)
 kh_pad_build_tag:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lbuild_tag_fall
     tbnz w0, #4, .Lbuild_tag_skip
 kh_pad_build_tag_fall:
@@ -299,7 +299,7 @@ kh_pad_build_tag_skip:
 // 18. AppLauncherHelper.startApp ldur x<rt>, [x29, #-0x20] feeding BOTH isDock and isRecentDock checks
 kh_pad_start_app:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, .Lstart_app_inert
 kh_pad_start_app_true:
     add x0, x22, #0x20          // Installer patches rt to match ldur x<rt> (x0 or x4)
@@ -314,7 +314,7 @@ kh_pad_start_app_resume:
 // 19. AppLauncherHelper.startAppPreStartup ldur x2, [x29, #simm9] after BL isInFoldDeviceLargeScreenMode
 kh_pad_start_app_pre:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, .Lstart_app_pre_orig
     add x0, x22, #0x20
 .Lstart_app_pre_orig:
@@ -326,7 +326,7 @@ kh_pad_start_app_pre_resume:
 // 20. ShortcutMenuUtils.obtainCellWidth tbz w0, #4, +0x1c (container already verified in -101..-106)
 kh_pad_cell_width_fold:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lcell_width_fold_pad
     tbz w0, #4, .Lcell_width_fold_pad
 kh_pad_cell_width_fold_fall:
@@ -338,7 +338,7 @@ kh_pad_cell_width_fold_pad:
 // 21. ShortcutMenuUtils.obtainCellWidth tbnz w1, #4, +0x38 (select PadNew scaled cellWidth)
 kh_pad_cell_width_pad:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lcell_width_pad_fall
     tbnz w1, #4, .Lcell_width_pad_skip
 kh_pad_cell_width_pad_fall:
@@ -351,7 +351,7 @@ kh_pad_cell_width_pad_skip:
 // 22. UninstallDialogGetxController.getDragSourceForCancelUninstall tbnz w0, #4, +0x20
 kh_pad_cancel_uninstall:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lcancel_uninstall_pad
     tbnz w0, #4, .Lcancel_uninstall_phone
 kh_pad_cancel_uninstall_pad:
@@ -366,10 +366,10 @@ kh_pad_cancel_uninstall_phone:
 // d1 and NZCV are dead at entry (d1 overwritten by fmov #16.0); d4=scaledCellH, d6=scaledIcon.
 kh_pad_calc_height:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, .Lcalc_height_done
     ldr x16, .Lopts_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     ubfx w16, w16, #6, #2
     cmp w16, #3
     b.eq .Lcalc_height_done
@@ -396,10 +396,10 @@ kh_pad_calc_height_resume:
 // d3 and NZCV are dead at entry (immediately followed by BL Size allocator).
 kh_pad_calc_hpad:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, .Lcalc_hpad_done
     ldr x16, .Lopts_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     ubfx w16, w16, #6, #2
     cmp w16, #3
     b.eq .Lcalc_hpad_done
@@ -413,7 +413,7 @@ kh_pad_calc_hpad_resume:
 // 25. _IconGestureWrapperState._handlePanDown: tbnz w1, #4, skip (container-gated -101..-106)
 kh_pad_handle_pan_down:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lhandle_pan_down_fall
     tbnz w1, #4, .Lhandle_pan_down_skip
 kh_pad_handle_pan_down_fall:
@@ -426,7 +426,7 @@ kh_pad_handle_pan_down_skip:
 // 26. _LauncherOverlayWidgetState._getHotseatLayer #1: tbnz w1, #4, +0x0c (HotseatType.pad)
 kh_pad_ovl_hs_type:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lovl_hs_type_pad
     tbnz w1, #4, .Lovl_hs_type_normal
 kh_pad_ovl_hs_type_pad:
@@ -439,7 +439,7 @@ kh_pad_ovl_hs_type_normal:
 // 27. _LauncherOverlayWidgetState._getHotseatLayer #2: tbz w0, #4, shrink (skip duplicate Phone HotseatLayer)
 kh_pad_ovl_hs_skip:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lovl_hs_skip_take
     tbz w0, #4, .Lovl_hs_skip_take
 kh_pad_ovl_hs_skip_fall:
@@ -455,7 +455,7 @@ kh_pad_ovl_hs_skip_take:
 // is off (createHotseatWindow in B2 remains strictly gated by kh_pad_dock_floating_boot_active).
 kh_pad_b1_addon_init:
     ldr x16, .Lboot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lb1_proceed
     tbz w1, #4, .Lb1_proceed
 kh_pad_b1_addon_init_fall:
@@ -467,7 +467,7 @@ kh_pad_b1_addon_init_proceed:
 // B2. GlobalHotseatWindowManager.createHotseatWindow: tbz w1, #4, +0x20
 kh_pad_b2_create_win:
     ldr x16, .Lfloating_boot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lb2_proceed
     tbz w1, #4, .Lb2_proceed
 kh_pad_b2_create_win_fall:
@@ -479,7 +479,7 @@ kh_pad_b2_create_win_proceed:
 // B3. GestureTouchEventTracker.getSafeAreaHeight: tbnz w0, #4, +0x50
 kh_pad_b3_safe_area:
     ldr x16, .Lfloating_boot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lb3_fall
     tbnz w0, #4, .Lb3_skip
 kh_pad_b3_safe_area_fall:
@@ -492,7 +492,7 @@ kh_pad_b3_safe_area_skip:
 // B4. GestureModeAppWidgetState._shouldSkipPreStart: tbz w1, #4, check_range
 kh_pad_b4_skip_pre:
     ldr x16, .Lfloating_boot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lb4_check
     tbz w1, #4, .Lb4_check
 kh_pad_b4_skip_pre_fall:
@@ -504,7 +504,7 @@ kh_pad_b4_skip_pre_check:
 // B5. GestureModeAppWidgetState.startGestureAppMode: tbz w1, #4, defer_check
 kh_pad_b5_start_mode:
     ldr x16, .Lfloating_boot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lb5_defer
     tbz w1, #4, .Lb5_defer
 kh_pad_b5_start_mode_fall:
@@ -516,7 +516,7 @@ kh_pad_b5_start_mode_defer:
 // B6. RemoteAnimationManager.dockExists: tbnz w1, #4, +0x0c
 kh_pad_b6_dock_exists:
     ldr x16, .Lfloating_boot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lb6_fall
     tbnz w1, #4, .Lb6_skip
 kh_pad_b6_dock_exists_fall:
@@ -529,7 +529,7 @@ kh_pad_b6_dock_exists_skip:
 // B7. _dockHasFloatingWindow: tbnz w1, #4, fallback (+0x0c or +0x64)
 kh_pad_b7_has_floating:
     ldr x16, .Lfloating_boot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lb7_fall
     tbnz w1, #4, .Lb7_fallback
 kh_pad_b7_has_floating_fall:
@@ -542,7 +542,7 @@ kh_pad_b7_has_floating_fallback:
 // B8. FloatingDockAnimationTracker._shouldTrack: tbnz w1, #4, +0x74
 kh_pad_b8_track_anim:
     ldr x16, .Lfloating_boot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lb8_fall
     tbnz w1, #4, .Lb8_skip
 kh_pad_b8_track_anim_fall:
@@ -555,7 +555,7 @@ kh_pad_b8_track_anim_skip:
 // B9. GestureTouchEventTracker._isQuickSwitchHorizontalIntent: tbz w1, #4, +0x14
 kh_pad_b9_qs_horiz:
     ldr x16, .Lfloating_boot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lb9_proceed
     tbz w1, #4, .Lb9_proceed
 kh_pad_b9_qs_horiz_fall:
@@ -567,7 +567,7 @@ kh_pad_b9_qs_horiz_proceed:
 // B10. GestureGlobalController.isQuickSwitching=: tbnz w1, #4, skip
 kh_pad_b10_qs_set:
     ldr x16, .Lfloating_boot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lb10_fall
     tbnz w1, #4, .Lb10_skip
 kh_pad_b10_qs_set_fall:
@@ -580,7 +580,7 @@ kh_pad_b10_qs_set_skip:
 // B11. GestureModeAppWidgetState._isPadNonGestureTouch (optional 9209+): tbnz w1, #4, skip
 kh_pad_b11_non_gest:
     ldr x16, .Lfloating_boot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lb11_fall
     tbnz w1, #4, .Lb11_skip
 kh_pad_b11_non_gest_fall:
@@ -593,7 +593,7 @@ kh_pad_b11_non_gest_skip:
 // B12. GestureAnimVelocityTracker.isEnabled (optional 1029+): tbnz w2, #4, skip
 kh_pad_b12_vel_enabled:
     ldr x16, .Lfloating_boot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbnz w16, .Lb12_fall
     tbnz w2, #4, .Lb12_skip
 kh_pad_b12_vel_enabled_fall:
@@ -611,7 +611,7 @@ kh_pad_b12_vel_enabled_skip:
 kh_pad_b13_dock_gest:
     tbnz w0, #4, .Lb13_false
     ldr x16, .Lfloating_boot_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, .Lb13_fall
     ldr x16, [x26, #0x78]
     cbz x16, .Lb13_false

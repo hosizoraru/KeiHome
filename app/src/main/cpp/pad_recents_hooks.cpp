@@ -78,7 +78,6 @@ bool InstallPadRecents(const IconHighlightImage& image, const PadRecentsSites& s
     push(base + s.pad_ovl_vis, kPadOvlVisStoreWord, Offset(kh_pr_pad_ovl_vis));
     push(base + s.fold_clear_gate.site, s.fold_clear_gate.word, Offset(kh_pr_fold_clear_gate));
     push(base + s.fold_clear_coords, kMemInfoTopStoreWord, Offset(kh_pr_fold_clear_coords));
-    push(base + s.recents_dock_hide.site, s.recents_dock_hide.word, Offset(kh_pr_recents_dock_hide));
 
     const size_t branch_table_off = Offset(kh_pr_branch_table);
     for (size_t i = 0u; i < s.branch_count; ++i) {
@@ -89,6 +88,10 @@ bool InstallPadRecents(const IconHighlightImage& image, const PadRecentsSites& s
     for (size_t i = 0u; i < s.store_count; ++i) {
         push(base + s.stores[i].site, s.stores[i].word, store_table_off + i * kSlotBytes);
     }
+
+    // Keep recents_dock_hide last: its enabled==0 path actively takes belowScreen, so
+    // placing it at the end guarantees any partial failure earlier remains completely inert.
+    push(base + s.recents_dock_hide.site, s.recents_dock_hide.word, Offset(kh_pr_recents_dock_hide));
 
     for (size_t i = 0u; i < count; ++i) {
         if (kh::arm64::ReadWord(image, patch_sites[i] - base) != expected_words[i]) return false;
@@ -178,12 +181,8 @@ bool InstallPadRecents(const IconHighlightImage& image, const PadRecentsSites& s
     __atomic_store_n(&kh_pad_recents_revision, 0u, __ATOMIC_RELEASE);
     __atomic_store_n(&kh_pad_recents_applied, 0u, __ATOMIC_RELEASE);
 
-    for (size_t i = 0u; i < count; ++i) {
-        if (PatchArm64Instruction(reinterpret_cast<void*>(patch_sites[i]),
-                                  expected_words[i], entry_branches[i]) != kHookSuccess) {
-            if (i == 0u) munmap(code, page);
-            return false;
-        }
+    if (PatchArm64InstructionsBatch(patch_sites, expected_words, entry_branches, count) != kHookSuccess) {
+        return false;
     }
 
     __atomic_store_n(&kh_pad_recents_installed, 1u, __ATOMIC_RELEASE);

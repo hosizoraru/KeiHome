@@ -28,14 +28,14 @@ kh_pr_start:
 // Uniform 24-byte slot for tbz/tbnz branch sites (72 slots = 1728 bytes).
 // Layout per slot (installed dynamically from verified original instruction):
 //   +0x00: ldr x16, .Lenabled_ptr
-//   +0x04: ldar w16, [x16]
+//   +0x04: ldr w16, [x16]
 //   +0x08: cbnz w16, +8 (force_fall when on) / cbnz w16, +12 (force_take when on) / cbz w16, +12 (force_take when off)
 //   +0x0c: original tbz/tbnz w<rt>, #4, +8 (-> +0x14)
 //   +0x10: B (site + 4)
 //   +0x14: B target
 .macro pr_branch_slot
     ldr x16, .Lenabled_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     nop
     nop
     nop
@@ -45,14 +45,14 @@ kh_pr_start:
 // Uniform 24-byte slot for direct isPad bool store sites (4 slots = 96 bytes).
 // Layout per slot:
 //   +0x00: ldr x16, .Lenabled_ptr
-//   +0x04: ldar w16, [x16]
+//   +0x04: ldr w16, [x16]
 //   +0x08: cbz w16, +8 (-> +0x10)
 //   +0x0c: add x<rt>, x22, #0x20 (patched with original rt)
 //   +0x10: exact original stur word
 //   +0x14: B (site + 4)
 .macro pr_store_slot
     ldr x16, .Lenabled_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, 1f
     nop
 1:  nop
@@ -74,7 +74,7 @@ kh_pr_store_table:
 // Home screen callers (e.g. _initExtraPaddingPolicy) keep stock Phone DeviceType.
 kh_pr_screen_aware:
     ldr x16, .Lenabled_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, .Lscreen_orig
     ldr x16, [x29, #8]
     ldr x17, .Llayout_cfg_ret
@@ -96,11 +96,11 @@ kh_pr_sync_start:
     ldr x16, .Lrev_ptr
     ldar w16, [x16]
     ldr x17, .Lapplied_ptr
-    ldar w17, [x17]
+    ldr w17, [x17]
     cmp w16, w17
     b.eq 2f
     ldr x17, .Lapplied_ptr
-    stlr w16, [x17]
+    str w16, [x17]
     b .Ltail_refresh_layout
 2:  ret
 
@@ -110,11 +110,11 @@ kh_pr_sync_epilogue:
     ldr x16, .Lrev_ptr
     ldar w16, [x16]
     ldr x17, .Lapplied_ptr
-    ldar w17, [x17]
+    ldr w17, [x17]
     cmp w16, w17
     b.eq 3f
     ldr x17, .Lapplied_ptr
-    stlr w16, [x17]
+    str w16, [x17]
     ldur x1, [x29, #-8]
     mov x15, x29
     ldp x29, x30, [x15], #0x10
@@ -127,12 +127,12 @@ kh_pr_tail_refresh_layout:
 
 // Reposition Phone MemoryInfoWidget when Pad Recents is enabled:
 //   - portrait:  top = 34.5 dp (visual centerY ~= 60.6 dp, matching Pad Clear All pill)
-//   - landscape: top = 14.5 dp (visual centerY ~= 40.7 dp, matching rotated Fold Clear All pill)
+//   - landscape: top = 12.7 dp (visual centerY ~= 40.7 dp, matching rotated Fold Clear All pill)
 //   - start margin = orig_margin + 8.0 dp (24.0 dp portrait / cutout + 24.0 dp landscape)
 // Preserves all Dart ABI registers (x15/x18-x30/v8-v15); x16/x17/d16 are caller-saved scratch.
 kh_pr_mem_coords:
     ldr x16, .Lenabled_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, 4f
     ldur x16, [x29, #-0x20]
 kh_pr_mem_coords_rot_mov:
@@ -161,7 +161,7 @@ kh_pr_mem_coords_resume:
 // or preserve original .end (#0x17) when OFF.
 kh_pr_mem_side:
     ldr x16, .Lenabled_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, 5f
     stur w1, [x0, #0xb]
     b .Lmem_side_resume
@@ -174,7 +174,7 @@ kh_pr_mem_side_resume:
 // so it never collides sideways with rotated landscape cards or MemoryInfo.
 kh_pr_pad_ovl_vis:
     ldr x16, .Lenabled_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, 6f
     ldur x16, [x29, #-8]
 kh_pr_pad_ovl_rot_mov:
@@ -195,7 +195,7 @@ kh_pr_pad_ovl_vis_resume:
 // render the rotated frosted RecentsClearAllButton only in landscape (curRotation == 1 or 3).
 kh_pr_fold_clear_gate:
     ldr x16, .Lenabled_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, 70f
     ldur x16, [x29, #-8]
     ldur w16, [x16, #0x13]
@@ -221,7 +221,7 @@ kh_pr_fold_clear_gate_render:
 //   - end = orig_end + 8.0 dp (symmetric with landscape MemoryInfo start margin)
 kh_pr_fold_clear_coords:
     ldr x16, .Lenabled_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, 8f
     ldr d0, .Lfold_clear_top_val
     stur d0, [x0, #0xf]
@@ -243,7 +243,7 @@ kh_pr_fold_clear_coords_resume:
 // falling back to RotationHelper._instance.currentScreenRotation on earlier builds or null.
 kh_pr_recents_dock_hide:
     ldr x16, .Lenabled_ptr
-    ldar w16, [x16]
+    ldr w16, [x16]
     cbz w16, .Lrecents_dock_hide_take
 kh_pr_rh_sentinel_ldr:
     nop

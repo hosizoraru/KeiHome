@@ -35,6 +35,11 @@ kh_top_task_guard_entry:
     ldur x17, [x29, #-0x48]
     cmn x17, #1
     b.ne .Lallow
+    // Allow cross-display migration (display_id at +0x3c -> x29-0x24 in new_entry).
+    ldr w16, [x20, #0x3c]
+    ldur w17, [x29, #-0x24]
+    cmp w16, w17
+    b.ne .Lallow
     // Sparse onTaskDescriptionChanged stub trying to clobber a populated entry:
     // jump to on_task_changed's clean unlock + drop_in_place(new_entry) tail.
 kh_top_task_guard_skip:

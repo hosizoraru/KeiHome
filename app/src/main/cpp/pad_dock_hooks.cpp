@@ -152,7 +152,30 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
             }
         }
     }
-    const size_t total_count = has_floating ? (phase_a_count + phase_b_count) : phase_a_count;
+    const uint32_t boot_active = (bootstrap_options & kNativePadDockEnabledBit) != 0u ? 1u : 0u;
+    const uint32_t floating_boot_active =
+        (boot_active != 0u && has_floating && (bootstrap_options & kNativePadDockFloatingBit) != 0u) ? 1u : 0u;
+
+    // When Pad Dock is disabled at boot (the default), boot_active stays 0 for the
+    // lifetime of this process. Skip mmap + all 40 hot-path patches once every site
+    // has been structurally resolved and verified against the live image.
+    if (boot_active == 0u) {
+        if (!EnsureLsposedMadviseGuard()) return false;
+        __atomic_store_n(&kh_pad_dock_options, bootstrap_options, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_pad_dock_boot_active, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_pad_dock_floating_boot_active, 0u, __ATOMIC_RELEASE);
+        __atomic_store_n(&kh_pad_dock_installed, 1u, __ATOMIC_RELEASE);
+        if (has_floating) {
+            __atomic_store_n(&kh_pad_dock_floating_installed, 1u, __ATOMIC_RELEASE);
+        }
+        __android_log_print(ANDROID_LOG_INFO, "KeiHomeDock",
+                "Pad Dock verified (boot_active=0; deferred %zu+%zu patches, options=0x%x)",
+                phase_a_count, phase_b_count, bootstrap_options);
+        return true;
+    }
+
+    const size_t active_b_count = !has_floating ? 0u : (floating_boot_active != 0u ? phase_b_count : 1u);
+    const size_t total_count = phase_a_count + active_b_count;
 
     const long page = sysconf(_SC_PAGESIZE);
     if (page <= 0 || Offset(kh_pad_end) > size_t(page)) return false;
@@ -161,6 +184,7 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     if (!code && has_floating) {
         // Retry Phase A alone if combined near-mmap span couldn't fit.
         has_floating = false;
+        phase_b_count = 0u;
         code = static_cast<uint8_t*>(AllocateLauncherGlassCode(sites, phase_a_count, page));
     }
     if (!code) return false;
@@ -307,38 +331,29 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     __atomic_store_n(&kh_pad_dock_boot_active, 0u, __ATOMIC_RELEASE);
     __atomic_store_n(&kh_pad_dock_floating_boot_active, 0u, __ATOMIC_RELEASE);
 
-    for (size_t i = 0; i < phase_a_count; ++i) {
-        if (PatchArm64Instruction(reinterpret_cast<void*>(sites[i]), expected[i], branches[i]) != kHookSuccess) {
-            if (i == 0) munmap(code, page);
-            return false;
-        }
+    if (PatchArm64InstructionsBatch(sites, expected, branches, phase_a_count) != kHookSuccess) {
+        munmap(code, page);
+        return false;
     }
 
-    const uint32_t boot_active = (bootstrap_options & kNativePadDockEnabledBit) != 0u ? 1u : 0u;
     __atomic_store_n(&kh_pad_dock_boot_active, boot_active, __ATOMIC_RELEASE);
     __atomic_store_n(&kh_pad_dock_installed, 1u, __ATOMIC_RELEASE);
 
     size_t floating_installed_sites = 0u;
     if (has_floating) {
-        bool all_b_ok = true;
-        for (size_t i = fb; i < fb + phase_b_count; ++i) {
-            if (PatchArm64Instruction(reinterpret_cast<void*>(sites[i]), expected[i], branches[i]) != kHookSuccess) {
-                all_b_ok = false;
-                break;
-            }
-        }
-        if (all_b_ok) {
-            floating_installed_sites = phase_b_count;
-            const uint32_t floating_boot_active =
-                (boot_active && (bootstrap_options & kNativePadDockFloatingBit) != 0u) ? 1u : 0u;
+        // Phase A only requires B1 (addon_init) so DockStateManager initializes;
+        // B2..B13 gesture hooks are patched only when Floating Dock is active at boot.
+        const size_t patch_b_count = floating_boot_active != 0u ? phase_b_count : 1u;
+        if (PatchArm64InstructionsBatch(sites + fb, expected + fb, branches + fb, patch_b_count) == kHookSuccess) {
+            floating_installed_sites = patch_b_count;
             __atomic_store_n(&kh_pad_dock_floating_boot_active, floating_boot_active, __ATOMIC_RELEASE);
             __atomic_store_n(&kh_pad_dock_floating_installed, 1u, __ATOMIC_RELEASE);
         }
     }
 
     __android_log_print(ANDROID_LOG_INFO, "KeiHomeDock",
-            "Pad Dock bridge installed: sites=%zu floating_sites=%zu boot_active=%u floating_boot_active=%u options=0x%x",
-            phase_a_count, floating_installed_sites, boot_active,
+            "Pad Dock bridge installed: sites=%zu floating_sites=%zu/%zu boot_active=%u floating_boot_active=%u options=0x%x",
+            phase_a_count, floating_installed_sites, phase_b_count, boot_active,
             __atomic_load_n(&kh_pad_dock_floating_boot_active, __ATOMIC_ACQUIRE),
             bootstrap_options);
     return true;

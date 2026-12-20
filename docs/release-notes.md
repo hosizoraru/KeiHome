@@ -117,17 +117,23 @@ across the Icon Packs status card, Release Notes, Onboarding Guide, Open-source
 Notices, and Contributors screens. Chinese, English and Japanese use matching
 version entries and feature groupings.
 
-The 1.24.0 entry covers Phone Pad-style Dock (Phase A & optional Phase B in-app
-Floating Dock), live-switchable Phone Pad-style Recents (continuous Dock
-visibility, restored memory info, landscape adaptation, and `TopTaskGuard`
-gesture recovery), HyperOS AI HD icons (Taiyi) system unlock and Stage 3.5
-third-party pack upscaling, automatic dark/light mode SystemUI notification and
-status-bar icon refresh fixes, in-app GitHub Latest update checks, gesture
-navigation-bar lift restoration (NBI), HyperOS 4.1 (Home 1032) Phone/Pad
-adaptation, rewritten icon-pack update assessment with automatic superseded
-pack pruning in Themes, native batch patching / DexKit 2.3.1 / Xposed / UI
-performance & ANR hardening, and MIUIX snapshot `35646348` (`androidx.activity`
-`1.13.1`).
+The 1.24.0 entry covers full HyperOS System Launcher 1383 (plus HyperOS 4.1 Home
+1032 Phone/Pad), Themes 11.6.7.0, and SecurityCenter 14.2.2 support, dual-path
+`_SnappedRawImage` Monet image recovery, drawer and split-pair Monet coverage,
+1×1 folder preview scaling, App drawer live blur unlock and radius control,
+custom Search Capsule tap actions (`eventfd` → Binder IPC), MAML dynamic-icon HD
+resolution (`1383+`), Phone Pad-style Dock (bottom margin offset, Pair-in-Dock,
+optional Phase B in-app Floating Dock, and cold-boot broker recovery),
+live-switchable Phone Pad-style Recents (continuous Dock visibility, restored
+memory info, landscape adaptation, and `TopTaskGuard` gesture recovery), HyperOS
+AI HD icons (Taiyi) system unlock and Stage 3.5 third-party pack upscaling,
+automatic dark/light mode SystemUI notification and status-bar icon refresh
+fixes, in-app GitHub Latest update checks and responsive in-app launcher restart
+sync, gesture navigation-bar lift restoration (NBI), rewritten icon-pack update
+assessment with automatic superseded pack pruning in Themes, native batch
+patching / DexKit 2.3.1 / Xposed / UI performance & ANR hardening, and MIUIX
+snapshot `35646348` (`androidx.activity` `1.13.1`). See the
+[Home 1383 compatibility record](launcher-1383-compatibility.md).
 
 The 1.23.0 entry covers Home 1029 and 1036 (plus 0339/0343), six appearance
 controls, per-app adaptive icon editing with incremental rebuilds and live

@@ -33,13 +33,15 @@ def pointer(vm, owner, offset, value):
     vm.mem_write(owner + offset, struct.pack("<I", value & 0xFFFFFFFF))
 
 
-def exercise(clock=False, old=False, extended=False, expected_hit=False, **changes):
+def exercise(clock=False, old=False, shifted_flag=False, extended=False, expected_hit=False, **changes):
     vm = uc.Uc(uc.UC_ARCH_ARM64, uc.UC_MODE_ARM)
     vm.mem_map(base, 0x2000)
     vm.mem_map(heap + 0x20000, 0x6000)
     vm.mem_write(base, code)
     timer = 0x3B if old else 0x3F
+    flag_off = 0x2F if shifted_flag else 0x33
     vm.mem_write(base + offsets["kh_update_clock"], struct.pack("<I", 0xB8400030 | timer << 12))
+    vm.mem_write(base + offsets["kh_update_clock_flag"], struct.pack("<I", 0xB8400211 | flag_off << 12))
     pointer(vm, state, 11, changes.get("widget", widget))
     pointer(vm, state, 31, changes.get("proxy", proxy))
     pointer(vm, proxy, 19, changes.get("weak", weak))
@@ -50,7 +52,9 @@ def exercise(clock=False, old=False, extended=False, expected_hit=False, **chang
         pointer(vm, widget, 35, state)
         pointer(vm, proxy, 23, changes.get("first", weak))
         pointer(vm, proxy, 27, changes.get("second", state))
-    pointer(vm, widget, 51, changes.get("is_clock", null + 48))
+    # Poison the other isClock layout so using a fixed flag offset always fails.
+    pointer(vm, widget, 0x33 if shifted_flag else 0x2F, null + 32)
+    pointer(vm, widget, flag_off, changes.get("is_clock", null + 48))
     # Poison the other layout so using a fixed timer offset always fails.
     pointer(vm, state, 0x3F if old else 0x3B, weak)
     pointer(vm, state, timer, changes.get("timer", null))
@@ -83,11 +87,12 @@ exercise(extended=True, second=weak)
 exercise(target=widget)
 exercise(flag=null + 32)
 for legacy in (False, True):
-    exercise(clock=True, old=legacy, expected_hit=True)
-    exercise(clock=True, old=legacy, timer=proxy)
-    exercise(clock=True, old=legacy, is_clock=null + 32)
-    exercise(clock=True, old=legacy, is_clock=null)
-    exercise(clock=True, old=legacy, widget=null)
+    for shifted in (False, True):
+        exercise(clock=True, old=legacy, shifted_flag=shifted, expected_hit=True)
+        exercise(clock=True, old=legacy, shifted_flag=shifted, timer=proxy)
+        exercise(clock=True, old=legacy, shifted_flag=shifted, is_clock=null + 32)
+        exercise(clock=True, old=legacy, shifted_flag=shifted, is_clock=null)
+        exercise(clock=True, old=legacy, shifted_flag=shifted, widget=null)
 print("MAML update guards passed")
 
 

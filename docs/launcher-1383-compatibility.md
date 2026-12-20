@@ -66,52 +66,74 @@
 
 ---
 
-## 四、基于 `1383` 新机制的可扩展 / 可完善功能路线图
+## 四、基于 `1383` 新机制的可扩展 / 可完善功能路线图（实施结论）
 
-结合 `1383` 新增的 2,061 个 Dart 符号与 Rust 接口反汇编，整理出以下高价值、低侵入的可拓展方向（按优先级与确定性分级）：
+结合 `1383` 新增的 2,061 个 Dart 符号与 Rust 接口反汇编，对 10 项路线图逐一完成 ARM64 反汇编核验后，最终落地可验证且收益明确的 **`#1`–`#8`**，并基于一手反汇编证据明确排除 **`#9` 与 `#10`**：
 
-### P0 — 紧贴已有功能的可靠性补强
+### 已落地功能（`#1`–`#8`）
 
-1. **Monet 图像恢复补齐 `_SnappedRawImage` 双路径保护（图标渲染与像素对齐）**
-   - **一手依据**：`StaticIcon._buildRawImage`（`0x1867db8`）新增按 `StaticIcon+0x23 > 0`（请求尺寸）分支创建 `_SnappedRawImage` / `_RenderSnappedRawImage`（`0x18bcab0` / `0x18bcc24`），其 `updateRenderObject+0x64` 同样调用 `Image.clone → _RenderSnappedRawImage.image=`（栈帧 `16 B`、接收者槽位 `-16`、CID `0x172e`、图像字段 `+0x67`）。
-   - **可完善内容**：在 `MonetImageRecoveryConfig` 与 `monet_image_recovery_bridge.S` 中增加**可选第二恢复槽位**（复用现有 `Image.clone` 单一内联 Hook，旧版自动置 0 零开销），在 `1383+` 上同时守护 `RawImage` 与 `_SnappedRawImage`，杜绝高频主题/深浅色切换时可能出现的 `Cannot clone a disposed image`。
+1. **`#1` Monet 图像恢复补齐 `_SnappedRawImage` 双路径保护**（`eddf4a4a`）
+   - **一手依据与实现**：`StaticIcon._buildRawImage`（`0x1867db8`）在 `1383` 新增 `_SnappedRawImage` / `_RenderSnappedRawImage` 路径（`updateRenderObject` 返回点 `0x18bcb18`、CID `5934` / `0x172e`、栈槽 `-16`、图像字段 `+103` / `0x67`）。在 `MonetImageRecoveryConfig` 与 `monet_image_recovery_bridge.S` 中新增可选第二恢复槽位（复用单一 `Image.clone` Hook，旧版本自动置 `0` 零开销），同时守护 `RawImage` 与 `_SnappedRawImage`。
+2. **`#2` 应用抽屉与分屏组合图标的 Monet 覆盖提示**（`cf383e21`）
+   - **一手依据与实现**：`1383` 的 `AppIcon.build`（`0x17fc648`）与 `PairUtils._buildPairNormalSubIcon` 闭包（`0x17be2a0`）已自动纳入 `monet_selection` 管控；同步更新多语言文案说明抽屉图标与分屏组合子图标同样遵循 KeiHome 每应用 Monet 策略。
+3. **`#3` Phone 平板样式 Dock 底部偏移微调**（`be352d9b`）
+   - **一手依据与实现**：复用并扩展 `pad_dock` 桥接（`pad_dock.margin_bottom=0x97062c`、`42 stubs, 1352 B <= 4096`），提供 8 档底部偏移（跟随系统 / `+4`…`+28 dp`），在 Dock 设置与桌面几何间保持像素级一致。
+4. **`#4` 悬浮 Dock / Pad Dock 分屏组合图标（Pair-in-Dock）联动与动画衔接**（`be352d9b`）
+   - **一手依据与实现**：打通 `pad_dock.pair_in_dock=0x17af5a4` 大屏形态判定（与 `#3` 同属 Pad Dock 选项位域扩展，主机协议测试掩码更新至 `0x1000u` 边界验证）。
+5. **`#5` 1×1 小文件夹图标统一缩放**（`2fd8513f`、`c9ac6fb3`、`dfa35ce4`）
+   - **一手依据与实现**：Cap bit `27`、Policy Cmd `21`、Prefs Schema `19`；桥接 `small_folder_scale.cal_item_bl=0x1906cf8`（目标 `0x19061c8`，`.rodata` 模板 `112 B`），按统一比例即时缩放 1×1 小文件夹微缩图标与间距（`系统默认 100%` 及多档百分比），全 24 份样本（含历史版本与 `1383`）ASan/UBSan + Unicorn 验证通过。
+6. **`#6` 应用抽屉背景实时模糊解锁与模糊半径调节**（`2fd8513f`、`c9ac6fb3`）
+   - **一手依据与实现**：Cap bit `28`、Policy Cmd `22`、Prefs Schema `20`；桥接 `drawer_bg.high_level_tbz=0xfc2868`、`drawer_bg.color_mode_beq=0xfc2914`、`drawer_bg.blur_radius_mul=0x1829b5c`（`.rodata` 模板 `88 B`），解锁应用抽屉高阶模糊并支持实时调整模糊半径（`dp`）。
+7. **`#7` 动态图标（MAML）高清渲染倍率**（`c54e5a41`、`3f4b14aa`）
+   - **一手依据与实现**：Cap bit `29`、Policy Cmd `23`、Prefs Schema `21`；桥接 `MamlImageDownsample.rootTargetPxFor`（`maml_hd_scale.root_ret_scaled=0x1644074`、`maml_hd_scale.root_ret_full=0x164407c`）与静默降采样开关（`maml_hd_scale.quiet_mov=0x177dba0`，`.rodata` 模板 `136 B`）。在保持 C 侧 `NativeImage` 步长不变（不动 `[field_table+0x6ad8]`）的前提下，支持在「桌面性能 → 后台处理」中切换 `系统默认（1.0×）` / 高清倍率 / 原图（返回 `0.0` 跳过降采样）。仅在具备 `MamlImageDownsample` 的 `1383+` 激活（23 份旧样本 fail-closed 返回 `mhd=no`）。
+8. **`#8` 桌面搜索胶囊点击动作自定义**（`c54e5a41`、`3f4b14aa`、`dfa35ce4`）
+   - **一手依据与实现**：反汇编证实 `SearchBarGetXController.isGoogleDefaultSearchEngine`（`0x01e06d88`）仅门控 Google QSB 长按菜单（EU DMA 合规），而非国行桌面搜索胶囊入口；实际统一入口为全版本存在的 `OverlayGetxController.startGlobalSearchByWindow`（`0x1150694`，24/24 样本命中，全部 4 个调用方均接受返回 Dart `null`/`x22`）。
+   - 采用 Cap bit `30`（至此 `0..30` 全部 31 个正整数能力位满载，`KNOWN = Int.MAX_VALUE = 0x7fffffff`）、Policy Cmd `24`、Prefs Schema `22`；桥接模板（`.rodata` `112 B`）通过原始 AArch64 `svc #0`（`__NR_write=64`）向 `EFD_NONBLOCK` `eventfd` 写入事件，由策略线程 `WaitForFd` 轮询并经 Binder `0x4b484f` 派发至 `NativeMonetSocketBroker.onSearchCapsuleTransact` → `SearchCapsuleLauncher`，在「桌面外观」提供 `系统默认` / `系统全局搜索` / `指定应用`（含 `Os4DetailsSheet` + `GlassTextField` 应用选择器）。
 
-2. **应用抽屉与分屏组合图标的 Monet 策略感知提示与联动（抽屉与图标）**
-   - **一手依据**：`1383` 首次让 `AppIcon.build`（`0x17fc648`，应用抽屉/列表图标）与 `PairUtils._buildPairNormalSubIcon` 闭包（`0x17be2a0`，分屏快捷方式子图标）调用 `shouldUseMonochrome`；本次 `monet_selection` 适配已自动将其纳入每应用黑白名单管控。
-   - **可完善内容**：在 KeiHome「Monet / 应用列表」说明与预览逻辑中同步反映抽屉图标与分屏组合图标的生效状态，避免用户误以为抽屉图标未受控。
+### 明确排除项（`#9`–`#10`，附一手反汇编依据）
 
-### P1 — 体验质变型新功能（高需求、机制明确）
+9. **`#9` 解耦角标（`BadgeApi`）解锁 — 不落地**
+   - **一手依据**：`1383` 的 `BadgeContentProvider::call`（`0x007ce150`）与 `badge_decoupling_config::*`（`0x009bebe4..0x009bf9a0`）不仅受国际版标志（`MiuiOsBuild_is_international_build`）与云控白名单（`BadgeDecoupling` `enable`/`whitelist`）门控，还强制要求第三方应用自身在清单中声明 `<meta-data android:name="miui.badge.decoupling" android:value="true"/>` 并主动调用 `content://com.miui.home.launcher.badge` 的 `setBadge`。仅在桌面侧放通门控无法让现有国行应用产生解耦角标，收益极低，故排除。
+10. **`#10` 桌面交互期 GC 保护扩展 — 不落地**
+    - **一手依据**：`SettingsExitGcGuard`（`0x00ff6064+`）底层复用的 `AnimatorGcTracker.arm`（`0x00a61f2c` → `PlatformConfigurationNativeApi::OptimizeAnimatorGC`）已在 `1036` 覆盖 35 处、`1383` 覆盖 36 处原生调用点（文件夹开合、最近任务、应用启退、Folme 过渡、解锁、分屏、拖拽、设置退出等核心动画路径均已原生受保护）。而在批量图标刷新/主题重载时人为延长 GC 抑制反而会拉高 Dart 堆峰值、增加 LMK/OOM 与释放后长停顿风险；除非后续 Perfetto 实测抓到未受保护的 KeiHome 专属路径掉帧，否则不向外暴露该开关。
 
-3. **Phone 平板样式 Dock 进阶布局控制：垂直偏移与网格列数对齐（Dock / Hotseat）**
-   - **一手依据**：`1383` 新增 `HotseatLayerGetxController._alignsDockSlotsToWorkspaceColumns`（`0xa2ef98`，联动 `DeviceConfig.hotSeatMaxCount` 与 `GridController.currentConfig`）及 `HotseatLayerGetxControllerPadNew.hotSeatTranslateY`（`0x1b8f614`），并恢复 `DragOverlayMarker.isFromHotseat`（`0x17a93f0`）。
-   - **可新增功能**：在现有 Dock 几何设置 Sheet 中新增**平板 Dock 垂直偏移微调**与**槽位对齐桌面网格列数**选项，兼顾异形屏手势条高度与不同网格列数下的视觉对齐。
+---
 
-4. **Phone 悬浮 Dock 联动「双分屏单侧替换」（最近任务 / 分屏）**
-   - **一手依据**：`1383` 在 `AppLauncherHelper` 新增 `_tryReplaceOneSideInDoubleSplit`（`0x17afb54`，配合 Rust `RustLibApiImpl.crateApiRecentsSoscSplitScreenApiStartTaskInSplit`），在大屏/Pad 模式下从 Dock 启动应用可直接替换当前双分屏的某一侧。
-   - **可新增功能**：在 Phone 开启平板样式/悬浮 Dock 时，研究放通该路径的大屏形态门控，让手机用户在分屏状态下也能像平板一样从悬浮 Dock 一键替换单侧应用。
+## 五、路线图全量回归与 `hongkong` 真机验收（`#1`–`#8`）
 
-5. **1×1 小文件夹图标/底板精细缩放比例（工作区与文件夹）**
-   - **一手依据**：`1383` 新增 `FolderBackgroundWidget.isPocoDefaultTheme`（`0x17cc01c`）与 `FolderBackgroundWidget.scalePocoTheme1x1Layer`（`0x17cbfd8`），在 `_build1x1Background` 尾部专门对 1×1 小文件夹图层应用缩放因子。
-   - **可新增功能**：复用该原生缩放入口，在「图标与启动 / 文件夹」中为非 POCO 主题或第三方图标包提供 **1×1 小文件夹底板缩放微调**，解决异形/大圆角图标包下 1×1 文件夹比例失调的问题。
+完整产物保留于 `.artifacts/research/launcher-1383/hongkong-roadmap-evidence/`、`hongkong-polish-evidence/` 与 `roadmap-qa/`。
 
-6. **应用抽屉背景质感与透明度定制（抽屉与搜索）**
-   - **一手依据**：`1383` 新增 `DrawerBackgroundGetXController._loadSavedSettings`（`0x1e1cbcc`）与 `_isDirectEntry`（`0x115a93c`），抽屉背景配置与直接入口状态走向独立控制器。
-   - **可新增功能**：扩展 KeiHome 现有「桌面材质 / 玻璃效果」能力至抽屉背景（提供抽屉背景透明度/毛玻璃跟随选项），与 Dock/搜索胶囊/文件夹材质形成完整统一的视觉体系。
+### 1. 离线回归、补丁零重叠与 Release `.so` 一致性
 
-### P2 — 探索型增强与性能治理
+| 验证项 | 命令 / 范围 | 结果 |
+| --- | --- | --- |
+| 统一解析器指纹 + ASan/UBSan | `python3 scripts/tests/run_native_resolver_fingerprint.py --all-inventory --sanitize` | 全部 23 份库存样本（`7722`–`1383`）PASS，0 漂移，ASan/UBSan 0 报错 |
+| Wave 2B / 3 解析与 Unicorn 桥接 | `wave2b_profile_test`、`wave3_profile_test`（24/24 ELFs，ASan/UBSan）+ Unicorn ARM64 仿真 | 24/24 PASS（`1383` `mhd=YES`、23 份旧版 `mhd=no`、24/24 `sc=YES`）；桥接模板 `small_folder_scale`（`112 B`）、`drawer_background`（`88 B`）、`maml_hd_scale`（`136 B`）、`search_capsule`（`112 B`）全部 PASS |
+| Host 策略服务端并发压测（ASan/UBSan） | `bash scripts/tests/test-monet-policy-server.sh`（覆盖 Cmd `21`–`24` 与 Pad Dock `0x1000u` 掩码） | PASS（`concurrent publications=985, reader observations=67025`） |
+| 补丁零重叠 & MBGH 共存 | `1383` 全量 182 处 KeiHome Dart 补丁点（含 10 处路线图新站点）自检 + 对照 `MiuiBackGestureHook` | 内部重叠 **0**；KeiHome ↔ MBGH 符号重叠 **0** |
+| JVM 单测与多语言校验 | `python3 scripts/checks.py --run i18n desktop-state desktop-materials monet hook-lifecycle` | 全部 `BUILD SUCCESSFUL`；`i18n: 2916 base text resources; registered en, zh-CN, ja; 0 error(s), 0 warning(s)` |
+| Release 构建与 `.so` 一致性 | `./gradlew :app:assembleRelease`（`d220467e` / `dfa35ce4`）+ `test-pad-dock-arm64.py` | 剥离 APK `libkeihome_hyos_lsp.so` 与未剥离 `RelWithDebInfo` 完全一致：`.text` `450,428 B`（`sha256=4422f6ebefc05296`）、`.rodata` `285,380 B`（`sha256=d88b9a81ad370c95`）；Pad Dock APK 一致性 OK（`42 stubs, 1352 B <= 4096, sha256=ead32cca2791ac73`） |
 
-7. **动态图标降采样与物理像素对齐控制（`MamlImageDownsample` / `MamlFrameGate`）**
-   - **一手依据**：`1383` 新增 `MamlImageDownsample`（`snapForTexture` `0x127799c`、`snapToPhysicalPixels` `0x1277c10`、`observeIconSize` `0xfbb410`）与 `MamlFrameGate`（`request` `0x1f682dc`、`_onPostFrame` `0x1a7be30`），用于把动态图标纹理对齐到物理像素并按帧门控重绘。
-   - **可探索方向**：面向高分辨率第三方/AI 高清动态图标，评估提供“保留高清纹理（放宽降采样阈值）”开关；同时观察 `MamlFrameGate` 与 KeiHome 既有 `carousel_idle` / `maml_icon_update` / `drawerIdle` 的协同效果，避免重复干预。
+### 2. `hongkong` AVD 实机部署、热重载、原生初始化与交互验收
 
-8. **桌面搜索胶囊目标引擎自定义（搜索）**
-   - **一手依据**：`1383` 新增 `SearchBarGetXController.isGoogleDefaultSearchEngine`（`0x1e06d88`，读取 `Settings.getString` 并校验 `isBoundProvider`）。
-   - **可探索方向**：在现有「搜索栏质感」旁扩展搜索胶囊点击行为或搜索引擎选择（如在国行系统下允许绑定自定义搜索入口）。
-
-9. **解耦角标（`BadgeApi`）地区/云控解锁与样式扩展（角标）**
-   - **一手依据**：`1383` 新增完整 Rust `BadgeApi`（`isEnabled` / `isRegionSupported` / `initCloudControl` / `setNotifyAllowed`）及 `IconSuperscriptManager._canShowDecoupledBadge`（`0x1d26f38`）与 `restoreDecoupledBadges`。
-   - **可探索方向**：若后续版本在部分地区或机型以云控关闭解耦角标，可按需提供本地门控覆写或细粒度每应用角标开关。
-
-10. **桌面交互期 GC 保护观察与协同（GC 治理）**
-    - **一手依据**：`1383` 新增 `SettingsExitGcGuard`（`0xff6064`–`0xff6304`）、`AppToHomeGcGuard`（`0xa46da4`）与 `AppResumeGcGuard`（`0x109d7d4`–`0x109d8dc`），在关键生命周期切换时短暂延迟 Dart GC 以避免掉帧。
-    - **可探索方向**：在后续性能实测（Perfetto）中量化 `1383` 原生 GC Guard 收益，并评估 KeiHome 触发大批量图标刷新/主题重载时是否可借鉴同类短暂抑制策略以平滑过渡帧率。
+- **部署与 API 102 热重载**：
+  - 全量原生部署（`d220467e`，`--reload-native --rollback-on-failure`）：原地更新 `124001421 → 124001435`，API 102 热重载观察到 `success=8, failed=0, unknown=0`，系统关键进程未重启。
+  - UI 细节优化增量部署（`dfa35ce4`，纯 Java 热重载、无 `--reload-native`）：原地更新 `124001435 → 124001437`，API 102 观察到 `success=9, failed=0, unknown=0`，`com.miui.home`（PID `29542`）保持原进程未重启。
+- **原生初始化（Home `1383`，PID `29542`，parent `26465`）**：
+  - `KeiHomeImageRecovery`：`KHIMG_RECOVERY installed ... snapped_return=18bcb18 snapped_cid=5934 snapped_spill=-16 snapped_image_field=103`；
+  - `KeiHomeDock`：`Pad Dock bridge installed: sites=29 floating_sites=1/13 boot_active=1 floating_boot_active=0 options=0x7`；
+  - `KeiHomeMaterial`：`1x1 small folder scale bridge installed: bl=0x1906cf8 target=0x19061c8`、`Drawer background bridge installed: hl=0xfc2868 cm=0xfc2914 rad=0x1829b5c`；
+  - `KeiHomeMaml`：`MAML HD scale bridge installed: root=(0x1644074,0x164407c) quiet=0x177dba0`；
+  - `KeiHomeSearch`：`Search capsule bridge installed: entry=0x1150694 efd=136`；
+  - 策略握手：`policy greeting sent: pid=29542 capabilities=0x7dfff3ff`；
+  - 稳定性：部署及全流程交互测试前后 `tombstones` 均为 `2`（新增 `0`，`crashHits=[]`）。
+- **交互与视觉实证（均经 `image-prep --preset ui` 核验）**：
+  - **桌面外观状态与实时回执**（`03_appearance_top.png`、`04b_appearance_drawer_bg.png`、`12_polish_appearance.png`）：绿色状态卡显示 `设置已确认 · 5 / 5 项受支持的设置已确认`；切换 `1×1 小文件夹缩放 → 115%` 与 `抽屉背景模糊 → 已解锁 · 100 dp` 均即时回执确认；收紧后的简体标题 `1×1 小文件夹缩放` 实测单行渲染（`height=67 px`）无孤字换行。
+  - **搜索胶囊自定义应用直达**（`06_search_capsule_picker.png`、`07_search_capsule_launched_keimi.png`、`13_polish_picker_reopen.png`）：在 `Os4DetailsSheet` 选择 `os.kei.keimi` 并确认回执后，点击桌面搜索胶囊 `(560, 1983)` 即刻拉起 `os.kei.keimi/.MainActivity`（`mCurrentFocus=Window{71eec3 u0 os.kei.keimi/os.kei.keimi.MainActivity}`），随后无损恢复至 `系统默认`。
+  - **Pad Dock 底部偏移像素级实证**（`01_home_baseline.png`、`08_dock_margin_setting.png`、`09_home_dock_raised_20dp.png`）：基线 `电话=[81,2168][198,2284]` / `搜索=[473,1941][647,2026]`，设置 `+20 dp` 后两者同步上移精确 **`57 px`**（`[81,2111][198,2227]` / `[473,1884][647,1969]`），恢复默认后精确回到基线坐标。
+  - **MAML 动态图标清晰度**（`10_perf_maml_hd_default.png`、`11_perf_maml_hd_15x.png`）：在「桌面性能 → 后台处理」中正常切换 `系统默认（1.0×）` ↔ `高清（1.5×）` 并恢复默认。
+- **未覆盖边界**：
+  - 未在物理机 `pandora` 或 Pad AVD `yingtian` 上部署/验证 `1383` 与本批新功能；
+  - `Floating Dock` 悬浮态与 Pair-in-Dock 分屏手势动画未在 `hongkong` 上录屏实测（`floating_boot_active=0`）；
+  - `1×1 小文件夹缩放`、`抽屉背景模糊` 与 `MAML 动态图标高清倍率` 已验证 Native 桥接安装、策略实时回执与偏好读写，但未在 `hongkong` 上构造带实景 1×1 小文件夹 / 应用抽屉模式 / 高清动态图标的前后像素 A/B 对比图；
+  - 搜索选择器重开清过滤词已通过源码（`LaunchedEffect(show)` 内 `queryState.clearText()`）与重开空白渲染图（`13_polish_picker_reopen.png`）核验，但自动化脚本中 `input text` 未聚焦输入焦点，未形成实机已输入文本重开清零的自动化断言。

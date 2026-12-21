@@ -6,7 +6,7 @@
     <string name="desktop_dock_summary">スタイル、フローティング、最近使ったアプリ、質感</string>
     <string name="desktop_dock_tablet_summary">外観と質感</string>
     <string name="desktop_display_title">外観</string>
-    <string name="desktop_display_summary">検索バーの質感とアプリ名</string>
+    <string name="desktop_display_summary">検索バー、ラベル、アイコン形状、ドロワー</string>
     <string name="desktop_icons_title">アイコンと起動画面</string>
     <string name="desktop_icons_summary">アイコン効果と起動アイコン</string>
 </resources>

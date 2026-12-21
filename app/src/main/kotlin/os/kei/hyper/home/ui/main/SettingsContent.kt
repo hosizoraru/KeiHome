@@ -55,6 +55,7 @@ internal fun SettingsContent(
   onOpenNotices: () -> Unit,
   showEmptySearch: Boolean = true,
   launcherLabelsContent: @Composable () -> Unit,
+  launcherIconShapeContent: @Composable () -> Unit = {},
   dockGlassContent: @Composable () -> Unit,
   launcherGlassContent: @Composable () -> Unit = {},
   splashIconsContent: @Composable () -> Unit = {},
@@ -134,18 +135,25 @@ internal fun SettingsContent(
     R.string.launcher_glass_title, R.string.launcher_glass_summary,
     R.string.launcher_glass_system, R.string.launcher_glass_light, R.string.launcher_glass_dark)
   val searchGlass = migratedSearch && matches(SettingsSection.HOOK,
+    R.string.navigation_desktop, R.string.desktop_display_title, R.string.appearance_page_search_title,
     R.string.search_glass_title, R.string.search_glass_summary, R.string.search_glass_follow_dock)
   val searchCapsule = migratedSearch && matches(SettingsSection.HOOK,
-    R.string.navigation_desktop, R.string.desktop_display_title,
+    R.string.navigation_desktop, R.string.desktop_display_title, R.string.appearance_page_search_title,
     R.string.search_capsule_title, R.string.search_capsule_summary,
     R.string.search_capsule_mode_global, R.string.search_capsule_mode_custom_app,
     R.string.desktop_search_capsule_status_title, extra = "search capsule action global")
+  val iconShape = migratedSearch && matches(SettingsSection.HOOK,
+    R.string.navigation_desktop, R.string.desktop_display_title, R.string.appearance_page_icons_folders_title,
+    R.string.appearance_icon_shape_group, R.string.desktop_icon_shape_status_title,
+    R.string.appearance_adaptive, R.string.appearance_adaptive_help, R.string.appearance_default_mask,
+    R.string.appearance_big, R.string.appearance_big_help, R.string.appearance_keep_shape,
+    extra = "adaptive icon mask large big shape")
   val smallFolderScale = migratedSearch && matches(SettingsSection.HOOK,
-    R.string.navigation_desktop, R.string.desktop_display_title,
+    R.string.navigation_desktop, R.string.desktop_display_title, R.string.appearance_page_icons_folders_title,
     R.string.small_folder_scale_title, R.string.small_folder_scale_summary,
     R.string.desktop_small_folder_status_title, extra = "1x1 folder scale")
   val drawerBackground = migratedSearch && matches(SettingsSection.HOOK,
-    R.string.navigation_desktop, R.string.desktop_display_title,
+    R.string.navigation_desktop, R.string.desktop_display_title, R.string.appearance_page_drawer_title,
     R.string.drawer_bg_unlock_title, R.string.drawer_bg_unlock_summary,
     R.string.drawer_bg_radius_title, R.string.drawer_bg_radius_summary,
     R.string.desktop_drawer_bg_status_title, extra = "drawer blur radius")
@@ -159,9 +167,12 @@ internal fun SettingsContent(
     R.string.pad_recents_summary, R.string.pad_recents_summary_with_dock,
     R.string.desktop_pad_recents_status_title,
     R.string.pad_recents_status_pad, extra = "Pad Recents recent tasks")
-  val labels = migratedSearch && matches(SettingsSection.HOOK, R.string.navigation_desktop, R.string.launcher_labels_section, R.string.launcher_labels_title,
+  val labels = migratedSearch && matches(SettingsSection.HOOK,
+    R.string.navigation_desktop, R.string.desktop_display_title, R.string.appearance_page_labels_title,
+    R.string.launcher_labels_section, R.string.launcher_labels_title,
     R.string.launcher_labels_summary, R.string.launcher_labels_native, R.string.launcher_labels_marquee,
-    R.string.launcher_labels_two_lines)
+    R.string.launcher_labels_two_lines, R.string.appearance_title_color, R.string.appearance_app_shadow,
+    R.string.appearance_folder_color, R.string.appearance_folder_shadow, R.string.appearance_no_shadow)
   val dockGlass = migratedSearch && showDockStyle && matches(SettingsSection.HOOK, R.string.navigation_desktop, R.string.launcher_labels_section,
     R.string.desktop_dock_title, R.string.desktop_dock_summary,
     R.string.dock_glass_title, R.string.dock_glass_summary, R.string.dock_mode_title,
@@ -214,7 +225,7 @@ internal fun SettingsContent(
   val channel = matches(SettingsSection.ABOUT, R.string.polish_settings_about,
     R.string.update_channel, R.string.update_channel_summary, extra = "Telegram TG @${UpdateChannel.USERNAME}")
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    if (showEmptySearch && listOf(appTheme, language, fallback, recommendedMappings, aiHdIcons, effects, staticScope, launcherGlass, searchGlass, searchCapsule, smallFolderScale, drawerBackground, mamlHdScale, padRecents, labels, dockGlass, splashVisible, splashIconsVisible, darkIcons, wallpaperDimming, wallpaperPresets, autoApply, manualThemeFallback, installedIconsOnly, rememberMenus, keepLatestGeneratedPacks,
+    if (showEmptySearch && listOf(appTheme, language, fallback, recommendedMappings, aiHdIcons, effects, staticScope, launcherGlass, searchGlass, searchCapsule, iconShape, smallFolderScale, drawerBackground, mamlHdScale, padRecents, labels, dockGlass, splashVisible, splashIconsVisible, darkIcons, wallpaperDimming, wallpaperPresets, autoApply, manualThemeFallback, installedIconsOnly, rememberMenus, keepLatestGeneratedPacks,
         pageScroll, pagerMode, previews, clear, about, aboutPackage, aboutApi, source, notices, hideIcon, channel).none { it }) {
       Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
         Text(stringResource(R.string.settings_search_empty), style = MiuixTheme.textStyles.body2,
@@ -259,7 +270,7 @@ internal fun SettingsContent(
     if (language) {
       Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) { LanguagePreference() }
     }
-    if (launcherGlass || searchGlass || searchCapsule || smallFolderScale || drawerBackground || mamlHdScale || padRecents || labels || dockGlass || wallpaperDimming || wallpaperPresets) desktopStatusObserver()
+    if (launcherGlass || searchGlass || searchCapsule || iconShape || smallFolderScale || drawerBackground || mamlHdScale || padRecents || labels || dockGlass || wallpaperDimming || wallpaperPresets) desktopStatusObserver()
     if (effects || launcherGlass) {
       SmallTitle(stringResource(R.string.settings_system_appearance), modifier = Modifier.semantics { heading() })
       if (effects) ThemeEffectsCard(themeEffects, framework, onThemeEffectsChange)
@@ -267,6 +278,7 @@ internal fun SettingsContent(
     }
     if (searchGlass) searchGlassContent()
     if (searchCapsule) searchCapsuleContent()
+    if (iconShape) launcherIconShapeContent()
     if (smallFolderScale) smallFolderScaleContent()
     if (drawerBackground) drawerBackgroundContent()
     if (mamlHdScale) mamlHdScaleContent()

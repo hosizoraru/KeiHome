@@ -79,7 +79,11 @@ private data class DesktopStatusEntry(
 )
 
 @Composable
-internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
+internal fun DesktopStatusCard(
+  model: HomeViewModel,
+  section: DesktopSection,
+  appearancePage: AppearancePage? = null,
+) {
   val framework by model.framework.collectAsStateWithLifecycle()
   val runtime by model.homeScreenRuntime.collectAsStateWithLifecycle()
   val dock by model.dockGlass.state.collectAsStateWithLifecycle()
@@ -125,7 +129,14 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
         else -> true
       }
     }
+    DesktopSection.APPEARANCE -> appearancePage?.features ?: section.features
     else -> section.features
+  }
+  val activeReport = desktopRuntimeReport(runtime, now, version)
+  val effectiveAppearanceOptions = if (activeReport != null) {
+    LauncherRuntimeCapabilities.supportedAppearance(labels.options, activeReport.launcherCapabilities ?: 0)
+  } else {
+    labels.options
   }
   val glassLabels = listOf(R.string.launcher_glass_system, R.string.launcher_glass_light, R.string.launcher_glass_dark)
   val searchChoice = glass.saved?.let { saved -> glass.savedSearch?.let { search ->
@@ -180,14 +191,46 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
           searchCapsule, runtime, framework.launcherLabelsInScope(), now, version, scopeChecking, launcherNeedsRestart,
         ),
         desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.SEARCH_CAPSULE))
-      DesktopFeature.LABELS -> DesktopStatusEntry(feature, R.string.desktop_labels_status_title,
-        stringResource(when (labels.saved) {
-          LauncherLabelMode.NATIVE -> R.string.launcher_labels_native
-          LauncherLabelMode.MARQUEE -> R.string.launcher_labels_marquee
-          LauncherLabelMode.TWO_LINES -> R.string.launcher_labels_two_lines
-          null -> R.string.theme_effects_loading
-        }), desktopLabelStatus(labels, runtime, framework.launcherLabelsInScope(), now, version, scopeChecking),
-        desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.LABELS))
+      DesktopFeature.LABELS -> {
+        val extraLabelChanges = countCustomizedLabelOptions(effectiveAppearanceOptions)
+        val labelValue = when (val mode = labels.saved) {
+          null -> stringResource(R.string.theme_effects_loading)
+          LauncherLabelMode.NATIVE ->
+            if (extraLabelChanges > 0) stringResource(R.string.appearance_customized_count, extraLabelChanges)
+            else stringResource(R.string.launcher_labels_native)
+          LauncherLabelMode.MARQUEE ->
+            if (extraLabelChanges > 0) stringResource(R.string.appearance_customized_count, extraLabelChanges + 1)
+            else stringResource(R.string.launcher_labels_marquee)
+          LauncherLabelMode.TWO_LINES ->
+            if (extraLabelChanges > 0) stringResource(R.string.appearance_customized_count, extraLabelChanges + 1)
+            else stringResource(R.string.launcher_labels_two_lines)
+        }
+        DesktopStatusEntry(
+          feature,
+          R.string.desktop_labels_status_title,
+          labelValue,
+          desktopLabelStatus(labels, runtime, framework.launcherLabelsInScope(), now, version, scopeChecking),
+          desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.LABELS),
+        )
+      }
+      DesktopFeature.ICON_SHAPE -> {
+        val adaptive = (effectiveAppearanceOptions shr 2 and 1) != 0
+        val big = (effectiveAppearanceOptions shr 3 and 1) != 0
+        val shapeValue = when {
+          labels.saved == null -> stringResource(R.string.theme_effects_loading)
+          adaptive && big -> stringResource(R.string.appearance_customized_count, 2)
+          adaptive -> stringResource(R.string.appearance_default_mask)
+          big -> stringResource(R.string.appearance_keep_shape)
+          else -> stringResource(R.string.launcher_labels_native)
+        }
+        DesktopStatusEntry(
+          feature,
+          R.string.desktop_icon_shape_status_title,
+          shapeValue,
+          desktopIconShapeStatus(labels, runtime, framework.launcherLabelsInScope(), now, version, scopeChecking),
+          desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.APPEARANCE),
+        )
+      }
       DesktopFeature.SMALL_FOLDER_SCALE -> DesktopStatusEntry(feature, R.string.desktop_small_folder_status_title,
         smallFolderScale.saved?.let { saved ->
           if (saved.scalePercent == os.kei.hyper.home.data.SmallFolderScaleOptions.DEFAULT_PCT) {
@@ -237,6 +280,7 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
       DesktopFeature.SEARCH_MATERIAL -> searchChoice
       DesktopFeature.SEARCH_ACTION -> searchCapsule.pending ?: searchCapsule.saved
       DesktopFeature.LABELS -> (labels.pending ?: labels.saved) to (labels.pendingOptions ?: labels.options)
+      DesktopFeature.ICON_SHAPE -> (labels.pendingOptions ?: labels.options) and ICON_SHAPE_OPTIONS_MASK
       DesktopFeature.SMALL_FOLDER_SCALE -> smallFolderScale.pending ?: smallFolderScale.saved
       DesktopFeature.DRAWER_BACKGROUND -> drawerBackground.pending ?: drawerBackground.saved
       DesktopFeature.PAD_RECENTS -> padRecents.pending ?: padRecents.saved
@@ -252,6 +296,11 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
   val restartRequired = DesktopFeatureStatus.RESTART_REQUIRED in statuses
   val tone = desktopAggregateTone(statuses, sync.ready, allUnsupported)
   val storedOnly = section == DesktopSection.ICONS
+  val statusTag = if (section == DesktopSection.APPEARANCE && appearancePage != null) {
+    "desktop.status.${section.route}.${appearancePage.route}"
+  } else {
+    "desktop.status.${section.route}"
+  }
   StatusOverviewCard(title = stringResource(when {
     tone == StatusTone.ERROR -> R.string.desktop_error_title
     tone == StatusTone.CHECKING -> if (DesktopFeatureStatus.CHECKING in statuses)
@@ -269,7 +318,7 @@ internal fun DesktopStatusCard(model: HomeViewModel, section: DesktopSection) {
     storedOnly -> R.string.desktop_stored_count
     else -> R.string.desktop_synced_count
   }, sync.accepted, sync.supported), details = emptyList(), tone = tone,
-    onRefresh = { model.refresh(5, section) }, modifier = Modifier.testTag("desktop.status.${section.route}"),
+    onRefresh = { model.refresh(5, section, appearancePage = appearancePage) }, modifier = Modifier.testTag(statusTag),
     badgeContent = {
       entries.forEach { entry ->
         val value = if (storedOnly && entry.status == DesktopFeatureStatus.ACCEPTED)

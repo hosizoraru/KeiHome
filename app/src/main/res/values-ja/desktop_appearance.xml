@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appearance_page_search_title">検索バー</string>
+    <string name="appearance_page_search_summary">質感とタップ動作</string>
+    <string name="appearance_page_labels_title">ラベルと文字</string>
+    <string name="appearance_page_labels_summary">アプリ・フォルダ名の表示、色、影</string>
+    <string name="appearance_page_icons_folders_title">アイコンとフォルダ</string>
+    <string name="appearance_page_icons_folders_summary">マスク、大きいアイコン、1×1 フォルダ倍率</string>
+    <string name="appearance_page_drawer_title">アプリドロワー</string>
+    <string name="appearance_page_drawer_summary">ドロワー背景のリアルタイムぼかしと強度</string>
+    <string name="appearance_app_labels_group">アプリ名</string>
+    <string name="appearance_folder_labels_group">フォルダ名</string>
+    <string name="appearance_icon_shape_group">アイコンのマスクと形状</string>
+    <string name="appearance_folder_scale_group">小フォルダ</string>
+    <string name="desktop_icon_shape_status_title">アイコン形状</string>
+    <string name="appearance_icon_shape_unavailable">このホームではアイコンマスクと大きいアイコン形状の変更に対応していません。</string>
+    <string name="appearance_customized_count">%1$d 件変更</string>
+</resources>

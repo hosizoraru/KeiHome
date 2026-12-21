@@ -39,6 +39,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSection, onBack: () -> Unit,
   navigationPage: String? = null, onOpenNavigationPage: (String) -> Unit = {}) {
+  val appearancePage = if (section == DesktopSection.APPEARANCE) {
+    AppearancePage.entries.find { it.route == navigationPage }
+  } else null
   val darkPage = if (section == DesktopSection.DARK_MODE) DarkModePage.entries.find { it.route == navigationPage } else null
   val performancePage = if (section == DesktopSection.PERFORMANCE) {
     PerformancePage.entries.find { it.route == navigationPage }
@@ -55,24 +58,31 @@ internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSect
     return
   }
   val lifecycle = LocalLifecycleOwner.current.lifecycle
-  LaunchedEffect(model, section, darkPage, lifecycle) {
-    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.observeDesktopStatus(section, darkPage) }
+  LaunchedEffect(model, section, darkPage, appearancePage, lifecycle) {
+    lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      model.observeDesktopStatus(section, darkPage, appearancePage)
+    }
   }
   val refreshing by model.refreshing.collectAsStateWithLifecycle()
   val behavior = MiuixScrollBehavior()
   val backdrop = rememberKeiHomeBlurBackdrop()
-  val detail = darkPage?.route ?: performancePage?.route
+  val detail = appearancePage?.route ?: darkPage?.route ?: performancePage?.route
   val pageTag = if (detail == null) section.route else "${section.route}.$detail"
   Scaffold(modifier = Modifier.testTag("desktop.page.$pageTag"), backdrop = backdrop, topBar = {
     BlurredBar(backdrop, backdrop != null) {
-      TopAppBar(title = stringResource(darkPage?.title ?: performancePage?.title ?: section.title), scrollBehavior = behavior,
+      TopAppBar(
+        title = stringResource(appearancePage?.title ?: darkPage?.title ?: performancePage?.title ?: section.title),
+        scrollBehavior = behavior,
         color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
         navigationIcon = { IconButton(onClick = onBack) {
           Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward, defaultSize = 28.dp), stringResource(R.string.pack_back))
         } },
         actions = {
-          Os4RefreshIconButton(busy = 5 in refreshing, onClick = { model.refresh(5, section, darkPage) },
-            contentDescription = stringResource(R.string.refresh))
+          Os4RefreshIconButton(
+            busy = 5 in refreshing,
+            onClick = { model.refresh(5, section, darkPage, appearancePage) },
+            contentDescription = stringResource(R.string.refresh),
+          )
         })
     }
   }) { insets ->
@@ -82,25 +92,16 @@ internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSect
           start = 16.dp, end = 16.dp, top = insets.calculateTopPadding() + 4.dp,
           bottom = insets.calculateBottomPadding() + 24.dp)),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (section != DesktopSection.DARK_MODE && section != DesktopSection.PERFORMANCE) {
+        if (section != DesktopSection.DARK_MODE &&
+          section != DesktopSection.PERFORMANCE &&
+          section != DesktopSection.APPEARANCE
+        ) {
           DesktopStatusCard(model, section)
         }
-        if (section == DesktopSection.DOCK) {
-          DockSectionContent(model)
-        } else {
-          section.features.forEach { feature ->
-            when (feature) {
-              DesktopFeature.SEARCH_MATERIAL -> SearchGlassSettingsCard(model)
-              DesktopFeature.SEARCH_ACTION -> SearchCapsuleSettingsCard(model)
-              DesktopFeature.LABELS -> LauncherLabelSettingsCard(model)
-              DesktopFeature.SMALL_FOLDER_SCALE -> SmallFolderScaleSettingsCard(model)
-              DesktopFeature.DRAWER_BACKGROUND -> DrawerBackgroundSettingsCard(model)
-              else -> DesktopIconSettings(model, feature)
-            }
-          }
-        }
-        if (section == DesktopSection.DARK_MODE) {
-          when (darkPage) {
+        when (section) {
+          DesktopSection.DOCK -> DockSectionContent(model)
+          DesktopSection.APPEARANCE -> DesktopAppearanceContent(model, appearancePage) { onOpenNavigationPage(it.route) }
+          DesktopSection.DARK_MODE -> when (darkPage) {
             null -> DarkModeOverview(model) { onOpenNavigationPage(it.route) }
             DarkModePage.WALLPAPER -> {
               WallpaperDimmingSettingsCard(model)
@@ -110,9 +111,8 @@ internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSect
             DarkModePage.SPLASH -> DesktopIconSettings(model, DesktopFeature.SPLASH)
             DarkModePage.TOOLS -> Unit // Uses the dedicated diagnostic screen above.
           }
-        }
-        if (section == DesktopSection.PERFORMANCE) {
-          DesktopPerformanceContent(model, performancePage) { onOpenNavigationPage(it.route) }
+          DesktopSection.PERFORMANCE -> DesktopPerformanceContent(model, performancePage) { onOpenNavigationPage(it.route) }
+          else -> section.features.forEach { feature -> DesktopIconSettings(model, feature) }
         }
       }
     }

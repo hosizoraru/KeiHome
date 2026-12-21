@@ -698,10 +698,19 @@ class DesktopFeatureStatusTest {
         DesktopFeature.SEARCH_MATERIAL,
         DesktopFeature.SEARCH_ACTION,
         DesktopFeature.LABELS,
+        DesktopFeature.ICON_SHAPE,
         DesktopFeature.SMALL_FOLDER_SCALE,
         DesktopFeature.DRAWER_BACKGROUND,
       ),
       DesktopSection.APPEARANCE.features,
+    )
+    assertEquals(
+      DesktopSection.APPEARANCE.features,
+      AppearancePage.entries.flatMap(AppearancePage::features),
+    )
+    assertEquals(
+      DesktopSection.APPEARANCE.features.size,
+      DesktopSection.APPEARANCE.features.toSet().size,
     )
   }
 
@@ -861,5 +870,91 @@ class DesktopFeatureStatusTest {
     assertEquals(10_000L, desktopPollDelayMs(needsFastRetry = true, consecutiveFastPolls = 3))
     assertEquals(30_000L, desktopPollDelayMs(needsFastRetry = true, consecutiveFastPolls = 4))
     assertEquals(30_000L, desktopPollDelayMs(needsFastRetry = true, consecutiveFastPolls = 99))
+  }
+
+  @Test fun iconShapeStatusAndOptionCountersTrackShapeBitsIndependently() {
+    // Label bits: app color (1) + folder color (2 shl 4) + app shadow (1 shl 6) + folder shadow (1 shl 7)
+    // Shape bits: adaptive mask (1 shl 2) + big icon shape (1 shl 3)
+    assertEquals(0, countCustomizedLabelOptions(0))
+    assertEquals(0, countCustomizedIconShapeOptions(0))
+    assertEquals(0, countCustomizedLabelOptions(ICON_SHAPE_OPTIONS_MASK))
+    assertEquals(2, countCustomizedIconShapeOptions(ICON_SHAPE_OPTIONS_MASK))
+    val allLabelBits = 1 or (2 shl 4) or (1 shl 6) or (1 shl 7)
+    assertEquals(4, countCustomizedLabelOptions(allLabelBits))
+    assertEquals(0, countCustomizedIconShapeOptions(allLabelBits))
+    assertEquals(4, countCustomizedLabelOptions(allLabelBits or ICON_SHAPE_OPTIONS_MASK))
+    assertEquals(2, countCustomizedIconShapeOptions(allLabelBits or ICON_SHAPE_OPTIONS_MASK))
+
+    val state = LauncherLabelUiState(
+      saved = os.kei.hyper.home.data.LauncherLabelMode.NATIVE,
+      options = 1 shl 2, // adaptive mask only
+    )
+    val labelsOnlyReport = report.copy(
+      launcherCapabilities = LauncherRuntimeCapabilities.LABELS,
+      launcherLabelMode = 0,
+      launcherAppearance = null,
+    )
+    assertEquals(
+      DesktopFeatureStatus.UNAVAILABLE,
+      desktopIconShapeStatus(state, runtime.copy(report = labelsOnlyReport), inScope = true, now, version),
+    )
+
+    val appearanceCaps = LauncherRuntimeCapabilities.LABELS or LauncherRuntimeCapabilities.APPEARANCE
+    val unconfirmedShape = report.copy(
+      launcherCapabilities = appearanceCaps,
+      launcherLabelMode = 0,
+      launcherAppearance = 0,
+    )
+    assertEquals(
+      DesktopFeatureStatus.PENDING,
+      desktopIconShapeStatus(state, runtime.copy(report = unconfirmedShape), inScope = true, now, version),
+    )
+
+    // Matching shape bits accept even if unrelated label bits differ.
+    val confirmedShape = unconfirmedShape.copy(launcherAppearance = (1 shl 2) or 1)
+    assertEquals(
+      DesktopFeatureStatus.ACCEPTED,
+      desktopIconShapeStatus(state, runtime.copy(report = confirmedShape), inScope = true, now, version),
+    )
+
+    // Default shape bits accept on legacy null launcherAppearance when LABELS is confirmed.
+    val defaultState = state.copy(options = 0)
+    assertEquals(
+      DesktopFeatureStatus.ACCEPTED,
+      desktopIconShapeStatus(
+        defaultState,
+        runtime.copy(report = unconfirmedShape.copy(launcherAppearance = null)),
+        inScope = true,
+        now,
+        version,
+      ),
+    )
+  }
+
+  @Test fun appearanceGroupStatusPrioritizesActionableStatesOverReady() {
+    assertEquals(
+      AppearanceGroupStatus.ERROR,
+      appearanceGroupStatus(listOf(DesktopFeatureStatus.ACCEPTED, DesktopFeatureStatus.TIMED_OUT)),
+    )
+    assertEquals(
+      AppearanceGroupStatus.RESTART_REQUIRED,
+      appearanceGroupStatus(listOf(DesktopFeatureStatus.ACCEPTED, DesktopFeatureStatus.RESTART_REQUIRED)),
+    )
+    assertEquals(
+      AppearanceGroupStatus.OUT_OF_SCOPE,
+      appearanceGroupStatus(listOf(DesktopFeatureStatus.OUT_OF_SCOPE, DesktopFeatureStatus.UNAVAILABLE)),
+    )
+    assertEquals(
+      AppearanceGroupStatus.UNAVAILABLE,
+      appearanceGroupStatus(listOf(DesktopFeatureStatus.UNAVAILABLE, DesktopFeatureStatus.UNAVAILABLE)),
+    )
+    assertEquals(
+      AppearanceGroupStatus.CHECKING,
+      appearanceGroupStatus(listOf(DesktopFeatureStatus.ACCEPTED, DesktopFeatureStatus.CHECKING)),
+    )
+    assertEquals(
+      AppearanceGroupStatus.READY,
+      appearanceGroupStatus(listOf(DesktopFeatureStatus.ACCEPTED, DesktopFeatureStatus.UNAVAILABLE)),
+    )
   }
 }

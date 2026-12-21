@@ -20,14 +20,30 @@ internal enum class DesktopSection(
   val features: List<DesktopFeature> get() = when (this) {
     OVERVIEW, TOOLS, NAVIGATION, DARK_MODE, PERFORMANCE -> emptyList()
     DOCK -> listOf(DesktopFeature.DOCK_STYLE, DesktopFeature.PAD_RECENTS, DesktopFeature.DOCK_MATERIAL)
-    APPEARANCE -> listOf(
-      DesktopFeature.SEARCH_MATERIAL,
-      DesktopFeature.SEARCH_ACTION,
-      DesktopFeature.LABELS,
-      DesktopFeature.SMALL_FOLDER_SCALE,
-      DesktopFeature.DRAWER_BACKGROUND,
-    )
+    APPEARANCE -> AppearancePage.entries.flatMap(AppearancePage::features)
     ICONS -> listOf(DesktopFeature.ICON_EFFECTS, DesktopFeature.SPLASH_ICONS)
+  }
+}
+
+internal enum class AppearancePage(
+  val route: String,
+  @param:StringRes val title: Int,
+  @param:StringRes val summary: Int,
+) {
+  SEARCH("search", R.string.appearance_page_search_title, R.string.appearance_page_search_summary),
+  LABELS("labels", R.string.appearance_page_labels_title, R.string.appearance_page_labels_summary),
+  ICONS_FOLDERS(
+    "icons-folders",
+    R.string.appearance_page_icons_folders_title,
+    R.string.appearance_page_icons_folders_summary,
+  ),
+  DRAWER("drawer", R.string.appearance_page_drawer_title, R.string.appearance_page_drawer_summary);
+
+  val features: List<DesktopFeature> get() = when (this) {
+    SEARCH -> listOf(DesktopFeature.SEARCH_MATERIAL, DesktopFeature.SEARCH_ACTION)
+    LABELS -> listOf(DesktopFeature.LABELS)
+    ICONS_FOLDERS -> listOf(DesktopFeature.ICON_SHAPE, DesktopFeature.SMALL_FOLDER_SCALE)
+    DRAWER -> listOf(DesktopFeature.DRAWER_BACKGROUND)
   }
 }
 
@@ -44,4 +60,17 @@ internal fun DesktopSection?.needsLauncherReport(page: DarkModePage?): Boolean =
   else -> true
 }
 
-internal enum class DesktopFeature { DOCK_MATERIAL, DOCK_STYLE, SEARCH_MATERIAL, SEARCH_ACTION, LABELS, SMALL_FOLDER_SCALE, DRAWER_BACKGROUND, PAD_RECENTS, ICON_EFFECTS, SPLASH, SPLASH_ICONS }
+internal enum class DesktopFeature {
+  DOCK_MATERIAL,
+  DOCK_STYLE,
+  SEARCH_MATERIAL,
+  SEARCH_ACTION,
+  LABELS,
+  ICON_SHAPE,
+  SMALL_FOLDER_SCALE,
+  DRAWER_BACKGROUND,
+  PAD_RECENTS,
+  ICON_EFFECTS,
+  SPLASH,
+  SPLASH_ICONS,
+}

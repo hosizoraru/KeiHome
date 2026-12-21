@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appearance_page_search_title">搜索栏</string>
+    <string name="appearance_page_search_summary">质感与搜索胶囊点击动作</string>
+    <string name="appearance_page_labels_title">名称与文字</string>
+    <string name="appearance_page_labels_summary">应用与文件夹名称显示、颜色和阴影</string>
+    <string name="appearance_page_icons_folders_title">图标与文件夹</string>
+    <string name="appearance_page_icons_folders_summary">蒙版、大图标与 1×1 小文件夹缩放</string>
+    <string name="appearance_page_drawer_title">应用抽屉</string>
+    <string name="appearance_page_drawer_summary">抽屉背景实时模糊与模糊强度</string>
+    <string name="appearance_app_labels_group">应用名称</string>
+    <string name="appearance_folder_labels_group">文件夹名称</string>
+    <string name="appearance_icon_shape_group">图标蒙版与形状</string>
+    <string name="appearance_folder_scale_group">小文件夹</string>
+    <string name="desktop_icon_shape_status_title">图标形状</string>
+    <string name="appearance_icon_shape_unavailable">当前桌面版本不支持自适应图标蒙版与大图标形状自定义。</string>
+    <string name="appearance_customized_count">%1$d 项已改</string>
+</resources>

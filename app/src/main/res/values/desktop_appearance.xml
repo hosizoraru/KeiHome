@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="appearance_page_search_title">Search bar</string>
+    <string name="appearance_page_search_summary">Material and tap action</string>
+    <string name="appearance_page_labels_title">Labels and text</string>
+    <string name="appearance_page_labels_summary">App and folder name layout, color and shadow</string>
+    <string name="appearance_page_icons_folders_title">Icons and folders</string>
+    <string name="appearance_page_icons_folders_summary">Mask, large icons and 1×1 folder scale</string>
+    <string name="appearance_page_drawer_title">App drawer</string>
+    <string name="appearance_page_drawer_summary">Drawer background live blur and blur radius</string>
+    <string name="appearance_app_labels_group">App names</string>
+    <string name="appearance_folder_labels_group">Folder names</string>
+    <string name="appearance_icon_shape_group">Icon mask and shape</string>
+    <string name="appearance_folder_scale_group">Small folder</string>
+    <string name="desktop_icon_shape_status_title">Icon shape</string>
+    <string name="appearance_icon_shape_unavailable">This launcher does not support icon mask or large icon shape overrides.</string>
+    <string name="appearance_customized_count">%1$d changed</string>
+</resources>

@@ -350,6 +350,25 @@ internal fun desktopSearchCapsuleStatus(
   return desktopReceiverStatus(runtime, report, supported, report?.acknowledgesSearchCapsule(state.saved) == true)
 }
 
+internal const val ICON_SHAPE_OPTIONS_MASK = 0x0C
+internal const val LABEL_OPTIONS_MASK = 0xF3
+
+internal fun countCustomizedLabelOptions(options: Int): Int {
+  var count = 0
+  if (options and 3 != 0) count++
+  if (options shr 4 and 3 != 0) count++
+  if (options shr 6 and 1 != 0) count++
+  if (options shr 7 and 1 != 0) count++
+  return count
+}
+
+internal fun countCustomizedIconShapeOptions(options: Int): Int {
+  var count = 0
+  if (options shr 2 and 1 != 0) count++
+  if (options shr 3 and 1 != 0) count++
+  return count
+}
+
 internal fun desktopLabelStatus(
   state: LauncherLabelUiState,
   runtime: RuntimeStatusUiState,
@@ -369,6 +388,31 @@ internal fun desktopLabelStatus(
     report != null && report.launcherLabelMode == state.saved?.nativeValue &&
       (report.supportsLauncherCapability(LauncherRuntimeCapabilities.APPEARANCE) != true ||
         report.launcherAppearance == supportedOptions || (report.launcherAppearance == null && supportedOptions == 0)))
+}
+
+internal fun desktopIconShapeStatus(
+  state: LauncherLabelUiState,
+  runtime: RuntimeStatusUiState,
+  inScope: Boolean,
+  now: Long,
+  moduleVersion: Long,
+  scopeChecking: Boolean = false,
+): DesktopFeatureStatus {
+  desktopUnresolvedScopeStatus(scopeChecking, state.saving, state.failed, runtime)?.let { return it }
+  val report = desktopRuntimeReport(runtime, now, moduleVersion)
+  val supported = report?.supportsLauncherCapability(LauncherRuntimeCapabilities.APPEARANCE)
+  desktopPreferenceStatus(inScope, state.unavailable, state.saving, state.failed, state.saved != null, supported)
+    ?.let { return it }
+  val expectedShape = state.options and ICON_SHAPE_OPTIONS_MASK
+  val confirmedShape = (report?.launcherAppearance ?: 0) and ICON_SHAPE_OPTIONS_MASK
+  return desktopReceiverStatus(
+    runtime,
+    report,
+    supported,
+    report != null && report.launcherLabelMode != null &&
+      confirmedShape == expectedShape &&
+      (report.launcherAppearance != null || expectedShape == 0),
+  )
 }
 
 internal fun desktopIconDimmingStatus(

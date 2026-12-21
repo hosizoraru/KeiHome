@@ -138,10 +138,28 @@ class DesktopNavigationTest {
         }
         "appearance" -> {
           rule.onNodeWithTag("desktop.status.appearance").assertExists()
-          rule.onNodeWithTag("search-glass.style").assertExists()
+          rule.onNodeWithTag("search-glass.style").assertDoesNotExist()
+          rule.onNodeWithTag("search-capsule.mode").assertDoesNotExist()
+          rule.onNodeWithTag("launcher-labels.mode").assertDoesNotExist()
+          rule.onNodeWithTag("icon-shape.adaptive").assertDoesNotExist()
+          rule.onNodeWithTag("small-folder.scale").assertDoesNotExist()
+          rule.onNodeWithTag("drawer-bg.unlock-blur").assertDoesNotExist()
           rule.onNodeWithTag("launcher-glass.style").assertDoesNotExist()
-          rule.onNodeWithText(context.getString(R.string.launcher_labels_title)).assertExists()
           rule.onNodeWithTag("dock-glass.switch").assertDoesNotExist()
+          val subpages = mapOf(
+            AppearancePage.SEARCH to listOf("search-glass.style", "search-capsule.mode"),
+            AppearancePage.LABELS to listOf("launcher-labels.mode"),
+            AppearancePage.ICONS_FOLDERS to listOf("icon-shape.adaptive", "icon-shape.big", "small-folder.scale"),
+            AppearancePage.DRAWER to listOf("drawer-bg.unlock-blur", "drawer-bg.radius"),
+          )
+          subpages.forEach { (subpage, tags) ->
+            rule.onNodeWithTag("desktop.appearance.open.${subpage.route}").performScrollTo().performClick()
+            waitForTag("desktop.page.appearance.${subpage.route}")
+            rule.onNodeWithTag("desktop.status.appearance.${subpage.route}").assertExists()
+            tags.forEach { rule.onNodeWithTag(it).performScrollTo().assertExists() }
+            back("desktop.page.appearance.${subpage.route}")
+            waitForTag("desktop.page.appearance")
+          }
         }
         else -> {
           rule.onNodeWithTag("theme-effects.switch").assertExists()

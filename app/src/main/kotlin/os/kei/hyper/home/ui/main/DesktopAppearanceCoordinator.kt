@@ -223,11 +223,25 @@ internal class DesktopAppearanceCoordinator(
     scope.launch { launcherPerformance.read() }
   }
 
-  suspend fun readDesktopSettings(section: DesktopSection?, darkPage: DarkModePage?) {
-    if (section == null || section == DesktopSection.APPEARANCE) {
+  suspend fun readDesktopSettings(
+    section: DesktopSection?,
+    darkPage: DarkModePage?,
+    appearancePage: AppearancePage? = null,
+  ) {
+    if (section == null || (section == DesktopSection.APPEARANCE &&
+        (appearancePage == null || appearancePage == AppearancePage.LABELS || appearancePage == AppearancePage.ICONS_FOLDERS))) {
       launcherLabels.read()
+    }
+    if (section == null || (section == DesktopSection.APPEARANCE &&
+        (appearancePage == null || appearancePage == AppearancePage.ICONS_FOLDERS))) {
       smallFolderScale.read()
+    }
+    if (section == null || (section == DesktopSection.APPEARANCE &&
+        (appearancePage == null || appearancePage == AppearancePage.DRAWER))) {
       drawerBackground.read()
+    }
+    if (section == null || (section == DesktopSection.APPEARANCE &&
+        (appearancePage == null || appearancePage == AppearancePage.SEARCH))) {
       searchCapsule.read()
     }
     if (section == null || darkPage == DarkModePage.ICONS) launcherIconDimming.read()
@@ -242,7 +256,8 @@ internal class DesktopAppearanceCoordinator(
       launcherPerformance.read()
       mamlHdScale.read()
     }
-    if (section == null || section == DesktopSection.APPEARANCE || section == DesktopSection.DOCK) {
+    if (section == null || section == DesktopSection.DOCK ||
+      (section == DesktopSection.APPEARANCE && (appearancePage == null || appearancePage == AppearancePage.SEARCH))) {
       launcherGlass.read()
     }
     if (section == null || section == DesktopSection.DOCK) {
@@ -261,6 +276,7 @@ internal class DesktopAppearanceCoordinator(
     desktopSection: DesktopSection,
     darkPage: DarkModePage?,
     homeScreenRuntime: RuntimeStatusUiState,
+    appearancePage: AppearancePage? = null,
   ): Boolean = when (desktopSection) {
     DesktopSection.ICONS -> _themeEffects.value.readFailed || splashIcons.state.value.readFailed
     DesktopSection.DARK_MODE -> when (darkPage) {
@@ -274,9 +290,15 @@ internal class DesktopAppearanceCoordinator(
       when (desktopSection) {
         DesktopSection.DOCK -> dockGlass.state.value.failed || padDock.state.value.failed ||
           launcherGlass.state.value.failed || (!isTabletLauncherDevice() && padRecents.state.value.failed)
-        DesktopSection.APPEARANCE -> launcherLabels.state.value.failed || launcherGlass.state.value.failed ||
-          smallFolderScale.state.value.failed || drawerBackground.state.value.failed ||
-          searchCapsule.state.value.failed
+        DesktopSection.APPEARANCE -> when (appearancePage) {
+          null -> launcherLabels.state.value.failed || launcherGlass.state.value.failed ||
+            smallFolderScale.state.value.failed || drawerBackground.state.value.failed ||
+            searchCapsule.state.value.failed
+          AppearancePage.SEARCH -> launcherGlass.state.value.failed || searchCapsule.state.value.failed
+          AppearancePage.LABELS -> launcherLabels.state.value.failed
+          AppearancePage.ICONS_FOLDERS -> launcherLabels.state.value.failed || smallFolderScale.state.value.failed
+          AppearancePage.DRAWER -> drawerBackground.state.value.failed
+        }
         DesktopSection.PERFORMANCE -> launcherPerformance.state.value.failed || mamlHdScale.state.value.failed
         DesktopSection.DARK_MODE -> false
         else -> false

@@ -211,10 +211,14 @@ sync/background wake fallback, gesture navigation-bar lift restoration
 assessment (schema v35 + AI HD fingerprint parity) with automatic superseded
 pack pruning in Themes, boot structural primary-to-static rebuild and shared
 `FileObserver` fixes, native `PatchArm64InstructionsBatch`
-(`kMaxProtectedPages=512`, deferred inactive Pad Dock patches, O(log N)
-`ResolvePadRecents`, 120 Hz `ldar -> ldr`, and `PolicyWorker` backoff/bootstrap
-retry hardening), DexKit 2.3.1 shared `SystemUiDexKitSession` +
-`HostDescriptorReflector`, NPU LUT/buffer reuse, interruptible Themes long
-Binder transactions for API 102 hot reload, off-main Stage B probe / update JSON
-parsing, cached AI HD thumbnails, and MIUIX `35646348` (`androidx.activity`
-`1.13.1`). See [Home 1383 compatibility](launcher-1383-compatibility.md).
+(`kMaxProtectedPages=512`, `/proc/self/maps` free-gap near-mmap bridge
+allocation, deferred inactive Pad Dock patches, O(log N) `ResolvePadRecents`,
+120 Hz `ldar -> ldr`, and `PolicyWorker` backoff/bootstrap retry hardening),
+DexKit 2.3.1 shared `SystemUiDexKitSession` + `HostDescriptorReflector`, NPU
+LUT/buffer reuse, interruptible Themes long Binder transactions for API 102 hot
+reload, off-main Stage B probe / update JSON parsing, cached AI HD thumbnails,
+MIUIX `35646348` (`androidx.activity` `1.13.1`), and test-suite / GitHub Actions
+CI hardening (consolidated native C++, Python, JVM, and `androidTest` suites
+with zero test compiler warnings, reusable `_verify.yml` running `native-host`
+ASan+UBSan and `release-notes-catalog`, and failure JUnit/Lint report uploads).
+See [Home 1383 compatibility](launcher-1383-compatibility.md).

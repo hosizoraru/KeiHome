@@ -131,8 +131,11 @@ automatic dark/light mode SystemUI notification and status-bar icon refresh
 fixes, in-app GitHub Latest update checks and responsive in-app launcher restart
 sync, gesture navigation-bar lift restoration (NBI), rewritten icon-pack update
 assessment with automatic superseded pack pruning in Themes, native batch
-patching / DexKit 2.3.1 / Xposed / UI performance & ANR hardening, and MIUIX
-snapshot `35646348` (`androidx.activity` `1.13.1`). See the
+patching / `/proc/self/maps` free-gap near-mmap allocation / DexKit 2.3.1 /
+Xposed / UI performance & ANR hardening, MIUIX snapshot `35646348`
+(`androidx.activity` `1.13.1`), and consolidated native/Python/JVM/`androidTest`
+suites with unified CI verification (`native-host` ASan+UBSan,
+`release-notes-catalog`, and failure report artifacts). See the
 [Home 1383 compatibility record](launcher-1383-compatibility.md).
 
 The 1.23.0 entry covers Home 1029 and 1036 (plus 0339/0343), six appearance

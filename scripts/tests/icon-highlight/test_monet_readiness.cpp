@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Execute the actual installer orchestration with explicit mock boundaries.
 // No library/image is hooked, no transport/thread is started.
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>

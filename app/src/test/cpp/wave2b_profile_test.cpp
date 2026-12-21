@@ -4,8 +4,10 @@
 #include "drawer_background.h"
 
 #include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <utility>
 #include <vector>
 
 namespace {

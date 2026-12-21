@@ -27,6 +27,7 @@
 #include "verified_elf_image.h"
 
 #include <android/log.h>
+#include <atomic>
 #include <string.h>
 
 extern "C" {

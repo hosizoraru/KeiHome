@@ -5,10 +5,12 @@
 #include "pad_recents.h"
 
 #include <assert.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace {

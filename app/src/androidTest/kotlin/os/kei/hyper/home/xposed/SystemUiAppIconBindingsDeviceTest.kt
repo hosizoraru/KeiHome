@@ -251,11 +251,17 @@ class SystemUiAppIconBindingsDeviceTest {
 
   @Test fun installedHostProvesBothTheProducerAndCompositeNotificationConsumer() {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
-    val host = context.createPackageContext("com.android.systemui",
-      Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY)
-    val owner = Class.forName("com.miui.systemui.graphics.AppIconsManager", false, host.classLoader)
-    val profile = SystemUiFoldedIconProfile.resolve(context, owner)
-    assertSame(owner, profile.producer.declaringClass)
+    val host = runCatching {
+      context.createPackageContext("com.android.systemui",
+        Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY)
+    }.getOrNull()
+    val owner = host?.let {
+      runCatching { Class.forName("com.miui.systemui.graphics.AppIconsManager", false, it.classLoader) }.getOrNull()
+    }
+    org.junit.Assume.assumeTrue("HyperOS SystemUI AppIconsManager not present on this build", owner != null)
+    val resolvedOwner = requireNotNull(owner)
+    val profile = SystemUiFoldedIconProfile.resolve(context, resolvedOwner)
+    assertSame(resolvedOwner, profile.producer.declaringClass)
     assertEquals("sendFoldNotification", profile.send.name)
   }
 

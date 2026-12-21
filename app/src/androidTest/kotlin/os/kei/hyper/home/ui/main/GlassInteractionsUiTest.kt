@@ -209,7 +209,7 @@ class GlassInteractionsUiTest {
     compose.mainClock.autoAdvance = false
     // Back requests dismissal only after sliding off-screen; use the wrapper's immediate dismissal.
     compose.onNodeWithTag("glass.details").performSemanticsAction(SemanticsActions.Dismiss) { dismiss ->
-      dismiss()
+      dismiss().let { }
     }
     compose.mainClock.advanceTimeBy(80)
     compose.runOnIdle {

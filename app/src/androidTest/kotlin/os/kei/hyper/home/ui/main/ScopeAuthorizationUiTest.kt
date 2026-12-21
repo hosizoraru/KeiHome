@@ -2,9 +2,11 @@ package os.kei.hyper.home.ui.main
 
 import android.app.Application
 import android.os.Build
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -149,5 +151,60 @@ class ScopeAuthorizationUiTest {
       } catch (_: Exception) { ScopeTargetVersion(null, null) }
       assertEquals(name, expected, versions[name])
     }
+  }
+
+  @Test fun unavailableFrameworkBridgeOffersManualEntryInsteadOfADeadEnd() {
+    org.junit.Assume.assumeTrue(app.packageManager.getLaunchIntentForPackage("org.lsposed.manager") == null)
+    org.junit.Assume.assumeTrue(app.packageManager.getLaunchIntentForPackage("org.matrix.vector.manager") == null)
+    class UnavailableBridge(base: android.content.Context) : android.content.ContextWrapper(base) {
+      override fun sendOrderedBroadcast(
+        intent: android.content.Intent, permission: String?, options: android.os.Bundle?,
+        receiver: android.content.BroadcastReceiver?, scheduler: android.os.Handler?,
+        initialCode: Int, initialData: String?, initialExtras: android.os.Bundle?,
+      ) {
+        throw SecurityException("Unavailable framework entry")
+      }
+    }
+    compose.setContent {
+      KeiHomeTheme {
+        val base = androidx.compose.ui.platform.LocalContext.current
+        val unavailable = androidx.compose.runtime.remember(base) { UnavailableBridge(base) }
+        os.kei.hyper.home.ui.components.KeiHomeScaffold { padding ->
+          androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.padding(padding)) {
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalContext provides unavailable) {
+              val action = rememberFrameworkManagerAction()
+              top.yukonga.miuix.kmp.basic.TextButton(
+                "Open",
+                modifier = androidx.compose.ui.Modifier.testTag("framework-open"),
+                onClick = action,
+              )
+            }
+          }
+        }
+      }
+    }
+    compose.onNodeWithTag("framework-open").performClick()
+    val copy = app.getString(R.string.framework_entry_copy)
+    compose.waitUntil(timeoutMillis = 5_000) {
+      compose.onAllNodesWithText(copy).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.onNodeWithText(app.getString(R.string.framework_entry_help,
+      os.kei.hyper.home.status.FrameworkManagerProtocol.DIAL_CODE)).assertIsDisplayed()
+    compose.onNodeWithText(app.getString(R.string.framework_entry_dial)).assertIsDisplayed()
+    if (androidx.test.platform.app.InstrumentationRegistry.getArguments()
+        .getString("keihomeTestScreenshots") == "true"
+    ) {
+      val screenshot = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        .uiAutomation.takeScreenshot()
+      try {
+        java.io.File(app.cacheDir, "framework-manager-help.png").outputStream().use {
+          screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+        }
+      } finally {
+        screenshot.recycle()
+      }
+    }
+    compose.onNodeWithText(app.getString(R.string.logs_cancel)).performClick()
+    compose.onNodeWithText(copy).assertDoesNotExist()
   }
 }

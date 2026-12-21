@@ -64,9 +64,10 @@ class InstalledMonetPackDeviceTest {
     })
   }
 
-  @Test fun installedResourceMonochromeSurvivesRenderingExportAndPaletteHandoff() = withForegroundDeviceCheck {
+  @Test fun installedResourceMonochromeSurvivesRenderingExportAndPaletteHandoff() {
     optIn()
-    runBlocking {
+    withForegroundDeviceCheck {
+      runBlocking {
       val base = InstrumentationRegistry.getInstrumentation().targetContext
       val root = Files.createTempDirectory(base.cacheDir.toPath(), "installed-monet-").toFile()
       val context = object : ContextWrapper(base) {
@@ -180,6 +181,7 @@ class InstalledMonetPackDeviceTest {
         base.deleteSharedPreferences("${root.name}-custom_icons_v1")
         root.deleteRecursively()
       }
+    }
     }
   }
 

@@ -33,7 +33,7 @@ class FooterSamplingDeviceTest {
       lateinit var observer: ViewTreeObserver.OnPreDrawListener
       scenario.onActivity { activity ->
         val window = activity.window
-        window.setDecorFitsSystemWindows(false)
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         window.isNavigationBarContrastEnforced = false
         val decor = window.decorView
         val content = FrameLayout(activity).apply { setBackgroundColor(Color.MAGENTA) }

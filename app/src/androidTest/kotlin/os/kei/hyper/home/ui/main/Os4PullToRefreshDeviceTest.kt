@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -61,6 +62,10 @@ class Os4PullToRefreshDeviceTest {
   private var requests = 0
   private var mounts = 0
   private var disposals = 0
+
+  @After fun restoreClock() {
+    compose.mainClock.autoAdvance = true
+  }
 
   @Test fun pullKeepsListMountedAcrossRefreshScanAndCompletionWithoutDuplicateRequests() {
     showList()

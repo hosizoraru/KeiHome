@@ -123,7 +123,7 @@ class PublishedIconCompositeMaskDeviceTest {
             assertEquals("Each distinct image must be clipped: $name ($x,$y)",
               0, Color.alpha(it.getPixel(x, y)))
           assertEquals("Case-distinct images must not reuse each other's artwork: $name",
-            color.toInt(), it.getPixel(32, 32))
+            color, it.getPixel(32, 32))
         }
       }
     }
@@ -154,7 +154,7 @@ class PublishedIconCompositeMaskDeviceTest {
             assertEquals(name, 16, it.height)
             assertEquals("Every candidate, including those above 8192, must be clipped: $name",
               0, Color.alpha(it.getPixel(0, 0)))
-            assertEquals(name, colors[index % colors.size].toInt(), it.getPixel(8, 8))
+            assertEquals(name, colors[index % colors.size], it.getPixel(8, 8))
           }
         }
       }

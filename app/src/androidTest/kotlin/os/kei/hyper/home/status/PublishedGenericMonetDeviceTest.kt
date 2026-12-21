@@ -217,9 +217,10 @@ class PublishedGenericMonetDeviceTest {
 
   @Test fun appliedThemeCopyCanBeGeneratedAndInspectedWithTwoPalettes() {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
-    val root = File(context.filesDir, "generic-monet-acceptance").apply { mkdirs() }
+    val root = File(context.filesDir, "generic-monet-acceptance")
     val input = File(root, "source.zip")
     assumeTrue("Optional real-theme copy is supplied by the AVD harness", input.isFile)
+    root.mkdirs()
     val output = File(root, "generated.zip").apply { delete() }
     assertTrue(PublishedGenericMonet.write(input, output, true,
       PreservedIconResources(emptySet(), emptyList())))

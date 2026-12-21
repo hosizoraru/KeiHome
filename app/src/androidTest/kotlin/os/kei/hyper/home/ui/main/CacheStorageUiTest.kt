@@ -188,7 +188,7 @@ class CacheStorageUiTest {
       rule.onNodeWithTag("cache.category.info.close").assertDoesNotExist()
       if (index % 2 == 0) {
         rule.onNodeWithTag("info.popup.title")
-          .performSemanticsAction(SemanticsActions.Dismiss) { it() }
+          .performSemanticsAction(SemanticsActions.Dismiss) { it().let { } }
       } else {
         rule.runOnIdle { backHost.completeBack() }
       }

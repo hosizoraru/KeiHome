@@ -203,22 +203,26 @@ class DesktopNavigationTest {
   @Test fun missingAcknowledgementTimesOutAndNewChoiceStartsANewWait() {
     val choice = mutableStateOf(0)
     rule.mainClock.autoAdvance = false
-    rule.setContent { KeiHomeTheme {
-      val status = rememberDesktopOperationStatus(DesktopFeatureStatus.PENDING, choice.value)
-      Column {
-        Text(status.name)
-        DesktopSettingProgress(status, tag = "operation.progress")
-      }
-    } }
-    rule.mainClock.advanceTimeByFrame()
-    rule.onNodeWithTag("operation.progress").assertExists()
-    rule.mainClock.advanceTimeBy(DESKTOP_OPERATION_TIMEOUT_MS + 100)
-    rule.waitForIdle()
-    rule.onNodeWithText(DesktopFeatureStatus.TIMED_OUT.name).assertExists()
-    rule.onNodeWithTag("operation.progress").assertDoesNotExist()
-    rule.runOnIdle { choice.value++ }
-    rule.mainClock.advanceTimeByFrame()
-    rule.onNodeWithText(DesktopFeatureStatus.PENDING.name).assertExists()
-    rule.onNodeWithTag("operation.progress").assertExists()
+    try {
+      rule.setContent { KeiHomeTheme {
+        val status = rememberDesktopOperationStatus(DesktopFeatureStatus.PENDING, choice.value)
+        Column {
+          Text(status.name)
+          DesktopSettingProgress(status, tag = "operation.progress")
+        }
+      } }
+      rule.mainClock.advanceTimeByFrame()
+      rule.onNodeWithTag("operation.progress").assertExists()
+      rule.mainClock.advanceTimeBy(DESKTOP_OPERATION_TIMEOUT_MS + 100)
+      rule.waitForIdle()
+      rule.onNodeWithText(DesktopFeatureStatus.TIMED_OUT.name).assertExists()
+      rule.onNodeWithTag("operation.progress").assertDoesNotExist()
+      rule.runOnIdle { choice.value++ }
+      rule.mainClock.advanceTimeByFrame()
+      rule.onNodeWithText(DesktopFeatureStatus.PENDING.name).assertExists()
+      rule.onNodeWithTag("operation.progress").assertExists()
+    } finally {
+      rule.mainClock.autoAdvance = true
+    }
   }
 }

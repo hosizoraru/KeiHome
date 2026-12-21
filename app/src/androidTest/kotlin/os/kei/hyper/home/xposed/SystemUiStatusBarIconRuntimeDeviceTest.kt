@@ -758,6 +758,7 @@ class SystemUiStatusBarIconRuntimeDeviceTest {
     assertTrue(lifecycle.retire {})
   }
 
+  @Suppress("DEPRECATION")
   private fun notification() = StatusBarNotification("os.kei", "os.kei", 1, null, Process.myUid(),
     Process.myPid(), 0, Notification(), Process.myUserHandle(), 1L)
 
@@ -1128,13 +1129,15 @@ class SystemUiStatusBarIconRuntimeDeviceTest {
     val darkThemed = bitmap(Color.BLUE)
     var currentNative = lightNative
 
+    @Suppress("DEPRECATION")
+    fun sbn(pkg: String, id: Int, uid: Int, postTime: Long) = StatusBarNotification(
+      pkg, pkg, id, null, uid, 0, 0, Notification(), Process.myUserHandle(), postTime,
+    )
     val coveredEntry = Entry().apply {
-      notification = StatusBarNotification("os.kei.covered", "os.kei.covered", 1, null, 10001, 0, 0,
-        Notification(), Process.myUserHandle(), 1L)
+      notification = sbn("os.kei.covered", 1, 10001, 1L)
     }
     val uncoveredEntry = Entry().apply {
-      notification = StatusBarNotification("os.kei.uncovered", "os.kei.uncovered", 2, null, 10002, 0, 0,
-        Notification(), Process.myUserHandle(), 2L)
+      notification = sbn("os.kei.uncovered", 2, 10002, 2L)
     }
     val store = Store(manager, manager.pipeline)
     val storeListener = StoreListener(store)

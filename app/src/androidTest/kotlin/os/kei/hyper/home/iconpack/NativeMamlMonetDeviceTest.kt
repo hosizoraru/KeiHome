@@ -119,9 +119,10 @@ class NativeMamlMonetDeviceTest {
   }
 
   /** Explicit diagnostic only: source is copied into private target cache by the developer. */
-  @Test fun providedLargeMtzImportsPreviewsAndExportsRealMonetWithoutChangingActiveTheme() = withForegroundDeviceCheck {
+  @Test fun providedLargeMtzImportsPreviewsAndExportsRealMonetWithoutChangingActiveTheme() {
     val path = InstrumentationRegistry.getArguments().getString("monetMtzPath")
     assumeTrue(path != null)
+    withForegroundDeviceCheck {
     val source = File(requireNotNull(path)).canonicalFile
     require(source.parentFile == context.cacheDir.canonicalFile && source.name == "keihome-monet-source.mtz")
     val folder = File(context.cacheDir, "maml-monet-real").apply { deleteRecursively(); mkdirs() }
@@ -186,5 +187,6 @@ class NativeMamlMonetDeviceTest {
         }
       } finally { handoff.file.delete() }
     } finally { folder.deleteRecursively() }
+    }
   }
 }

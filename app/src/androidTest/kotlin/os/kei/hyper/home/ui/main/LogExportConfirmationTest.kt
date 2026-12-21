@@ -54,14 +54,14 @@ class LogExportConfirmationTest {
     val summary = textLayout("logs.export.summary").layoutInput.text
     assertEquals(4, summary.spanStyles.count { it.item.fontWeight == FontWeight.Bold })
     val click = confirm.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
-    rule.runOnIdle { click(); assertEquals(0, exports) }
+    rule.runOnIdle { click().let { }; assertEquals(0, exports) }
     rule.waitUntil(timeoutMillis = 25_000) {
       runCatching { confirm.assertIsEnabled(); true }.getOrDefault(false)
     }
     rule.runOnIdle {
       assertEquals(0, exports)
-      click()
-      click()
+      click().let { }
+      click().let { }
       assertEquals(0, exports)
     }
     rule.waitUntil(timeoutMillis = 5_000) { !open }
@@ -100,7 +100,7 @@ class LogExportConfirmationTest {
   private fun textLayout(tag: String): TextLayoutResult {
     val layouts = mutableListOf<TextLayoutResult>()
     rule.onNodeWithTag(tag).performScrollTo()
-      .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+      .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts).let { } }
     return layouts.single()
   }
 }

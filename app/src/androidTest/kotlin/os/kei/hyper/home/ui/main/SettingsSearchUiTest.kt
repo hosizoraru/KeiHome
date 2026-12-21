@@ -66,7 +66,7 @@ class SettingsSearchUiTest {
       val target = instrumentation.targetContext.packageName
       android.os.ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(
         "am start -n $target/.MainActivity",
-      )).use { it.readBytes() }
+      )).use { it.readBytes().let { } }
       instrumentation.waitForIdleSync()
     }
   }

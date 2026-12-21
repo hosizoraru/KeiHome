@@ -129,9 +129,12 @@ class HostAppIconFrameworkDeviceTest {
 
   @Test fun mamlPackageItemEntryResolvesThroughEachHostClassLoader() {
     val app = InstrumentationRegistry.getInstrumentation().targetContext
+    val securityInstalled = runCatching { app.packageManager.getApplicationInfo("com.miui.securitycenter", 0) }.isSuccess
+    Assume.assumeTrue("HyperOS Security package not installed", securityInstalled)
     for (pkg in listOf("com.miui.securitycenter", "com.android.settings", "com.android.intentresolver")) {
-      val host = app.createPackageContext(pkg,
-        Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY)
+      val host = runCatching {
+        app.createPackageContext(pkg, Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY)
+      }.getOrNull() ?: continue
       val helper = try {
         Class.forName("com.miui.maml.util.AppIconsHelper", false, host.classLoader)
       } catch (_: ClassNotFoundException) { null }
@@ -149,9 +152,13 @@ class HostAppIconFrameworkDeviceTest {
   @Test fun actualHostPublicAppIconGetterUsesExplicitOwnerAppInfo() {
     val app = InstrumentationRegistry.getInstrumentation().targetContext
     val ownerUser = Process.myUid() / 100000
-    for (pkg in listOf("com.miui.securitycenter", "com.android.settings")) {
-      val host = app.createPackageContext(pkg,
-        Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY)
+    val hosts = listOf("com.miui.securitycenter", "com.android.settings").mapNotNull { pkg ->
+      runCatching {
+        pkg to app.createPackageContext(pkg, Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY)
+      }.getOrNull()
+    }
+    Assume.assumeTrue("Expected at least one host package installed", hosts.isNotEmpty())
+    for ((pkg, host) in hosts) {
       val pm = host.packageManager
       val getter = PackageManager::class.java.getMethod(
         "getApplicationIcon", ApplicationInfo::class.java)
@@ -173,10 +180,14 @@ class HostAppIconFrameworkDeviceTest {
     val original = ColorDrawable(Color.RED)
     val bound = SidebarIconPresentation("os.kei.hyper.home", original)
     val bitmap = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
-    val first = bound.image(view, bitmap, false)
-    repeat(30) { assertSame(first, bound.image(view, bitmap, false)) }
-    assertSame(first, bound.image(view, null, true))
-    assertSame(original, bound.image(view, null, false))
+    try {
+      val first = bound.image(view, bitmap, false)
+      repeat(30) { assertSame(first, bound.image(view, bitmap, false)) }
+      assertSame(first, bound.image(view, null, true))
+      assertSame(original, bound.image(view, null, false))
+    } finally {
+      bitmap.recycle()
+    }
   }
 
   @Test fun nativeFallbackTracksTheLatestOriginalWithoutRetainingTheView() {
@@ -201,28 +212,36 @@ class HostAppIconFrameworkDeviceTest {
   @Test fun mutatedOrAmbiguousBitmapIsNotUsedAsAnApplicationHint() {
     val identities = AppIconIdentityRegistry()
     val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
-    identities.remember(bitmap, "com.example.first")
-    assertEquals("com.example.first", identities.find(null, bitmap))
-    identities.remember(bitmap, "com.example.second")
-    assertNull(identities.find(null, bitmap))
-    bitmap.eraseColor(Color.RED)
-    assertNull(identities.find(null, bitmap))
-    identities.remember(bitmap, "com.example.third")
-    assertEquals("com.example.third", identities.find(null, bitmap))
+    try {
+      identities.remember(bitmap, "com.example.first")
+      assertEquals("com.example.first", identities.find(null, bitmap))
+      identities.remember(bitmap, "com.example.second")
+      assertNull(identities.find(null, bitmap))
+      bitmap.eraseColor(Color.RED)
+      assertNull(identities.find(null, bitmap))
+      identities.remember(bitmap, "com.example.third")
+      assertEquals("com.example.third", identities.find(null, bitmap))
+    } finally {
+      bitmap.recycle()
+    }
   }
 
   @Test fun independentWrappersRetainIdentityWhileSharedUnownedPixelsDoNot() {
     val resources = InstrumentationRegistry.getInstrumentation().targetContext.resources
     val pixels = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
-    val first = BitmapDrawable(resources, pixels)
-    val second = BitmapDrawable(resources, pixels)
-    val identities = AppIconIdentityRegistry()
-    identities.remember(first, "com.example.first")
-    identities.remember(second, "com.example.second")
-    assertEquals("com.example.first", identities.find(first, null))
-    assertEquals("com.example.second", identities.find(second, null))
-    assertNull(identities.find(null, pixels))
-    identities.clear()
-    assertNull(identities.find(first, null))
+    try {
+      val first = BitmapDrawable(resources, pixels)
+      val second = BitmapDrawable(resources, pixels)
+      val identities = AppIconIdentityRegistry()
+      identities.remember(first, "com.example.first")
+      identities.remember(second, "com.example.second")
+      assertEquals("com.example.first", identities.find(first, null))
+      assertEquals("com.example.second", identities.find(second, null))
+      assertNull(identities.find(null, pixels))
+      identities.clear()
+      assertNull(identities.find(first, null))
+    } finally {
+      pixels.recycle()
+    }
   }
 }

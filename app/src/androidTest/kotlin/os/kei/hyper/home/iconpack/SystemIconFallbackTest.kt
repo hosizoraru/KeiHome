@@ -11,6 +11,7 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import os.kei.hyper.home.data.IconMaskMode
@@ -18,7 +19,6 @@ import os.kei.hyper.home.data.SystemIconFallback
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.status.IconPackHandoffs
 import os.kei.hyper.home.xposed.ConvertedIconArchive
-import os.kei.hyper.home.status.IconPackImportProtocol
 import os.kei.hyper.home.status.NativeIconImportReport
 
 /** No system settings writes or theme application; reads the exact target's resources. */
@@ -50,7 +50,16 @@ class SystemIconFallbackTest {
     }
   }
 
+  private fun assumePackages(vararg packages: String) {
+    assumeTrue(
+      "HyperOS system packages required: ${packages.joinToString()}",
+      packages.all { runCatching { context.packageManager.getApplicationInfo(it, 0) }.isSuccess },
+    )
+  }
+
   @Test fun allThreeStylesDifferAndNeverReplaceUserAppsOrFreezeLiveIcons() {
+    assumePackages(camera.packageName)
+    val saveQa = InstrumentationRegistry.getArguments().getString("keihomeTestScreenshots") == "true"
     val images = SystemIconFallback.entries.map { style ->
       val renderer = SystemIconFallbackRenderer(context, style)
       assertTrue(renderer.isSystem(camera))
@@ -60,9 +69,11 @@ class SystemIconFallbackTest {
       assertNull(renderer.render(IconPackComponent("com.android.calendar"), 192) {})
       requireNotNull(renderer.render(camera, 192) {}).also {
         assertEquals("Native icon shape must preserve transparent corners", 0, Color.alpha(it.getPixel(0, 0)))
-        val file = File(context.cacheDir, "fallback-qa/${style.name}.png")
-        file.parentFile!!.mkdirs()
-        file.outputStream().use { output -> assertTrue(it.compress(Bitmap.CompressFormat.PNG, 100, output)) }
+        if (saveQa) {
+          val file = File(context.cacheDir, "fallback-qa/${style.name}.png")
+          file.parentFile!!.mkdirs()
+          file.outputStream().use { output -> assertTrue(it.compress(Bitmap.CompressFormat.PNG, 100, output)) }
+        }
       }
     }
     try {
@@ -73,6 +84,8 @@ class SystemIconFallbackTest {
   }
 
   @Test fun defaultUsesModernSystemArtworkInsteadOfBoundlessThemeAndSecurityIcons() {
+    assumePackages("com.android.thememanager", "com.miui.securitycenter")
+    val saveQa = InstrumentationRegistry.getArguments().getString("keihomeTestScreenshots") == "true"
     for (pkg in listOf("com.android.thememanager", "com.miui.securitycenter")) {
       val actual = requireNotNull(SystemIconFallbackRenderer(context, SystemIconFallback.DEFAULT)
         .render(IconPackComponent(pkg), 192) {})
@@ -91,9 +104,11 @@ class SystemIconFallbackTest {
         }
         assertTrue("$pkg must use modern native artwork, not Boundless",
           changed > 144 * 144 / 10)
-        val file = File(context.cacheDir, "fallback-qa/$pkg-default.png")
-        file.parentFile!!.mkdirs()
-        file.outputStream().use { assertTrue(actual.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        if (saveQa) {
+          val file = File(context.cacheDir, "fallback-qa/$pkg-default.png")
+          file.parentFile!!.mkdirs()
+          file.outputStream().use { assertTrue(actual.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        }
       } finally { actual.recycle(); flat.recycle() }
     }
   }
@@ -141,6 +156,7 @@ class SystemIconFallbackTest {
   }
 
   @Test fun colorOsConversionReallyIncludesNativeDefaultFallbacksAndRetainsItsRedrawnCamera() = runBlocking {
+    assumePackages("com.android.thememanager", "com.android.camera")
     val repository = IconPackRepository(context)
     val pack = repository.listBuiltins().packs.single { it.builtinKey == "coloros-classic-art-on" }
     val targets = os.kei.hyper.home.data.iconPackTargets(context)
@@ -174,5 +190,52 @@ class SystemIconFallbackTest {
         }
       }
     } finally { baseline.archive.delete(); handoff.file.delete(); inner.delete() }
+  }
+
+  @Test fun signedDataInstalledDownloadUiUsesNativeSystemArtworkAndExportsWithoutWhitePlate() = runBlocking {
+    val ui = IconPackComponent("com.android.providers.downloads.ui",
+      "com.android.providers.downloads.ui.DownloadList")
+    val host = IconPackComponent("com.android.providers.downloads")
+    val pm = context.packageManager
+    val info = runCatching {
+      pm.getApplicationInfo(ui.packageName, android.content.pm.PackageManager.ApplicationInfoFlags.of(0))
+    }.getOrNull()
+    assumeTrue("HyperOS Downloads UI package not installed", info != null)
+    val resolvedInfo = requireNotNull(info)
+    if (resolvedInfo.flags and (android.content.pm.ApplicationInfo.FLAG_SYSTEM or
+        android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) {
+      assertEquals(android.content.pm.PackageManager.SIGNATURE_MATCH,
+        pm.checkSignatures(ui.packageName, host.packageName))
+      val renderer = SystemIconFallbackRenderer(context, SystemIconFallback.DEFAULT)
+      assertTrue(renderer.isSystem(ui))
+      assertFalse(renderer.isSystem(IconPackComponent(context.packageName)))
+      val actual = requireNotNull(renderer.render(ui, 192) {})
+      val expected = requireNotNull(renderer.render(host, 192) {})
+      try {
+        assertTrue("The split UI and service have identical native layered artwork on this fixture",
+          actual.sameAs(expected))
+      } finally { actual.recycle(); expected.recycle() }
+    }
+    val packs = IconPackRepository(context).listBuiltins().packs.filter { it.colorOsProfile != null }
+    assertTrue(packs.isNotEmpty())
+    val unclipped = SystemIconFallbackRenderer(context, SystemIconFallback.DEFAULT, clipOutput = false)
+    for (pack in packs) for (dark in listOf(false, true)) {
+      assertFalse("This target must exercise fallback", pack.entries.any { it.component?.packageName == ui.packageName })
+      val expected = requireNotNull(unclipped.render(ui, 192, darkMode = dark) {})
+      val result = IconPackExporter(context, IconPackLimits()).export(pack, listOf(ui), dark, 192,
+        systemFallback = SystemIconFallback.DEFAULT, installedOnly = true,
+        maskPolicy = IconMaskPolicy.original()) {}
+      try {
+        ZipFile(result.archive).use { zip ->
+          val entry = requireNotNull(zip.getEntry("res/drawable-xxhdpi/${ui.packageName}.png"))
+          val actual = zip.getInputStream(entry).use { requireNotNull(android.graphics.BitmapFactory.decodeStream(it)) }
+          try {
+            assertTrue("${pack.builtinKey}, dark=$dark must keep full native artwork",
+              actual.sameAs(expected))
+          } finally { actual.recycle() }
+        }
+        assertNotNull(result.exportedTargets.find { it.packageName == ui.packageName })
+      } finally { result.archive.delete(); expected.recycle() }
+    }
   }
 }

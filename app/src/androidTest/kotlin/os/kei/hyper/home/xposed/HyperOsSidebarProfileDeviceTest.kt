@@ -17,22 +17,27 @@ import java.util.zip.ZipOutputStream
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 class HyperOsSidebarProfileDeviceTest {
   private fun withProfile(block: (Context, HyperOsSidebarProfile) -> Unit) {
     val app = InstrumentationRegistry.getInstrumentation().targetContext
-    val host = app.createPackageContext(HyperOsSidebarProfile.PACKAGE,
-      Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY)
-    val context = object : ContextWrapper(host) {
+    val host = runCatching {
+      app.createPackageContext(HyperOsSidebarProfile.PACKAGE,
+        Context.CONTEXT_INCLUDE_CODE or Context.CONTEXT_IGNORE_SECURITY)
+    }.getOrNull()
+    assumeTrue("HyperOS Security package not installed", host != null)
+    val resolvedHost = requireNotNull(host)
+    val context = object : ContextWrapper(resolvedHost) {
       override fun getCacheDir() = app.cacheDir
     }
     val worker = Executors.newSingleThreadExecutor()
     try {
       val profile = worker.submit<HyperOsSidebarProfile> {
-        HyperOsSidebarProfile.resolve(context, host.classLoader)
+        HyperOsSidebarProfile.resolve(context, resolvedHost.classLoader)
       }.get(30, TimeUnit.SECONDS)
-      block(host, profile)
+      block(resolvedHost, profile)
     } finally { worker.shutdownNow() }
   }
 

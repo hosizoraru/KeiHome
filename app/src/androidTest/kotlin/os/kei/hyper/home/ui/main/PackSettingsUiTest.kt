@@ -14,6 +14,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -482,6 +483,35 @@ class PackSettingsUiTest {
       report = imported.copy(convertedReady = true)
     }
     apply.assertIsEnabled()
+  }
+
+  private fun monetToggle(tag: String) = rule.onNode(
+    isToggleable() and hasAnyAncestor(hasTestTag(tag)), useUnmergedTree = true)
+
+  @Test fun monetArtworkPreferencesPaddingWorksIndependentlyAndLocksDuringGeneration() {
+    rule.setContent {
+      var enabled by remember { mutableStateOf(false) }
+      var padding by remember { mutableStateOf(false) }
+      KeiHomeTheme { Column {
+        MonetArtworkPreferences(enabled, padding, true, { enabled = it }, { padding = it })
+      } }
+    }
+    val child = monetToggle("monet.fullbleed.padding")
+    child.assertIsOff().assertIsEnabled().performClick().assertIsOn()
+    monetToggle("monet.unadapted").assertIsOff().performClick()
+    child.assertIsOn().assertIsEnabled()
+    monetToggle("monet.unadapted").performClick()
+    child.assertIsOn().assertIsEnabled()
+    monetToggle("monet.unadapted").performClick()
+    child.assertIsOn().assertIsEnabled()
+  }
+
+  @Test fun monetArtworkPreferencesLockWhenBusy() {
+    rule.setContent {
+      KeiHomeTheme { Column { MonetArtworkPreferences(true, false, false, {}, {}) } }
+    }
+    monetToggle("monet.unadapted").assertIsNotEnabled()
+    monetToggle("monet.fullbleed.padding").assertIsOff().assertIsNotEnabled()
   }
 
   private companion object {

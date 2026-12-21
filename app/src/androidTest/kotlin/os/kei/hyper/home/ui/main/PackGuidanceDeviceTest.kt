@@ -75,7 +75,7 @@ class PackGuidanceDeviceTest {
     rule.onNodeWithText("Single short explanation").assertExists()
     rule.onNodeWithTag("info.popup.host").assertDoesNotExist()
     rule.onNodeWithTag("pack-guidance.sheet.coloros")
-      .performSemanticsAction(SemanticsActions.Dismiss) { it() }
+      .performSemanticsAction(SemanticsActions.Dismiss) { it().let { } }
     rule.waitForIdle()
     rule.onNodeWithText("Single short explanation").assertDoesNotExist()
     repeat(2) {

@@ -175,4 +175,62 @@ class BuiltinIconPackStoreDeviceTest {
     assertThrows(CancellationException::class.java) { retry.list { throw CancellationException() } }
     assertTrue(retry.list().isNotEmpty())
   }
+
+  @Test fun colorOsRuntimeMappingsExportBeforeLauncherInventoryAndArtOffKeepsNightRedraw() = runBlocking {
+    val repo = IconPackRepository(context)
+    val artOn = repo.listBuiltins().packs.single { it.builtinKey == "coloros-classic-art-on" }
+    for (dark in listOf(false, true)) {
+      val result = IconPackExporter(context, IconPackLimits()).export(artOn, emptyList(), dark, 192) {}
+      try {
+        java.util.zip.ZipFile(result.archive).use { zip ->
+          for (name in listOf("com.coolapk.market", "com.xiaomi.smarthome", "com.taobao.taobao", "tv.danmaku.bili")) {
+            org.junit.Assert.assertNotNull("Declared $name must survive an empty installed-app inventory",
+              zip.getEntry("res/drawable-xxhdpi/$name.png"))
+            org.junit.Assert.assertNotNull("The actual OEM monochrome source must survive", result.monochrome[name])
+          }
+        }
+      } finally { result.archive.delete() }
+    }
+    val artOff = repo.listBuiltins().packs.single { it.builtinKey == "coloros-classic-art-off" }
+    val target = IconPackComponent("com.coolapk.market", "com.coolapk.market.view.main.MainActivity")
+    val results = listOf(false, true).map { dark ->
+      IconPackExporter(context, IconPackLimits()).export(artOff, listOf(target), dark, 192) {}
+    }
+    try {
+      val bytes = results.map { result -> java.util.zip.ZipFile(result.archive).use { zip ->
+        zip.getInputStream(requireNotNull(zip.getEntry("res/drawable-xxhdpi/com.coolapk.market.png"))).use { it.readBytes() }
+      } }
+      org.junit.Assert.assertFalse("ART-off must retain the independent OEM night resource", bytes[0].contentEquals(bytes[1]))
+    } finally { results.forEach { it.archive.delete() } }
+  }
+
+  @Test fun inspirationLocalDeliveryIncludesNightFallbacksWithGenericColoringOnAndOff(): Unit = runBlocking {
+    val repository = IconPackRepository(context)
+    val base = requireNotNull(resolveBuiltinIconPack("coloros-classic-art-on", emptyList(), repository::listBuiltins))
+    val pack = base.copy(id = os.kei.hyper.home.data.ColorOsStyle.INSPIRATION.importSourceId(base.id, os.kei.hyper.home.data.IconPackAppearance.SYSTEM))
+    val weather = IconPackComponent("com.coloros.weather.service")
+    for (generic in listOf(false, true)) {
+      val handoff = os.kei.hyper.home.status.IconPackHandoffs.prepare(context, repository, IconPackPreviewRepository(context), pack,
+        listOf(IconPackComponent("com.android.bluetooth"), weather), os.kei.hyper.home.data.IconPackAppearance.SYSTEM, includePalette = true,
+        systemFallback = os.kei.hyper.home.data.SystemIconFallback.DEFAULT, recommendedMappings = os.kei.hyper.home.data.RecommendedIconMappings.NONE,
+        applyCustomIcons = false, monetUnadaptedIcons = generic)
+      val nested = java.io.File(context.cacheDir, "inspiration-local-${java.util.UUID.randomUUID()}.zip")
+      try {
+        assertEquals("CONVERTED_CLASSIC_ZIP", handoff.convertedOrigin)
+        os.kei.hyper.home.xposed.ConvertedIconArchive.inspect(handoff.file, requireNotNull(handoff.convertedOrigin), context.cacheDir)
+        java.util.zip.ZipFile(handoff.file).use { mtz ->
+          mtz.getInputStream(requireNotNull(mtz.getEntry("icons"))).use { input ->
+            nested.outputStream().use { input.copyTo(it) }
+          }
+        }
+        java.util.zip.ZipFile(nested).use { icons ->
+          val stem = "res/drawable-xxhdpi/${weather.packageName}.png"
+          org.junit.Assert.assertNotNull("The reported offline Weather alias must be exported", icons.getEntry(stem))
+          if (generic || icons.getEntry("fancy_icons/${weather.packageName}/manifest.xml") != null) {
+            org.junit.Assert.assertNotNull("A palette icon also needs its night fallback", icons.getEntry("nightmode/$stem"))
+          }
+        }
+      } finally { handoff.file.delete(); nested.delete() }
+    }
+  }
 }

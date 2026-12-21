@@ -29,7 +29,6 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -130,9 +129,17 @@ class Os4ChromeDeviceTest {
       rule.onAllNodesWithContentDescription("Update").assertCountEquals(1)
       rule.onNodeWithContentDescription("Unavailable").assertIsNotEnabled()
       rule.onNodeWithContentDescription("Refresh").performTouchInput { click(center) }
-      val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
-      File(screenshots, "os4-chrome-$barStyle-$night-$blur-$enlarged.png").outputStream().use {
-        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+      if (androidx.test.platform.app.InstrumentationRegistry.getArguments()
+          .getString("keihomeTestScreenshots") == "true"
+      ) {
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        try {
+          File(screenshots, "os4-chrome-$barStyle-$night-$blur-$enlarged.png").outputStream().use {
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+          }
+        } finally {
+          bitmap.recycle()
+        }
       }
     }
     rule.runOnIdle { assertEquals(24, refreshes) }

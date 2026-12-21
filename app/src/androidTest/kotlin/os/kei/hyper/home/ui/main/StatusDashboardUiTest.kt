@@ -222,8 +222,8 @@ class StatusDashboardUiTest {
     val click = rule.onNodeWithTag("status.monet.settings").performScrollTo()
       .fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
     rule.runOnIdle {
-      click()
-      click()
+      click().let { }
+      click().let { }
       assertEquals(0, opened)
     }
     rule.waitUntil(5_000) { opened == 1 }

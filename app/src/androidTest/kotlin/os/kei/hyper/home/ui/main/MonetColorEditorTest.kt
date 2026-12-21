@@ -131,7 +131,7 @@ class MonetColorEditorTest {
     repeat(2) {
       compose.onNodeWithTag("monet.help.open").performClick()
       compose.onNodeWithText(context.getString(R.string.monet_help_apply_note)).assertExists()
-      compose.onNodeWithTag("monet.help").performSemanticsAction(SemanticsActions.Dismiss) { it() }
+      compose.onNodeWithTag("monet.help").performSemanticsAction(SemanticsActions.Dismiss) { it().let { } }
       compose.waitUntil(5_000) {
         compose.onAllNodesWithTag("monet.help").fetchSemanticsNodes().isEmpty()
       }
@@ -140,7 +140,7 @@ class MonetColorEditorTest {
   }
 
   private fun closeSource() {
-    compose.onNodeWithTag("monet.panel.SOURCE").performSemanticsAction(SemanticsActions.Dismiss) { it() }
+    compose.onNodeWithTag("monet.panel.SOURCE").performSemanticsAction(SemanticsActions.Dismiss) { it().let { } }
     compose.waitUntil(5_000) {
       compose.onAllNodesWithTag("monet.panel.SOURCE").fetchSemanticsNodes().isEmpty()
     }

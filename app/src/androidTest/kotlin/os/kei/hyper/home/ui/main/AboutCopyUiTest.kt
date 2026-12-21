@@ -50,6 +50,7 @@ class AboutCopyUiTest {
   private var clipboardCaptured = false
 
   @After fun clean() {
+    rule.mainClock.autoAdvance = true
     rule.runOnIdle {
       viewModelStore.clear()
       if (clipboardCaptured) {
@@ -74,7 +75,7 @@ class AboutCopyUiTest {
       fixedBounds.top < viewport.top + viewport.height / 4)
     copy.performClick()
     assertCopiedPayload()
-    rule.onNodeWithTag("about.scroll").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f) }
+    rule.onNodeWithTag("about.scroll").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 10_000f).let { } }
     rule.mainClock.advanceTimeBy(1_000)
     rule.waitForIdle()
     assertScrolled()
@@ -155,5 +156,33 @@ class AboutCopyUiTest {
       assertEquals("$appName $version\n${BuildConfig.APPLICATION_ID}",
         clipboard.primaryClip?.getItemAt(0)?.text?.toString())
     }
+  }
+
+  @Test fun updateChannelPrefersTelegramFallsBackToWebAndHandlesMissingHandlers() {
+    class RecordingContext(private val telegram: Boolean, private val browser: Boolean) :
+      android.content.ContextWrapper(application) {
+      val attempts = mutableListOf<android.content.Intent>()
+      override fun startActivity(intent: android.content.Intent) {
+        attempts += intent
+        if (!(if (intent.data?.scheme == "tg") telegram else browser)) {
+          throw android.content.ActivityNotFoundException()
+        }
+      }
+    }
+    val tg = RecordingContext(telegram = true, browser = true)
+    assertTrue(UpdateChannel.open(tg))
+    assertEquals(1, tg.attempts.size)
+    assertEquals("VoyagerMIUIUpdate", tg.attempts.single().data?.getQueryParameter("domain"))
+    assertEquals("tg", tg.attempts.single().data?.scheme)
+
+    val web = RecordingContext(telegram = false, browser = true)
+    assertTrue(UpdateChannel.open(web))
+    assertEquals(
+      listOf("tg://resolve?domain=VoyagerMIUIUpdate", "https://t.me/VoyagerMIUIUpdate"),
+      web.attempts.map { it.dataString },
+    )
+    assertTrue(web.attempts.all { it.action == android.content.Intent.ACTION_VIEW })
+
+    org.junit.Assert.assertFalse(UpdateChannel.open(RecordingContext(telegram = false, browser = false)))
   }
 }

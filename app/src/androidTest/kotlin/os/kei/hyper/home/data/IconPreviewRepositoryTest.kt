@@ -185,8 +185,8 @@ class IconPreviewRepositoryTest {
     repository.clear()
     assertFalse(before.light!!.isRecycled)
     assertFalse(after.light!!.isRecycled)
-    before.light!!.getPixel(32, 32)
-    after.light!!.getPixel(32, 32)
+    before.light.getPixel(32, 32)
+    after.light.getPixel(32, 32)
   }
 
   @Test
@@ -220,7 +220,7 @@ class IconPreviewRepositoryTest {
     assertNotSame(newer.light, repository.load(newerCapability, 512).light)
     assertFalse(first.light!!.isRecycled)
     assertFalse(newer.light!!.isRecycled)
-    assertFalse(resized.light!!.isRecycled)
+    assertFalse(resized.light.isRecycled)
   }
 
   private class QueuedDispatcher : CoroutineDispatcher() {

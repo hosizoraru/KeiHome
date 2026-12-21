@@ -338,13 +338,13 @@ class ReleaseNotesNavigationTest {
     val button = rule.onNodeWithTag("upgrade.restart.confirm")
     button.assertIsNotEnabled()
     val click = button.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
-    rule.runOnIdle { click(); assertEquals(0, acknowledged) }
+    rule.runOnIdle { click().let { }; assertEquals(0, acknowledged) }
     back.completeBack()
     button.assertExists()
     rule.waitUntil(8_000) { runCatching { button.assertIsEnabled(); true }.getOrDefault(false) }
     rule.runOnIdle {
       assertTrue(SystemClock.elapsedRealtime() - start >= 5_000L)
-      click(); click()
+      click().let { }; click().let { }
       assertEquals(0, acknowledged)
     }
     rule.waitUntil(5_000) { acknowledged == 1 }

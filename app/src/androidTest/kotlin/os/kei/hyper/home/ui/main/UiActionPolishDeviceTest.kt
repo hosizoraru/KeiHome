@@ -69,7 +69,7 @@ class UiActionPolishDeviceTest {
     action.performClick()
     compose.runOnIdle { assertEquals(1, calls); busy = true }
     action.assertIsNotEnabled()
-    action.performSemanticsAction(SemanticsActions.OnClick) { it() }
+    action.performSemanticsAction(SemanticsActions.OnClick) { it().let { } }
     compose.runOnIdle {
       assertEquals(1, calls)
       assertEquals(initial.height.toInt(), height)

@@ -21,7 +21,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -211,7 +211,7 @@ class NoticesUiTest {
     assertEquals(asset("licenses/Apache-2.0.txt"), expected)
     rule.onNodeWithTag("notices.document").assertTextEquals(expected)
     rule.onNodeWithTag("notices.scroll").performSemanticsAction(SemanticsActions.ScrollBy) {
-      it(0f, 100_000f)
+      it(0f, 100_000f).let { }
     }
     rule.onNodeWithTag("notices.copy").assertIsDisplayed().performClick()
     rule.runOnIdle {
@@ -281,6 +281,23 @@ class NoticesUiTest {
         "about/contributors" -> ContributorsScreen(onBack = back)
         else -> NoticesDestinationScreen(route, onBack = back, onNavigate = open)
       }
+    }
+  }
+
+  @Test fun bundledDependenciesAndOfflineLicensesMatchCatalogAssets() {
+    val dependencies = context.assets.open("third-party-dependencies.tsv").bufferedReader().use {
+      parseBundledDependencies(it.readText())
+    }
+    for (dependency in dependencies) {
+      assertEquals(dependency.coordinate, 1, thirdPartyComponents.count { it.contains(dependency) })
+    }
+    org.junit.Assert.assertTrue(
+      thirdPartyComponents.first { it.key == "miuix" }.dependencies(dependencies)
+        .any { it.module == "miuix-ui-android" && it.version.isNotBlank() },
+    )
+    for (license in bundledLicenses) {
+      val text = context.assets.open(license.asset).bufferedReader().use { it.readText() }
+      org.junit.Assert.assertTrue(license.asset, text.length > 100)
     }
   }
 }

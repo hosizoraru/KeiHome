@@ -13,7 +13,7 @@ class ForegroundComposeHostRule : ExternalResource() {
       "-c android.intent.category.LAUNCHER -n $target/androidx.activity.ComponentActivity"
     ParcelFileDescriptor.AutoCloseInputStream(
       instrumentation.uiAutomation.executeShellCommand(command)
-    ).use { it.readBytes() }
+    ).use { it.readBytes().let { } }
     instrumentation.waitForIdleSync()
   }
 }

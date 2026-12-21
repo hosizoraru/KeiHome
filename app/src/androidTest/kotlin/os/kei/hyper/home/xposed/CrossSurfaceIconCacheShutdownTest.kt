@@ -15,6 +15,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -325,5 +327,47 @@ class CrossSurfaceIconCacheShutdownTest {
     override fun unregisterReceiver(receiver: BroadcastReceiver) {
       receiverUnregistrations += 1
     }
+  }
+
+  @Test fun paletteEventPublisherTargetsRegisteredHostsAndInvalidatesWithoutSettingsObserver() {
+    val intents = mutableListOf<Intent>()
+    val recordingContext = object : ContextWrapper(InstrumentationRegistry.getInstrumentation().targetContext) {
+      override fun sendBroadcast(intent: Intent) { intents += Intent(intent) }
+      override fun sendBroadcast(intent: Intent, permission: String?, options: android.os.Bundle?) {
+        assertNotNull(options)
+        intents += Intent(intent)
+      }
+    }
+    CrossSurfaceIconEvents.publishPaletteChanged(recordingContext)
+    assertEquals(listOf("android", "com.android.systemui", "com.android.intentresolver",
+      "com.miui.securitycenter", "com.android.settings"), intents.map { it.`package` })
+    intents.forEach {
+      assertEquals(CrossSurfaceIconEvents.PALETTE_CHANGED, it.action)
+      assertEquals(Intent.FLAG_RECEIVER_REGISTERED_ONLY, it.flags)
+      assertNull(it.data)
+      assertNull(it.extras)
+    }
+
+    val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
+    val cache = CrossSurfaceIconCache(targetContext) {}
+    try {
+      cache.start()
+      val thread = CrossSurfaceIconCache::class.java.getDeclaredField("thread")
+        .apply { isAccessible = true }.get(cache) as android.os.HandlerThread
+      val ready = CountDownLatch(1)
+      Handler(thread.looper).post { ready.countDown() }
+      assertTrue(ready.await(3, TimeUnit.SECONDS))
+      val revision = CrossSurfaceIconCache::class.java.getDeclaredField("revision")
+        .apply { isAccessible = true }.get(cache) as java.util.concurrent.atomic.AtomicLong
+      val before = revision.get()
+      targetContext.sendBroadcast(
+        Intent(CrossSurfaceIconEvents.PALETTE_CHANGED).setPackage(targetContext.packageName)
+          .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY),
+      )
+      val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+      while (revision.get() == before && System.nanoTime() < deadline) Thread.sleep(10)
+      assertTrue(revision.get() > before)
+      assertFalse(CrossSurfaceIconCache::class.java.declaredFields.any { it.name == "observer" })
+    } finally { assertTrue(cache.stop()) }
   }
 }

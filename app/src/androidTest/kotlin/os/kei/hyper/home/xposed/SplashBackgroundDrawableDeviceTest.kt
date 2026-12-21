@@ -288,6 +288,7 @@ class SplashBackgroundDrawableDeviceTest {
       override fun draw(canvas: Canvas) {}
       override fun setAlpha(alpha: Int) {}
       override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
+      @Suppress("OVERRIDE_DEPRECATION")
       override fun getOpacity(): Int = PixelFormat.TRANSPARENT
     }
     val source = LayerDrawable(arrayOf(ColorDrawable(Color.WHITE), overlay)).apply {

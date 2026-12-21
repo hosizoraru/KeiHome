@@ -73,7 +73,7 @@ class CustomIconMaskStoreDeviceTest {
     val store = CustomIconMaskStore(context)
     val record get() = File(root, "icon-shape/custom-mask.json")
     override fun close() {
-      provider.pipe?.forEach { runCatching { it.close() } }
+      provider.pipe?.forEach { runCatching { it.close() }.let { } }
       root.deleteRecursively()
     }
   }
@@ -157,7 +157,7 @@ class CustomIconMaskStoreDeviceTest {
         assertArrayEquals(before, fixture.record.readBytes())
         assertEquals(good, fixture.store.read())
       } finally {
-        provider.pipe?.forEach { runCatching { it.close() } }
+        provider.pipe?.forEach { runCatching { it.close() }.let { } }
         import.cancelAndJoin()
       }
     }

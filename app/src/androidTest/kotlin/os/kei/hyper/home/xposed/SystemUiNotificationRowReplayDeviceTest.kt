@@ -66,6 +66,7 @@ class SystemUiNotificationRowReplayDeviceTest {
       return Binding(row, image)
     }
 
+    @Suppress("DEPRECATION")
     fun notification(
       pkg: String = "android",
       uid: Int = user * 100000 + 1000,
@@ -275,6 +276,7 @@ class SystemUiNotificationRowReplayDeviceTest {
       onReattached = { requests++ },
       limit = 80,
     )
+    @Suppress("DEPRECATION")
     fun sbn(uid: Int = 10001, user: Int = 0) = StatusBarNotification(
       "os.kei.test", "os.kei.test", 1, null, uid, 0, 0, Notification(),
       UserHandle.getUserHandleForUid(user * 100000), 1L,

@@ -100,7 +100,7 @@ class OnboardingNavigationTest {
     val bottom = link.fetchSemanticsNode().boundsInRoot.bottom
     if (bottom > safeBottom) {
       // Scroll past the floating controls and fade, just as a further upward swipe would.
-      action("content").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, bottom - safeBottom) }
+      action("content").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, bottom - safeBottom).let { } }
       rule.waitForIdle()
     }
     val center = link.fetchSemanticsNode().boundsInRoot.center
@@ -129,7 +129,7 @@ class OnboardingNavigationTest {
   }
 
   private fun checkContentEnd() {
-    action("content").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f) }
+    action("content").performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 100_000f).let { } }
     rule.waitForIdle()
     val end = action("end").fetchSemanticsNode().boundsInRoot
     val toolbar = action("toolbar").fetchSemanticsNode().boundsInRoot
@@ -324,11 +324,11 @@ class OnboardingNavigationTest {
     rule.setContent { KeiHomeTheme { MainNavigation(store) } }
     page(0)
     val click = checkNotNull(action("next").fetchSemanticsNode().config[SemanticsActions.OnClick].action)
-    rule.runOnUiThread { click(); click() }
+    rule.runOnUiThread { click().let { }; click().let { } }
     page(1)
     assertEquals(1, store.state.value)
     val previous = checkNotNull(action("previous").fetchSemanticsNode().config[SemanticsActions.OnClick].action)
-    rule.runOnUiThread { previous(); previous() }
+    rule.runOnUiThread { previous().let { }; previous().let { } }
     page(0)
     assertEquals(0, store.state.value)
   }
@@ -412,7 +412,7 @@ class OnboardingNavigationTest {
       }
     }
     rule.onNodeWithTag("chrome.scroll").performSemanticsAction(SemanticsActions.ScrollBy) {
-      it(0f, with(rule.density) { 300.dp.toPx() })
+      it(0f, with(rule.density) { 300.dp.toPx() }).let { }
     }
     for (night in listOf(true, false)) {
       rule.runOnIdle { dark.value = night }

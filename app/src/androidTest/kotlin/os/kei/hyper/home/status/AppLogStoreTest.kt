@@ -65,22 +65,25 @@ class AppLogStoreTest {
       override fun getFilesDir(): File = File(root, "files").apply { mkdirs() }
       override fun getCacheDir(): File = File(root, "cache").apply { mkdirs() }
     }
-    val dir = File(context.filesDir, "app-logs").apply { deleteRecursively(); mkdirs() }
-    val now = System.currentTimeMillis()
-    val recent = now - 60_000
-    val old = now - 6 * 3_600_000
-    File(dir, "${recent / 3_600_000}.log").writeText("$recent\tINFO recent\n")
-    File(dir, "${old / 3_600_000}.log").writeText("$old\tINFO old\n")
-    val since = now - 3 * 3_600_000
-    assertEquals(1, AppLogStore.stats(context, since, now).second)
-    ZipFile(AppLogStore.export(context, since, now)).use { zip ->
-      assertTrue(zip.entries().asSequence().any { it.name.endsWith(".log") &&
-        zip.getInputStream(it).bufferedReader().readText().contains("INFO recent") })
+    try {
+      val dir = File(context.filesDir, "app-logs").apply { deleteRecursively(); mkdirs() }
+      val now = System.currentTimeMillis()
+      val recent = now - 60_000
+      val old = now - 6 * 3_600_000
+      File(dir, "${recent / 3_600_000}.log").writeText("$recent\tINFO recent\n")
+      File(dir, "${old / 3_600_000}.log").writeText("$old\tINFO old\n")
+      val since = now - 3 * 3_600_000
+      assertEquals(1, AppLogStore.stats(context, since, now).second)
+      ZipFile(AppLogStore.export(context, since, now)).use { zip ->
+        assertTrue(zip.entries().asSequence().any { it.name.endsWith(".log") &&
+          zip.getInputStream(it).bufferedReader().readText().contains("INFO recent") })
+      }
+      assertEquals(1, AppLogStore.clear(context, since, now))
+      assertEquals(0, AppLogStore.stats(context, since, now).second)
+      assertEquals(1, AppLogStore.stats(context, old - 1, now).second)
+    } finally {
+      AppLogStore.closeArchive(context)
+      root.deleteRecursively()
     }
-    assertEquals(1, AppLogStore.clear(context, since, now))
-    assertEquals(0, AppLogStore.stats(context, since, now).second)
-    assertEquals(1, AppLogStore.stats(context, old - 1, now).second)
-    AppLogStore.closeArchive(context)
-    root.deleteRecursively()
   }
 }

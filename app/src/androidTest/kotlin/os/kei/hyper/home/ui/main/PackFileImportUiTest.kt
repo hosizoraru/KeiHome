@@ -45,8 +45,8 @@ class PackFileImportUiTest {
     val click = choose.fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
     rule.runOnIdle {
       assertEquals(0, picks)
-      click()
-      click()
+      click().let { }
+      click().let { }
       assertEquals("Picker must wait for the sheet to exit", 0, picks)
     }
     rule.waitUntil(5_000) { picks == 1 }
@@ -104,7 +104,7 @@ class PackFileImportUiTest {
       .fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
     rule.runOnIdle { busy = true }
     rule.onNodeWithTag("packs.file-import.choose").assertIsNotEnabled()
-    rule.runOnIdle { click(); assertEquals(0, picks); backHost.completeBack() }
+    rule.runOnIdle { click().let { }; assertEquals(0, picks); backHost.completeBack() }
     rule.waitUntil(5_000) {
       runCatching { rule.onNodeWithTag("packs.file-import.sheet").assertDoesNotExist(); true }.getOrDefault(false)
     }

@@ -134,9 +134,17 @@ class Os4SegmentedTabsDeviceTest {
       exerciseRow("segmented.preview", previews, previewEvents) { preview }
       exerciseRow("segmented.categories", categories, categoryEvents) { category }
       assertLabelsFitVertically(views + previews + categories)
-      val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
-      File(screenshots, "os4-segmented-$night-$enlarged-$inOverlay.png").outputStream().use {
-        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+      if (androidx.test.platform.app.InstrumentationRegistry.getArguments()
+          .getString("keihomeTestScreenshots") == "true"
+      ) {
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        try {
+          File(screenshots, "os4-segmented-$night-$enlarged-$inOverlay.png").outputStream().use {
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+          }
+        } finally {
+          bitmap.recycle()
+        }
       }
     }
   }
@@ -320,7 +328,7 @@ class Os4SegmentedTabsDeviceTest {
     for (label in labels) {
       val layouts = mutableListOf<TextLayoutResult>()
       rule.onNodeWithText(label, useUnmergedTree = true)
-        .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts).let { } }
       assertTrue("Missing text layout for $label", layouts.isNotEmpty())
       val layout = layouts.single()
       assertFalse("Large text must not be clipped vertically: $label; size=${layout.size}, " +

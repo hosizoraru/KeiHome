@@ -122,9 +122,16 @@ class MiuixSnapshotDeviceTest {
       val viewport = rule.onRoot().fetchSemanticsNode().boundsInRoot
       assertTrue("Action must remain inside the viewport", viewport.contains(bounds.topLeft) &&
         viewport.contains(bounds.bottomRight.copy(x = bounds.right - 1, y = bounds.bottom - 1)))
-      rule.onRoot().captureToImage().asAndroidBitmap().let { bitmap ->
-        File(cache, "miuix-floating-$night-$glass-$large.png").outputStream().use {
-          check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+      if (androidx.test.platform.app.InstrumentationRegistry.getArguments()
+          .getString("keihomeTestScreenshots") == "true"
+      ) {
+        val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
+        try {
+          File(cache, "miuix-floating-$night-$glass-$large.png").outputStream().use {
+            check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+          }
+        } finally {
+          bitmap.recycle()
         }
       }
     }

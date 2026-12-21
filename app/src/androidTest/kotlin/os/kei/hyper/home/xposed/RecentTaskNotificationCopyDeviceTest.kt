@@ -39,7 +39,7 @@ class RecentTaskNotificationCopyDeviceTest {
     val replacement = ActivityManager.RunningTaskInfo().apply {
       taskId = 42
       baseIntent = Intent(Intent.ACTION_MAIN).setPackage("os.test.owner")
-      taskDescription = ActivityManager.TaskDescription("native-label")
+      taskDescription = ActivityManager.TaskDescription.Builder().setLabel("native-label").build()
     }
     val other = Any()
     val originalArgs = arrayOf<Any?>(original, other)
@@ -57,7 +57,7 @@ class RecentTaskNotificationCopyDeviceTest {
       assertSame(replacement, args[0])
       assertEquals(ActivityManager.RunningTaskInfo::class.java, args[0]?.javaClass)
       assertEquals("native-label", (args[0] as ActivityManager.RunningTaskInfo).taskDescription?.label)
-      assertEquals("os.test.owner", (args[0] as ActivityManager.RunningTaskInfo).baseIntent?.`package`)
+      assertEquals("os.test.owner", (args[0] as ActivityManager.RunningTaskInfo).baseIntent.`package`)
       assertSame(other, args[1])
       native
     })

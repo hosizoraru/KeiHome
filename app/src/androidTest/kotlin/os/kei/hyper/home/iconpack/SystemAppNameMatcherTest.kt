@@ -12,6 +12,11 @@ import org.junit.runner.RunWith
 class SystemAppNameMatcherTest {
   @Test fun onlySystemOrNativeFactoryAppsUseCrossOemArtworkAfterExactMappingFails() {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val requiredHyperOs = listOf("com.miui.securitycenter", "com.android.thememanager", "com.xiaomi.market")
+    org.junit.Assume.assumeTrue(
+      "HyperOS system packages required",
+      requiredHyperOs.all { runCatching { context.packageManager.getApplicationInfo(it, 0) }.isSuccess },
+    )
     val manager = IconPackEntry("manager", component = IconPackComponent("com.oplus.phonemanager"),
       light = IconPackArtwork.Resource(IconDrawableName("phone_manager")))
     val themes = IconPackEntry("themes", component = IconPackComponent("com.heytap.themestore"),

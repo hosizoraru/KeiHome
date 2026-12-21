@@ -8,6 +8,7 @@ import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.luckypray.dexkit.wrap.DexMethod
@@ -16,7 +17,11 @@ import org.luckypray.dexkit.wrap.DexMethod
 class ThemeImportProfileDeviceTest {
   @Test fun resolvesInstalledAndProvidedApksByRolesWithoutAnOemVersionTable() {
     val context = InstrumentationRegistry.getInstrumentation().targetContext
-    val current = context.packageManager.getApplicationInfo(ThemeIconImportRuntime.PACKAGE_NAME, 0).sourceDir
+    val currentInfo = runCatching {
+      context.packageManager.getApplicationInfo(ThemeIconImportRuntime.PACKAGE_NAME, 0)
+    }.getOrNull()
+    assumeTrue("HyperOS Themes package not installed", currentInfo != null)
+    val current = requireNotNull(currentInfo).sourceDir
     val arguments = InstrumentationRegistry.getArguments()
     val paths = linkedSetOf(current)
     arguments.getString("previousThemesApk")?.let(paths::add)
@@ -62,7 +67,9 @@ class ThemeImportProfileDeviceTest {
         .put("versionCode", info.longVersionCode).put("roles", JSONObject(proof))
         .put("elapsedMs", (System.nanoTime() - started) / 1_000_000))
     }
-    File(context.cacheDir, "theme-import-profile-diagnostics.json").writeText(reports.toString(2))
+    if (arguments.getString("writeDiagnostics") == "true") {
+      File(context.cacheDir, "theme-import-profile-diagnostics.json").writeText(reports.toString(2))
+    }
   }
 
   @Test fun refusesAnUnrelatedApkInsteadOfInventingAContract() {

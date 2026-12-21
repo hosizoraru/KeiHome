@@ -143,7 +143,7 @@ class Os4DialogDeviceTest {
 
       tap("Open dialog")
       rule.onNodeWithTag("os4.dialog").performSemanticsAction(SemanticsActions.Dismiss) { dismiss ->
-        dismiss()
+        dismiss().let { }
       }
       assertClosed()
       rule.runOnIdle {

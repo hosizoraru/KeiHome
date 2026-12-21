@@ -40,7 +40,15 @@ not extend to another fixture or device just to turn a blocked gate green.
   `all-target-reloads.json` to report observed outcomes and coverage gaps. If
   packaged native bytes change, verify the native load separately using the
   [launcher matrix](../../../docs/launcher-native-matrix.md) and confirm
-  expected capability bits on both Phone and Pad (`tablet` guard).
+  expected capability bits on both Phone and Pad (`tablet` guard). Use minified
+  Release APKs (`:app:assembleRelease`) for `deploy-hyperos-avd.py` strict
+  Java-handoff verification—large (~115 MB) unminified Debug APKs can trigger
+  LSPosed log-daemon burst drops across 9+ concurrent targets (visible as
+  skipped hex log sequence suffixes even when all `Auto hot reload succeeded`
+  receipts pass). When running `androidTest` instrumentation requiring Debug +
+  test APKs, install them directly for the test run, uninstall
+  `os.kei.hyper.home.test`, and restore the AVD to minified Release via
+  `deploy-hyperos-avd.py`.
 - **Motion, gestures, and transitions.** Resting screenshots cannot reveal 1–2
   frame flashes (such as brief Dock `alpha=0.0` hiding during `GestureHolding`,
   double-Dock flicker, bottom scrim blips, or swipe velocity handoff). Capture

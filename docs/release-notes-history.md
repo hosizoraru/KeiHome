@@ -192,8 +192,10 @@ omitted until the `v1.24.0` release tag is cut).
 The three localized entries cover HyperOS System Launcher `1383` (object pool >
 1 MiB, 12-bit GDT dispatch, dynamic struct-offset injection, dual-path
 `_SnappedRawImage` Monet image recovery, drawer & split-pair Monet coverage,
-1×1 folder preview scaling, App drawer live blur & radius, custom Search Capsule
-tap actions via `eventfd` → Binder IPC, and MAML dynamic-icon HD clarity),
+the four-subpage Desktop Appearance reorganization (`search`, `labels`,
+`icons-folders`, `drawer` with split icon-shape bitmask status), 1×1 folder
+preview scaling, App drawer live blur & radius, custom Search Capsule tap
+actions via `eventfd` → Binder IPC, and MAML dynamic-icon HD clarity),
 HyperOS 4.1 (`1032`) Phone/Pad compatibility, Themes `11.6.7.0` AI HD reflection
 hardening, SecurityCenter `14.2.2` passive-worker retirement, Phone Pad-style
 Dock (bottom margin offset, Pair-in-Dock, Phase A & opt-in Phase B in-app

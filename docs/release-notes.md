@@ -120,9 +120,10 @@ version entries and feature groupings.
 The 1.24.0 entry covers full HyperOS System Launcher 1383 (plus HyperOS 4.1 Home
 1032 Phone/Pad), Themes 11.6.7.0, and SecurityCenter 14.2.2 support, dual-path
 `_SnappedRawImage` Monet image recovery, drawer and split-pair Monet coverage,
-1×1 folder preview scaling, App drawer live blur unlock and radius control,
-custom Search Capsule tap actions (`eventfd` → Binder IPC), MAML dynamic-icon HD
-resolution (`1383+`), Phone Pad-style Dock (bottom margin offset, Pair-in-Dock,
+the four-subpage Desktop Appearance hub (`Search bar`, `Labels and text`,
+`Icons and folders`, `App drawer`), 1×1 folder preview scaling, App drawer live
+blur unlock and radius control, custom Search Capsule tap actions (`eventfd` →
+Binder IPC), MAML dynamic-icon HD resolution (`1383+`), Phone Pad-style Dock (bottom margin offset, Pair-in-Dock,
 optional Phase B in-app Floating Dock, and cold-boot broker recovery),
 live-switchable Phone Pad-style Recents (continuous Dock visibility, restored
 memory info, landscape adaptation, and `TopTaskGuard` gesture recovery), HyperOS

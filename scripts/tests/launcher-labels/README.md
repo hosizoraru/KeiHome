@@ -11,7 +11,7 @@ The durable inventory is `fixtures.json`. Each exact ELF lives at
 Run the complete inventory from the repository root (no Gradle or device):
 
 ```sh
-python3 -m pip install -r scripts/tests/icon-highlight/requirements-emulation.txt
+python3 -m pip install -r scripts/tests/requirements-emulation.txt
 python3 scripts/tests/launcher-labels/run.py \
   --payload app/build/intermediates/cxx/RelWithDebInfo/2m3s6l5v/obj/arm64-v8a/libkeihome_hyos_lsp.so \
   --ndk "$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/darwin-x86_64/bin" \
@@ -44,7 +44,7 @@ clang++ -std=c++17 -Wall -Wextra -Werror -O2 -Iapp/src/main/cpp \
 
 After building the Release native payload, run the linked ARM64 bridge checks
 with a Python environment containing the pinned native-test dependencies in
-`../icon-highlight/requirements-emulation.txt`. Set `--payload` to the unstripped
+`../requirements-emulation.txt`. Set `--payload` to the unstripped
 Release `libkeihome_hyos_lsp.so` under `app/build/intermediates/cxx/`:
 
 ```sh

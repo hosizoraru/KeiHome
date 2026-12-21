@@ -19,6 +19,8 @@ from elf_reader import Elf
 HERE=Path(__file__).resolve().parent
 REPO=HERE.parents[2]
 CPP=REPO/'app/src/main/cpp'
+sys.path.insert(0, str(HERE.parent))
+from _common.ndk import ndk_toolchain as _shared_ndk_toolchain
 
 def run(args, log):
     r=subprocess.run([str(x) for x in args],capture_output=True,text=True)
@@ -28,16 +30,8 @@ def run(args, log):
     return r.stdout
 
 def ndk_bin():
-    requested=os.environ.get('NDK_DIR')
-    if requested:
-        root=Path(requested)
-    else:
-        sdk=Path(os.environ.get('ANDROID_SDK_ROOT',str(Path.home()/'Library/Android/sdk')))
-        root=sdk/'ndk/30.0.16248370'
-    candidates=list((root/'toolchains/llvm/prebuilt').glob('*/bin'))
-    if len(candidates)!=1 or not (candidates[0]/'clang++').is_file():
-        raise RuntimeError('Set NDK_DIR to an installed Android NDK; no toolchain is downloaded')
-    return candidates[0]
+    _, tools = _shared_ndk_toolchain(required_tools=('clang++',))
+    return tools
 
 def macho_text(path):
     data=path.read_bytes();h=struct.unpack_from('<8I',data)

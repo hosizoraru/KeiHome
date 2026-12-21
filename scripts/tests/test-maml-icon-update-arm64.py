@@ -3,26 +3,21 @@
 """Exercise the two AOT update calls using the built ARM64 object and Unicorn."""
 
 import struct
-import subprocess
-import tempfile
+import sys
 from pathlib import Path
 
 import unicorn as uc
 from unicorn import arm64_const as arm
 
-obj = max(Path("app/.cxx").rglob("maml_icon_update.S.o"), key=lambda p: p.stat().st_mtime)
-offsets = {
-    line.split()[2]: int(line.split()[0], 16)
-    for line in subprocess.check_output(["llvm-nm", str(obj)], text=True).splitlines()
-    if " kh_update_" in line or " kh_cover_" in line
-}
-with tempfile.TemporaryDirectory() as directory:
-    raw = Path(directory) / "reuse"
-    subprocess.run(
-        ["llvm-objcopy", "--dump-section", f".rodata.maml_icon_update={raw}", str(obj)],
-        check=True,
-    )
-    code = raw.read_bytes()
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common.ndk import load_asm_section
+
+_raw_code, offsets = load_asm_section(
+    "maml_icon_update.S",
+    ".rodata.maml_icon_update",
+    lambda name: name.startswith("kh_update_") or name.startswith("kh_cover_"),
+)
+code = bytes(_raw_code)
 
 base = 0x10000
 heap = 0x100000000

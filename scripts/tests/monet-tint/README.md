@@ -23,7 +23,7 @@ packages are listed in `requirements-emulation.txt`:
 ```bash
 python3 -m venv /path/to/test-venv
 /path/to/test-venv/bin/python -m pip install \
-  -r scripts/tests/monet-tint/requirements-emulation.txt
+  -r scripts/tests/requirements-emulation.txt
 
 NDK_DIR=/path/to/android-ndk \
 PYTHON=/path/to/test-venv/bin/python \

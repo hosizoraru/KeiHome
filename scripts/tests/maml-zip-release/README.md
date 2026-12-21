@@ -4,7 +4,7 @@ Run the durable framework inventory plus the 8607, 9239, 9248 and 9261 launcher 
 negative fixtures from the repository root:
 
 ```sh
-python3 -m pip install -r scripts/tests/icon-highlight/requirements-emulation.txt
+python3 -m pip install -r scripts/tests/requirements-emulation.txt
 python3 scripts/tests/maml-zip-release/run.py \
   --output .artifacts/research/maml-zip-release --sanitizers
 ```

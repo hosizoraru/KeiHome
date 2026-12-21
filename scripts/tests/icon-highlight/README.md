@@ -8,7 +8,7 @@ With no positional ELFs, the runner uses the shared test-only
 `scripts/tests/launcher-labels/fixtures.json` inventory: 7722, 8593, 8602,
 8604, 8607, 9209, 9226, 9239, 9248 and 9258. Explicit ELF paths or `--inventory` override it.
 Install pinned Python dependencies with
-`python3 -m pip install -r scripts/tests/icon-highlight/requirements-emulation.txt`.
+`python3 -m pip install -r scripts/tests/requirements-emulation.txt`.
 Add `--payload /absolute/path/to/current/unstripped/libkeihome_hyos_lsp.so`
 to execute the actual linked template. The runner snapshots that payload,
 authenticates all 64 template bytes against freshly assembled current source,
@@ -45,7 +45,7 @@ Requires Python with Unicorn, a host `clang++`, and the NDK LLVM tools. Example:
 PYTHONDONTWRITEBYTECODE=1 /tmp/keihome-capstone-venv/bin/python \
   scripts/tests/icon-highlight/run.py \
   --output /tmp/keihome-theme-research/launcher-evidence/highlight-implementation/host-tests \
-  --ndk /Users/voyager/Library/Android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/darwin-x86_64/bin
+  --ndk "$ANDROID_SDK_ROOT/ndk/30.0.16248370/toolchains/llvm/prebuilt/darwin-x86_64/bin"
 ```
 
 Local input provenance and archived evidence are indexed in

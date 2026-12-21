@@ -17,9 +17,9 @@ sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[2]
 CPP = REPO/'app/src/main/cpp'
-spec = importlib.util.spec_from_file_location('tint_validation', HERE.parent/'monet-tint/validate.py')
-tint = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(tint)
+STUBS = REPO/'app/src/test/cpp/stubs'
+sys.path.insert(0, str(HERE.parent))
+from _common.ndk import ndk_toolchain
 from generate_contracts import Fixture, OPTIONAL_ROLES, ROLES
 
 
@@ -33,7 +33,7 @@ def main():
     if not __debug__: p.error('assertions must be enabled')
     output = a.output.resolve() if a.output else Path(tempfile.mkdtemp(prefix='keihome-image-recovery-'))
     output.mkdir(parents=True, exist_ok=True)
-    ndk, tc = tint.ndk_toolchain()
+    ndk, tc = ndk_toolchain()
     cxx = os.environ.get('CXX') or shutil.which('clang++')
     cmake = shutil.which('cmake')
     if not cmake:
@@ -77,7 +77,7 @@ def main():
         (output/f'layout-{index}.json').write_text(json.dumps(row, indent=2)+'\n')
         print(f'{path}: {row["positives"]} positive / {row["rejects"]} rejected resolver cases', flush=True)
     exe = output/'worker'
-    run([cxx, *flags, '-I'+str(HERE/'stubs'), HERE/'test_worker.cpp',
+    run([cxx, *flags, '-I'+str(STUBS), HERE/'test_worker.cpp',
          CPP/'monet_image_recovery.cpp', '-o', exe])
     for case in ['success', 'reject', 'hook-fail']: run([exe, case])
     cc = tc/'aarch64-linux-android37-clang'

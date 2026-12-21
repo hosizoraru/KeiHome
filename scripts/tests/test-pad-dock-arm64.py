@@ -6,39 +6,18 @@ from pathlib import Path
 import hashlib
 import math
 import struct
-import subprocess
-import tempfile
+import sys
 import zipfile
 import unicorn as uc
 from unicorn import arm64_const as arm
 
-NDK_BIN = Path("/Users/voyager/Library/Android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/darwin-x86_64/bin")
-LLVM_NM = str(NDK_BIN / "llvm-nm") if (NDK_BIN / "llvm-nm").exists() else "llvm-nm"
-LLVM_OBJCOPY = str(NDK_BIN / "llvm-objcopy") if (NDK_BIN / "llvm-objcopy").exists() else "llvm-objcopy"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common.ndk import load_asm_section
 
-obj = max(
-    Path("app/.cxx").rglob("pad_dock_bridge.S.o"), key=lambda p: p.stat().st_mtime
+code, symbols = load_asm_section(
+    "pad_dock_bridge.S", ".rodata.pad_dock", lambda name: name.startswith("kh_pad_")
 )
-symbols = {
-    s.split()[2]: int(s.split()[0], 16)
-    for s in subprocess.check_output([LLVM_NM, str(obj)], text=True).splitlines()
-    if " kh_pad_" in s
-}
-
-with tempfile.TemporaryDirectory() as tmp:
-    raw = Path(tmp) / "stub"
-    subprocess.run(
-        [
-            LLVM_OBJCOPY,
-            "--dump-section",
-            f".rodata.pad_dock={raw}",
-            str(obj),
-            str(Path(tmp) / "copy"),
-        ],
-        check=True,
-    )
-    template = raw.read_bytes()
-    code = bytearray(template)
+template = bytes(code)
 
 assert len(template) <= 4096, f"pad_dock_bridge exceeds 4 KiB page: {len(template)}"
 release_apks = sorted(Path("app/build/outputs/apk/release").glob("*.apk"), key=lambda p: p.stat().st_mtime)

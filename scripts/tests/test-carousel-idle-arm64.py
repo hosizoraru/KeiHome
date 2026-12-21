@@ -3,31 +3,16 @@
 """Run from the repository root with Unicorn and Android NDK LLVM tools on PATH."""
 
 from pathlib import Path
-import struct, subprocess, tempfile
+import struct, sys
 import unicorn as uc
 from unicorn import arm64_const as arm
 
-obj = max(
-    Path("app/.cxx").rglob("carousel_idle.S.o"), key=lambda p: p.stat().st_mtime
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common.ndk import load_asm_section
+
+code, symbols = load_asm_section(
+    "carousel_idle.S", ".rodata.carousel_idle", lambda name: name.startswith("kh_card_")
 )
-symbols = {
-    s.split()[2]: int(s.split()[0], 16)
-    for s in subprocess.check_output(["llvm-nm", str(obj)], text=True).splitlines()
-    if " kh_card_" in s
-}
-with tempfile.TemporaryDirectory() as tmp:
-    raw = Path(tmp) / "stub"
-    subprocess.run(
-        [
-            "llvm-objcopy",
-            "--dump-section",
-            f".rodata.carousel_idle={raw}",
-            str(obj),
-            str(Path(tmp) / "copy"),
-        ],
-        check=True,
-    )
-    code = bytearray(raw.read_bytes())
 vm = uc.Uc(uc.UC_ARCH_ARM64, uc.UC_MODE_ARM)
 vm.mem_map(0x10000, 0x20000)
 pack = struct.pack

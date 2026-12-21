@@ -300,9 +300,22 @@ bool TryDeferZipMetadata(void* allocation, ZipMetadataRelease release) {
     const size_t depth = pending.fetch_add(1, std::memory_order_relaxed) + 1;
     __atomic_add_fetch(&kh_zip_release_queued, uint64_t{1}, __ATOMIC_RELAXED);
     // Avoid an atomic RMW on every enqueue when backlog stays below the high-water mark.
-    if (static_cast<uint64_t>(depth) >
-            __atomic_load_n(&kh_zip_release_peak, __ATOMIC_RELAXED)) {
-        __atomic_fetch_max(&kh_zip_release_peak, static_cast<uint64_t>(depth), __ATOMIC_RELAXED);
+    const uint64_t depth64 = static_cast<uint64_t>(depth);
+    uint64_t peak = __atomic_load_n(&kh_zip_release_peak, __ATOMIC_RELAXED);
+    if (depth64 > peak) {
+#if defined(__has_builtin)
+#if __has_builtin(__atomic_fetch_max)
+        __atomic_fetch_max(&kh_zip_release_peak, depth64, __ATOMIC_RELAXED);
+#else
+        while (depth64 > peak && !__atomic_compare_exchange_n(
+                &kh_zip_release_peak, &peak, depth64, true,
+                __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
+#endif
+#else
+        while (depth64 > peak && !__atomic_compare_exchange_n(
+                &kh_zip_release_peak, &peak, depth64, true,
+                __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
+#endif
     }
 #ifndef __ANDROID__
     if (hooks && hooks->after_reserve) hooks->after_reserve(position);

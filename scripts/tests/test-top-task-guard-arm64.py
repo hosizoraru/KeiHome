@@ -5,39 +5,20 @@
 from pathlib import Path
 import hashlib
 import struct
-import subprocess
-import tempfile
+import sys
 import zipfile
 import unicorn as uc
 from unicorn import arm64_const as arm
 
-NDK_BIN = Path("/Users/voyager/Library/Android/sdk/ndk/30.0.16248370/toolchains/llvm/prebuilt/darwin-x86_64/bin")
-LLVM_NM = str(NDK_BIN / "llvm-nm") if (NDK_BIN / "llvm-nm").exists() else "llvm-nm"
-LLVM_OBJCOPY = str(NDK_BIN / "llvm-objcopy") if (NDK_BIN / "llvm-objcopy").exists() else "llvm-objcopy"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common.ndk import load_asm_section
 
-obj = max(
-    Path("app/.cxx").rglob("top_task_guard_bridge.S.o"),
-    key=lambda p: p.stat().st_mtime,
+_code, symbols = load_asm_section(
+    "top_task_guard_bridge.S",
+    ".rodata.top_task_guard",
+    lambda name: name.startswith("kh_top_task_guard_"),
 )
-symbols = {
-    s.split()[2]: int(s.split()[0], 16)
-    for s in subprocess.check_output([LLVM_NM, str(obj)], text=True).splitlines()
-    if " kh_top_task_guard_" in s
-}
-
-with tempfile.TemporaryDirectory() as tmp:
-    raw = Path(tmp) / "stub"
-    subprocess.run(
-        [
-            LLVM_OBJCOPY,
-            "--dump-section",
-            f".rodata.top_task_guard={raw}",
-            str(obj),
-            str(Path(tmp) / "copy"),
-        ],
-        check=True,
-    )
-    template = raw.read_bytes()
+template = bytes(_code)
 
 assert 0 < len(template) <= 4096, f"top_task_guard_bridge size out of range: {len(template)}"
 

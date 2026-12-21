@@ -10,20 +10,17 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[3]
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from _common.ndk import find_llvm_tool
 
 
 def llvm(tool):
-    ndk = os.environ.get("ANDROID_NDK_HOME")
-    roots = [Path(ndk)] if ndk else sorted((Path.home() / "Library/Android/sdk/ndk").glob("*"))
-    for root in reversed(roots):
-        found = list(root.glob(f"toolchains/llvm/prebuilt/*/bin/{tool}"))
-        if found:
-            return str(found[0])
-    raise SystemExit(f"{tool} not found; set ANDROID_NDK_HOME")
+    return find_llvm_tool(tool)
 
 
 def symbols(path):

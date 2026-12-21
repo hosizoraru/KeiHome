@@ -4,18 +4,12 @@
 from pathlib import Path
 import math
 import struct
-import subprocess
 import sys
-import tempfile
 import unicorn as uc
 from unicorn import arm64_const as arm
 
-NDK_BIN = Path(
-    sorted(Path.home().glob("Library/Android/sdk/ndk/*/toolchains/llvm/prebuilt/darwin-x86_64/bin"))[-1]
-)
-CC = str(NDK_BIN / "aarch64-linux-android37-clang")
-LLVM_NM = str(NDK_BIN / "llvm-nm")
-LLVM_OBJCOPY = str(NDK_BIN / "llvm-objcopy")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common.ndk import load_asm_section
 
 
 def d2u(v: float) -> int:
@@ -27,17 +21,7 @@ def u2d(v: int) -> float:
 
 
 def load_section(asm_src: str, section: str, prefix: str):
-    with tempfile.TemporaryDirectory() as tmp:
-        obj = Path(tmp) / "obj.o"
-        raw = Path(tmp) / "raw.bin"
-        subprocess.run([CC, "-c", asm_src, "-o", str(obj)], check=True)
-        syms = {
-            line.split()[2]: int(line.split()[0], 16)
-            for line in subprocess.check_output([LLVM_NM, str(obj)], text=True).splitlines()
-            if f" {prefix}" in line
-        }
-        subprocess.run([LLVM_OBJCOPY, "--dump-section", f"{section}={raw}", str(obj), str(Path(tmp) / "copy")], check=True)
-        return bytearray(raw.read_bytes()), syms
+    return load_asm_section(Path(asm_src).name, section, lambda name: name.startswith(prefix))
 
 
 # 1. SmallFolderScale bridge verification

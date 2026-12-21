@@ -4,24 +4,18 @@ Requires the Android NDK llvm tools on PATH and a built transition_blur.S.o.
 """
 from pathlib import Path
 import struct
-import subprocess
-import tempfile
+import sys
 
 import unicorn as uc
 from unicorn import arm64_const as arm
 
-obj = max(Path("app/.cxx").rglob("transition_blur.S.o"), key=lambda p: p.stat().st_mtime)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common.ndk import load_asm_section
+
 base = 0x10000
-symbols = {}
-for line in subprocess.check_output(["llvm-nm", str(obj)], text=True).splitlines():
-    if " kh_" in line:
-        value, _, name = line.split()
-        symbols[name] = int(value, 16)
-with tempfile.TemporaryDirectory() as tmp:
-    raw = Path(tmp) / "stub.bin"
-    subprocess.run(["llvm-objcopy", "--dump-section", f".rodata.transition_blur={raw}",
-                    str(obj), str(Path(tmp) / "copy.o")], check=True)
-    code = bytearray(raw.read_bytes())
+code, symbols = load_asm_section(
+    "transition_blur.S", ".rodata.transition_blur", lambda name: name.startswith("kh_")
+)
 
 vm = uc.Uc(uc.UC_ARCH_ARM64, uc.UC_MODE_ARM)
 vm.mem_map(base, 0x10000)

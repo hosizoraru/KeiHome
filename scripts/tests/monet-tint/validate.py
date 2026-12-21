@@ -19,39 +19,13 @@ TEST_DIR = Path(__file__).resolve().parent
 REPO = TEST_DIR.parents[2]
 CPP = REPO / "app/src/main/cpp"
 API = 37
+sys.path.insert(0, str(TEST_DIR.parent))
+from _common.ndk import ndk_toolchain as _shared_ndk_toolchain
 
 
 def ndk_toolchain():
     """Prefer an explicit NDK, otherwise find the newest installed SDK NDK."""
-    explicit = os.environ.get("NDK_DIR")
-    if explicit:
-        candidates = [Path(explicit).expanduser().resolve()]
-    else:
-        sdks = []
-        for key in ("ANDROID_SDK_ROOT", "ANDROID_HOME"):
-            if os.environ.get(key):
-                sdks.append(Path(os.environ[key]).expanduser())
-        properties = REPO / "local.properties"
-        if properties.is_file():
-            for line in properties.read_text().splitlines():
-                if line.strip().startswith("sdk.dir="):
-                    value = line.split("=", 1)[1].strip()
-                    value = value.replace("\\:", ":").replace("\\ ", " ").replace("\\\\", "\\")
-                    sdk = Path(value).expanduser()
-                    sdks.append(sdk if sdk.is_absolute() else REPO / sdk)
-        sdks.extend((Path.home() / "Library/Android/sdk", Path.home() / "Android/Sdk"))
-        candidates = {p.resolve() for sdk in sdks for p in (sdk / "ndk").glob("*") if p.is_dir()}
-        candidates = sorted(candidates, key=lambda p: tuple(int(n) for n in re.findall(r"\d+", p.name)), reverse=True)
-    host = {"Darwin": "darwin", "Linux": "linux"}.get(platform.system())
-    if host is None:
-        raise RuntimeError("This host runner supports macOS and Linux.")
-    for ndk in candidates:
-        for prebuilt in sorted((ndk / "toolchains/llvm/prebuilt").glob(host + "-*")):
-            tools = prebuilt / "bin"
-            required = [f"aarch64-linux-android{API}-clang", f"aarch64-linux-android{API}-clang++", "ld.lld", "llvm-objdump"]
-            if all((tools / name).is_file() and os.access(tools / name, os.X_OK) for name in required):
-                return ndk, tools
-    raise RuntimeError(f"No usable NDK with Android API {API} wrappers; set NDK_DIR to an installed NDK root.")
+    return _shared_ndk_toolchain(api=API)
 
 
 def main():

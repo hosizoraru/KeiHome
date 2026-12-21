@@ -63,12 +63,6 @@ uint16_t ReadU16(const std::vector<uint8_t>& raw, size_t at) {
     return v;
 }
 
-uint32_t ReadU32(const std::vector<uint8_t>& raw, size_t at) {
-    uint32_t v = 0u;
-    memcpy(&v, raw.data() + at, sizeof(v));
-    return v;
-}
-
 uint64_t ReadU64(const std::vector<uint8_t>& raw, size_t at) {
     uint64_t v = 0u;
     memcpy(&v, raw.data() + at, sizeof(v));

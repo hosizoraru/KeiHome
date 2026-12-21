@@ -3,8 +3,7 @@
 """Unicorn ARM64 verification for Wave 3 bridges (maml_hd_scale.S & search_capsule.S)."""
 import math
 import struct
-import subprocess
-import tempfile
+import sys
 from pathlib import Path
 from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_INTR
 from unicorn.arm64_const import (
@@ -15,12 +14,8 @@ from unicorn.arm64_const import (
 )
 
 ROOT = Path(__file__).resolve().parents[2]
-NDK_BIN = Path(
-    sorted(Path.home().glob("Library/Android/sdk/ndk/*/toolchains/llvm/prebuilt/*/bin"))[-1]
-)
-CC = str(sorted(NDK_BIN.glob("aarch64-linux-android*-clang"))[-1])
-LLVM_NM = str(NDK_BIN / "llvm-nm")
-LLVM_OBJCOPY = str(NDK_BIN / "llvm-objcopy")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _common.ndk import load_asm_section
 
 CODE_BASE = 0x10000
 DATA_BASE = 0x20000
@@ -29,20 +24,7 @@ RET_SENTINEL = 0x18000
 
 
 def load_section(asm_src: str, section: str, prefix: str):
-    with tempfile.TemporaryDirectory() as tmp:
-        obj = Path(tmp) / "obj.o"
-        raw = Path(tmp) / "raw.bin"
-        subprocess.run([CC, "-c", asm_src, "-o", str(obj)], check=True)
-        syms = {
-            line.split()[2]: int(line.split()[0], 16)
-            for line in subprocess.check_output([LLVM_NM, str(obj)], text=True).splitlines()
-            if f" {prefix}" in line
-        }
-        subprocess.run(
-            [LLVM_OBJCOPY, "--dump-section", f"{section}={raw}", str(obj), str(Path(tmp) / "copy")],
-            check=True,
-        )
-        return bytearray(raw.read_bytes()), syms
+    return load_asm_section(Path(asm_src).name, section, lambda name: name.startswith(prefix))
 
 
 def f64_to_u64(v: float) -> int:

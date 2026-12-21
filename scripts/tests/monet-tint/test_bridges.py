@@ -27,7 +27,7 @@ try:
     import unicorn.arm64_const as ar
     from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
 except (ImportError, OSError) as error:
-    requirements = pathlib.Path(__file__).with_name("requirements-emulation.txt")
+    requirements = pathlib.Path(__file__).resolve().parents[1] / "requirements-emulation.txt"
     print(f"SKIP: optional ARM64 emulation dependencies unavailable: {error}", file=sys.stderr)
     print(f"Install with: {shlex.join([sys.executable, '-m', 'pip', 'install', '-r', str(requirements)])}", file=sys.stderr)
     sys.exit(77)

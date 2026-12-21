@@ -60,7 +60,6 @@ def build_binary(output: Path, *, sanitize: bool = False) -> None:
         "-Wall",
         "-Wextra",
         "-Werror",
-        "-Wno-unused-function",
         f"-I{CPP_DIR}",
     ]
     if sanitize:
@@ -116,10 +115,12 @@ def discover_inventory() -> list[tuple[str, str, str, str]]:
     maml_path = REPO_ROOT / "scripts" / "tests" / "maml-zip-release" / "fixtures.json"
     if maml_path.is_file():
         maml_data = json.loads(maml_path.read_text(encoding="utf-8"))
-        for item in maml_data.get("fixtures", []):
-            p = REPO_ROOT / item["path"]
-            if p.is_file():
-                images.append((f"maml:{item['name']}", "-", "-", str(p)))
+        for key, prefix in (("framework_sdks", "maml"), ("negative_launcher_sdks", "maml-neg")):
+            for rel_path in maml_data.get(key, []):
+                p = REPO_ROOT / rel_path
+                if p.is_file():
+                    label = f"{prefix}:{p.parent.name}/{p.name}"
+                    images.append((label, "-", "-", str(p)))
     return images
 
 

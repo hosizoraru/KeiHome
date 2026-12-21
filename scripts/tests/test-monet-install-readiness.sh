@@ -13,7 +13,7 @@ trap 'rm -rf -- "$readiness_build_dir"' EXIT
     -Wall -Wextra -Werror -O1 -g -fno-omit-frame-pointer \
     -fsanitize=address,undefined -fno-sanitize-recover=all \
     -I "${readiness_repo}/app/src/main/cpp" \
-    -I "${readiness_script_dir}/icon-highlight/stubs" \
+    -I "${readiness_repo}/app/src/test/cpp/stubs" \
     "${readiness_script_dir}/icon-highlight/test_monet_readiness.cpp" \
     -o "${readiness_build_dir}/monet-install-readiness-test"
 

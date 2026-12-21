@@ -1,23 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Execute the actual installer orchestration with explicit mock boundaries.
 // No library/image is hooked, no transport/thread is started.
-#include <dlfcn.h>
-#include <link.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 
-void* TestDlsym(void*, const char*);
-int TestDladdr(const void*, Dl_info*);
-int TestIterate(int (*)(dl_phdr_info*, size_t, void*), void*);
-#define dlsym TestDlsym
-#define dladdr TestDladdr
-#define dl_iterate_phdr TestIterate
 #include "monet_hooks.cpp"
-#undef dlsym
-#undef dladdr
-#undef dl_iterate_phdr
 
 extern "C" {
 uint32_t kh_monet_installed = 0;
@@ -27,6 +16,12 @@ uint32_t kh_folder_blur_installed = 0;
 uint32_t kh_drawer_blur_installed = 0;
 uint32_t kh_drawer_idle_installed = 0;
 uint32_t kh_carousel_idle_installed = 0;
+uint32_t kh_pad_dock_installed = 0;
+uint32_t kh_pad_recents_installed = 0;
+uint32_t kh_small_folder_scale_installed = 0;
+uint32_t kh_drawer_bg_installed = 0;
+uint32_t kh_maml_hd_scale_installed = 0;
+uint32_t kh_search_capsule_installed = 0;
 void kh_monet_tint_bridge() {}
 void kh_monet_filter_equals_bridge() {}
 void kh_monet_selection_bridge() {}
@@ -41,6 +36,7 @@ bool anchors = true, hash_ok = true, tint_ok = true, selection_ok = true;
 bool publication_ok = true, highlight_ok = true, server_ok = true;
 bool tablet = false, shared_state_ok = false, last_glass_include_search = true;
 unsigned other_profile_calls = 0, dock_prepare_calls = 0, dock_install_calls = 0, glass_prepare_calls = 0;
+unsigned pad_dock_resolve_calls = 0, pad_recents_resolve_calls = 0;
 uint8_t fake_image[256] = {};
 void Check(bool success, const char* name) {
     ++checks;
@@ -50,6 +46,9 @@ void Reset() {
     g_install_state = 0; // Test cases represent independent process lifetimes.
     g_shared_discovery_attempted = 0;
     kh_monet_installed = kh_theme_materials_installed = kh_theme_materials_enabled = 0;
+    kh_pad_dock_installed = kh_pad_recents_installed = 0;
+    kh_small_folder_scale_installed = kh_drawer_bg_installed = 0;
+    kh_maml_hd_scale_installed = kh_search_capsule_installed = 0;
     hook_calls = server_calls = last_capabilities = fail_hook = 0;
     anchors = hash_ok = tint_ok = selection_ok = publication_ok = true;
     highlight_ok = server_ok = true;
@@ -57,18 +56,8 @@ void Reset() {
     shared_state_ok = false;
     last_glass_include_search = true;
     other_profile_calls = dock_prepare_calls = dock_install_calls = glass_prepare_calls = 0;
+    pad_dock_resolve_calls = pad_recents_resolve_calls = 0;
 }
-}
-void* TestDlsym(void*, const char*) { return anchors ? fake_image : nullptr; }
-int TestDladdr(const void*, Dl_info* info) {
-    info->dli_fbase = fake_image;
-    info->dli_fname = "synthetic-host-fixture";
-    return 1;
-}
-int TestIterate(int (*callback)(dl_phdr_info*, size_t, void*), void* data) {
-    const TestProgramHeader ph{PT_LOAD, PF_R | PF_X, 0, 0, 0, 256, 256, 4096};
-    dl_phdr_info info{reinterpret_cast<uintptr_t>(fake_image), "", &ph, 1};
-    return callback(&info, sizeof(info), data);
 }
 bool HashMonetLibrary(const char*, uint8_t hash[32]) {
     std::memset(hash, 1, 32); return hash_ok;
@@ -117,6 +106,25 @@ MamlIconUpdate ResolveMamlIconUpdate(const Arm64DartEntryIndex&) { return {}; }
 void InstallMamlIconUpdate(const IconHighlightImage&, MamlIconUpdate) {}
 CarouselIdleSites ResolveCarouselIdle(const Arm64DartEntryIndex&) { return {}; }
 void InstallCarouselIdle(const IconHighlightImage&, CarouselIdleSites) {}
+SmallFolderScaleSites ResolveSmallFolderScale(const Arm64DartEntryIndex&, const char**) { return {}; }
+bool InstallSmallFolderScale(const IconHighlightImage&, const SmallFolderScaleSites&) { return false; }
+DrawerBackgroundSites ResolveDrawerBackground(const Arm64DartEntryIndex&, const char**) { return {}; }
+bool InstallDrawerBackground(const IconHighlightImage&, const DrawerBackgroundSites&) { return false; }
+MamlHdScaleSites ResolveMamlHdScale(const Arm64DartEntryIndex&, const char**) { return {}; }
+bool InstallMamlHdScale(const IconHighlightImage&, const MamlHdScaleSites&) { return false; }
+SearchCapsuleSites ResolveSearchCapsule(const Arm64DartEntryIndex&, const char**) { return {}; }
+bool InstallSearchCapsule(const IconHighlightImage&, const SearchCapsuleSites&) { return false; }
+PadDockSites ResolvePadDock(const Arm64DartEntryIndex&, const char**, const char**) {
+    ++pad_dock_resolve_calls;
+    return {};
+}
+bool InstallPadDock(const IconHighlightImage&, const PadDockSites&, uint32_t) { return false; }
+uint32_t FetchPadDockBootstrapConfig() { return 0u; }
+PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex&, const char**) {
+    ++pad_recents_resolve_calls;
+    return {};
+}
+bool InstallPadRecents(const IconHighlightImage&, const PadRecentsSites&) { return false; }
 bool ResolveSmallFolderMaterial(const Arm64DartEntryIndex&, SmallFolderMaterial*) { return false; }
 bool InstallSmallFolderMaterial(const IconHighlightImage&, const SmallFolderMaterial&) { return false; }
 bool ResolveIconHighlight(const IconHighlightImage&, IconHighlightProfile*, const char** why,
@@ -199,6 +207,8 @@ int main() {
     Check(InstallMonetHooksAtLibraryLoad(handle), "unified tablet admits verified shared Monet contracts");
     Check(dock_prepare_calls == 0 && dock_install_calls == 0,
           "tablet preserves native floating Dock and never installs phone Dock injection");
+    Check(pad_dock_resolve_calls == 0 && pad_recents_resolve_calls == 0,
+          "tablet never resolves phone-only Pad Dock or Pad Recents overrides");
     Check(glass_prepare_calls == 1 && !last_glass_include_search,
           "tablet prepares shared glass material without phone search capsule");
     Check(server_calls == 1 && last_capabilities == 3,

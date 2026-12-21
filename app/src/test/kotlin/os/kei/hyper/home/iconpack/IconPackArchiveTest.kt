@@ -563,7 +563,7 @@ class IconPackArchiveTest {
     java.nio.file.Files.createSymbolicLink(File(imported.originalFile.parentFile, "unexpected-link").toPath(),
       outside.toPath())
     store.remove(imported.id)
-    assertFalse(imported.originalFile.parentFile.exists())
+    assertFalse(requireNotNull(imported.originalFile.parentFile).exists())
     assertEquals(listOf(kept.id), store.list().records.map { it.id })
     assertArrayEquals(originalBytes, original.readBytes())
     assertEquals("keep", outside.readText())

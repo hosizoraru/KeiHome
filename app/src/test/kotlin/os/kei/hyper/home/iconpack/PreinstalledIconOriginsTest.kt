@@ -13,7 +13,7 @@ class PreinstalledIconOriginsTest {
   private val signer = "ab".repeat(32)
   private val other = "cd".repeat(32)
   private fun archive(root: File, name: String = "App") =
-    File(root, "$name/$name.apk").apply { parentFile.mkdirs(); writeText("fixture") }
+    File(root, "$name/$name.apk").apply { requireNotNull(parentFile).mkdirs(); writeText("fixture") }
   private fun origin(file: File) = "os.test.${file.nameWithoutExtension}"
 
   @Test fun updatedPreloadRequiresExactPackageAndFactoryCertificate() {
@@ -69,7 +69,7 @@ class PreinstalledIconOriginsTest {
     val outside = archive(temporary.newFolder("factory-other"))
     Files.createSymbolicLink(File(root, "escape.apk").toPath(), outside.toPath())
     val directory = File(root, "directory").toPath()
-    Files.createSymbolicLink(directory, outside.parentFile.toPath())
+    Files.createSymbolicLink(directory, requireNotNull(outside.parentFile).toPath())
     var reads = 0
     assertFalse(PreinstalledIconOrigins(listOf(root)).matches("os.test.App", outside.path,
       { reads++; origin(it) }, { setOf(signer) }, { _, _ -> true }))

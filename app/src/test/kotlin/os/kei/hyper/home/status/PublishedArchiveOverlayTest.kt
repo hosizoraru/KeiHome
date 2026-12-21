@@ -1,21 +1,107 @@
 package os.kei.hyper.home.status
 
 import java.io.File
-import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
-import org.junit.Assert.*
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import os.kei.hyper.home.iconpack.*
+import os.kei.hyper.home.iconpack.IconPackLimits
+import os.kei.hyper.home.iconpack.NativeIconPngFixtures
+import os.kei.hyper.home.iconpack.NativeLayerConfig
+import os.kei.hyper.home.iconpack.RawIconArchive
+import os.kei.hyper.home.iconpack.SpoolIconEntries
+import os.kei.hyper.home.iconpack.writeZipEntries
 import os.kei.hyper.home.xposed.LocalNativeIconValidator
 
-class PublishedQuietLayersTest {
+class PublishedArchiveOverlayTest {
   @get:Rule val temp = TemporaryFolder()
 
-  @Test fun changesOnlyAnExplicitQuietBase() {
+  @Test fun excludeReplacedDropsStaleInMemoryLayerAnimatingEntries() {
+    val zipFile = writeZipEntries(
+      File(temp.root, "base.zip"),
+      "res/drawable-xxhdpi/xyz.nextalone.nnngram.png" to byteArrayOf(1, 2, 3),
+    )
+    ZipFile(zipFile).use { base ->
+      SpoolIconEntries.open(temp.root).use { spool ->
+        val overlay = HandoffArchiveOverlay(base, spool)
+        val aliasPaths = listOf(
+          "layer_animating_icons/xyz.nextalone.nnngram/config.xml",
+          "layer_animating_icons/xyz.nextalone.nnngram/0/quiet/quietImage.png",
+          "nightmode/layer_animating_icons/xyz.nextalone.nnngram/config.xml",
+        )
+        overlay.putAllInMemory(aliasPaths.associateWith { byteArrayOf(9) })
+
+        val monetOutputs = mapOf(
+          "fancy_icons/xyz.nextalone.nnngram/manifest.xml" to "<Icon/>".toByteArray(),
+          "fancy_icons/xyz.nextalone.nnngram/mask.png" to byteArrayOf(4, 5),
+        )
+        overlay.putSpooled(monetOutputs) {}
+        overlay.excludeReplaced(aliasPaths, monetOutputs.keys)
+
+        val finalPaths = overlay.paths()
+        for (stale in aliasPaths) {
+          assertFalse("Stale in-memory alias must be excluded: $stale", stale in finalPaths)
+          assertFalse("Stale in-memory alias must be removed from inMemory: $stale", stale in overlay.inMemory)
+          assertNull(overlay.read(stale, 1024))
+        }
+        for ((path, expected) in monetOutputs) {
+          assertTrue("Monet output must remain: $path", path in finalPaths)
+          assertEquals(expected.toList(), overlay.read(path, 1024)?.toList())
+        }
+      }
+    }
+  }
+
+  @Test fun spooledReadsStayLinearAndImmediateExclusionFreesEntryBudget() {
+    val zipFile = writeZipEntries(
+      File(temp.root, "base.zip"),
+      "res/drawable-xxhdpi/com.example.base.png" to byteArrayOf(1, 2, 3),
+    )
+    val limits = IconPackLimits(maxEntries = 10, maxExpandedBytes = 64)
+    ZipFile(zipFile).use { base ->
+      SpoolIconEntries.open(temp.root, limits).use { spool ->
+        val overlay = HandoffArchiveOverlay(base, spool)
+        for (i in 0 until 3) {
+          overlay.putSpooled(mapOf(
+            "fancy_icons/pkg.$i/iconBg_0.png" to byteArrayOf(1, 2, 3, 4),
+            "fancy_icons/pkg.$i/iconBg_1.png" to byteArrayOf(5, 6, 7, 8),
+          )) {}
+        }
+        assertEquals(6, spool.count)
+        assertEquals(4L, spool.sizeOf("fancy_icons/pkg.0/iconBg_0.png"))
+        assertNull(spool.sizeOf("fancy_icons/pkg.0/missing.png"))
+
+        for (i in 0 until 3) {
+          val day = overlay.read("fancy_icons/pkg.$i/iconBg_0.png", 1024)!!
+          val night = overlay.read("fancy_icons/pkg.$i/iconBg_1.png", 1024)!!
+          val written = mapOf(
+            "fancy_icons/pkg.$i/day.png" to day,
+            "fancy_icons/pkg.$i/night.png" to night,
+            "fancy_icons/pkg.$i/mask.png" to byteArrayOf(9, 9),
+          )
+          overlay.excludeReplaced(
+            listOf("fancy_icons/pkg.$i/iconBg_0.png", "fancy_icons/pkg.$i/iconBg_1.png"),
+            written.keys,
+          )
+          overlay.putSpooled(written) {}
+        }
+        assertEquals(9, spool.count)
+        val paths = overlay.paths()
+        for (i in 0 until 3) {
+          assertFalse("fancy_icons/pkg.$i/iconBg_0.png" in paths)
+          assertTrue("fancy_icons/pkg.$i/mask.png" in paths)
+        }
+      }
+    }
+  }
+
+  @Test fun quietLayerPromotionChangesOnlyAnExplicitQuietBase() {
     val variables = mapOf("layer0" to "0", "layer1" to "1", "layer_only_quiet0" to "true",
       "layer_only_fancy1" to "true", "fancy_work" to "true")
     fun promote(v: Map<String, String>): ByteArray? {
@@ -32,22 +118,15 @@ class PublishedQuietLayersTest {
   }
 
   @Test fun onlyGeneratedPlateOptsOutOfMinuteUpdates() {
-    val archive = temp.newFile("layers.zip")
     val base = "layer_animating_icons/example/"
-    val png = java.util.Base64.getDecoder().decode(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
-    ZipOutputStream(archive.outputStream()).use { zip ->
-      fun entry(name: String, data: ByteArray) {
-        zip.putNextEntry(ZipEntry(base + name))
-        zip.write(data)
-        zip.closeEntry()
-      }
-      entry("config.xml", """<Config><Variables><Variable name="layer0" value="0"/>
+    val archive = writeZipEntries(
+      temp.newFile("layers.zip"),
+      base + "config.xml" to """<Config><Variables><Variable name="layer0" value="0"/>
         <Variable name="layer1" value="1"/><Variable name="layer_only_quiet0" value="true"/>
-        </Variables></Config>""".toByteArray())
-      entry("0/quiet/quietImage.png", png)
-      entry("1/fancy/manifest.xml", """<Icon frameRate="0" useVariableUpdater="DateTime.Minute"/>""".toByteArray())
-    }
+        </Variables></Config>""".toByteArray(),
+      base + "0/quiet/quietImage.png" to NativeIconPngFixtures.minimalPng(),
+      base + "1/fancy/manifest.xml" to """<Icon frameRate="0" useVariableUpdater="DateTime.Minute"/>""".toByteArray(),
+    )
     ZipFile(archive).use { zip ->
       SpoolIconEntries.open(temp.root).use { spool ->
         val overlay = HandoffArchiveOverlay(zip, spool)

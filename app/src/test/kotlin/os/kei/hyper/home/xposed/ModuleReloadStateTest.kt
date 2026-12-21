@@ -137,6 +137,7 @@ class ModuleReloadStateTest {
   @Test fun recognizedHandoffCannotSilentlyDropItsHistory() {
     var wire: Any? = null
     assertTrue(state().retire({ wire = it }) { publish -> publish(null); true })
+    @Suppress("UNCHECKED_CAST")
     (wire as Array<Any?>)[2] = null
     assertThrows(IllegalArgumentException::class.java) { state().restore(wire) }
   }

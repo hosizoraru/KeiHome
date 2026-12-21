@@ -223,4 +223,89 @@ class AppDisplayPreferencesTest {
     assertEquals(AppAppearance.DARK, restored.appearance)
     assertEquals(AppNavigationBarStyle.IOS_LIKE, restored.navigationBarStyle)
   }
+
+  @Test fun openCurrentIconPackDefaultsOnAndPersistsAcrossInstancesPreservingOtherState() {
+    assertTrue(AppPreferencesState().openCurrentIconPack)
+    val key = "open_current_icon_pack"
+    fun existing() = mapOf<String, Any>(
+      "appearance" to AppAppearance.DARK.name,
+      "ui_color_mode" to AppColorMode.MONET.name,
+      "auto_apply_icons" to false,
+      "installed_icons_only" to true,
+      "remember_menus" to false,
+      "icon_previews" to false,
+      "top_bar_blur" to AppTopBarBlur.OFF.name,
+      "navigation_bar_style" to AppNavigationBarStyle.IOS_LIKE.name,
+      PreservedIcons.KEY to setOf("com.example.saved"),
+      "coloros_component_com.example.app" to true,
+      "pack_sort_order" to 2,
+      "unrelated_key" to "keep",
+    )
+    for (initial in listOf(emptyMap<String, Any>(), existing())) {
+      val fake = FakeSharedPreferences(initial)
+      assertTrue(fake.openAppPreferences().state.value.openCurrentIconPack)
+      assertTrue(fake.openAppPreferences().state.value.openCurrentIconPack)
+      assertEquals(initial, fake.values)
+      assertFalse(fake.values.containsKey(key))
+      assertEquals(0, fake.writes)
+    }
+    for (value in listOf(false, true)) {
+      val fake = FakeSharedPreferences(existing() + (key to value))
+      val expected = FakeSharedPreferences(existing()).openAppPreferences().state.value.copy(openCurrentIconPack = value)
+      assertEquals(expected, fake.openAppPreferences().state.value)
+      assertEquals(existing() + (key to value), fake.values)
+      assertEquals(0, fake.writes)
+    }
+    val fake = FakeSharedPreferences(existing())
+    val originalValues = fake.values.toMap()
+    var preferences = fake.openAppPreferences()
+    val originalState = preferences.state.value
+    for ((index, value) in listOf(false, true, false, true).withIndex()) {
+      preferences.setOpenCurrentIconPack(value)
+      val expected = originalState.copy(openCurrentIconPack = value)
+      assertEquals(expected, preferences.state.value)
+      assertEquals(originalValues + (key to value), fake.values)
+      assertEquals(index + 1, fake.writes)
+
+      preferences = fake.openAppPreferences()
+      assertEquals(expected, preferences.state.value)
+      assertEquals(originalValues + (key to value), fake.values)
+      assertEquals(index + 1, fake.writes)
+    }
+  }
+
+  @Test fun packGuidanceRevisionsRemainIndependentMonotonicAndWriteFreeOnRead() {
+    val saved = mutableMapOf<String, Int>()
+    var writes = 0
+    fun open() = PackGuidancePreferences(
+      { saved[it] ?: 0 },
+      { key, revision -> saved[key] = revision; writes++; true },
+    )
+    PackGuidancePage.entries.forEach { assertFalse(open().hasSeen(it)) }
+    assertTrue(saved.isEmpty())
+    assertEquals(0, writes)
+    assertEquals(PackGuidancePage.entries.size, PackGuidancePage.entries.map { it.storageKey }.distinct().size)
+
+    open().markSeen(PackGuidancePage.APPLE)
+    assertTrue(open().hasSeen(PackGuidancePage.APPLE))
+    PackGuidancePage.entries.filter { it != PackGuidancePage.APPLE }.forEach { assertFalse(open().hasSeen(it)) }
+    repeat(5) { open().markSeen(PackGuidancePage.APPLE) }
+    assertEquals(1, writes)
+
+    val revision = PackGuidancePreferences.CURRENT_REVISION
+    open().markSeen(PackGuidancePage.PERFECT, revision - 1)
+    assertFalse(open().hasSeen(PackGuidancePage.PERFECT))
+    open().markSeen(PackGuidancePage.PERFECT)
+    assertTrue(open().hasSeen(PackGuidancePage.PERFECT))
+    open().markSeen(PackGuidancePage.PERFECT, revision - 1)
+    assertEquals(revision, saved[PackGuidancePage.PERFECT.storageKey])
+    assertEquals(3, writes)
+
+    saved.clear()
+    PackGuidancePage.entries.forEachIndexed { index, page -> open().markSeen(page, index + 1) }
+    PackGuidancePage.entries.forEachIndexed { index, page ->
+      assertTrue(open().hasSeen(page, index + 1))
+      assertFalse(open().hasSeen(page, index + 2))
+    }
+  }
 }

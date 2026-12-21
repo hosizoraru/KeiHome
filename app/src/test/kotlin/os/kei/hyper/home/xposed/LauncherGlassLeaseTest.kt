@@ -194,6 +194,168 @@ class LauncherGlassLeaseTest {
     assertFalse(lease.synchronize(1, 0, { 0L }, { false }) { error("must not exchange") })
   }
 
+  private enum class MaterialChangeFeature { DOCK, ICON, LABEL }
+
+  @Test fun materialChangesBurstQueuesOnceAndRetryAndAllChannelsSurvive() {
+    val changes = MaterialChanges(MaterialChangeFeature::class.java)
+    val target = mutableSetOf<MaterialChangeFeature>()
+    var posted = 0
+    changes.offer(MaterialChangeFeature.LABEL) { false }
+    repeat(50) {
+      changes.offer(MaterialChangeFeature.DOCK) { posted++; true }
+      changes.offer(MaterialChangeFeature.ICON) { posted++; true }
+    }
+    changes.drainTo(target)
+    assertEquals(1, posted)
+    assertEquals(setOf(MaterialChangeFeature.DOCK, MaterialChangeFeature.ICON), target)
+    changes.offer(null) { posted++; true }
+    changes.drainTo(target)
+    assertEquals(2, posted)
+    assertEquals(MaterialChangeFeature.entries.toSet(), target)
+  }
+
+  @Test fun labelLeaseSwitchesModesReconcilesLostOrStaleAcksAndRespectsBoundaries() {
+    val lease = LauncherLabelLease()
+    var time = 0L
+    fun sync(mode: Int) = lease.synchronize(mode, 0, { time++ }, { true }) { it(); process }
+    assertFalse(sync(0))
+    for (mode in listOf(1, 2, 0, 2, 1, 0)) {
+      assertTrue(sync(mode))
+      repeat(4) { assertFalse(sync(mode)) }
+    }
+    for (original in 0..2) {
+      val missing = LauncherLabelLease()
+      missing.synchronize(original, 0, { 0L }, { true }) { it(); process }
+      assertFalse(missing.synchronize((original + 1) % 3, 0, { 1L }, { true }) { it(); null })
+      assertNull(missing.acknowledgedMode(process, 2))
+      assertTrue(missing.synchronize(original, 0, { 2L }, { true }) { it(); process })
+      assertFalse(missing.synchronize(original, 0, { 3L }, { true }) { it(); process })
+    }
+    val stale = LauncherLabelLease()
+    var current = true
+    assertFalse(stale.synchronize(1, 0, { 0L }, { current }) { it(); current = false; process })
+    assertNull(stale.acknowledgedMode(process, 1))
+    assertTrue(stale.synchronize(1, 0, { 1L }, { true }) { it(); process })
+
+    val bounded = LauncherLabelLease()
+    assertTrue(bounded.synchronize(2, 0, { 1L }, { true }) { it(); process })
+    assertEquals(2, bounded.acknowledgedMode(process, 45_000))
+    assertEquals(2, bounded.acknowledgedMode(process, 45_000, user = 0))
+    assertNull(bounded.acknowledgedMode(process, 45_000, user = 10))
+    assertNull(bounded.acknowledgedMode(process, 45_001))
+    assertNull(bounded.acknowledgedMode(process.copy(startTicks = process.startTicks + 1), 2))
+    assertTrue(bounded.synchronize(2, 0, { 45_001L }, { true }) { it(); process })
+    assertFalse(bounded.synchronize(2, 0, { 45_002L }, { true }) { it(); process })
+
+    var calls = 0
+    for (mode in listOf(-1, 3, Int.MAX_VALUE)) {
+      assertFalse(bounded.synchronize(mode, 0, { 0L }, { true }) { calls++; process })
+    }
+    assertFalse(bounded.synchronize(1, 0, { 0L }, { false }) { calls++; process })
+    assertEquals(0, calls)
+  }
+
+  @Test fun dockGlassLeaseReconcilesStateChangesRestartIdentityAndGeometryFields() {
+    val dock = DockGlassLease()
+    fun sync(enabled: Boolean, at: Long) = dock.synchronize(enabled, 0, { at }, { true }) { process }
+    assertTrue(sync(false, 100))
+    assertEquals(false, dock.acknowledgedEnabled(process, 0, 100))
+    assertFalse(sync(false, 15_100))
+    assertTrue(sync(true, 15_200))
+    assertFalse(sync(true, 30_200))
+    assertNull(dock.acknowledgedEnabled(process, 0, 75_200))
+    assertTrue(sync(true, 75_200))
+
+    val lost = DockGlassLease()
+    assertTrue(lost.synchronize(true, 0, { 100 }, { true }) { process })
+    assertFalse(lost.synchronize(false, 0, { 200 }, { true }) { attempted -> attempted(); null })
+    assertNull(lost.acknowledgedEnabled(process, 0, 200))
+    assertFalse(lost.hasAcknowledgement(0, 200))
+    assertTrue(lost.synchronize(true, 0, { 300 }, { true }) { process })
+
+    val restartedLease = DockGlassLease()
+    val restarted = process.copy(startTicks = process.startTicks + 1)
+    fun syncRestart(target: NativeMonetProcessIdentity, at: Long) =
+      restartedLease.synchronize(true, 0, { at }, { true }, 10_240, 1) { target }
+    assertTrue(syncRestart(process, 100))
+    assertNull(restartedLease.acknowledgedEnabled(restarted, 0, 200))
+    assertTrue(syncRestart(restarted, 200))
+    assertEquals(true, restartedLease.acknowledgedEnabled(restarted, 0, 200))
+    assertNull(restartedLease.acknowledgedEnabled(process, 0, 200))
+    assertFalse(syncRestart(restarted, 300))
+
+    val scoped = DockGlassLease()
+    assertTrue(scoped.synchronize(true, 0, { 100 }, { true }) { process })
+    assertNull(scoped.acknowledgedEnabled(process, 10, 100))
+    assertNull(scoped.acknowledgedEnabled(restarted, 0, 100))
+    assertNull(scoped.acknowledgedEnabled(process, 0, 99))
+    assertFalse(scoped.synchronize(false, 0, { 200 }, { false }) { error("must not exchange") })
+    var current = true
+    assertFalse(scoped.synchronize(false, 0, { 200 }, { current }) { attempted ->
+      attempted(); current = false; process
+    })
+    assertNull(scoped.acknowledgedEnabled(process, 0, 200))
+    assertTrue(scoped.synchronize(false, 10, { 300 }, { true }) { process })
+    assertEquals(false, scoped.acknowledgedEnabled(process, 10, 300))
+
+    val corners = DockGlassLease()
+    fun syncCorner(enabled: Boolean, corner: Int) =
+      corners.synchronize(enabled, 0, { 100L }, { true }, corner) { process }
+    assertTrue(syncCorner(false, 0))
+    assertFalse(syncCorner(false, 10_240))
+    assertTrue(syncCorner(true, 10_240))
+    assertFalse(syncCorner(true, 10_240))
+    assertTrue(syncCorner(true, 12_800))
+    assertFalse(syncCorner(true, 12_800))
+
+    val styles = DockGlassLease()
+    fun syncStyle(enabled: Boolean, style: Int) =
+      styles.synchronize(enabled, 0, { 100L }, { true }, 10_240, style) { process }
+    assertTrue(syncStyle(true, 1))
+    assertEquals(1, styles.acknowledgedOptions(process, 0, 100))
+    assertFalse(syncStyle(true, 1))
+    assertTrue(syncStyle(true, 0))
+    assertEquals(0, styles.acknowledgedOptions(process, 0, 100))
+    assertFalse(syncStyle(true, 0))
+    assertTrue(syncStyle(false, 0))
+    assertTrue(syncStyle(false, 1))
+    assertFalse(syncStyle(false, 1))
+
+    val base = os.kei.hyper.home.data.DockGlassChoice(
+      cornerStyle = os.kei.hyper.home.data.DockGlassCornerStyle.CUSTOM,
+    )
+    for (enabled in listOf(true, false)) {
+      val geo = DockGlassLease()
+      for (choice in listOf(base, base.copy(verticalPaddingDp = 0),
+        base.copy(verticalPaddingDp = 0, verticalOffsetDp = -48),
+        base.copy(verticalPaddingDp = 0, verticalOffsetDp = -48, customRadiusDp = 64))) {
+        fun syncGeo() = geo.synchronize(enabled, 0, { 100L }, { true }, options = choice.options) { process }
+        assertTrue(syncGeo())
+        assertEquals(choice.options, geo.acknowledgedOptions(process, 0, 100))
+        assertFalse(syncGeo())
+      }
+    }
+
+    val styleGuard = DockGlassLease()
+    assertTrue(styleGuard.synchronize(true, 0, { 100L }, { true }, options = 1) { process })
+    assertNull(styleGuard.acknowledgedOptions(restarted, 0, 100))
+    assertNull(styleGuard.acknowledgedOptions(process, 10, 100))
+    assertNull(styleGuard.acknowledgedOptions(process, 0, 99))
+    assertNull(styleGuard.acknowledgedOptions(process, 0, 45_100))
+    assertFalse(styleGuard.synchronize(true, 0, { 200L }, { true }, options = 0) { attempted ->
+      attempted(); null
+    })
+    assertNull(styleGuard.acknowledgedOptions(process, 0, 200))
+    assertTrue(styleGuard.synchronize(true, 0, { 300L }, { true }, options = 1) { process })
+    var stillCurrent = true
+    assertFalse(styleGuard.synchronize(true, 0, { 400L }, { stillCurrent }, options = 0) { attempted ->
+      attempted(); stillCurrent = false; process
+    })
+    assertNull(styleGuard.acknowledgedOptions(process, 0, 400))
+    assertTrue(styleGuard.synchronize(true, 0, { 500L }, { true }, options = 1) { process })
+    assertFalse(styleGuard.synchronize(true, 0, { 600L }, { true }, options = 1) { process })
+  }
+
   private fun words(vararg values: Int): ByteArray =
     ByteBuffer.allocate(values.size * 4).order(ByteOrder.LITTLE_ENDIAN).apply {
       values.forEach { putInt(it) }

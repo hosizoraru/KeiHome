@@ -269,4 +269,79 @@ class LocalLayerKeyframeValidatorTest {
     )
     writeBytes(zipEntries(*resources.toList().toTypedArray()))
   }
+
+  @Test fun calendarLayerProgramValidatesFramesControllersAndBinders() {
+    val calBase = "layer_animating_icons/com.example/1/fancy/"
+    val frames = ((0..9).map { "${calBase}digit_$it.png" } +
+      (1..7).map { "${calBase}weekday_$it.png" }).toSet()
+    val program = """
+      <Icon version="1" width="300" height="300" frameRate="0" useVariableUpdater="DateTime.Day">
+        <VariableBinders><BroadcastBinder action="android.intent.action.DATE_CHANGED"/></VariableBinders>
+        <ExternalCommands><Trigger action="init,present"><AnimationCommand target="refresh" command="play"/></Trigger></ExternalCommands>
+        <FramerateController name="refresh" initPause="true" loop="false">
+          <ControlPoint frameRate="0" time="0"/><ControlPoint frameRate="20" time="1"/><ControlPoint frameRate="0" time="100"/>
+        </FramerateController>
+        <Group><Image src="weekday.png" srcid="#day_of_week"/><Time src="digit.png" format="dd"/></Group>
+      </Icon>
+    """.trimIndent()
+    fun read(xml: String = program, paths: Set<String> = frames) =
+      LocalCalendarLayerProgram.resources(xml.toByteArray(), calBase, paths)
+
+    assertEquals(frames, read())
+    assertNull(read("<Icon><Image src='icon.png'/></Icon>"))
+    assertThrows(IllegalArgumentException::class.java) { read(paths = frames - "${calBase}digit_0.png") }
+    assertThrows(IllegalArgumentException::class.java) { read(paths = frames - "${calBase}weekday_7.png") }
+
+    for (bad in listOf(
+      program.replace("loop=\"false\"", "loop=\"true\""),
+      program.replace("initPause=\"true\"", "initPause=\"false\""),
+      program.replace("frameRate=\"0\" time=\"100\"", "frameRate=\"20\" time=\"100\""),
+      program.replace("time=\"100\"", "time=\"1\""),
+      program.replace("time=\"100\"", "time=\"60001\""),
+      program.replace("frameRate=\"20\"", "frameRate=\"121\""),
+      program.replace("target=\"refresh\"", "target=\"missing\""),
+      program.replace("refresh", "__root"),
+      program.replace("refresh", "root"),
+      program.replace("command=\"play\"", "command=\"play(0,100)\""),
+      program.replace("android.intent.action.DATE_CHANGED", "android.intent.action.BATTERY_CHANGED"),
+      program.replace("<BroadcastBinder action=\"android.intent.action.DATE_CHANGED\"/>", "<ContentProviderBinder uri=\"content://weather\"/>"),
+      program.replace("<BroadcastBinder action=\"android.intent.action.DATE_CHANGED\"/>", "<SettingsBinder/>"),
+      program.replace("digit.png", "../digit.png"),
+      program.replace("format=\"dd\"", "format=\"MM\""),
+      program.replace("#day_of_week", "#month"),
+      program.replace("width=\"300\"", "width=\"99999\""),
+    )) assertThrows(IllegalArgumentException::class.java) { read(bad) }
+  }
+
+  @Test fun nativeTextNightColorValidationRequiresCanonicalUnshadowedDarkMode() {
+    fun admitText(body: String, updater: String = "DateTime.Day,DarkMode") {
+      val textBase = "layer_animating_icons/com.example/"
+      val visuals = body.replace("<Text ",
+        "<Text name='weekday' size='44' fontFamily='mipro-semibold' textExp=\"formatDate('E',#time_sys)\" ")
+      val files = mapOf(
+        textBase + "config.xml" to
+          "<Config><Variables><Variable name='layer0' value='0'/></Variables></Config>".toByteArray(),
+        textBase + "0/quiet/quietImage.png" to png,
+        textBase + "0/fancy/manifest.xml" to
+          "<Icon width='351' height='351' useVariableUpdater='$updater'>$visuals</Icon>".toByteArray(),
+      )
+      val consumed = LocalLayerIconValidator.validate(files.keys, { path, _ -> files.getValue(path) }, {})
+      assertEquals(files.keys, consumed)
+    }
+    fun rejectsText(body: String, updater: String = "DateTime.Day,DarkMode") {
+      assertThrows(os.kei.hyper.home.iconpack.IconPackException::class.java) { admitText(body, updater) }
+    }
+
+    val color = requireNotNull(os.kei.hyper.home.iconpack.perfect.PerfectDynamicIconValidator.nightTextColor("#80181818"))
+    admitText("<Text color='$color'/>")
+    val black = requireNotNull(os.kei.hyper.home.iconpack.perfect.PerfectDynamicIconValidator.nightTextColor("#000000"))
+    rejectsText("<Text color='$black'/>", "DateTime.Day")
+    rejectsText("<Var name='__darkmode' expression='1'/><Text color='$black'/>")
+    rejectsText("<Text color='${black.replace(",216,", ",217,")}'/>")
+    rejectsText("<Text color='${black.replace("#__darkmode", "#date")}'/>")
+    rejectsText("<Text color='#000000' colorExp='1'/>")
+    rejectsText("<FolmeState name='state' color='$black'/>")
+    admitText("<Text color='#3482FF'/>", "DateTime.Day")
+    admitText("<Text color='#80000000'/>", "DateTime.Day")
+  }
 }

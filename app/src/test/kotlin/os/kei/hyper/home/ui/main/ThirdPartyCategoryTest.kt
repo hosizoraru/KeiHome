@@ -35,4 +35,24 @@ class ThirdPartyCategoryTest {
     assertEquals(listOf("lsplt"), history.first { it.key == "lsplt" }.licenseKeys)
     assertEquals(NoticeCategory.IMAGES, thirdPartyComponents.first { it.key == "perfect-icons" }.category)
   }
+
+  @Test fun componentAndLicenseRoutesAreUniqueAndWellFormed() {
+    assertEquals(thirdPartyComponents.size, thirdPartyComponents.distinctBy { it.key }.size)
+    assertEquals(bundledLicenses.size, bundledLicenses.distinctBy { it.key }.size)
+    for (component in thirdPartyComponents) {
+      assertEquals(component, thirdPartyComponentForRoute("component/${component.key}"))
+      assertTrue(component.source.startsWith("https://"))
+      for (key in component.licenseKeys) {
+        assertTrue(component.name, bundledLicenseForRoute("license/$key") != null)
+      }
+    }
+    assertEquals(AttributionKind.HISTORY, thirdPartyComponents.first { it.key == "lsplt" }.kind)
+  }
+
+  @Test fun malformedAndDuplicateBundledDependencyMetadataIsRejected() {
+    for (text in listOf("", "only-one-field", "group\tname\t", "g\ta\t1\ng\ta\t2\n")) {
+      assertTrue(text, runCatching { parseBundledDependencies(text) }.isFailure)
+    }
+    assertEquals(listOf(BundledDependency("g", "a", "1")), parseBundledDependencies("g\ta\t1\n"))
+  }
 }

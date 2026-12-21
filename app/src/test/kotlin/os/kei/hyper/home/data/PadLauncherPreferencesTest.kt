@@ -1,8 +1,7 @@
 package os.kei.hyper.home.data
 
-import android.content.SharedPreferences
-import java.lang.reflect.Proxy
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -10,8 +9,8 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class PadDockPreferencesTest {
-  @Test fun defaultsAndWireEncodingRoundTripEveryValidCombination() {
+class PadLauncherPreferencesTest {
+  @Test fun padDockDefaultsAndWireEncodingRoundTripEveryValidCombination() {
     assertEquals(PadDockChoice(), PadDockPreferences.readChoice(null))
     assertEquals(0 or (3 shl 1) or 8, PadDockChoice().options)
     for (opts in 0..4095) {
@@ -25,8 +24,8 @@ class PadDockPreferencesTest {
     }
   }
 
-  @Test fun saveReadAndFailureGuardWorkConsistently() = runBlocking {
-    val remote = Preferences()
+  @Test fun padDockSaveReadAndFailureGuardWorkConsistently() = runTest {
+    val remote = FakeSharedPreferences()
     assertEquals("theme_effects", PadDockPreferences.GROUP)
     assertEquals(PadDockChoice(), PadDockPreferences.readConfirmed(remote.preferences))
     val custom = PadDockChoice(
@@ -55,8 +54,8 @@ class PadDockPreferencesTest {
     assertEquals(PadDockChoice(), PadDockPreferences.readConfirmed(remote.preferences))
   }
 
-  @Test fun invalidStoredValuesFallBackSafelyAndKeysTriggerListener() {
-    val remote = Preferences()
+  @Test fun padDockInvalidStoredValuesFallBackSafelyAndKeysTriggerListener() {
+    val remote = FakeSharedPreferences()
     remote.values[PadDockPreferences.RECENT_COUNT_KEY] = 99
     remote.values[PadDockPreferences.PILL_PADDING_KEY] = 99
     remote.values[PadDockPreferences.MARGIN_BOTTOM_KEY] = 99
@@ -78,40 +77,26 @@ class PadDockPreferencesTest {
     assertFalse(PadDockPreferences.isPreferenceKey(DockGlassPreferences.KEY))
   }
 
-  private class Preferences(var commitSucceeds: Boolean = true) {
-    val values = mutableMapOf<String, Any>()
-    var commits = 0
-    val preferences: SharedPreferences = Proxy.newProxyInstance(
-      SharedPreferences::class.java.classLoader,
-      arrayOf(SharedPreferences::class.java),
-    ) { proxy, method, args ->
-      when (method.name) {
-        "hashCode" -> System.identityHashCode(proxy)
-        "equals" -> proxy === args?.firstOrNull()
-        "toString" -> "PadDockPreferencesTest"
-        "getAll" -> values.toMap()
-        "edit" -> editor()
-        else -> error("Unexpected preference call: ${method.name}")
-      }
-    } as SharedPreferences
+  @Test fun padRecentsDefaultsAndWireValidation() {
+    val defaultChoice = PadRecentsPreferences.readChoice(null)
+    assertFalse(defaultChoice.enabled)
+    assertEquals(0, defaultChoice.options)
+    assertEquals(1, PadRecentsChoice(enabled = true).options)
+    assertTrue(PadRecentsOptions.isValid(0))
+    assertTrue(PadRecentsOptions.isValid(1))
+    assertFalse(PadRecentsOptions.isValid(2))
+    assertFalse(PadRecentsOptions.isValid(-1))
+    assertTrue(PadRecentsPreferences.isPreferenceKey(null))
+    assertTrue(PadRecentsPreferences.isPreferenceKey(PadRecentsPreferences.KEY))
+    assertFalse(PadRecentsPreferences.isPreferenceKey(PadDockPreferences.KEY))
+  }
 
-    private fun editor(): SharedPreferences.Editor {
-      val pending = mutableMapOf<String, Any?>()
-      return Proxy.newProxyInstance(
-        SharedPreferences.Editor::class.java.classLoader,
-        arrayOf(SharedPreferences.Editor::class.java),
-      ) { editor, method, args ->
-        when (method.name) {
-          "putInt" -> { pending[args!![0] as String] = args[1] as Int; editor }
-          "putBoolean" -> { pending[args!![0] as String] = args[1] as Boolean; editor }
-          "commit" -> {
-            commits += 1
-            pending.forEach { (k, v) -> if (v == null) values.remove(k) else values[k] = v }
-            commitSucceeds
-          }
-          else -> error("Unexpected editor call: ${method.name}")
-        }
-      } as SharedPreferences.Editor
-    }
+  @Test fun padRecentsSaveAndReadConfirmedRoundTrip() = runTest {
+    val remote = FakeSharedPreferences()
+    assertEquals(PadRecentsChoice(enabled = false), PadRecentsPreferences.readConfirmed(remote.preferences))
+    PadRecentsPreferences.save(remote.preferences, PadRecentsChoice(enabled = true))
+    assertEquals(PadRecentsChoice(enabled = true), PadRecentsPreferences.readConfirmed(remote.preferences))
+    PadRecentsPreferences.save(remote.preferences, PadRecentsChoice(enabled = false))
+    assertEquals(PadRecentsChoice(enabled = false), PadRecentsPreferences.readConfirmed(remote.preferences))
   }
 }

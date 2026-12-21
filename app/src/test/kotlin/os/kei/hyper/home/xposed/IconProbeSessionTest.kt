@@ -322,7 +322,7 @@ class IconProbeSessionTest {
       runCancellableIconProbe({ current }) {
         current = false
         setOf("all.packages.fallback")
-      }
+      }.let { }
     }
     assertFalse(Thread.currentThread().isInterrupted)
   }
@@ -333,7 +333,7 @@ class IconProbeSessionTest {
       assertThrows(IconProbeCancelledException::class.java) {
         runCancellableIconProbe({ true }) {
           try { setOf("computed.result") } finally { Thread.currentThread().interrupt() }
-        }
+        }.let { }
       }
       assertTrue(Thread.currentThread().isInterrupted)
     } finally {

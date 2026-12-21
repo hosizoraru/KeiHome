@@ -13,7 +13,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import os.kei.hyper.home.iconpack.IconBuildInventory
-import os.kei.hyper.home.status.NativeIconImportReport
 
 class ThemeSupersededIconPrunerTest {
   private fun snapshot(

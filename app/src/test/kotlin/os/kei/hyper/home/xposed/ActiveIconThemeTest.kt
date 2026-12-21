@@ -194,7 +194,7 @@ class ActiveIconThemeTest {
     archive(active, mapOf(IconThemeMetadata.PATH to IconThemeMetadata("Applied icons", "8").encode()))
     repeat(300) { i ->
       File(mod, "fancy_icons/com.sample.icon$i/manifest.xml").apply {
-        parentFile.mkdirs()
+        requireNotNull(parentFile).mkdirs()
         writeBytes(xml)
       }
     }

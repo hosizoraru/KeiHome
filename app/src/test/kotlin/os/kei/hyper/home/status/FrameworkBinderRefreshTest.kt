@@ -1,8 +1,18 @@
 package os.kei.hyper.home.status
 
 import io.github.libxposed.service.HookedTarget.State
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FrameworkBinderRefreshTest {
@@ -242,5 +252,92 @@ class FrameworkBinderRefreshTest {
     } finally {
       FrameworkConnection.onServiceDied(first)
     }
+  }
+
+  @OptIn(ExperimentalCoroutinesApi::class)
+  @Test fun frameworkBindingPendingGraceTimeoutCancellationAndRecovery() = runTest {
+    val services = MutableStateFlow<Any?>(null)
+    val seen = mutableListOf<FrameworkBinding<Any>>()
+    backgroundScope.launch { frameworkBindings(services).collect { seen += it } }
+    runCurrent()
+    assertEquals(listOf(FrameworkBinding<Any>(null, true)), seen)
+    advanceTimeBy(3_999)
+    runCurrent()
+    assertTrue(seen.last().waiting)
+    advanceTimeBy(1)
+    runCurrent()
+    assertEquals(FrameworkBinding<Any>(null, false), seen.last())
+
+    val lateService = Any()
+    services.value = lateService
+    runCurrent()
+    assertSame(lateService, seen.last().service)
+    assertFalse(seen.last().waiting)
+
+    val quickServices = MutableStateFlow<Any?>(null)
+    val quickSeen = mutableListOf<FrameworkBinding<Any>>()
+    backgroundScope.launch { frameworkBindings(quickServices).collect { quickSeen += it } }
+    runCurrent()
+    advanceTimeBy(250)
+    val bound = Any()
+    quickServices.value = bound
+    runCurrent()
+    advanceTimeBy(5_000)
+    runCurrent()
+    assertEquals(listOf(FrameworkBinding(null, true), FrameworkBinding(bound, false)), quickSeen)
+
+    val droppedServices = MutableStateFlow<Any?>(bound)
+    val droppedSeen = mutableListOf<FrameworkBinding<Any>>()
+    backgroundScope.launch { frameworkBindings(droppedServices).collect { droppedSeen += it } }
+    runCurrent()
+    droppedServices.value = null
+    runCurrent()
+    assertEquals(FrameworkBinding<Any>(null, false), droppedSeen.last())
+    assertFalse(droppedSeen.any { it.waiting })
+  }
+
+  @Test fun frameworkManagerProtocolRecognizesFlavorsDeadlinesAndSecretCodes() {
+    assertEquals(FrameworkManagerProtocol.LSPOSED, FrameworkManagerProtocol.flavor("LSPosed"))
+    assertEquals(FrameworkManagerProtocol.LSPOSED, FrameworkManagerProtocol.flavor("ReLSPosed"))
+    assertEquals(FrameworkManagerProtocol.LSPOSED, FrameworkManagerProtocol.flavor("LSPosed_mod"))
+    assertEquals(FrameworkManagerProtocol.VECTOR, FrameworkManagerProtocol.flavor("vector"))
+    assertEquals(FrameworkManagerProtocol.VECTOR, FrameworkManagerProtocol.flavor("Vector (JingMatrix)"))
+    assertNull(FrameworkManagerProtocol.flavor(null))
+    assertNull(FrameworkManagerProtocol.flavor("   "))
+    assertNull(FrameworkManagerProtocol.flavor("unknown"))
+    assertNull(FrameworkManagerProtocol.flavor("EdXposed"))
+
+    for (target in FrameworkManagerProtocol.MAIN..FrameworkManagerProtocol.LOGS) {
+      for (flavor in FrameworkManagerProtocol.LSPOSED..FrameworkManagerProtocol.AUTO) {
+        assertTrue(FrameworkManagerProtocol.valid(target, flavor, 2_500, 1_000))
+      }
+    }
+    for (bad in listOf(-1, 2, Int.MIN_VALUE, Int.MAX_VALUE)) {
+      assertFalse(FrameworkManagerProtocol.valid(bad, FrameworkManagerProtocol.LSPOSED, 2_500, 1_000))
+    }
+    for (bad in listOf(-1, 3, Int.MIN_VALUE, Int.MAX_VALUE)) {
+      assertFalse(FrameworkManagerProtocol.valid(FrameworkManagerProtocol.MAIN, bad, 2_500, 1_000))
+    }
+    for (deadline in listOf(0L, 999L, 1_000L, 2_501L, Long.MAX_VALUE)) {
+      assertFalse(FrameworkManagerProtocol.valid(0, 0, deadline, 1_000))
+    }
+    assertTrue(FrameworkManagerProtocol.valid(0, 0, 1_001, 1_000))
+
+    assertEquals("org.lsposed.manager", FrameworkManagerProtocol.managerPackage(FrameworkManagerProtocol.LSPOSED))
+    assertEquals("org.matrix.vector.manager", FrameworkManagerProtocol.managerPackage(FrameworkManagerProtocol.VECTOR))
+    assertThrows(IllegalStateException::class.java) { FrameworkManagerProtocol.managerPackage(FrameworkManagerProtocol.AUTO) }
+
+    assertEquals("android.telephony.action.SECRET_CODE", FrameworkManagerProtocol.secretCodeAction(29))
+    assertEquals("android.telephony.action.SECRET_CODE", FrameworkManagerProtocol.secretCodeAction(37))
+    assertEquals("android.provider.Telephony.SECRET_CODE", FrameworkManagerProtocol.secretCodeAction(28))
+    assertEquals("android_secret_code://5776733", FrameworkManagerProtocol.secretCodeUri(FrameworkManagerProtocol.LSPOSED))
+    assertEquals("android_secret_code://832867", FrameworkManagerProtocol.secretCodeUri(FrameworkManagerProtocol.VECTOR))
+    assertEquals("*#*#5776733#*#*", FrameworkManagerProtocol.dialCode(FrameworkManagerProtocol.LSPOSED))
+    assertEquals("*#*#832867#*#*", FrameworkManagerProtocol.dialCode(FrameworkManagerProtocol.VECTOR))
+    assertEquals("org.lsposed.manager.LAUNCH_MANAGER",
+      FrameworkManagerProtocol.launchManagerCategory(FrameworkManagerProtocol.LSPOSED))
+    assertEquals("org.matrix.vector.manager.LAUNCH_MANAGER",
+      FrameworkManagerProtocol.launchManagerCategory(FrameworkManagerProtocol.VECTOR))
+    assertThrows(IllegalStateException::class.java) { FrameworkManagerProtocol.secretCode(FrameworkManagerProtocol.AUTO) }
   }
 }

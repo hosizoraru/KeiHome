@@ -1,6 +1,5 @@
 package os.kei.hyper.home.ui.main
 
-import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope

@@ -25,6 +25,29 @@ internal object NativeIconPngFixtures {
   fun png(size: Int, depth: Int, type: Int, raw: ByteArray,
     palette: ByteArray? = null, transparency: ByteArray? = null) =
     pngBytes(size, size, depth, type, raw, palette, transparency)
+
+  /** Minimal valid 1x1 RGBA PNG for tests that only require a valid PNG payload. */
+  fun minimalPng(): ByteArray = pngBytes(1, 1, 255, 255, 255, 255)
+
+  /** Lightweight 33-byte PNG signature + IHDR chunk for fast dimension-only tests (e.g. 144/192/268px). */
+  fun pngHeader(width: Int, height: Int): ByteArray {
+    val out = ByteArrayOutputStream(33)
+    DataOutputStream(out).apply {
+      writeLong(0x89504e470d0a1a0aUL.toLong())
+      writeInt(13)
+      val ihdr = ByteArrayOutputStream(17).also { buf ->
+        DataOutputStream(buf).apply {
+          write("IHDR".toByteArray(Charsets.US_ASCII))
+          writeInt(width)
+          writeInt(height)
+          write(byteArrayOf(8, 6, 0, 0, 0))
+        }
+      }.toByteArray()
+      write(ihdr)
+      writeInt(CRC32().apply { update(ihdr) }.value.toInt())
+    }
+    return out.toByteArray()
+  }
 }
 
 internal fun pngBytes(width: Int, height: Int, red: Int, green: Int, blue: Int, alpha: Int = 255): ByteArray {

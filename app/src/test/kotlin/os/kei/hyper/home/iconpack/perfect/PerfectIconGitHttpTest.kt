@@ -5,8 +5,9 @@ import org.junit.Test
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
-import java.net.Proxy
 import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URI
 import java.net.URL
 import java.net.URLConnection
 import java.net.URLStreamHandler
@@ -23,7 +24,7 @@ class PerfectIconGitHttpTest {
     private val blockBody: Boolean = false,
     private val status: Int = 200,
     private val headers: Map<String, String> = emptyMap(),
-  ) : HttpsURLConnection(URL("https://github.com/pzcn/Perfect-Icons-Completion-Project.git/info/refs")) {
+  ) : HttpsURLConnection(URI.create("https://github.com/pzcn/Perfect-Icons-Completion-Project.git/info/refs").toURL()) {
     val entered = CountDownLatch(1)
     private val released = CountDownLatch(1)
     @Volatile var aborted = false
@@ -48,6 +49,7 @@ class PerfectIconGitHttpTest {
     override fun getServerCertificates(): Array<Certificate> = emptyArray()
   }
 
+  @Suppress("DEPRECATION")
   private fun url(connection: FakeConnection, address: String =
     "https://github.com/pzcn/Perfect-Icons-Completion-Project.git/info/refs",
     onOpen: (Proxy?) -> Unit = {},

@@ -131,4 +131,33 @@ class SystemUiInitializationTest {
     } finally { Thread.interrupted() }
     assertTrue(stages.run("preferences") { true })
   }
+
+  @Test fun hostClassLoaderRequiresGenuinePluginOrApplicationAnchorAndPropagatesFatalErrors() {
+    fun loader(factory: Class<*>? = null, application: Class<*>? = null) =
+      object : ClassLoader(null) {
+        override fun loadClass(name: String, resolve: Boolean): Class<*> = when (name) {
+          "com.android.systemui.shared.plugins.PluginInstance\$PluginFactory" ->
+            factory ?: throw ClassNotFoundException(name)
+          "com.android.systemui.SystemUIApplication" ->
+            application ?: throw ClassNotFoundException(name)
+          else -> throw ClassNotFoundException(name)
+        }
+      }
+    assertTrue(SystemUiThemeCompatibilityRuntime.isHostClassLoader(
+      loader(factory = com.android.systemui.shared.plugins.PluginInstance.PluginFactory::class.java),
+    ))
+    assertTrue(SystemUiThemeCompatibilityRuntime.isHostClassLoader(
+      loader(application = com.android.systemui.SystemUIApplication::class.java),
+    ))
+    assertFalse(SystemUiThemeCompatibilityRuntime.isHostClassLoader(loader(application = Any::class.java)))
+    assertFalse(SystemUiThemeCompatibilityRuntime.isHostClassLoader(loader()))
+    val fatal = object : VirtualMachineError("test") {}
+    val fatalLoader = object : ClassLoader(null) {
+      override fun loadClass(name: String, resolve: Boolean): Class<*> = throw fatal
+    }
+    try {
+      SystemUiThemeCompatibilityRuntime.isHostClassLoader(fatalLoader)
+      fail("expected fatal")
+    } catch (actual: VirtualMachineError) { assertSame(fatal, actual) }
+  }
 }

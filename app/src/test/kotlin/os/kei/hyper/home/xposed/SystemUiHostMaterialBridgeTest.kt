@@ -203,22 +203,23 @@ class SystemUiHostMaterialBridgeTest {
   }
 
   @Test fun olderHostWithoutMiuiMaterialUtilsNeedsNoBridge() {
-    val emptyLoader = URLClassLoader(emptyArray(), javaClass.classLoader)
-    val enabled = AtomicBoolean(true)
-    val init = SystemUiInitialization { _, _, _, failure -> throw failure }
-    val bridge = SystemUiHostMaterialBridge(
-      xposed = xposed(),
-      hostClassLoader = emptyLoader,
-      lifecycle = ThemeCompatibilityLifecycle(),
-      replace = { _, _, _ -> error("No host hooks expected without MiuiMaterialUtils") },
-      optionalGuard = { SystemUiHookGuard { failure -> throw failure } },
-      enabled = enabled,
-      onBridgeDegraded = { error("Must not degrade") },
-    )
-    assertTrue(bridge.initialize(init) { Any() })
-    assertFalse(bridge.isBridgeRequired)
-    assertTrue(bridge.isBridgeHealthy)
-    assertTrue(bridge.ensureSyncedForPluginOverride(null))
+    URLClassLoader(emptyArray(), javaClass.classLoader).use { emptyLoader ->
+      val enabled = AtomicBoolean(true)
+      val init = SystemUiInitialization { _, _, _, failure -> throw failure }
+      val bridge = SystemUiHostMaterialBridge(
+        xposed = xposed(),
+        hostClassLoader = emptyLoader,
+        lifecycle = ThemeCompatibilityLifecycle(),
+        replace = { _, _, _ -> error("No host hooks expected without MiuiMaterialUtils") },
+        optionalGuard = { SystemUiHookGuard { failure -> throw failure } },
+        enabled = enabled,
+        onBridgeDegraded = { error("Must not degrade") },
+      )
+      assertTrue(bridge.initialize(init) { Any() })
+      assertFalse(bridge.isBridgeRequired)
+      assertTrue(bridge.isBridgeHealthy)
+      assertTrue(bridge.ensureSyncedForPluginOverride(null))
+    }
   }
 
   @Test fun coldAdoptionInterceptSyncHotReloadCleanupAndClearWorkEndToEnd() {

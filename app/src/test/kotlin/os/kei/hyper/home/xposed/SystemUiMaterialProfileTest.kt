@@ -215,37 +215,40 @@ class SystemUiMaterialProfileTest {
 
   @Test
   fun callerValidationPreservesTheExactDeclaredMethodWithoutInvocation() {
+    val loader = requireNotNull(javaClass.classLoader)
     val caller = CallerParent::class.java.getDeclaredMethod("invokesGate", IntArray::class.java)
     assertEquals(caller, reflectMaterialCaller(
-      javaClass.classLoader, CALLER_DESCRIPTOR, Modifier.PUBLIC,
+      loader, CALLER_DESCRIPTOR, Modifier.PUBLIC,
     ))
   }
 
   @Test
   fun callerValidationRejectsSuperclassFallback() {
+    val loader = requireNotNull(javaClass.classLoader)
     val childDescriptor = CALLER_DESCRIPTOR.replace("\$CallerParent;", "\$CallerChild;")
     assertThrows(NoSuchMethodException::class.java) {
-      reflectMaterialCaller(javaClass.classLoader, childDescriptor, Modifier.PUBLIC)
+      reflectMaterialCaller(loader, childDescriptor, Modifier.PUBLIC)
     }
   }
 
   @Test
   fun callerValidationRejectsSignatureAndStaticModifierDrift() {
+    val loader = requireNotNull(javaClass.classLoader)
     val caller = CallerParent::class.java.getDeclaredMethod("invokesGate", IntArray::class.java)
     assertThrows(IllegalStateException::class.java) {
       requireExactMaterialCaller(
-        caller, javaClass.classLoader, CALLER_DESCRIPTOR.replace("[I", "[J"), Modifier.PUBLIC,
+        caller, loader, CALLER_DESCRIPTOR.replace("[I", "[J"), Modifier.PUBLIC,
       )
     }
     assertThrows(IllegalStateException::class.java) {
       requireExactMaterialCaller(
-        caller, javaClass.classLoader, CALLER_DESCRIPTOR.replace("Ljava/lang/String;", "Z"),
+        caller, loader, CALLER_DESCRIPTOR.replace("Ljava/lang/String;", "Z"),
         Modifier.PUBLIC,
       )
     }
     assertThrows(IllegalStateException::class.java) {
       requireExactMaterialCaller(
-        caller, javaClass.classLoader, CALLER_DESCRIPTOR, Modifier.PUBLIC or Modifier.STATIC,
+        caller, loader, CALLER_DESCRIPTOR, Modifier.PUBLIC or Modifier.STATIC,
       )
     }
   }
@@ -271,7 +274,7 @@ class SystemUiMaterialProfileTest {
   fun callerResolutionHandlesAllPrimitivesAndMultidimensionalArrays() {
     val descriptor = "Los/kei/hyper/home/xposed/SystemUiMaterialProfileTest\$PrimitiveCaller;" +
       "->calls(ZBCSIJFD[[I[[Ljava/lang/String;Ljava/lang/Object;)[[Ljava/lang/String;"
-    val method = reflectMaterialCaller(javaClass.classLoader, descriptor, Modifier.PUBLIC)
+    val method = reflectMaterialCaller(requireNotNull(javaClass.classLoader), descriptor, Modifier.PUBLIC)
     assertEquals(
       listOf("boolean", "byte", "char", "short", "int", "long", "float", "double",
         "[[I", "[[Ljava.lang.String;", "java.lang.Object"),
@@ -285,7 +288,7 @@ class SystemUiMaterialProfileTest {
     val owner = "Los/kei/hyper/home/xposed/SystemUiMaterialProfileTest\$InitializationSensitiveCaller;"
     val parameter = "Los/kei/hyper/home/xposed/SystemUiMaterialProfileTest\$InitializationSensitiveParameter;"
     val method = reflectMaterialCaller(
-      javaClass.classLoader, "$owner->calls([[$parameter)V", Modifier.PUBLIC,
+      requireNotNull(javaClass.classLoader), "$owner->calls([[$parameter)V", Modifier.PUBLIC,
     )
     assertEquals("calls", method.name)
     assertEquals(Void.TYPE, method.returnType)

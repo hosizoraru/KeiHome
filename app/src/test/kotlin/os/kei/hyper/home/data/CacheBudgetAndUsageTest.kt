@@ -3,14 +3,104 @@ package os.kei.hyper.home.data
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-class CacheUsageTest {
+class CacheBudgetAndUsageTest {
   @get:Rule val temporary = TemporaryFolder()
+
+  @Test fun thresholdsUseDecimalBytesAndInclusiveCustomBounds() {
+    assertEquals(520_000_000L, CacheReminderBudget.DEFAULT_BYTES)
+    assertEquals(50_000_000L, CacheReminderBudget.MIN_BYTES)
+    assertEquals(20_000_000_000L, CacheReminderBudget.MAX_BYTES)
+    for (bytes in listOf(50_000_000L, 750_123_456L, 20_000_000_000L)) {
+      assertTrue(CacheReminderBudget.isValidCustom(bytes))
+    }
+    for (bytes in invalidCustomValues() + 0L) {
+      assertFalse(CacheReminderBudget.isValidCustom(bytes))
+    }
+  }
+
+  @Test fun automaticModeUsesAFixed520MBThreshold() {
+    assertEquals(520_000_000L, CacheReminderBudget.resolve(0L))
+  }
+
+  @Test fun customBudgetIsPreservedWithoutRounding() {
+    for (custom in listOf(50_000_000L, 750_123_456L, 20_000_000_000L)) {
+      assertEquals(custom, CacheReminderBudget.resolve(custom))
+    }
+  }
+
+  @Test fun invalidCustomBudgetsResolveAsAutomatic() {
+    for (custom in invalidCustomValues()) {
+      assertEquals(520_000_000L, CacheReminderBudget.resolve(custom))
+    }
+  }
+
+  @Test fun missingPreferenceDefaultsToAutomaticWithoutWritingStorage() {
+    val store = FakeSharedPreferences()
+    assertEquals(0L, AppPreferencesState().cacheReminderBytes)
+    assertEquals(0L, store.openAppPreferences().state.value.cacheReminderBytes)
+    assertTrue(store.values.isEmpty())
+  }
+
+  @Test fun validStoredBudgetsRestoreExactlyIncludingAutomaticAndBounds() {
+    for (bytes in listOf(0L, 50_000_000L, 750_123_456L, 20_000_000_000L)) {
+      val store = FakeSharedPreferences(mapOf("cache_reminder_bytes" to bytes))
+      assertEquals(bytes, store.openAppPreferences().state.value.cacheReminderBytes)
+      assertEquals(mapOf("cache_reminder_bytes" to bytes), store.values)
+    }
+  }
+
+  @Test fun invalidStoredBudgetsFallBackToAutomaticWithoutRewritingStorage() {
+    for (bytes in invalidCustomValues()) {
+      val store = FakeSharedPreferences(mapOf("cache_reminder_bytes" to bytes))
+      val preferences = store.openAppPreferences()
+      assertEquals(0L, preferences.state.value.cacheReminderBytes)
+      assertEquals(520_000_000L,
+        CacheReminderBudget.resolve(preferences.state.value.cacheReminderBytes))
+      assertEquals(mapOf("cache_reminder_bytes" to bytes), store.values)
+    }
+  }
+
+  @Test fun setterUpdatesStateAndPersistsAcrossInstancesPreservingOtherPreferences() {
+    val legacy = mapOf<String, Any>(
+      "appearance" to AppAppearance.DARK.name,
+      "coloros_component_com.example.app" to true,
+      "unrelated_key" to "keep",
+    )
+    val store = FakeSharedPreferences(legacy)
+    var preferences = store.openAppPreferences()
+    val initialState = preferences.state.value
+
+    for (bytes in listOf(50_000_000L, 750_123_456L, 20_000_000_000L, 0L)) {
+      preferences.setCacheReminderBytes(bytes)
+      assertEquals(initialState.copy(cacheReminderBytes = bytes), preferences.state.value)
+      assertEquals(legacy + ("cache_reminder_bytes" to bytes), store.values)
+      preferences = store.openAppPreferences()
+      assertEquals(initialState.copy(cacheReminderBytes = bytes), preferences.state.value)
+    }
+  }
+
+  @Test fun setterRejectsInvalidInputBeforeChangingStateOrStorage() {
+    val store = FakeSharedPreferences()
+    val preferences = store.openAppPreferences()
+    preferences.setCacheReminderBytes(750_123_456L)
+    val beforeState = preferences.state.value
+    val beforeValues = store.values.toMap()
+
+    for (bytes in invalidCustomValues()) {
+      assertThrows(IllegalArgumentException::class.java) {
+        preferences.setCacheReminderBytes(bytes)
+      }
+      assertEquals(beforeState, preferences.state.value)
+      assertEquals(beforeValues, store.values)
+    }
+  }
 
   @Test fun persistentImportsAreCountedSeparatelyAndDeletionChangesTheTotal() {
     val cache = temporary.newFolder("cache")
@@ -105,4 +195,7 @@ class CacheUsageTest {
       }
     }
   }
+
+  private fun invalidCustomValues() =
+    listOf(Long.MIN_VALUE, -1L, 1L, 49_999_999L, 20_000_000_001L, Long.MAX_VALUE)
 }

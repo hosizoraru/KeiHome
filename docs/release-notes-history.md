@@ -185,10 +185,9 @@ resources independently. See
 [API 102 hot-reload notes](libxposed-api102-r8.md), and the
 [301cdfcc migration record](miuix/snapshots/miuix-snapshot-301cdfcc.md).
 
-## 1.24.0 (pre-tag)
+## 1.24.0
 
-The 1.24.0 notes cover `v1.23.0..HEAD` (pre-tag; `tag` and `committedAt` stay
-omitted until the `v1.24.0` release tag is cut).
+The 1.24.0 notes cover `v1.23.0..v1.24.0`.
 The three localized entries cover HyperOS System Launcher `1383` (object pool >
 1 MiB, 12-bit GDT dispatch, dynamic struct-offset injection, dual-path
 `_SnappedRawImage` Monet image recovery, drawer & split-pair Monet coverage,

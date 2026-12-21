@@ -106,7 +106,8 @@ class KeiHomeAndroidApplicationPlugin : Plugin<Project> {
         compose = true
         aidl = false
         buildConfig = true
-        prefab = true
+        // MMKV is used through JNI; this payload imports no C++ Prefab packages.
+        prefab = false
         shaders = false
       }
 
@@ -173,6 +174,15 @@ class KeiHomeAndroidApplicationPlugin : Plugin<Project> {
 
     project.tasks.withType(KotlinJvmCompile::class.java).configureEach { task ->
       task.compilerOptions.jvmTarget.set(JvmTarget.JVM_21)
+    }
+
+    project.tasks.withType(org.gradle.api.tasks.testing.Test::class.java).configureEach { task ->
+      task.testLogging { logging ->
+        logging.events("failed", "skipped")
+        logging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        logging.showCauses = true
+        logging.showStackTraces = true
+      }
     }
   }
 }

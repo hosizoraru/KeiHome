@@ -29,27 +29,28 @@ GROUPS = {
     "hook-initialization": ("jvm", "Independent startup stages, coalesced work, host loader, reflection and DexKit session", (
         "HostDescriptorReflectorTest", "SystemUiDexKitSessionTest", "SystemUiAppIconProfilesCacheTest",
         "SystemUiInitializationTest", "CoalescingInitializationWorkTest",
-        "SystemUiHostClassLoaderTest", "SystemUiHookGuardTest", "SystemUiThemeCompatibilityTest")),
-    "perfect-night": ("jvm", "Perfect dark resource roles, selectors, caches and local date-frame admission", (
+        "SystemUiHookGuardTest", "SystemUiThemeCompatibilityTest")),
+    "perfect-night": ("jvm", "Perfect dark resource roles, wordmark lifting, selectors, caches and local date-frame admission", (
         "PerfectDynamicNightTest", "PerfectDynamicNightSwitchTest", "PerfectIconRepositoryTest",
+        "PerfectWordmarkPixelsTest",
         "LocalLayerTimeVisualValidatorTest", "LocalWeatherLayerProgramTest", "LocalNativeIconValidatorTest")),
     "perfect-night-device": ("device", "Static/dynamic dark pixels and masked cross-surface snapshots", (
         "os.kei.hyper.home.iconpack.perfect.PerfectStaticNightRendererDeviceTest",
         "os.kei.hyper.home.iconpack.perfect.PerfectDynamicNightRendererDeviceTest",
         "os.kei.hyper.home.xposed.SurfaceIconSnapshotRendererDeviceTest")),
-    "statusbar-icons": ("jvm", "Status-bar descriptor roles, content identity and cache rejection", (
-        "SystemUiStatusBarIconProfileTest", "SystemUiStatusBarOwnerPriorityTest")),
+    "statusbar-icons": ("jvm", "Status-bar descriptor roles, owner priority, content identity and cache rejection", (
+        "SystemUiStatusBarIconProfileTest",)),
     "statusbar-icons-device": ("device", "App-only masking, native branches, cached view replay and retirement", (
         "os.kei.hyper.home.xposed.SystemUiStatusBarIconRuntimeDeviceTest",)),
     "native-default-aliases": ("jvm", "Native default-entry resource identity, explicit art and export invalidation", (
         "NativeDefaultAliasCompletionTest",)),
     "native-default-aliases-device": ("device", "Real package-manager proof and isolated native alias exports", (
         "os.kei.hyper.home.iconpack.NativeDefaultAliasCompletionDeviceTest",)),
-    "native-artwork-import": ("jvm", "Raster headers, archive bounds, Perfect resources, idle layer rates and local native admission", (
-        "IconPackArchiveTest", "PerfectIconFormatTest", "PerfectLayeredIconTest",
+    "native-artwork-import": ("jvm", "Raster headers, archive bounds, raw ZIP rewrites, Perfect resources, idle layer rates and local native admission", (
+        "IconPackArchiveTest", "RawIconArchiveTest", "PerfectIconFormatTest", "PerfectLayeredIconTest",
         "PerfectDynamicIconValidatorTest", "IconPackIdentityAndLimitsTest",
-        "LocalNativeIconValidatorTest", "LocalLayerTimeVisualValidatorTest", "LocalLottieIconValidatorTest",
-        "ConvertedIconArchiveTest", "LayerProgramIdleRateTest")),
+        "LocalNativeIconValidatorTest", "LocalLayerKeyframeValidatorTest", "LocalLayerTimeVisualValidatorTest",
+        "LocalLottieIconValidatorTest", "ConvertedIconArchiveTest", "LayerProgramIdleRateTest")),
     "native-artwork-import-device": ("device", "Local publication, mixed image previews and native layer rendering", (
         "os.kei.hyper.home.iconpack.PerfectPublicationDeviceTest",
         "os.kei.hyper.home.iconpack.ArchiveLayerRendererTest",
@@ -60,10 +61,9 @@ GROUPS = {
     "ui-recommended-mappings": ("device", "Recommended mapping navigation, OS4 controls and actual generation", (
         UI + "RecommendedMappingsUiTest", "os.kei.hyper.home.iconpack.RecommendedMappingPipelineDeviceTest",
         "os.kei.hyper.home.iconpack.PhoneCompanionCompletionDeviceTest")),
-    "icon-publication": ("jvm", "Adaptive edits, applied icon identity and Home rebuilds across sleep", (
+    "icon-publication": ("jvm", "Adaptive edits, single-icon refresh, applied icon identity and Home rebuilds across sleep", (
         "AdaptivePublicationTest", "AppIconProvenanceTest", "IconMappingResolverTest",
-        "LauncherRebuildScheduleTest", "LauncherTaskReturnTest", "SharedDirectoryObserverTest",
-        "SystemServerProfileThemeFlagTest")),
+        "LauncherRebuildScheduleTest", "SharedDirectoryObserverTest")),
     "icon-preservation": ("jvm", "Preserved packages, Telegram channels and applied generation notices", (
         "PreservedIconsTest", "TelegramChannelIconsTest", "PreservedIconResourcesTest",
         "IconGenerationManifestTest", "IconPackUpdateNoticeTest")),
@@ -84,10 +84,14 @@ GROUPS = {
     "ui-i18n": ("device", "Localized input semantics, clear behavior and search callbacks", (UI + "LocalizedInputFieldTest",)),
     "i18n": ("python", "Resource XML, locale coverage and formatter compatibility (stdlib only)", (
         "scripts/i18n/check_resources.py",)),
-    "coloros-tools": ("python", "ColorOS sync, import, and builtin packing unit tests (Pillow)", (
+    "release-notes-catalog": ("python", "ReleaseNotesCatalog.kt git tag targets and three-locale parity (stdlib only)", (
+        "scripts/tests/release-notes/check_catalog.py",)),
+    "native-host": ("python", "Zero-fixture host C++ unit and negative resolver suites under ASan + UBSan", (
+        "scripts/tests/run_host_cpp_tests.py",)),
+    "coloros-tools": ("python", "ColorOS sync/import/packing and Apple artwork unit tests (Pillow)", (
         "-m", "unittest", "scripts/tests/test_sync_coloros_resources.py",
         "scripts/tests/test_import_coloros_icons.py", "scripts/tests/test_pack_builtin_icons.py",
-        "scripts/tests/test_coloros_curations.py")),
+        "scripts/tests/test_coloros_curations.py", "scripts/tests/test_apple_icon_artwork.py")),
     "scripts-stdlib": ("python", "Stdlib-only Python tooling, CI classifier, AVD/device inspect, and curation unit tests", (
         "-m", "unittest",
         "scripts/i18n/test_check_resources.py",
@@ -103,6 +107,7 @@ GROUPS = {
         "scripts/tests/test_launcher_dock_fixture.py",
         "scripts/tests/test_launcher_remote_fixture.py",
         "scripts/tests/test_lsposed_reload_parser.py",
+        "scripts/tests/test_maml_idle.py",
         "scripts/tests/test_pack_builtin_icons.py",
         "scripts/tests/test_repair_native_calendar_weekdays.py",
         "scripts/tests/test_retirement_acceptance.py")),
@@ -138,10 +143,11 @@ GROUPS = {
         UI + "MonetColorEditorTest", UI + "CacheStorageUiTest", UI + "IconMaskSettingsUiTest")),
     "ui-status": ("device", "Status cards, readiness and detail navigation", (
         UI + "MonetStatusContentTest",)),
-    "startup-status": ("jvm", "Pending startup, bounded binding and genuine status failures", (
-        "FrameworkBindingTest", "StartupDesktopFeatureStatusTest",
+    "startup-status": ("jvm", "Pending startup, stale binder refresh, bounded binding, theme cards and genuine status failures", (
+        "FrameworkBinderRefreshTest", "StartupDesktopFeatureStatusTest",
         "RuntimeStatusDashboardTest", "DesktopConnectionCardTest", "DesktopFeatureStatusTest",
-        "StaticScopeRequestsTest", "StatusDashboardTest")),
+        "StaticScopeRequestsTest", "StatusDashboardTest", "SystemIconThemeCardTest",
+        "OptionalScopeControllerTest", "DesktopAppearanceTest")),
     "ui-startup-status": ("device", "Pending status transitions, scope reads and genuine failures", (
         UI + "StatusDashboardUiTest", UI + "ScopeAuthorizationUiTest")),
     "ui-theme-effects": ("device", "Theme-effect controls and scope availability", (
@@ -151,7 +157,7 @@ GROUPS = {
     "ui-pack-settings": ("device", "Pack preferences, navigation, and manual Themes fallback", (
         UI + "PackSettingsUiTest",)),
     "status-pack-shortcut": ("jvm", "Default-on preference and applied-source navigation", (
-        "OpenCurrentIconPackPreferencesTest", "StatusIconPackDestinationTest")),
+        "AppDisplayPreferencesTest", "StatusIconPackDestinationTest")),
     "icon-pack-read": ("jvm", "Archive validation receipts, bounded metadata reuse and progressive loading", (
         "IconPackArchiveTest", "IconPackValidationCacheTest", "ResourceOverlayCacheTest",
         "ProgressiveIconPackCatalogTest", "ApplePackLoadGateTest", "AppsBrowserDisplayTest")),
@@ -161,7 +167,7 @@ GROUPS = {
         UI + "PackPreviewUiTest", UI + "PackGuidanceDeviceTest",
         "os.kei.hyper.home.iconpack.IconMaskPreviewPipelineDeviceTest")),
     "pack-guidance-retention": ("jvm", "Versioned help, generated archive ownership and cover routing", (
-        "PackGuidancePreferencesTest", "SystemFallbackPreferencesTest", "GeneratedPackRetentionTest",
+        "AppDisplayPreferencesTest", "SystemFallbackPreferencesTest", "GeneratedPackRetentionTest",
         "IconPackArchiveTest", "PerfectIconRepositoryTest", "PerfectCompositeTextCoverageTest")),
     "ui-pack-guidance-retention": ("device", "First-visit sheets, shared retention setting and manual help", (
         UI + "PackGuidanceDeviceTest", UI + "PackSettingsUiTest",
@@ -188,10 +194,14 @@ GROUPS = {
         "os.kei.hyper.home.iconpack.BuiltinIconPackStoreDeviceTest",
         "os.kei.hyper.home.iconpack.ColorOsFallbackRendererTest",
         "os.kei.hyper.home.iconpack.ColorOsMonochromeGeometryDeviceTest")),
-    "coloros-dark": ("jvm", "ColorOS native dark policy, icon dimming and static appearance lifecycle", (
+    "coloros-dark": ("jvm", "ColorOS native dark policy, icon dimming, superseded pack pruning and static appearance lifecycle", (
         "DarkIconDimmingPolicyTest", "LauncherIconDimmingPreferencesTest", "NativeAppearanceVariantsTest",
         "ThemeAppearanceVariantsTest", "ConvertedAppearanceVariantsTest", "AppearanceFastSwapTest",
-        "ActiveIconThemeTest", "SystemIconThemeReportTest", "ThemeImportBridgeTest")),
+        "ActiveIconThemeTest", "SystemIconThemeReportTest", "ThemeImportBridgeTest",
+        "ThemeSupersededIconPrunerTest", "PublishedArchiveOverlayTest",
+        "NativeThemeApplyWindowTest", "NativeImportReceiptRetriesTest")),
+    "ai-hd-icon": ("jvm", "AI HD icon eligibility, upscaler runtime contracts and published pack enhancement", (
+        "AiHdIconModelTest", "PublishedAiHdPackEnhancementTest", "ThemeAiIconUpscalerTest")),
     "ui-about": ("device", "Fixed About copy action, scrolling and hero semantics", (
         UI + "AboutCopyUiTest",)),
     "ui-settings-search": ("device", "Settings search, preview placement and persistence", (
@@ -215,17 +225,18 @@ GROUPS = {
     "ui-initial-activation": ("device", "Independent reboot reminder, skipped guide and restart persistence", (
         "os.kei.hyper.home.data.LocalStoragePersistenceDeviceTest", UI + "StatusDashboardUiTest")),
     "cache-budget": ("jvm", "Fixed reminder, log accounting and protected resource storage", (
-        "CacheReminderBudgetTest", "CacheUsageTest", "AppLogExportCacheTest", "PerfectIconRepositoryTest")),
+        "CacheBudgetAndUsageTest", "AppLogExportCacheTest", "PerfectIconRepositoryTest")),
     "hook-hot-paths": ("jvm", "Reusable request keys and live authenticated connection contracts", (
         "SurfaceIconPipelineTest", "NativeMonetClientTest", "NativeMonetSocketBrokerTest",
         "NativeRuntimeIdentitySelectionTest")),
     "ui-desktop": ("device", "Desktop categories, scope viewer and wizard back stack", (
         UI + "DesktopNavigationTest", UI + "NavigationBackdropScreenTest")),
-    "desktop-state": ("jvm", "Desktop acknowledgement and capability states", (
-        "DesktopFeatureStatusTest", "DesktopConnectionCardTest", "LauncherVersionLabelTest")),
-    "desktop-materials": ("jvm", "Material preferences, dock glass, performance toggles, leases and search acknowledgements", (
+    "desktop-state": ("jvm", "Desktop acknowledgement, capability states and launcher build version parsing", (
+        "DesktopFeatureStatusTest", "DesktopConnectionCardTest", "LauncherBuildVersionsTest")),
+    "desktop-materials": ("jvm", "Material preferences, Pad Dock/Recents, Home 1383 waves, dock glass, performance toggles, leases and acknowledgements", (
         "LauncherGlassPreferencesTest", "LauncherGlassControllerTest", "LauncherGlassLeaseTest",
-        "DockGlassPreferencesTest", "DockGlassLeaseTest", "LauncherPerformancePreferencesTest",
+        "DockGlassPreferencesTest", "PadLauncherPreferencesTest", "LauncherWavePreferencesTest",
+        "LauncherPerformancePreferencesTest",
         "NativeMonetClientTest", "RuntimeStatusReportTest", "RuntimeSearchGlassAckTest")),
     "ui-settings": ("jvm", "Appearance preferences and recovery", (
         "ThemeEffectsPreferencesTest", "ThemeEffectsStateTest")),
@@ -234,14 +245,14 @@ GROUPS = {
     "perfect-sync": ("jvm", "Sync history, health, cached source and cancellation", (
         "PerfectIconSyncHealthTest", "PerfectIconRepositoryTest", "PerfectGitRepositoryTest",
         "PerfectIconGitTest", "PerfectPackStateTest", "PerfectIconStyleMetadataTest",
-        "PerfectPackPreviewCoordinatorTest", "PerfectCustomStaticHelpersTest", "PerfectInstalledIconsTest")),
+        "PerfectPackPreviewCoordinatorTest", "PerfectInstalledIconsTest")),
     "ui-perfect": ("device", "Perfect page options, style actions, transfer status and OS4 confirmations", (
         UI + "PerfectPackUiTest",)),
     "perfect-network": ("jvm", "Git route, proxy policy, cancellation and direct-entry catalog recovery", (
         "PerfectGitNetworkOptionsTest", "PerfectIconGitHttpTest", "PerfectCatalogBootstrapTest")),
     "icon-completion": ("jvm", "Perfect completion, source sessions, native choice restoration and update detection", (
         "SystemFallbackPreferencesTest", "SystemIconFallbackManifestTest", "SystemFallbackChoicesTest",
-        "PerfectFallbackSessionTest", "PerfectFallbackRecoveryTest", "PerfectIconRepositoryTest",
+        "PerfectFallbackSessionTest", "PerfectPackPreviewCoordinatorTest", "PerfectIconRepositoryTest",
         "PerfectGitRepositoryTest", "CompletionProbeCoordinatorTest", "IconPackUpdateNoticeTest")),
     "icon-completion-device": ("device", "Perfect/ColorOS export priority and local resource enable checks", (
         "os.kei.hyper.home.iconpack.PerfectCompletionExportDeviceTest",
@@ -259,10 +270,10 @@ GROUPS = {
         "ReloadableRuntimeTest", "RetiredGenerationLedgerTest", "RetiredDexQueueTest", "RestartableMonitorTest",
         "RetiringDisplayListenerExecutorTest", "IconRefreshHotReloadTest", "ConvertedIconReloadTest")),
     "monet": ("jvm", "Monet state machine, schemes, custom colors, palette JSON, masks, pipelines and transport", (
-        "MonetActionTest", "MonetSchemesTest", "MonetCustomColorsTest", "MonetCustomizationTest",
+        "MonetActionTest", "MonetSchemesTest", "MonetCustomizationTest",
         "MonetColorPolicyTest", "MonetRuntimePolicyTest", "MonetPreservedSelectionTest",
         "GeneratedPalettePublicationTest",
-        "LauncherLabelLeaseTest", "NativeMonetClientTest", "NativeMonetSocketBrokerTest",
+        "LauncherGlassLeaseTest", "NativeMonetClientTest", "NativeMonetSocketBrokerTest",
         "GenericMonetMaskTest", "MonetPackPipelineTest")),
     "release-jvm": ("jvm", "Full JVM suite; opt in for broad changes or releases", ()),
 }

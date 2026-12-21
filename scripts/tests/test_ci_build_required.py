@@ -26,6 +26,9 @@ class CiBuildRequiredTest(unittest.TestCase):
             "docs/branding/exports/keihome-dark.svg",
             "docs/foo/bar.PNG",
             "docs/foo/diagram.avif",
+            ".agents/skills/android-arm64-native-hook/SKILL.md",
+            ".agents/rules/antigravity-workflow.md",
+            "scripts/tests/icon-highlight/README.md",
             *sorted(CI_BUILD_REQUIRED.DOCS_ONLY_FILES),
         ]
         for path in doc_paths:
@@ -38,6 +41,8 @@ class CiBuildRequiredTest(unittest.TestCase):
             "app/src/main/assets/extra-icons/coloros-classic-art-plus/scene.webp",
             "docs/script.py",
             "docs/data.json",
+            ".agents/skills/keihome-device-validation/scripts/check.py",
+            "scripts/tests/icon-highlight/run.py",
             "scripts/ci-build-required.py",
             ".github/workflows/build.yml",
             "app/src/main/kotlin/os/kei/hyper/home/iconpack/ExtraIcons.kt",

@@ -1,21 +1,27 @@
 # Continuous integration
 
-`Pull request checks` and `Main build` are separate workflows so the Actions
-page makes review validation and main-branch packaging easy to distinguish.
+`Pull request checks` and `Main build` are separate entry-point workflows so the
+Actions page makes review validation and main-branch packaging easy to
+distinguish, while sharing the core verification pipeline through the reusable
+[`.github/workflows/_verify.yml`](../.github/workflows/_verify.yml) workflow.
 
 `Pull request checks` runs for opened, reopened, ready-for-review and updated
 (`synchronize`) pull requests. A contributor can push more commits to the same
 PR branch and GitHub starts a new run for that commit. The workflow also has a
 manual `workflow_dispatch` entry, so a standalone feature branch can be checked
-without opening a temporary PR. It runs the same wrapper, resources (`i18n` and
-`scripts-stdlib` Python unit checks), `build-logic`, JVM and Debug checks as a PR.
+without opening a temporary PR. Both workflows run the shared `wrapper`,
+`resources` (`i18n`, `release-notes-catalog`, and `scripts-stdlib` Python unit
+checks), `native-host` (20 zero-fixture host C++ tests under ASan + UBSan),
+`build-logic`, `jvm`, and `debug` (Debug lint, Debug APK, and AndroidTest APK)
+jobs.
 
-`Main build` runs for pushes to `main` and manual dispatches. It runs the same
-validation gates and builds the Release APK. Pushes to feature branches use
-the PR workflow once a pull request is open. Both workflows run on a clean
-checkout without `.artifacts/` OEM built-in icon inputs; `prepareBuiltinIconStore`
-skips Python cleanly and `verify*BuiltinIconStore` accepts APKs without
-`builtin-icon-store/`.
+`Main build` runs for pushes to `main` and manual dispatches (queued via
+`concurrency: cancel-in-progress: false` so main-branch packaging runs do not
+cancel one another). It runs the same shared verification gates and then builds
+the Release APK. Pushes to feature branches use the PR workflow once a pull
+request is open. Both workflows run on a clean checkout without `.artifacts/`
+OEM built-in icon inputs; `prepareBuiltinIconStore` skips Python cleanly and
+`verify*BuiltinIconStore` accepts APKs without `builtin-icon-store/`.
 
 ## Documentation changes
 
@@ -49,9 +55,12 @@ available for diagnosis and retry.
 
 Debug APK artifacts are retained for seven days. Their names identify whether
 they came from `main`, a pull request, or a manual branch run, and include the
-Actions run number instead of an opaque commit hash. Release APK artifacts from
-`main` are retained for thirty days. The runner workspace is disposable, so no
-workflow step needs to preserve `build/` or a second local Gradle cache.
+Actions run number instead of an opaque commit hash. When `jvm` or `debug`
+fails, the workflow also uploads the JUnit HTML/XML test reports or Android Lint
+HTML/XML/SARIF reports for seven days so failures can be diagnosed directly from
+the run page. Release APK artifacts from `main` are retained for thirty days.
+The runner workspace is disposable, so no workflow step needs to preserve
+`build/` or a second local Gradle cache.
 
 Local builds keep the project build cache enabled through `gradle.properties`.
 `clean` remains an explicit opt-in for reproducing a clean-build issue. Normal

@@ -1,0 +1,142 @@
+name: Shared verification
+
+on:
+  workflow_call:
+    inputs:
+      artifact-prefix:
+        description: Prefix for uploaded Debug APK and failure diagnostic artifacts
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  GITHUB_TOKEN: ${{ github.token }}
+  GITHUB_ACTOR: ${{ github.actor }}
+  GRADLE_OPTS: -Dorg.gradle.jvmargs=-Xmx3g -Dfile.encoding=UTF-8
+
+jobs:
+  wrapper:
+    name: Validate Gradle wrapper
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Validate wrapper
+        uses: gradle/actions/wrapper-validation@v6
+
+  resources:
+    name: Check resources and Python tooling
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Check localization resources
+        run: python3 scripts/checks.py i18n --run
+      - name: Check release notes catalog
+        run: python3 scripts/checks.py release-notes-catalog --run
+      - name: Run stdlib script tests
+        run: python3 scripts/checks.py scripts-stdlib --run
+
+  native-host:
+    name: Run host C++ tests (ASan + UBSan)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+      - name: Run zero-fixture host C++ tests
+        run: python3 scripts/checks.py native-host --run
+
+  build-logic:
+    name: Test build-logic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Set up Android build
+        uses: ./.github/actions/setup-android
+        with:
+          java-version: '17'
+          install-android: 'false'
+      - name: Test and validate build-logic
+        run: ./gradlew :build-logic:check --no-daemon --stacktrace
+
+  jvm:
+    name: Run JVM tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    needs:
+      - resources
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Set up Android build
+        uses: ./.github/actions/setup-android
+      - name: Run app JVM tests
+        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+      - name: Upload JVM test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact-prefix }}-jvm-test-reports-${{ github.run_number }}
+          if-no-files-found: ignore
+          retention-days: 7
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/test-results/testDebugUnitTest/
+
+  debug:
+    name: Lint and build Debug
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    needs:
+      - resources
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+      - name: Set up Android build
+        uses: ./.github/actions/setup-android
+      - name: Run Debug lint and build
+        run: >
+          ./gradlew
+          :app:lintDebug
+          :app:assembleDebug
+          :app:assembleDebugAndroidTest
+          --no-daemon --stacktrace
+      - name: Upload Lint reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact-prefix }}-lint-reports-${{ github.run_number }}
+          if-no-files-found: ignore
+          retention-days: 7
+          path: |
+            app/build/reports/lint-results-debug.html
+            app/build/reports/lint-results-debug.xml
+            app/build/reports/lint-results-debug.sarif
+      - name: Upload Debug APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.artifact-prefix }}-debug-run-${{ github.run_number }}
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk

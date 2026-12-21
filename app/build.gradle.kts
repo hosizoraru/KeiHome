@@ -2,9 +2,6 @@ plugins {
   id("keihome.android.application")
 }
 
-// MMKV is used through JNI. This payload imports no C++ Prefab packages.
-android.buildFeatures.prefab = false
-
 baselineProfile {
   automaticGenerationDuringBuild = false
   dexLayoutOptimization = true

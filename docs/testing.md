@@ -81,7 +81,7 @@ does not automatically run navigation, color editing or native tests.
 | OS4 guide, resume/replay, destination round trips and large text | `ui-onboarding` |
 | First activation, boot identity, persistence and upgrade rules | `initial-activation` |
 | Reboot reminder independent of guide completion | `ui-initial-activation` |
-| Version-prefix upgrade decisions and skipped release history | `release-notes`; `ui-release-notes` for navigation and large text |
+| Version-prefix upgrade decisions and skipped release history | `release-notes`, `release-notes-catalog`; `ui-release-notes` for navigation and large text |
 | Fixed cache reminder, log/export accounting and protected resources | `cache-budget` |
 | Hook key reuse and authenticated connection contracts | `hook-hot-paths` and the affected cache/host device tests |
 | API102 entry/R8 boundaries | `analyzeReleaseR8Config` and paired real API102 handoffs |
@@ -119,7 +119,9 @@ does not automatically run navigation, color editing or native tests.
 | Third-party notices and license categories | `notice-categories`; `ui-notices` on device |
 | API 102 hot reload, generation retirement and Bilibili cold-start state | `hook-lifecycle`; normal deployment/handoff checks when runtime changes |
 | SystemUI startup isolation and retry | `hook-initialization`; verify fresh feature-ready logs as well as normal API 102 handoff |
-| Localization resources, ColorOS curations and Python build tooling | `i18n`, `scripts-stdlib`, `coloros-tools` (requires Pillow); `ui-i18n` on device |
+| AI HD icon eligibility, upscaler runtime and published pack enhancement | `ai-hd-icon` |
+| Zero-fixture host C++ unit and negative resolver suites (ASan + UBSan) | `native-host` |
+| Localization resources, ColorOS curations and Python build tooling | `i18n`, `release-notes-catalog`, `scripts-stdlib`, `coloros-tools` (requires Pillow); `ui-i18n` on device |
 | Broad infrastructure/dependency changes or release gate | `release-jvm`, appropriate lint and affected device/native suites |
 
 Examples:

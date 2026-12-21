@@ -29,9 +29,12 @@ DOCS_ONLY_EXTENSIONS = {
 
 
 def is_documentation(path: str) -> bool:
-    return path in DOCS_ONLY_FILES or (
-        path.startswith("docs/")
-        and PurePosixPath(path).suffix.lower() in DOCS_ONLY_EXTENSIONS
+    suffix = PurePosixPath(path).suffix.lower()
+    return (
+        path in DOCS_ONLY_FILES
+        or (path.startswith("docs/") and suffix in DOCS_ONLY_EXTENSIONS)
+        or (path.startswith(".agents/") and suffix == ".md")
+        or (path.startswith("scripts/tests/") and PurePosixPath(path).name == "README.md")
     )
 
 

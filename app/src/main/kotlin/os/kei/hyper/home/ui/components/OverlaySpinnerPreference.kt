@@ -2,11 +2,23 @@ package os.kei.hyper.home.ui.components
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
+import top.yukonga.miuix.kmp.basic.DropdownEntry
 import top.yukonga.miuix.kmp.basic.DropdownItem
+import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
+import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
+import top.yukonga.miuix.kmp.material.GlassDefaults
 
-/** Compatibility for simple preference selectors; grouped menus use the OS4 cascading adapter. */
+/** Compatibility for [DropdownItem] preference selectors backed directly by upstream MIUIX entries. */
 @Composable
 internal fun OverlaySpinnerPreference(
   items: List<DropdownItem>,
@@ -18,24 +30,38 @@ internal fun OverlaySpinnerPreference(
   insideMargin: PaddingValues = BasicComponentDefaults.InsideMargin,
   onSelectedIndexChange: ((Int) -> Unit)? = null,
 ) {
-  if (items.any { !it.enabled }) {
-    Os4ItemDropdownPreference(items, selectedIndex, title, modifier, summary, enabled,
-      insideMargin, onSelectedIndexChange)
-    return
+  val actualEnabled = enabled && items.any { it.enabled }
+  val latestOnSelectedIndexChange by rememberUpdatedState(onSelectedIndexChange)
+  val entry = remember(items, selectedIndex, actualEnabled) {
+    DropdownEntry(
+      items = items.mapIndexed { index, item ->
+        DropdownItem(
+          text = item.text,
+          icon = item.icon,
+          summary = item.summary,
+          enabled = item.enabled,
+          selected = index == selectedIndex,
+          onClick = {
+            if (actualEnabled && item.enabled) {
+              latestOnSelectedIndexChange?.invoke(index)
+              item.onClick?.invoke()
+            }
+          },
+        )
+      },
+    )
   }
-  Os4DropdownPreference(
+  GlassDropdownPreference(
+    entry = entry,
     title = title,
-    items = items.map { it.text },
-    selectedIndex = selectedIndex,
-    onSelectedIndexChange = { index ->
-      items.getOrNull(index)?.takeIf { it.enabled }?.let { item ->
-        onSelectedIndexChange?.invoke(index)
-        item.onClick?.invoke()
-      }
+    backdrop = LocalKeiHomeBackdrop.current,
+    modifier = modifier.semantics(mergeDescendants = true) {
+      role = Role.DropdownList
+      if (!actualEnabled) disabled()
     },
-    modifier = modifier,
+    enabled = actualEnabled,
     summary = summary,
-    enabled = enabled,
     insideMargin = insideMargin,
+    visuals = GlassPopupDefaults.visuals(style = GlassDefaults.style(LocalKeiHomeDarkTheme.current)),
   )
 }

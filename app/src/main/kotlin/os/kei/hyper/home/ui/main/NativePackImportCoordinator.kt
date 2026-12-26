@@ -10,7 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
@@ -576,10 +576,12 @@ internal class NativePackImportCoordinator(
           )
         }
       } finally {
-        val pending = withContext(NonCancellable + Dispatchers.IO) {
-          // Unknown storage state must retain the handoff, never turn into a false failure/cleanup.
-          val stored = readImportState()
-          if (stored == null && handoff != null) pack.id else stored?.pendingSource
+        val pending = nonCancellable {
+          withContext(Dispatchers.IO) {
+            // Unknown storage state must retain the handoff, never turn into a false failure/cleanup.
+            val stored = readImportState()
+            if (stored == null && handoff != null) pack.id else stored?.pendingSource
+          }
         }
         if (pending != pack.id) handoff?.file?.delete()
         if (generation == nativeImportGeneration) {

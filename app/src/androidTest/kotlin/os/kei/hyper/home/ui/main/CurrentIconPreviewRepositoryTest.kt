@@ -68,7 +68,7 @@ class CurrentIconPreviewRepositoryTest {
         started.await()
         repository.clear()
         release.complete(Unit)
-        old.await()
+        val _ = old.await()
         repository.load(source, entry)
         assertEquals(2, calls.get())
         repository.load(source, entry)

@@ -7,7 +7,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,7 +22,7 @@ import os.kei.hyper.home.iconpack.sha256
 
 /**
  * Coordinates lazy preview archive generation with per-run scratch files, atomic epoch guarding,
- * and [NonCancellable] cleanup so cancellations or invalidations never leave stale state or races.
+ * and [nonCancellable] cleanup so cancellations or invalidations never leave stale state or races.
  */
 internal class PerfectPackPreviewCoordinator(
   private val scope: CoroutineScope,
@@ -85,7 +85,7 @@ internal class PerfectPackPreviewCoordinator(
         onFailure(failure)
         if (epoch.get() == runEpoch) mutableState.update { it.copy(failed = true) }
       } finally {
-        withContext(NonCancellable) {
+        nonCancellable {
           if (epoch.get() == runEpoch) {
             mutableState.update { it.copy(loading = false) }
             onFinished { epoch.get() == runEpoch }

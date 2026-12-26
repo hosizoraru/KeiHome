@@ -58,7 +58,7 @@ class PerfectIconSyncHealthTest {
     assertNull(live.current().issue)
     assertEquals(100L, live.current().startedAtMillis)
     resume.complete(Unit)
-    task.await()
+    val _ = task.await()
     assertEquals(100L, f.repo.syncHistory().lastSuccessfulSyncAtMillis)
     assertNull(f.repo.syncHistory().issue)
   }

@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -113,11 +113,13 @@ internal class CustomIconMaskStore(
       // withContext can cancel delivery after a successful IO commit. Restore only if no later
       // import/reset has superseded this transaction.
       committed?.let { commit ->
-        withContext(NonCancellable + worker) {
-          synchronized(state) {
-            if (state.generation == commit.generation) {
-              try { publish(commit.before); revisionCounter.incrementAndGet(); state.generation++ }
-              catch (restore: Throwable) { cancelled.addSuppressed(restore) }
+        nonCancellable {
+          withContext(worker) {
+            synchronized(state) {
+              if (state.generation == commit.generation) {
+                try { publish(commit.before); revisionCounter.incrementAndGet(); state.generation++ }
+                catch (restore: Throwable) { cancelled.addSuppressed(restore) }
+              }
             }
           }
         }

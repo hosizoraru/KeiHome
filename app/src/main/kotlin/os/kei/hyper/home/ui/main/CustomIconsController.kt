@@ -159,7 +159,7 @@ internal class CustomIconsController(
           captureResources(pack, entry, packageName) { caller.ensureActive() }
         }
         // Once storage commits, finish the mutually exclusive preference even if the page closes.
-        withContext(kotlinx.coroutines.NonCancellable) {
+        kotlinx.coroutines.nonCancellable {
           withContext(Dispatchers.IO) {
             CustomIconStore.save(app, packageName, label, pack.copy(displayName = sourceTitle), entry, resources) {
               caller.ensureActive()
@@ -195,8 +195,10 @@ internal class CustomIconsController(
           edit?.let { os.kei.hyper.home.iconpack.adaptiveEditResources(
             requireNotNull(preview?.light), requireNotNull(preview?.dark)) }
         }
-        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-          CustomIconStore.editAdaptive(app, target.packageName, target.label, title, expected, edit, resources)
+        kotlinx.coroutines.nonCancellable {
+          withContext(Dispatchers.IO) {
+            CustomIconStore.editAdaptive(app, target.packageName, target.label, title, expected, edit, resources)
+          }
         }
         true
       } catch (e: CancellationException) {
@@ -219,7 +221,7 @@ internal class CustomIconsController(
     scope.launch {
       try {
         currentCoroutineContext().ensureActive()
-        withContext(kotlinx.coroutines.NonCancellable) {
+        kotlinx.coroutines.nonCancellable {
           withContext(Dispatchers.IO) { CustomIconStore.remove(app, packageName) }
           if (preserveOriginal) onOriginalPreserved(packageName)
           mutableState.update { it.copy(busy = false, removed = it.removed + 1) }

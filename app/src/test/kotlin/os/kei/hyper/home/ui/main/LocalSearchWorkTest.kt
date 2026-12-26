@@ -2,12 +2,11 @@ package os.kei.hyper.home.ui.main
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -72,7 +71,7 @@ class LocalSearchWorkTest {
     var published: LocalSearchSnapshot<String>? = null
     val obsolete = launch {
       runLocalSearch(LocalSearchRequest(scope, Unit, "old"), null, { published = it }) {
-        withContext(NonCancellable) { gate.await() }
+        nonCancellable { gate.await() }
         "obsolete"
       }
     }

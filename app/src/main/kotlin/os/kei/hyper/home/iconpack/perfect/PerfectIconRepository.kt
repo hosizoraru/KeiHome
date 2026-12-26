@@ -29,7 +29,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -393,10 +393,12 @@ class PerfectIconRepository internal constructor(
       old?.close()
     }
 
-    override suspend fun close() = withContext(ioDispatcher + NonCancellable) {
-      mutex.withLock {
-        closed = true
-        closeReader()
+    override suspend fun close() = nonCancellable {
+      withContext(ioDispatcher) {
+        mutex.withLock {
+          closed = true
+          closeReader()
+        }
       }
     }
   }
@@ -954,7 +956,7 @@ class PerfectIconRepository internal constructor(
     }
   }
 
-  private suspend fun deleteResourcesLocked(): Long = withContext(NonCancellable) {
+  private suspend fun deleteResourcesLocked(): Long = nonCancellable {
     val before = resourceDirectories().sumOf { measureDiskCache(it).total } + snapshotFile.length()
     require(!snapshotFile.exists() || snapshotFile.delete()) { "Cannot remove Perfect Icons source index" }
     snapshotCache = null
@@ -1011,7 +1013,7 @@ class PerfectIconRepository internal constructor(
         localHealthProbe.invalidate()
         settings.write("knownSourceHash", snapshot.sourceHash)
         settings.write("corruptSourceHash", "")
-        withContext(NonCancellable) {
+        nonCancellable {
           val _ = runCatching { git.published(snapshot.gitStore, snapshot.revision) }
           // These are rebuildable copies; remaining source objects are already durable.
           listOf(blobsDir, previewDir, renderedDir, File(root, "trees")).forEach { it.deleteRecursively() }

@@ -2,7 +2,7 @@ package os.kei.hyper.home.iconpack.perfect
 
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -818,14 +818,14 @@ internal class PerfectIconGit(
           }
         }
       }
-      withContext(NonCancellable) { finished.await() }
+      nonCancellable { finished.await() }
       currentCoroutineContext().ensureActive()
       return result
     } catch (error: Throwable) {
       op.cancel()
       // Keep the caller's repository mutex until all pack writers and rollback
       // have exited. Awaiting suspends; it never blocks the main/UI thread.
-      withContext(NonCancellable) {
+      nonCancellable {
         finished.await()
         lock.withLock { op.createdStore?.deleteRecursively() }
       }

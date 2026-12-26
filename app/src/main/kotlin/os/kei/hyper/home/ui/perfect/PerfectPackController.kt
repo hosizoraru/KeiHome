@@ -10,7 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.nonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -181,7 +181,7 @@ internal class PerfectPackController(
         android.util.Log.w("KeiHomePerfectIcons", "Perfect Icons local state load failed", error)
         mutableState.update { it.copy(error = failure) }
       } finally {
-        withContext(NonCancellable) {
+        nonCancellable {
           updateCache()
           mutableState.update { it.copy(loading = false) }
         }
@@ -203,7 +203,7 @@ internal class PerfectPackController(
       } catch (_: Exception) {
         mutableState.update { it.copy(error = PerfectPackError.CACHE) }
       } finally {
-        withContext(NonCancellable) {
+        nonCancellable {
           updateCache()
           mutableState.update { it.copy(clearingCache = false) }
         }
@@ -241,7 +241,7 @@ internal class PerfectPackController(
       } catch (_: Exception) {
         mutableState.update { it.copy(error = PerfectPackError.DELETE) }
       } finally {
-        withContext(NonCancellable) {
+        nonCancellable {
           val shouldReset = completed || (styles == null && withContext(Dispatchers.IO) {
             repository.catalog(refresh = false) == null
           })
@@ -292,7 +292,7 @@ internal class PerfectPackController(
       } catch (_: Exception) {
         mutableState.update { it.copy(error = PerfectPackError.LOCAL) }
       } finally {
-        withContext(NonCancellable) {
+        nonCancellable {
           mutableState.update { it.copy(loading = false) }
         }
       }
@@ -327,7 +327,7 @@ internal class PerfectPackController(
         catalogBootstrap.failed(System.currentTimeMillis())
         mutableState.update { it.copy(error = PerfectPackError.CHECK) }
       } finally {
-        withContext(NonCancellable) {
+        nonCancellable {
           updateCache()
           mutableState.update { it.copy(checking = false, progress = null) }
         }
@@ -380,7 +380,7 @@ internal class PerfectPackController(
       } catch (_: Exception) {
         mutableState.update { it.copy(error = PerfectPackError.CATALOG) }
       } finally {
-        withContext(NonCancellable) {
+        nonCancellable {
           updateCache()
           mutableState.update {
             it.copy(refreshing = false, progress = null, syncingStyles = emptySet(), syncStartedAtElapsedMillis = 0)
@@ -443,7 +443,7 @@ internal class PerfectPackController(
         android.util.Log.w("KeiHomePerfectIcons", "Local icon pack generation failed", error)
         mutableState.update { it.copy(error = failure) }
       } finally {
-        withContext(NonCancellable) {
+        nonCancellable {
           updateCache()
           mutableState.update { it.copy(generating = false, progress = null) }
         }

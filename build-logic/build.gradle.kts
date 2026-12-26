@@ -41,7 +41,7 @@ repositories {
 }
 
 dependencies {
-  implementation("com.android.tools.build:gradle:9.5.3")
+  implementation("com.android.tools.build:gradle:9.6.0-rc01")
   implementation("androidx.benchmark:benchmark-baseline-profile-gradle-plugin:1.5.0")
   implementation("org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0")
   implementation("org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.5.0")

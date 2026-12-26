@@ -88,10 +88,10 @@ and historical licenses are presented separately from current dependencies.
 
 KeiHome uses `miuix-icons-symbol`, `miuix-squircle`, `miuix-core`, `miuix-ui`,
 `miuix-nav`, `miuix-glass`, `miuix-preference`, `miuix-blur` and `miuix-material`
-under Apache 2.0. The current pinned snapshot is `0.9.5-35646348-SNAPSHOT`.
+under Apache 2.0. The current pinned snapshot is `0.9.5-07186eb1-SNAPSHOT`.
 The full Apache 2.0 text is bundled as `assets/licenses/Apache-2.0.txt`.
 
-Source: <https://github.com/compose-miuix-ui/miuix/tree/356463480059093d5e87747ae599f350fdc568e5>
+Source: <https://github.com/compose-miuix-ui/miuix/tree/07186eb17090a5a4f8e49c4819cf0a4fd5039466>
 
 ## AndroidX, Compose, Kotlin and supporting libraries
 
@@ -117,11 +117,11 @@ and are shown in their in-App component details:
 The libxposed API itself is a compile-only framework contract rather than a
 bundled implementation.
 
-## Zipflinger 9.5.3 and Android Tools Annotations 32.5.3
+## Zipflinger 9.6.0-rc01 and Android Tools Annotations 32.6.0-rc01
 
-KeiHome uses `com.android:zipflinger:9.5.3` for runtime ZIP archive access and
+KeiHome uses `com.android:zipflinger:9.6.0-rc01` for runtime ZIP archive access and
 entry copying. Its runtime dependency is
-`com.android.tools:annotations:32.5.3`. Both are Android Open Source Project
+`com.android.tools:annotations:32.6.0-rc01`. Both are Android Open Source Project
 components licensed under the Apache License, Version 2.0.
 
 Zipflinger source attribution: Copyright (C) 2019 The Android Open Source Project.
@@ -129,18 +129,18 @@ The Android Tools Annotations NOTICE records:
 Copyright (c) 2005-2013, The Android Open Source Project.
 
 The full Apache 2.0 license is bundled as `assets/licenses/Apache-2.0.txt`.
-The complete, unmodified NOTICE from the Android Tools Annotations 32.5.3 JAR
+The complete, unmodified NOTICE from the Android Tools Annotations 32.6.0-rc01 JAR
 is retained as `assets/licenses/AndroidTools-NOTICE.txt`. Android Tools
 Annotations is attributed separately from JetBrains Annotations.
 
 - Zipflinger source and README:
   <https://android.googlesource.com/platform/tools/base/+/mirror-goog-studio-main/zipflinger/README.md>
 - Zipflinger publication and runtime dependency declaration:
-  <https://dl.google.com/dl/android/maven2/com/android/zipflinger/9.5.3/zipflinger-9.5.3.pom>
+  <https://dl.google.com/dl/android/maven2/com/android/zipflinger/9.6.0-rc01/zipflinger-9.6.0-rc01.pom>
 - Android Tools Annotations source:
   <https://android.googlesource.com/platform/tools/base/+/mirror-goog-studio-main/annotations/>
 - Android Tools Annotations publication:
-  <https://dl.google.com/dl/android/maven2/com/android/tools/annotations/32.5.3/annotations-32.5.3.pom>
+  <https://dl.google.com/dl/android/maven2/com/android/tools/annotations/32.6.0-rc01/annotations-32.6.0-rc01.pom>
 
 ## libc++ build dependency
 
@@ -153,14 +153,14 @@ library is packaged in the APK.
 Source: <https://github.com/RikkaW/libcxx-prefab>
 License: <https://github.com/topjohnwu/libcxx/blob/master/LICENSE.TXT>
 
-## Tencent MMKV 2.4.3
+## Tencent MMKV 2.5.0
 
 KeiHome uses Tencent MMKV for App-owned preferences. MMKV is distributed under
 the BSD 3-Clause License. Its complete upstream license and third-party notices
 are included in `app/src/main/assets/licenses/MMKV-BSD-3-Clause.txt`.
 
 Copyright (C) 2018 THL A29 Limited, a Tencent company.
-Source: <https://github.com/Tencent/MMKV/tree/v2.4.3>
+Source: <https://github.com/Tencent/MMKV/tree/v2.5.0>
 
 ## DexKit 2.3.1
 

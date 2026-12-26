@@ -257,14 +257,13 @@ general text button or floating action button. The existing Glass top bars,
 menus and navigation wrappers remain in use, and the iOS-like navbar remains
 an explicit user choice.
 
-`Os4ItemDropdownPreference` handles selectors with individually unavailable
-choices, such as device-dependent Dock corner styles. The public string-only
-`GlassDropdownPreference` cannot express disabled entries, so this narrow
-adapter combines native `BasicComponent`, `GlassDropdownPopup` and
-`GlassPopupItem`. It retains disabled labels, accessibility state, original
-indices and callback order. Ordinary selectors keep the simpler native
-preference path. The popup portal stays mounted through its exit spring and
-stops accepting selections when closing or disabled.
+`Os4ItemDropdownPreference` previously handled selectors with individually unavailable
+choices, such as device-dependent Dock corner styles, when `GlassDropdownPreference`
+was string-only. Upon upgrading to `0.9.5-07186eb1-SNAPSHOT` (`b316aa37`, `#543`),
+`Os4ItemDropdownPreference` was retired and `OverlaySpinnerPreference` now delegates
+directly to upstream `GlassDropdownPreference(entry = DropdownEntry(...))`, retaining
+disabled labels, accessibility state, all-disabled row gating, original indices, and
+callback order.
 
 The API inventory, retained-component rationale and changed-file receipts are
 under `.artifacts/research/perfect-completion-20261112/ui/glass-audit/`.

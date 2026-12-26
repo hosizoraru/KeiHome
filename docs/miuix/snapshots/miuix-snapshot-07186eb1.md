@@ -1,0 +1,35 @@
+# MIUIX 07186eb1 snapshot & dependency alignment
+
+KeiHome moved from `0.9.5-35646348-SNAPSHOT` to `0.9.5-07186eb1-SNAPSHOT` and
+aligned AGP/Zipflinger, AndroidX, Kotlinx Coroutines, MMKV, and JVM test
+dependencies to their latest stable/RC releases on December 26, 2026. Publish
+run `51739151239` (`publish_snapshot`) succeeded for
+`07186eb17090a5a4f8e49c4819cf0a4fd5039466` (the latest library-touching commit
+on `main`; subsequent `cef338e9f1f8` touched only `example/`). The comparison
+covers 10 commits (individually audited after the GitHub Compare API capped the
+combined file list at 300 entries due to `#545` icon additions).
+[Publish run](https://github.com/compose-miuix-ui/miuix/actions/runs/51739151239)
+· [Upstream comparison](https://github.com/compose-miuix-ui/miuix/compare/35646348...07186eb1)
+
+| Upstream change | KeiHome integration |
+| --- | --- |
+| `GlassNavigationRail` and `GlassTopAppBar` share `glassBarWindowInsets()` with `GlassNavigationRailDefaults.MinTopInset = Margin - CollapsedTop`, and the expanded rail unions `WindowInsets(bottom = Margin)` (`b377ea89`, `3f4bd3ec`). | Inherited automatically by `KeiHomeAdaptiveNavigation` and `KeiHomeTopAppBar`; verified aligned top/bottom rail chrome on Pad AVD (`yingtian`, expanded and collapsed) and across all 9 tests in `AdaptiveChromeDeviceTest`. |
+| Navigation bar bottom gap derives its minimum from `getRoundedCorner()` (`(R * 0.38f).coerceIn(12.dp, 28.dp)`, `21.dp` fallback for floating/`GlassNavigationBar`; `(R * 0.25f).coerceAtMost(21.dp)` plus label bottom spacing guard for docked `NavigationBar`, `797f6c2e`, `ac88df87`, `#546`). | `KeiHomeGlassNavigationBar` inherits corner-radius bottom spacing automatically; verified live on Phone AVD (`hongkong`) and in `MiuixSnapshotDeviceTest`. `IosLiquidGlassNavigationBar` retains its separate iOS-style spacing. |
+| Unified dropdown construction for Glass components (`b316aa37`, `#543`): `GlassPopupItem(item: DropdownItem, ...)` (rendering `DropdownItem.icon`), `entry`/`entries` overloads on `GlassDropdownPopup` and `GlassDropdownPreference`, single-`entry` `GlassIconDropdownMenu`, and `hasOpened`-gated `onDismissFinished` on custom-content `GlassDropdownPopup`. | **Retired `Os4ItemDropdownPreference.kt`** (132-line custom `BasicComponent` + `PopupLayout` + `Animatable` workaround). `OverlaySpinnerPreference` now delegates directly to upstream `GlassDropdownPreference(entry = DropdownEntry(...))`, preserving all-disabled gating (`enabled && items.any { it.enabled }`), `Role.DropdownList`/`disabled()` semantics, and `onSelectedIndexChange`-before-`item.onClick` callback ordering. `OverlayIconCascadingDropdownMenu` retains its root-portal exit-spring retention because `GlassIconDropdownMenu` still exposes no `onDismissFinished` callback. |
+| `miuix-icons-symbol` adds ~250 new Xiaomi desktop symbols and removes/renames 5 unused icons (`080933fa`, `#545`). | Audited all `top.yukonga.miuix.kmp.icon.symbol.*` imports across main, test, and androidTest; zero affected imports. |
+| `ProvideDisplayCutoutFix` restricts `currentWindowMetrics` cutout fallback to full-screen bounds (`== maximumWindowMetrics.bounds`) with `insets.displayCutout` fallback in split screen (`7073c7f3`, `#548`). | Inherited automatically on Android without local changes. |
+| `BottomSheetContentLayout` stops an active settle spring and animates smoothly downward when dismissed during drag rebound instead of snapping closed whenever `dragOffsetY.value > 0f` (`07186eb1`, `#550`). | Inherited automatically across `Os4DetailsSheet` and all `GlassBottomSheet` hosts. |
+| Companion dependency upgrades: AGP `9.5.3 → 9.6.0-rc01` (compatible with Gradle `9.9.4`), Zipflinger `9.5.3 → 9.6.0-rc01` (`com.android.tools:annotations` `32.5.3 → 32.6.0-rc01`, `NOTICE` unchanged), `androidx.core` `1.20.0-rc01 → 1.20.0`, `androidx.lifecycle` `2.11.1 → 2.12.0-rc01`, `androidx.savedstate` `1.5.0 → 1.6.0-rc01`, `kotlinx-coroutines` `1.11.0 → 1.12.0-rc01`, `com.tencent:mmkv` `2.4.3 → 2.5.0`, `org.json:json` `20260814 → 20261213`. | Migrated all 19 deprecated `withContext(NonCancellable [+ dispatcher])` call sites across 8 files to structured `nonCancellable { [withContext(dispatcher)] { ... } }`, silenced 2 new Coroutines 1.12 `-Xreturn-value-checker` test `await()` warnings with `val _ = ...` (restoring 0 test-compilation warnings), audited zero `NativeBuffer` usages for MMKV 2.5.0, and updated `THIRD_PARTY_NOTICES.md`. |
+
+## Verification receipts
+
+- **Dependency resolution & build**: `releaseRuntimeClasspath` resolved all 9 Android MIUIX modules (`miuix-blur`, `miuix-core`, `miuix-glass`, `miuix-icons-symbol`, `miuix-material`, `miuix-nav`, `miuix-preference`, `miuix-squircle`, `miuix-ui`) and their KMP umbrellas to `0.9.5-07186eb1-SNAPSHOT:20261225.062822-1` with zero `FAILED` nodes. `:build-logic:test` (`2` suites, `4` tests), `:app:testDebugUnitTest` (`230` suites, `2,721` tests, `0` failures, `0` errors, `9` skipped), `:app:compileDebugKotlin`, `:app:compileReleaseKotlin`, `:app:compileDebugUnitTestKotlin` (`0` warnings), `:app:compileDebugAndroidTestKotlin` (`0` warnings), `:baselineprofile:compileNonMinifiedReleaseKotlin`, `:app:lintRelease` (`0` errors), `:app:assembleRelease` (with `assets/THIRD_PARTY_NOTICES.md`, `assets/third-party-dependencies.tsv`, and `assets/dexopt/baseline.prof{,m}` verified), and `i18n` (`2,931` base text resources, `0` errors, `0` warnings) all passed locally.
+- **Phone AVD (`hongkong`, `emulator-5584`, HyperOS 4.1 Home `1383`)**:
+  - Instrumentation: `LocalStoragePersistenceDeviceTest` `14/14` (MMKV 2.5.0), `Os4SelectorPreferenceUiTest` `3/3` (retired `Os4ItemDropdownPreference` → native `GlassDropdownPreference(entry = ...)`), `Os4DropdownMenuDeviceTest` `5/5`, `MiuixSnapshotDeviceTest` `2/2`, `NoticesUiTest` targeted `2/2`, `Os4ChromeDeviceTest` `1/1`.
+  - Release deployment & hot reload: `deploy-hyperos-avd.py` restored minified Release APK with `9/9` observed API 102 hot reloads succeeded, `0` failed, critical PIDs unchanged, `0` new tombstones, `0` crash-buffer lines.
+  - Visual QA: verified live Status screen (`GlassNavigationBar` corner-radius bottom gap) and opened `Dock 样式` `GlassDropdownPreference(entry = ...)` frosted glass popup.
+- **Pad AVD (`yingtian`, `emulator-5582`, HyperOS 4.1 Home `1032`)**:
+  - Instrumentation: `LocalStoragePersistenceDeviceTest` `14/14`, `Os4SelectorPreferenceUiTest` `3/3`, `MiuixSnapshotDeviceTest` `2/2`, `AdaptiveChromeDeviceTest` `9/9`.
+  - Release deployment & hot reload: `deploy-hyperos-avd.py` restored minified Release APK with `9/9` observed API 102 hot reloads succeeded, `0` failed, critical PIDs unchanged, `0` new tombstones, `0` crash-buffer lines.
+  - Visual QA: verified live expanded and collapsed `GlassNavigationRail` + `GlassTopAppBar` top/bottom inset alignment and live `MIUIX` component detail page showing `0.9.5-07186eb1-SNAPSHOT`.
+- **Not run in this pass**: Physical device (`pandora`) deployment and Baseline Profile (`baseline-prof.txt` / `startup-prof.txt`) regeneration.

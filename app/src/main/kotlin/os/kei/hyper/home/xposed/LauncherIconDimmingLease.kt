@@ -10,7 +10,7 @@ internal class LauncherIconDimmingLease {
   private val lease = LauncherPolicyLease<State>(
     isActiveValue = { it.active || it.labels },
     notifyOnFirstAck = false,
-    notifyExpiredInactive = true,
+    notifyExpiredInactive = false,
     isSameValue = { old, next ->
       old.labels == next.labels && old.active == next.active && (!next.active || old.brightnessByte == next.brightnessByte)
     },

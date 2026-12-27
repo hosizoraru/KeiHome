@@ -17,6 +17,7 @@ import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.glass.GlassDropdownPreference
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.material.GlassDefaults
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Compatibility for [DropdownItem] preference selectors backed directly by upstream MIUIX entries. */
 @Composable
@@ -51,10 +52,22 @@ internal fun OverlaySpinnerPreference(
       },
     )
   }
+  // Never sample the outer dimmed page behind an already-open glass sheet.
+  val onGlassSurface = LocalOs4GlassSurface.current
+  val effectiveBackdrop = LocalKeiHomeBackdrop.current.takeUnless { onGlassSurface }
+  val style = GlassDefaults.style(LocalKeiHomeDarkTheme.current)
+  val visuals = if (effectiveBackdrop == null) {
+    GlassPopupDefaults.visuals(
+      style = style,
+      containerColor = MiuixTheme.colorScheme.surfaceContainer.copy(alpha = 1f),
+    )
+  } else {
+    GlassPopupDefaults.visuals(style = style)
+  }
   GlassDropdownPreference(
     entry = entry,
     title = title,
-    backdrop = LocalKeiHomeBackdrop.current,
+    backdrop = effectiveBackdrop,
     modifier = modifier.semantics(mergeDescendants = true) {
       role = Role.DropdownList
       if (!actualEnabled) disabled()
@@ -62,6 +75,6 @@ internal fun OverlaySpinnerPreference(
     enabled = actualEnabled,
     summary = summary,
     insideMargin = insideMargin,
-    visuals = GlassPopupDefaults.visuals(style = GlassDefaults.style(LocalKeiHomeDarkTheme.current)),
+    visuals = visuals,
   )
 }

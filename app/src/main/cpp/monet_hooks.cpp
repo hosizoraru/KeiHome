@@ -126,6 +126,7 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
     CarouselIdleSites carousel{};
     MamlIconUpdate iconUpdate{};
     PadDockSites pad_dock{};
+    PadDockRecentMaxSites tablet_recent{};
     PadRecentsSites pad_recents{};
     SmallFolderScaleSites small_folder_scale{};
     DrawerBackgroundSites drawer_bg{};
@@ -190,6 +191,14 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
                         "Pad Recents contract unavailable: %s",
                         pad_recents_why ? pad_recents_why : "incomplete profile");
             }
+        } else {
+            const char* tablet_recent_why = nullptr;
+            tablet_recent = ResolvePadDockRecentMax(index, &tablet_recent_why);
+            if (!tablet_recent) {
+                __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
+                        "Tablet Dock recent-count unavailable: %s",
+                        tablet_recent_why ? tablet_recent_why : "incomplete profile");
+            }
         }
         labels = InstallLauncherLabelsForVerifiedImage(verified, &index);
     } else if (verified.valid) {
@@ -225,10 +234,17 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
                     "Search capsule installation failed");
         }
         if (!tablet && pad_dock) {
-            const uint32_t bootstrap = FetchPadDockBootstrapConfig();
+            uint32_t bootstrap;
+            if (!FetchPadDockBootstrapConfig(&bootstrap)) bootstrap = 0u;
             if (!InstallPadDock(verified.HighlightView(), pad_dock, bootstrap)) {
                 __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
                         "Pad Dock bridge installation failed");
+            }
+        } else if (tablet && tablet_recent) {
+            uint32_t bootstrap;
+            const bool has_bootstrap = FetchPadDockBootstrapConfig(&bootstrap);
+            if (!InstallPadDockRecentMax(verified.HighlightView(), tablet_recent, bootstrap, has_bootstrap)) {
+                __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock", "Tablet Dock recent-count installation failed");
             }
         }
         if (!tablet && pad_recents && !InstallPadRecents(verified.HighlightView(), pad_recents)) {
@@ -257,7 +273,8 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
     const bool drawer_blur = __atomic_load_n(&kh_drawer_blur_installed, __ATOMIC_ACQUIRE) != 0u;
     const bool drawer_idle = __atomic_load_n(&kh_drawer_idle_installed, __ATOMIC_ACQUIRE) != 0u;
     const bool carousel_idle = __atomic_load_n(&kh_carousel_idle_installed, __ATOMIC_ACQUIRE) != 0u;
-    const bool pad_dock_installed = __atomic_load_n(&kh_pad_dock_installed, __ATOMIC_ACQUIRE) != 0u;
+    const bool pad_dock_installed = __atomic_load_n(&kh_pad_dock_installed, __ATOMIC_ACQUIRE) != 0u ||
+            __atomic_load_n(&kh_pad_dock_tablet_installed, __ATOMIC_ACQUIRE) != 0u;
     const bool pad_recents_installed = __atomic_load_n(&kh_pad_recents_installed, __ATOMIC_ACQUIRE) != 0u;
     const bool sfs_installed = __atomic_load_n(&kh_small_folder_scale_installed, __ATOMIC_ACQUIRE) != 0u;
     const bool dbg_installed = __atomic_load_n(&kh_drawer_bg_installed, __ATOMIC_ACQUIRE) != 0u;

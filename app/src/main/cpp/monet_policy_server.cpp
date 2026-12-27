@@ -86,7 +86,9 @@ uint32_t kh_pad_dock_installed = 0u;
 uint32_t kh_pad_dock_boot_active = 0u;
 uint32_t kh_pad_dock_floating_installed = 0u;
 uint32_t kh_pad_dock_floating_boot_active = 0u;
-uint32_t kh_pad_dock_options = 0u;
+uint32_t kh_pad_dock_tablet_installed = 0u;
+uint32_t kh_pad_dock_tablet_recent_active = 0u;
+uint32_t kh_pad_dock_options = kNativePadDockDefaultOptions;
 uint32_t kh_pad_recents_installed = 0u;
 uint32_t kh_pad_recents_enabled = 0u;
 uint32_t kh_pad_recents_revision = 0u;
@@ -225,7 +227,8 @@ uint32_t InstalledCapabilities() {
         pad_dock_floating_installed && pad_dock_boot_active &&
         __atomic_load_n(&kh_pad_dock_floating_boot_active, __ATOMIC_ACQUIRE) == 1u;
     const uint32_t pad_dock =
-        (pad_dock_installed ? kNativePadDockCapability : 0u) |
+        ((pad_dock_installed || __atomic_load_n(&kh_pad_dock_tablet_installed, __ATOMIC_ACQUIRE) == 1u)
+            ? kNativePadDockCapability : 0u) |
         (pad_dock_boot_active ? kNativePadDockActiveCapability : 0u) |
         (pad_dock_floating_installed ? kNativePadDockFloatingCapability : 0u) |
         (pad_dock_floating_boot_active ? kNativePadDockFloatingActiveCapability : 0u);
@@ -753,13 +756,26 @@ bool CommitCarouselIdleCommand(PolicyState* state, const RequestHeader& header, 
     return true;
 }
 bool CommitPadDockCommand(PolicyState*, const RequestHeader& header, uint64_t) {
-    // Live sub-options (bits 1..7, 9..11) update atomically without flipping boot_active mid-process;
+    // Live sub-options (bits 1..7, 9..13) update atomically without flipping boot_active mid-process;
     // ignore boot-latched bits (bit 0 enabled / bit 8 floating) so toggling them does not churn Dock glass.
     const uint32_t previous = __atomic_exchange_n(&kh_pad_dock_options, header.foreground, __ATOMIC_ACQ_REL);
-    if (((previous ^ header.foreground) & 0xefeu) != 0u &&
+    if (((previous ^ header.foreground) & kNativePadDockLiveMask) != 0u &&
             __atomic_load_n(&kh_pad_dock_boot_active, __ATOMIC_ACQUIRE) == 1u &&
             __atomic_load_n(&kh_dock_glass_installed, __ATOMIC_ACQUIRE) == 1u) {
         __atomic_fetch_add(&kh_dock_glass_revision, uint64_t{1}, __ATOMIC_ACQ_REL);
+    }
+    if (__atomic_load_n(&kh_pad_dock_tablet_installed, __ATOMIC_ACQUIRE) == 1u) {
+        const uint32_t next_recent = DecodePadDockRecentCount(header.foreground);
+        const uint32_t prev_recent = DecodePadDockRecentCount(previous);
+        const bool was_active =
+                __atomic_exchange_n(&kh_pad_dock_tablet_recent_active, 1u, __ATOMIC_ACQ_REL) != 0u;
+        const bool effective_changed = was_active
+                ? (prev_recent != next_recent)
+                : (next_recent != kNativePadDockRecentDefault);
+        if (effective_changed &&
+                __atomic_load_n(&kh_launcher_labels_installed, __ATOMIC_ACQUIRE) == 1u) {
+            __atomic_fetch_add(&kh_launcher_label_revision, uint64_t{1}, __ATOMIC_ACQ_REL);
+        }
     }
     return true;
 }
@@ -1504,16 +1520,20 @@ bool IsLauncherProcess() {
 #endif
 }
 
-uint32_t FetchPadDockBootstrapConfig() {
+bool FetchPadDockBootstrapConfig(uint32_t* out_options) {
+    *out_options = kNativePadDockDefaultOptions;
 #if defined(__ANDROID__)
-    if (!IsLauncherProcess()) return 0u;
+    if (!IsLauncherProcess()) return false;
     constexpr transaction_code_t kPadDockBootstrap = 0x4b484eu;
-    constexpr int32_t kBootstrapRequestKind = 2;
+    constexpr int32_t kBootstrapLegacyRequestKind = 2;
+    constexpr int32_t kBootstrapExtendedRequestKind = 4;
+    constexpr int32_t kBrokerStatusRejected = 2;
     constexpr int32_t kBrokerStatusInactive = 3;
     constexpr int kMaxAttempts = 4;
     constexpr long kBackoffNs[kMaxAttempts] = {
         50L * 1000000L, 100L * 1000000L, 200L * 1000000L, 0L,
     };
+    int32_t request_kind = kBootstrapExtendedRequestKind;
 
     for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
         ChannelStage stage = kChannelNoService;
@@ -1527,10 +1547,11 @@ uint32_t FetchPadDockBootstrapConfig() {
             __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
                     "Pad Dock bootstrap unavailable (stage=%d attempt=%d); defaulting off",
                     int(stage), attempt + 1);
-            return 0u;
+            return false;
         }
-        uint32_t result = 0u;
+        bool result = false;
         bool retryable_transient = false;
+        bool downgrade_to_legacy = false;
         AParcel* request = nullptr;
         AParcel* reply = nullptr;
         binder_status_t code = STATUS_UNKNOWN_ERROR;
@@ -1538,7 +1559,7 @@ uint32_t FetchPadDockBootstrapConfig() {
                 (code = AParcel_writeInt32(request, kNativeMonetMagic)) == STATUS_OK &&
                 (code = AParcel_writeInt32(request, kNativeMonetProtocolVersion)) == STATUS_OK &&
                 (code = AParcel_writeInt32(request, static_cast<int32_t>(getuid()))) == STATUS_OK &&
-                (code = AParcel_writeInt32(request, kBootstrapRequestKind)) == STATUS_OK &&
+                (code = AParcel_writeInt32(request, request_kind)) == STATUS_OK &&
                 (code = AIBinder_transact(service, kPadDockBootstrap, &request, &reply, 0)) == STATUS_OK) {
             int32_t exception = -1, magic = 0, version = 0, status = -1, options = 0;
             if (AParcel_readInt32(reply, &exception) == STATUS_OK && exception == 0 &&
@@ -1550,7 +1571,13 @@ uint32_t FetchPadDockBootstrapConfig() {
                 if (status == 0 &&
                         AParcel_readInt32(reply, &options) == STATUS_OK &&
                         ValidPadDockOptions(static_cast<uint32_t>(options))) {
-                    result = static_cast<uint32_t>(options);
+                    *out_options = static_cast<uint32_t>(options);
+                    result = true;
+                } else if (status == kBrokerStatusRejected &&
+                        request_kind == kBootstrapExtendedRequestKind) {
+                    // Older pre-1.25 broker accepts only legacy request kind 2.
+                    request_kind = kBootstrapLegacyRequestKind;
+                    downgrade_to_legacy = true;
                 } else if ((status == kBrokerStatusBusy || status == kBrokerStatusInactive) &&
                         attempt + 1 < kMaxAttempts) {
                     // Transient broker busy / cold-boot or hot-reload inactive window.
@@ -1573,6 +1600,10 @@ uint32_t FetchPadDockBootstrapConfig() {
         if (request != nullptr) AParcel_delete(request);
         if (reply != nullptr) AParcel_delete(reply);
         AIBinder_decStrong(service);
+        if (downgrade_to_legacy) {
+            --attempt;
+            continue;
+        }
         if (retryable_transient) {
             timespec delay{0, kBackoffNs[attempt]};
             nanosleep(&delay, nullptr);
@@ -1580,10 +1611,8 @@ uint32_t FetchPadDockBootstrapConfig() {
         }
         return result;
     }
-    return 0u;
-#else
-    return 0u;
 #endif
+    return false;
 }
 
 bool StartNativeMonetPolicyServer() {

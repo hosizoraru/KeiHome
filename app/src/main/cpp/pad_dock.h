@@ -68,6 +68,8 @@ struct PadDockSites {
     size_t large_dock_item = 0;   // ShortcutIconWidget._isLargeScreenDockItem + 0x80 (tbnz w0, #4, fold)
     size_t item_spacing = 0;      // HotSeatsConstants2.itemSpacing + 0x0c (tbnz w0, #4, +0x20)
     size_t recommend_max = 0;     // HotSeatsConstants2.recommendMaxCount tbz after isPadModeDisplay
+    size_t check_tasks_changed = 0;
+    uint32_t check_tasks_word = 0;
     size_t show_search = 0;       // DockFunctionIconAdapter.shouldShowSearch + 0x08 (sub x15, x15, #0x10)
     size_t show_xiaoai = 0;       // DockFunctionIconAdapter.shouldShowXiaoai + 0x08 (sub x15, x15, #0x8)
     size_t mount_closing = 0;     // HomePageState._realBuild.<closure> isPad tbnz before _hotseatLayerSlot(true)
@@ -122,3 +124,17 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why =
                             const char** floating_why = nullptr);
 bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& sites,
                     uint32_t bootstrap_options);
+
+struct PadDockRecentMaxSites {
+    size_t recommend_max = 0;
+    size_t check_tasks_changed = 0;
+    uint32_t check_tasks_word = 0;
+
+    explicit operator bool() const {
+        return recommend_max != 0u && (check_tasks_changed == 0u || check_tasks_word != 0u);
+    }
+};
+
+PadDockRecentMaxSites ResolvePadDockRecentMax(const Arm64DartEntryIndex& index, const char** why = nullptr);
+bool InstallPadDockRecentMax(const IconHighlightImage& image, const PadDockRecentMaxSites& sites,
+                             uint32_t bootstrap_options, bool has_bootstrap);

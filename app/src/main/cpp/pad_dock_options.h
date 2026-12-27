@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-constexpr uint32_t kNativePadDockOptionsMask = 0xfffu;
+constexpr uint32_t kNativePadDockOptionsMask = 0x3fffu;
 constexpr uint32_t kNativePadDockEnabledBit = 1u << 0u;
 constexpr uint32_t kNativePadDockRecentShift = 1u;
 constexpr uint32_t kNativePadDockRecentMask = 0x3u;
@@ -22,6 +22,21 @@ constexpr uint32_t kNativePadDockFloatingBit = 1u << 8u;
 constexpr uint32_t kNativePadDockMarginBottomShift = 9u;
 constexpr uint32_t kNativePadDockMarginBottomMask = 0x7u;
 
+constexpr uint32_t kNativePadDockLiveMask =
+    kNativePadDockOptionsMask & ~(kNativePadDockEnabledBit | kNativePadDockFloatingBit);
+constexpr uint32_t kNativePadDockRecentHighShift = 12u;
+constexpr uint32_t kNativePadDockRecentHighMask = 0x3u;
+constexpr uint32_t kNativePadDockRecentMax = 10u;
+constexpr uint32_t kNativePadDockRecentDefault = 3u;
+constexpr uint32_t kNativePadDockDefaultOptions =
+    (kNativePadDockRecentDefault << kNativePadDockRecentShift) | kNativePadDockCompactSpacingBit;
+
+constexpr uint32_t DecodePadDockRecentCount(uint32_t options) {
+    return ((options >> kNativePadDockRecentShift) & kNativePadDockRecentMask) |
+           (((options >> kNativePadDockRecentHighShift) & kNativePadDockRecentHighMask) << 2u);
+}
+
 constexpr bool ValidPadDockOptions(uint32_t options) {
-    return (options & ~kNativePadDockOptionsMask) == 0u;
+    return (options & ~kNativePadDockOptionsMask) == 0u &&
+           DecodePadDockRecentCount(options) <= kNativePadDockRecentMax;
 }

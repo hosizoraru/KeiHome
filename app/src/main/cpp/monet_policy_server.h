@@ -159,6 +159,8 @@ extern uint32_t kh_pad_dock_installed;
 extern uint32_t kh_pad_dock_boot_active;
 extern uint32_t kh_pad_dock_floating_installed;
 extern uint32_t kh_pad_dock_floating_boot_active;
+extern uint32_t kh_pad_dock_tablet_installed;
+extern uint32_t kh_pad_dock_tablet_recent_active;
 extern uint32_t kh_pad_dock_options;
 extern uint32_t kh_pad_recents_installed;
 extern uint32_t kh_pad_recents_enabled;
@@ -195,8 +197,8 @@ inline void ReleaseNativeMonetPolicy() {
 
 bool IsLauncherProcess();
 // Synchronously reads packed Pad Dock bootstrap options from system_server before
-// Dart isolate startup. Returns 0 (disabled) on any failure or non-launcher process.
-uint32_t FetchPadDockBootstrapConfig();
+// Dart isolate startup. On failure writes the default options and returns false.
+bool FetchPadDockBootstrapConfig(uint32_t* out_options);
 
 // Call from the target libapp child after native hook setup. The greeting
 // advertises the installed capabilities, including zero for status-only use.

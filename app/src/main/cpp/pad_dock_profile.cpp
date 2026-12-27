@@ -59,12 +59,27 @@ bool BodyCallsTarget(const IconHighlightImage& im, size_t fn, size_t start_off, 
     return false;
 }
 
-}  // namespace
+// Object.hashAll immediately follows _checkIfTasksChanged in both Dart layouts.
+bool MatchesTasksHash(const IconHighlightImage& im, size_t va, uint32_t w8) {
+    const bool x2 = w8 == 0xd100c1efu;
+    if (!x2 && w8 != 0xd100a1efu) return false;
+    const size_t hash = va + (x2 ? 0x1b0u : 0x110u);
+    const size_t smi = va + (x2 ? 0x80u : 0x7cu);
+    return Call(im, va + 0x68u) == hash && Word(im, hash) == kPrologue0 &&
+           Word(im, hash + 4u) == kPrologue1 &&
+           Word(im, va + 0x6cu) == (x2 ? 0xaa0003e2u : 0xaa0003e3u) &&
+           Word(im, va + 0x70u) == (x2 ? 0xf85f83a3u : 0xf85f83a2u) &&
+           Word(im, va + 0x74u) == (x2 ? 0xb842f064u : 0xb842f044u) &&
+           Word(im, va + 0x78u) == 0x8b1c8084u &&
+           (!x2 || Word(im, va + 0x7cu) == 0xf81e83a4u) &&
+           Word(im, smi) == (x2 ? 0x937f7840u : 0x937f7860u) &&
+           Word(im, smi + 4u) == (x2 ? 0xeb80045fu : 0xeb80047fu) &&
+           Word(im, smi + 8u) == 0x54000060u;
+}
 
-PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
-                            const char** floating_why) {
+PadDockRecentMaxSites ResolveRecent(const Arm64DartEntryIndex& index, const char** why,
+                                    size_t& spacing_fn, size_t& hs_is_pad_fn) {
     if (why) *why = nullptr;
-    if (floating_why) *floating_why = nullptr;
     const IconHighlightImage& im = index;
     if (!ValidateArm64DartImage(im)) {
         Fail(why, "invalid Dart image");
@@ -72,7 +87,6 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     }
 
     // 1. Anchor: HotSeatsConstants2.itemSpacing (exact 0x30-byte getter returning 16.0 / 8.0).
-    size_t spacing_fn = 0u;
     size_t spacing_hits = 0u;
     index.VisitEntries([&](size_t va, uint32_t w8) {
         if ((w8 & 0xfc000000u) == 0x94000000u &&
@@ -98,7 +112,7 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     }
 
     // 2. HotSeatsConstants2.isPadModeDisplay (0x90) via itemSpacing + 0x08.
-    const size_t hs_is_pad_fn = Call(im, spacing_fn + 0x08u);
+    hs_is_pad_fn = Call(im, spacing_fn + 0x08u);
     if (Word(im, hs_is_pad_fn) != kPrologue0 ||
         Word(im, hs_is_pad_fn + 0x04u) != kPrologue1 ||
         Word(im, hs_is_pad_fn + 0x14u) != 0x6b10001fu ||
@@ -113,35 +127,13 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
         Fail(why, "HotSeatsConstants2.isPadModeDisplay contract mismatch");
         return {};
     }
-    const size_t get_dev_type_fn = Call(im, hs_is_pad_fn + 0x08u);
-    const size_t rx_value_fn = Call(im, hs_is_pad_fn + 0x40u);
-    if (!get_dev_type_fn || !rx_value_fn) {
-        Fail(why, "missing getDeviceType or RxObjectMixin.value target");
-        return {};
-    }
-
-    // Single pass for DeviceConfigExtension|isPadModeDisplay, recommendMaxCount,
-    // and HotseatLayerGetxController.to (linked by get_dev_type_fn, hs_is_pad_fn, rx_value_fn).
-    size_t dc_is_pad_fn = 0u, dc_is_pad_hits = 0u;
     size_t rec_max_site = 0u, rec_max_hits = 0u;
-    size_t ctrl_to_fn = 0u, ctrl_to_hits = 0u;
-    size_t inst_find_fn = 0u, inst_reg_fn = 0u;
-    int32_t off_is_pad = -1;
-
+    size_t tasks_site = 0u, tasks_hits = 0u;
     index.VisitEntries([&](size_t va, uint32_t w8) {
-        // 3. DeviceConfigExtension|isPadModeDisplay (0x7c).
-        if (w8 == 0xd10041efu &&
-            Word(im, va + 0x10u) == 0x37200200u &&
-            Word(im, va + 0x4cu) == kRet &&
-            Call(im, va + 0x50u) == get_dev_type_fn &&
-            Word(im, va + 0x60u) == 0x910082d0u &&
-            Word(im, va + 0x64u) == 0x9100c2d1u &&
-            Word(im, va + 0x68u) == 0x9a910201u &&
-            Word(im, va + 0x78u) == kRet) {
-            dc_is_pad_fn = va;
-            ++dc_is_pad_hits;
+        if (MatchesTasksHash(im, va, w8)) {
+            tasks_site = va + 0x6cu;
+            ++tasks_hits;
         }
-
         // 4. HotSeatsConstants2.recommendMaxCount (+0x24 on 0330..1036, +0x28 on 7722..0311).
         if ((w8 & 0xfc000000u) == 0x94000000u || w8 == 0xd10021efu) {
             const size_t base_off = (w8 == 0xd10021efu) ? 0x0cu : 0x08u;
@@ -159,6 +151,59 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
                 rec_max_site = va + base_off + 0x1cu;
                 ++rec_max_hits;
             }
+        }
+
+        return true;
+    });
+    if (rec_max_hits != 1u) {
+        Fail(why, rec_max_hits ? "ambiguous HotSeatsConstants2.recommendMaxCount"
+                               : "missing HotSeatsConstants2.recommendMaxCount");
+        return {};
+    }
+    if (tasks_hits != 1u) return {rec_max_site};
+    return {rec_max_site, tasks_site, Word(im, tasks_site)};
+}
+
+}  // namespace
+
+PadDockRecentMaxSites ResolvePadDockRecentMax(const Arm64DartEntryIndex& index, const char** why) {
+    size_t spacing = 0u, pad = 0u;
+    return ResolveRecent(index, why, spacing, pad);
+}
+
+PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
+                            const char** floating_why) {
+    if (floating_why) *floating_why = nullptr;
+    const IconHighlightImage& im = index;
+    size_t spacing_fn = 0u, hs_is_pad_fn = 0u;
+    const auto recent = ResolveRecent(index, why, spacing_fn, hs_is_pad_fn);
+    if (!recent) return {};
+    const size_t get_dev_type_fn = Call(im, hs_is_pad_fn + 0x08u);
+    const size_t rx_value_fn = Call(im, hs_is_pad_fn + 0x40u);
+    if (!get_dev_type_fn || !rx_value_fn) {
+        Fail(why, "missing getDeviceType or RxObjectMixin.value target");
+        return {};
+    }
+
+    // Single pass for DeviceConfigExtension|isPadModeDisplay
+    // and HotseatLayerGetxController.to (linked by get_dev_type_fn, hs_is_pad_fn, rx_value_fn).
+    size_t dc_is_pad_fn = 0u, dc_is_pad_hits = 0u;
+    size_t ctrl_to_fn = 0u, ctrl_to_hits = 0u;
+    size_t inst_find_fn = 0u, inst_reg_fn = 0u;
+    int32_t off_is_pad = -1;
+
+    index.VisitEntries([&](size_t va, uint32_t w8) {
+        // 3. DeviceConfigExtension|isPadModeDisplay (0x7c).
+        if (w8 == 0xd10041efu &&
+            Word(im, va + 0x10u) == 0x37200200u &&
+            Word(im, va + 0x4cu) == kRet &&
+            Call(im, va + 0x50u) == get_dev_type_fn &&
+            Word(im, va + 0x60u) == 0x910082d0u &&
+            Word(im, va + 0x64u) == 0x9100c2d1u &&
+            Word(im, va + 0x68u) == 0x9a910201u &&
+            Word(im, va + 0x78u) == kRet) {
+            dc_is_pad_fn = va;
+            ++dc_is_pad_hits;
         }
 
         // 7. HotseatLayerGetxController.to (0x190).
@@ -192,11 +237,6 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     if (dc_is_pad_hits != 1u) {
         Fail(why, dc_is_pad_hits ? "ambiguous DeviceConfigExtension|isPadModeDisplay"
                                  : "missing DeviceConfigExtension|isPadModeDisplay");
-        return {};
-    }
-    if (rec_max_hits != 1u) {
-        Fail(why, rec_max_hits ? "ambiguous HotSeatsConstants2.recommendMaxCount"
-                               : "missing HotSeatsConstants2.recommendMaxCount");
         return {};
     }
     if (ctrl_to_hits != 1u) {
@@ -954,7 +994,9 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     out.is_pad_hotseat = is_pad_hotseat_fn + 0x68u;
     out.large_dock_item = large_dock_fn + 0x80u;
     out.item_spacing = spacing_fn + 0x0cu;
-    out.recommend_max = rec_max_site;
+    out.recommend_max = recent.recommend_max;
+    out.check_tasks_changed = recent.check_tasks_changed;
+    out.check_tasks_word = recent.check_tasks_word;
     out.show_search = search_fn + 0x08u;
     out.show_xiaoai = xiaoai_fn + 0x08u;
     out.mount_closing = mount_closing_site;

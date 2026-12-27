@@ -12,6 +12,8 @@
 
 extern "C" {
 extern const uint8_t kh_pad_start[], kh_pad_end[];
+extern const uint8_t kh_pad_tablet_recent_ptr[];
+extern const uint8_t kh_pad_tasks_hash[], kh_pad_tasks_hash_orig[], kh_pad_tasks_hash_resume[];
 extern const uint8_t kh_pad_boot_ptr[], kh_pad_opts_ptr[], kh_pad_floating_boot_ptr[];
 extern const uint8_t kh_pad_ctrl_to[], kh_pad_ctrl_to_fall[], kh_pad_ctrl_to_pad[];
 extern const uint8_t kh_pad_compute_show[], kh_pad_compute_show_true[], kh_pad_compute_show_check[];
@@ -62,19 +64,78 @@ namespace {
 size_t Offset(const uint8_t* label) {
     return uintptr_t(label) - uintptr_t(kh_pad_start);
 }
+
+bool Link(uint8_t* code, const uint8_t* label, uintptr_t target) {
+    auto* p = code + Offset(label);
+    uint32_t b = 0u;
+    if (!LauncherGlassBranch(uintptr_t(p), target, &b)) return false;
+    memcpy(p, &b, sizeof(b));
+    return true;
+}
+
+bool PrepareRecentBridge(uint8_t* code, uintptr_t base, const PadDockRecentMaxSites& s) {
+    memcpy(code, kh_pad_start, Offset(kh_pad_end));
+
+    const auto put = [&](const uint8_t* label, uintptr_t value) {
+        memcpy(code + Offset(label), &value, sizeof(value));
+    };
+    put(kh_pad_boot_ptr, uintptr_t(&kh_pad_dock_boot_active));
+    put(kh_pad_opts_ptr, uintptr_t(&kh_pad_dock_options));
+    put(kh_pad_tablet_recent_ptr, uintptr_t(&kh_pad_dock_tablet_recent_active));
+    if (s.check_tasks_changed) {
+        memcpy(code + Offset(kh_pad_tasks_hash_orig), &s.check_tasks_word, sizeof(s.check_tasks_word));
+        if (!Link(code, kh_pad_tasks_hash_resume, base + s.check_tasks_changed + 4u)) return false;
+    }
+    return Link(code, kh_pad_recommend_max_zero, base + s.recommend_max + 4u) &&
+           Link(code, kh_pad_recommend_max_pad, base + s.recommend_max + 0x14u);
+}
 }  // namespace
+
+bool InstallPadDockRecentMax(const IconHighlightImage& image, const PadDockRecentMaxSites& s,
+                             uint32_t bootstrap_options, bool has_bootstrap) {
+    const uint32_t options = has_bootstrap ? bootstrap_options : kNativePadDockDefaultOptions;
+    if (!s || !ValidPadDockOptions(options)) return false;
+    const auto base = uintptr_t(image.base);
+    const size_t count = s.check_tasks_changed ? 2u : 1u;
+    const uintptr_t sites[] = {base + s.recommend_max, base + s.check_tasks_changed};
+    const uint32_t expected[] = {0x362000a0u, s.check_tasks_word};
+    uint32_t branches[2]{};
+    const long page = sysconf(_SC_PAGESIZE);
+    if (page <= 0 || Offset(kh_pad_end) > size_t(page)) return false;
+    auto* code = static_cast<uint8_t*>(AllocateLauncherGlassCode(sites, count, page));
+    if (!code) return false;
+    if (!PrepareRecentBridge(code, base, s) ||
+        !LauncherGlassBranch(sites[0], uintptr_t(code) + Offset(kh_pad_recommend_max), &branches[0]) ||
+        (s.check_tasks_changed &&
+         !LauncherGlassBranch(sites[1], uintptr_t(code) + Offset(kh_pad_tasks_hash), &branches[1])) ||
+        !SealLauncherGlassCode(code, page)) {
+        munmap(code, page);
+        return false;
+    }
+    __atomic_store_n(&kh_pad_dock_options, options, __ATOMIC_RELEASE);
+    __atomic_store_n(&kh_pad_dock_boot_active, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&kh_pad_dock_floating_boot_active, 0u, __ATOMIC_RELEASE);
+    __atomic_store_n(&kh_pad_dock_tablet_recent_active, has_bootstrap ? 1u : 0u, __ATOMIC_RELEASE);
+    if (PatchArm64InstructionsBatch(sites, expected, branches, count) != kHookSuccess) {
+        munmap(code, page);
+        return false;
+    }
+    __atomic_store_n(&kh_pad_dock_tablet_installed, 1u, __ATOMIC_RELEASE);
+    __android_log_print(ANDROID_LOG_INFO, "KeiHomeDock",
+            "Tablet Dock recent-count hook installed: sites=%zu has_tasks_hash=%u has_bootstrap=%u options=0x%x",
+            count, s.check_tasks_changed ? 1u : 0u, has_bootstrap ? 1u : 0u, options);
+    return true;
+}
 
 bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
                     uint32_t bootstrap_options) {
     if (!s || !ValidPadDockOptions(bootstrap_options)) return false;
 
     const auto base = uintptr_t(image.base);
-    constexpr size_t kRequiredPhaseASites = 28u;
-    constexpr size_t kMaxPhaseASites = 29u;
+    constexpr size_t kMaxPhaseASites = 30u;
     constexpr size_t kMaxPhaseBSites = 13u;
     constexpr size_t kMaxSites = kMaxPhaseASites + kMaxPhaseBSites;
     const bool has_hit_test = s.hit_test != 0u;
-    const size_t phase_a_count = has_hit_test ? kMaxPhaseASites : kRequiredPhaseASites;
 
     uintptr_t sites[kMaxSites]{};
     uint32_t expected[kMaxSites]{};
@@ -119,6 +180,10 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
         push(n++, base + s.hit_test, s.hit_test_word, kh_pad_hit_test);
     }
 
+    if (s.check_tasks_changed) {
+        push(n++, base + s.check_tasks_changed, s.check_tasks_word, kh_pad_tasks_hash);
+    }
+    const size_t phase_a_count = n;
     for (size_t i = 0; i < phase_a_count; ++i) {
         if (kh::arm64::ReadWord(image, sites[i] - base) != expected[i]) return false;
     }
@@ -161,7 +226,7 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
         (boot_active != 0u && has_floating && (bootstrap_options & kNativePadDockFloatingBit) != 0u) ? 1u : 0u;
 
     // When Pad Dock is disabled at boot (the default), boot_active stays 0 for the
-    // lifetime of this process. Skip mmap + all 40 hot-path patches once every site
+    // lifetime of this process. Skip mmap + all hot-path patches once every site
     // has been structurally resolved and verified against the live image.
     if (boot_active == 0u) {
         if (!EnsureLsposedMadviseGuard()) return false;
@@ -192,17 +257,15 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
         code = static_cast<uint8_t*>(AllocateLauncherGlassCode(sites, phase_a_count, page));
     }
     if (!code) return false;
-    memcpy(code, kh_pad_start, Offset(kh_pad_end));
-
-    const auto put = [&](const uint8_t* label, uintptr_t value) {
-        memcpy(code + Offset(label), &value, sizeof(value));
-    };
+    if (!PrepareRecentBridge(code, base, {s.recommend_max, s.check_tasks_changed, s.check_tasks_word})) {
+        munmap(code, page);
+        return false;
+    }
     const auto put_word = [&](const uint8_t* label, uint32_t word) {
         memcpy(code + Offset(label), &word, sizeof(word));
     };
-    put(kh_pad_boot_ptr, uintptr_t(&kh_pad_dock_boot_active));
-    put(kh_pad_opts_ptr, uintptr_t(&kh_pad_dock_options));
-    put(kh_pad_floating_boot_ptr, uintptr_t(&kh_pad_dock_floating_boot_active));
+    const uintptr_t floating = uintptr_t(&kh_pad_dock_floating_boot_active);
+    memcpy(code + Offset(kh_pad_floating_boot_ptr), &floating, sizeof(floating));
     put_word(kh_pad_start_app_true, 0x910082c0u | (s.start_app_word & 0x1fu));
     put_word(kh_pad_start_app_orig, s.start_app_word);
     put_word(kh_pad_start_app_pre_orig, s.start_app_pre_word);
@@ -212,13 +275,8 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     }
 
     const auto link = [&](const uint8_t* label, uintptr_t target) {
-        auto* p = code + Offset(label);
-        uint32_t b = 0u;
-        if (!LauncherGlassBranch(uintptr_t(p), target, &b)) return false;
-        memcpy(p, &b, sizeof(b));
-        return true;
+        return Link(code, label, target);
     };
-
     uint32_t branches[kMaxSites]{};
     for (size_t i = 0; i < phase_a_count; ++i) {
         if (!LauncherGlassBranch(sites[i], uintptr_t(code) + Offset(entries[i]), &branches[i])) {
@@ -253,8 +311,6 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
         link(kh_pad_large_dock_item_fold, sites[7] + 0x0cu) &&
         link(kh_pad_item_spacing_16, sites[8] + 4u) &&
         link(kh_pad_item_spacing_8, sites[8] + 0x14u) &&
-        link(kh_pad_recommend_max_zero, sites[9] + 4u) &&
-        link(kh_pad_recommend_max_pad, sites[9] + 0x14u) &&
         link(kh_pad_show_search_resume, sites[10] + 4u) &&
         link(kh_pad_show_xiaoai_resume, sites[11] + 4u) &&
         link(kh_pad_mount_closing_mount, sites[12] + 4u) &&

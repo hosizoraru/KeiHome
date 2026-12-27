@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-// Leaf ARM64 Dart AOT bridges for HyperOS 4 Phone Pad-style Dock (home-screen only).
+// Leaf ARM64 Dart AOT bridges for HyperOS 4 Pad-style Dock and tablet recent count.
 // Preserves all Dart ABI registers (x15/x22/x26/x27/x28) and NZCV on the inert path.
-// Uses only scratch x16 (verified dead at every patch point).
 // All internal branches target local .L labels so .rodata.pad_dock is relocation-free.
 .section .rodata.pad_dock,"a",%progbits
 .balign 8
 
 .global kh_pad_start, kh_pad_end
+.global kh_pad_tablet_recent_ptr
+.global kh_pad_tasks_hash, kh_pad_tasks_hash_orig, kh_pad_tasks_hash_resume
 .global kh_pad_boot_ptr, kh_pad_opts_ptr, kh_pad_floating_boot_ptr
 
 .global kh_pad_ctrl_to, kh_pad_ctrl_to_fall, kh_pad_ctrl_to_pad
@@ -179,18 +180,54 @@ kh_pad_item_spacing_8:
 kh_pad_recommend_max:
     ldr x16, .Lboot_ptr
     ldr w16, [x16]
+    cbnz w16, 1f
+    ldr x16, .Ltablet_recent_ptr
+    ldar w16, [x16]
     cbz w16, 3f
+    tbnz w0, #4, .Lrecommend_max_zero
     ldr x16, .Lopts_ptr
     ldr w16, [x16]
-    ubfx x0, x16, #1, #2
+    // Count 3 keeps the stock portrait QSB decision and the original w0.
+    tbnz w16, #12, 2f
+    tbnz w16, #13, 2f
+    tbz w16, #1, 2f
+    tbnz w16, #2, .Lrecommend_max_pad
+    b 2f
+1:  ldr x16, .Lopts_ptr
+    ldr w16, [x16]
+2:  ubfx x0, x16, #1, #2
+    lsr w16, w16, #12
+    bfi x0, x16, #2, #2
     mov x15, x29
     ldp x29, x30, [x15], #0x10
     ret
 3:  tbz w0, #4, .Lrecommend_max_pad
 kh_pad_recommend_max_zero:
+.Lrecommend_max_zero:
     nop
 kh_pad_recommend_max_pad:
 .Lrecommend_max_pad:
+    nop
+
+// Both layouts overwrite x2 at +0x6c or +0x70. Keep the mixed hash within 30 bits.
+kh_pad_tasks_hash:
+    ldr x16, .Lboot_ptr
+    ldr w16, [x16]
+    cbnz w16, 1f
+    ldr x16, .Ltablet_recent_ptr
+    ldar w16, [x16]
+    cbz w16, 2f
+1:  ldr x16, .Lopts_ptr
+    ldr w16, [x16]
+    ubfx x2, x16, #12, #2
+    ubfx x16, x16, #1, #2
+    orr x16, x16, x2, lsl #2
+    // Bijection over 0..10 mapping stock default 3 to 0 (no hash delta on default).
+    eor w16, w16, #3
+    eor x0, x0, x16, lsl #26
+kh_pad_tasks_hash_orig:
+2:  nop
+kh_pad_tasks_hash_resume:
     nop
 
 // 11. DockFunctionIconAdapter.shouldShowSearch + 0x08: sub x15, x15, #0x10
@@ -673,6 +710,9 @@ kh_pad_pair_in_dock_fold:
 .balign 8
 .Lmargin_lut:
     .byte 0, -8, -4, 4, 8, 12, 16, 20
+kh_pad_tablet_recent_ptr:
+.Ltablet_recent_ptr:
+    .quad 0
 kh_pad_boot_ptr:
 .Lboot_ptr:
     .quad 0

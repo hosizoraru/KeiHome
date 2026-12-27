@@ -1,5 +1,7 @@
 package os.kei.hyper.home.xposed
 
+import os.kei.hyper.home.data.PadDockOptions
+import os.kei.hyper.home.ui.main.isTabletLauncherDevice
 import os.kei.hyper.home.status.RetirementSnapshot
 
 import os.kei.hyper.home.status.withIdentity
@@ -191,13 +193,15 @@ internal class MonetColorSynchronizer(
     if (!mayWrite() || Thread.currentThread().isInterrupted) return false
     val user = currentUserId() ?: return false
     val context = contextForUser(baseContext, user) ?: return false
-    val options = os.kei.hyper.home.data.PadDockPreferences.readChoice(preferences).options
+    val choice = os.kei.hyper.home.data.PadDockPreferences.readChoice(preferences)
+    val options = if (isTabletLauncherDevice()) PadDockOptions.forTablet(choice) else choice.options
     val current = {
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
-        os.kei.hyper.home.data.PadDockPreferences.readChoice(preferences).options == options
+        os.kei.hyper.home.data.PadDockPreferences.readChoice(preferences) == choice
     }
-    return padDock.synchronize(options, user, SystemClock::elapsedRealtime, current) { attempted ->
-      native.executeForProcess(context, LauncherBridgeCommand.SetPadDock(options), attempted)
+    val command = LauncherBridgeCommand.SetPadDock(options)
+    return padDock.synchronize(options, user, SystemClock::elapsedRealtime, current) { attempted, onEffective ->
+      native.executeForProcess(context, command, attempted, onEffective)
     }
   }
 

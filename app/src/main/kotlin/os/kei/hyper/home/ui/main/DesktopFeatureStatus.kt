@@ -164,11 +164,18 @@ internal fun padDockRestartReason(
   now: Long,
   moduleVersion: Long,
   launcherNeedsRestart: Boolean = false,
+  isTabletDevice: Boolean = false,
 ): PadDockRestartReason {
   if (saved == null) return PadDockRestartReason.NONE
   val report = desktopRuntimeReport(runtime, now, moduleVersion) ?: return PadDockRestartReason.NONE
   val supported = report.supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK)
-  if (supported == false && saved.enabled && launcherNeedsRestart) return PadDockRestartReason.MODULE_UPDATE
+  if (isTabletDevice) {
+    return if (supported == false && launcherNeedsRestart) PadDockRestartReason.MODULE_UPDATE else PadDockRestartReason.NONE
+  }
+  if (saved.enabled && launcherNeedsRestart && (supported == false ||
+      (supported == true && report.acknowledgesLegacyClampedPadDock(saved)))) {
+    return PadDockRestartReason.MODULE_UPDATE
+  }
   val runningActive = report.isPadDockBootActive() ?: return PadDockRestartReason.NONE
   if (runningActive != saved.enabled) return PadDockRestartReason.PAD_DOCK
   val wantFloating = saved.enabled && saved.floatingDock
@@ -184,7 +191,8 @@ internal fun padDockRequiresRestart(
   now: Long,
   moduleVersion: Long,
   launcherNeedsRestart: Boolean = false,
-): Boolean = padDockRestartReason(saved, runtime, now, moduleVersion, launcherNeedsRestart) != PadDockRestartReason.NONE
+  isTabletDevice: Boolean = false,
+): Boolean = padDockRestartReason(saved, runtime, now, moduleVersion, launcherNeedsRestart, isTabletDevice) != PadDockRestartReason.NONE
 
 private fun DesktopFeatureStatus.isSettledAfterRestart(): Boolean =
   this != DesktopFeatureStatus.PENDING &&
@@ -218,11 +226,12 @@ internal fun isDockRestartSettled(
   if (previousLauncher != null && previousLauncher.first == pid && previousLauncher.second == startTicks) {
     return false
   }
-  if (padDockRequiresRestart(padState.saved, runtime, now, moduleVersion, launcherNeedsRestart)) {
+  if (padDockRequiresRestart(padState.saved, runtime, now, moduleVersion, launcherNeedsRestart, isTabletDevice)) {
     return false
   }
   val statuses = buildList {
-    add(desktopPadDockStatus(padState, runtime, inScope, now, moduleVersion, launcherNeedsRestart = launcherNeedsRestart))
+    add(desktopPadDockStatus(padState, runtime, inScope, now, moduleVersion,
+      launcherNeedsRestart = launcherNeedsRestart, isTabletDevice = isTabletDevice))
     add(desktopDockStatus(dockState, runtime, inScope, now, moduleVersion))
     add(desktopGlassStatus(glassState, runtime, glassInScope, now, moduleVersion))
     if (!isTabletDevice) {
@@ -247,6 +256,7 @@ internal fun desktopPadDockStatus(
   moduleVersion: Long,
   scopeChecking: Boolean = false,
   launcherNeedsRestart: Boolean = false,
+  isTabletDevice: Boolean = false,
 ): DesktopFeatureStatus {
   desktopUnresolvedScopeStatus(scopeChecking, state.saving, state.failed, runtime)?.let { return it }
   val report = desktopRuntimeReport(runtime, now, moduleVersion)
@@ -254,10 +264,10 @@ internal fun desktopPadDockStatus(
   if (inScope && supported == false && launcherNeedsRestart) return DesktopFeatureStatus.RESTART_REQUIRED
   desktopPreferenceStatus(inScope, state.unavailable, state.saving, state.failed, state.saved != null, supported)
     ?.let { return it }
-  if (padDockRequiresRestart(state.saved, runtime, now, moduleVersion, launcherNeedsRestart)) {
+  if (padDockRequiresRestart(state.saved, runtime, now, moduleVersion, launcherNeedsRestart, isTabletDevice)) {
     return DesktopFeatureStatus.RESTART_REQUIRED
   }
-  return desktopReceiverStatus(runtime, report, supported, report?.acknowledgesPadDock(state.saved) == true)
+  return desktopReceiverStatus(runtime, report, supported, report?.acknowledgesPadDock(state.saved, isTabletDevice) == true)
 }
 
 internal fun desktopPadRecentsStatus(

@@ -186,12 +186,25 @@ internal data class RuntimeStatusReport(
       supportsLauncherCapability(LauncherRuntimeCapabilities.CAROUSEL_IDLE) == true &&
       launcherCarouselIdleEnabled == enabled
 
-  fun acknowledgesPadDock(choice: os.kei.hyper.home.data.PadDockChoice?): Boolean {
-    if (choice == null || supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK) != true) return false
-    val legacyOptions = choice.options and PadDockOptions.FLOATING_BIT.inv()
-    return launcherPadDockOptions == choice.options ||
-      (supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK_FLOATING) != true &&
-        launcherPadDockOptions == legacyOptions)
+  fun acknowledgesPadDock(saved: os.kei.hyper.home.data.PadDockChoice?, isTabletDevice: Boolean = false): Boolean {
+    if (saved == null || launcherPadDockOptions == null ||
+      supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK) != true) return false
+    if (isTabletDevice) return PadDockOptions.recentCount(launcherPadDockOptions) == saved.recentCount
+    val expected = if (supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK_FLOATING) == true) {
+      saved.options
+    } else saved.options and PadDockOptions.FLOATING_BIT.inv()
+    return launcherPadDockOptions == expected
+  }
+
+  /** True when an older pre-1.25 launcher ACKed the legacy clamped recent count (3) for a saved 4..10 count. */
+  fun acknowledgesLegacyClampedPadDock(saved: os.kei.hyper.home.data.PadDockChoice?): Boolean {
+    if (saved == null || saved.recentCount <= PadDockOptions.DEFAULT_RECENT_COUNT ||
+      launcherPadDockOptions == null ||
+      supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK) != true) return false
+    val expected = if (supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK_FLOATING) == true) {
+      saved.options
+    } else saved.options and PadDockOptions.FLOATING_BIT.inv()
+    return launcherPadDockOptions == PadDockOptions.clampLegacyRecent(expected)
   }
 
   fun isPadDockBootActive(): Boolean? =

@@ -1,5 +1,7 @@
 package os.kei.hyper.home.xposed
 
+import os.kei.hyper.home.data.PadDockOptions
+import os.kei.hyper.home.ui.main.isTabletLauncherDevice
 import os.kei.hyper.home.status.RetirementSnapshot
 
 import android.content.Context
@@ -155,9 +157,10 @@ internal class LauncherIconRefreshRuntime(
           }
 
           override fun onReadPadDockBootstrapOptions(): Int? = try {
-            os.kei.hyper.home.data.PadDockPreferences.readChoice(
+            val choice = os.kei.hyper.home.data.PadDockPreferences.readChoice(
               xposed.getRemotePreferences(os.kei.hyper.home.data.PadDockPreferences.GROUP),
-            ).options
+            )
+            if (isTabletLauncherDevice()) PadDockOptions.forTablet(choice) else choice.options
           } catch (failure: Throwable) {
             logFailure("could not read Pad Dock bootstrap preferences", failure)
             null

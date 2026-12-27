@@ -311,23 +311,9 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
       }
     },
     isSettled = { previousLauncher ->
-      val app = getApplication<Application>()
-      val updatedAt = runCatching {
-        app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
-      }.getOrDefault(0L)
-      val ticksPerSecond = runCatching {
-        android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK)
-      }.getOrDefault(100L)
       val runtime = homeScreenRuntime.value
       val scope = framework.value
       val now = SystemClock.elapsedRealtime()
-      val needsUpdateRestart = launcherNeedsRestartAfterUpdate(
-        launcherStartTicks = runtime.report?.launcherStartTicks,
-        ticksPerSecond = ticksPerSecond,
-        moduleLastUpdateTimeMs = updatedAt,
-        nowWallMs = System.currentTimeMillis(),
-        nowElapsedMs = now,
-      )
       isDockRestartSettled(
         padState = desktopCoordinator.padDock.state.value,
         dockState = desktopCoordinator.dockGlass.state.value,
@@ -340,7 +326,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         isTabletDevice = isTabletLauncherDevice(),
         now = now,
         moduleVersion = BuildConfig.VERSION_CODE.toLong(),
-        launcherNeedsRestart = needsUpdateRestart,
+        launcherNeedsRestart = launcherNeedsRestart(runtime.report?.launcherStartTicks, now),
       )
     },
     refreshStatus = { refreshHomeScreenStatus() },
@@ -370,6 +356,23 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
 
   private val desktopStatusPollWake = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
+  private fun launcherNeedsRestart(startTicks: Long?, now: Long): Boolean {
+    val app = getApplication<Application>()
+    val updatedAt = runCatching {
+      app.packageManager.getPackageInfo(app.packageName, 0).lastUpdateTime
+    }.getOrDefault(0L)
+    val ticksPerSecond = runCatching {
+      android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK)
+    }.getOrDefault(100L)
+    return launcherNeedsRestartAfterUpdate(
+      launcherStartTicks = startTicks,
+      ticksPerSecond = ticksPerSecond,
+      moduleLastUpdateTimeMs = updatedAt,
+      nowWallMs = System.currentTimeMillis(),
+      nowElapsedMs = now,
+    )
+  }
+
   private fun desktopConfirmationPending(): Boolean {
     if (FrameworkConnection.service.value == null) return false
     val scope = framework.value
@@ -382,10 +385,12 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     val performance = desktopCoordinator.launcherPerformance.state.value
     val launcherInScope = scope.launcherLabelsInScope()
     val glassInScope = scope.launcherGlassInScope()
+    val tablet = isTabletLauncherDevice()
     return buildList {
       add(desktopDockStatus(desktopCoordinator.dockGlass.state.value, runtime, scope.dockGlassInScope(), now, version))
-      add(desktopPadDockStatus(desktopCoordinator.padDock.state.value, runtime, scope.dockGlassInScope(), now, version))
-      if (!isTabletLauncherDevice()) {
+      add(desktopPadDockStatus(desktopCoordinator.padDock.state.value, runtime, scope.dockGlassInScope(), now, version,
+        launcherNeedsRestart = launcherNeedsRestart(runtime.report?.launcherStartTicks, now), isTabletDevice = tablet))
+      if (!tablet) {
         add(desktopPadRecentsStatus(desktopCoordinator.padRecents.state.value, runtime, scope.dockGlassInScope(), now, version))
       }
       add(desktopGlassStatus(glass, runtime, glassInScope, now, version))

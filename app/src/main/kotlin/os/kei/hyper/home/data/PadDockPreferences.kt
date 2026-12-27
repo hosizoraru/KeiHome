@@ -39,7 +39,7 @@ internal enum class PadDockMarginBottom(val wireValue: Int, val offsetDp: Int) {
 @androidx.compose.runtime.Immutable
 internal data class PadDockChoice(
   val enabled: Boolean = false,
-  val recentCount: Int = 3,
+  val recentCount: Int = PadDockOptions.DEFAULT_RECENT_COUNT,
   val compactSpacing: Boolean = true,
   val showSearchIcon: Boolean = false,
   val showXiaoaiIcon: Boolean = false,
@@ -48,7 +48,7 @@ internal data class PadDockChoice(
   val marginBottom: PadDockMarginBottom = PadDockMarginBottom.SYSTEM,
 ) {
   init {
-    require(recentCount in 0..3)
+    require(recentCount in 0..PadDockOptions.MAX_RECENT_COUNT)
   }
 
   val options: Int get() = PadDockOptions.encode(this)
@@ -56,18 +56,22 @@ internal data class PadDockChoice(
 
 /**
  * Packed command 19 / Binder bootstrap word:
- * bit0=enabled, bits1..2=recentCount(0..3), bit3=compactSpacing,
+ * bit0=enabled, bits1..2 + bits12..13=recentCount(0..10), bit3=compactSpacing,
  * bit4=search, bit5=xiaoai, bits6..7=pillPadding(0=standard,1=compact,2=spacious,3=system),
  * bit8=floatingDock (boot-latched in-app Floating Dock, active only when bit0 is also set),
  * bits9..11=marginBottom(0=system,1=-8dp,2=-4dp,3=+4dp,4=+8dp,5=+12dp,6=+16dp,7=+20dp).
  */
 internal object PadDockOptions {
   const val FLOATING_BIT = 1 shl 8
-  private const val MAX_MASK = 0xfff
+  const val MAX_RECENT_COUNT = 10
+  const val DEFAULT_RECENT_COUNT = 3
+  const val RECENT_HIGH_MASK = 0x3 shl 12
+  private const val MAX_MASK = 0x3fff
 
   fun encode(choice: PadDockChoice): Int =
     (if (choice.enabled) 1 else 0) or
-      (choice.recentCount shl 1) or
+      ((choice.recentCount and 3) shl 1) or
+      (((choice.recentCount ushr 2) and 3) shl 12) or
       (if (choice.compactSpacing) 8 else 0) or
       (if (choice.showSearchIcon) 16 else 0) or
       (if (choice.showXiaoaiIcon) 32 else 0) or
@@ -75,13 +79,24 @@ internal object PadDockOptions {
       (if (choice.floatingDock) FLOATING_BIT else 0) or
       (choice.marginBottom.wireValue shl 9)
 
-  fun isValid(options: Int): Boolean = (options and MAX_MASK.inv()) == 0
+  fun recentCount(options: Int): Int =
+    ((options ushr 1) and 3) or (((options ushr 12) and 3) shl 2)
+
+  fun isValid(options: Int): Boolean =
+    (options and MAX_MASK.inv()) == 0 && recentCount(options) <= MAX_RECENT_COUNT
+
+  fun forTablet(choice: PadDockChoice): Int = encode(PadDockChoice(recentCount = choice.recentCount))
+
+  fun clampLegacyRecent(options: Int): Int =
+    if (recentCount(options) > DEFAULT_RECENT_COUNT) {
+      (options and RECENT_HIGH_MASK.inv()) or (DEFAULT_RECENT_COUNT shl 1)
+    } else options
 
   fun decode(options: Int): PadDockChoice? {
     if (!isValid(options)) return null
     return PadDockChoice(
       enabled = (options and 1) != 0,
-      recentCount = (options ushr 1) and 3,
+      recentCount = recentCount(options),
       compactSpacing = (options and 8) != 0,
       showSearchIcon = (options and 16) != 0,
       showXiaoaiIcon = (options and 32) != 0,
@@ -118,7 +133,8 @@ internal object PadDockPreferences {
     val rawMargin = (values[MARGIN_BOTTOM_KEY] as? Int)?.takeIf { it in 0..7 } ?: PadDockMarginBottom.SYSTEM.wireValue
     return PadDockChoice(
       enabled = values[KEY] as? Boolean ?: false,
-      recentCount = (values[RECENT_COUNT_KEY] as? Int)?.takeIf { it in 0..3 } ?: 3,
+      recentCount = (values[RECENT_COUNT_KEY] as? Int)
+        ?.takeIf { it in 0..PadDockOptions.MAX_RECENT_COUNT } ?: PadDockOptions.DEFAULT_RECENT_COUNT,
       compactSpacing = values[COMPACT_SPACING_KEY] as? Boolean ?: true,
       showSearchIcon = values[SHOW_SEARCH_KEY] as? Boolean ?: false,
       showXiaoaiIcon = values[SHOW_XIAOAI_KEY] as? Boolean ?: false,

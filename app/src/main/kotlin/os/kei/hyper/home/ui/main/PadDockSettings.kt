@@ -10,6 +10,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import os.kei.hyper.home.data.PadDockChoice
 import os.kei.hyper.home.data.PadDockMarginBottom
+import os.kei.hyper.home.data.PadDockOptions
 import os.kei.hyper.home.data.PadDockPillPadding
 import os.kei.hyper.home.data.PadDockPreferences
 import os.kei.hyper.home.status.FrameworkConnection
@@ -67,7 +68,7 @@ internal class PadDockSettings(
   }
 
   fun setRecentCount(count: Int) {
-    val clamped = count.coerceIn(0, 3)
+    val clamped = count.coerceIn(0, PadDockOptions.MAX_RECENT_COUNT)
     (state.value.pending ?: state.value.saved)?.let {
       if (it.recentCount != clamped) save(it.copy(recentCount = clamped))
     }

@@ -205,9 +205,9 @@ internal object NativeMonetSocketBroker {
       require(data.dataAvail() == 4 * Int.SIZE_BYTES) {
         "invalid bootstrap request length or descriptors"
       }
-      require(NativeMonetBrokerRequest.matchesBootstrap(
+      val requestKind = NativeMonetBrokerRequest.bootstrapKind(
         IntArray(4) { data.readInt() }, callerUid, callerPid, Process.myPid(), hasDescriptors,
-      )) { "invalid bootstrap request identity" }
+      ) ?: throw IllegalArgumentException("invalid bootstrap request identity")
       data.enforceNoDataAvail()
       val ownerContext = synchronized(lock) { context?.takeIf { accepting } }
         ?: return replyStatus(reply, STATUS_INACTIVE)
@@ -219,8 +219,11 @@ internal object NativeMonetSocketBroker {
         require(NativeMonetLauncherIdentity.resolve(ownerContext, false) == target) { "foreground user changed" }
         val options = readOptions() ?: return replyStatus(reply, STATUS_BUSY)
         require(os.kei.hyper.home.data.PadDockOptions.isValid(options)) { "invalid Pad Dock bootstrap options" }
+        val responseOptions = if (requestKind == NativeMonetBrokerRequest.BOOTSTRAP_LEGACY_KIND) {
+          os.kei.hyper.home.data.PadDockOptions.clampLegacyRecent(options)
+        } else options
         replyStatus(reply, 0)
-        reply.writeInt(options)
+        reply.writeInt(responseOptions)
         return true
       } finally {
         Binder.restoreCallingIdentity(token)
@@ -603,12 +606,22 @@ internal object NativeMonetBrokerRequest {
     words.size == 4 && words[0] == 0x334d484b && words[1] == 1 && words[2] == callerUid &&
       words[3] == 1 && callerUid >= 0 && callerPid > 0 && callerPid != serverPid
 
+  const val BOOTSTRAP_LEGACY_KIND = 2
+  const val BOOTSTRAP_EXTENDED_KIND = 4
+
+  fun bootstrapKind(
+    words: IntArray, callerUid: Int, callerPid: Int, serverPid: Int,
+    hasFileDescriptors: Boolean = false,
+  ): Int? = if (!hasFileDescriptors &&
+    words.size == 4 && words[0] == 0x334d484b && words[1] == 1 && words[2] == callerUid &&
+      (words[3] == BOOTSTRAP_LEGACY_KIND || words[3] == BOOTSTRAP_EXTENDED_KIND) &&
+      callerUid >= 0 && callerPid > 0 && callerPid != serverPid
+  ) words[3] else null
+
   fun matchesBootstrap(
     words: IntArray, callerUid: Int, callerPid: Int, serverPid: Int,
     hasFileDescriptors: Boolean = false,
-  ): Boolean = !hasFileDescriptors &&
-    words.size == 4 && words[0] == 0x334d484b && words[1] == 1 && words[2] == callerUid &&
-      words[3] == 2 && callerUid >= 0 && callerPid > 0 && callerPid != serverPid
+  ): Boolean = bootstrapKind(words, callerUid, callerPid, serverPid, hasFileDescriptors) != null
 
   fun matchesSearchCapsule(
     words: IntArray, callerUid: Int, callerPid: Int, serverPid: Int,

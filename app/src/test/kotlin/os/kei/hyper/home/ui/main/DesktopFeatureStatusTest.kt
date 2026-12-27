@@ -626,6 +626,59 @@ class DesktopFeatureStatusTest {
     val unsupported = runtime.copy(report = report.copy(launcherCapabilities = unsupportedCaps))
 
     val dirty = padFloating.copy(recentCount = 10, emptyRecentFallback = true)
+    val custom = dirty.copy(floatingTriggerPortraitMask = 0)
+    val legacy15 = runtime.copy(report = report.copy(
+      launcherCapabilities = activeFloatingCaps, launcherPadDockOptions = dirty.options, launcherPadDockTriggerZone = 0,
+    ))
+    val legacySchema22 = runtime.copy(report = report.copy(
+      launcherCapabilities = activeFloatingCaps, launcherPadDockOptions = dirty.options, launcherPadDockTriggerZone = null,
+    ))
+    assertEquals(PadDockRestartReason.MODULE_UPDATE, padDockRestartReason(custom, legacy15, now, version, true))
+    assertEquals(PadDockRestartReason.NONE, padDockRestartReason(custom, legacy15, now, version, false))
+    assertEquals(PadDockRestartReason.MODULE_UPDATE, padDockRestartReason(custom, legacySchema22, now, version, true))
+    assertEquals(DesktopFeatureStatus.PENDING,
+      desktopPadDockStatus(PadDockUiState(saved = custom), legacySchema22, true, now, version, launcherNeedsRestart = false))
+    val settledCustomReport = report.copy(
+      nativeState = NativeRuntimeState.READY,
+      launcherPid = 200,
+      launcherStartTicks = 900L,
+      launcherCapabilities = activeFloatingCaps,
+      launcherPadDockOptions = custom.options,
+      launcherPadDockTriggerZone = custom.triggerZoneWire,
+      dockGlassEnabled = false,
+      dockGlassCornerStyle = DockGlassChoice(enabled = false).options,
+      dockGlassPid = 200,
+      dockGlassStartTicks = 900L,
+      launcherGlassAvailable = true,
+      launcherGlassStyle = os.kei.hyper.home.data.LauncherGlassStyle.SYSTEM.nativeValue,
+      launcherPadRecentsEnabled = false,
+    )
+    assertTrue(isDockRestartSettled(
+      padState = PadDockUiState(saved = custom),
+      dockState = DockGlassUiState(saved = DockGlassChoice(enabled = false)),
+      glassState = LauncherGlassUiState(saved = os.kei.hyper.home.data.LauncherGlassStyle.SYSTEM),
+      padRecentsState = PadRecentsUiState(saved = os.kei.hyper.home.data.PadRecentsChoice(enabled = false)),
+      runtime = runtime.copy(report = settledCustomReport),
+      previousLauncher = 100 to 800L,
+      inScope = true,
+      glassInScope = true,
+      isTabletDevice = false,
+      now = now,
+      moduleVersion = version,
+    ))
+    assertFalse(isDockRestartSettled(
+      padState = PadDockUiState(saved = custom),
+      dockState = DockGlassUiState(saved = DockGlassChoice(enabled = false)),
+      glassState = LauncherGlassUiState(saved = os.kei.hyper.home.data.LauncherGlassStyle.SYSTEM),
+      padRecentsState = PadRecentsUiState(saved = os.kei.hyper.home.data.PadRecentsChoice(enabled = false)),
+      runtime = runtime.copy(report = settledCustomReport.copy(launcherPadDockTriggerZone = 0)),
+      previousLauncher = 100 to 800L,
+      inScope = true,
+      glassInScope = true,
+      isTabletDevice = false,
+      now = now,
+      moduleVersion = version,
+    ))
     val emptyFallbackOnly = padFloating.copy(recentCount = 3, emptyRecentFallback = true)
     val tablet = runtime.copy(report = report.copy(
       launcherCapabilities = LauncherRuntimeCapabilities.PAD_DOCK,

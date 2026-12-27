@@ -1510,12 +1510,14 @@ int main() {
         static_assert(kPadDockBrokerStatusRejected == 1);
         static_assert(kPadDockBrokerStatusBusy == 2);
         static_assert(kPadDockBrokerStatusInactive == 3);
+        assert(NextPadDockBootstrapKind(kPadDockBootstrapV4Kind, kPadDockBrokerStatusRejected) ==
+               kPadDockBootstrapV3Kind);
         assert(NextPadDockBootstrapKind(kPadDockBootstrapV3Kind, kPadDockBrokerStatusRejected) ==
                kPadDockBootstrapExtendedKind);
         assert(NextPadDockBootstrapKind(kPadDockBootstrapExtendedKind, kPadDockBrokerStatusRejected) ==
                kPadDockBootstrapLegacyKind);
         assert(NextPadDockBootstrapKind(kPadDockBootstrapLegacyKind, kPadDockBrokerStatusRejected) == 0);
-        for (int32_t kind : {kPadDockBootstrapV3Kind, kPadDockBootstrapExtendedKind,
+        for (int32_t kind : {kPadDockBootstrapV4Kind, kPadDockBootstrapV3Kind, kPadDockBootstrapExtendedKind,
                              kPadDockBootstrapLegacyKind}) {
             assert(NextPadDockBootstrapKind(kind, 0) == 0);
             assert(NextPadDockBootstrapKind(kind, kPadDockBrokerStatusBusy) == 0);
@@ -1532,7 +1534,9 @@ int main() {
         assert(kh_pad_dock_options == 0xfffu);
         assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x4fffu, 0u, {}), 11u));
         assert(kh_pad_dock_options == 0x4fffu);
+        // A well-formed zone still requires an installed Phase B and must fail atomically.
         assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x0fu, 1u, {}), 11u));
+        assert(kh_pad_dock_options == 0x4fffu && kh_pad_dock_floating_trigger_zone == 0u);
         assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x1cfu, 0u, {}), 12u));
         assert(kh_pad_dock_options == 0x1cfu);
         assert(kh_pad_dock_boot_active == 0u);  // Command 19 never flips boot_active mid-process.
@@ -1559,6 +1563,17 @@ int main() {
         assert(kh_dock_glass_revision == rev_before + 3u);
         assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x601du, 0u, {}), 15u));
         assert(kh_dock_glass_revision == rev_before + 3u);  // Unchanged bit-14 renewal does not bump.
+        assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x601du, 0x100000u, {}), 16u));
+        assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x601du, 0xfffffu, {}), 16u));
+        assert(kh_pad_dock_floating_trigger_zone == 0xfffffu);
+        // Simulate B14 latching bit 20 (blocked); committing a new zone or 0 atomically clears bit 20.
+        kh_pad_dock_floating_trigger_zone |= (1u << 20);
+        assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x601du, 0x078u, {}), 16u));
+        assert(kh_pad_dock_floating_trigger_zone == 0x078u);
+        kh_pad_dock_floating_trigger_zone |= (1u << 20);
+        assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x601du, 0u, {}), 16u));
+        assert(kh_pad_dock_floating_trigger_zone == 0u);
+        assert(kh_dock_glass_revision == rev_before + 3u);
         __atomic_store_n(&kh_pad_dock_installed, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_pad_dock_boot_active, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_pad_dock_floating_installed, 0u, __ATOMIC_RELEASE);

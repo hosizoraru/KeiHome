@@ -58,6 +58,57 @@ class NativeMonetClientTest {
     }
   }
 
+  @Test fun padDockZonesDowngradeBeforeEitherOptionExtension() {
+    val options = 0x6ffd
+    val request = NativeMonetProtocol.padDockRequest(options, 0xfffff)
+    val strip = NativeMonetProtocol.LEGACY_STRIP_TRIGGER_ZONE
+    val pad = NativeMonetProtocol.PAD_DOCK_CAPABILITY
+    val both = pad or NativeMonetProtocol.PAD_DOCK_FLOATING_CAPABILITY
+    val rejected = assertThrows(LegacyPadDockOptionsRejectedException::class.java) {
+      NativeMonetProtocol.exchangeOnEstablished(
+        ByteArrayInputStream(words(magic, 1, 1)), ByteArrayOutputStream(), both, request,
+      )
+    }
+    assertEquals(strip, rejected.nextStripMask)
+    val stripFallback = NativeMonetProtocol.nextPadDockLegacyStripMask(options, strip)
+    assertEquals(strip or 0x4000, stripFallback)
+    assertEquals(strip or 0x7000, NativeMonetProtocol.nextPadDockLegacyStripMask(0x2ffd, stripFallback))
+    assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(options, 0x100000) }
+    for ((caps, mask) in listOf(both to 0, both to strip, pad to 0)) {
+      val output = ByteArrayOutputStream()
+      var effective: PadDockWireState? = null
+      assertTrue(NativeMonetProtocol.exchangeOnEstablished(ByteArrayInputStream(ack()), output,
+        caps, request, legacyPadDockStripMask = mask, onEffectivePadDockOptions = { effective = it }))
+      val expected = PadDockWireState(if (caps == pad) 0x6efd else options, if (caps == both && mask == 0) 0xfffff else 0)
+      assertEquals(expected, effective)
+      assertArrayEquals(words(magic, 1, 19, expected.options, expected.triggerZone, 0), output.toByteArray())
+    }
+    // End-to-end PadDockLease downgrade: non-zero trigger zone rejected once by an older 15-bit launcher
+    // falls back to zone=0 while keeping bit 14 and recentCount=10 intact and recording the effective ACK.
+    val lease = PadDockLease()
+    val process = NativeMonetProcessIdentity(99, 500L)
+    var cachedMask = 0
+    val replies = listOf(words(magic, 1, 1), ack())
+    var replyIdx = 0
+    assertTrue(lease.synchronize(PadDockWireState(options, 0xfffff), 0, { 200L }, { true }) { attempted, onEffective ->
+      while (true) {
+        try {
+          assertTrue(NativeMonetProtocol.exchangeOnEstablished(
+            ByteArrayInputStream(replies[replyIdx++]), ByteArrayOutputStream(), both, request,
+            onWriteAttempt = attempted, legacyPadDockStripMask = cachedMask,
+            onEffectivePadDockOptions = onEffective,
+          ))
+          break
+        } catch (r: LegacyPadDockOptionsRejectedException) {
+          cachedMask = cachedMask or r.nextStripMask
+        }
+      }
+      process
+    })
+    assertEquals(strip, cachedMask)
+    assertEquals(PadDockWireState(options, 0), lease.acknowledged(process, 0, 200L))
+  }
+
   @Test fun padDockRetriesRejectedHighBitsOnFreshConnectionPerLauncherLifetime() {
     val legacyMasks = AtomicReference<Pair<NativeMonetProcessIdentity, Int>?>()
     val lease = PadDockLease()
@@ -74,7 +125,7 @@ class NativeMonetClientTest {
     ) {
       val process = NativeMonetProcessIdentity(42, start)
       val written = mutableListOf<ByteArray>()
-      lease.synchronize(targetOptions, 0, { 100L }, { true }) { attempted, onEffective ->
+      lease.synchronize(PadDockWireState(targetOptions, 0), 0, { 100L }, { true }) { attempted, onEffective ->
         var idx = 0
         while (true) {
           val mask = legacyMasks.get()?.takeIf { it.first == process }?.second ?: 0
@@ -103,7 +154,7 @@ class NativeMonetClientTest {
       sent.forEachIndexed { idx, opts ->
         assertArrayEquals(NativeMonetProtocol.padDockRequest(opts), written[idx])
       }
-      assertEquals(expected, lease.acknowledgedOptions(process, 0, 100L))
+      assertEquals(PadDockWireState(expected, 0), lease.acknowledged(process, 0, 100L))
     }
 
     // 14-bit launcher: rejects bit 14 once, ACKs 14-bit word on retry, remembers mask for process.

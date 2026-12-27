@@ -149,6 +149,11 @@ int main(int argc, char** argv) {
                         floating_why ? floating_why : "unknown");
                 return 1;
             }
+            const auto& b = sites.floating;
+            assert((b.dc_slot_word & 0xffc003ffu) == 0xf9400210u);
+            assert(b.hr_field_word == 0xb84d7210u || b.hr_field_word == 0xb84d3210u);
+            assert(b.rx_val_word == 0xb8413210u && b.rot_field_word == 0xb8447210u);
+            assert(b.tracker_field_word == 0xb8417210u && b.dims_field_word == 0xb8427210u);
             // Verify zero patch-site overlap among all resolved Phase A + Phase B sites.
             std::vector<size_t> all = {
                 sites.ctrl_to, sites.compute_show, sites.show_normal, sites.dispatch_tbnz,
@@ -165,9 +170,10 @@ int main(int argc, char** argv) {
                 sites.floating.skip_pre_start, sites.floating.start_app_mode,
                 sites.floating.dock_exists, sites.floating.has_floating, sites.floating.track_anim,
                 sites.floating.qs_horiz, sites.floating.qs_set, sites.floating.dock_gest,
+                sites.floating.tap_down, sites.floating.start_gest,
             };
             size_t phase_a_n = 31u;
-            size_t phase_b_n = 11u;
+            size_t phase_b_n = 13u;
             assert(sites.recommend_max == recent.recommend_max);
             assert(sites.check_tasks_changed == recent.check_tasks_changed);
             assert(sites.check_tasks_word == recent.check_tasks_word);
@@ -212,7 +218,12 @@ int main(int argc, char** argv) {
             for (size_t probe : {sites.floating.addon_init, sites.floating.create_window,
                                  sites.floating.safe_area, sites.floating.start_app_mode,
                                  sites.floating.has_floating, sites.floating.qs_horiz,
-                                 sites.floating.qs_set, sites.floating.dock_gest}) {
+                                 sites.floating.qs_set, sites.floating.dock_gest,
+                                 sites.floating.tap_down - 4u, sites.floating.tap_down,
+                                 sites.floating.tap_down + 8u, sites.floating.tap_down + 16u,
+                                 sites.floating.start_gest - 8u, sites.floating.start_gest - 4u,
+                                 sites.floating.start_gest, sites.floating.start_gest + 12u,
+                                 sites.floating.apply_density_ret + 4u, sites.floating.dock_gest + 8u}) {
                 uint32_t saved = 0;
                 memcpy(&saved, mem.data() + probe, 4);
                 uint32_t zero = 0u;
@@ -225,6 +236,21 @@ int main(int argc, char** argv) {
                 assert(!partial.floating);
                 assert(bad_fwhy != nullptr);
                 memcpy(mem.data() + probe, &saved, 4);
+            }
+            // Identical GestureSource pool loads at B15 must also fail-close Phase B.
+            {
+                uint32_t saved_norm[2]{};
+                memcpy(saved_norm, mem.data() + sites.floating.start_gest + 16u, 8);
+                memcpy(mem.data() + sites.floating.start_gest + 16u,
+                       mem.data() + sites.floating.start_gest + 4u, 8);
+                Arm64DartEntryIndex idx_dup(im);
+                const char* dup_why = nullptr;
+                const char* dup_fwhy = nullptr;
+                const PadDockSites partial = ResolvePadDock(idx_dup, &dup_why, &dup_fwhy);
+                assert(partial);
+                assert(!partial.floating);
+                assert(dup_fwhy != nullptr);
+                memcpy(mem.data() + sites.floating.start_gest + 16u, saved_norm, 8);
             }
 
             ++resolved;

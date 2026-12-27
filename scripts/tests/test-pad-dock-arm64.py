@@ -50,11 +50,16 @@ struct.pack_into("<Q", code, symbols["kh_pad_tablet_recent_ptr"], TABLET_ADDR)
 struct.pack_into("<Q", code, symbols["kh_pad_boot_ptr"], BOOT_ADDR)
 struct.pack_into("<Q", code, symbols["kh_pad_opts_ptr"], OPTS_ADDR)
 struct.pack_into("<Q", code, symbols["kh_pad_floating_boot_ptr"], FLOATING_BOOT_ADDR)
+ZONE_ADDR, DENSITY_RET = DATA + 0x20, 0x18400
+BLOCKED_BIT = 1 << 20
+struct.pack_into("<Q", code, symbols["kh_pad_zone_ptr"], ZONE_ADDR)
+struct.pack_into("<Q", code, symbols["kh_pad_density_ret"], DENSITY_RET)
 assert len(code) <= 4096, f"pad_dock_bridge exceeds 4 KiB page: {len(code)}"
 
 vm = uc.Uc(uc.UC_ARCH_ARM64, uc.UC_MODE_ARM)
 vm.mem_map(BASE, 0x20000)
 vm.mem_write(BASE, bytes(code))
+vm.mem_write(ZONE_ADDR, struct.pack("<I", 0))
 
 # Saved caller frame at STACK_TOP: [x29_caller, x30_caller=RET_PC]
 CALLER_FP = 0x22400
@@ -89,7 +94,7 @@ def run_to_label(entry: str, expected_label: str, regs=None, check_nzcv=True):
     # Preserved Dart ABI registers (x22/x26/x27/x28) never change.
     for k in (22, 26, 27, 28):
         assert vm.reg_read(getattr(arm, f"UC_ARM64_REG_X{k}")) == base_regs[k], (entry, k)
-    return {k: vm.reg_read(getattr(arm, f"UC_ARM64_REG_X{k}")) for k in (0, 1, 2, 3, 4, 15, 29, 30)}
+    return {k: vm.reg_read(getattr(arm, f"UC_ARM64_REG_X{k}")) for k in (0, 1, 2, 3, 4, 15, 16, 17, 26, 27, 28, 29, 30)}
 
 
 def run_return(entry: str, regs=None):
@@ -440,6 +445,138 @@ run_to_label("b10_qs_set", "b10_qs_set_fall", {1: FALSE_OBJ})
 run_to_label("b11_non_gest", "b11_non_gest_fall", {1: FALSE_OBJ})
 run_to_label("b12_vel_enabled", "b12_vel_enabled_fall", {2: FALSE_OBJ})
 
+# B3's density-derived cache must always receive stock height.
+set_state(1, 0x1FF, 1)
+vm.mem_write(STACK_TOP + 8, struct.pack("<Q", DENSITY_RET))
+run_to_label("b3_safe_area", "b3_safe_area_skip", {0: TRUE_OBJ}, check_nzcv=True)
+vm.mem_write(STACK_TOP + 8, struct.pack("<Q", RET_PC))
+
+for active in (0, 1):
+    set_state(1, 0x1FF, active)
+    for blocked in (0, 1):
+        vm.mem_write(ZONE_ADDR, struct.pack("<I", (0x078 | BLOCKED_BIT) if blocked else 0x078))
+        for value in (TRUE_OBJ, FALSE_OBJ):
+            normal = value == FALSE_OBJ and (not active or not blocked)
+            run_to_label("b15_start_gest", "b15_normal" if normal else "b15_fall", {0: value}, check_nzcv=True)
+            if active and blocked:
+                run_to_label("b3_safe_area", "b3_safe_area_skip", {0: value}, check_nzcv=True)
+                run_to_label("b4_skip_pre", "b4_skip_pre_check" if value == TRUE_OBJ
+                             else "b4_skip_pre_fall", {1: value}, check_nzcv=True)
+                run_to_label("b5_start_mode", "b5_start_mode_defer" if value == TRUE_OBJ
+                             else "b5_start_mode_fall", {1: value}, check_nzcv=True)
+                run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: value}, check_nzcv=True)
+
+# B14. Use distinct tagged objects and independent portrait/landscape masks.
+POINT, STATE, TRACKER, DIMS, DC, RX, MINT = range(0x65001, 0x6C001, 0x1000)
+DC_SLOT = FIELD_TABLE + 0x2F80
+vm.mem_write(STACK_TOP - 0x10, struct.pack("<Q", STATE))
+vm.mem_write(BASE + symbols["kh_pad_b14_dc_slot"], struct.pack("<I", 0xF9400210 | (0x2F80 << 7)))
+for field, offset in (("rot_field", 0x47), ("tracker_field", 0x17), ("dims_field", 0x27),
+                      ("rx_val", 0x13)):
+    vm.mem_write(BASE + symbols["kh_pad_b14_" + field], struct.pack("<I", 0xB8400210 | (offset << 12)))
+
+
+def tap(zone, rot, home, x, y, expected_allowed, *, active=1, dims=(100., 200.), mint=False, corrupt=None,
+        initial_blocked=None):
+    set_state(1, 0x1FF, active)
+    if initial_blocked is None:
+        initial_blocked = expected_allowed if active and zone != 0 else 0
+    vm.mem_write(ZONE_ADDR, struct.pack("<I", zone | (BLOCKED_BIT if initial_blocked else 0)))
+    vm.mem_write(POINT + 7, struct.pack("<dd", x, y))
+    vm.mem_write(STATE + 0x47, struct.pack("<I", MINT if mint else rot * 2))
+    vm.mem_write(MINT + 7, struct.pack("<q", rot))
+    vm.mem_write(STATE + 0x17, struct.pack("<I", TRACKER))
+    vm.mem_write(TRACKER + 0x27, struct.pack("<I", DIMS))
+    vm.mem_write(DIMS + 7, struct.pack("<dd", *dims))
+    vm.mem_write(DC_SLOT, struct.pack("<Q", DC))
+    vm.mem_write(DC + hr, struct.pack("<I", RX))
+    vm.mem_write(RX + 0x13, struct.pack("<I", (TRUE_OBJ if home else FALSE_OBJ) | 1))
+    if corrupt:
+        vm.mem_write(corrupt[0], struct.pack("<I", corrupt[1]))
+    regs = {0: POINT, 15: STACK_TOP - 0x40, 16: 123, 17: 456, 26: THREAD_PTR, 27: POOL_PTR, 28: 0}
+    out = run_to_label("b14_tap_down", "b14_resume", regs, check_nzcv=True)
+    assert all(out[r] == v for r, v in regs.items())
+    assert vm.reg_read(arm.UC_ARM64_REG_D0) == struct.unpack("<Q", struct.pack("<d", x))[0]
+    state_word = struct.unpack("<I", vm.mem_read(ZONE_ADDR, 4))[0]
+    actual_allowed = 0 if (state_word & BLOCKED_BIT) else 1
+    assert (state_word & 0xFFFFF) == zone, (hex(state_word), hex(zone))
+    assert actual_allowed == expected_allowed, (hex(zone), rot, home, x, y, corrupt, hex(state_word))
+
+
+for hr in (0xD3, 0xD7):
+    vm.mem_write(BASE + symbols["kh_pad_b14_hr_field"], struct.pack("<I", 0xB8400210 | (hr << 12)))
+    vm.ctl_flush_tb()
+    tap(0xFFFFF, 0, False, 0, 0, 1, active=0, initial_blocked=0)
+    tap(0, 0, False, 0, 0, 1, initial_blocked=0)
+    tap(0, 0, False, 0, 0, 1, initial_blocked=1)  # Defensive: stale bit 20 on zone 0 clears cleanly.
+    for rot in range(4):
+        width = 200 if rot % 2 else 100
+        for home in (False, True):
+            for mask in (0, 0x387, 0x303, 0x3FF, 0x007, 0x380):
+                zone = (mask << 10 | (mask ^ 1023)) if width == 100 else ((mask ^ 1023) << 10 | mask)
+                for i in range(-1, 12):
+                    pos = i * width / 10
+                    x, y = pos, 33
+                    # HyperOS adjustPointerEventPosition transforms only landscape rotations 1 and 3;
+                    # rotation 2 (upside-down portrait) keeps raw X unchanged under both home modes.
+                    if not home and rot == 1:
+                        x, y = 44, pos
+                    elif not home and rot == 3:
+                        x, y = 44, 200 - pos
+                    tap(zone, rot, home, x, y, mask >> min(9, max(0, i)) & 1, mint=bool(i % 2),
+                        dims=(200., 100.) if home else (100., 200.))
+            for bad in (math.nan, math.inf, -math.inf):
+                tap(0xFFFFF, rot, home, bad, bad, 1)
+    for bad in (0, -1, math.nan, math.inf):
+        tap(0xFFFFF, 0, False, 0, 0, 1, dims=(bad, 200.))
+        tap(0xFFFFF, 0, False, 0, 0, 1, dims=(100., bad))
+    for bad in (NULL_OBJ, SENTINEL_OBJ, 2):
+        for field in (STATE + 0x17, TRACKER + 0x27):
+            tap(0xFFFFF, 0, False, 0, 0, 1, corrupt=(field, bad))
+        if bad != 2:
+            tap(0xFFFFF, 0, False, 0, 0, 1, corrupt=(STATE + 0x47, bad))
+        for field in (DC_SLOT, DC + hr, RX + 0x13):
+            tap(1 << 10, 1, True, 100, 0, 0, corrupt=(field, bad))
+
+# B14 atomic CAS race test: concurrent CommitPadDockCommand replacing zone (to 0 or another zone)
+# between B14's initial load and its ldaxr must prevent B14 from latching stale bit 20.
+b14_start = BASE + symbols["kh_pad_b14_tap_down"]
+b14_end = BASE + symbols["kh_pad_b14_resume"]
+ldaxr_pc = None
+for off in range(symbols["kh_pad_b14_tap_down"], symbols["kh_pad_b14_resume"], 4):
+    w = struct.unpack_from("<I", code, off)[0]
+    if (w & 0xFFFFFC00) == 0x885FFC00:  # ldaxr wt, [xn]
+        ldaxr_pc = BASE + off
+        break
+assert ldaxr_pc is not None, "ldaxr missing in B14 CAS loop"
+for concurrent_zone in (0, 0x001):
+    set_state(1, 0x1FF, 1)
+    vm.mem_write(ZONE_ADDR, struct.pack("<I", 0xFFFFF))
+    vm.mem_write(POINT + 7, struct.pack("<dd", 50.0, 33.0))
+    vm.mem_write(STATE + 0x47, struct.pack("<I", 0))
+    vm.mem_write(STATE + 0x17, struct.pack("<I", TRACKER))
+    vm.mem_write(TRACKER + 0x27, struct.pack("<I", DIMS))
+    vm.mem_write(DIMS + 7, struct.pack("<dd", 100.0, 200.0))
+    injected = [False]
+
+    def _race_hook(uc_inst, address, size, user_data):
+        if not injected[0]:
+            injected[0] = True
+            uc_inst.mem_write(ZONE_ADDR, struct.pack("<I", concurrent_zone))
+
+    hook_id = vm.hook_add(uc.UC_HOOK_CODE, _race_hook, begin=ldaxr_pc, end=ldaxr_pc)
+    vm.ctl_flush_tb()
+    try:
+        regs = {0: POINT, 15: STACK_TOP - 0x40, 16: 123, 17: 456, 26: THREAD_PTR, 27: POOL_PTR, 28: 0}
+        run_to_label("b14_tap_down", "b14_resume", regs, check_nzcv=True)
+    finally:
+        vm.hook_del(hook_id)
+        vm.ctl_flush_tb()
+    assert injected[0]
+    assert struct.unpack("<I", vm.mem_read(ZONE_ADDR, 4))[0] == concurrent_zone
+vm.mem_write(ZONE_ADDR, struct.pack("<I", 0))
+print(f"pad_dock_bridge size={len(template)} bytes (limit 4096)")
+
 # --- 29-31 + bit-14 emptyRecentFallback bridges (calc_pre, calc_widen, calc_height, calc_hpad, calc_icon_clamp) ---
 EMPTY_FALLBACK_BIT = 1 << 14
 BOXED_DOUBLE_RAW = 0x66000
@@ -675,4 +812,4 @@ for screen_w in (360.0, 412.0):
                     assert math.isclose(cell_w, dock_cell_w, abs_tol=1e-3), (dock_cols, cell_w, dock_cell_w)
                     assert math.isclose(clamped_d6, icon_size, abs_tol=1e-9)
 
-print(f"Pad Dock ARM64 bridge Unicorn verification passed ({len(code)} bytes <= 4096, inert + phone + tablet + both hash layouts + 512 option states + 8 margin steps + empty-recent fallback)")
+print(f"Pad Dock ARM64 bridge Unicorn verification passed ({len(code)} bytes <= 4096, inert + phone + tablet + both hash layouts + trigger zones + 512 option states + 8 margin steps + empty-recent fallback)")

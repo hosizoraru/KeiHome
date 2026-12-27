@@ -52,6 +52,14 @@ class NativeMonetSocketBrokerTest {
 
     val validBootstrap = intArrayOf(0x334d484b, 1, 10141, 2)
     val validExtendedBootstrap = intArrayOf(0x334d484b, 1, 10141, 4)
+    val custom = os.kei.hyper.home.data.PadDockChoice(enabled = true, floatingDock = true,
+      floatingTriggerPortraitMask = 0x303, floatingTriggerLandscapeMask = 0x387)
+    assertEquals(PadDockWireState(custom.options, custom.triggerZoneWire), PadDockWireState(custom, false))
+    assertEquals(0, PadDockWireState(custom, true).triggerZone)
+    assertEquals(0, PadDockWireState(custom.copy(floatingDock = false), false).triggerZone)
+    val v4 = intArrayOf(0x334d484b, 1, 10141, 6)
+    assertEquals(6, NativeMonetBrokerRequest.bootstrapKind(v4, 10141, 17240, 8818))
+    assertFalse(NativeMonetBrokerRequest.matchesBootstrap(v4, 10141, 17240, 8818, hasFileDescriptors = true))
     val validV3Bootstrap = intArrayOf(0x334d484b, 1, 10141, 5)
     assertEquals(NativeMonetBrokerRequest.BOOTSTRAP_LEGACY_KIND,
       NativeMonetBrokerRequest.bootstrapKind(validBootstrap, 10141, 17240, 8818))

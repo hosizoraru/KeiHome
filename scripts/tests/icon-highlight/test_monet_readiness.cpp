@@ -119,14 +119,14 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex&, const char**, const char
     ++pad_dock_resolve_calls;
     return {};
 }
-bool InstallPadDock(const IconHighlightImage&, const PadDockSites&, uint32_t) { return false; }
+bool InstallPadDock(const IconHighlightImage&, const PadDockSites&, uint32_t, uint32_t) { return false; }
 uint32_t kh_pad_dock_tablet_installed = 0;
 int tablet_resolves = 0, tablet_installs = 0;
 PadDockRecentMaxSites ResolvePadDockRecentMax(const Arm64DartEntryIndex&, const char**) {
     ++tablet_resolves;
     return {4u};
 }
-bool FetchPadDockBootstrapConfig(uint32_t* options) { *options = 0x2004u; return true; }
+bool FetchPadDockBootstrapConfig(uint32_t* options, uint32_t*) { *options = 0x2004u; return true; }
 bool InstallPadDockRecentMax(const IconHighlightImage&, const PadDockRecentMaxSites& sites,
                              uint32_t options, bool fetched) {
     Check(sites && fetched && options == 0x2004u, "tablet receives authenticated recent count");

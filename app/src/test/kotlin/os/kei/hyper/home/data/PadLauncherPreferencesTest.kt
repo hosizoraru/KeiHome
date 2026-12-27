@@ -39,6 +39,23 @@ class PadLauncherPreferencesTest {
     }
   }
 
+  @Test fun floatingZonesKeepIndependentAllowedMasksAndDefaultToZeroOnWire() {
+    for (portrait in 0..0x3ff) {
+      val landscape = portrait xor 0x387
+      val wire = PadDockOptions.encodeTriggerZone(portrait, landscape)
+      assertEquals(portrait, PadDockOptions.decodeTriggerPortraitMask(wire))
+      assertEquals(landscape, PadDockOptions.decodeTriggerLandscapeMask(wire))
+    }
+    assertEquals(0, PadDockChoice().triggerZoneWire)
+    val off = PadDockChoice(enabled = true, floatingDock = true, floatingTriggerPortraitMask = 0)
+    assertEquals(0x3ff, PadDockOptions.effectiveTriggerZone(off))
+    assertEquals(0, PadDockOptions.effectiveTriggerZone(off, true))
+    assertEquals(0, PadDockOptions.effectiveTriggerZone(off.copy(enabled = false)))
+    assertEquals(0, PadDockOptions.effectiveTriggerZone(off.copy(floatingDock = false)))
+    assertThrows(IllegalArgumentException::class.java) { off.copy(floatingTriggerLandscapeMask = -1) }
+    assertThrows(IllegalArgumentException::class.java) { off.copy(floatingTriggerPortraitMask = 1024) }
+  }
+
   @Test fun padDockSaveReadAndFailureGuardWorkConsistently() = runTest {
     val remote = FakeSharedPreferences()
     assertEquals("theme_effects", PadDockPreferences.GROUP)
@@ -53,6 +70,8 @@ class PadLauncherPreferencesTest {
       floatingDock = true,
       marginBottom = PadDockMarginBottom.RAISE_12,
       emptyRecentFallback = true,
+      floatingTriggerPortraitMask = 0x303,
+      floatingTriggerLandscapeMask = 0x387,
     )
     PadDockPreferences.save(remote.preferences, custom)
     assertEquals(custom, PadDockPreferences.readConfirmed(remote.preferences))
@@ -72,6 +91,10 @@ class PadLauncherPreferencesTest {
 
   @Test fun padDockInvalidStoredValuesFallBackSafelyAndKeysTriggerListener() {
     val remote = FakeSharedPreferences()
+    remote.values[PadDockPreferences.FLOATING_TRIGGER_PORTRAIT_KEY] = -1
+    remote.values[PadDockPreferences.FLOATING_TRIGGER_LANDSCAPE_KEY] = 1024
+    assertTrue(PadDockPreferences.isPreferenceKey(PadDockPreferences.FLOATING_TRIGGER_PORTRAIT_KEY))
+    assertTrue(PadDockPreferences.isPreferenceKey(PadDockPreferences.FLOATING_TRIGGER_LANDSCAPE_KEY))
     remote.values[PadDockPreferences.RECENT_COUNT_KEY] = 99
     remote.values[PadDockPreferences.PILL_PADDING_KEY] = 99
     remote.values[PadDockPreferences.MARGIN_BOTTOM_KEY] = 99

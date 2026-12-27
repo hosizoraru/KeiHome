@@ -4,7 +4,7 @@ This document records the verified HyperOS 4 AI HD Icon pipeline and KeiHome's i
 
 ## Verified OEM Contract
 
-Audited against live ROM artifacts from `pandora` (Xiaomi 17 Pro, SM8850, `OS4.0.10.0`, `ThemeManager 11.6.2.2`, `11.6.7.0`, and `11.6.7.1`), `hongkong` (Phone AVD, SM8950, `OS4.0.100.1`, `ThemeManager 11.6.5.0` -> `11.6.7.0` -> `11.6.7.1`), and `yingtian` (Pad AVD, XRING O3, `OS4.0.100.1`, `ThemesPad 91.3.0.0-HD`).
+Audited against live ROM artifacts from `pandora` (Xiaomi 17 Pro, SM8850, `OS4.0.10.0`, `ThemeManager 11.6.2.2`, `11.6.7.0`, and `11.6.7.1`), `hongkong` (Phone AVD, SM8950, `OS4.0.100.1`, `ThemeManager 11.6.5.0` -> `11.6.7.0` -> `11.6.7.1`), `yingtian` (Pad AVD, XRING O3, `OS4.0.100.1`, `ThemesPad 91.3.0.0-HD`), and five retained Fold APKs (`ThemesFold 80.8.4.0`–`81.0.3.0`, audited offline via DexSQL + `PathClassLoader`).
 
 1. **Single system feature gate**:
    - `ThemeManager` (`MiuiAiHdIconUtils.f7l8(Context)`), `miui.content.res.IconCustomizer.isAiHdIconSupported()`, and `PackageManagerServiceImpl` all query `miui.os.HyperOSCustFeatureResolve.getBoolean("support_ai_hd_icon", false)` -> Binder to `system_server`'s `com.miui.server.HyperOSCustFeatureResolveServer.getCustResolveBooleanFeature(String, boolean)`.
@@ -18,7 +18,7 @@ Audited against live ROM artifacts from `pandora` (Xiaomi 17 Pro, SM8850, `OS4.0
 3. **Storage & trigger rules**:
    - Generated icons are stored as `268×268` PNGs under `/data/system/theme/ai_icon/<packageName>.png`.
    - OEM triggers `IMiuiModIcon.genAIHDIcon(pkg)` (`com.android.thememanager.service.MiuiModIconService`, protected by `miui.permission.USE_INTERNAL_GENERAL_API`) only on app install/update; existing installed apps are not backfilled automatically.
-   - Eligible apps (`MiuiAiHdIconManager.d2ok()`, verified identical across ThemeManager `11.6.2.2`, `11.6.5.0`, `11.6.7.0`, `11.6.7.1`, and `ThemesPad 91.3.0.0-HD` — all 163 `aiicon`/`iconisr` methods and the 38-package hardcoded blacklist `a9` are unchanged):
+   - Eligible apps (`MiuiAiHdIconManager.d2ok()`, verified identical across ThemeManager `11.6.2.2`..`11.6.7.1`, `ThemesPad 91.3.0.0-HD`, and `ThemesFold 80.8.6.0`–`81.0.3.0` where `MiuiAiHdIconManager` is R8-renamed to `aiicon.ld6` while keeping `MiuiAiHdIconUtils`, `MiuiModIconService`, SharedPreferences keys, and the 38-package hardcoded blacklist unchanged; absent on pre-AI `ThemesFold 80.8.4.0`):
      1. `lvui(pkg)` — not in the 38-package hardcoded blacklist (`a9`), `ai_hd_icon_cloud` / `cloudBlacklist` (`oc()`), or `ai_hd_icon` / `secretCodeBlacklist` (`r()`).
      2. `dd(pkg)` — `sourceDir.startsWith("/data/app/")`, `(flags & FLAG_SYSTEM) == 0`, and `(flags & FLAG_UPDATED_SYSTEM_APP) == 0`.
      3. `eqxt(pkg)` — not opted out via `com.xiaomi.ALLOW_SYSTEM_HD_ICON=false`.
@@ -27,7 +27,9 @@ Audited against live ROM artifacts from `pandora` (Xiaomi 17 Pro, SM8850, `OS4.0
      - If `IMiuiModIcon.genAIHDIcon(pkg)` returns `-3` (`undo`), OEM also deletes any existing `/data/system/theme/ai_icon/<pkg>.png` via `cdj(pkg)`. KeiHome returns `skippedPackages` over IPC, records them per `(packageName, longVersionCode)` so ineligible apps drop out of "Eligible" immediately, and disables regeneration on previously generated apps whose current APK no longer passes `d2ok()`.
 4. **Two critical OEM bytecode pitfalls addressed by KeiHome**:
    - **G/B channel swap in `IconIsrPlugin.convertToBitmap`**: OEM `processForBitmap` packs `(v4 << 8) | v6` (swapping green and blue). KeiHome's `ThemeAiIconUpscaler` invokes `MiuiAiHdIconUtils.q(ByteBuffer)` (`processForBuffer`, `192×192×3` float32 sRGB -> `768×768×3` float32 sRGB) directly and performs linear-light area downscaling + original alpha merging on CPU, preserving exact RGB channels.
-   - **`CountDownLatch` stall in `MiuiAiHdIconUtils.g()`**: If `f7l8(Context)` (`support_ai_hd_icon`) returns `false`, `g()` skips initializing `IconIsrAbility` and never counts down latch `p`, causing every subsequent `q()` call to block 1000 ms and fail with `UnsatisfiedLinkError`. `ThemeAiIconUpscaler` checks `f7l8(Context)` upfront and fails fast, and the UI gates third-party pack enhancement on `isGenerationReady`.
+   - **`CountDownLatch` stall in `MiuiAiHdIconUtils.g()`**: If `f7l8(Context)` (`support_ai_hd_icon`) returns `false`, `g()` skips initializing `IconIsrAbility` and never counts down latch `p`, causing every subsequent `q()` call to block 1000 ms and fail with `UnsatisfiedLinkError`. `ThemeAiIconUpscaler` requires `isFeatureSupported` (`f7l8(Context)`) to be non-null (failing closed if absent or ambiguous), checks it upfront before loading the model, caches resolved hits via `SoftReference` and absent-class misses (`null`) per `ClassLoader` in a `WeakHashMap` (avoiding repeated failed lookups on pre-AI builds such as Fold `80.8.4.0`), and the UI gates third-party pack enhancement on `isGenerationReady`.
+5. **Pre-AI ThemeManager builds (e.g. Fold `80.8.4.0`)**:
+   - `ThemesFold 80.8.4.0` (`80840`) ships neither `MiuiModIconService` nor `com.android.thememanager.aiicon.*`. `AiHdIconSystemRuntime` therefore enforces a strict fail-closed `canUnlock` gate (`cachedServiceAvailable == true`, never allowing `null` cold-start state to unlock `support_ai_hd_icon`), probes `MiuiModIconService` via `probeServiceAvailability(context)` under `Binder.clearCallingIdentity()` outside its lock (triggered from `SystemServerReceiverHost.startMonitors` when `aiHdIconReady`), and resets `cachedServiceAvailable = null` on `stop()` so API 102 hot reloads always re-verify the installed Themes APK.
 
 ## KeiHome Architecture
 

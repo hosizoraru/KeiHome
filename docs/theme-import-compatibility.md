@@ -15,24 +15,31 @@ production does not select a contract by an OEM version number.
 | 11.6.7.0 / 11670 | Phone | `.artifacts/inputs/themes/Themes-11670.apk` | `c4745e92cfac5c3c6a020cc606429da4c9e2cca197f6fa94d4cbab7d03faa36c` | 13 / 13 (+ AI utils) |
 | 11.6.7.1 / 11671 | Phone | `.artifacts/inputs/themes/Themes-11671.apk` | `723d7237323283c2e2bbbba46b67c9aee224b32476d559e0690ba85291ba00f6` | 13 / 13 (+ AI utils) |
 | 91.3.0.0-HD / 91300 | Pad | `.artifacts/inputs/themes/ThemesPad-91300.apk` | `77e5f4ea358b1e094c654c483a787fcdebcf0ff011b80ab87069d1b3f8f58d75` | 13 / 13 (+ AI utils) |
+| 80.8.4.0 / 80840 | Fold | `.artifacts/inputs/themes/ThemesFold-80840.apk` | `1507b6bb0a775f8b34ae73f67097eb723aa33c6c90cfa6d66f343184f4bc844d` | 13 / 13 (no AI utils) |
+| 80.8.6.0 / 80860 | Fold | `.artifacts/inputs/themes/ThemesFold-80860.apk` | `413c16ab3a67fb0726fd1fe1f616954297225db0aa645f9bffb7f77931d780d1` | 13 / 13 (+ AI utils) |
+| 80.8.9.1 / 80891 | Fold | `.artifacts/inputs/themes/ThemesFold-80891.apk` | `0d8540989653e32131cc189581780dbbd2e35e43e0cb75fdc6311791320391ba` | 13 / 13 (+ AI utils) |
+| 80.9.6.0 / 80960 | Fold | `.artifacts/inputs/themes/ThemesFold-80960.apk` | `a70c21fa153194130bbe9f91854300304dacd085299888095cbab9fd2e8a3b7c` | 13 / 13 (+ AI utils) |
+| 81.0.3.0 / 81030 | Fold | `.artifacts/inputs/themes/ThemesFold-81030.apk` | `9784d11ad1e0d47e969470ef49ac0a59c8a5b98a1a41a32b4019b3a6eac16298` | 13 / 13 (+ AI utils) |
 
-All nine retained APK signatures verify with the same MIUI certificate SHA-256:
+All fourteen retained APK signatures verify with the same MIUI certificate SHA-256:
 `c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`.
 
 ## Production contract
 
-`ThemeImportProfile` uses DexKit method signatures, string anchors and verified
-call relationships to resolve rights, apply, detailReady, validate, parent,
-inner, registry, iconContext, controllerManager, lookup and appContext.
-It rejects missing or ambiguous roles. The cached result belongs to the exact
-installed APK path and DEX/Manifest identities; an APK replacement invalidates
-the old identity. Reflection checks the resolved methods in the host loader.
+`ThemeImportProfile` uses DexKit structural method signatures, call-graph
+relationships, and string anchors (`theme-import-roles-v4:`) to resolve all 13
+roles (`rights`, `downloadRights`, `apply`, `removeObserver`, `detailReady`,
+`validate`, `parent`, `inner`, `registry`, `iconContext`, `controllerManager`,
+`lookup`, and `appContext`) without hardcoding obfuscated internal class names
+or OEM version tables. It rejects missing or ambiguous roles, verifies the full
+`HostContract` (classloader identity, constructors, and `LiveData`/`Observer`
+signatures) eagerly in the host loader, and invalidates cached entries when the
+installed APK identity or contract verification fails.
 
-The 33 actual method definitions across these fixtures have identical role
-descriptors, access flags, instruction counts and raw instruction streams.
-The existing production resolver therefore covers the new fixture without a
-version-specific branch or a broader, less selective matcher. This is evidence
-for these fixtures, not a promise that every future APK has the same contract.
+Across all fourteen retained fixtures—including fully R8-obfuscated Fold
+builds—the structural resolver covers every fixture without a version-specific
+branch or a broader, less selective matcher. This is evidence for these
+fixtures, not a promise that every future APK has the same contract.
 
 ## Repeatable device diagnostics
 
@@ -375,3 +382,69 @@ SHA-256 `723d7237323283c2e2bbbba46b67c9aee224b32476d559e0690ba85291ba00f6`, MIUI
     `ThemeRuntimeDataProvider` with zero theme or layout mutation. Note: end-to-end MTZ import +
     auto-apply mutation was not re-triggered on `hongkong` or `pandora` to preserve existing active
     icon packs.
+
+## Themes Fold 80.8.4.0–81.0.3.0 (80840–81030) theoretical adaptation & 14-version v4 verification (December 27)
+
+DexSQL inspection of five Xiaomi Fold `com.android.thememanager` APKs (`80.8.4.0/80840`,
+`80.8.6.0/80860`, `80.8.9.1/80891`, `80.9.6.0/80960`, and `81.0.3.0/81030`; all
+`minSdkVersion=34`, `targetSdkVersion=35`, `compileSdkVersion=35`, MIUI signing cert
+`c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`, archived under
+`.artifacts/inputs/themes/ThemesFold-*.apk`) revealed aggressive R8 class-name obfuscation
+relative to Phone/Pad builds and drove a structural resolver rewrite (`theme-import-roles-v4:`):
+
+- **Fold R8 obfuscation findings**:
+  - Seventeen internal ThemeManager classes (`ResourceRightsHelper`, `ResourceApplyHelper`,
+    `DrmService`, `GettingRightsResponse`, `ResourceContext`, `NewResourceContext`,
+    `ResourceHelper`, `ResourceContextManager`, `AppInnerContext`, `ThemeController`,
+    `ResourceDataManager`, `MemoryDataManager`, `AppContextManager`, `ApplyValidateThemeTask`,
+    etc.) plus `androidx.lifecycle.MutableLiveData` (`androidx.lifecycle.fti`) and
+    `androidx.lifecycle.Observer` (`androidx.lifecycle.jp0y`) are renamed across all five Fold
+    builds.
+  - Stable kept anchors across all 14 builds include `Resource`, `RelatedResource`,
+    `ResourceResolver`, `ApplyThemeInfo`, `ThemeStatus`, `ThemeDetailActivity`, `ThemePCService`,
+    `IThemePCService$Stub` (opcodes `2`/`5`/`6`), `ThemeProvider`, `ThemeRuntimeDataProvider`,
+    `androidx.lifecycle.LiveData`, `ResourceContext.{getNewResourceContext,setNewResourceContext,getResourceCode}`,
+    and (on `80.8.6.0`–`81.0.3.0`) `MiuiAiHdIconUtils` & `MiuiModIconService`.
+  - Fold `80.8.4.0` (`80840`) predates AI HD Icons entirely (no `aiicon`/`iconisr` classes or
+    `MiuiModIconService`), exposing a cold-start fail-open condition in `AiHdIconSystemRuntime`
+    that is now fixed fail-closed (see `docs/ai-hd-icons.md`).
+- **Structural `theme-import-roles-v4:` resolver & eager `HostContract`**:
+  - `ThemeImportProfile.inspect()` replaces hardcoded internal class names with DexKit 2.3.1
+    `searchPackages(...)` + exact-package checks, pure-metadata parameter-type queries (avoiding
+    full-APK `kMethodUsingString` warmup), direct call-graph propagation from `rights.invokes`
+    (`parent`, `controllerManager`) and `apply.invokes` (`iconContext`, `registry`, `inner`), and
+    forward `ThemeDetailActivity` `"ViewLocalResource"` resolution for `lookup`.
+  - `ThemeImportProfile.verifyContract(loader)` eagerly validates all 13 reflected methods via
+    `HostDescriptorReflector`, verifies all 15 host classes belong to the host `ClassLoader`,
+    resolves declared constructors (`ThemeController`, `ResourceResolver`,
+    `GettingRightsResponse`, `ThemeStatus`, `MutableLiveData`) with `isAccessible = true` for
+    package-private R8 types, and resolves `LiveData.observe` plus the single-abstract-method
+    `Observer` callback method.
+  - `ThemeIconImportRuntime`, `ThemeConvertedGuard`, `ConvertedIconGrants`, and
+    `NativeIconAutoApply` consume `HostContract` directly with zero hardcoded obfuscated class
+    names. `ThemeIconImportRuntime` initializes `contract`/`grants` eagerly in its constructor
+    and opens `HookGroup(xposed, oldHooks)` before preflight so API 102 hot-reload failures roll
+    back cleanly. `ThemeImportProfile.resolveInstalled()` also runs `validateContract` before
+    accepting cached entries or persisting fresh ones, preventing poisoned caches from sticking in
+    diagnostic mode.
+- **Verification & theoretical scope**:
+  - **Local JVM & R8 Release**: targeted unit tests (`ThemeImportProfileCacheTest`,
+    `NativeIconAutoApplyTest` with separate-package obfuscated `FoldHost` fixture,
+    `ThemeAiIconUpscalerTest`, `AiHdIconServiceAvailabilityTest`) plus `:app:assembleRelease`
+    (`minifyReleaseWithR8`, `lintVitalRelease`, `verifyReleaseBuiltinIconStore`) all passed.
+  - **14-version instrumentation on `hongkong` (`emulator-5584`, `OS4.0.100.1`, SDK 37)**:
+    Fold APKs were staged **read-only** as fixtures and **never installed** on Phone/Pad devices.
+    `ThemeImportProfileDeviceTest` passed `OK (2 tests)` across all 14 APKs (`8` Phone + `1` Pad
+    HD + `5` Fold), resolving `13 / 13` roles and passing `verifyContract(loader)`,
+    `ThemePCService.onBind`, and `ApplyValidateThemeTask` field checks on every APK (`aiUtils=false`
+    on `80.8.4.0`, `true` on the other 13), while rejecting an unrelated APK.
+    `ThemeProviderInputStreamDeviceTest` passed `OK (7 tests)`.
+  - **Minified Release API 102 hot reload & live `v4` cache migration (`hongkong`)**:
+    Deployed Release `124001470 -> 124001471` via `deploy-hyperos-avd.py` (`9 / 9` observed
+    targets succeeded, `failed=0, unknown=0`, critical PIDs preserved, `tombstones delta == 0`).
+    Waking live `com.android.thememanager` `11.6.7.1` (PID `18445`) rebuilt `fast-identity-v1.json`
+    to `theme-import-roles-v4:` (`Loaded 13 method roles in 675ms`,
+    `Installed private Themes import and converted-icon approval hooks`).
+  - **Boundary note**: Fold adaptation is **theoretical**—verified via DexSQL bytecode audit,
+    isolated `PathClassLoader` contract reflection on all five Fold APKs, and separate-package
+    obfuscated JVM tests, without live execution on physical Xiaomi Fold hardware.

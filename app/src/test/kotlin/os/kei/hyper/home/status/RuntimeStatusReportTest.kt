@@ -48,7 +48,7 @@ class RuntimeStatusReportTest {
 
   @Test fun padDockReceiptAndBootActiveCapabilityAreStrictAndSchema17Safe() {
     val choice = os.kei.hyper.home.data.PadDockChoice(
-      enabled = true, recentCount = 2, compactSpacing = false, showSearchIcon = true, showXiaoaiIcon = false,
+      enabled = true, recentCount = 10, compactSpacing = false, showSearchIcon = true, showXiaoaiIcon = false,
       pillPadding = os.kei.hyper.home.data.PadDockPillPadding.SPACIOUS,
       floatingDock = true,
     )
@@ -64,7 +64,7 @@ class RuntimeStatusReportTest {
     assertEquals(false, decodedInactive.isPadDockBootActive())
     assertEquals(false, decodedInactive.isPadDockFloatingBootActive())
 
-    // Legacy resident launcher without PAD_DOCK_FLOATING still ACKs stripped bits 0..7.
+    // Legacy resident launcher without PAD_DOCK_FLOATING still ACKs with bit 8 stripped.
     val legacyBoot = ready.copy(
       launcherCapabilities = LauncherRuntimeCapabilities.PAD_DOCK or LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE,
       launcherPadDockOptions = choice.options and os.kei.hyper.home.data.PadDockOptions.FLOATING_BIT.inv(),
@@ -90,7 +90,22 @@ class RuntimeStatusReportTest {
       LauncherRuntimeCapabilities.PAD_DOCK or LauncherRuntimeCapabilities.PAD_DOCK_FLOATING or
         LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE,
     ))
-    assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|') + "|4096"))
+    val tablet = inactiveBoot.copy(launcherPadDockOptions = os.kei.hyper.home.data.PadDockOptions.forTablet(choice))
+    assertTrue(tablet.acknowledgesPadDock(choice, isTabletDevice = true))
+    assertFalse(tablet.copy(launcherCapabilities = 0).acknowledgesPadDock(choice, isTabletDevice = true))
+    assertFalse(tablet.acknowledgesPadDock(choice))
+    assertFalse(tablet.acknowledgesPadDock(choice.copy(recentCount = 3), isTabletDevice = true))
+    val legacyClamped = activeBoot.copy(
+      launcherPadDockOptions = os.kei.hyper.home.data.PadDockOptions.clampLegacyRecent(choice.options),
+    )
+    assertTrue(legacyClamped.acknowledgesLegacyClampedPadDock(choice))
+    assertFalse(activeBoot.acknowledgesLegacyClampedPadDock(choice))
+    assertFalse(legacyClamped.acknowledgesLegacyClampedPadDock(choice.copy(recentCount = 3)))
+    assertFalse(legacyClamped.copy(launcherPadDockOptions = choice.copy(compactSpacing = true).options)
+      .acknowledgesLegacyClampedPadDock(choice))
+    for (invalid in listOf(0x2006, 0x3fff, 0x4000)) {
+      assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|') + "|$invalid"))
+    }
     assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|')))
   }
 

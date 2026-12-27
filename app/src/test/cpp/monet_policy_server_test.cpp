@@ -1506,7 +1506,14 @@ int main() {
         assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x0fu, 0u, {}), 10u));
         __atomic_store_n(&kh_pad_dock_installed, 1u, __ATOMIC_RELEASE);
         assert(InstalledCapabilities() == kNativePadDockCapability);
-        assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x1000u, 0u, {}), 11u));
+        assert(kNativePadDockDefaultOptions == 0xeu && kNativePadDockLiveMask == 0x3efeu);
+        for (uint32_t count = 0; count < 16; ++count) {
+            const uint32_t opts = ((count & 3u) << 1u) | ((count >> 2u) << 12u);
+            assert(DecodePadDockRecentCount(opts) == count);
+            assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, opts, 0u, {}), 11u) == (count <= 10u));
+        }
+        for (uint32_t invalid : {0x3fffu, 0x4000u})
+            assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, invalid, 0u, {}), 11u));
         assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0xfffu, 0u, {}), 11u));
         assert(kh_pad_dock_options == 0xfffu);
         assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x0fu, 1u, {}), 11u));
@@ -1529,11 +1536,31 @@ int main() {
         assert(kh_dock_glass_revision == rev_before + 1u);
         assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x1du, 0u, {}), 14u));
         assert(kh_dock_glass_revision == rev_before + 1u);  // Unchanged renewal does not bump revision.
+        assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x201du, 0u, {}), 15u));
+        assert(kh_dock_glass_revision == rev_before + 2u);
         __atomic_store_n(&kh_pad_dock_installed, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_pad_dock_boot_active, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_pad_dock_floating_installed, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_pad_dock_floating_boot_active, 0u, __ATOMIC_RELEASE);
-        __atomic_store_n(&kh_pad_dock_options, 0u, __ATOMIC_RELEASE);
+        kh_pad_dock_options = kNativePadDockDefaultOptions;
+        kh_pad_dock_tablet_installed = 1u;
+        kh_launcher_labels_installed = 1u;
+        const auto labels = kh_launcher_label_revision;
+        const auto caps = GreetingCapabilities();
+        assert(caps & kNativePadDockCapability);
+        assert(!(caps & (kNativePadDockActiveCapability | kNativePadDockFloatingCapability |
+                         kNativePadDockFloatingActiveCapability)));
+        // Cold-boot tablet receiving default 3 (0xe) activates tracking without a spurious refresh;
+        // changing to 6 (0x200c) bumps once, and repeating 6 does not bump again.
+        assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0xeu, 0u, {}), 16u));
+        assert(kh_pad_dock_tablet_recent_active && kh_launcher_label_revision == labels);
+        for (uint32_t opts : {0x200cu, 0x200cu})
+            assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, opts, 0u, {}), 16u));
+        assert(kh_launcher_label_revision == labels + 1u);
+        assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0xeu, 0u, {}), 16u));
+        assert(kh_launcher_label_revision == labels + 2u);
+        kh_pad_dock_tablet_installed = kh_pad_dock_tablet_recent_active = 0u;
+        kh_pad_dock_options = kNativePadDockDefaultOptions;
     }
     {
         InstalledFlagSnapshot flags;

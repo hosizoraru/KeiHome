@@ -13,12 +13,21 @@ class PadLauncherPreferencesTest {
   @Test fun padDockDefaultsAndWireEncodingRoundTripEveryValidCombination() {
     assertEquals(PadDockChoice(), PadDockPreferences.readChoice(null))
     assertEquals(0 or (3 shl 1) or 8, PadDockChoice().options)
-    for (opts in 0..4095) {
+    for (opts in 0..0x3fff) {
+      val count = ((opts ushr 1) and 3) or ((opts ushr 10) and 12)
+      if (count > 10) {
+        assertFalse(PadDockOptions.isValid(opts))
+        assertNull(PadDockOptions.decode(opts))
+        continue
+      }
       assertTrue(PadDockOptions.isValid(opts))
       val decoded = requireNotNull(PadDockOptions.decode(opts))
       assertEquals(opts, decoded.options)
+      assertEquals(count, decoded.recentCount)
+      assertEquals(PadDockChoice(recentCount = count).options, PadDockOptions.forTablet(decoded))
+      assertEquals(decoded.copy(recentCount = count.coerceAtMost(3)).options, PadDockOptions.clampLegacyRecent(opts))
     }
-    for (invalid in listOf(-1, 4096, 8192, 0x10000, Int.MIN_VALUE, Int.MAX_VALUE)) {
+    for (invalid in listOf(-1, 0x4000, 0x10000, Int.MIN_VALUE, Int.MAX_VALUE)) {
       assertFalse(PadDockOptions.isValid(invalid))
       assertNull(PadDockOptions.decode(invalid))
     }
@@ -30,7 +39,7 @@ class PadLauncherPreferencesTest {
     assertEquals(PadDockChoice(), PadDockPreferences.readConfirmed(remote.preferences))
     val custom = PadDockChoice(
       enabled = true,
-      recentCount = 2,
+      recentCount = 10,
       compactSpacing = false,
       showSearchIcon = true,
       showXiaoaiIcon = true,

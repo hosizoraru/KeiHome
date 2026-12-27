@@ -10,6 +10,7 @@ import os.kei.hyper.home.data.DockGlassCornerStyle
 import os.kei.hyper.home.data.LauncherGlassStyle
 import os.kei.hyper.home.data.LauncherLabelMode
 import os.kei.hyper.home.data.PadDockChoice
+import os.kei.hyper.home.data.PadDockOptions
 import os.kei.hyper.home.status.NativeRuntimeDiagnostic
 import os.kei.hyper.home.status.LauncherRuntimeCapabilities
 import os.kei.hyper.home.status.NativeRuntimeState
@@ -624,6 +625,30 @@ class DesktopFeatureStatusTest {
     val activeFloating = runtime.copy(report = report.copy(launcherCapabilities = activeFloatingCaps))
     val unsupported = runtime.copy(report = report.copy(launcherCapabilities = unsupportedCaps))
 
+    val dirty = padFloating.copy(recentCount = 10)
+    val tablet = runtime.copy(report = report.copy(
+      launcherCapabilities = LauncherRuntimeCapabilities.PAD_DOCK,
+      launcherPadDockOptions = PadDockChoice(recentCount = 10).options,
+    ))
+    val legacyClamped = runtime.copy(report = report.copy(
+      launcherCapabilities = activeFloatingCaps,
+      launcherPadDockOptions = PadDockOptions.clampLegacyRecent(dirty.options),
+    ))
+    val unrelatedPending = runtime.copy(report = report.copy(
+      launcherCapabilities = activeFloatingCaps,
+      launcherPadDockOptions = dirty.copy(compactSpacing = false).options,
+    ))
+    assertEquals(PadDockRestartReason.NONE, padDockRestartReason(dirty, tablet, now, version, true, true))
+    assertEquals(PadDockRestartReason.MODULE_UPDATE, padDockRestartReason(off, unsupported, now, version, true, true))
+    assertEquals(DesktopFeatureStatus.ACCEPTED,
+      desktopPadDockStatus(PadDockUiState(saved = dirty), tablet, true, now, version, isTabletDevice = true))
+    assertEquals(PadDockRestartReason.MODULE_UPDATE,
+      padDockRestartReason(dirty, legacyClamped, now, version, launcherNeedsRestart = true))
+    // Missing or unrelated live-option ACK must stay PENDING, not falsely prompt MODULE_UPDATE.
+    assertEquals(PadDockRestartReason.NONE,
+      padDockRestartReason(dirty, activeFloating, now, version, launcherNeedsRestart = true))
+    assertEquals(PadDockRestartReason.NONE,
+      padDockRestartReason(dirty, unrelatedPending, now, version, launcherNeedsRestart = true))
     assertEquals(PadDockRestartReason.PAD_DOCK, padDockRestartReason(padOnly, inactive, now, version))
     assertEquals(PadDockRestartReason.PAD_DOCK, padDockRestartReason(padFloating, inactive, now, version))
     assertEquals(PadDockRestartReason.NONE, padDockRestartReason(padOnly, activeNoFloating, now, version))
@@ -800,7 +825,7 @@ class DesktopFeatureStatusTest {
       LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE.inv()
     val previousLauncher = 1001 to 50_000L
 
-    fun settled(state: RuntimeStatusUiState) = isDockRestartSettled(
+    fun settled(state: RuntimeStatusUiState, tablet: Boolean = false) = isDockRestartSettled(
       padState = padState,
       dockState = dockState,
       glassState = glassState,
@@ -809,7 +834,7 @@ class DesktopFeatureStatusTest {
       previousLauncher = previousLauncher,
       inScope = true,
       glassInScope = true,
-      isTabletDevice = false,
+      isTabletDevice = tablet,
       now = now,
       moduleVersion = version,
       launcherNeedsRestart = false,
@@ -839,6 +864,11 @@ class DesktopFeatureStatusTest {
       launcherGlassStyle = glassChoice.nativeValue,
       launcherPadRecentsEnabled = recentsChoice.enabled,
     )
+    assertTrue(settled(runtime.copy(report = fullSettledNewReport.copy(
+      launcherCapabilities = activeNoFloatingCaps and LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE.inv(),
+      launcherPadDockOptions = PadDockChoice().options,
+      launcherPadRecentsEnabled = null,
+    )), tablet = true))
     assertFalse(settled(runtime.copy(report = fullSettledNewReport.copy(
       launcherPid = previousLauncher.first,
       launcherStartTicks = previousLauncher.second,

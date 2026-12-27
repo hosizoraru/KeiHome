@@ -76,6 +76,9 @@ void VerifyNegativeInputs() {
     IconHighlightImage empty{};
     const char* why = nullptr;
     Arm64DartEntryIndex idx_empty(empty);
+    assert(!ResolvePadDockRecentMax(idx_empty, &why));
+    assert(why != nullptr);
+    why = nullptr;
     assert(!ResolvePadDock(idx_empty, &why));
     assert(why != nullptr);
 
@@ -83,6 +86,9 @@ void VerifyNegativeInputs() {
     IconHighlightRange r{0, junk.size(), true};
     IconHighlightImage img{junk.data(), junk.size(), &r, 1};
     Arm64DartEntryIndex idx_junk(img);
+    why = nullptr;
+    assert(!ResolvePadDockRecentMax(idx_junk, &why));
+    assert(why != nullptr);
     why = nullptr;
     assert(!ResolvePadDock(idx_junk, &why));
     assert(why != nullptr);
@@ -112,6 +118,21 @@ int main(int argc, char** argv) {
         const char* why = nullptr;
         const char* floating_why = nullptr;
         const PadDockSites sites = ResolvePadDock(idx, &why, &floating_why);
+        const auto recent = ResolvePadDockRecentMax(idx);
+        assert(recent);
+        const bool has_hash = !strstr(path, "/7722/") && !strstr(path, "/pad-5490/");
+        assert((recent.check_tasks_changed != 0u) == has_hash);
+        const bool x3 = strstr(path, "/1029/") || strstr(path, "/1032/") ||
+                        strstr(path, "/1036/") || strstr(path, "/1383/");
+        assert(recent.check_tasks_word == (has_hash ? (x3 ? 0xaa0003e3u : 0xaa0003e2u) : 0u));
+        for (size_t probe : {recent.recommend_max, recent.check_tasks_changed}) {
+            if (!probe) continue;
+            mem[probe] ^= 1u;
+            const auto mutated = ResolvePadDockRecentMax(Arm64DartEntryIndex(im));
+            if (probe == recent.recommend_max) assert(!mutated);
+            else assert(mutated && !mutated.check_tasks_changed && !mutated.check_tasks_word);
+            mem[probe] ^= 1u;
+        }
         if (expect_fail) {
             if (sites) {
                 fprintf(stderr, "UNEXPECTED MATCH on %s\n", path);
@@ -146,6 +167,13 @@ int main(int argc, char** argv) {
             };
             size_t phase_a_n = 28u;
             size_t phase_b_n = 11u;
+            assert(sites.recommend_max == recent.recommend_max);
+            assert(sites.check_tasks_changed == recent.check_tasks_changed);
+            assert(sites.check_tasks_word == recent.check_tasks_word);
+            if (has_hash) {
+                all.push_back(sites.check_tasks_changed);
+                ++phase_a_n;
+            }
             if (sites.hit_test != 0u) {
                 all.push_back(sites.hit_test);
                 ++phase_a_n;

@@ -16,6 +16,7 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import os.kei.hyper.home.data.PadDockOptions
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,9 +58,53 @@ class NativeMonetClientTest {
     }
   }
 
+  @Test fun padDockRetriesRejectedHighBitsOnFreshConnectionPerLauncherLifetime() {
+    val legacy = AtomicReference<NativeMonetProcessIdentity?>()
+    val lease = PadDockLease()
+    val high = 0x2ffd
+    val clamped = 0xeff
+    fun sync(start: Long, firstReply: ByteArray, retryReply: ByteArray?, expected: Int, vararg sent: Int) {
+      val process = NativeMonetProcessIdentity(42, start)
+      val written = mutableListOf<ByteArray>()
+      lease.synchronize(high, 0, { 100L }, { true }) { attempted, onEffective ->
+        val firstOut = ByteArrayOutputStream()
+        try {
+          assertTrue(NativeMonetProtocol.exchangeOnEstablished(
+            ByteArrayInputStream(firstReply), firstOut, NativeMonetProtocol.PAD_DOCK_CAPABILITY,
+            NativeMonetProtocol.padDockRequest(high), onWriteAttempt = attempted,
+            legacyPadDock12Bit = legacy.get() == process,
+            onEffectivePadDockOptions = onEffective,
+          ))
+          written += firstOut.toByteArray()
+        } catch (_: LegacyPadDock12BitRejectedException) {
+          written += firstOut.toByteArray()
+          // Native server closes the rejected socket immediately; retry uses a fresh stream.
+          legacy.set(process)
+          val retryOut = ByteArrayOutputStream()
+          assertTrue(NativeMonetProtocol.exchangeOnEstablished(
+            ByteArrayInputStream(requireNotNull(retryReply)), retryOut, NativeMonetProtocol.PAD_DOCK_CAPABILITY,
+            NativeMonetProtocol.padDockRequest(high), onWriteAttempt = attempted,
+            legacyPadDock12Bit = legacy.get() == process,
+            onEffectivePadDockOptions = onEffective,
+          ))
+          written += retryOut.toByteArray()
+        }
+        process
+      }
+      assertEquals(sent.size, written.size)
+      sent.forEachIndexed { idx, opts ->
+        assertArrayEquals(NativeMonetProtocol.padDockRequest(opts), written[idx])
+      }
+      assertEquals(expected, lease.acknowledgedOptions(process, 0, 100L))
+    }
+    sync(100L, words(magic, 1, 1), ack(), clamped, 0x2efd, clamped)
+    sync(100L, ack(), null, clamped, clamped)
+    sync(101L, ack(), null, 0x2efd, 0x2efd)
+  }
+
   @Test fun padDockCommandValidatesOptionsAndRequiresCapability() {
     val fullCaps = NativeMonetProtocol.PAD_DOCK_CAPABILITY or NativeMonetProtocol.PAD_DOCK_FLOATING_CAPABILITY
-    for (opts in listOf(0, 14, 15, 63, 192, 255, 256, 271, 511)) {
+    for (opts in listOf(0, 14, 15, 63, 192, 255, 256, 271, 511, 4096, 0x1fff, 0x2ffd)) {
       val request = NativeMonetProtocol.padDockRequest(opts)
       val output = ByteArrayOutputStream()
       assertFalse(NativeMonetProtocol.exchangeOnEstablished(
@@ -76,14 +121,16 @@ class NativeMonetClientTest {
       assertTrue(NativeMonetProtocol.exchangeOnEstablished(
         ByteArrayInputStream(ack()), legacyOut, NativeMonetProtocol.PAD_DOCK_CAPABILITY, request,
       ))
-      assertArrayEquals(words(magic, 1, 19, opts and 0xff, 0, 0), legacyOut.toByteArray())
+      assertArrayEquals(words(magic, 1, 19, opts and PadDockOptions.FLOATING_BIT.inv(), 0, 0), legacyOut.toByteArray())
     }
-    assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(4096) }
+    for (invalid in listOf(0x2006, 0x3fff, 0x4000)) {
+      assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(invalid) }
+    }
     assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(-1) }
     val outInvalid = ByteArrayOutputStream()
     assertFalse(NativeMonetProtocol.exchangeOnEstablished(
       ByteArrayInputStream(ack()), outInvalid, fullCaps,
-      words(magic, 1, 19, 4096, 0, 0),
+      words(magic, 1, 19, 0x2006, 0, 0),
     ))
     assertEquals(0, outInvalid.size())
   }

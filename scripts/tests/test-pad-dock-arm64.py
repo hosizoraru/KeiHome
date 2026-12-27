@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Unicorn ARM64 verification for all 40 pad_dock_bridge.S stubs (27 Phase A + 13 Phase B) + APK parity."""
+"""Unicorn ARM64 verification for pad_dock_bridge.S with optional Release .so or APK parity."""
 
 from pathlib import Path
 import hashlib
@@ -21,7 +21,12 @@ template = bytes(code)
 
 assert len(template) <= 4096, f"pad_dock_bridge exceeds 4 KiB page: {len(template)}"
 release_apks = sorted(Path("app/build/outputs/apk/release").glob("*.apk"), key=lambda p: p.stat().st_mtime)
-if release_apks:
+if len(sys.argv) > 1:
+    library = Path(sys.argv[1]).read_bytes()
+    offset = library.index(template)
+    code = bytearray(library[offset:offset + len(template)])
+    print(f"Release bridge matches ({len(code)} bytes)", flush=True)
+elif release_apks:
     apk_path = release_apks[-1]
     with zipfile.ZipFile(apk_path) as zf:
         so_bytes = zf.read("lib/arm64-v8a/libkeihome_hyos_lsp.so")
@@ -34,12 +39,14 @@ DATA = 0x12000
 BOOT_ADDR = DATA + 0x00
 OPTS_ADDR = DATA + 0x08
 FLOATING_BOOT_ADDR = DATA + 0x10
+TABLET_ADDR = DATA + 0x18
 STACK_TOP = 0x22000
 RET_PC = 0x18000
 NULL_OBJ = 0x30000
 TRUE_OBJ = NULL_OBJ + 0x20   # bit 4 == 0 (0x30020 & 0x10 == 0!)
 FALSE_OBJ = NULL_OBJ + 0x30  # bit 4 == 1 (0x30030 & 0x10 == 0x10!)
 
+struct.pack_into("<Q", code, symbols["kh_pad_tablet_recent_ptr"], TABLET_ADDR)
 struct.pack_into("<Q", code, symbols["kh_pad_boot_ptr"], BOOT_ADDR)
 struct.pack_into("<Q", code, symbols["kh_pad_opts_ptr"], OPTS_ADDR)
 struct.pack_into("<Q", code, symbols["kh_pad_floating_boot_ptr"], FLOATING_BOOT_ADDR)
@@ -82,7 +89,7 @@ def run_to_label(entry: str, expected_label: str, regs=None, check_nzcv=True):
     # Preserved Dart ABI registers (x22/x26/x27/x28) never change.
     for k in (22, 26, 27, 28):
         assert vm.reg_read(getattr(arm, f"UC_ARM64_REG_X{k}")) == base_regs[k], (entry, k)
-    return {k: vm.reg_read(getattr(arm, f"UC_ARM64_REG_X{k}")) for k in (0, 1, 2, 4, 15, 29, 30)}
+    return {k: vm.reg_read(getattr(arm, f"UC_ARM64_REG_X{k}")) for k in (0, 1, 2, 3, 4, 15, 29, 30)}
 
 
 def run_return(entry: str, regs=None):
@@ -306,6 +313,29 @@ for step, delta in enumerate(margin_deltas):
         want = max(0.0, base_margin + delta)
         assert math.isclose(got, want, abs_tol=1e-9), (step, base_margin, got, want)
 
+for boot, tablet in [(0, 0), (0, 1), (1, 0)]:
+    vm.mem_write(TABLET_ADDR, struct.pack("<I", tablet))
+    hashes = set()
+    for recent in range(11):
+        set_state(boot, 0xff9 | ((recent & 3) << 1) | ((recent >> 2) << 12))
+        for obj in (TRUE_OBJ, FALSE_OBJ):
+            if boot or (tablet and obj == TRUE_OBJ and recent != 3):
+                assert run_return("recommend_max", {0: obj}) == recent
+            else:
+                label = "recommend_max_pad" if obj == TRUE_OBJ else "recommend_max_zero"
+                assert run_to_label("recommend_max", label, {0: obj})[0] == obj
+        for dest in (2, 3):
+            addr = BASE + symbols["kh_pad_tasks_hash_orig"]
+            vm.mem_write(addr, struct.pack("<I", 0xaa0003e0 | dest))
+            vm.ctl_remove_cache(BASE, BASE + len(code))
+            out = run_to_label("tasks_hash", "tasks_hash_resume", {0: 0x1fffffff})
+            expected = 0x1fffffff ^ ((recent ^ 3) << 26 if boot or tablet else 0)
+            assert out[0] == out[dest] == expected <= 0x3fffffff
+            if recent == 3:
+                assert out[0] == 0x1fffffff
+            hashes.add(out[0])
+    assert len(hashes) == (11 if boot or tablet else 1)
+
 for opts in range(512):
     set_state(1, opts, 0)
     recent = (opts >> 1) & 3
@@ -410,4 +440,4 @@ run_to_label("b10_qs_set", "b10_qs_set_fall", {1: FALSE_OBJ})
 run_to_label("b11_non_gest", "b11_non_gest_fall", {1: FALSE_OBJ})
 run_to_label("b12_vel_enabled", "b12_vel_enabled_fall", {2: FALSE_OBJ})
 
-print(f"Pad Dock ARM64 bridge Unicorn verification passed (42 stubs, {len(code)} bytes <= 4096, inert + active + 512 option states + 8 margin steps)")
+print(f"Pad Dock ARM64 bridge Unicorn verification passed ({len(code)} bytes <= 4096, inert + phone + tablet + both hash layouts + 512 option states + 8 margin steps)")

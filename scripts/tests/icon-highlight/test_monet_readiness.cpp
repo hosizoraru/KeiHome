@@ -120,7 +120,19 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex&, const char**, const char
     return {};
 }
 bool InstallPadDock(const IconHighlightImage&, const PadDockSites&, uint32_t) { return false; }
-uint32_t FetchPadDockBootstrapConfig() { return 0u; }
+uint32_t kh_pad_dock_tablet_installed = 0;
+int tablet_resolves = 0, tablet_installs = 0;
+PadDockRecentMaxSites ResolvePadDockRecentMax(const Arm64DartEntryIndex&, const char**) {
+    ++tablet_resolves;
+    return {4u};
+}
+bool FetchPadDockBootstrapConfig(uint32_t* options) { *options = 0x2004u; return true; }
+bool InstallPadDockRecentMax(const IconHighlightImage&, const PadDockRecentMaxSites& sites,
+                             uint32_t options, bool fetched) {
+    Check(sites && fetched && options == 0x2004u, "tablet receives authenticated recent count");
+    ++tablet_installs;
+    return true;
+}
 PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex&, const char**) {
     ++pad_recents_resolve_calls;
     return {};
@@ -208,6 +220,7 @@ int main() {
     Check(InstallMonetHooksAtLibraryLoad(handle), "unified tablet admits verified shared Monet contracts");
     Check(dock_prepare_calls == 0 && dock_install_calls == 0,
           "tablet preserves native floating Dock and never installs phone Dock injection");
+    Check(tablet_resolves == 1 && tablet_installs == 1, "tablet resolves and installs recent count");
     Check(pad_dock_resolve_calls == 0 && pad_recents_resolve_calls == 0,
           "tablet never resolves phone-only Pad Dock or Pad Recents overrides");
     Check(glass_prepare_calls == 1 && !last_glass_include_search,

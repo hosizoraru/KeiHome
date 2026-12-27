@@ -154,7 +154,7 @@ internal data class AiHdIconEnvironmentSnapshot(
       (nativeFeatureSupported || effectiveSupported || unlockRequested) && (cloudDisabled || secretDisabled) ->
         AiHdIconSupportState.BLOCKED_BY_STATUS_FLAG
       nativeFeatureSupported -> AiHdIconSupportState.NATIVE_ENABLED
-      effectiveSupported || unlockRequested -> AiHdIconSupportState.UNLOCKED_BY_KEIHOME
+      effectiveSupported -> AiHdIconSupportState.UNLOCKED_BY_KEIHOME
       else -> AiHdIconSupportState.UNLOCKABLE
     }
 

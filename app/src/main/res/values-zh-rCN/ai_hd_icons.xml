@@ -67,6 +67,11 @@
     <string name="ai_hd_icon_delete_done">已删除 %1$d 个系统 AI 高清图标。</string>
     <string name="ai_hd_icon_pack_cache_cleared">已清理 %1$d 项第三方图标包超分缓存。</string>
     <string name="ai_hd_icon_action_failed">操作失败：%1$s</string>
+    <string name="ai_hd_icon_error_service_uninitialized">主题壁纸 AI 服务未初始化（返回码 -1，未能读取到 support_ai_hd_icon 或子进程受限），请重试或重启系统。</string>
+    <string name="ai_hd_icon_error_model_failed">端侧 NPU 超分模型加载或推理失败（返回码 -2）。</string>
+    <string name="ai_hd_icon_error_batch_failed">共 %1$d 个图标生成失败（返回码 %2$s）。</string>
+    <string name="ai_hd_icon_error_batch_failed_generic">共 %1$d 个图标生成失败。</string>
+    <string name="ai_hd_icon_error_unknown">未知错误</string>
 
     <string name="ai_hd_icon_tab_all">全部</string>
     <string name="ai_hd_icon_tab_generated">已生成</string>

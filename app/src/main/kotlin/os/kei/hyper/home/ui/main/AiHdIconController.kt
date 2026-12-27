@@ -29,9 +29,11 @@ import os.kei.hyper.home.data.AiHdIconRemoteChoice
 import os.kei.hyper.home.data.AiHdIconSystemEntry
 import os.kei.hyper.home.data.AppPreferences
 import os.kei.hyper.home.iconpack.AiHdIconLocalStore
+import os.kei.hyper.home.status.AiHdIconActionResult
 import os.kei.hyper.home.status.AiHdIconBatchProgress
 import os.kei.hyper.home.status.AiHdIconClient
 import os.kei.hyper.home.status.AiHdIconInbox
+import os.kei.hyper.home.status.AiHdIconProtocol
 import os.kei.hyper.home.status.FrameworkConnection
 
 internal enum class AiHdIconAppStatus {
@@ -158,7 +160,7 @@ internal class AiHdIconCoordinator(
       try {
         val next = AiHdIconRemoteChoice(unlockSystemFeature = enabled)
         AiHdIconPreferences.save(service, next)
-        AiHdIconClient.resetFeatureCache(application)
+        AiHdIconClient.resetFeatureCache(application, unlockRequested = enabled)
         val refreshed = AiHdIconClient.queryStatus(application)
         _state.update {
           it.copy(
@@ -235,7 +237,7 @@ internal class AiHdIconCoordinator(
             mirrorRevision = if (synced) current.mirrorRevision + 1L else current.mirrorRevision,
             notice = noticeText,
             error = if (!result.ok && result.succeeded == 0 && result.skipped == 0) {
-              application.getString(R.string.ai_hd_icon_action_failed, result.detail ?: "unknown")
+              application.getString(R.string.ai_hd_icon_action_failed, formatBackfillFailureDetail(result))
             } else null,
           )
         }
@@ -469,6 +471,32 @@ internal class AiHdIconCoordinator(
     if (current != null && recorded == current) return true
     oemSkipPrefs.edit().remove(packageName).apply()
     return false
+  }
+
+  private fun formatBackfillFailureDetail(result: AiHdIconActionResult): String {
+    val raw = result.detail?.trim()?.takeIf { it.isNotEmpty() }
+    return when {
+      raw == AiHdIconProtocol.DETAIL_SERVICE_UNINITIALIZED ->
+        application.getString(R.string.ai_hd_icon_error_service_uninitialized)
+      raw == AiHdIconProtocol.DETAIL_MODEL_INFERENCE_FAILED ->
+        application.getString(R.string.ai_hd_icon_error_model_failed)
+      raw != null && raw.startsWith(AiHdIconProtocol.DETAIL_PREFIX_CODE) ->
+        application.getString(
+          R.string.ai_hd_icon_error_batch_failed,
+          result.failed.coerceAtLeast(1),
+          raw.removePrefix(AiHdIconProtocol.DETAIL_PREFIX_CODE),
+        )
+      raw != null && raw.startsWith(AiHdIconProtocol.DETAIL_PREFIX_CODES) ->
+        application.getString(
+          R.string.ai_hd_icon_error_batch_failed,
+          result.failed.coerceAtLeast(1),
+          raw.removePrefix(AiHdIconProtocol.DETAIL_PREFIX_CODES),
+        )
+      raw != null -> raw
+      result.failed > 0 ->
+        application.getString(R.string.ai_hd_icon_error_batch_failed_generic, result.failed)
+      else -> application.getString(R.string.ai_hd_icon_error_unknown)
+    }
   }
 
   private companion object {

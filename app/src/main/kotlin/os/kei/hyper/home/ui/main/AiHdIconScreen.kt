@@ -262,13 +262,18 @@ internal fun AiHdIconScreen(
             )
             Os4InsetDivider(start = 16.dp)
             val packEnhanceEnabled = snapshot?.isGenerationReady == true || prefs.aiHdIconEnhanceThirdPartyPack
-            val packEnhanceSummary = when {
-              snapshot != null && !snapshot.hasRuntimeAssets ->
-                stringResource(R.string.ai_hd_icon_pack_enhance_summary_unavailable)
-              snapshot?.canUnlock == true ->
+            val packEnhanceSummary = when (snapshot?.supportState) {
+              AiHdIconSupportState.UNSUPPORTED_MISSING_ASSETS,
+              AiHdIconSupportState.UNSUPPORTED_MISSING_FRAMEWORK,
+              -> stringResource(R.string.ai_hd_icon_pack_enhance_summary_unavailable)
+              AiHdIconSupportState.UNLOCKABLE ->
                 stringResource(R.string.ai_hd_icon_pack_enhance_summary_need_unlock)
-              else ->
-                stringResource(R.string.ai_hd_icon_pack_enhance_summary)
+              AiHdIconSupportState.BLOCKED_BY_STATUS_FLAG ->
+                stringResource(R.string.ai_hd_icon_state_blocked_summary)
+              AiHdIconSupportState.NATIVE_ENABLED,
+              AiHdIconSupportState.UNLOCKED_BY_KEIHOME,
+              null,
+              -> stringResource(R.string.ai_hd_icon_pack_enhance_summary)
             }
             Os4ExplainedSwitchPreference(
               title = stringResource(R.string.ai_hd_icon_pack_enhance_title),

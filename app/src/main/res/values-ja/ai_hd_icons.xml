@@ -67,6 +67,11 @@
     <string name="ai_hd_icon_delete_done">システム AI 高画質アイコンを %1$d 件削除しました。</string>
     <string name="ai_hd_icon_pack_cache_cleared">パック超解像キャッシュを %1$d 件削除しました。</string>
     <string name="ai_hd_icon_action_failed">操作に失敗しました：%1$s</string>
+    <string name="ai_hd_icon_error_service_uninitialized">テーマの AI アイコンサービスが未初期化です（コード -1。support_ai_hd_icon を読み取れないかワーカーが制限されています）。再試行するか端末を再起動してください。</string>
+    <string name="ai_hd_icon_error_model_failed">オンデバイス NPU モデルの読み込みまたは超解像推論に失敗しました（コード -2）。</string>
+    <string name="ai_hd_icon_error_batch_failed">%1$d 件のアイコン生成に失敗しました（コード %2$s）。</string>
+    <string name="ai_hd_icon_error_batch_failed_generic">%1$d 件のアイコン生成に失敗しました。</string>
+    <string name="ai_hd_icon_error_unknown">不明なエラー</string>
 
     <string name="ai_hd_icon_tab_all">すべて</string>
     <string name="ai_hd_icon_tab_generated">生成済み</string>

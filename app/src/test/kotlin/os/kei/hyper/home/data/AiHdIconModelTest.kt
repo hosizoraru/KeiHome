@@ -277,6 +277,11 @@ class AiHdIconModelTest {
     assertEquals(AiHdIconSupportState.UNLOCKED_BY_KEIHOME, unlocked.supportState)
     assertTrue(unlocked.isGenerationReady)
 
+    // Unlock requested but not actually active over Binder must stay UNLOCKABLE (fail-closed honesty).
+    val requestedButInactive = base.copy(unlockRequested = true, effectiveSupported = false)
+    assertEquals(AiHdIconSupportState.UNLOCKABLE, requestedButInactive.supportState)
+    assertFalse(requestedButInactive.isGenerationReady)
+
     val cloudBlocked = nativeEnabled.copy(statusPropRaw = AiHdIconEnvironmentSnapshot.STATUS_CLOUD_DISABLED_BIT)
     assertEquals(AiHdIconSupportState.BLOCKED_BY_STATUS_FLAG, cloudBlocked.supportState)
     assertFalse(cloudBlocked.isGenerationReady)

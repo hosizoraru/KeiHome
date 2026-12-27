@@ -67,6 +67,11 @@
     <string name="ai_hd_icon_delete_done">Removed %1$d system AI HD icons.</string>
     <string name="ai_hd_icon_pack_cache_cleared">Cleared %1$d cached third-party upscaled icons.</string>
     <string name="ai_hd_icon_action_failed">Operation failed: %1$s</string>
+    <string name="ai_hd_icon_error_service_uninitialized">Themes AI icon service is not initialized (code -1; support_ai_hd_icon was not read or the worker is blocked). Try again or reboot if needed.</string>
+    <string name="ai_hd_icon_error_model_failed">On-device NPU model loading or super-resolution failed (code -2).</string>
+    <string name="ai_hd_icon_error_batch_failed">Failed to generate %1$d icons (code %2$s).</string>
+    <string name="ai_hd_icon_error_batch_failed_generic">Failed to generate %1$d icons.</string>
+    <string name="ai_hd_icon_error_unknown">Unknown error</string>
 
     <string name="ai_hd_icon_tab_all">All</string>
     <string name="ai_hd_icon_tab_generated">Generated</string>

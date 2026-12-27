@@ -11,6 +11,7 @@ import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
+import os.kei.hyper.home.status.IconPackImportProtocol
 
 /** Uses the resolved native apply task, with an import-bound, single-use authorization. */
 internal class NativeIconAutoApply(private val contract: ThemeImportProfile.HostContract) {
@@ -172,10 +173,14 @@ internal class NativeIconAutoApply(private val contract: ThemeImportProfile.Host
       contract.liveDataConstructor.newInstance(contract.themeStatusConstructor.newInstance(token))
 
     private const val STORE = "keihome_auto_apply"
-    private const val EXTRA = "keihome.AUTO_APPLY_TOKEN"
+    internal const val EXTRA = IconPackImportProtocol.AUTO_APPLY_TOKEN_EXTRA
     private val ticketLock = Any()
+
+    internal fun isValidToken(token: String): Boolean = IconPackImportProtocol.isValidAutoApplyToken(token)
+    internal fun isValidLocalId(id: String): Boolean = IconPackImportProtocol.isValidAutoApplyLocalId(id)
+
     fun authorize(context: Context, token: String, id: String): Boolean {
-      require(token.matches(Regex("[0-9a-f-]{36}")) && id.matches(Regex("[A-Za-z0-9_-]{1,128}")))
+      require(isValidToken(token) && isValidLocalId(id))
       synchronized(ticketLock) {
         val store = context.getSharedPreferences(STORE, Context.MODE_PRIVATE)
         if (store.getString("token", null) == token)

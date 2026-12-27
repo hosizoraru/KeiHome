@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.os.Binder
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.IInterface
@@ -15,8 +16,130 @@ import android.util.Log
 import android.util.Pair
 import io.github.libxposed.api.XposedInterface
 import java.lang.ref.WeakReference
+import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.concurrent.atomic.AtomicBoolean
+import os.kei.hyper.home.BuildConfig
+import os.kei.hyper.home.status.IconPackImportProtocol
+
+internal data class PadDetailForwardRequest(val localId: String, val autoApplyToken: String?)
+
+internal sealed interface PadDetailForwardDecision {
+  data object Ignore : PadDetailForwardDecision
+  data class Cancel(val reason: String) : PadDetailForwardDecision
+  data class Forward(val request: PadDetailForwardRequest) : PadDetailForwardDecision
+}
+
+internal data class PadDetailIncoming(
+  val callerPackage: String?,
+  val launchedFromUid: Int,
+  val expectedAppUid: Int?,
+  val savedInstanceStatePresent: Boolean,
+  val action: String?,
+  val type: String?,
+  val hasClipData: Boolean,
+  val hasSelector: Boolean,
+  val categories: Set<String>?,
+  val scheme: String?,
+  val authority: String?,
+  val path: String?,
+  val query: String?,
+  val userInfo: String?,
+  val port: Int,
+  val fragment: String?,
+  val encodedFragment: String?,
+  val extrasReadable: Boolean,
+  val extraKeys: Set<String>,
+  val resourceCode: String?,
+  val resGroup: Int?,
+  val resIndex: Int?,
+  val hasBuyEventExtra: Boolean,
+  val hasAutoApplyTokenExtra: Boolean,
+  val autoApplyToken: String?,
+)
+
+private fun isKeiHomeCaller(callerPackage: String?, uid: Int, expectedUid: Int?): Boolean =
+  expectedUid != null && callerPackage == BuildConfig.APPLICATION_ID && uid == expectedUid
+
+internal fun evaluatePadDetailForward(incoming: PadDetailIncoming): PadDetailForwardDecision = with(incoming) {
+  if (!isKeiHomeCaller(callerPackage, launchedFromUid, expectedAppUid)) {
+    return PadDetailForwardDecision.Ignore
+  }
+  val isBridgeUri = scheme == IconPackImportProtocol.DETAIL_SCHEME &&
+    authority == IconPackImportProtocol.DETAIL_AUTHORITY
+  if (!extrasReadable) {
+    return if (isBridgeUri) PadDetailForwardDecision.Cancel("unreadable extras") else PadDetailForwardDecision.Ignore
+  }
+  if (hasBuyEventExtra || resourceCode != IconPackImportProtocol.RESOURCE_CODE_ICONS) {
+    return PadDetailForwardDecision.Ignore
+  }
+  if (savedInstanceStatePresent) return PadDetailForwardDecision.Cancel("recreated")
+  val allowed = setOf(
+    IconPackImportProtocol.EXTRA_RESOURCE_CODE,
+    IconPackImportProtocol.EXTRA_RES_GROUP,
+    IconPackImportProtocol.EXTRA_RES_INDEX,
+    IconPackImportProtocol.AUTO_APPLY_TOKEN_EXTRA,
+  )
+  if (extraKeys.any { it !in allowed }) return PadDetailForwardDecision.Cancel("unexpected extras")
+  if (resGroup != -1 || resIndex != -1) return PadDetailForwardDecision.Cancel("invalid index sentinel")
+  if (hasAutoApplyTokenExtra && autoApplyToken == null) return PadDetailForwardDecision.Cancel("null auto-apply token")
+  if (action != "android.intent.action.VIEW" || type != null || hasClipData || hasSelector ||
+    (!categories.isNullOrEmpty() && categories != setOf("android.intent.category.DEFAULT"))) {
+    return PadDetailForwardDecision.Cancel("invalid intent")
+  }
+  val localId = fragment
+  if (!isBridgeUri || !path.isNullOrEmpty() || query != null || userInfo != null || port != -1 ||
+    localId == null || localId != encodedFragment) {
+    return PadDetailForwardDecision.Cancel("invalid URI")
+  }
+  if (localId.length !in 1..128 || localId.isBlank() || localId.any { it.isISOControl() || it.isWhitespace() }) {
+    return PadDetailForwardDecision.Cancel("invalid localId")
+  }
+  if (autoApplyToken != null &&
+    (!IconPackImportProtocol.isValidAutoApplyToken(autoApplyToken) ||
+      !IconPackImportProtocol.isValidAutoApplyLocalId(localId))) {
+    return PadDetailForwardDecision.Cancel("invalid auto-apply token or localId")
+  }
+  PadDetailForwardDecision.Forward(PadDetailForwardRequest(localId, autoApplyToken))
+}
+
+@Suppress("DEPRECATION")
+private fun readPadDetailIncoming(activity: Activity, savedInstanceStatePresent: Boolean): PadDetailIncoming {
+  val caller = activity.launchedFromPackage
+  val uid = activity.launchedFromUid
+  val expectedUid = runCatching { activity.packageManager.getPackageUid(BuildConfig.APPLICATION_ID, 0) }.getOrNull()
+  val intent = activity.intent
+  val uri = intent.data
+  var resourceCode: String? = null
+  var resGroup: Int? = null
+  var resIndex: Int? = null
+  var buyEvent = false
+  var keys = emptySet<String>()
+  var hasToken = false
+  var token: String? = null
+  val readable = try {
+    val extras = intent.extras
+    if (extras != null) {
+      keys = extras.keySet().orEmpty()
+      buyEvent = extras.containsKey("REQUEST_BUY_EVENT")
+      resourceCode = extras.getString(IconPackImportProtocol.EXTRA_RESOURCE_CODE)
+      resGroup = extras.get(IconPackImportProtocol.EXTRA_RES_GROUP) as? Int
+      resIndex = extras.get(IconPackImportProtocol.EXTRA_RES_INDEX) as? Int
+      hasToken = extras.containsKey(IconPackImportProtocol.AUTO_APPLY_TOKEN_EXTRA)
+      token = extras.getString(IconPackImportProtocol.AUTO_APPLY_TOKEN_EXTRA)
+    }
+    true
+  } catch (_: RuntimeException) {
+    false
+  }
+  return PadDetailIncoming(
+    caller, uid, expectedUid, savedInstanceStatePresent, intent.action, intent.type,
+    intent.clipData != null, intent.selector != null, intent.categories,
+    uri?.scheme, uri?.authority, uri?.path, uri?.query, uri?.userInfo, uri?.port ?: -1,
+    uri?.fragment, uri?.encodedFragment, readable, keys, resourceCode, resGroup, resIndex,
+    buyEvent, hasToken, token,
+  )
+}
 
 /** Private transport to the installed native PC importer; all actual import work stays in Themes. */
 internal class ThemeIconImportRuntime(
@@ -199,6 +322,7 @@ internal class ThemeIconImportRuntime(
           result
         } finally { gate.leave() }
       })
+      installPadDetailBridge(hooks)
       hooks.removeUnreplacedOldHooks { xposed.log(Log.WARN, TAG, "Could not remove old Themes hook", it) }
     } catch (failure: Throwable) {
       hooks.rollback { xposed.log(Log.WARN, TAG, "Could not roll back Themes hook", it) }
@@ -215,6 +339,64 @@ internal class ThemeIconImportRuntime(
       warnApproval(failure)
     }
     xposed.log(Log.INFO, TAG, "Installed private Themes import and converted-icon approval hooks")
+  }
+
+  private fun installPadDetailBridge(hooks: HookGroup) {
+    try {
+      val cls = Class.forName(PAD_SPLIT_CLASS, false, classLoader)
+      val padOnCreate = resolvePadSplitOnCreate(cls, classLoader)
+      hooks.installOrReplace(PAD_SPLIT_HOOK_ID, padOnCreate, XposedInterface.Hooker { chain ->
+        if (!gate.enter()) {
+          val result = chain.proceed()
+          val activity = chain.thisObject as Activity
+          if (!activity.isFinishing && !activity.isDestroyed &&
+            evaluatePadDetailForward(readPadDetailIncoming(activity, savedInstanceStatePresent = true)) !is
+              PadDetailForwardDecision.Ignore
+          ) {
+            activity.setResult(Activity.RESULT_CANCELED)
+            activity.finish()
+          }
+          return@Hooker result
+        }
+        try {
+          val result = chain.proceed()
+          handlePadSplitOnCreate(chain.thisObject as Activity, chain.getArg(0) != null)
+          result
+        } finally { gate.leave() }
+      })
+    } catch (_: ClassNotFoundException) {
+      return
+    } catch (failure: LinkageError) {
+      xposed.log(Log.WARN, TAG, "Could not link Pad Themes detail bridge", failure)
+    } catch (failure: Exception) {
+      xposed.log(Log.WARN, TAG, "Could not install Pad Themes detail bridge", failure)
+    }
+  }
+
+  private fun handlePadSplitOnCreate(activity: Activity, savedInstanceStatePresent: Boolean) {
+    if (activity.isFinishing || activity.isDestroyed) return
+    val incoming = readPadDetailIncoming(activity, savedInstanceStatePresent)
+    when (val decision = evaluatePadDetailForward(incoming)) {
+      PadDetailForwardDecision.Ignore -> return
+      is PadDetailForwardDecision.Cancel -> {
+        xposed.log(Log.WARN, TAG, "Cancelled Pad Themes detail: ${decision.reason}")
+        activity.setResult(Activity.RESULT_CANCELED)
+        activity.finish()
+      }
+      is PadDetailForwardDecision.Forward -> {
+        val req = decision.request
+        try {
+          val forward = IconPackImportProtocol.buildNativeDetailIntent(DETAIL_CLASS, req.localId, req.autoApplyToken)
+            .addFlags(Intent.FLAG_ACTIVITY_FORWARD_RESULT)
+          activity.startActivity(forward)
+        } catch (failure: RuntimeException) {
+          xposed.log(Log.WARN, TAG, "Could not forward Pad Themes detail", failure)
+          activity.setResult(Activity.RESULT_CANCELED)
+        } finally {
+          activity.finish()
+        }
+      }
+    }
   }
 
   private fun initialize(application: Application, afterAttach: Boolean = false) {
@@ -398,8 +580,22 @@ internal class ThemeIconImportRuntime(
     bridgeDispatcher.createBinder(native, context)
 
   companion object {
-    const val PACKAGE_NAME = "com.android.thememanager"
+    const val PACKAGE_NAME = IconPackImportProtocol.THEMES_PACKAGE
+    const val DETAIL_CLASS = IconPackImportProtocol.THEME_DETAIL_ACTIVITY
+    const val PAD_SPLIT_CLASS = IconPackImportProtocol.PAD_SPLIT_ACTIVITY
+    private const val PAD_SPLIT_HOOK_ID = "keihome.theme.pad.detail_bridge.v1"
     const val SERVICE_CLASS = "$PACKAGE_NAME.service.ThemePCService"
+
+    internal fun resolvePadSplitOnCreate(cls: Class<*>, expectedLoader: ClassLoader): Method {
+      require(cls.classLoader === expectedLoader) { "Unexpected Pad split ClassLoader" }
+      require(Activity::class.java.isAssignableFrom(cls) && !Modifier.isAbstract(cls.modifiers)) {
+        "Unexpected Pad split Activity class"
+      }
+      return cls.getDeclaredMethod("onCreate", Bundle::class.java).also { method ->
+        require(!Modifier.isStatic(method.modifiers) && !Modifier.isAbstract(method.modifiers) &&
+          method.returnType == Void.TYPE) { "Unexpected Pad split onCreate contract" }
+      }
+    }
     const val PRIVATE_ACTION = "os.kei.hyper.home.action.BIND_NATIVE_ICON_IMPORT"
     const val PC_DESCRIPTOR = "$PACKAGE_NAME.service.IThemePCService"
     const val HOOK_ID = "keihome.theme.icon_import.bind.v2"

@@ -109,7 +109,7 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
   companion object {
     private const val PREFIX = "com.android.thememanager."
     private const val RESOURCE = PREFIX + "basemodule.resource.model.Resource"
-    private const val DETAIL = PREFIX + "module.detail.view.ThemeDetailActivity"
+    private const val DETAIL = ThemeIconImportRuntime.DETAIL_CLASS
     private const val LIVE_DATA = "androidx.lifecycle.LiveData"
     private const val DRM_RESULT = "miui.drm.DrmManager\$DrmResult"
     private const val IDENTITY_PREFIX = "theme-import-roles-v4:"

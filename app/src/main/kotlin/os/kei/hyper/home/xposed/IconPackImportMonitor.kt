@@ -537,7 +537,7 @@ internal class IconPackImportMonitor(
       if (closed) return@Runnable
       val request = IconPackImportProtocol.read(prefs) ?: return@Runnable
       if (request == handled) return@Runnable
-      if (!request.token.matches(Regex("[0-9a-f-]{36}"))) return@Runnable
+      if (!IconPackImportProtocol.isValidAutoApplyToken(request.token)) return@Runnable
       var input: File? = null
       var journal: AtomicFile? = null
       var submitted = false

@@ -410,6 +410,11 @@ void RunDart(const char* path) {
         EmitPatch("dart", "icon_dimming.folder", dimming.folder_load_at, 4u);
         EmitPatch("dart", "icon_dimming.refresh_loop1", dimming.refresh_loop1_at, 4u);
         EmitPatch("dart", "icon_dimming.refresh_loop2", dimming.refresh_loop2_at, 4u);
+        EmitPatch("dart", "icon_dimming.pair_return", dimming.pair_return_at, 4u);
+        EmitPatch("dart", "icon_dimming.stacked_return", dimming.stacked_return_at, 4u);
+        EmitPatch("dart", "icon_dimming.asset_return", dimming.asset_return_at, 4u);
+        EmitPatch("dart", "icon_dimming.refresh_loop_back", dimming.refresh_loop_back_at, 4u);
+        EmitPatch("dart", "icon_dimming.refresh_phase1_done", dimming.refresh_phase1_done_at, 4u);
         EmitPatch("dart", "icon_dimming.label_color", dimming.label_color_store, 4u);
         EmitPatch("dart", "icon_dimming.badge_text", dimming.badge_text_store, 4u);
         EmitPatch("dart", "icon_dimming.badge_bg", dimming.badge_background_store, 4u);

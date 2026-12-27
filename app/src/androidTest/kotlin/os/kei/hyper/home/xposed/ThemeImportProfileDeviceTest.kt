@@ -1,10 +1,13 @@
 package os.kei.hyper.home.xposed
 
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.IBinder
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import android.content.pm.PackageManager
 import dalvik.system.PathClassLoader
 import java.io.File
+import java.lang.reflect.Modifier
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -61,10 +64,34 @@ class ThemeImportProfileDeviceTest {
       assertEquals(Void.TYPE, removeObserver.returnType)
       assertEquals("androidx.lifecycle.MutableLiveData", apply.parameterTypes[6].name)
       assertTrue(removeObserver.declaringClass.isAssignableFrom(apply.parameterTypes[6]))
+      val pcService = Class.forName(ThemeIconImportRuntime.SERVICE_CLASS, false, loader)
+      val onBind = pcService.getDeclaredMethod("onBind", Intent::class.java)
+      assertEquals("ThemePCService.onBind return mismatch in $path", IBinder::class.java, onBind.returnType)
+      val resourceType = Class.forName("${ThemeIconImportRuntime.PACKAGE_NAME}.basemodule.resource.model.Resource", false, loader)
+      val validatorType = DexMethod(proof.getValue("validate")).getMethodInstance(loader).declaringClass
+      val validatorInstanceFields = validatorType.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }
+      assertEquals("ApplyValidateThemeTask Set field mismatch in $path", 1,
+        validatorInstanceFields.count { Set::class.java.isAssignableFrom(it.type) })
+      assertEquals("ApplyValidateThemeTask Resource field mismatch in $path", 1,
+        validatorInstanceFields.count { it.type == resourceType })
+      val statusType = Class.forName("${ThemeIconImportRuntime.PACKAGE_NAME}.router.app.entity.ThemeStatus", false, loader)
+      assertNotNull(statusType.getConstructor(String::class.java))
+      assertEquals(Int::class.javaPrimitiveType, statusType.getField("status").type)
+      val aiUtilsClass = runCatching {
+        Class.forName("${ThemeIconImportRuntime.PACKAGE_NAME}.aiicon.MiuiAiHdIconUtils", false, loader)
+      }.getOrNull()
+      val aiUtilsResolved = if (aiUtilsClass != null) {
+        assertNotNull("MiuiAiHdIconUtils reflection contract failed in $path",
+          ThemeAiIconUpscaler.resolveAiUtilsFromClass(aiUtilsClass))
+        true
+      } else {
+        false
+      }
       val info = requireNotNull(context.packageManager.getPackageArchiveInfo(path, 0))
       assertEquals(ThemeIconImportRuntime.PACKAGE_NAME, info.packageName)
       reports.put(JSONObject().put("apk", path).put("versionName", info.versionName)
         .put("versionCode", info.longVersionCode).put("roles", JSONObject(proof))
+        .put("aiHdIconUtilsResolved", aiUtilsResolved)
         .put("elapsedMs", (System.nanoTime() - started) / 1_000_000))
     }
     if (arguments.getString("writeDiagnostics") == "true") {

@@ -64,6 +64,8 @@ struct DockGlassProfile {
     // Before child store the future slot contains only a Smi marker. These
     // prove the allocation-return map and the subsequent clip child root.
     size_t glass_scope_stackmap, glass_child_stackmap;
+    size_t folder_snapshot, folder_snapshot_workspace, folder_snapshot_hotseat, folder_snapshot_clear;
+    uint32_t folder_snapshot_expected;
 };
 // Resolve before any label/Dock patches. No symbols, image/version gates or
 // fixed code addresses are consulted by the production resolver.
@@ -71,6 +73,7 @@ bool ResolveDockGlass(const IconHighlightImage&, DockGlassProfile*, const char**
                       const Arm64DartEntryIndex* index = nullptr,
                       const LauncherLabelProfile* pristine_labels = nullptr);
 namespace dock_glass_profile_detail {
+void ResolveFolderSnapshot(const IndexedArm64Image&, DockGlassProfile&);
 // Bounded source proof shared with focused host ambiguity/boundary mutations.
 bool ResolveRootListSave(const IconHighlightImage&, size_t phone, size_t bytes,
                          size_t* save, const char** = nullptr);

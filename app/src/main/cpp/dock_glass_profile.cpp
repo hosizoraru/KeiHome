@@ -2,6 +2,7 @@
 #include "dock_glass_profile.h"
 #include "arm64_aot_analyzer.h"
 #include "arm64_dart_entry_index.h"
+#include <initializer_list>
 #include <string.h>
 #include <vector>
 #ifdef KH_DOCK_PROFILE_DIAGNOSTIC
@@ -725,7 +726,181 @@ bool ResolveClipNone(const IndexedArm64Image& im,DockGlassProfile& p,
         return Fail(why,"native Hotseat/default clip consistency");
     return true;
 }
+
+// Consume only the two Dart pool load forms, including the transition at 32 KiB.
+bool SnapshotPool(const IconHighlightImage& im,size_t& pc,uint32_t reg) {
+    const uint32_t w=Word(im,pc);
+    if((w&0xffc003ffu)==(0xf9400360u|reg)) {
+        pc+=4;
+        return true;
+    }
+    if((w&31)!=reg || (Word(im,pc+4)&31)!=reg || !Pool(im,pc))return false;
+    pc+=8;
+    return true;
 }
+
+bool SnapshotWords(const IconHighlightImage& im,size_t& pc,std::initializer_list<uint32_t> words) {
+    for(uint32_t w:words) {
+        if(Word(im,pc)!=w)return false;
+        pc+=4;
+    }
+    return true;
+}
+
+// Static table load, sentinel check and lazy initialization. The B.NE must
+// converge immediately after the initializer regardless of pool load width.
+uint32_t SnapshotSlot(const IconHighlightImage& im,size_t& pc) {
+    const uint32_t slot=Word(im,pc+4);
+    if((slot&0xffc003ffu)!=0xf9400000u ||
+       !SnapshotWords(im,pc,{0xf9403f40,slot,0xf9402370,0x6b10001f}))return 0;
+    const size_t skip=pc;
+    pc+=4;
+    if((Word(im,skip)&0xff00001fu)!=0x54000001u || !SnapshotPool(im,pc,2) ||
+       !Branch(im,pc) || kh::arm64::DecodeRelative(im,skip,19,5)!=pc+4)return 0;
+    pc+=4;
+    return Slot(slot);
+}
+
+bool SnapshotConsumers(const IndexedArm64Image& im,size_t need,uint32_t hotseat) {
+    size_t pc=need;
+    if(!SnapshotWords(im,pc,{0xa9bf79fd,0xaa0f03fd,0xd10201ef,0xf9403f40}) ||
+       (Word(im,pc)&0xffc003ffu)!=0xf9400000u)return false;
+    pc+=4;
+    const size_t cached=pc+4;
+    if(Word(im,pc)!=0x6b16001f || (Word(im,cached)&0xff00001fu)!=0x54000001u)return false;
+    pc+=8;
+    const uint32_t service=SnapshotSlot(im,pc);
+    if(!service || !SnapshotPool(im,pc,16) || !SnapshotWords(im,pc,{0xf90001f0,0xf9402b64}))return false;
+    const size_t lookup=Branch(im,pc);
+    if(!lookup || kh::arm64::DecodeRelative(im,cached,19,5)!=pc+4)return false;
+    pc+=4;
+    // Unbox the item count and select Dart true iff count > 4, requiring a
+    // reachable path across any early-return blocks inside needWorkspaceSnapShot.
+    const size_t limit=need+0x180;
+    size_t reachable=pc;
+    auto record_target=[&](size_t target) {
+        if(target>pc && target<limit && target>reachable)reachable=target;
+    };
+    for(;pc<limit && Word(im,pc+4)!=0xf100105f;pc+=4) {
+        const uint32_t w=Word(im,pc);
+        if(w==0xa9bf79fd)return false;
+        if((w&0xff000010u)==0x54000000u || (w&0x7e000000u)==0x34000000u)
+            record_target(kh::arm64::DecodeRelative(im,pc,19,5));
+        else if((w&0x7e000000u)==0x36000000u)
+            record_target(kh::arm64::DecodeRelative(im,pc,14,5));
+        else if((w&0xfc000000u)==0x14000000u)
+            record_target(Branch(im,pc,false));
+        if(w==0xd65f03c0u || (w&0xfc000000u)==0x14000000u) {
+            if(reachable<=pc)return false;
+        }
+    }
+    if(pc>=limit)return false;
+    if(!SnapshotWords(im,pc,{0x93417c02,0xf100105f,0x910082d0,0x9100c2d1,
+                             0x9a91c200,0xaa1d03ef,0xa8c179fd,0xd65f03c0}))return false;
+
+    bool bound=false;
+    im.VisitEntries([&](size_t entry,uint32_t third) {
+        if(third!=0xd100a1ef)return true;
+        size_t at=entry+12;
+        if(!SnapshotWords(im,at,{0xf81f83a1,0xd2800061}) || !Branch(im,at))return true;
+        at+=4;
+        if(!SnapshotWords(im,at,{0xf85f83a1,0xf81f03a0,0xb800f001}) ||
+           SnapshotSlot(im,at)!=service || !SnapshotPool(im,at,16) ||
+           !SnapshotWords(im,at,{0xf90001f0,0xf9402b64}) || Branch(im,at)!=lookup)return true;
+        for(;at<entry+0x100;at+=4) {
+            if(Word(im,at)==0xd65f03c0 || Word(im,at)==0xa9bf79fd)break;
+            if(Word(im,at)==0xf9403f40) {
+                // Follow the controller spill into the widget's +0xf field.
+                if(SnapshotSlot(im,at)!=hotseat ||
+                   !SnapshotWords(im,at,{0xaa0003e1,0xf85f83a0,0xf81e03a1,0xb841f002,
+                       0x8b1c8042,0xf81e83a2,0x6b16005f}) ||
+                   (Word(im,at)&0xff00001fu)!=0x54000000u || !Branch(im,at+4))break;
+                at+=8;
+                bound=SnapshotWords(im,at,{0xaa0003e1}) && SnapshotPool(im,at,0) &&
+                    SnapshotWords(im,at,{0xb8013020}) && SnapshotPool(im,at,0) &&
+                    SnapshotWords(im,at,{0xb8023020,0x9100c2c0,0xb8017020,0xb801b020}) &&
+                    SnapshotPool(im,at,0) &&
+                    SnapshotWords(im,at,{0xb801f020,0xf85e03a0,0xb800f020,0xf85e83a0,0xb800b020});
+                break;
+            }
+        }
+        return !bound;
+    });
+    return bound;
+}
+}
+
+void dock_glass_profile_detail::ResolveFolderSnapshot(const IndexedArm64Image& im,DockGlassProfile& p) {
+    size_t count=0,site=0,hs=0,clear=0;
+    im.VisitEntries([&](size_t entry,uint32_t third) {
+        if(third!=0xd10061ef)return true;
+        size_t pc=entry+12;
+        if(!SnapshotWords(im,pc,{0xf81f83a1,0xf81f03a2,0xd2800041}) || !Branch(im,pc))return true;
+        pc+=4;
+        if(!SnapshotWords(im,pc,{0xaa0003e2,0xf85f83a0,0xf81e83a2,0xb800f040}))return true;
+        // MOVZ x17, #offset. Dart compressed fields are word-aligned before tagging.
+        const uint32_t timer_offset=(Word(im,pc)>>5)&0xffffu;
+        const uint32_t timer=0xd2800011u|(timer_offset<<5);
+        if((timer_offset&3u)!=3u ||
+           !SnapshotWords(im,pc,{timer,0xb8716801,0x8b1c8021,0x6b16003f,0x54000040}) ||
+           !Branch(im,pc))return true;
+        pc+=4;
+        // Only the bool getter intervenes. Both successors inherit the same frame.
+        if(!SnapshotWords(im,pc,{0xf85f03a0}) || (Word(im,pc)&0xfff8001fu)!=0x37200000u ||
+           (Word(im,pc+8)&0xfff8001fu)!=0x37200000u)return true;
+        const size_t off=kh::arm64::DecodeRelative(im,pc,14,5);
+        const size_t need=Branch(im,pc+4),patch=pc+8;
+        const size_t hot=kh::arm64::DecodeRelative(im,patch,14,5);
+        if(!need || hot<=patch || off<=hot || off>entry+0x180)return true;
+        pc=patch+4;
+        const uint32_t ws=SnapshotSlot(im,pc);
+        if(!ws || !SnapshotWords(im,pc,{0xaa0003e1}) || pc+4!=hot)return true;
+        const size_t join=Branch(im,pc,false);
+        pc=hot;
+        const uint32_t hs_slot=SnapshotSlot(im,pc);
+        if(!hs_slot || hs_slot==ws || !SnapshotWords(im,pc,{0xaa0003e1}) || pc!=join ||
+           !SnapshotWords(im,pc,{0xf85e83a2,0xaa0103e0,0xb8013040,0x385ff050,0x385ff011,
+               0x8a500a30,0xea5c821f,0x54000040}) || !Branch(im,pc))return true;
+        pc+=4;
+        if(!SnapshotWords(im,pc,{0xb8423020,0x8b1c8000,0x36200080,0x910082c0,0xb8023020}))return true;
+        const size_t notify=Branch(im,pc);
+        pc+=4;
+        if(!notify || !SnapshotWords(im,pc,{0xf85f83a0,0xf85e83a2}) ||
+           !SnapshotPool(im,pc,1) || !Branch(im,pc))return true;
+        pc+=4;
+        if(!SnapshotWords(im,pc,{0xaa0003e3,0xaa1603e1}) ||
+           !SnapshotPool(im,pc,2) || !Branch(im,pc))return true;
+        pc+=4;
+        if(!SnapshotWords(im,pc,{0xf85f83a1,timer,0xb8316820,0x385ff030,0x385ff011,
+               0x8a500a30,0xea5c821f,0x54000040}) || !Branch(im,pc) || pc+8!=off)return true;
+
+        pc=off;
+        for(uint32_t slot:{ws,hs_slot}) {
+            const uint32_t reg=slot==ws ? 2 : 1;
+            if(SnapshotSlot(im,pc)!=slot ||
+               !SnapshotWords(im,pc,{0xb8423001,0x8b1c8021,0x372000a1,0x9100c2c0u|reg,
+                                      0xb8023000u|reg,0xaa0003e1}) || Branch(im,pc)!=notify)return true;
+            pc+=4;
+        }
+        if(Branch(im,off-4,false)!=pc ||
+           !SnapshotWords(im,pc,{0xaa1603e0,0xaa1d03ef,0xa8c179fd,0xd65f03c0}) ||
+           !SnapshotConsumers(im,need,hs_slot))return true;
+        ++count;
+        site=patch; hs=hot; clear=off;
+        return true;
+    });
+    if(count!=1) {
+        p.folder_snapshot=p.folder_snapshot_workspace=p.folder_snapshot_hotseat=p.folder_snapshot_clear=0;
+        p.folder_snapshot_expected=0;
+        return;
+    }
+    p.folder_snapshot=site;
+    p.folder_snapshot_expected=Word(im,site);
+    p.folder_snapshot_workspace=site+4;
+    p.folder_snapshot_hotseat=hs;
+    p.folder_snapshot_clear=clear;
+}
+
 bool dock_glass_profile_detail::ResolveRootListSave(const IconHighlightImage& im,
         size_t phone,size_t bytes,size_t* save,const char** why) {
     if(save)*save=0;
@@ -977,5 +1152,6 @@ bool ResolveDockGlass(const IconHighlightImage& source,DockGlassProfile* out,con
         return Fail(why,"incomplete Dock allocation/return contract");
     for(size_t i=1;i<4;++i) if((p.material_tags[i]&0xfff)!=0x21c)return Fail(why,"native material allocation");
     if(!ResolveRecentsCorners(im,p,why))return false;
+    dock_glass_profile_detail::ResolveFolderSnapshot(im,p);
     *out=p;return true;
 }

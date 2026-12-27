@@ -76,7 +76,11 @@ bool InstallPreparedDockGlass() {
         {r.getter_value_call,r.getter_value_expected,kh_dock_refresh_value,true},
         {p.mode_post,p.mode_post_expected,kh_dock_mode_post,false},
     };
+    const bool has_folder_snapshot=p.folder_snapshot && p.folder_snapshot_workspace &&
+        p.folder_snapshot_hotseat && p.folder_snapshot_clear && p.folder_snapshot_expected;
+    const size_t folder_entry=size_t(kh_dock_folder_snapshot-kh_dock_template);
     uint8_t* bridge=nullptr;
+    uint8_t* fallback=nullptr;
     const uintptr_t aligned=(loaded.base+p.gate)&~uintptr_t(page-1);
     for(uintptr_t distance=0x1000000;distance<0x7000000&&!bridge;distance+=0x1000000) {
         for(int sign=-1;sign<=1;sign+=2) {
@@ -88,10 +92,19 @@ bool InstallPreparedDockGlass() {
                 const uintptr_t to=reinterpret_cast<uintptr_t>(memory)+size_t(patch.entry-kh_dock_template);
                 if(!Jump(loaded.base+patch.at,to,patch.link)){near=false;break;}
             }
-            if(near){bridge=static_cast<uint8_t*>(memory);break;}
+            if(near) {
+                if(!has_folder_snapshot || Jump(loaded.base+p.folder_snapshot,
+                        reinterpret_cast<uintptr_t>(memory)+folder_entry,false)) {
+                    bridge=static_cast<uint8_t*>(memory);
+                    break;
+                }
+                if(!fallback){fallback=static_cast<uint8_t*>(memory);continue;}
+            }
             munmap(memory,mapping_bytes);
         }
     }
+    if(!bridge)bridge=fallback;
+    else if(fallback)munmap(fallback,mapping_bytes);
     if(!bridge)return Reject("near Dock mapping unavailable");
     memcpy(bridge,kh_dock_template,bytes);
     // One dead register and unchanged NZCV: XOR each contiguous CID bit run.
@@ -127,7 +140,10 @@ bool InstallPreparedDockGlass() {
         uint64_t(int64_t(p.glass_scope_root_slot)),uint64_t(int64_t(p.glass_child_root_slot)),
         reinterpret_cast<uintptr_t>(&kh_dock_recents_corner_bits),reinterpret_cast<uintptr_t>(&kh_dock_glass_scope_counts),
         loaded.base+p.recents_flight_radius+4,uint64_t(int64_t(p.recents_flight_radius_slot)),loaded.base+p.glass_visual_resume,
-        p.unlock_tag,p.unlock_zero_pp,p.unlock_debug_pp
+        p.unlock_tag,p.unlock_zero_pp,p.unlock_debug_pp,
+        has_folder_snapshot ? loaded.base+p.folder_snapshot_workspace : 0,
+        has_folder_snapshot ? loaded.base+p.folder_snapshot_hotseat : 0,
+        has_folder_snapshot ? loaded.base+p.folder_snapshot_clear : 0
     };
     const DockGlassRefreshConfig refresh_config={
         reinterpret_cast<uintptr_t>(&kh_dock_glass_installed),reinterpret_cast<uintptr_t>(&kh_dock_glass_revision),
@@ -162,8 +178,17 @@ bool InstallPreparedDockGlass() {
             return Reject("Dock exact instruction changed during publication");
         }
     }
+    size_t installed_folder_snapshot=0;
+    if(has_folder_snapshot) {
+        const uintptr_t site=loaded.base+p.folder_snapshot;
+        const uint32_t jump=Jump(site,reinterpret_cast<uintptr_t>(bridge)+folder_entry,false);
+        if(jump && !PatchArm64Instruction(reinterpret_cast<void*>(site),p.folder_snapshot_expected,jump))
+            installed_folder_snapshot=p.folder_snapshot;
+        else
+            __android_log_print(ANDROID_LOG_WARN,"KeiHomeDock","Skipping folder snapshot at %zx",p.folder_snapshot);
+    }
     __atomic_store_n(&kh_dock_glass_installed,1u,__ATOMIC_RELEASE);
     __atomic_store_n(&phase,4u,__ATOMIC_RELEASE);
-    __android_log_print(ANDROID_LOG_INFO,"KeiHomeDock","Dock native glass installed: render, native unlock, material selection, revision refresh; child=%d phone=%zx mode=%zx",int(p.theme_precedes_glass),p.phone,p.mode);
+    __android_log_print(ANDROID_LOG_INFO,"KeiHomeDock","Dock native glass installed: render, native unlock, material selection, revision refresh; child=%d phone=%zx mode=%zx folder_snapshot=%zx",int(p.theme_precedes_glass),p.phone,p.mode,installed_folder_snapshot);
     return true;
 }

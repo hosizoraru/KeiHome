@@ -899,6 +899,25 @@ kh_dock_recents_flight_radius:
 
     .purgem dock_ref
     .purgem dock_finite
+    .global kh_dock_folder_snapshot
+    .hidden kh_dock_folder_snapshot
+kh_dock_folder_snapshot:
+    hint #38
+    adr x17, kh_dock_config
+    tbz w0, #4, .Ldock_folder_snapshot_workspace
+    ldr x16, [x17, #KH_DOCK_ENABLED]
+    ldar w16, [x16]
+    sub w16, w16, #1
+    cbz w16, .Ldock_folder_snapshot_clear
+    ldr x16, [x17, #KH_DOCK_FOLDER_SNAPSHOT_HOTSEAT]
+    br x16
+.Ldock_folder_snapshot_workspace:
+    ldr x16, [x17, #KH_DOCK_FOLDER_SNAPSHOT_WORKSPACE]
+    br x16
+.Ldock_folder_snapshot_clear:
+    ldr x16, [x17, #KH_DOCK_FOLDER_SNAPSHOT_CLEAR]
+    br x16
+
     .balign 8
 kh_dock_config:
     .zero KH_DOCK_CONFIG_SIZE

@@ -22,7 +22,7 @@
     .global kh_icon_dim_end
     .hidden kh_icon_dim_end
 
-// Config layout (21 * 8 = 168 bytes at kh_icon_dim_config):
+// Config layout (30 * 8 = 240 bytes at kh_icon_dim_config):
 //   0:  &kh_icon_dimming_enabled
 //   8:  &kh_icon_dimming_alpha_bits
 //   16: color_tag
@@ -44,6 +44,10 @@
 //   144: refresh_loop2_body
 //   152: refresh_loop2_notify
 //   160: refresh_loop2_exit
+//   168: &kh_label_badge_dimming_enabled
+//   176..192: title, badge text and background resumes
+//   200: active_tags_ft
+//   208..232: phase 1 body, phase 1 back, phase 2 body, folders
 
 // Input:  x0 = tagged child Widget pointer, x17 = &kh_icon_dim_config.
 // Effect: If dimming active and alpha > 0 and young-space TLAB has 112 bytes,
@@ -183,6 +187,112 @@ kh_icon_dim_refresh_loop1:
 kh_icon_dim_refresh_loop2:
     KH_NOTIFY_EXTRA_ICON_ID 144, 152, 160
 
+    .global kh_icon_dim_refresh_phase1_done
+    .hidden kh_icon_dim_refresh_phase1_done
+kh_icon_dim_refresh_phase1_done:
+    hint #38
+    adr x17, kh_icon_dim_config
+    b.ge .Lmounted
+    ldr x16, [x17, #208]
+    br x16
+.Lmounted:
+    ldr x9, [x26, #0x78]
+    cbz x9, .Lfolders
+    ldr x10, [x17, #200]
+    ldr x9, [x9, x10]
+    cbz x9, .Lfolders
+    tbz w9, #0, .Lfolders
+    cmp w9, w22
+    b.eq .Lfolders
+    ldr x16, [x27, #0x40]
+    cmp w9, w16
+    b.eq .Lfolders
+    ldur w11, [x9, #0x13]
+    tbnz w11, #0, .Lfolders
+    sbfx x11, x11, #1, #31
+    cmp x11, #0
+    b.le .Lfolders
+    ldur w9, [x9, #0xf]
+    tbz w9, #0, .Lfolders
+    cmp w9, w22
+    b.eq .Lfolders
+    cmp w9, w16
+    b.eq .Lfolders
+    add x9, x9, x28, lsl #32
+    ldur w12, [x9, #0xb]
+    tbnz w12, #0, .Lfolders
+    sbfx x12, x12, #1, #31
+    cmp x12, #0
+    b.le .Lfolders
+    cmp x11, x12
+    csel x1, x11, x12, lt
+
+    // Reuse only verified roots for tagged values. Null marks the second pass.
+    stur x22, [x29, #-0x88]
+    stur x9, [x29, #-0x90]
+    stur x1, [x29, #-0xb8]
+    stur x22, [x29, #-0xc0]
+    stur xzr, [x4, #0x17]
+    stur w22, [x4, #0x1f]
+    ldur x7, [x29, #-0xa0]  // The indirect call at +0x110 clobbers x7.
+    mov x2, x4
+    b .Lphase2_step
+
+    .global kh_icon_dim_refresh_loop_back
+    .hidden kh_icon_dim_refresh_loop_back
+kh_icon_dim_refresh_loop_back:
+    hint #38
+    adr x17, kh_icon_dim_config
+    ldur x9, [x29, #-0x88]
+    cmp w9, w22
+    b.ne .Lphase1_back
+.Lphase2_step:
+    ldur x9, [x29, #-0x90]  // Loop 2 can relocate the array.
+    ldur x11, [x2, #0x17]
+    ldr x14, [x27, #0x40]
+    ldr x13, [x17, #112]
+    ldr x13, [x27, x13]
+    tbz w13, #0, .Lphase2_end
+    cmp w13, w22
+    b.eq .Lphase2_end
+    cmp w13, w14
+    b.eq .Lphase2_end
+    ldur w13, [x13, #-1]
+    ubfx w13, w13, #12, #20
+.Lnext_tag:
+    cmp x11, x1
+    b.hs .Lphase2_end
+    add x10, x9, x11, lsl #2
+    ldur w10, [x10, #0xf]
+    add x11, x11, #1
+    tbz w10, #0, .Lnext_tag
+    cmp w10, w22
+    b.eq .Lnext_tag
+    cmp w10, w9
+    b.eq .Lnext_tag
+    cmp w10, w14
+    b.eq .Lnext_tag
+    add x10, x10, x28, lsl #32
+    ldur w12, [x10, #-1]
+    ubfx w12, w12, #12, #20
+    sub w12, w12, w13
+    cmp w12, #1
+    b.hi .Lnext_tag
+    stur x11, [x2, #0x17]
+    stur x10, [x29, #-0xc8]
+    stur x7, [x29, #-0xa0]
+    ldr x16, [x17, #224]
+    br x16
+.Lphase1_back:
+    ldr x16, [x17, #216]
+    br x16
+.Lphase2_end:
+    mov x4, x2
+    stur x7, [x29, #-0xa0]
+.Lfolders:
+    ldr x16, [x17, #232]
+    br x16
+
 // Copy only plain Color instances. The original may be a canonical pool constant shared
 // with other widgets. Preserve alpha and color space, and leave dark adaptive titles alone.
 // As on the icon path, an exhausted young generation falls back to the original until rebuild.
@@ -263,5 +373,5 @@ kh_icon_dim_refresh_loop2:
 
     .p2align 3
 kh_icon_dim_config:
-    .zero 200
+    .zero 240
 kh_icon_dim_end:

@@ -37,6 +37,12 @@ struct IconDimmingProfile {
     size_t label_color_store;
     size_t badge_text_store;
     size_t badge_background_store;
+    size_t pair_return_at;
+    size_t stacked_return_at;
+    size_t asset_return_at;
+    size_t refresh_loop_back_at;
+    size_t refresh_phase1_done_at;
+    uint32_t active_tags_ft;
 };
 
 // Symbols/debugdata are test oracles only. Resolution reads executable code,

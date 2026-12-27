@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "icon_dimming_profile.h"
-#include "arm64_aot_analyzer.h"
+#include "arm64_dart_stackmap.h"
 #include "arm64_dart_entry_index.h"
 
 namespace {
@@ -217,6 +217,119 @@ uint64_t AllocationTag(const IconHighlightImage& im, size_t pc) {
 
 size_t ObjectSizeFromTag(uint64_t tag) {
     return static_cast<size_t>(((tag >> 8u) & 0xfu) * 16u);
+}
+
+constexpr WordMask Exact(uint32_t w) { return {w, 0xffffffffu}; }
+constexpr WordMask Imm12(uint32_t w) { return {w, 0xffc003ffu}; }
+constexpr WordMask kFrameStart = Exact(0xa9bf79fd), kFramePointer = Exact(0xaa0f03fd);
+constexpr WordMask kPair[] = {
+    kFrameStart, kFramePointer, Exact(0xd10181ef), Imm12(0x91400371), Imm12(0xfd400222),
+    Exact(0xaa0103e3), Exact(0xaa0203e0), Exact(0xf81e83a1), Exact(0xf81e03a2),
+    Exact(0x4ee1f403), Exact(0xfc1b03a3),
+};
+constexpr WordMask kStacked[] = {
+    kFrameStart, kFramePointer, Exact(0xd10341ef), Exact(0xaa0103e0), Exact(0xf81f03a1),
+    Exact(0xfc1503a0), Exact(0xa9460743), Exact(0x91004063), Exact(0xeb03003f),
+    Exact(0x54005769), Exact(0xf9003343),
+};
+constexpr WordMask kAsset[] = {
+    kFrameStart, kFramePointer, Exact(0xd10161ef), Exact(0xf81f83a1), Exact(0xf9403f40),
+    Imm12(0xf9400000), Exact(0x6b16001f), Exact(0x540001e1), Exact(0xf9403f40),
+    Imm12(0xf9400000), Exact(0xf9402370),
+};
+
+template <size_t N>
+size_t WidgetReturn(const IndexedArm64Image& im, const WordMask (&head)[N], size_t bound,
+                    bool allow_native_frame = false) {
+    size_t site = 0;
+    const size_t fn = FindWhere(im, head, [&](size_t at) {
+        size_t end = im.FunctionEnd(at, bound);
+        // Stacked icons temporarily enter a native-call frame before the real return.
+        if (allow_native_frame && end < at + bound && Word(im, end + 8) == 0x927cedef &&
+            Word(im, end + 12) == 0x910001ff && Word(im, end + 0x2c) == 0xaa1d03ef &&
+            Word(im, end + 0x30) == 0xa8c179fd && Word(im, end + 0x34) == 0x1e602000)
+            end = im.FunctionEnd(end, at + bound - end);
+        size_t ret = 0;
+        for (size_t pc = at + N * 4; pc < end; pc += 4) {
+            if (Word(im, pc) != 0xd65f03c0) continue;
+            if (ret || Word(im, pc - 4) != 0xa8c179fd || Word(im, pc - 8) != 0xaa1d03ef ||
+                Word(im, pc - 12) != 0xb800b001 || Word(im, pc - 16) != 0xf85f03a1) return false;
+            ret = pc - 8;
+        }
+        if (ret) site = ret;
+        return ret != 0;
+    });
+    return fn ? site : 0;
+}
+
+constexpr WordMask kInit[] = {
+    kFrameStart, kFramePointer, Imm12(0xd10001ef), Exact(0xf81f83a1), Exact(0xd2800021),
+    {0x94000000, 0xfc000000}, Exact(0xaa0003e2), Exact(0xf85f83a0), Exact(0xf81f03a2),
+    Exact(0xb800f040), Exact(0xaa0003e1), {0x94000000, 0xfc000000},
+};
+constexpr WordMask kClose[] = {
+    kFrameStart, kFramePointer, Exact(0xd10041ef), Exact(0xf81f83a1),
+};
+constexpr WordMask kActiveTags[] = {
+    Exact(0xf9403f40), Imm12(0xf9400000), Exact(0xf9402370), Exact(0x6b10001f),
+    Exact(0x54000081), Imm12(0x91400362), Imm12(0xf9400042), {0x94000000, 0xfc000000},
+    Exact(0xaa0003e1), Exact(0xf85f83a0), {0xd2800011, 0xffe0001f}, Exact(0xb8716803),
+    Exact(0x8b1c8063), Exact(0xaa0303e2),
+};
+constexpr WordMask kSetFields[] = {
+    Exact(0xaa0403e2), Exact(0xb8413041), Exact(0xb840f043), Exact(0x8b1c8063),
+    Exact(0xb840b064), Exact(0x93417c26), Exact(0x93417c87), Exact(0xeb0700df),
+};
+// remove stores the backing array itself at data[index].
+constexpr WordMask kTombstone[] = {
+    Exact(0xb840f043), Exact(0x8b1c8063), Exact(0xb840b066), Exact(0x93417cc0),
+    Exact(0xaa0503e1), Exact(0xeb00003f), Exact(0x54000782), Exact(0xaa0303e1),
+    Exact(0xaa0303e0), Exact(0x8b050839), Exact(0x91003f39), Exact(0xb9000320),
+};
+
+void ResolveMounted(const IndexedArm64Image& im, size_t fn, IconDimmingProfile& out) {
+    const size_t init = FindWhere(im, kInit, [&](size_t at) {
+        return Matches(im, at + 0x30, kActiveTags) && Word(im, at + 0x68) == 0xf81e83a3;
+    });
+    const size_t close = FindWhere(im, kClose, [&](size_t at) {
+        return Matches(im, at + 0x10, kActiveTags) && Word(im, at + 0x48) == 0xf81f03a3;
+    });
+    if (!init || !close || Word(im, init + 0x34) != Word(im, close + 0x14) ||
+        Word(im, init + 0x58) != Word(im, close + 0x38)) return;
+    const uint32_t ft = kh::arm64::DecodeScaledUimm12x8(Word(im, init + 0x34));
+    const uint32_t tag = (Word(im, init + 0x58) >> 5) & 0xffff;
+    const size_t add = Call(im, init + 0x6c), remove = Call(im, close + 0x4c);
+    if (!ft || tag < 7 || (tag & 3) != 3 || !add || !remove) return;
+    const size_t insert = Call(im, add + 0x64);
+    if (!insert || !Matches(im, insert + 0x1b0, kSetFields) ||
+        !Matches(im, remove + 0x180, kTombstone)) return;
+
+    constexpr WordMask done[] = {
+        Exact(0xf85683a4), Exact(0xf8417082), Exact(0xeb01005f), Exact(0x5400188a),
+    };
+    constexpr WordMask back[] = {
+        Exact(0xaa0003e7), Exact(0xf85683a2), Exact(0xf85503a4), Exact(0xf85583a5),
+        Exact(0xf85483a1), Imm12(0x91400363), Imm12(0xf9400063), Exact(0x17ffff2c),
+        Exact(0xf85603a2), Exact(0xaa0403e0),
+    };
+    constexpr size_t pcs[] = {0x334, 0x34c, 0x364, 0x370, 0x3f0};
+    constexpr uint32_t roots = (1u << 16) | (1u << 17) | (1u << 18) | (1u << 24);
+    constexpr uint32_t unboxed = (1u << 19) | (1u << 22);
+    // +0x334 precedes FP-0xc0 initialization; prove bypassed slots are not roots there.
+    constexpr uint32_t entry_raw[5] = {(1u << 23) | (1u << 25) | (1u << 26), 0, 0, 0, 0};
+    // Prove Phase-1 FP-0x88 is always non-null (dereferenced at +0x64) and verify all
+    // producer/consumer spill slots and Loop-2 calls relied upon by the Phase-2 bridge.
+    if (Word(im, fn + 0x60) != 0xf81783a0u || Word(im, fn + 0x64) != 0xb8407002u ||
+        Word(im, fn + 0x80) != 0xf81683a2u || Word(im, fn + 0xbc) != 0xf81483a1u ||
+        Word(im, fn + 0xf0) != 0xf81603a7u || Word(im, fn + 0x314) != 0xf85603a1u ||
+        Word(im, fn + 0x334) != 0xf81403a0u || Word(im, fn + 0x33c) != 0xf85383beu ||
+        Word(im, fn + 0x354) != 0xf85383beu || Word(im, fn + 0x448) != 0xb801f016u ||
+        !Call(im, fn + 0x348) || !Call(im, fn + 0x360) ||
+        !Matches(im, fn + 0x124, done) || !Matches(im, fn + 0x420, back) ||
+        !kh::arm64::DartSpillLayout(im, fn, pcs, 27, roots, unboxed, entry_raw)) return;
+    out.active_tags_ft = ft;
+    out.refresh_loop_back_at = fn + 0x43c;
+    out.refresh_phase1_done_at = fn + 0x130;
 }
 }  // namespace
 
@@ -454,6 +567,10 @@ bool ResolveIconDimming(const IconHighlightImage& image,
     out->refresh_loop2_body = font_refresh + 0x39cu;
     out->refresh_loop2_notify = font_refresh + 0x3e4u;
     out->refresh_loop2_exit = font_refresh + 0x404u;
+    out->pair_return_at = WidgetReturn(indexed, kPair, 0x748, false);
+    out->stacked_return_at = WidgetReturn(indexed, kStacked, 0xc60, true);
+    out->asset_return_at = WidgetReturn(indexed, kAsset, 0x530, false);
+    ResolveMounted(indexed, font_refresh, *out);
     out->refresh_loop_expected = 0x5400036au;
     return true;
 }

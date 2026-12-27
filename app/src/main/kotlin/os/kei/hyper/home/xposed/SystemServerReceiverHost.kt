@@ -297,6 +297,9 @@ internal class SystemServerReceiverHost(
   }
 
   fun startMonitors(context: Context) {
+    if (aiHdIconReady && !lifecycle.retiring && !lifecycle.retired) {
+      aiHdIconRuntime.probeServiceAvailability(context)
+    }
     launcherControl.start(context)
     wallpaperPresets.start(context)
     synchronized(lock) {

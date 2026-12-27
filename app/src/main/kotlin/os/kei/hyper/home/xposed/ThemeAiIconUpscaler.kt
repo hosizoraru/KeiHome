@@ -8,11 +8,12 @@ import android.graphics.Paint
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import java.io.ByteArrayOutputStream
-import java.lang.ref.WeakReference
+import java.lang.ref.SoftReference
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.WeakHashMap
 import java.util.concurrent.locks.ReentrantLock
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
@@ -49,7 +50,10 @@ internal object ThemeAiIconUpscaler {
   }
 
   private val upscaleLock = ReentrantLock()
-  @Volatile private var cachedUtils: Pair<WeakReference<ClassLoader>, ReflectedAiUtils>? = null
+  // A null reference records a miss. SoftReference keeps hits warm across minor GCs while still
+  // allowing the ClassLoader entry to be reclaimed under memory pressure.
+  private class Resolution(val methods: SoftReference<ReflectedAiUtils>?)
+  private val cachedUtils = WeakHashMap<ClassLoader, Resolution>()
 
   private class BatchScratch(targetSizePx: Int) {
     val inputPixels = IntArray(MODEL_INPUT_SIZE * MODEL_INPUT_SIZE)
@@ -100,7 +104,7 @@ internal object ThemeAiIconUpscaler {
   }
 
   internal data class ReflectedAiUtils(
-    val isFeatureSupported: Method?,
+    val isFeatureSupported: Method,
     val loadModel: Method,
     val processBuffer: Method,
     val releaseModel: Method,
@@ -120,9 +124,9 @@ internal object ThemeAiIconUpscaler {
     val appContext = context.applicationContext ?: context
     // OEM MiuiAiHdIconUtils.g() skips CountDownLatch.countDown() when support_ai_hd_icon is false,
     // which would stall every processBuffer() call for 1000ms and throw UnsatisfiedLinkError.
-    val featureEnabled = utils.isFeatureSupported?.let { method ->
-      runCatching { (method.invoke(null, appContext) as? Boolean) == true }.getOrDefault(false)
-    } ?: true
+    val featureEnabled = runCatching {
+      utils.isFeatureSupported.invoke(null, appContext) == true
+    }.getOrDefault(false)
     if (!featureEnabled) {
       return BatchResult(
         ok = false,
@@ -415,15 +419,13 @@ internal object ThemeAiIconUpscaler {
 
   internal fun resolveAiUtilsFromClass(cls: Class<*>): ReflectedAiUtils? {
     val methods = cls.declaredMethods
-    val featureMatches = methods.filter { method ->
+    val isFeatureSupported = methods.singleOrNull { method ->
       Modifier.isPublic(method.modifiers) &&
         Modifier.isStatic(method.modifiers) &&
         method.returnType == Boolean::class.javaPrimitiveType &&
         method.parameterTypes.size == 1 &&
         method.parameterTypes[0] == Context::class.java
-    }
-    if (featureMatches.size > 1) return null
-    val isFeatureSupported = featureMatches.singleOrNull()
+    } ?: return null
     val loadModel = methods.singleOrNull { method ->
       Modifier.isPublic(method.modifiers) &&
         Modifier.isStatic(method.modifiers) &&
@@ -445,19 +447,28 @@ internal object ThemeAiIconUpscaler {
         method.returnType == Void.TYPE &&
         method.parameterTypes.isEmpty()
     } ?: return null
-    isFeatureSupported?.isAccessible = true
+    isFeatureSupported.isAccessible = true
     loadModel.isAccessible = true
     processBuffer.isAccessible = true
     releaseModel.isAccessible = true
     return ReflectedAiUtils(isFeatureSupported, loadModel, processBuffer, releaseModel)
   }
 
-  private fun resolveAiUtils(loader: ClassLoader): ReflectedAiUtils? {
-    cachedUtils?.let { (ref, utils) -> if (ref.get() === loader) return utils }
-    val resolved = runCatching {
+  @Synchronized internal fun resolveAiUtils(loader: ClassLoader): ReflectedAiUtils? {
+    cachedUtils[loader]?.let { cached ->
+      val methods = cached.methods ?: return null
+      methods.get()?.let { return it }
+    }
+    val resolved = try {
       resolveAiUtilsFromClass(Class.forName(UTILS_CLASS, false, loader))
-    }.getOrNull()
-    if (resolved != null) cachedUtils = WeakReference(loader) to resolved
+    } catch (_: ClassNotFoundException) {
+      null
+    } catch (_: LinkageError) {
+      null
+    } catch (_: SecurityException) {
+      null
+    }
+    cachedUtils[loader] = Resolution(resolved?.let { SoftReference(it) })
     return resolved
   }
 

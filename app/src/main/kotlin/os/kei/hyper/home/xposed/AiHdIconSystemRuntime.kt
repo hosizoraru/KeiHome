@@ -1,9 +1,10 @@
 package os.kei.hyper.home.xposed
 
 import android.content.Context
-import android.content.SharedPreferences
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.os.Binder
 import android.util.Log
 import io.github.libxposed.api.XposedInterface
 import java.util.concurrent.atomic.AtomicBoolean
@@ -72,8 +73,7 @@ internal class AiHdIconSystemRuntime(
             return@runActive false
           }
           val assets = ensureAssetsProbed()
-          val serviceOk = cachedServiceAvailable != false
-          if (assets.hasAnyRuntimeAsset && cachedFrameworkAvailable && serviceOk) {
+          if (canUnlock(assets.hasAnyRuntimeAsset, cachedFrameworkAvailable, cachedServiceAvailable)) {
             if (loggedUnlock.compareAndSet(false, true)) {
               xposed.log(
                 Log.INFO,
@@ -89,7 +89,7 @@ internal class AiHdIconSystemRuntime(
                 Log.WARN,
                 TAG,
                 "KeiHome refused to unlock support_ai_hd_icon: hasAssets=${assets.hasAnyRuntimeAsset} " +
-                  "framework=$cachedFrameworkAvailable service=$serviceOk",
+                  "framework=$cachedFrameworkAvailable service=$cachedServiceAvailable",
               )
             }
             false
@@ -121,6 +121,7 @@ internal class AiHdIconSystemRuntime(
     choice = AiHdIconRemoteChoice()
     val _ = runCatching { preferences?.unregisterOnSharedPreferenceChangeListener(listener) }
     preferences = null
+    cachedServiceAvailable = null
     cachedCloudBlacklist = emptyList()
     cachedSecretBlacklist = emptyList()
     cachedExclusionsProbed = false
@@ -151,10 +152,27 @@ internal class AiHdIconSystemRuntime(
     }
   }
 
+  fun probeServiceAvailability(context: Context): Boolean {
+    val identity = Binder.clearCallingIdentity()
+    val available = try {
+      isModIconServiceAvailable(context)
+    } finally {
+      Binder.restoreCallingIdentity(identity)
+    }
+    val changed = synchronized(this) {
+      if (!started) return available
+      val updated = cachedServiceAvailable != available
+      if (updated) cachedServiceAvailable = available
+      updated
+    }
+    if (changed) resetIconCustomizerCache()
+    return available
+  }
+
   fun probeEnvironment(context: Context): AiHdIconEnvironmentSnapshot {
     val assets = AiHdIconAssetProbe.probeAssets().also { cachedAssets = it }
     val frameworkOk = isFrameworkAvailable(context.classLoader).also { cachedFrameworkAvailable = it }
-    val serviceOk = isModIconServiceAvailable(context).also { cachedServiceAvailable = it }
+    val serviceOk = probeServiceAvailability(context)
     // Trigger HyperOSCustFeatureResolve.getBoolean once so our hook observes the true native OEM value.
     val resolvedFeature = runCatching {
       val cls = Class.forName("miui.os.HyperOSCustFeatureResolve")
@@ -164,7 +182,7 @@ internal class AiHdIconSystemRuntime(
     val nativeValue = cachedNativeSupported ?: resolvedFeature
     val statusProp = readStatusProp()
     val unlockRequested = choice.unlockSystemFeature
-    val effective = (nativeValue || (unlockRequested && assets.hasAnyRuntimeAsset && frameworkOk && serviceOk)) &&
+    val effective = (nativeValue || (unlockRequested && canUnlock(assets.hasAnyRuntimeAsset, frameworkOk, serviceOk))) &&
       (statusProp and AiHdIconEnvironmentSnapshot.STATUS_CLOUD_DISABLED_BIT) == 0 &&
       (statusProp and AiHdIconEnvironmentSnapshot.STATUS_SECRET_DISABLED_BIT) == 0
     val generated = AiHdIconAssetProbe.listGeneratedIcons()
@@ -215,6 +233,11 @@ internal class AiHdIconSystemRuntime(
   }.getOrDefault(0)
 
   companion object {
+    internal fun canUnlock(assets: Boolean, framework: Boolean, cachedServiceAvailable: Boolean?): Boolean {
+      val serviceOk = cachedServiceAvailable == true
+      return assets && framework && serviceOk
+    }
+
     const val HOOK_ID = "keihome.system.ai_hd_icon.cust_feature.v1"
     const val MOD_ICON_SERVICE_ACTION = "com.miui.icon.IMiuiModIcon"
     const val TAG = "KeiHomeAiHdIcon"

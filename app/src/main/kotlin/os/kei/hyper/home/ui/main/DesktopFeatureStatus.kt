@@ -172,8 +172,8 @@ internal fun padDockRestartReason(
   if (isTabletDevice) {
     return if (supported == false && launcherNeedsRestart) PadDockRestartReason.MODULE_UPDATE else PadDockRestartReason.NONE
   }
-  if (saved.enabled && launcherNeedsRestart && (supported == false ||
-      (supported == true && report.acknowledgesLegacyClampedPadDock(saved)))) {
+  if (saved.enabled && launcherNeedsRestart &&
+    (supported == false || report.acknowledgesLegacyClampedPadDock(saved))) {
     return PadDockRestartReason.MODULE_UPDATE
   }
   val runningActive = report.isPadDockBootActive() ?: return PadDockRestartReason.NONE

@@ -190,12 +190,12 @@ internal sealed class LauncherBridgeCommand(
     override fun encodeWireRequest(): ByteArray =
       NativeMonetProtocol.carouselIdleRequest(enabled)
   }
-  data class SetPadDock(val options: Int) : LauncherBridgeCommand(
+  data class SetPadDock(val options: Int, val triggerZone: Int = 0) : LauncherBridgeCommand(
     channel = BridgeChannel.PAD_DOCK,
     readinessCapability = NativeMonetProtocol.PAD_DOCK_CAPABILITY,
   ) {
     override fun encodeWireRequest(): ByteArray =
-      NativeMonetProtocol.padDockRequest(options)
+      NativeMonetProtocol.padDockRequest(options, triggerZone)
   }
   data class SetPadRecents(val enabled: Boolean) : LauncherBridgeCommand(
     channel = BridgeChannel.PAD_RECENTS,
@@ -342,7 +342,7 @@ internal class NativeMonetClient {
     context: Context,
     command: LauncherBridgeCommand,
     onWriteAttempted: () -> Unit = {},
-    onEffectivePadDockOptions: (Int) -> Unit = {},
+    onEffectivePadDockOptions: (PadDockWireState) -> Unit = {},
   ): NativeMonetProcessIdentity? =
     if (execute(context, command, onWriteAttempted, onEffectivePadDockOptions)) {
       acknowledgedProcessFor(command.channel)
@@ -352,7 +352,7 @@ internal class NativeMonetClient {
     context: Context,
     command: LauncherBridgeCommand,
     onWriteAttempted: () -> Unit = {},
-    onEffectivePadDockOptions: (Int) -> Unit = {},
+    onEffectivePadDockOptions: (PadDockWireState) -> Unit = {},
   ): Boolean {
     exchangeCounter.incrementAndGet()
     lastGreeting = null
@@ -422,7 +422,7 @@ internal class NativeMonetClient {
   ) {
     var process: NativeMonetProcessIdentity? = null
       private set
-    var effectivePadDockOptions: Int? = null
+    var effectivePadDockOptions: PadDockWireState? = null
       private set
     @Volatile var greeting: NativeMonetGreeting? = null
       private set
@@ -484,7 +484,7 @@ internal class NativeMonetClient {
           return exchangeOnLease(acquired, target, null)
         } catch (rejected: LegacyPadDockOptionsRejectedException) {
           recordLegacyPadDockStripMask(acquired.process, rejected.nextStripMask)
-          if (++downgrades > 2) throw rejected
+          if (++downgrades > 3) throw rejected
           checkActive()
           greeting = null
         }
@@ -513,7 +513,7 @@ internal class NativeMonetClient {
         val legacyPadDockStripMask = if (command is LauncherBridgeCommand.SetPadDock) {
           padDockStripMaskFor(acquired.process)
         } else 0
-        val onEffectivePadDock = { effective: Int -> effectivePadDockOptions = effective }
+        val onEffectivePadDock = { effective: PadDockWireState -> effectivePadDockOptions = effective }
         val accepted = if (parked == null) {
           stage = "broker peer identity"
           val peer = connection.peerCredentials
@@ -866,9 +866,12 @@ internal object NativeMonetProtocol {
     header(flags = DRAWER_IDLE, foreground = if (enabled) 1 else 0, background = 0, count = 0).array()
   fun carouselIdleRequest(enabled: Boolean): ByteArray =
     header(flags = CAROUSEL_IDLE, foreground = if (enabled) 1 else 0, background = 0, count = 0).array()
-  fun padDockRequest(options: Int): ByteArray {
+  const val LEGACY_STRIP_TRIGGER_ZONE = 1 shl 15
+
+  fun padDockRequest(options: Int, triggerZone: Int = 0): ByteArray {
+    require(PadDockOptions.isValidTriggerZone(triggerZone))
     require(PadDockOptions.isValid(options))
-    return header(flags = PAD_DOCK, foreground = options, background = 0, count = 0).array()
+    return header(flags = PAD_DOCK, foreground = options, background = triggerZone, count = 0).array()
   }
   fun padRecentsRequest(enabled: Boolean): ByteArray =
     header(flags = PAD_RECENTS, foreground = if (enabled) 1 else 0, background = 0, count = 0).array()
@@ -919,7 +922,7 @@ internal object NativeMonetProtocol {
     onGreeting: (capabilities: Int) -> Unit = {},
     allowDockOnlyGlass: Boolean = false,
     legacyPadDockStripMask: Int = 0,
-    onEffectivePadDockOptions: (Int) -> Unit = {},
+    onEffectivePadDockOptions: (PadDockWireState) -> Unit = {},
   ): Boolean {
     fun reject(reason: String): Boolean { onFailure(reason); return false }
     if (targetUid < 0 || peerUid != targetUid) return reject("registered launcher UID rejected")
@@ -945,7 +948,7 @@ internal object NativeMonetProtocol {
     onGreeting: (Int) -> Unit = {},
     allowDockOnlyGlass: Boolean = false,
     legacyPadDockStripMask: Int = 0,
-    onEffectivePadDockOptions: (Int) -> Unit = {},
+    onEffectivePadDockOptions: (PadDockWireState) -> Unit = {},
   ): Boolean {
     fun reject(reason: String): Boolean { onFailure(reason); return false }
     if (!LauncherRuntimeCapabilities.isValid(capabilities)) {
@@ -961,7 +964,7 @@ internal object NativeMonetProtocol {
       readinessCapability != SMALL_FOLDER_SCALE_CAPABILITY && readinessCapability != DRAWER_BACKGROUND_CAPABILITY &&
       readinessCapability != MAML_HD_SCALE_CAPABILITY && readinessCapability != SEARCH_CAPSULE_CAPABILITY)
       return reject("native readiness capability unsupported")
-    var padOptions: Int? = null
+    var padOptions: PadDockWireState? = null
     var outgoing = request
     val requiredCapability = if (request == null) readinessCapability else {
       if (request.size < 6 * Int.SIZE_BYTES) return reject("native request header incomplete")
@@ -1017,13 +1020,17 @@ internal object NativeMonetProtocol {
         DRAWER_IDLE -> DRAWER_IDLE_CAPABILITY
         CAROUSEL_IDLE -> CAROUSEL_IDLE_CAPABILITY
         PAD_DOCK -> {
-          val options = ByteBuffer.wrap(request).order(ByteOrder.LITTLE_ENDIAN).getInt(3 * Int.SIZE_BYTES)
-          if (!PadDockOptions.isValid(options)) return reject("native Pad Dock options invalid")
+          val header = ByteBuffer.wrap(request).order(ByteOrder.LITTLE_ENDIAN)
+          val options = header.getInt(12)
+          val zone = header.getInt(16)
+          if (!PadDockOptions.isValidTriggerZone(zone) || !PadDockOptions.isValid(options)) return reject("native Pad Dock options invalid")
           val supported = if (capabilities and PAD_DOCK_FLOATING_CAPABILITY == 0) {
             options and PadDockOptions.FLOATING_BIT.inv()
           } else options
-          padOptions = applyPadDockLegacyStripMask(supported, legacyPadDockStripMask)
-          if (padOptions != options) outgoing = padDockRequest(padOptions)
+          val supportedZone = if (capabilities and PAD_DOCK_FLOATING_CAPABILITY == 0 ||
+            legacyPadDockStripMask and LEGACY_STRIP_TRIGGER_ZONE != 0) 0 else zone
+          padOptions = PadDockWireState(applyPadDockLegacyStripMask(supported, legacyPadDockStripMask), supportedZone)
+          if (padOptions.options != options || supportedZone != zone) outgoing = padDockRequest(padOptions.options, supportedZone)
           PAD_DOCK_CAPABILITY
         }
         PAD_RECENTS -> PAD_RECENTS_CAPABILITY
@@ -1082,7 +1089,7 @@ internal object NativeMonetProtocol {
     val ack = readWords(input, 3, beforeIo)
     if (ack[0] != MAGIC || ack[1] != VERSION) return reject("native policy ACK identity mismatch")
     if (ack[2] == 1 && padOptions != null) {
-      val nextMask = nextPadDockLegacyStripMask(padOptions, legacyPadDockStripMask)
+      val nextMask = nextPadDockLegacyStripMask(padOptions.options, legacyPadDockStripMask, padOptions.triggerZone)
       if (nextMask != 0) {
         // Older launchers close the channel after rejecting newer option bits (bit 14 or bits 12..13);
         // retire and reconnect with the next downgraded mask.
@@ -1126,7 +1133,10 @@ internal object NativeMonetProtocol {
     return result
   }
 
-  internal fun nextPadDockLegacyStripMask(sentOptions: Int, currentStripMask: Int): Int {
+  internal fun nextPadDockLegacyStripMask(sentOptions: Int, currentStripMask: Int, triggerZone: Int = 0): Int {
+    if (triggerZone != 0 && currentStripMask and LEGACY_STRIP_TRIGGER_ZONE == 0) {
+      return currentStripMask or LEGACY_STRIP_TRIGGER_ZONE
+    }
     if ((currentStripMask and PadDockOptions.EMPTY_FALLBACK_BIT) == 0 &&
       (sentOptions and PadDockOptions.EMPTY_FALLBACK_BIT) != 0
     ) {

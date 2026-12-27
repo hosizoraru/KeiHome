@@ -1,6 +1,5 @@
 package os.kei.hyper.home.xposed
 
-import os.kei.hyper.home.data.PadDockOptions
 import os.kei.hyper.home.ui.main.isTabletLauncherDevice
 import os.kei.hyper.home.status.RetirementSnapshot
 
@@ -194,13 +193,13 @@ internal class MonetColorSynchronizer(
     val user = currentUserId() ?: return false
     val context = contextForUser(baseContext, user) ?: return false
     val choice = os.kei.hyper.home.data.PadDockPreferences.readChoice(preferences)
-    val options = if (isTabletLauncherDevice()) PadDockOptions.forTablet(choice) else choice.options
+    val state = PadDockWireState(choice, isTabletLauncherDevice())
     val current = {
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
         os.kei.hyper.home.data.PadDockPreferences.readChoice(preferences) == choice
     }
-    val command = LauncherBridgeCommand.SetPadDock(options)
-    return padDock.synchronize(options, user, SystemClock::elapsedRealtime, current) { attempted, onEffective ->
+    val command = LauncherBridgeCommand.SetPadDock(state.options, state.triggerZone)
+    return padDock.synchronize(state, user, SystemClock::elapsedRealtime, current) { attempted, onEffective ->
       native.executeForProcess(context, command, attempted, onEffective)
     }
   }
@@ -588,6 +587,9 @@ internal class MonetColorSynchronizer(
     val searchCapsuleAvailable = greeting != null &&
       greeting.capabilities and NativeMonetProtocol.SEARCH_CAPSULE_CAPABILITY != 0
     val perfCheckedAt = SystemClock.elapsedRealtime()
+    val padAck = padDock.acknowledged(
+      acknowledgementProcess.takeIf { padDockAvailable }, request.userId, perfCheckedAt,
+    )
     val report = RuntimeStatusReport(
       requestId = request.id, userId = request.userId,
       moduleVersion = BuildConfig.VERSION_CODE.toLong(), checkedAtElapsed = SystemClock.elapsedRealtime(),
@@ -634,9 +636,8 @@ internal class MonetColorSynchronizer(
       launcherCarouselIdleEnabled = carouselIdle.acknowledgedEnabled(
         acknowledgementProcess.takeIf { carouselIdleAvailable }, request.userId, perfCheckedAt,
       ),
-      launcherPadDockOptions = padDock.acknowledgedOptions(
-        acknowledgementProcess.takeIf { padDockAvailable }, request.userId, perfCheckedAt,
-      ),
+      launcherPadDockOptions = padAck?.options,
+      launcherPadDockTriggerZone = padAck?.triggerZone,
       launcherPadRecentsEnabled = padRecents.acknowledgedEnabled(
         acknowledgementProcess.takeIf { padRecentsAvailable }, request.userId, perfCheckedAt,
       ),

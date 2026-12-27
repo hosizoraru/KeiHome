@@ -47,11 +47,17 @@ internal data class PadDockChoice(
   val floatingDock: Boolean = false,
   val marginBottom: PadDockMarginBottom = PadDockMarginBottom.SYSTEM,
   val emptyRecentFallback: Boolean = false,
+  val floatingTriggerPortraitMask: Int = PadDockOptions.FULL_TRIGGER_MASK,
+  val floatingTriggerLandscapeMask: Int = PadDockOptions.FULL_TRIGGER_MASK,
 ) {
   init {
+    require(floatingTriggerPortraitMask in 0..PadDockOptions.FULL_TRIGGER_MASK)
+    require(floatingTriggerLandscapeMask in 0..PadDockOptions.FULL_TRIGGER_MASK)
     require(recentCount in 0..PadDockOptions.MAX_RECENT_COUNT)
   }
 
+  val triggerZoneWire: Int get() = PadDockOptions.encodeTriggerZone(this)
+  val hasCustomTriggerZone: Boolean get() = triggerZoneWire != 0
   val options: Int get() = PadDockOptions.encode(this)
 }
 
@@ -64,12 +70,38 @@ internal data class PadDockChoice(
  * bit14=emptyRecentFallback (live Phone fallback to full-width default Dock column spacing when no recent apps).
  */
 internal object PadDockOptions {
+  const val TRIGGER_SEGMENT_COUNT = 10
+  const val FULL_TRIGGER_MASK = 0x3ff
+  const val MAX_TRIGGER_WIRE = 0xfffff
+  const val TRIGGER_PRESET_FULL = 0x3ff
+  const val TRIGGER_PRESET_SIDES = 0x387
+  const val TRIGGER_PRESET_CORNERS = 0x303
+  const val TRIGGER_PRESET_LEFT = 0x007
+  const val TRIGGER_PRESET_RIGHT = 0x380
+  const val TRIGGER_PRESET_OFF = 0x000
   const val FLOATING_BIT = 1 shl 8
   const val MAX_RECENT_COUNT = 10
   const val DEFAULT_RECENT_COUNT = 3
   const val RECENT_HIGH_MASK = 0x3 shl 12
   const val EMPTY_FALLBACK_BIT = 1 shl 14
   private const val MAX_MASK = 0x7fff
+
+  fun isValidTriggerMask(mask: Int): Boolean = (mask and FULL_TRIGGER_MASK.inv()) == 0
+  fun isValidTriggerZone(wire: Int): Boolean = (wire and MAX_TRIGGER_WIRE.inv()) == 0
+
+  // Command 19 background and bootstrap v4 carry blocked segments so zero keeps the full edge.
+  fun encodeTriggerZone(portraitMask: Int, landscapeMask: Int): Int =
+    ((portraitMask xor FULL_TRIGGER_MASK) and FULL_TRIGGER_MASK) or
+      (((landscapeMask xor FULL_TRIGGER_MASK) and FULL_TRIGGER_MASK) shl TRIGGER_SEGMENT_COUNT)
+
+  fun encodeTriggerZone(choice: PadDockChoice): Int =
+    encodeTriggerZone(choice.floatingTriggerPortraitMask, choice.floatingTriggerLandscapeMask)
+
+  fun decodeTriggerPortraitMask(wire: Int): Int = wire.inv() and FULL_TRIGGER_MASK
+  fun decodeTriggerLandscapeMask(wire: Int): Int = (wire.inv() ushr TRIGGER_SEGMENT_COUNT) and FULL_TRIGGER_MASK
+
+  fun effectiveTriggerZone(choice: PadDockChoice, isTabletDevice: Boolean = false): Int =
+    if (!choice.enabled || !choice.floatingDock || isTabletDevice) 0 else encodeTriggerZone(choice)
 
   fun encode(choice: PadDockChoice): Int =
     (if (choice.enabled) 1 else 0) or
@@ -126,11 +158,14 @@ internal object PadDockPreferences {
   const val PILL_PADDING_KEY = "pad_dock_pill_padding"
   const val FLOATING_DOCK_KEY = "pad_dock_floating_dock"
   const val MARGIN_BOTTOM_KEY = "pad_dock_margin_bottom"
+  const val FLOATING_TRIGGER_PORTRAIT_KEY = "pad_dock_floating_trigger_portrait"
+  const val FLOATING_TRIGGER_LANDSCAPE_KEY = "pad_dock_floating_trigger_landscape"
   const val EMPTY_FALLBACK_KEY = "pad_dock_empty_fallback"
 
   fun isPreferenceKey(key: String?): Boolean = when (key) {
     null, KEY, RECENT_COUNT_KEY, COMPACT_SPACING_KEY, SHOW_SEARCH_KEY, SHOW_XIAOAI_KEY,
-    PILL_PADDING_KEY, FLOATING_DOCK_KEY, MARGIN_BOTTOM_KEY, EMPTY_FALLBACK_KEY -> true
+    PILL_PADDING_KEY, FLOATING_DOCK_KEY, MARGIN_BOTTOM_KEY, EMPTY_FALLBACK_KEY,
+    FLOATING_TRIGGER_PORTRAIT_KEY, FLOATING_TRIGGER_LANDSCAPE_KEY -> true
     else -> false
   }
 
@@ -139,6 +174,8 @@ internal object PadDockPreferences {
 
   fun readChoice(preferences: SharedPreferences?): PadDockChoice {
     val values = preferences?.all.orEmpty()
+    fun triggerMask(key: String) =
+      (values[key] as? Int)?.takeIf(PadDockOptions::isValidTriggerMask) ?: PadDockOptions.FULL_TRIGGER_MASK
     val rawPadding = (values[PILL_PADDING_KEY] as? Int)?.takeIf { it in 0..3 } ?: PadDockPillPadding.STANDARD.wireValue
     val rawMargin = (values[MARGIN_BOTTOM_KEY] as? Int)?.takeIf { it in 0..7 } ?: PadDockMarginBottom.SYSTEM.wireValue
     return PadDockChoice(
@@ -151,6 +188,8 @@ internal object PadDockPreferences {
       pillPadding = PadDockPillPadding.fromWire(rawPadding),
       floatingDock = values[FLOATING_DOCK_KEY] as? Boolean ?: false,
       marginBottom = PadDockMarginBottom.fromWire(rawMargin),
+      floatingTriggerPortraitMask = triggerMask(FLOATING_TRIGGER_PORTRAIT_KEY),
+      floatingTriggerLandscapeMask = triggerMask(FLOATING_TRIGGER_LANDSCAPE_KEY),
       emptyRecentFallback = values[EMPTY_FALLBACK_KEY] as? Boolean ?: false,
     )
   }
@@ -180,6 +219,8 @@ internal object PadDockPreferences {
           .putBoolean(FLOATING_DOCK_KEY, choice.floatingDock)
           .putInt(MARGIN_BOTTOM_KEY, choice.marginBottom.wireValue)
           .putBoolean(EMPTY_FALLBACK_KEY, choice.emptyRecentFallback)
+          .putInt(FLOATING_TRIGGER_PORTRAIT_KEY, choice.floatingTriggerPortraitMask)
+          .putInt(FLOATING_TRIGGER_LANDSCAPE_KEY, choice.floatingTriggerLandscapeMask)
           .commit(),
       ) { "Remote save is unconfirmed" }
       unconfirmed.remove(preferences)

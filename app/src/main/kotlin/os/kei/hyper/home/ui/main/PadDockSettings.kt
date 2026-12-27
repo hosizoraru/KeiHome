@@ -104,6 +104,29 @@ internal class PadDockSettings(
     }
   }
 
+  fun setFloatingTriggerPortraitMask(mask: Int) {
+    val base = state.value.pending ?: state.value.saved ?: return
+    setFloatingTriggerMasks(mask, base.floatingTriggerLandscapeMask)
+  }
+
+  fun setFloatingTriggerLandscapeMask(mask: Int) {
+    val base = state.value.pending ?: state.value.saved ?: return
+    setFloatingTriggerMasks(base.floatingTriggerPortraitMask, mask)
+  }
+
+  fun setFloatingTriggerMasks(portraitMask: Int, landscapeMask: Int) {
+    val base = state.value.pending ?: state.value.saved ?: return
+    val updated = base.copy(
+      floatingTriggerPortraitMask = portraitMask and PadDockOptions.FULL_TRIGGER_MASK,
+      floatingTriggerLandscapeMask = landscapeMask and PadDockOptions.FULL_TRIGGER_MASK,
+    )
+    if (updated != base) save(updated)
+  }
+
+  fun resetFloatingTriggerMasks() {
+    setFloatingTriggerMasks(PadDockOptions.FULL_TRIGGER_MASK, PadDockOptions.FULL_TRIGGER_MASK)
+  }
+
   fun setEmptyRecentFallback(enabled: Boolean) {
     (state.value.pending ?: state.value.saved)?.let {
       if (it.emptyRecentFallback != enabled) save(it.copy(emptyRecentFallback = enabled))

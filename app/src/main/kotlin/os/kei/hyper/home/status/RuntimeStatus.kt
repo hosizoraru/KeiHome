@@ -120,6 +120,7 @@ internal data class RuntimeStatusReport(
   val launcherDrawerBgOptions: Int? = null,
   val launcherMamlHdScaleMode: Int? = null,
   val launcherSearchCapsuleEnabled: Boolean? = null,
+  val launcherPadDockTriggerZone: Int? = null,
   // Sent alongside the versioned report so older apps can still decode the core status.
   val retirement: RetirementSnapshot? = null,
 ) {
@@ -195,19 +196,21 @@ internal data class RuntimeStatusReport(
     if (saved == null || launcherPadDockOptions == null ||
       supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK) != true) return false
     if (isTabletDevice) return PadDockOptions.recentCount(launcherPadDockOptions) == saved.recentCount
-    return launcherPadDockOptions == expectedPadDockOptions(saved)
+    return launcherPadDockOptions == expectedPadDockOptions(saved) &&
+      (launcherPadDockTriggerZone ?: 0) == PadDockOptions.effectiveTriggerZone(saved)
   }
 
   /**
-   * True when an older resident launcher ACKed a legacy-downgraded Pad Dock word
-   * (14-bit launcher stripping bit 14, or pre-1.25 12-bit launcher clamping recentCount to 3
-   * and stripping bit 14) for the current saved choice.
+   * An older resident launcher may omit the trigger zone, strip the empty-Dock
+   * fallback, or also clamp the recent count to three.
    */
   fun acknowledgesLegacyClampedPadDock(saved: os.kei.hyper.home.data.PadDockChoice?): Boolean {
     if (saved == null || launcherPadDockOptions == null ||
       supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK) != true) return false
     val expected = expectedPadDockOptions(saved)
-    if (launcherPadDockOptions == expected) return false
+    if (launcherPadDockOptions == expected) {
+      return PadDockOptions.effectiveTriggerZone(saved) != 0 && (launcherPadDockTriggerZone ?: 0) == 0
+    }
     return launcherPadDockOptions == PadDockOptions.stripEmptyFallback(expected) ||
       launcherPadDockOptions == PadDockOptions.clampLegacy12Bit(expected)
   }
@@ -260,6 +263,7 @@ internal data class RuntimeStatusReport(
   // Append only the fields supported by this launcher. A carousel receipt
   // can be present without a drawer receipt, represented by -1 in field 30.
   private val schema get() = when {
+    launcherPadDockTriggerZone != null -> 23
     launcherSearchCapsuleEnabled != null -> 22
     launcherMamlHdScaleMode != null -> 21
     launcherDrawerBgOptions != null -> 20
@@ -305,6 +309,7 @@ internal data class RuntimeStatusReport(
     if (schema >= 20) append('|').append(launcherDrawerBgOptions ?: -1)
     if (schema >= 21) append('|').append(launcherMamlHdScaleMode ?: -1)
     if (schema >= 22) append('|').append(launcherSearchCapsuleEnabled?.compareTo(false) ?: -1)
+    if (schema >= 23) append('|').append(launcherPadDockTriggerZone)
   }
 
   companion object {
@@ -342,13 +347,15 @@ internal data class RuntimeStatusReport(
               (fields[34].toInt() == -1 || SmallFolderScaleOptions.isValid(fields[34].toInt())) &&
               (fields[35].toInt() == -1 || DrawerBackgroundOptions.isValid(fields[35].toInt())) &&
               MamlHdScaleOptions.isValid(fields[36].toInt())) ||
-            (fields.size == 38 && fields[0] == "22" && fields[30].toInt() in -1..1 && fields[31].toInt() in -1..1 &&
+            (((fields.size == 38 && fields[0] == "22" && fields[37].toInt() in 0..1) ||
+              (fields.size == 39 && fields[0] == "23" && fields[37].toInt() in -1..1 &&
+                PadDockOptions.isValidTriggerZone(fields[38].toInt()))) &&
+              fields[30].toInt() in -1..1 && fields[31].toInt() in -1..1 &&
               (fields[32].toInt() == -1 || PadDockOptions.isValid(fields[32].toInt())) &&
               fields[33].toInt() in -1..1 &&
               (fields[34].toInt() == -1 || SmallFolderScaleOptions.isValid(fields[34].toInt())) &&
               (fields[35].toInt() == -1 || DrawerBackgroundOptions.isValid(fields[35].toInt())) &&
-              (fields[36].toInt() == -1 || MamlHdScaleOptions.isValid(fields[36].toInt())) &&
-              fields[37].toInt() in 0..1)) &&
+              (fields[36].toInt() == -1 || MamlHdScaleOptions.isValid(fields[36].toInt())))) &&
             fields[27].toInt() >= -1 &&
             fields[28].toInt() in -1..1 && fields[29].toInt() in -1..1))) null else {
         val state = NativeRuntimeState.valueOf(fields[5])
@@ -373,6 +380,7 @@ internal data class RuntimeStatusReport(
           launcherSmallFolderScalePct = fields.getOrNull(34)?.toInt()?.takeIf(SmallFolderScaleOptions::isValid),
           launcherDrawerBgOptions = fields.getOrNull(35)?.toInt()?.takeIf(DrawerBackgroundOptions::isValid),
           launcherMamlHdScaleMode = fields.getOrNull(36)?.toInt()?.takeIf(MamlHdScaleOptions::isValid),
+          launcherPadDockTriggerZone = fields.getOrNull(38)?.toInt(),
           launcherSearchCapsuleEnabled = fields.getOrNull(37)?.toInt()?.takeIf { it >= 0 }?.let { it == 1 },
           launcherLabelMode = fields.getOrNull(12)?.toInt()?.takeIf { it in 0..2 },
           dockGlassEnabled = fields.getOrNull(13)?.toInt()?.takeIf { it in 0..1 }?.let { it == 1 },

@@ -193,7 +193,7 @@ internal object NativeMonetSocketBroker {
     data: Parcel,
     reply: Parcel?,
     flags: Int,
-    readOptions: () -> Int?,
+    readOptions: () -> PadDockWireState?,
   ): Boolean {
     if (!NativeMonetBrokerRequest.isSynchronous(reply != null, flags)) return true
     requireNotNull(reply)
@@ -219,8 +219,9 @@ internal object NativeMonetSocketBroker {
         if (NativeMonetLauncherIdentity.resolve(ownerContext, false) != target) {
           return replyStatus(reply, STATUS_BUSY)
         }
-        val options = readOptions() ?: return replyStatus(reply, STATUS_BUSY)
+        val (options, triggerZone) = readOptions() ?: return replyStatus(reply, STATUS_BUSY)
         require(os.kei.hyper.home.data.PadDockOptions.isValid(options)) { "invalid Pad Dock bootstrap options" }
+        require(os.kei.hyper.home.data.PadDockOptions.isValidTriggerZone(triggerZone))
         val responseOptions = when (requestKind) {
           NativeMonetBrokerRequest.BOOTSTRAP_LEGACY_KIND ->
             os.kei.hyper.home.data.PadDockOptions.clampLegacy12Bit(options)
@@ -230,6 +231,7 @@ internal object NativeMonetSocketBroker {
         }
         replyStatus(reply, 0)
         reply.writeInt(responseOptions)
+        if (requestKind == NativeMonetBrokerRequest.BOOTSTRAP_V4_KIND) reply.writeInt(triggerZone)
         return true
       } catch (transient: IOException) {
         synchronized(lock) {
@@ -620,6 +622,7 @@ internal object NativeMonetBrokerRequest {
   const val BOOTSTRAP_LEGACY_KIND = 2
   const val BOOTSTRAP_EXTENDED_KIND = 4
   const val BOOTSTRAP_V3_KIND = 5
+  const val BOOTSTRAP_V4_KIND = 6
 
   fun bootstrapKind(
     words: IntArray, callerUid: Int, callerPid: Int, serverPid: Int,
@@ -627,7 +630,7 @@ internal object NativeMonetBrokerRequest {
   ): Int? = if (!hasFileDescriptors &&
     words.size == 4 && words[0] == 0x334d484b && words[1] == 1 && words[2] == callerUid &&
       (words[3] == BOOTSTRAP_LEGACY_KIND || words[3] == BOOTSTRAP_EXTENDED_KIND ||
-        words[3] == BOOTSTRAP_V3_KIND) &&
+        words[3] == BOOTSTRAP_V3_KIND || words[3] == BOOTSTRAP_V4_KIND) &&
       callerUid >= 0 && callerPid > 0 && callerPid != serverPid
   ) words[3] else null
 

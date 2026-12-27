@@ -41,7 +41,7 @@ internal class LauncherActivityConfigHook(
     fun onPokeLauncher(reason: String): Boolean
     fun onFastSwappedArchive()
     fun onLauncherRebuildRequested()
-    fun onReadPadDockBootstrapOptions(): Int? = 0
+    fun onReadPadDockBootstrapOptions(): PadDockWireState? = PadDockWireState(0, 0)
     fun onSearchCapsuleTriggered(context: Context, userId: Int) = Unit
   }
 

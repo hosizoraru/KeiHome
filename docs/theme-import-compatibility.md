@@ -4,19 +4,19 @@ Verified on HyperOS `emulator-5580`, 2026-11-04. APKs are local research inputs,
 excluded from source control. The version names below identify test fixtures;
 production does not select a contract by an OEM version number.
 
-| Fixture | Local APK | SHA-256 | Resolved and reflected roles |
-| --- | --- | --- | --- |
-| 11.5.4.0 / 11540 | `.artifacts/inputs/themes/thememanager.apk` | `089429477c7b33784e306a419e8684651bcad86f480e060cfb9bb8ed389a8659` | 11 / 11 (historical) |
-| 11.5.4.1 / 11541 | `.artifacts/inputs/themes/Themes-11541.apk` | `65db2e6521e3059a36e2e4fab3a97f31ab711a0dbd483235088079ace1f44fc3` | 11 / 11 (historical) |
-| 11.5.6.0 / 11560 | `.artifacts/inputs/themes/Themes-11560.apk` | `cbae7d380763a4d7844c33a53852ac4b4e77bee7b70a86646e142b79fca047fa` | 12 / 12 |
-| 11.6.0.0 / 11600 | `.artifacts/inputs/themes/Themes-11600.apk` | `60020e69a2c8aa8adc98e1fa4fc81bcef5a1f1637a56860f49f967bf85119f68` | 12 / 12 |
-| 11.6.2.2 / 11622 | `.artifacts/inputs/themes/Themes-11622.apk` | `9898efd265886aad1aa50dddbfc5977dc13450c77c1021f009ee75d6699c1ec4` | 13 / 13 |
-| 11.6.5.0 / 11650 | `.artifacts/inputs/themes/Themes-11650.apk` | `46c34957cc406cedf7b20d0328c79c4df131e8a3a966a6ca6762228af5f1e67f` | 13 / 13 |
-| 11.6.7.0 / 11670 | `.artifacts/inputs/themes/Themes-11670.apk` | `c4745e92cfac5c3c6a020cc606429da4c9e2cca197f6fa94d4cbab7d03faa36c` | 13 / 13 |
+| Fixture | Form factor | Local APK | SHA-256 | Resolved and reflected roles |
+| --- | --- | --- | --- | --- |
+| 11.5.4.0 / 11540 | Phone | `.artifacts/inputs/themes/thememanager.apk` | `089429477c7b33784e306a419e8684651bcad86f480e060cfb9bb8ed389a8659` | 13 / 13 (+ AI utils) |
+| 11.5.4.1 / 11541 | Phone | `.artifacts/inputs/themes/Themes-11541.apk` | `65db2e6521e3059a36e2e4fab3a97f31ab711a0dbd483235088079ace1f44fc3` | 13 / 13 (+ AI utils) |
+| 11.5.6.0 / 11560 | Phone | `.artifacts/inputs/themes/Themes-11560.apk` | `cbae7d380763a4d7844c33a53852ac4b4e77bee7b70a86646e142b79fca047fa` | 13 / 13 (+ AI utils) |
+| 11.6.0.0 / 11600 | Phone | `.artifacts/inputs/themes/Themes-11600.apk` | `60020e69a2c8aa8adc98e1fa4fc81bcef5a1f1637a56860f49f967bf85119f68` | 13 / 13 (+ AI utils) |
+| 11.6.2.2 / 11622 | Phone | `.artifacts/inputs/themes/Themes-11622.apk` | `9898efd265886aad1aa50dddbfc5977dc13450c77c1021f009ee75d6699c1ec4` | 13 / 13 (+ AI utils) |
+| 11.6.5.0 / 11650 | Phone | `.artifacts/inputs/themes/Themes-11650.apk` | `46c34957cc406cedf7b20d0328c79c4df131e8a3a966a6ca6762228af5f1e67f` | 13 / 13 (+ AI utils) |
+| 11.6.7.0 / 11670 | Phone | `.artifacts/inputs/themes/Themes-11670.apk` | `c4745e92cfac5c3c6a020cc606429da4c9e2cca197f6fa94d4cbab7d03faa36c` | 13 / 13 (+ AI utils) |
+| 11.6.7.1 / 11671 | Phone | `.artifacts/inputs/themes/Themes-11671.apk` | `723d7237323283c2e2bbbba46b67c9aee224b32476d559e0690ba85291ba00f6` | 13 / 13 (+ AI utils) |
+| 91.3.0.0-HD / 91300 | Pad | `.artifacts/inputs/themes/ThemesPad-91300.apk` | `77e5f4ea358b1e094c654c483a787fcdebcf0ff011b80ab87069d1b3f8f58d75` | 13 / 13 (+ AI utils) |
 
-The user-provided 11.5.6.0 APK was moved from Downloads to the path above,
-preserving its bytes; 11.6.0.0 was copied into `.artifacts/inputs/themes/Themes-11600.apk`.
-All four APK signatures verify with the same MIUI certificate SHA-256:
+All nine retained APK signatures verify with the same MIUI certificate SHA-256:
 `c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`.
 
 ## Production contract
@@ -320,3 +320,58 @@ AVD and retained at `.artifacts/inputs/themes/Themes-11650.apk`):
     cloud=0 secret=0`), and `AiHdIcon` Taiyi NPU environment probe all succeeded on `11.6.7.0`
     with `tombstones delta == 0` and an empty crash buffer. Note: full end-to-end MTZ import +
     auto-apply mutation was not re-triggered to preserve the AVD's existing applied pack.
+
+## Themes 11.6.7.1 (11671) audit and 9-version verification (December 27)
+
+DexSQL inspection of `com.android.thememanager` `11.6.7.1` (`versionCode=11671`,
+`minSdkVersion=34`, `targetSdkVersion=35`, `compileSdkVersion=36`, 6 DEX files, `56,529,996` bytes,
+SHA-256 `723d7237323283c2e2bbbba46b67c9aee224b32476d559e0690ba85291ba00f6`, MIUI signing cert
+`c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`, pulled from `pandora` on
+2026-12-27 and retained at `.artifacts/inputs/themes/Themes-11671.apk`) against `11.6.7.0`
+(`11670`) confirmed full zero-regression compatibility:
+
+- **Full-APK bytecode, string, call-graph, and manifest diff (`11670` -> `11671`)**:
+  - Across all `6,779` classes and `42,226` defined methods under `com.android.thememanager.*`,
+    the **only** opcode-count change is `com.android.thememanager.basemodule.analysis.plugin.AdTrackPlugin`
+    (`+91` opcodes), paired with bundling `com.miui.analytics.*` (`+4` classes) and
+    `com.xiaomi.analytics.*` (`+58` classes) plus compressed DEX entries and `armeabi-v7a` libs in
+    the OTA build.
+  - All `13 / 13` `ThemeImportProfile` roles, all `321` core contract methods (`ResourceRightsHelper`,
+    `DrmService`, `ResourceApplyHelper`, `ApplyValidateThemeTask`, `ResourceHelper`,
+    `AppInnerContext`, `ResourceContextManager`, `ThemeController`, `ResourceDataManager`,
+    `MemoryDataManager`, `AppContextManager`, `ThemePCService`, `IThemePCService$Stub` opcodes
+    `2`/`5`/`6`, `ThemeStatus`), all `25` `ThemeProvider`/`ThemeRuntimeDataProvider` methods, all
+    `153` `LiveData`/`ThemeDetailActivity`/`ApplyThemeTask`/`ThemeApplyUtils`/`ThemeImportManager`
+    methods, all `196` `aiicon`/`iconisr`/`MiuiModIconService`/`IMiuiModIcon` methods (including
+    all `38` hardcoded blacklist strings in `MiuiAiHdIconManager.<clinit>`), all `32` inspected
+    fields, and all `110` exported manifest components are 100% identical to `11.6.7.0`.
+- **Expanded multi-version device contract test**:
+  - Extended `ThemeImportProfileDeviceTest` to reflectively verify `ThemePCService.onBind(Intent)`
+    (`IBinder`), `ApplyValidateThemeTask` unique non-static `Set` + `Resource` fields,
+    `ThemeStatus(String)` + public `int status`, and `ThemeAiIconUpscaler.resolveAiUtilsFromClass`
+    on every fixture APK in addition to the 13 DexKit roles.
+  - Copied `ThemesPad-91300.apk` (`91.3.0.0-HD / 91300`, SHA-256
+    `77e5f4ea358b1e094c654c483a787fcdebcf0ff011b80ab87069d1b3f8f58d75`, from `yingtian` Pad AVD)
+    into `.artifacts/inputs/themes/ThemesPad-91300.apk` so all 9 retained fixtures (8 Phone + 1 Pad
+    HD) are tested together.
+- **9-version AVD verification & live runtime acceptance (`hongkong` `emulator-5584` + read-only `pandora`)**:
+  - Updated `com.android.thememanager` in place on `hongkong` from `11.6.7.0` (`11670`) to
+    `11.6.7.1` (`11671`).
+  - `ThemeImportProfileDeviceTest` passed `OK (2 tests)` in `17.348s` across all 9 APKs
+    (`11540`..`11670` + `91300` + live installed `11671`, resolving `13 / 13` roles and
+    `MiuiAiHdIconUtils` on every APK—including Pad `91300`'s obfuscated `ThemeDetailActivity.cfr`
+    vs Phone `yqrt`—and rejecting an unrelated APK). `ThemeProviderInputStreamDeviceTest` passed
+    `OK (7 tests)` in `0.144s`.
+  - Clean Release deployment on `hongkong` (`124001467 -> 124001468`) succeeded via API 102 hot
+    reload across all `10 / 10` observed targets (`failed=0, unknown=0`), including live
+    `com.android.thememanager` `11.6.7.1` (PID `28062`: `Loaded 13 method roles in 218ms`,
+    `Installed private Themes import and converted-icon approval hooks`) and
+    `com.android.thememanager.aiicon` (PID `9013`), with `tombstones delta == 0`.
+  - Live `ThemeProvider` (`getUsingIconInfo`, `isDefaultIcon`), `ThemeRuntimeDataProvider`
+    (`icons`), and live `ThemePcBridge` (`READ_AI_ICON_EXCLUSIONS` ->
+    `Loaded OEM AI HD icon exclusions: cloud=0 secret=0`) all succeeded on `hongkong` `11.6.7.1`.
+  - Read-only physical-device check on `pandora` (`OS4.0.10.0.XBLCNXM`, live `11.6.7.1` PID `3495`)
+    confirmed cached `theme-import-roles-v3` (`13 / 13` roles) and working `ThemeProvider` /
+    `ThemeRuntimeDataProvider` with zero theme or layout mutation. Note: end-to-end MTZ import +
+    auto-apply mutation was not re-triggered on `hongkong` or `pandora` to preserve existing active
+    icon packs.

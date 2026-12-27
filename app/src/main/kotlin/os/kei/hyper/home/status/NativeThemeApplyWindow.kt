@@ -120,7 +120,7 @@ private fun startFreeformWithReceiver(
 
 internal fun openNativeThemeDetail(context: Context, localId: String) {
   try {
-    startThemeTask(context, IconPackImportProtocol.nativeDetail(localId), FULLSCREEN)
+    startThemeTask(context, IconPackImportProtocol.nativeDetail(context, localId), FULLSCREEN)
   } catch (failure: RuntimeException) {
     Log.w("KeiHomePackImport", "Cannot launch manual Themes detail", failure)
     showThemeDetailRetry(context)
@@ -177,7 +177,7 @@ class NativeThemeWindowActivity : androidx.activity.ComponentActivity() {
     val callback = applyCallback
     val timeOpenMs = SystemClock.elapsedRealtime() - launchedAt
     if (callback == null && needsThemeDetailRetry(result.resultCode, timeOpenMs)) {
-      Log.i("KeiHomePackImport", "Manual Themes detail closed immediately; showing reimport guidance")
+      Log.i("KeiHomePackImport", "Manual Themes detail closed immediately (timeOpenMs=$timeOpenMs), showing reimport guidance")
       showThemeDetailRetry(this)
     }
     deliverResult(result.resultCode)

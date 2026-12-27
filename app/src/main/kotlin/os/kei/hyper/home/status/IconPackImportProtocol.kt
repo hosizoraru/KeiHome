@@ -1,8 +1,10 @@
 package os.kei.hyper.home.status
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Process
@@ -30,7 +32,7 @@ internal data class IconPackImportRequest(
   val staticAppearance: Boolean = false,
 ) {
   fun pending(now: Long) = now >= startedAt && now - startedAt <= 600_000L &&
-    userId >= 0 && token.matches(Regex("[0-9a-f-]{36}")) && sourceId.isNotBlank()
+    userId >= 0 && IconPackImportProtocol.isValidAutoApplyToken(token) && sourceId.isNotBlank()
 
   fun sameOperation(other: IconPackImportRequest): Boolean = copy(recheck = other.recheck) == other
 
@@ -74,7 +76,36 @@ internal data class NativeIconImportReport(
   }
 }
 
+internal enum class ThemeActivityAvailability {
+  EXPORTED_ENABLED,
+  PRIVATE_ENABLED,
+  DISABLED,
+  MISSING,
+}
+
+internal fun resolveNativeDetailActivityClass(
+  detail: ThemeActivityAvailability,
+  padSplit: ThemeActivityAvailability,
+): String = if (detail == ThemeActivityAvailability.PRIVATE_ENABLED &&
+  padSplit == ThemeActivityAvailability.EXPORTED_ENABLED
+) {
+  IconPackImportProtocol.PAD_SPLIT_ACTIVITY
+} else IconPackImportProtocol.THEME_DETAIL_ACTIVITY
+
 internal object IconPackImportProtocol {
+  const val THEMES_PACKAGE = "com.android.thememanager"
+  const val THEME_DETAIL_ACTIVITY = "$THEMES_PACKAGE.module.detail.view.ThemeDetailActivity"
+  const val PAD_SPLIT_ACTIVITY = "$THEMES_PACKAGE.settings.PadTransToSplitActivity"
+  const val PAD_ICON_SETTINGS_ACTIVITY = "$THEMES_PACKAGE.settings.icon.activity.IconPadSettingActivity"
+  const val THEME_TAB_ACTIVITY = "$THEMES_PACKAGE.activity.ThemeTabActivity"
+  const val DETAIL_SCHEME = "ViewLocalResource"
+  const val DETAIL_AUTHORITY = "view.local.resource"
+  const val PAD_ICONS_URI = "ViewLocalResource://view.local.large.device.resource/icons"
+  const val EXTRA_RESOURCE_CODE = "REQUEST_RESOURCE_CODE"
+  const val EXTRA_RES_GROUP = "REQUEST_RES_GROUP"
+  const val EXTRA_RES_INDEX = "REQUEST_RES_INDEX"
+  const val RESOURCE_CODE_ICONS = "icons"
+  const val AUTO_APPLY_TOKEN_EXTRA = "keihome.AUTO_APPLY_TOKEN"
   const val GROUP = "icon_packs"
   const val REPORT_METHOD = "icon_import"
   private const val TOKEN = "request_token"
@@ -84,7 +115,12 @@ internal object IconPackImportProtocol {
   private const val RECHECK = "recheck"
   private const val ORIGIN = "converted_origin"
   private const val STATIC_APPEARANCE = "static_appearance"
+  private val autoApplyTokenPattern = Regex("[0-9a-f-]{36}")
+  private val autoApplyLocalIdPattern = Regex("[A-Za-z0-9_-]{1,128}")
   private val remoteWrites = Mutex()
+
+  fun isValidAutoApplyToken(token: String): Boolean = autoApplyTokenPattern.matches(token)
+  fun isValidAutoApplyLocalId(id: String): Boolean = autoApplyLocalIdPattern.matches(id)
 
   fun read(preferences: SharedPreferences?): IconPackImportRequest? {
     val values = preferences?.all ?: return null
@@ -165,13 +201,49 @@ internal object IconPackImportProtocol {
     }
   }
 
-  fun nativeDetail(localId: String): Intent = Intent(Intent.ACTION_VIEW, Uri.Builder()
-    .scheme("ViewLocalResource").authority("view.local.resource").fragment(localId).build())
-    .setClassName("com.android.thememanager", "com.android.thememanager.module.detail.view.ThemeDetailActivity")
-    .putExtra("REQUEST_RESOURCE_CODE", "icons")
-    // Themes falls back to group 0, item 0 when the requested local record no longer exists.
-    .putExtra("REQUEST_RES_GROUP", -1)
-    .putExtra("REQUEST_RES_INDEX", -1)
+  private fun activityAvailability(pm: PackageManager, component: ComponentName): ThemeActivityAvailability = try {
+    val flags = PackageManager.ComponentInfoFlags.of(PackageManager.MATCH_DISABLED_COMPONENTS.toLong())
+    val info = pm.getActivityInfo(component, flags)
+    val enabled = when (pm.getComponentEnabledSetting(component)) {
+      PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> true
+      PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+      PackageManager.COMPONENT_ENABLED_STATE_DISABLED_USER,
+      PackageManager.COMPONENT_ENABLED_STATE_DISABLED_UNTIL_USED -> false
+      else -> info.isEnabled
+    }
+    when {
+      !enabled -> ThemeActivityAvailability.DISABLED
+      info.exported -> ThemeActivityAvailability.EXPORTED_ENABLED
+      else -> ThemeActivityAvailability.PRIVATE_ENABLED
+    }
+  } catch (_: PackageManager.NameNotFoundException) {
+    ThemeActivityAvailability.MISSING
+  } catch (_: RuntimeException) {
+    ThemeActivityAvailability.MISSING
+  }
+
+  fun isPadDetailSplitActive(pm: PackageManager): Boolean =
+    activityAvailability(pm, ComponentName(THEMES_PACKAGE, THEME_DETAIL_ACTIVITY)) ==
+      ThemeActivityAvailability.PRIVATE_ENABLED
+
+  fun buildNativeDetailIntent(targetClass: String, localId: String, autoApplyToken: String? = null): Intent =
+    Intent(Intent.ACTION_VIEW, Uri.Builder()
+      .scheme(DETAIL_SCHEME).authority(DETAIL_AUTHORITY).fragment(localId).build())
+      .setClassName(THEMES_PACKAGE, targetClass)
+      .putExtra(EXTRA_RESOURCE_CODE, RESOURCE_CODE_ICONS)
+      // Themes falls back to group 0, item 0 when the requested local record no longer exists.
+      .putExtra(EXTRA_RES_GROUP, -1)
+      .putExtra(EXTRA_RES_INDEX, -1)
+      .apply { autoApplyToken?.let { putExtra(AUTO_APPLY_TOKEN_EXTRA, it) } }
+
+  fun nativeDetail(context: Context, localId: String): Intent {
+    val pm = context.packageManager
+    val detail = activityAvailability(pm, ComponentName(THEMES_PACKAGE, THEME_DETAIL_ACTIVITY))
+    val split = if (detail == ThemeActivityAvailability.PRIVATE_ENABLED) {
+      activityAvailability(pm, ComponentName(THEMES_PACKAGE, PAD_SPLIT_ACTIVITY))
+    } else ThemeActivityAvailability.MISSING
+    return buildNativeDetailIntent(resolveNativeDetailActivityClass(detail, split), localId)
+  }
 
   sealed interface AutoApplyDecision {
     data object AlreadyHandled : AutoApplyDecision
@@ -196,7 +268,7 @@ internal object IconPackImportProtocol {
       AutoApplyNavigationStatus.ALREADY_HANDLED -> AutoApplyDecision.AlreadyHandled
       AutoApplyNavigationStatus.EXPIRED -> AutoApplyDecision.Expired
       AutoApplyNavigationStatus.LAUNCH -> AutoApplyDecision.Launch(
-        nativeDetail(requireNotNull(report.localId)).putExtra("keihome.AUTO_APPLY_TOKEN", token),
+        nativeDetail(context, requireNotNull(report.localId)).putExtra(AUTO_APPLY_TOKEN_EXTRA, token),
       )
     }
   }
@@ -230,7 +302,7 @@ internal object IconPackImportProtocol {
       false
     }
     if (!consumed) return null
-    return nativeDetail(requireNotNull(report.localId)).putExtra("keihome.AUTO_APPLY_TOKEN", token)
+    return nativeDetail(context, requireNotNull(report.localId)).putExtra(AUTO_APPLY_TOKEN_EXTRA, token)
   }
 }
 

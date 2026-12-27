@@ -1,6 +1,5 @@
 package os.kei.hyper.home.ui.main
 
-import android.content.ComponentName
 import android.content.Intent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -233,8 +232,7 @@ internal fun HyperOsPackCard() {
         TextButton(stringResource(R.string.pack_hyperos_theme_open),
           minHeight = 48.dp, cornerRadius = 24.dp, colors = colors,
           insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp), textStyle = MiuixTheme.textStyles.footnote1,
-          onClick = { open(Intent().setComponent(ComponentName("com.android.thememanager",
-            "com.android.thememanager.activity.ThemeTabActivity")).putExtra("REQUEST_RESOURCE_CODE", "icons")) })
+          onClick = { openSystemThemesIcons(context) })
         TextButton(stringResource(R.string.pack_hyperos_icons_open),
           minHeight = 48.dp, cornerRadius = 24.dp, colors = colors,
           insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp), textStyle = MiuixTheme.textStyles.footnote1,

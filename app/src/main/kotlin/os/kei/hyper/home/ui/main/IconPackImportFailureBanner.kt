@@ -3,6 +3,8 @@ package os.kei.hyper.home.ui.main
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.SystemIconFallback
+import os.kei.hyper.home.status.IconPackImportProtocol
 import os.kei.hyper.home.status.NativeIconImportReport
 import os.kei.hyper.home.ui.components.Os4BadgePalette
 import os.kei.hyper.home.ui.components.os4ContentSize
@@ -210,26 +213,34 @@ internal fun NativeAutoApplyIssue.reasonLabel(): Int = when (reason) {
 }
 
 internal fun openSystemThemesIcons(context: Context) {
+  val themes = IconPackImportProtocol.THEMES_PACKAGE
+  val pm = context.packageManager
+  val padIntent = if (IconPackImportProtocol.isPadDetailSplitActive(pm)) {
+    val probe = Intent(Intent.ACTION_VIEW, Uri.parse(IconPackImportProtocol.PAD_ICONS_URI))
+      .setPackage(themes)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    val info = try {
+      pm.resolveActivity(probe, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
+        ?.activityInfo?.takeIf {
+          it.packageName == themes && it.exported && it.isEnabled && it.permission == null
+        }
+    } catch (_: RuntimeException) {
+      null
+    }
+    info?.let { probe.setComponent(ComponentName(it.packageName, it.name)) }
+  } else null
   val iconsTab = Intent()
-    .setComponent(ComponentName("com.android.thememanager", "com.android.thememanager.activity.ThemeTabActivity"))
-    .putExtra("REQUEST_RESOURCE_CODE", "icons")
+    .setClassName(themes, IconPackImportProtocol.THEME_TAB_ACTIVITY)
+    .putExtra(IconPackImportProtocol.EXTRA_RESOURCE_CODE, IconPackImportProtocol.RESOURCE_CODE_ICONS)
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-  val opened = try {
-    context.startActivity(iconsTab)
-    true
-  } catch (_: RuntimeException) {
-    val launcher = context.packageManager.getLaunchIntentForPackage("com.android.thememanager")
-      ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    if (launcher != null) {
-      try {
-        context.startActivity(launcher)
-        true
-      } catch (_: RuntimeException) {
-        false
-      }
-    } else false
+  val launcher = pm.getLaunchIntentForPackage(themes)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+  for (intent in listOfNotNull(padIntent, iconsTab, launcher)) {
+    try {
+      context.startActivity(intent)
+      return
+    } catch (_: RuntimeException) {
+      continue
+    }
   }
-  if (!opened) {
-    Toast.makeText(context, R.string.pack_open_themes_failed, Toast.LENGTH_LONG).show()
-  }
+  Toast.makeText(context, R.string.pack_open_themes_failed, Toast.LENGTH_LONG).show()
 }

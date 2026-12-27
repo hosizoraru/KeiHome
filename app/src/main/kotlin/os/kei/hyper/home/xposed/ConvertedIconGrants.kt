@@ -17,19 +17,17 @@ import org.json.JSONObject
 
 /** Dynamically resolved native association and private persistence. */
 internal class ConvertedIconGrants(
-  private val loader: ClassLoader,
-  private val profile: ThemeImportProfile,
+  private val contract: ThemeImportProfile.HostContract,
   private val hashTiming: (String, Long) -> Unit = { _, _ -> },
 ) {
   private data class TaskFields(val codes: Field?, val resource: Field?)
 
   private val reflection = XposedReflectionCache()
-  private val resourceClass = type("basemodule.resource.model.Resource")
-  private val contextClass = type("ResourceContext")
-  private val controllerClass = type("controller.ThemeController")
-  private val controllerConstructor by lazy { controllerClass.getConstructor(contextClass) }
-  private val newResourceContextMethod by lazy { contextClass.getMethod("getNewResourceContext") }
-  private val resolverConstructor = type("model.ResourceResolver").getConstructor(resourceClass, contextClass)
+  private val profile = contract.profile
+  private val resourceClass = contract.resourceClass
+  private val controllerConstructor = contract.themeControllerConstructor
+  private val newResourceContextMethod = contract.newResourceContextMethod
+  private val resolverConstructor = contract.resourceResolverConstructor
   private val taskFields = ConcurrentHashMap<Class<*>, TaskFields>()
   private val parentMethod = profile["parent"]
   private val approvals = ConvertedIconApprovals()
@@ -37,7 +35,7 @@ internal class ConvertedIconGrants(
   private val resourceGetters = listOf("getLocalId", "getHash", "getOnlineId", "getProductId",
     "getAssemblyId", "getMetaPath", "getContentPath", "getResourceStorageType", "getParentResources")
     .associateWith { resourceClass.getMethod(it) }
-  private val relatedClass = type("basemodule.resource.model.RelatedResource")
+  private val relatedClass = contract.relatedClass
   private val relatedGetters = listOf("getLocalId", "getResourceCode", "getMetaPath",
     "getContentPath", "getResourceStorageType")
     .associateWith { relatedClass.getMethod(it) }
@@ -190,7 +188,7 @@ internal class ConvertedIconGrants(
   /** Background rights preflight rechecks current association and the complete native component. */
   fun eligible(resourceContext: Any, resource: Any): Boolean {
     requireWorker()
-    if (string(resourceContext, "getResourceCode") != "icons") return false
+    if (contract.resourceCodeMethod.invoke(resourceContext) != "icons") return false
     approvals.load { read(appContext()) }
     val entry = approvals.entry(snapshot(resource).localId) ?: return false
     var accepted = false
@@ -334,7 +332,6 @@ internal class ConvertedIconGrants(
 
   private fun appContext(): Context = profile["appContext"].invoke(null) as Context
 
-  private fun type(name: String): Class<*> = Class.forName("com.android.thememanager.$name", false, loader)
   private fun string(target: Any, name: String): String? =
     reflection.publicMethod(target.javaClass, name).invoke(target) as? String
 

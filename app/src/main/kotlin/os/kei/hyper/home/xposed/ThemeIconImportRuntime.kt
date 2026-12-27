@@ -15,7 +15,6 @@ import android.util.Log
 import android.util.Pair
 import io.github.libxposed.api.XposedInterface
 import java.lang.ref.WeakReference
-import java.lang.reflect.Method
 import java.lang.reflect.Modifier
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -30,7 +29,8 @@ internal class ThemeIconImportRuntime(
   private val gate = ThemeIconImportGate()
   private val approvalWarningLogged = AtomicBoolean()
   private val generation = System.identityHashCode(this).toString(16)
-  private val grants = ConvertedIconGrants(classLoader, profile) { stage, nanos ->
+  private val contract: ThemeImportProfile.HostContract = profile.verifyContract(classLoader)
+  private val grants = ConvertedIconGrants(contract) { stage, nanos ->
     xposed.log(Log.INFO, TAG,
       "Converted $stage hash generation=$generation tid=${Process.myTid()} elapsedMs=${nanos / 1_000_000}")
   }
@@ -55,42 +55,25 @@ internal class ThemeIconImportRuntime(
     }
 
   fun install(oldHooks: List<XposedInterface.HookHandle> = emptyList()) {
-    val attach = Application::class.java.getDeclaredMethod("attach", Context::class.java)
-    val service = Class.forName(SERVICE_CLASS, false, classLoader)
-    val method = service.getDeclaredMethod("onBind", Intent::class.java)
-    require(method.returnType == IBinder::class.java) { "Unexpected Themes onBind contract" }
-    fun native(name: String) = Class.forName("$PACKAGE_NAME.$name", false, classLoader)
-    val resource = native("basemodule.resource.model.Resource")
-    val rights = profile["rights"]
-    val drmResult = Class.forName("miui.drm.DrmManager\$DrmResult", false, classLoader)
-    require(rights.returnType == drmResult && Modifier.isStatic(rights.modifiers))
-    val drmResults = requireNotNull(drmResult.enumConstants)
-    val success = drmResults.single { (it as Enum<*>).name == "DRM_SUCCESS" }
-    val unknown = drmResults.single { (it as Enum<*>).name == "DRM_ERROR_UNKNOWN" }
-    val downloadRights = profile["downloadRights"]
-    val downloadResponse = downloadRights.returnType.getConstructor(Int::class.javaPrimitiveType)
-    // Resolve the host's LiveData from its signature. Class.forName with a full AndroidX
-    // name is rewritten by R8 to KeiHome's own obfuscated class, absent from the host loader.
-    val apply = profile["apply"].also { candidate ->
-      val p = candidate.parameterTypes
-      require(p.size == 11 && p[0] == Activity::class.java &&
-        p[1] == String::class.java && p[2] == resource &&
-        p[3] == Int::class.javaPrimitiveType && p[4] == Int::class.javaPrimitiveType &&
-        p[6].simpleName == "MutableLiveData" &&
-        listOf(5, 7, 8, 9, 10).all { p[it] == Boolean::class.javaPrimitiveType })
-    }
-    require(apply.returnType == Void.TYPE && Modifier.isStatic(apply.modifiers))
-    val removeObserver = profile["removeObserver"]
-    require(removeObserver.returnType == Void.TYPE && !Modifier.isStatic(removeObserver.modifiers) &&
-      removeObserver.parameterCount == 1 && removeObserver.declaringClass.isAssignableFrom(apply.parameterTypes[6]))
-    val detailReady = profile["detailReady"]
-    val automatic = NativeIconAutoApply(apply, removeObserver).also { automaticApply = it }
-    val validate = profile["validate"]
-    require(validate.returnType == Pair::class.java && !Modifier.isStatic(validate.modifiers))
-    // Resolve the complete installed-DEX contract before changing hooks. Registration stays unavailable
-    // until every approval callback is installed in this generation.
+    // Establish rollback ownership before any fallible host lookup so failed API 102 reloads
+    // never leave retired hooks installed alongside the replacement diagnostic bridge.
     val hooks = HookGroup(xposed, oldHooks)
     try {
+      val attach = Application::class.java.getDeclaredMethod("attach", Context::class.java)
+      val service = Class.forName(SERVICE_CLASS, false, classLoader)
+      val method = service.getDeclaredMethod("onBind", Intent::class.java)
+      require(method.returnType == IBinder::class.java) { "Unexpected Themes onBind contract" }
+      val rights = profile["rights"]
+      val drmResults = requireNotNull(rights.returnType.enumConstants)
+      val success = drmResults.single { (it as Enum<*>).name == "DRM_SUCCESS" }
+      val downloadRights = profile["downloadRights"]
+      val downloadResponse = contract.downloadResponseConstructor
+      val apply = contract.applyMethod
+      val detailReady = profile["detailReady"]
+      val automatic = NativeIconAutoApply(contract).also { automaticApply = it }
+      val validate = profile["validate"]
+      // Resolve the complete installed-DEX contract before changing hooks. Registration stays unavailable
+      // until every approval callback is installed in this generation.
       hooks.installOrReplace(ATTACH_HOOK_ID, attach, XposedInterface.Hooker { chain ->
         if (!gate.enter()) return@Hooker chain.proceed()
         try {
@@ -240,7 +223,7 @@ internal class ThemeIconImportRuntime(
     if (info.packageName != PACKAGE_NAME || info.uid != Process.myUid()) return
     val store = appearance(application)
     // Bind the copies before publishing the guard: a validation may read it at once.
-    val guard = convertedGuard ?: ThemeConvertedGuard(application, classLoader, profile)
+    val guard = convertedGuard ?: ThemeConvertedGuard(application, contract)
       .also { it.appearanceSiblings = store::siblings; convertedGuard = it }
     guard.appearanceSiblings = store::siblings
     if (initializationThread?.isAlive == true) return

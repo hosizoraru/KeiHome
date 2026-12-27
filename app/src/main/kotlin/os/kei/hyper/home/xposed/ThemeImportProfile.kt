@@ -10,17 +10,109 @@ import java.util.UUID
 import java.util.zip.ZipFile
 import org.json.JSONObject
 import org.luckypray.dexkit.annotations.DexKitExperimentalApi
+import org.luckypray.dexkit.query.matchers.MethodMatcher
 import org.luckypray.dexkit.result.MethodData
 import org.luckypray.dexkit.util.DexSignUtil
-import org.luckypray.dexkit.wrap.DexMethod
 
 /** Host method roles, resolved from the installed DEX; no OEM version or obfuscated member table. */
 internal class ThemeImportProfile private constructor(private val methods: Map<String, Method>) {
   operator fun get(role: String): Method = methods.getValue(role)
 
+  // Use loadClass (equivalent to Class.forName(name, false, loader) on ART PathClassLoader) so R8
+  // does not rewrite literal Class.forName("androidx.lifecycle.LiveData") to KeiHome's own class.
+  fun verifyContract(loader: ClassLoader) = HostContract(this, loader::loadClass)
+
+  /** Resolve every host dependency before the first hook can run. */
+  class HostContract internal constructor(val profile: ThemeImportProfile, resolve: (String) -> Class<*>) {
+    private val string = String::class.java
+    private val int = Integer.TYPE
+    private val bool = java.lang.Boolean.TYPE
+    private val rights = profile["rights"].parameterTypes.also { require(it.size == 4) }
+    val resourceClass = resolve(RESOURCE)
+    val relatedClass = resolve(PREFIX + "basemodule.resource.model.RelatedResource")
+    val resourceContextClass = rights[0]
+    val newResourceContextMethod = resourceContextClass.getMethod("getNewResourceContext").apply { isAccessible = true }
+    val resourceCodeMethod = resourceContextClass.getMethod("getResourceCode").apply { isAccessible = true }
+    val localIdMethod = resourceClass.getMethod("getLocalId").apply { isAccessible = true }
+    val applyMethod = profile["apply"]
+    val removeObserver = profile["removeObserver"]
+    val observerType = removeObserver.parameterTypes.single()
+    private val live = applyMethod.parameterTypes.also { require(it.size == 11) }[6]
+    private val status = resolve(PREFIX + "router.app.entity.ThemeStatus")
+
+    init {
+      fun verify(role: String, static: Boolean, owner: Class<*>?, result: Class<*>, vararg params: Class<*>) {
+        val method = profile[role]
+        require(Modifier.isStatic(method.modifiers) == static && (owner == null || method.declaringClass == owner) &&
+          method.returnType == result && method.parameterTypes.contentEquals(params)) { "Themes $role signature" }
+      }
+      val controller = rights[1]
+      val service = rights[2]
+      val inner = profile["inner"].declaringClass
+      val registry = profile["iconContext"].declaringClass
+      val manager = profile["lookup"].declaringClass
+      val detail = resolve(DETAIL)
+      val liveBase = resolve(LIVE_DATA)
+      val resolver = resolve(PREFIX + "model.ResourceResolver")
+      val response = profile["downloadRights"].returnType
+      val newContext = newResourceContextMethod.returnType
+      require(listOf(
+        resourceContextClass, controller, service, newContext, response, manager, registry, inner,
+        detail, relatedClass, status, live, liveBase, observerType, resolver,
+      ).all { it.classLoader === resourceClass.classLoader && !it.isPrimitive })
+      require(manager != resourceContextClass && android.app.Activity::class.java.isAssignableFrom(detail))
+      require(!Modifier.isStatic(newResourceContextMethod.modifiers))
+      require(listOf(resourceCodeMethod, localIdMethod).all { !Modifier.isStatic(it.modifiers) && it.returnType == string })
+      require(observerType.isInterface && live != liveBase && liveBase.isAssignableFrom(live))
+      verify("rights", true, null, resolve(DRM_RESULT), resourceContextClass, controller, service, resourceClass)
+      verify("downloadRights", false, service, response, resourceClass, int, string, bool)
+      verify("parent", true, null, resourceClass, resourceClass, newContext)
+      verify("controllerManager", false, controller, manager)
+      verify("lookup", false, manager, resourceClass, string)
+      verify("apply", true, null, Void.TYPE, android.app.Activity::class.java, string, resourceClass,
+        int, int, bool, live, bool, bool, bool, bool)
+      verify("removeObserver", false, liveBase, Void.TYPE, observerType)
+      verify("detailReady", false, detail, Void.TYPE, resourceClass, string, bool)
+      verify("validate", false, null, android.util.Pair::class.java, android.content.Context::class.java, string, string)
+      verify("inner", true, inner, inner)
+      verify("registry", false, inner, registry)
+      verify("iconContext", false, registry, resourceContextClass, string)
+      verify("appContext", true, null, android.content.Context::class.java)
+    }
+
+    private fun Class<*>.constructor(vararg params: Class<*>) =
+      getDeclaredConstructor(*params).apply { isAccessible = true }
+
+    val themeControllerConstructor = rights[1].constructor(resourceContextClass)
+    val resourceResolverConstructor = resolve(PREFIX + "model.ResourceResolver").constructor(resourceClass, resourceContextClass)
+    val downloadResponseConstructor = profile["downloadRights"].returnType.constructor(int)
+    val themeStatusConstructor = status.constructor(string)
+    val statusField = status.getDeclaredField("status").apply {
+      require(type == int && !Modifier.isStatic(modifiers))
+      isAccessible = true
+    }
+    val liveDataConstructor = live.constructor(Any::class.java)
+    val liveDataObserveMethod = removeObserver.declaringClass.declaredMethods.single {
+      val p = it.parameterTypes
+      !Modifier.isStatic(it.modifiers) && !it.isBridge && !it.isSynthetic && it.returnType == Void.TYPE &&
+        p.size == 2 && p[0].isAssignableFrom(profile["detailReady"].declaringClass) && p[1] == observerType
+    }.apply { isAccessible = true }
+    val observerOnChangedMethod = observerType.methods.filter {
+      Modifier.isAbstract(it.modifiers) && !Modifier.isStatic(it.modifiers)
+    }.single().also {
+      require(it.returnType == Void.TYPE && it.parameterTypes.contentEquals(arrayOf(Any::class.java))) {
+        "Themes observer signature"
+      }
+    }
+  }
+
   companion object {
     private const val PREFIX = "com.android.thememanager."
-    private const val IDENTITY_PREFIX = "theme-import-roles-v3:"
+    private const val RESOURCE = PREFIX + "basemodule.resource.model.Resource"
+    private const val DETAIL = PREFIX + "module.detail.view.ThemeDetailActivity"
+    private const val LIVE_DATA = "androidx.lifecycle.LiveData"
+    private const val DRM_RESULT = "miui.drm.DrmManager\$DrmResult"
+    private const val IDENTITY_PREFIX = "theme-import-roles-v4:"
     private val DEX_ENTRY = Regex("classes(?:[0-9]+)?\\.dex")
     private val roles = setOf("rights", "downloadRights", "apply", "detailReady", "validate", "parent", "inner", "registry",
       "iconContext", "controllerManager", "lookup", "appContext", "removeObserver")
@@ -38,7 +130,8 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
 
     internal fun resolveInstalled(loader: ClassLoader, apk: File, directory: File,
       stamp: (File) -> String = ::dexStamp,
-      inspectRoles: (String, File) -> Map<String, String> = ::inspect): ThemeImportProfile {
+      inspectRoles: (String, File) -> Map<String, String> = ::inspect,
+      validateContract: (ThemeImportProfile) -> Unit = { it.verifyContract(loader) }): ThemeImportProfile {
       val path = apk.canonicalPath
       val length = apk.length()
       val modified = apk.lastModified()
@@ -51,15 +144,15 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
         require(identity.startsWith("$IDENTITY_PREFIX$path:"))
         val key = cacheKey(identity)
         require(record.getString("cacheKey") == key)
-        restore(directory, key, identity, loader)
+        restore(directory, key, identity, loader, validateContract)
       }.getOrNull()
       if (fast != null) return fast
 
       val identity = "$IDENTITY_PREFIX$path:${stamp(apk)}"
       val key = cacheKey(identity)
-      val profile = restore(directory, key, identity, loader) ?: run {
+      val profile = restore(directory, key, identity, loader, validateContract) ?: run {
         val proof = inspectRoles(apk.path, directory)
-        val resolved = reflect(loader, proof)
+        val resolved = reflect(loader, proof).also(validateContract)
         val data = JSONObject().put("identity", identity).put("roles", JSONObject(proof))
         writeCacheAtomically(File(directory, "$key.json"), data)
         resolved
@@ -85,28 +178,29 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
       return JSONObject(bytes.toString(Charsets.UTF_8))
     }
 
-    private fun restore(directory: File, key: String, identity: String, loader: ClassLoader) = runCatching {
+    private fun restore(
+      directory: File,
+      key: String,
+      identity: String,
+      loader: ClassLoader,
+      validateContract: (ThemeImportProfile) -> Unit,
+    ) = runCatching {
       val root = readCache(File(directory, "$key.json"))
       require(root.getString("identity") == identity)
       val data = root.getJSONObject("roles")
       require(data.keys().asSequence().toSet() == roles)
-      reflect(loader, roles.associateWith { data.getString(it) })
+      reflect(loader, roles.associateWith { data.getString(it) }).also(validateContract)
     }.getOrNull()
 
-    private fun reflect(loader: ClassLoader, descriptors: Map<String, String>): ThemeImportProfile = ThemeImportProfile(descriptors.mapValues { (_, value) ->
-        val signature = DexMethod(value)
-        val owner = Class.forName(signature.className, false, loader)
-        fun type(name: String): Class<*> = when (name) {
-          "boolean" -> Boolean::class.javaPrimitiveType!!
-          "int" -> Int::class.javaPrimitiveType!!
-          "long" -> Long::class.javaPrimitiveType!!
-          else -> Class.forName(name, false, loader)
-        }
-        owner.getDeclaredMethod(signature.name, *signature.paramTypeNames.map(::type).toTypedArray()).also {
-          require(DexSignUtil.getDescriptor(it) == value && !Modifier.isNative(it.modifiers))
-          it.isAccessible = true
+    internal fun reflect(loader: ClassLoader, descriptors: Map<String, String>): ThemeImportProfile {
+      require(descriptors.keys == roles)
+      return ThemeImportProfile(descriptors.mapValues { (_, value) ->
+        HostDescriptorReflector.resolveMethod(value, loader, accessible = true, exactOwner = true).also {
+          require(DexSignUtil.getDescriptor(it) == value && !Modifier.isNative(it.modifiers) &&
+            it.declaringClass.classLoader === loader)
         }
       })
+    }
 
     /** Multi-process safe cache write; cache I/O failure never discards a verified in-memory profile. */
     private fun writeCacheAtomically(target: File, data: JSONObject) {
@@ -130,85 +224,120 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
     fun inspect(apkPath: String, cacheDirectory: File): Map<String, String> =
       SystemUiMaterialDexKit.open(apkPath, cacheDirectory).use { dex ->
         dex.setThreadNum(1)
-        val resource = PREFIX + "basemodule.resource.model.Resource"
-        val context = PREFIX + "ResourceContext"
-        val newContext = PREFIX + "basemodule.resource.NewResourceContext"
-        val controller = PREFIX + "controller.ThemeController"
-        val manager = PREFIX + "controller.ResourceDataManager"
-        val inner = PREFIX + "AppInnerContext"
-        val registry = PREFIX + "ResourceContextManager"
+        val string = "java.lang.String"
+        val detailUtil = PREFIX + "module.detail.util"
+        val applyInfo = PREFIX + "detail.theme.model.ApplyThemeInfo"
         val result = linkedMapOf<String, MethodData>()
-        fun pick(role: String, owner: String, returns: String, params: List<String>,
-          static: Boolean, body: (MethodData) -> Boolean = { true }): MethodData {
-          val candidates = dex.findMethod { matcher { declaredClass = owner; returnType = returns; paramTypes(params) } }
-          check(candidates.size <= 64) { "Themes $role candidate budget exceeded" }
-          val matches = candidates.filter { Modifier.isStatic(it.modifiers) == static && body(it) }
-          check(matches.size == 1) { "Themes $role: expected one verified role; found ${matches.size}" }
+        fun <T> List<T>.bounded(role: String): List<T> = also {
+          check(size <= 64) { "Themes $role candidates: $size" }
+        }
+        fun pick(role: String, candidates: List<MethodData>, verify: (MethodData) -> Boolean = { true }): MethodData {
+          val matches = candidates.distinctBy { it.descriptor }.bounded(role).filter(verify)
+          check(matches.size == 1) { "Themes $role matches: ${matches.size}" }
           return matches.single().also { result[role] = it }
         }
-        val rights = pick("rights", PREFIX + "module.detail.util.ResourceRightsHelper", "miui.drm.DrmManager\$DrmResult",
-          listOf(context, controller, PREFIX + "controller.online.DrmService", resource), true) {
-          it.invokes.any { call -> call.className == PREFIX + "controller.online.DrmService" && call.returnTypeName == "miui.drm.DrmManager\$DrmResult" }
+        fun MethodData.static() = Modifier.isStatic(modifiers)
+        fun MethodData.calls(owner: String, method: String, vararg params: String) = invokes.any {
+          it.className == owner && it.name == method && it.paramTypeNames == params.toList()
         }
-        pick("downloadRights", PREFIX + "controller.online.DrmService",
-          PREFIX + "controller.online.DrmService\$GettingRightsResponse",
-          listOf(resource, "int", "java.lang.String", "boolean"), false) {
-          it.invokes.any { call ->
-            call.className == PREFIX + "controller.online.DrmService\$GettingRightsResponse" && call.name == "<init>"
-          }
+        fun MethodData.lookupShape() = !static() && returnTypeName == RESOURCE && paramTypeNames == listOf(string)
+        fun inPackage(pkg: String, static: Boolean, shape: MethodMatcher.() -> Unit) =
+          dex.findMethod {
+            searchPackages(pkg)
+            matcher {
+              if (static) modifiers = Modifier.STATIC
+              shape()
+            }
+          }.filter { it.className.substringBeforeLast('.') == pkg && it.static() == static }
+
+        val rights = pick("rights", inPackage(detailUtil, true) {
+          returnType = DRM_RESULT
+          paramTypes(null, null, null, RESOURCE)
+        }) {
+          val p = it.paramTypeNames
+          p.take(3).all { name -> name.startsWith(PREFIX) } &&
+            it.invokes.any { call -> call.className == p[2] && call.returnTypeName == DRM_RESULT } &&
+            it.calls(p[0], "getNewResourceContext")
         }
-        pick("apply", PREFIX + "module.detail.util.ResourceApplyHelper", "void",
-          listOf("android.app.Activity", "java.lang.String", resource, "int", "int", "boolean",
-            "androidx.lifecycle.MutableLiveData", "boolean", "boolean", "boolean", "boolean"), true) {
-          "spwallpaper" in it.usingStrings && it.invokes.any { call -> call.className == PREFIX + "util.ThemeApplyUtils" }
+        val (context, controller, service) = rights.paramTypeNames
+        val newContext = rights.invokes.filter {
+          it.className == context && it.name == "getNewResourceContext" && it.paramTypeNames.isEmpty()
+        }.map { it.returnTypeName }.distinct().single()
+        pick("downloadRights", dex.findMethod {
+          matcher { declaredClass = service; paramTypes(RESOURCE, "int", string, "boolean") }
+        }.filter { !it.static() && it.returnTypeName.startsWith(PREFIX) }) {
+          it.calls(it.returnTypeName, "<init>", "int")
         }
-        pick("removeObserver", "androidx.lifecycle.LiveData", "void", listOf("androidx.lifecycle.Observer"), false) {
-          "removeObserver" in it.usingStrings && "observeForever" !in it.usingStrings
+        pick("parent", rights.invokes.filter {
+          it.static() && it.className.startsWith(PREFIX) && it.returnTypeName == RESOURCE &&
+            it.paramTypeNames == listOf(RESOURCE, newContext)
+        }) { it.calls(RESOURCE, "getParentResources") }
+        val manager = pick("controllerManager", rights.invokes.filter {
+          !it.static() && it.className == controller && it.paramTypeNames.isEmpty() &&
+            it.returnTypeName.startsWith(PREFIX) && it.returnTypeName != context
+        }) { dex.getClassData(it.returnTypeName)?.methods?.any { method -> method.lookupShape() } == true }.returnTypeName
+
+        val apply = pick("apply", inPackage(detailUtil, true) {
+          returnType = "void"
+          paramTypes("android.app.Activity", string, RESOURCE, "int", "int", "boolean", null,
+            "boolean", "boolean", "boolean", "boolean")
+        }) {
+          "spwallpaper" in it.usingStrings && it.calls(applyInfo, "<init>") && it.calls(applyInfo, "getRelatedCodeSet") &&
+            generateSequence(dex.getClassData(it.paramTypeNames[6])?.superClass) { cls -> cls.superClass }
+              .any { cls -> cls.name == LIVE_DATA }
         }
-        pick("detailReady", PREFIX + "module.detail.view.ThemeDetailActivity", "void", listOf(resource, "java.lang.String", "boolean"), false) {
+        pick("removeObserver", dex.findMethod {
+          matcher { declaredClass = LIVE_DATA; returnType = "void"; paramCount = 1 }
+        }.filterNot { it.static() }) {
+          "removeObserver" in it.usingStrings && "observeForever" !in it.usingStrings &&
+            Modifier.isInterface(dex.getClassData(it.paramTypeNames.single())?.modifiers ?: 0)
+        }
+        pick("detailReady", dex.findMethod {
+          matcher { declaredClass = DETAIL; returnType = "void"; paramTypes(RESOURCE, string, "boolean") }
+        }.filterNot { it.static() }) {
           it.usingStrings.containsAll(listOf("REQUEST_APPLY_EVENT", "REQUEST_BUY_EVENT", "is_local"))
         }
-        pick("validate", PREFIX + "util.ApplyValidateThemeTask", "android.util.Pair",
-          listOf("android.content.Context", "java.lang.String", "java.lang.String"), false) {
-          "validate theme in " in it.usingStrings && it.invokes.any { call -> call.className == "miui.drm.DrmManager" && call.name == "isLegal" }
+        pick("validate", inPackage(PREFIX + "util", false) {
+          returnType = "android.util.Pair"
+          paramTypes("android.content.Context", string, string)
+        }) {
+          "validate theme in " in it.usingStrings &&
+            it.invokes.any { call -> call.className == "miui.drm.DrmManager" && call.name == "isLegal" }
         }
-        val parent = pick("parent", PREFIX + "basemodule.resource.ResourceHelper", resource, listOf(resource, newContext), true) {
-          it.invokes.any { call -> call.className == resource && call.name == "getParentResources" }
-        }
-        check(rights.invokes.any { it.descriptor == parent.descriptor }) { "Themes rights/parent graph mismatch" }
-        pick("inner", inner, inner, emptyList(), true)
-        pick("registry", inner, registry, emptyList(), false)
-        pick("iconContext", registry, context, listOf("java.lang.String"), false) {
-          it.invokes.any { call -> call.className == context && call.name == "setNewResourceContext" }
-        }
-        val controllerManager = pick("controllerManager", controller, manager, emptyList(), false)
-        check(rights.invokes.any { it.descriptor == controllerManager.descriptor }) { "Themes controller graph mismatch" }
-        val lookupCandidates = dex.findMethod {
-          matcher { declaredClass = PREFIX + "controller.MemoryDataManager"; returnType = resource; paramTypes("java.lang.String") }
-        }.filter { candidate ->
-          !Modifier.isStatic(candidate.modifiers) &&
-            candidate.invokes.any { call -> call.className == "java.util.Map" && call.name == "get" } &&
-            candidate.usingFields.any { use -> use.field.typeName == "java.util.Map" }
-        }.mapNotNull { candidate ->
-          dex.findMethod { matcher { declaredClass = manager; name = candidate.name; returnType = resource; paramTypes("java.lang.String") } }
-            .singleOrNull()
-        }
-        check(lookupCandidates.size <= 64) { "Themes lookup candidate budget exceeded" }
-        val viewLocalMatches = lookupCandidates.filter { baseMethod ->
-          baseMethod.callers.any { caller ->
-            caller.className == PREFIX + "module.detail.view.ThemeDetailActivity" &&
-              "ViewLocalResource" in caller.usingStrings
-          }
-        }
-        check(viewLocalMatches.size <= 1) { "Themes lookup: ambiguous ViewLocalResource callers (${viewLocalMatches.size})" }
-        val lookupMatches = if (viewLocalMatches.isNotEmpty()) viewLocalMatches else lookupCandidates.filter { baseMethod ->
-          baseMethod.callers.any { caller ->
-            caller.invokes.any { call -> call.className == resource && call.name == "getLocalId" }
-          }
-        }
-        check(lookupMatches.size == 1) { "Themes lookup: expected one verified role; found ${lookupMatches.size}" }
-        result["lookup"] = lookupMatches.single()
-        pick("appContext", PREFIX + "basemodule.context.AppContextManager", "android.content.Context", emptyList(), true)
+        val registry = pick("iconContext", apply.invokes.filter {
+          !it.static() && it.returnTypeName == context && it.paramTypeNames == listOf(string)
+        }) { it.calls(context, "setNewResourceContext", newContext) }.className
+        val inner = pick("registry", apply.invokes.filter {
+          !it.static() && it.className.startsWith(PREFIX) && it.returnTypeName == registry && it.paramTypeNames.isEmpty()
+        }).className
+        pick("inner", apply.invokes.filter {
+          it.static() && it.className == inner && it.returnTypeName == inner && it.paramTypeNames.isEmpty()
+        })
+
+        val base = dex.getClassData(manager)?.methods.orEmpty().filter { it.lookupShape() }.bounded("lookup")
+        val names = base.map { it.name }.toSet()
+        val overrides = dex.findClass { matcher { superClass = manager } }.bounded("lookup")
+          .flatMap { it.methods }.filter { it.name in names && it.lookupShape() }.bounded("lookup")
+          .filter { method ->
+            method.invokes.any { it.className == "java.util.Map" && it.name == "get" } &&
+              method.usingFields.any { use ->
+                val typeName = use.field.typeName
+                (typeName.startsWith("java.util.") && typeName.endsWith("Map")) ||
+                  typeName == "android.util.ArrayMap"
+              }
+          }.map { it.name }.toSet()
+        val candidates = base.filter { it.name in overrides }
+        val viewed = dex.getClassData(DETAIL)?.methods.orEmpty().asSequence()
+          .filter { "ViewLocalResource" in it.usingStrings }
+          .flatMap { it.invokes }.map { it.descriptor }.toSet()
+        val direct = candidates.filter { it.descriptor in viewed }
+        pick("lookup", direct.ifEmpty {
+          candidates.filter { method -> method.callers.any { it.calls(RESOURCE, "getLocalId") } }
+        })
+        pick("appContext", inPackage(PREFIX + "basemodule.context", true) {
+          returnType = "android.content.Context"
+          paramCount = 0
+        })
         check(result.keys == roles)
         result.mapValues { it.value.descriptor }
       }

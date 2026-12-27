@@ -10,21 +10,17 @@ import java.util.concurrent.ConcurrentHashMap
 /** Host adapters shared by ordinary apply, PC import and bundlecrossprocess. */
 internal class ThemeConvertedGuard(
   private val context: Context,
-  private val loader: ClassLoader,
-  private val profile: ThemeImportProfile,
+  contract: ThemeImportProfile.HostContract,
 ) {
   private data class ValidatorFields(val codes: Field?, val resource: Field?)
 
   private val reflection = XposedReflectionCache()
-  private val resourceContext = Class.forName("$PKG.ResourceContext", false, loader)
-  private val resourceType = Class.forName("$PKG.basemodule.resource.model.Resource", false, loader)
-  private val newResourceContextMethod by lazy { resourceContext.getMethod("getNewResourceContext") }
-  private val themeControllerConstructor by lazy {
-    Class.forName("$PKG.controller.ThemeController", false, loader).getConstructor(resourceContext)
-  }
-  private val resourceResolverConstructor by lazy {
-    Class.forName("$PKG.model.ResourceResolver", false, loader).getConstructor(resourceType, resourceContext)
-  }
+  private val profile = contract.profile
+  private val resourceContext = contract.resourceContextClass
+  private val resourceType = contract.resourceClass
+  private val newResourceContextMethod = contract.newResourceContextMethod
+  private val themeControllerConstructor = contract.themeControllerConstructor
+  private val resourceResolverConstructor = contract.resourceResolverConstructor
   private val validatorFields = ConcurrentHashMap<Class<*>, ValidatorFields>()
   private val storage = ThemeConvertedGrantFile(context)
   /** Fixed-appearance copies that may stand in for a granted icons archive at the active path. */
@@ -123,7 +119,6 @@ internal class ThemeConvertedGuard(
     reflection.publicMethod(resource.javaClass, method).invoke(resource) as? String
 
   companion object {
-    private const val PKG = "com.android.thememanager"
     const val RIGHTS_SUCCESS = 100000
   }
 }

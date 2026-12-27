@@ -6,7 +6,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import java.lang.ref.WeakReference
-import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
@@ -14,7 +13,7 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Uses the resolved native apply task, with an import-bound, single-use authorization. */
-internal class NativeIconAutoApply(private val apply: Method, private val removeObserver: Method) {
+internal class NativeIconAutoApply(private val contract: ThemeImportProfile.HostContract) {
   private class ActiveObserver(
     val live: WeakReference<Any>,
     val observer: Any,
@@ -23,7 +22,6 @@ internal class NativeIconAutoApply(private val apply: Method, private val remove
     @Volatile var finishTask: Runnable? = null
   }
 
-  private val reflection = XposedReflectionCache()
   private val mainHandler = Handler(Looper.getMainLooper())
   private val activeLock = Any()
   private val active = mutableListOf<ActiveObserver>()
@@ -31,7 +29,7 @@ internal class NativeIconAutoApply(private val apply: Method, private val remove
   fun resourceReady(activity: Activity, resource: Any, code: String) {
     val token = activity.intent.getStringExtra(EXTRA) ?: return
     if (code != "icons" || activity.isFinishing || activity.isDestroyed) return
-    val id = reflection.publicMethod(resource.javaClass, "getLocalId").invoke(resource) as? String ?: return
+    val id = contract.localIdMethod.invoke(resource) as? String ?: return
     val store = activity.getSharedPreferences(STORE, Context.MODE_PRIVATE)
     val ticketValid = synchronized(ticketLock) {
       validAutoApplyTicket(token, id, store.getString("token", null), store.getString("local", null),
@@ -46,17 +44,8 @@ internal class NativeIconAutoApply(private val apply: Method, private val remove
       return
     }
     // ApplyThemeTask mutates the existing ThemeStatus and emits nothing for a null value.
-    val statusClass = Class.forName("com.android.thememanager.router.app.entity.ThemeStatus", false,
-      resource.javaClass.classLoader)
-    val initial = statusClass.getConstructor(String::class.java).newInstance(token)
-    val live = apply.parameterTypes[6].getDeclaredConstructor(Any::class.java).newInstance(initial)
-    val observe = live.javaClass.methods.single {
-      it.parameterCount == 2 && it.parameterTypes[0].isInstance(activity) && it.parameterTypes[1].isInterface
-    }
-    val observerType = observe.parameterTypes[1]
-    val change = observerType.methods.single { it.parameterCount == 1 && it.returnType == Void.TYPE }.name
-    require(removeObserver.declaringClass.isInstance(live) && removeObserver.parameterCount == 1 &&
-      removeObserver.parameterTypes[0] == observerType && removeObserver.returnType == Void.TYPE)
+    val live = newLiveData(contract, token)
+    val observerType = contract.observerType
     val activityRef = WeakReference(activity)
     val liveRef = WeakReference(live)
     lateinit var entry: ActiveObserver
@@ -66,9 +55,9 @@ internal class NativeIconAutoApply(private val apply: Method, private val remove
         "equals" -> proxy === args?.firstOrNull()
         "toString" -> "KeiHomeNativeApplyObserver"
         else -> {
-          if (method.name == change) {
+          if (method == contract.observerOnChangedMethod) {
             val status = args?.firstOrNull()
-            if (status != null && reflection.publicField(status.javaClass, "status").getInt(status) == 98 &&
+            if (status != null && contract.statusField.getInt(status) == 98 &&
               entry.finishScheduled.compareAndSet(false, true)) {
               val owner = activityRef.get()
               if (owner == null || owner.isFinishing || owner.isDestroyed) {
@@ -105,7 +94,7 @@ internal class NativeIconAutoApply(private val apply: Method, private val remove
     // Lifecycle-bound observation is also explicitly detached during API 102 retirement so an
     // active ApplyThemeTask or ThemeDetailActivity never pins a retired module ClassLoader.
     try {
-      observe.invoke(live, activity, observer)
+      contract.liveDataObserveMethod.invoke(live, activity, observer)
       val consumed = synchronized(ticketLock) {
         if (!validAutoApplyTicket(token, id, store.getString("token", null), store.getString("local", null),
             store.getLong("at", -1), SystemClock.elapsedRealtime(), store.getBoolean("used", true))) {
@@ -126,7 +115,7 @@ internal class NativeIconAutoApply(private val apply: Method, private val remove
       }
       activity.intent.removeExtra(EXTRA)
       android.util.Log.i("KeiHomeAutoApply", "Starting native icons apply token=$token component=$id")
-      apply.invoke(null, activity, "icons", resource, 1, 63, false, live, false, false, true, true)
+      contract.applyMethod.invoke(null, activity, "icons", resource, 1, 63, false, live, false, false, true, true)
     } catch (failure: Throwable) {
       entry.finishTask?.let { task ->
         entry.finishTask = null
@@ -139,7 +128,7 @@ internal class NativeIconAutoApply(private val apply: Method, private val remove
 
   private fun detach(entry: ActiveObserver): Boolean {
     val live = entry.live.get()
-    if (live != null && runCatching { removeObserver.invoke(live, entry.observer) }.isFailure) return false
+    if (live != null && runCatching { contract.removeObserver.invoke(live, entry.observer) }.isFailure) return false
     synchronized(activeLock) { active.remove(entry) }
     return true
   }
@@ -179,6 +168,9 @@ internal class NativeIconAutoApply(private val apply: Method, private val remove
   }
 
   companion object {
+    internal fun newLiveData(contract: ThemeImportProfile.HostContract, token: String): Any =
+      contract.liveDataConstructor.newInstance(contract.themeStatusConstructor.newInstance(token))
+
     private const val STORE = "keihome_auto_apply"
     private const val EXTRA = "keihome.AUTO_APPLY_TOKEN"
     private val ticketLock = Any()

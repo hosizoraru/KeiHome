@@ -234,11 +234,21 @@ internal sealed class LauncherBridgeCommand(
   }
 }
 
-internal class LegacyPadDock12BitRejectedException :
-  IOException("legacy launcher rejected 14-bit Pad Dock options")
+internal class LegacyPadDockOptionsRejectedException(val nextStripMask: Int) :
+  IOException("legacy launcher rejected extended Pad Dock options")
 
 internal class NativeMonetClient {
-  private val legacyPadDock12BitProcess = java.util.concurrent.atomic.AtomicReference<NativeMonetProcessIdentity?>()
+  private val legacyPadDockStripMask =
+    java.util.concurrent.atomic.AtomicReference<Pair<NativeMonetProcessIdentity, Int>?>()
+
+  private fun padDockStripMaskFor(process: NativeMonetProcessIdentity): Int =
+    legacyPadDockStripMask.get()?.takeIf { it.first == process }?.second ?: 0
+
+  private fun recordLegacyPadDockStripMask(process: NativeMonetProcessIdentity, mask: Int) {
+    legacyPadDockStripMask.updateAndGet { existing ->
+      if (existing?.first == process) process to (existing.second or mask) else process to mask
+    }
+  }
   private data class PersistentSession(val lease: NativeMonetSocketBroker.Lease, val greeting: NativeMonetGreeting)
 
   private val lifecycleLock = Any()
@@ -448,8 +458,8 @@ internal class NativeMonetClient {
         if (parked.lease.target == target && !parked.lease.closed && !parked.lease.peerClosed()) {
           try {
             return exchangeOnLease(parked.lease, target, parked)
-          } catch (_: LegacyPadDock12BitRejectedException) {
-            legacyPadDock12BitProcess.set(parked.lease.process)
+          } catch (rejected: LegacyPadDockOptionsRejectedException) {
+            recordLegacyPadDockStripMask(parked.lease.process, rejected.nextStripMask)
             checkActive()
             greeting = null
           } catch (_: IOException) {
@@ -465,17 +475,19 @@ internal class NativeMonetClient {
           NativeMonetSocketBroker.release(parked.lease)
         }
       }
-      stage = "native Binder endpoint"
-      val acquired = NativeMonetSocketBroker.take(target, connectDeadline)
-      return try {
-        exchangeOnLease(acquired, target, null)
-      } catch (_: LegacyPadDock12BitRejectedException) {
-        legacyPadDock12BitProcess.set(acquired.process)
-        checkActive()
-        greeting = null
+      var downgrades = 0
+      while (true) {
         stage = "native Binder endpoint"
-        val retry = NativeMonetSocketBroker.take(target, connectDeadline)
-        exchangeOnLease(retry, target, null)
+        val acquireDeadline = if (connected.count == 0L) deadline else connectDeadline
+        val acquired = NativeMonetSocketBroker.take(target, acquireDeadline)
+        try {
+          return exchangeOnLease(acquired, target, null)
+        } catch (rejected: LegacyPadDockOptionsRejectedException) {
+          recordLegacyPadDockStripMask(acquired.process, rejected.nextStripMask)
+          if (++downgrades > 2) throw rejected
+          checkActive()
+          greeting = null
+        }
       }
     }
 
@@ -498,8 +510,9 @@ internal class NativeMonetClient {
         val beforeIo = { prepareIo(connection) }
         val isCurrent = { acquired.isCurrent(context) }
         val onFailure = { reason: String -> failure = reason }
-        val legacyPadDock12Bit = command is LauncherBridgeCommand.SetPadDock &&
-          legacyPadDock12BitProcess.get() == acquired.process
+        val legacyPadDockStripMask = if (command is LauncherBridgeCommand.SetPadDock) {
+          padDockStripMaskFor(acquired.process)
+        } else 0
         val onEffectivePadDock = { effective: Int -> effectivePadDockOptions = effective }
         val accepted = if (parked == null) {
           stage = "broker peer identity"
@@ -512,7 +525,7 @@ internal class NativeMonetClient {
           NativeMonetProtocol.exchange(connection.inputStream, connection.outputStream, target.uid,
             acquired.target.uid, request, beforeIo, isCurrent, onFailure, ::markWriteAttempt,
             command.readinessCapability, { greeting = NativeMonetGreeting(acquired.process, it) },
-            command.allowDockOnlyGlassFallback, legacyPadDock12Bit, onEffectivePadDock)
+            command.allowDockOnlyGlassFallback, legacyPadDockStripMask, onEffectivePadDock)
         } else if (command.isProbeOnly) {
           stage = "native capability confirmation"
           val caps = parked.greeting.capabilities
@@ -529,7 +542,7 @@ internal class NativeMonetClient {
             parked.greeting.capabilities, requireNotNull(request), beforeIo, isCurrent, onFailure,
             ::markWriteAttempt, onGreeting = { greeting = parked.greeting },
             allowDockOnlyGlass = command.allowDockOnlyGlassFallback,
-            legacyPadDock12Bit = legacyPadDock12Bit,
+            legacyPadDockStripMask = legacyPadDockStripMask,
             onEffectivePadDockOptions = onEffectivePadDock)
         }
         val authenticated = greeting
@@ -905,7 +918,7 @@ internal object NativeMonetProtocol {
     readinessCapability: Int = MONET_CAPABILITY,
     onGreeting: (capabilities: Int) -> Unit = {},
     allowDockOnlyGlass: Boolean = false,
-    legacyPadDock12Bit: Boolean = false,
+    legacyPadDockStripMask: Int = 0,
     onEffectivePadDockOptions: (Int) -> Unit = {},
   ): Boolean {
     fun reject(reason: String): Boolean { onFailure(reason); return false }
@@ -916,7 +929,7 @@ internal object NativeMonetProtocol {
     if (greeting[2] != targetUid) return reject("native greeting launcher UID mismatch")
     return exchangeOnEstablished(input, output, greeting[3], request, beforeIo, isCurrentTarget,
       onFailure, onWriteAttempt, readinessCapability, onGreeting, allowDockOnlyGlass,
-      legacyPadDock12Bit, onEffectivePadDockOptions)
+      legacyPadDockStripMask, onEffectivePadDockOptions)
   }
 
   fun exchangeOnEstablished(
@@ -931,7 +944,7 @@ internal object NativeMonetProtocol {
     readinessCapability: Int = MONET_CAPABILITY,
     onGreeting: (Int) -> Unit = {},
     allowDockOnlyGlass: Boolean = false,
-    legacyPadDock12Bit: Boolean = false,
+    legacyPadDockStripMask: Int = 0,
     onEffectivePadDockOptions: (Int) -> Unit = {},
   ): Boolean {
     fun reject(reason: String): Boolean { onFailure(reason); return false }
@@ -1009,7 +1022,7 @@ internal object NativeMonetProtocol {
           val supported = if (capabilities and PAD_DOCK_FLOATING_CAPABILITY == 0) {
             options and PadDockOptions.FLOATING_BIT.inv()
           } else options
-          padOptions = if (legacyPadDock12Bit) PadDockOptions.clampLegacyRecent(supported) else supported
+          padOptions = applyPadDockLegacyStripMask(supported, legacyPadDockStripMask)
           if (padOptions != options) outgoing = padDockRequest(padOptions)
           PAD_DOCK_CAPABILITY
         }
@@ -1068,12 +1081,14 @@ internal object NativeMonetProtocol {
     output.flush()
     val ack = readWords(input, 3, beforeIo)
     if (ack[0] != MAGIC || ack[1] != VERSION) return reject("native policy ACK identity mismatch")
-    if (ack[2] == 1 && !legacyPadDock12Bit && padOptions != null &&
-      (padOptions and PadDockOptions.RECENT_HIGH_MASK) != 0
-    ) {
-      // Pre-1.25 launchers close the channel after rejecting bits 12..13; retire and reconnect once.
-      if (isCurrentTarget()) throw LegacyPadDock12BitRejectedException()
-      return reject("launcher changed after policy rejection")
+    if (ack[2] == 1 && padOptions != null) {
+      val nextMask = nextPadDockLegacyStripMask(padOptions, legacyPadDockStripMask)
+      if (nextMask != 0) {
+        // Older launchers close the channel after rejecting newer option bits (bit 14 or bits 12..13);
+        // retire and reconnect with the next downgraded mask.
+        if (isCurrentTarget()) throw LegacyPadDockOptionsRejectedException(nextMask)
+        return reject("launcher changed after policy rejection")
+      }
     }
     if (ack[2] != 0) return reject("native policy rejected: status=${ack[2]}")
     // The lease can be retired or its foreground user replaced while the native side ACKs.
@@ -1099,6 +1114,30 @@ internal object NativeMonetProtocol {
     output.flush()
     val ack = readWords(input, 3, beforeIo)
     if (ack[0] != MAGIC || ack[1] != VERSION || ack[2] != 0) throw IOException("capabilities changed")
+  }
+
+  internal fun applyPadDockLegacyStripMask(options: Int, stripMask: Int): Int {
+    var result = if ((stripMask and PadDockOptions.EMPTY_FALLBACK_BIT) != 0) {
+      PadDockOptions.stripEmptyFallback(options)
+    } else options
+    if ((stripMask and PadDockOptions.RECENT_HIGH_MASK) != 0) {
+      result = PadDockOptions.clampLegacyRecent(result)
+    }
+    return result
+  }
+
+  internal fun nextPadDockLegacyStripMask(sentOptions: Int, currentStripMask: Int): Int {
+    if ((currentStripMask and PadDockOptions.EMPTY_FALLBACK_BIT) == 0 &&
+      (sentOptions and PadDockOptions.EMPTY_FALLBACK_BIT) != 0
+    ) {
+      return currentStripMask or PadDockOptions.EMPTY_FALLBACK_BIT
+    }
+    if ((currentStripMask and PadDockOptions.RECENT_HIGH_MASK) == 0 &&
+      (sentOptions and PadDockOptions.RECENT_HIGH_MASK) != 0
+    ) {
+      return currentStripMask or PadDockOptions.EMPTY_FALLBACK_BIT or PadDockOptions.RECENT_HIGH_MASK
+    }
+    return 0
   }
 
   private fun header(

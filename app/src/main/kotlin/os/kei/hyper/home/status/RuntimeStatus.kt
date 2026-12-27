@@ -186,25 +186,30 @@ internal data class RuntimeStatusReport(
       supportsLauncherCapability(LauncherRuntimeCapabilities.CAROUSEL_IDLE) == true &&
       launcherCarouselIdleEnabled == enabled
 
+  private fun expectedPadDockOptions(saved: os.kei.hyper.home.data.PadDockChoice): Int =
+    if (supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK_FLOATING) == true) {
+      saved.options
+    } else saved.options and PadDockOptions.FLOATING_BIT.inv()
+
   fun acknowledgesPadDock(saved: os.kei.hyper.home.data.PadDockChoice?, isTabletDevice: Boolean = false): Boolean {
     if (saved == null || launcherPadDockOptions == null ||
       supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK) != true) return false
     if (isTabletDevice) return PadDockOptions.recentCount(launcherPadDockOptions) == saved.recentCount
-    val expected = if (supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK_FLOATING) == true) {
-      saved.options
-    } else saved.options and PadDockOptions.FLOATING_BIT.inv()
-    return launcherPadDockOptions == expected
+    return launcherPadDockOptions == expectedPadDockOptions(saved)
   }
 
-  /** True when an older pre-1.25 launcher ACKed the legacy clamped recent count (3) for a saved 4..10 count. */
+  /**
+   * True when an older resident launcher ACKed a legacy-downgraded Pad Dock word
+   * (14-bit launcher stripping bit 14, or pre-1.25 12-bit launcher clamping recentCount to 3
+   * and stripping bit 14) for the current saved choice.
+   */
   fun acknowledgesLegacyClampedPadDock(saved: os.kei.hyper.home.data.PadDockChoice?): Boolean {
-    if (saved == null || saved.recentCount <= PadDockOptions.DEFAULT_RECENT_COUNT ||
-      launcherPadDockOptions == null ||
+    if (saved == null || launcherPadDockOptions == null ||
       supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK) != true) return false
-    val expected = if (supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK_FLOATING) == true) {
-      saved.options
-    } else saved.options and PadDockOptions.FLOATING_BIT.inv()
-    return launcherPadDockOptions == PadDockOptions.clampLegacyRecent(expected)
+    val expected = expectedPadDockOptions(saved)
+    if (launcherPadDockOptions == expected) return false
+    return launcherPadDockOptions == PadDockOptions.stripEmptyFallback(expected) ||
+      launcherPadDockOptions == PadDockOptions.clampLegacy12Bit(expected)
   }
 
   fun isPadDockBootActive(): Boolean? =

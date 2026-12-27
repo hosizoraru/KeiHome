@@ -46,6 +46,7 @@ internal data class PadDockChoice(
   val pillPadding: PadDockPillPadding = PadDockPillPadding.STANDARD,
   val floatingDock: Boolean = false,
   val marginBottom: PadDockMarginBottom = PadDockMarginBottom.SYSTEM,
+  val emptyRecentFallback: Boolean = false,
 ) {
   init {
     require(recentCount in 0..PadDockOptions.MAX_RECENT_COUNT)
@@ -59,14 +60,16 @@ internal data class PadDockChoice(
  * bit0=enabled, bits1..2 + bits12..13=recentCount(0..10), bit3=compactSpacing,
  * bit4=search, bit5=xiaoai, bits6..7=pillPadding(0=standard,1=compact,2=spacious,3=system),
  * bit8=floatingDock (boot-latched in-app Floating Dock, active only when bit0 is also set),
- * bits9..11=marginBottom(0=system,1=-8dp,2=-4dp,3=+4dp,4=+8dp,5=+12dp,6=+16dp,7=+20dp).
+ * bits9..11=marginBottom(0=system,1=-8dp,2=-4dp,3=+4dp,4=+8dp,5=+12dp,6=+16dp,7=+20dp),
+ * bit14=emptyRecentFallback (live Phone fallback to full-width default Dock column spacing when no recent apps).
  */
 internal object PadDockOptions {
   const val FLOATING_BIT = 1 shl 8
   const val MAX_RECENT_COUNT = 10
   const val DEFAULT_RECENT_COUNT = 3
   const val RECENT_HIGH_MASK = 0x3 shl 12
-  private const val MAX_MASK = 0x3fff
+  const val EMPTY_FALLBACK_BIT = 1 shl 14
+  private const val MAX_MASK = 0x7fff
 
   fun encode(choice: PadDockChoice): Int =
     (if (choice.enabled) 1 else 0) or
@@ -77,7 +80,8 @@ internal object PadDockOptions {
       (if (choice.showXiaoaiIcon) 32 else 0) or
       (choice.pillPadding.wireValue shl 6) or
       (if (choice.floatingDock) FLOATING_BIT else 0) or
-      (choice.marginBottom.wireValue shl 9)
+      (choice.marginBottom.wireValue shl 9) or
+      (if (choice.emptyRecentFallback) EMPTY_FALLBACK_BIT else 0)
 
   fun recentCount(options: Int): Int =
     ((options ushr 1) and 3) or (((options ushr 12) and 3) shl 2)
@@ -87,10 +91,14 @@ internal object PadDockOptions {
 
   fun forTablet(choice: PadDockChoice): Int = encode(PadDockChoice(recentCount = choice.recentCount))
 
+  fun stripEmptyFallback(options: Int): Int = options and EMPTY_FALLBACK_BIT.inv()
+
   fun clampLegacyRecent(options: Int): Int =
     if (recentCount(options) > DEFAULT_RECENT_COUNT) {
       (options and RECENT_HIGH_MASK.inv()) or (DEFAULT_RECENT_COUNT shl 1)
     } else options
+
+  fun clampLegacy12Bit(options: Int): Int = clampLegacyRecent(stripEmptyFallback(options))
 
   fun decode(options: Int): PadDockChoice? {
     if (!isValid(options)) return null
@@ -103,6 +111,7 @@ internal object PadDockOptions {
       pillPadding = PadDockPillPadding.fromWire((options ushr 6) and 3),
       floatingDock = (options and FLOATING_BIT) != 0,
       marginBottom = PadDockMarginBottom.fromWire((options ushr 9) and 7),
+      emptyRecentFallback = (options and EMPTY_FALLBACK_BIT) != 0,
     )
   }
 }
@@ -117,10 +126,11 @@ internal object PadDockPreferences {
   const val PILL_PADDING_KEY = "pad_dock_pill_padding"
   const val FLOATING_DOCK_KEY = "pad_dock_floating_dock"
   const val MARGIN_BOTTOM_KEY = "pad_dock_margin_bottom"
+  const val EMPTY_FALLBACK_KEY = "pad_dock_empty_fallback"
 
   fun isPreferenceKey(key: String?): Boolean = when (key) {
     null, KEY, RECENT_COUNT_KEY, COMPACT_SPACING_KEY, SHOW_SEARCH_KEY, SHOW_XIAOAI_KEY,
-    PILL_PADDING_KEY, FLOATING_DOCK_KEY, MARGIN_BOTTOM_KEY -> true
+    PILL_PADDING_KEY, FLOATING_DOCK_KEY, MARGIN_BOTTOM_KEY, EMPTY_FALLBACK_KEY -> true
     else -> false
   }
 
@@ -141,6 +151,7 @@ internal object PadDockPreferences {
       pillPadding = PadDockPillPadding.fromWire(rawPadding),
       floatingDock = values[FLOATING_DOCK_KEY] as? Boolean ?: false,
       marginBottom = PadDockMarginBottom.fromWire(rawMargin),
+      emptyRecentFallback = values[EMPTY_FALLBACK_KEY] as? Boolean ?: false,
     )
   }
 
@@ -168,6 +179,7 @@ internal object PadDockPreferences {
           .putInt(PILL_PADDING_KEY, choice.pillPadding.wireValue)
           .putBoolean(FLOATING_DOCK_KEY, choice.floatingDock)
           .putInt(MARGIN_BOTTOM_KEY, choice.marginBottom.wireValue)
+          .putBoolean(EMPTY_FALLBACK_KEY, choice.emptyRecentFallback)
           .commit(),
       ) { "Remote save is unconfirmed" }
       unconfirmed.remove(preferences)

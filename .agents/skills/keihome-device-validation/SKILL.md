@@ -46,9 +46,21 @@ not extend to another fixture or device just to turn a blocked gate green.
   LSPosed log-daemon burst drops across 9+ concurrent targets (visible as
   skipped hex log sequence suffixes even when all `Auto hot reload succeeded`
   receipts pass). When running `androidTest` instrumentation requiring Debug +
-  test APKs, install them directly for the test run, uninstall
+  test APKs, install them directly for the test run, pause briefly (`sleep 5`)
+  before `am instrument` to avoid transient `timeout publishing content providers`
+  bursts during concurrent LSPosed reloads, wake/dismiss keyguard (`KEYCODE_WAKEUP`
+  + `wm dismiss-keyguard`) before Compose UI tests, uninstall
   `os.kei.hyper.home.test`, and restore the AVD to minified Release via
   `deploy-hyperos-avd.py`.
+- **Multi-form-factor OEM APK fixture matrices (Phone / Pad / Fold).** Never
+  install foreign-form-factor or historical OEM APKs (such as Fold or older Pad
+  `Themes` builds) onto Phone/Pad devices. Stage them as read-only (`0444`)
+  files under `/data/local/tmp/keihome-theme-profile-fixtures/` and verify via
+  `ThemeImportProfileDeviceTest` (`themesApks` JSON array, up to 64 fixtures),
+  cross-checking DexKit roles, `HostContract`, Manifest `exported`/`enabled`/
+  `permission`/`launchMode`, and live `PackageManager.resolveActivity` on the
+  installed host; delete `/data/local/tmp/keihome-theme-profile-fixtures/` and
+  uninstall `os.kei.hyper.home.test` afterward.
 - **Motion, gestures, and transitions.** Resting screenshots cannot reveal 1–2
   frame flashes (such as brief Dock `alpha=0.0` hiding during `GestureHolding`,
   double-Dock flicker, bottom scrim blips, or swipe velocity handoff). Capture

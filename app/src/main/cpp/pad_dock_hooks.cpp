@@ -37,8 +37,11 @@ extern const uint8_t kh_pad_start_app_pre[], kh_pad_start_app_pre_orig[], kh_pad
 extern const uint8_t kh_pad_cell_width_fold[], kh_pad_cell_width_fold_fall[], kh_pad_cell_width_fold_pad[];
 extern const uint8_t kh_pad_cell_width_pad[], kh_pad_cell_width_pad_fall[], kh_pad_cell_width_pad_skip[];
 extern const uint8_t kh_pad_cancel_uninstall[], kh_pad_cancel_uninstall_pad[], kh_pad_cancel_uninstall_phone[];
+extern const uint8_t kh_pad_calc_pre[], kh_pad_calc_pre_resume[];
+extern const uint8_t kh_pad_calc_widen[], kh_pad_calc_widen_resume[];
 extern const uint8_t kh_pad_calc_height[], kh_pad_calc_height_resume[];
 extern const uint8_t kh_pad_calc_hpad[], kh_pad_calc_hpad_resume[];
+extern const uint8_t kh_pad_calc_icon_clamp[], kh_pad_calc_icon_clamp_resume[];
 extern const uint8_t kh_pad_handle_pan_down[], kh_pad_handle_pan_down_fall[], kh_pad_handle_pan_down_skip[];
 extern const uint8_t kh_pad_ovl_hs_type[], kh_pad_ovl_hs_type_pad[], kh_pad_ovl_hs_type_normal[];
 extern const uint8_t kh_pad_ovl_hs_skip[], kh_pad_ovl_hs_skip_fall[], kh_pad_ovl_hs_skip_take[];
@@ -132,7 +135,7 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     if (!s || !ValidPadDockOptions(bootstrap_options)) return false;
 
     const auto base = uintptr_t(image.base);
-    constexpr size_t kMaxPhaseASites = 30u;
+    constexpr size_t kMaxPhaseASites = 33u;
     constexpr size_t kMaxPhaseBSites = 13u;
     constexpr size_t kMaxSites = kMaxPhaseASites + kMaxPhaseBSites;
     const bool has_hit_test = s.hit_test != 0u;
@@ -141,48 +144,58 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     uint32_t expected[kMaxSites]{};
     const uint8_t* entries[kMaxSites]{};
 
-    auto push = [&](size_t idx, uintptr_t site, uint32_t word, const uint8_t* entry) {
+    bool push_ok = true;
+    auto push = [&](size_t& idx, uintptr_t site, uint32_t word, const uint8_t* entry) {
+        if (idx >= kMaxSites) {
+            push_ok = false;
+            return;
+        }
         sites[idx] = site;
         expected[idx] = word;
         entries[idx] = entry;
+        ++idx;
     };
 
     size_t n = 0u;
-    push(n++, base + s.ctrl_to, 0x362000a1u, kh_pad_ctrl_to);
-    push(n++, base + s.compute_show, 0x37200084u, kh_pad_compute_show);
-    push(n++, base + s.show_normal, 0x362000e2u, kh_pad_show_normal);
-    push(n++, base + s.dispatch_tbnz, s.dispatch_word, kh_pad_dispatch);
-    push(n++, base + s.hs_is_pad, 0xaa0f03fdu, kh_pad_hs_is_pad);
-    push(n++, base + s.dc_is_pad, 0xd10041efu, kh_pad_dc_is_pad);
-    push(n++, base + s.is_pad_hotseat, 0x37200061u, kh_pad_hotseat_mode);
-    push(n++, base + s.large_dock_item, 0x37200060u, kh_pad_large_dock_item);
-    push(n++, base + s.item_spacing, 0x372000a0u, kh_pad_item_spacing);
-    push(n++, base + s.recommend_max, 0x362000a0u, kh_pad_recommend_max);
-    push(n++, base + s.show_search, 0xd10041efu, kh_pad_show_search);
-    push(n++, base + s.show_xiaoai, 0xd10021efu, kh_pad_show_xiaoai);
-    push(n++, base + s.mount_closing, 0x37200501u, kh_pad_mount_closing);
-    push(n++, base + s.mount_normal, 0x37200361u, kh_pad_mount_normal);
-    push(n++, base + s.handle_down, s.handle_down_word, kh_pad_handle_down);
-    push(n++, base + s.build_tag, 0x37200260u, kh_pad_build_tag);
-    push(n++, base + s.start_app, s.start_app_word, kh_pad_start_app);
-    push(n++, base + s.start_app_pre, s.start_app_pre_word, kh_pad_start_app_pre);
-    push(n++, base + s.cell_width_fold, 0x362000e0u, kh_pad_cell_width_fold);
-    push(n++, base + s.cell_width_pad, 0x372001c1u, kh_pad_cell_width_pad);
-    push(n++, base + s.cancel_uninstall, 0x37200100u, kh_pad_cancel_uninstall);
-    push(n++, base + s.calc_height, 0xf85f83a0u, kh_pad_calc_height);
-    push(n++, base + s.calc_hpad, 0xfc1d83a6u, kh_pad_calc_hpad);
-    push(n++, base + s.handle_pan_down, s.handle_pan_down_word, kh_pad_handle_pan_down);
-    push(n++, base + s.ovl_hs_type, 0x37200061u, kh_pad_ovl_hs_type);
-    push(n++, base + s.ovl_hs_skip, s.ovl_hs_skip_word, kh_pad_ovl_hs_skip);
-    push(n++, base + s.margin_bottom, 0x4ea21c40u, kh_pad_margin_bottom);
-    push(n++, base + s.pair_in_dock, 0x37200061u, kh_pad_pair_in_dock);
+    push(n, base + s.ctrl_to, 0x362000a1u, kh_pad_ctrl_to);
+    push(n, base + s.compute_show, 0x37200084u, kh_pad_compute_show);
+    push(n, base + s.show_normal, 0x362000e2u, kh_pad_show_normal);
+    push(n, base + s.dispatch_tbnz, s.dispatch_word, kh_pad_dispatch);
+    push(n, base + s.hs_is_pad, 0xaa0f03fdu, kh_pad_hs_is_pad);
+    push(n, base + s.dc_is_pad, 0xd10041efu, kh_pad_dc_is_pad);
+    push(n, base + s.is_pad_hotseat, 0x37200061u, kh_pad_hotseat_mode);
+    push(n, base + s.large_dock_item, 0x37200060u, kh_pad_large_dock_item);
+    push(n, base + s.item_spacing, 0x372000a0u, kh_pad_item_spacing);
+    push(n, base + s.recommend_max, 0x362000a0u, kh_pad_recommend_max);
+    push(n, base + s.show_search, 0xd10041efu, kh_pad_show_search);
+    push(n, base + s.show_xiaoai, 0xd10021efu, kh_pad_show_xiaoai);
+    push(n, base + s.mount_closing, 0x37200501u, kh_pad_mount_closing);
+    push(n, base + s.mount_normal, 0x37200361u, kh_pad_mount_normal);
+    push(n, base + s.handle_down, s.handle_down_word, kh_pad_handle_down);
+    push(n, base + s.build_tag, 0x37200260u, kh_pad_build_tag);
+    push(n, base + s.start_app, s.start_app_word, kh_pad_start_app);
+    push(n, base + s.start_app_pre, s.start_app_pre_word, kh_pad_start_app_pre);
+    push(n, base + s.cell_width_fold, 0x362000e0u, kh_pad_cell_width_fold);
+    push(n, base + s.cell_width_pad, 0x372001c1u, kh_pad_cell_width_pad);
+    push(n, base + s.cancel_uninstall, 0x37200100u, kh_pad_cancel_uninstall);
+    push(n, base + s.calc_pre, 0xfc407000u, kh_pad_calc_pre);
+    push(n, base + s.calc_widen, 0xb846b001u, kh_pad_calc_widen);
+    push(n, base + s.calc_height, 0xf85f83a0u, kh_pad_calc_height);
+    push(n, base + s.calc_hpad, 0xfc1d83a6u, kh_pad_calc_hpad);
+    push(n, base + s.calc_scaled_icon, 0x4ea21c40u, kh_pad_calc_icon_clamp);
+    push(n, base + s.handle_pan_down, s.handle_pan_down_word, kh_pad_handle_pan_down);
+    push(n, base + s.ovl_hs_type, 0x37200061u, kh_pad_ovl_hs_type);
+    push(n, base + s.ovl_hs_skip, s.ovl_hs_skip_word, kh_pad_ovl_hs_skip);
+    push(n, base + s.margin_bottom, 0x4ea21c40u, kh_pad_margin_bottom);
+    push(n, base + s.pair_in_dock, 0x37200061u, kh_pad_pair_in_dock);
     if (has_hit_test) {
-        push(n++, base + s.hit_test, s.hit_test_word, kh_pad_hit_test);
+        push(n, base + s.hit_test, s.hit_test_word, kh_pad_hit_test);
     }
 
     if (s.check_tasks_changed) {
-        push(n++, base + s.check_tasks_changed, s.check_tasks_word, kh_pad_tasks_hash);
+        push(n, base + s.check_tasks_changed, s.check_tasks_word, kh_pad_tasks_hash);
     }
+    if (!push_ok) return false;
     const size_t phase_a_count = n;
     for (size_t i = 0; i < phase_a_count; ++i) {
         if (kh::arm64::ReadWord(image, sites[i] - base) != expected[i]) return false;
@@ -195,23 +208,24 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     size_t phase_b_count = 0u;
     if (has_floating) {
         size_t bn = fb;
-        push(bn++, base + s.floating.addon_init, s.floating.addon_init_word, kh_pad_b1_addon_init);
-        push(bn++, base + s.floating.create_window, 0x36200101u, kh_pad_b2_create_win);
-        push(bn++, base + s.floating.safe_area, 0x37200280u, kh_pad_b3_safe_area);
-        push(bn++, base + s.floating.skip_pre_start, s.floating.skip_pre_start_word, kh_pad_b4_skip_pre);
-        push(bn++, base + s.floating.start_app_mode, s.floating.start_app_mode_word, kh_pad_b5_start_mode);
-        push(bn++, base + s.floating.dock_exists, 0x37200061u, kh_pad_b6_dock_exists);
-        push(bn++, base + s.floating.has_floating, s.floating.has_floating_word, kh_pad_b7_has_floating);
-        push(bn++, base + s.floating.track_anim, 0x372003a1u, kh_pad_b8_track_anim);
-        push(bn++, base + s.floating.qs_horiz, s.floating.qs_horiz_word, kh_pad_b9_qs_horiz);
-        push(bn++, base + s.floating.qs_set, s.floating.qs_set_word, kh_pad_b10_qs_set);
-        push(bn++, base + s.floating.dock_gest, 0x37200440u, kh_pad_b13_dock_gest);
+        push(bn, base + s.floating.addon_init, s.floating.addon_init_word, kh_pad_b1_addon_init);
+        push(bn, base + s.floating.create_window, 0x36200101u, kh_pad_b2_create_win);
+        push(bn, base + s.floating.safe_area, 0x37200280u, kh_pad_b3_safe_area);
+        push(bn, base + s.floating.skip_pre_start, s.floating.skip_pre_start_word, kh_pad_b4_skip_pre);
+        push(bn, base + s.floating.start_app_mode, s.floating.start_app_mode_word, kh_pad_b5_start_mode);
+        push(bn, base + s.floating.dock_exists, 0x37200061u, kh_pad_b6_dock_exists);
+        push(bn, base + s.floating.has_floating, s.floating.has_floating_word, kh_pad_b7_has_floating);
+        push(bn, base + s.floating.track_anim, 0x372003a1u, kh_pad_b8_track_anim);
+        push(bn, base + s.floating.qs_horiz, s.floating.qs_horiz_word, kh_pad_b9_qs_horiz);
+        push(bn, base + s.floating.qs_set, s.floating.qs_set_word, kh_pad_b10_qs_set);
+        push(bn, base + s.floating.dock_gest, 0x37200440u, kh_pad_b13_dock_gest);
         if (has_non_gest) {
-            push(bn++, base + s.floating.non_gest, s.floating.non_gest_word, kh_pad_b11_non_gest);
+            push(bn, base + s.floating.non_gest, s.floating.non_gest_word, kh_pad_b11_non_gest);
         }
         if (has_vel_enabled) {
-            push(bn++, base + s.floating.vel_enabled, s.floating.vel_enabled_word, kh_pad_b12_vel_enabled);
+            push(bn, base + s.floating.vel_enabled, s.floating.vel_enabled_word, kh_pad_b12_vel_enabled);
         }
+        if (!push_ok) return false;
         phase_b_count = bn - fb;
         for (size_t i = fb; i < fb + phase_b_count; ++i) {
             if (kh::arm64::ReadWord(image, sites[i] - base) != expected[i]) {
@@ -295,53 +309,56 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     }
 
     const bool linked_a =
-        link(kh_pad_ctrl_to_fall, sites[0] + 4u) &&
-        link(kh_pad_ctrl_to_pad, sites[0] + 0x14u) &&
-        link(kh_pad_compute_show_true, sites[1] + 4u) &&
-        link(kh_pad_compute_show_check, sites[1] + 0x10u) &&
-        link(kh_pad_show_normal_fall, sites[2] + 4u) &&
-        link(kh_pad_show_normal_false, sites[2] + 0x1cu) &&
-        link(kh_pad_dispatch_fold, sites[3] + 4u) &&
+        link(kh_pad_ctrl_to_fall, base + s.ctrl_to + 4u) &&
+        link(kh_pad_ctrl_to_pad, base + s.ctrl_to + 0x14u) &&
+        link(kh_pad_compute_show_true, base + s.compute_show + 4u) &&
+        link(kh_pad_compute_show_check, base + s.compute_show + 0x10u) &&
+        link(kh_pad_show_normal_fall, base + s.show_normal + 4u) &&
+        link(kh_pad_show_normal_false, base + s.show_normal + 0x1cu) &&
+        link(kh_pad_dispatch_fold, base + s.dispatch_tbnz + 4u) &&
         link(kh_pad_dispatch_phone, base + s.dispatch_phone) &&
-        link(kh_pad_hs_is_pad_orig, sites[4] + 4u) &&
-        link(kh_pad_dc_is_pad_resume, sites[5] + 4u) &&
-        link(kh_pad_hotseat_mode_true, sites[6] + 4u) &&
-        link(kh_pad_hotseat_mode_fold, sites[6] + 0x0cu) &&
-        link(kh_pad_large_dock_item_true, sites[7] + 4u) &&
-        link(kh_pad_large_dock_item_fold, sites[7] + 0x0cu) &&
-        link(kh_pad_item_spacing_16, sites[8] + 4u) &&
-        link(kh_pad_item_spacing_8, sites[8] + 0x14u) &&
-        link(kh_pad_show_search_resume, sites[10] + 4u) &&
-        link(kh_pad_show_xiaoai_resume, sites[11] + 4u) &&
-        link(kh_pad_mount_closing_mount, sites[12] + 4u) &&
-        link(kh_pad_mount_closing_skip, sites[12] + 0xa0u) &&
-        link(kh_pad_mount_normal_mount, sites[13] + 4u) &&
-        link(kh_pad_mount_normal_skip, sites[13] + 0x6cu) &&
-        link(kh_pad_handle_down_fall, sites[14] + 4u) &&
+        link(kh_pad_hs_is_pad_orig, base + s.hs_is_pad + 4u) &&
+        link(kh_pad_dc_is_pad_resume, base + s.dc_is_pad + 4u) &&
+        link(kh_pad_hotseat_mode_true, base + s.is_pad_hotseat + 4u) &&
+        link(kh_pad_hotseat_mode_fold, base + s.is_pad_hotseat + 0x0cu) &&
+        link(kh_pad_large_dock_item_true, base + s.large_dock_item + 4u) &&
+        link(kh_pad_large_dock_item_fold, base + s.large_dock_item + 0x0cu) &&
+        link(kh_pad_item_spacing_16, base + s.item_spacing + 4u) &&
+        link(kh_pad_item_spacing_8, base + s.item_spacing + 0x14u) &&
+        link(kh_pad_show_search_resume, base + s.show_search + 4u) &&
+        link(kh_pad_show_xiaoai_resume, base + s.show_xiaoai + 4u) &&
+        link(kh_pad_mount_closing_mount, base + s.mount_closing + 4u) &&
+        link(kh_pad_mount_closing_skip, base + s.mount_closing + 0xa0u) &&
+        link(kh_pad_mount_normal_mount, base + s.mount_normal + 4u) &&
+        link(kh_pad_mount_normal_skip, base + s.mount_normal + 0x6cu) &&
+        link(kh_pad_handle_down_fall, base + s.handle_down + 4u) &&
         link(kh_pad_handle_down_skip, base + s.handle_down_skip) &&
-        link(kh_pad_build_tag_fall, sites[15] + 4u) &&
-        link(kh_pad_build_tag_skip, sites[15] + 0x4cu) &&
-        link(kh_pad_start_app_resume, sites[16] + 4u) &&
-        link(kh_pad_start_app_pre_resume, sites[17] + 4u) &&
-        link(kh_pad_cell_width_fold_fall, sites[18] + 4u) &&
-        link(kh_pad_cell_width_fold_pad, sites[18] + 0x1cu) &&
-        link(kh_pad_cell_width_pad_fall, sites[19] + 4u) &&
-        link(kh_pad_cell_width_pad_skip, sites[19] + 0x38u) &&
-        link(kh_pad_cancel_uninstall_pad, sites[20] + 4u) &&
-        link(kh_pad_cancel_uninstall_phone, sites[20] + 0x20u) &&
-        link(kh_pad_calc_height_resume, sites[21] + 4u) &&
-        link(kh_pad_calc_hpad_resume, sites[22] + 4u) &&
-        link(kh_pad_handle_pan_down_fall, sites[23] + 4u) &&
+        link(kh_pad_build_tag_fall, base + s.build_tag + 4u) &&
+        link(kh_pad_build_tag_skip, base + s.build_tag + 0x4cu) &&
+        link(kh_pad_start_app_resume, base + s.start_app + 4u) &&
+        link(kh_pad_start_app_pre_resume, base + s.start_app_pre + 4u) &&
+        link(kh_pad_cell_width_fold_fall, base + s.cell_width_fold + 4u) &&
+        link(kh_pad_cell_width_fold_pad, base + s.cell_width_fold + 0x1cu) &&
+        link(kh_pad_cell_width_pad_fall, base + s.cell_width_pad + 4u) &&
+        link(kh_pad_cell_width_pad_skip, base + s.cell_width_pad + 0x38u) &&
+        link(kh_pad_cancel_uninstall_pad, base + s.cancel_uninstall + 4u) &&
+        link(kh_pad_cancel_uninstall_phone, base + s.cancel_uninstall + 0x20u) &&
+        link(kh_pad_calc_pre_resume, base + s.calc_pre + 4u) &&
+        link(kh_pad_calc_widen_resume, base + s.calc_widen + 4u) &&
+        link(kh_pad_calc_height_resume, base + s.calc_height + 4u) &&
+        link(kh_pad_calc_hpad_resume, base + s.calc_hpad + 4u) &&
+        link(kh_pad_calc_icon_clamp_resume, base + s.calc_scaled_icon + 4u) &&
+        link(kh_pad_handle_pan_down_fall, base + s.handle_pan_down + 4u) &&
         link(kh_pad_handle_pan_down_skip, base + s.handle_pan_down_skip) &&
-        link(kh_pad_ovl_hs_type_pad, sites[24] + 4u) &&
-        link(kh_pad_ovl_hs_type_normal, sites[24] + 0x0cu) &&
-        link(kh_pad_ovl_hs_skip_fall, sites[25] + 4u) &&
+        link(kh_pad_ovl_hs_type_pad, base + s.ovl_hs_type + 4u) &&
+        link(kh_pad_ovl_hs_type_normal, base + s.ovl_hs_type + 0x0cu) &&
+        link(kh_pad_ovl_hs_skip_fall, base + s.ovl_hs_skip + 4u) &&
         link(kh_pad_ovl_hs_skip_take, base + s.ovl_hs_skip_target) &&
-        link(kh_pad_margin_bottom_resume, sites[26] + 4u) &&
-        link(kh_pad_pair_in_dock_true, sites[27] + 4u) &&
-        link(kh_pad_pair_in_dock_fold, sites[27] + 0x0cu) &&
+        link(kh_pad_margin_bottom_resume, base + s.margin_bottom + 4u) &&
+        link(kh_pad_pair_in_dock_true, base + s.pair_in_dock + 4u) &&
+        link(kh_pad_pair_in_dock_fold, base + s.pair_in_dock + 0x0cu) &&
         (!has_hit_test ||
-         (link(kh_pad_hit_test_fall, sites[28] + 4u) &&
+         (link(kh_pad_hit_test_fall, base + s.hit_test + 4u) &&
           link(kh_pad_hit_test_skip, base + s.hit_test_skip)));
 
     if (has_floating) {

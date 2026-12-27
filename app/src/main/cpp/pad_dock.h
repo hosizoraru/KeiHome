@@ -89,8 +89,11 @@ struct PadDockSites {
     size_t cell_width_fold = 0;   // ShortcutMenuUtils.obtainCellWidth tbz w0, #4, +0x1c
     size_t cell_width_pad = 0;    // ShortcutMenuUtils.obtainCellWidth tbnz w1, #4, +0x38
     size_t cancel_uninstall = 0;  // UninstallDialogGetxController.getDragSourceForCancelUninstall tbnz w0, #4, +0x20
+    size_t calc_pre = 0;          // HotseatLayoutCalculator.calculate + 0x08c ldur d0, [x0, #7] (empty-recent pre-check)
+    size_t calc_widen = 0;        // HotseatLayoutCalculator.calculate + 0x0e8 ldur w1, [x0, #0x6b] (Phone default cell width)
     size_t calc_height = 0;       // HotseatLayoutCalculator.calculate ldur x0, [x29, #-0x8] (vertical padding floor)
     size_t calc_hpad = 0;         // HotseatLayoutCalculator.calculate stur d6, [x29, #-0x28] (concentric outer padding)
+    size_t calc_scaled_icon = 0;  // HotSeatsConstants2.calcScaledIconSize + 0xc4 mov v0.16b, v2.16b (icon size <= iconSize clamp)
     size_t handle_pan_down = 0;       // _IconGestureWrapperState._handlePanDown isPad tbnz w1, #4, skip
     size_t handle_pan_down_skip = 0;  // Target of handle_pan_down tbnz
     uint32_t handle_pan_down_word = 0;
@@ -113,7 +116,7 @@ struct PadDockSites {
                handle_down && handle_down_skip && handle_down_word && hit_test_ok &&
                build_tag && start_app && start_app_word && start_app_pre && start_app_pre_word &&
                cell_width_fold && cell_width_pad && cancel_uninstall &&
-               calc_height && calc_hpad &&
+               calc_pre && calc_widen && calc_height && calc_hpad && calc_scaled_icon &&
                handle_pan_down && handle_pan_down_skip && handle_pan_down_word &&
                ovl_hs_type && ovl_hs_skip && ovl_hs_skip_target && ovl_hs_skip_word &&
                margin_bottom && pair_in_dock;

@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-constexpr uint32_t kNativePadDockOptionsMask = 0x3fffu;
+constexpr uint32_t kNativePadDockOptionsMask = 0x7fffu;
 constexpr uint32_t kNativePadDockEnabledBit = 1u << 0u;
 constexpr uint32_t kNativePadDockRecentShift = 1u;
 constexpr uint32_t kNativePadDockRecentMask = 0x3u;
@@ -21,6 +21,9 @@ constexpr uint32_t kNativePadDockFloatingBit = 1u << 8u;
 // 3=+4dp, 4=+8dp, 5=+12dp, 6=+16dp, 7=+20dp). Default 0 preserves legacy prefs.
 constexpr uint32_t kNativePadDockMarginBottomShift = 9u;
 constexpr uint32_t kNativePadDockMarginBottomMask = 0x7u;
+// Bit 14: live Phone Pad Dock fallback to full-width default Phone column spacing
+// when no recent/relay apps are displayed. Default 0 preserves compact Pad spacing.
+constexpr uint32_t kNativePadDockEmptyFallbackBit = 1u << 14u;
 
 constexpr uint32_t kNativePadDockLiveMask =
     kNativePadDockOptionsMask & ~(kNativePadDockEnabledBit | kNativePadDockFloatingBit);
@@ -39,4 +42,18 @@ constexpr uint32_t DecodePadDockRecentCount(uint32_t options) {
 constexpr bool ValidPadDockOptions(uint32_t options) {
     return (options & ~kNativePadDockOptionsMask) == 0u &&
            DecodePadDockRecentCount(options) <= kNativePadDockRecentMax;
+}
+
+constexpr int32_t kPadDockBootstrapLegacyKind = 2;
+constexpr int32_t kPadDockBootstrapExtendedKind = 4;
+constexpr int32_t kPadDockBootstrapV3Kind = 5;
+constexpr int32_t kPadDockBrokerStatusRejected = 1;
+constexpr int32_t kPadDockBrokerStatusBusy = 2;
+constexpr int32_t kPadDockBrokerStatusInactive = 3;
+
+constexpr int32_t NextPadDockBootstrapKind(int32_t current_kind, int32_t broker_status) {
+    if (broker_status != kPadDockBrokerStatusRejected) return 0;
+    if (current_kind == kPadDockBootstrapV3Kind) return kPadDockBootstrapExtendedKind;
+    if (current_kind == kPadDockBootstrapExtendedKind) return kPadDockBootstrapLegacyKind;
+    return 0;
 }

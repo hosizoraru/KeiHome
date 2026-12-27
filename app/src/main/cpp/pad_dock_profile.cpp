@@ -595,7 +595,8 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     uint32_t start_app_pre_word = 0u;
     size_t cell_width_fold = 0u, cell_width_pad = 0u, cell_width_hits = 0u;
     size_t cancel_uninstall = 0u, cancel_uninstall_hits = 0u;
-    size_t calc_height = 0u, calc_hpad = 0u, calc_hits = 0u;
+    size_t calc_pre = 0u, calc_widen = 0u, calc_height = 0u, calc_hpad = 0u, calc_hits = 0u;
+    size_t dock_grid_config_fn = 0u;
     size_t pair_in_dock = 0u, pair_in_dock_hits = 0u;
     // Phase B (Floating Dock) text-scan anchors folded into the same single pass.
     size_t build_layout_fn = 0u, build_layout_hits = 0u;
@@ -633,9 +634,9 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
                 }
             }
 
-            // 23-24. HotseatLayoutCalculator.calculate (10-word FP sequence, 22/22 identical).
+            // 23-24 + 29-30. HotseatLayoutCalculator.calculate (24/24 identical 0x24c body).
             if (w0 == 0x1e661001u &&  // fmov d1, #16.0
-                off >= scan_start + 0x44u &&
+                off >= scan_start + 0x18cu &&
                 Word(im, off + 0x04u) == 0x1e6318c7u &&  // fdiv d7, d6, d3
                 Word(im, off + 0x08u) == 0x1e6108e3u &&  // fmul d3, d7, d1
                 Word(im, off + 0x0cu) == 0x1e663881u &&  // fsub d1, d4, d6
@@ -647,10 +648,50 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
                 Word(im, off + 0x24u) == 0xfc1d83a6u &&  // stur d6, [x29, #-0x28]
                 Word(im, off - 0x0cu) == 0xf85f83a0u &&  // ldur x0, [x29, #-0x8]
                 Word(im, off - 0x44u) == 0xfc1c03a4u &&  // stur d4, [x29, #-0x40]
-                Word(im, off + 0x38u) == 0xfc5c03a0u) {  // ldur d0, [x29, #-0x40]
-                calc_height = off - 0x0cu;
-                calc_hpad = off + 0x24u;
-                ++calc_hits;
+                Word(im, off + 0x38u) == 0xfc5c03a0u &&  // ldur d0, [x29, #-0x40]
+                Word(im, off - 0x18cu) == kPrologue0 &&
+                Word(im, off - 0x188u) == kPrologue1 &&
+                Word(im, off - 0x184u) == 0xd10101efu && // sub x15, x15, #0x40
+                Word(im, off - 0x178u) == 0xf81f03a2u && // +0x014: stur x2, [x29, #-0x10] (defaultIconSize)
+                Word(im, off - 0x12cu) == 0xfc407002u && // +0x060: ldur d2, [x0, #7] (Size.width)
+                Word(im, off - 0x128u) == 0xfc1d83a2u && // +0x064: stur d2, [x29, #-0x28] (defaultW)
+                Word(im, off - 0x114u) == 0xfc1e03a4u && // +0x078: stur d4, [x29, #-0x20] (n * defaultW)
+                Word(im, off - 0x100u) == 0xfc407000u && // +0x08c: ldur d0, [x0, #7]
+                Word(im, off - 0xfcu) == 0xfc5e03a1u &&  // +0x090: ldur d1, [x29, #-0x20]
+                Word(im, off - 0xf4u) == 0xfc5c83a0u &&  // +0x098: ldur d0, [x29, #-0x38]
+                Word(im, off - 0xecu) == 0xfc5d03a0u &&  // +0x0a0: ldur d0, [x29, #-0x30]
+                Word(im, off - 0xb4u) == 0xfc1d03a2u &&  // +0x0d8: stur d2, [x29, #-0x30]
+                Word(im, off - 0xacu) == 0xfc1e03a3u &&  // +0x0e0: stur d3, [x29, #-0x20]
+                Word(im, off - 0xa4u) == 0xb846b001u &&  // +0x0e8: ldur w1, [x0, #0x6b]
+                Word(im, off - 0x9cu) == 0xfc417020u &&  // +0x0f0: ldur d0, [x1, #0x17]
+                Word(im, off - 0x98u) == 0xfc1d83a0u &&  // +0x0f4: stur d0, [x29, #-0x28]
+                Word(im, off - 0x54u) == 0xf85f03a0u &&  // +0x138: ldur x0, [x29, #-0x10] (defaultIconSize)
+                Word(im, off - 0x50u) == 0xfc40f001u &&  // +0x13c: ldur d1, [x0, #0xf] (Size.height)
+                Word(im, off + 0x30u) == 0xf81f03a0u &&  // +0x1bc: stur x0, [x29, #-0x10] (after calc_hpad)
+                Call(im, off - 0xa8u) != 0u) {           // +0x0e4: bl HotSeatsConstants2._dockGridConfig
+                // Verify [fp-0x40] is untouched across [+0x090, +0x148) and [fp-0x10] across [+0x018, +0x1b4).
+                bool slots_clean = true;
+                const size_t fn_base = off - 0x18cu;
+                for (size_t d = 0x018u; d < 0x1b4u; d += 4u) {
+                    const uint32_t ins = Word(im, fn_base + d);
+                    if ((ins & 0xffe003e0u) == 0xf80003a0u ||
+                        (ins & 0xffe003e0u) == 0xfc0003a0u ||
+                        (ins & 0xffe003e0u) == 0xb80003a0u) {
+                        const int32_t imm = kh::arm64::DecodeSignedImm9(ins);
+                        if (imm == -0x10 || (d >= 0x090u && d < 0x148u && imm == -0x40)) {
+                            slots_clean = false;
+                            break;
+                        }
+                    }
+                }
+                if (slots_clean) {
+                    calc_pre = off - 0x100u;
+                    calc_widen = off - 0xa4u;
+                    calc_height = off - 0x0cu;
+                    calc_hpad = off + 0x24u;
+                    dock_grid_config_fn = Call(im, off - 0xa8u);
+                    ++calc_hits;
+                }
             }
 
             // B13 anchor: _GestureModeHomeWidgetState.onTapDown (22/22).
@@ -982,6 +1023,44 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
         return {};
     }
 
+    // Resolve HotSeatsConstants2.calcScaledIconSize (+0xc4) & verify HotSeatsConstants2.cellWidth (GridConfig + 0x2b).
+    size_t calc_scaled_icon = 0u, calc_scaled_icon_hits = 0u, cell_width_getter_hits = 0u;
+    index.VisitEntries([&](size_t va, uint32_t w8) {
+        if ((w8 & 0xfc000000u) == 0x94000000u &&
+            Call(im, va + 0x08u) == dock_grid_config_fn &&
+            Word(im, va + 0x0cu) == 0xfc42b000u &&   // ldur d0, [x0, #0x2b] (GridConfig.cellWidth)
+            Word(im, va + 0x10u) == 0xaa1d03efu &&   // mov x15, x29
+            Word(im, va + 0x14u) == 0xa8c179fdu &&   // ldp x29, x30, [x15], #0x10
+            Word(im, va + 0x18u) == kRet) {
+            ++cell_width_getter_hits;
+        }
+        if (w8 == 0xd10061efu &&                     // sub x15, x15, #0x18
+            Word(im, va + 0x0cu) == 0xfc1f83a0u &&   // stur d0, [x29, #-0x8]
+            Call(im, va + 0x10u) == dock_grid_config_fn &&
+            Call(im, va + 0x24u) == dock_grid_config_fn &&
+            Call(im, va + 0x60u) == dock_grid_config_fn &&
+            Call(im, va + 0x74u) == dock_grid_config_fn &&
+            Call(im, va + 0x88u) == dock_grid_config_fn &&
+            Word(im, va + 0xb4u) == 0xfc5f03a0u &&   // ldur d0, [x29, #-0x10] (iconSize)
+            Word(im, va + 0xb8u) == 0x1e621801u &&   // fdiv d1, d0, d2
+            Word(im, va + 0xbcu) == 0xfc5f83a0u &&   // ldur d0, [x29, #-0x8] (cellWidth)
+            Word(im, va + 0xc0u) == 0x1e610802u &&   // fmul d2, d0, d1
+            Word(im, va + 0xc4u) == 0x4ea21c40u &&   // mov v0.16b, v2.16b
+            Word(im, va + 0xc8u) == 0x14000006u &&   // b +0x18 (epilogue)
+            Word(im, va + 0xe8u) == kRet) {
+            calc_scaled_icon = va + 0xc4u;
+            ++calc_scaled_icon_hits;
+        }
+        return true;
+    });
+    if (calc_scaled_icon_hits != 1u || cell_width_getter_hits != 1u) {
+        Fail(why, cell_width_getter_hits != 1u
+                      ? "HotSeatsConstants2.cellWidth contract mismatch"
+                      : (calc_scaled_icon_hits ? "ambiguous HotSeatsConstants2.calcScaledIconSize"
+                                               : "missing HotSeatsConstants2.calcScaledIconSize"));
+        return {};
+    }
+
     PadDockSites out{};
     out.ctrl_to = ctrl_to_fn + 0x84u;
     out.compute_show = compute_show_fn + 0xf4u;
@@ -1015,8 +1094,11 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     out.cell_width_fold = cell_width_fold;
     out.cell_width_pad = cell_width_pad;
     out.cancel_uninstall = cancel_uninstall;
+    out.calc_pre = calc_pre;
+    out.calc_widen = calc_widen;
     out.calc_height = calc_height;
     out.calc_hpad = calc_hpad;
+    out.calc_scaled_icon = calc_scaled_icon;
     out.handle_pan_down = handle_pan_down;
     out.handle_pan_down_skip = handle_pan_down_skip;
     out.handle_pan_down_word = handle_pan_down_word;

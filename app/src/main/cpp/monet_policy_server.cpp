@@ -111,7 +111,7 @@ constexpr uint64_t kNanosecondsPerMs = 1000000u;
 constexpr char kLauncherProcess[] = "com.miui.home";
 constexpr uint32_t kMinPolicyRetryMs = 250u;
 constexpr uint32_t kMaxPolicyRetryMs = 1000u;
-constexpr int32_t kBrokerStatusBusy = 2;
+constexpr int32_t kBrokerStatusBusy = kPadDockBrokerStatusBusy;
 constexpr char kSystemServerContext[] = "u:r:system_server:s0";
 constexpr uint32_t kSystemUid = 1000u;
 // A reader that fails to leave cannot cause unbounded allocation. Updates are
@@ -756,7 +756,7 @@ bool CommitCarouselIdleCommand(PolicyState* state, const RequestHeader& header, 
     return true;
 }
 bool CommitPadDockCommand(PolicyState*, const RequestHeader& header, uint64_t) {
-    // Live sub-options (bits 1..7, 9..13) update atomically without flipping boot_active mid-process;
+    // Live sub-options (bits 1..7, 9..14) update atomically without flipping boot_active mid-process;
     // ignore boot-latched bits (bit 0 enabled / bit 8 floating) so toggling them does not churn Dock glass.
     const uint32_t previous = __atomic_exchange_n(&kh_pad_dock_options, header.foreground, __ATOMIC_ACQ_REL);
     if (((previous ^ header.foreground) & kNativePadDockLiveMask) != 0u &&
@@ -1525,15 +1525,13 @@ bool FetchPadDockBootstrapConfig(uint32_t* out_options) {
 #if defined(__ANDROID__)
     if (!IsLauncherProcess()) return false;
     constexpr transaction_code_t kPadDockBootstrap = 0x4b484eu;
-    constexpr int32_t kBootstrapLegacyRequestKind = 2;
-    constexpr int32_t kBootstrapExtendedRequestKind = 4;
-    constexpr int32_t kBrokerStatusRejected = 2;
-    constexpr int32_t kBrokerStatusInactive = 3;
     constexpr int kMaxAttempts = 4;
+    constexpr int kMaxDowngrades = 2;
     constexpr long kBackoffNs[kMaxAttempts] = {
         50L * 1000000L, 100L * 1000000L, 200L * 1000000L, 0L,
     };
-    int32_t request_kind = kBootstrapExtendedRequestKind;
+    int32_t request_kind = kPadDockBootstrapV3Kind;
+    int downgrades = 0;
 
     for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
         ChannelStage stage = kChannelNoService;
@@ -1551,7 +1549,7 @@ bool FetchPadDockBootstrapConfig(uint32_t* out_options) {
         }
         bool result = false;
         bool retryable_transient = false;
-        bool downgrade_to_legacy = false;
+        int32_t downgraded_kind = 0;
         AParcel* request = nullptr;
         AParcel* reply = nullptr;
         binder_status_t code = STATUS_UNKNOWN_ERROR;
@@ -1573,34 +1571,36 @@ bool FetchPadDockBootstrapConfig(uint32_t* out_options) {
                         ValidPadDockOptions(static_cast<uint32_t>(options))) {
                     *out_options = static_cast<uint32_t>(options);
                     result = true;
-                } else if (status == kBrokerStatusRejected &&
-                        request_kind == kBootstrapExtendedRequestKind) {
-                    // Older pre-1.25 broker accepts only legacy request kind 2.
-                    request_kind = kBootstrapLegacyRequestKind;
-                    downgrade_to_legacy = true;
-                } else if ((status == kBrokerStatusBusy || status == kBrokerStatusInactive) &&
+                } else if (const int32_t next_kind = NextPadDockBootstrapKind(request_kind, status);
+                        next_kind != 0 && downgrades < kMaxDowngrades) {
+                    // Older broker accepts only kind 4 (14-bit) or kind 2 (12-bit); step down 5 -> 4 -> 2.
+                    downgraded_kind = next_kind;
+                } else if ((status == kPadDockBrokerStatusBusy ||
+                            status == kPadDockBrokerStatusInactive) &&
                         attempt + 1 < kMaxAttempts) {
                     // Transient broker busy / cold-boot or hot-reload inactive window.
                     retryable_transient = true;
                 } else {
                     __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
-                            "Pad Dock bootstrap reply rejected (exc=%d status=%d opts=0x%x attempt=%d)",
-                            exception, status, options, attempt + 1);
+                            "Pad Dock bootstrap reply rejected (exc=%d status=%d kind=%d opts=0x%x attempt=%d)",
+                            exception, status, request_kind, options, attempt + 1);
                 }
             } else {
                 __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
-                        "Pad Dock bootstrap reply rejected (exc=%d status=%d opts=0x%x attempt=%d)",
-                        exception, status, options, attempt + 1);
+                        "Pad Dock bootstrap reply rejected (exc=%d status=%d kind=%d opts=0x%x attempt=%d)",
+                        exception, status, request_kind, options, attempt + 1);
             }
         } else {
             __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
-                    "Pad Dock bootstrap transact failed (code=%d attempt=%d); defaulting off",
-                    int(code), attempt + 1);
+                    "Pad Dock bootstrap transact failed (code=%d kind=%d attempt=%d); defaulting off",
+                    int(code), request_kind, attempt + 1);
         }
         if (request != nullptr) AParcel_delete(request);
         if (reply != nullptr) AParcel_delete(reply);
         AIBinder_decStrong(service);
-        if (downgrade_to_legacy) {
+        if (downgraded_kind != 0) {
+            request_kind = downgraded_kind;
+            ++downgrades;
             --attempt;
             continue;
         }

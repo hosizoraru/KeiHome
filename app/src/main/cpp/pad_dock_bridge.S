@@ -32,8 +32,11 @@
 .global kh_pad_cell_width_fold, kh_pad_cell_width_fold_fall, kh_pad_cell_width_fold_pad
 .global kh_pad_cell_width_pad, kh_pad_cell_width_pad_fall, kh_pad_cell_width_pad_skip
 .global kh_pad_cancel_uninstall, kh_pad_cancel_uninstall_pad, kh_pad_cancel_uninstall_phone
+.global kh_pad_calc_pre, kh_pad_calc_pre_resume
+.global kh_pad_calc_widen, kh_pad_calc_widen_resume
 .global kh_pad_calc_height, kh_pad_calc_height_resume
 .global kh_pad_calc_hpad, kh_pad_calc_hpad_resume
+.global kh_pad_calc_icon_clamp, kh_pad_calc_icon_clamp_resume
 .global kh_pad_handle_pan_down, kh_pad_handle_pan_down_fall, kh_pad_handle_pan_down_skip
 .global kh_pad_ovl_hs_type, kh_pad_ovl_hs_type_pad, kh_pad_ovl_hs_type_normal
 .global kh_pad_ovl_hs_skip, kh_pad_ovl_hs_skip_fall, kh_pad_ovl_hs_skip_take
@@ -402,6 +405,8 @@ kh_pad_cancel_uninstall_phone:
 
 // 23. HotseatLayoutCalculator.calculate Site A: ldur x0, [x29, #-0x8]
 // Live-configurable vertical padding floor (bits 6..7: 0=11dp, 1=8dp, 2=14dp, 3=system).
+// When bit 14 (emptyRecentFallback) is enabled, clamp calculate()'s inline scaledIcon (d6)
+// <= iconSize ([fp-0x28]) so vPad/cellSideGap/cornerRadius match calcScaledIconSize's clamp.
 // d1 and NZCV are dead at entry (d1 overwritten by fmov #16.0); d4=scaledCellH, d6=scaledIcon.
 kh_pad_calc_height:
     ldr x16, .Lboot_ptr
@@ -409,6 +414,10 @@ kh_pad_calc_height:
     cbz w16, .Lcalc_height_done
     ldr x16, .Lopts_ptr
     ldr w16, [x16]
+    tbz w16, #14, .Lcalc_height_pad
+    ldur d1, [x29, #-0x28]
+    fminnm d6, d6, d1
+.Lcalc_height_pad:
     ubfx w16, w16, #6, #2
     cmp w16, #3
     b.eq .Lcalc_height_done
@@ -432,13 +441,25 @@ kh_pad_calc_height_resume:
 
 // 24. HotseatLayoutCalculator.calculate Site B: stur d6, [x29, #-0x28]
 // Match outer horizontal glass margin (cellSideGap + bgPaddingH) to vPad (d7) for 4-sided concentric pill.
-// d3 and NZCV are dead at entry (immediately followed by BL Size allocator).
+// When bit 14 actively widened scaledCellW (d5 > defaultIconSize.width), clamp bgPaddingH = max(0, vPad - cellSideGap)
+// across all pillPadding modes (including SYSTEM) so W_bg stays strictly within targetBudget.
+// d3, x16, x17 and NZCV are dead at entry (immediately followed by BL Size allocator).
 kh_pad_calc_hpad:
     ldr x16, .Lboot_ptr
     ldr w16, [x16]
     cbz w16, .Lcalc_hpad_done
     ldr x16, .Lopts_ptr
     ldr w16, [x16]
+    tbz w16, #14, .Lcalc_hpad_normal
+    ldur x17, [x29, #-0x10]     // defaultIconSize (Size)
+    ldur d3, [x17, #7]          // defaultIconSize.width
+    fcmp d5, d3
+    b.le .Lcalc_hpad_normal     // not widened (or NaN) -> keep normal Pad Dock hpad
+    fsub d3, d7, d6             // vPad - cellSideGap
+    eor v6.16b, v6.16b, v6.16b  // 0.0
+    fmaxnm d6, d3, d6           // max(0.0, vPad - cellSideGap)
+    b .Lcalc_hpad_done
+.Lcalc_hpad_normal:
     ubfx w16, w16, #6, #2
     cmp w16, #3
     b.eq .Lcalc_hpad_done
@@ -447,6 +468,170 @@ kh_pad_calc_hpad:
 .Lcalc_hpad_done:
     stur d6, [x29, #-0x28]
 kh_pad_calc_hpad_resume:
+    nop
+
+// 29. HotseatLayoutCalculator.calculate + 0x08c: ldur d0, [x0, #7] (0xfc407000).
+// Stashes packed (uint32 n << 32 | float32_bits(targetBudget)) into unboxed [x29, #-0x40]
+// when bit 14 is enabled, no divider/QSB is active, and 2 <= n <= 16 (itemsW == n * defaultW).
+// Inert path (boot_active == 0) never writes the caller stack; d0 is preserved as totalOffset.
+kh_pad_calc_pre:
+    ldur d0, [x0, #7]
+    ldr x16, .Lboot_ptr
+    ldr w16, [x16]
+    cbz w16, .Lcalc_pre_resume
+    stur xzr, [x29, #-0x40]
+    ldr x16, .Lopts_ptr
+    ldr w16, [x16]
+    tbz w16, #14, .Lcalc_pre_resume
+    fcmp d0, #0.0               // totalOffset == 0.0 iff no divider (0 recent/relay items)
+    b.ne .Lcalc_pre_resume
+    ldur d1, [x29, #-0x38]      // qsbReservedWidth == 0.0
+    fcmp d1, #0.0
+    b.ne .Lcalc_pre_resume
+    ldur d2, [x29, #-0x28]      // defaultW (finite & > 0)
+    fmov x16, d2
+    ubfx x16, x16, #52, #11
+    cmp x16, #0x7ff
+    b.eq .Lcalc_pre_resume
+    fcmp d2, #0.0
+    b.le .Lcalc_pre_resume
+    ldur d1, [x29, #-0x20]      // n * defaultW (finite & > 0)
+    fmov x16, d1
+    ubfx x16, x16, #52, #11
+    cmp x16, #0x7ff
+    b.eq .Lcalc_pre_resume
+    fcmp d1, #0.0
+    b.le .Lcalc_pre_resume
+    fdiv d3, d1, d2
+    frintn d3, d3
+    fmov x16, d3
+    ubfx x16, x16, #52, #11
+    cmp x16, #0x7ff
+    b.eq .Lcalc_pre_resume
+    fmov d1, #2.0
+    fcmp d3, d1
+    b.lt .Lcalc_pre_resume
+    fmov d1, #16.0
+    fcmp d3, d1
+    b.gt .Lcalc_pre_resume
+    fcvtzs w17, d3              // w17 = integer n in [2..16]
+    ldur d1, [x29, #-0x30]      // maxWidth (= screenWidth - 10.0)
+    fmov x16, d1
+    ubfx x16, x16, #52, #11
+    cmp x16, #0x7ff
+    b.eq .Lcalc_pre_resume
+    fmov d2, #4.0
+    fsub d1, d1, d2             // targetBudget = maxWidth - 4.0 (= screenWidth - 14.0)
+    fcmp d1, #0.0
+    b.le .Lcalc_pre_resume
+    fcvt s1, d1
+    fmov w16, s1
+    ubfx w16, w16, #23, #8
+    cmp w16, #0xff              // reject float32 overflow/NaN
+    b.eq .Lcalc_pre_resume
+    fmov w16, s1
+    bfi x16, x17, #32, #32
+    stur x16, [x29, #-0x40]
+kh_pad_calc_pre_resume:
+.Lcalc_pre_resume:
+    nop
+
+// 30. HotseatLayoutCalculator.calculate + 0x0e8: ldur w1, [x0, #0x6b] (0xb846b001).
+// Widens scaledCellW ([fp-0x20]) toward Phone dockCellWidth ([x0, #0x2b]) while enforcing
+// W_bg = max(n*w, (n-1)*w + iconSize + 2*vPad) <= targetBudget. Never shrinks below baseScaledCellW.
+// Preserves x0; d0..d5, x1, x16, x17 and NZCV are dead at entry.
+kh_pad_calc_widen:
+    ldr x16, .Lboot_ptr
+    ldr w16, [x16]
+    cbz w16, .Lcalc_widen_done
+    ldr x16, .Lopts_ptr
+    ldr w16, [x16]
+    tbz w16, #14, .Lcalc_widen_done
+    ldur x17, [x29, #-0x40]
+    cbz x17, .Lcalc_widen_done
+    ldur d2, [x29, #-0x30]      // scale == 1.0 (unshrunk)
+    fmov d3, #1.0
+    fcmp d2, d3
+    b.ne .Lcalc_widen_done
+    ldur d2, [x0, #0x2b]        // GridConfig.cellWidth (Phone dockCellWidth)
+    fmov x1, d2
+    ubfx x1, x1, #52, #11
+    cmp x1, #0x7ff
+    b.eq .Lcalc_widen_done
+    fcmp d2, #0.0
+    b.le .Lcalc_widen_done
+    ldur w1, [x0, #0x6b]        // GridConfig.iconMetrics
+    add x1, x1, x28, lsl #32
+    ldur d3, [x1, #0x17]        // iconSize
+    fmov x1, d3
+    ubfx x1, x1, #52, #11
+    cmp x1, #0x7ff
+    b.eq .Lcalc_widen_done
+    fcmp d3, #0.0
+    b.le .Lcalc_widen_done
+    ldur x1, [x29, #-0x10]      // defaultIconSize (Size)
+    ldur d4, [x1, #0xf]         // defaultH (== scaledCellH at scale == 1.0)
+    fmov x1, d4
+    ubfx x1, x1, #52, #11
+    cmp x1, #0x7ff
+    b.eq .Lcalc_widen_done
+    fsub d4, d4, d3             // defaultH - iconSize
+    eor v5.16b, v5.16b, v5.16b
+    fmaxnm d4, d4, d5           // max(defaultH - iconSize, 0.0)
+    ubfx w1, w16, #6, #2        // pillPadding bits 6..7
+    cmp w1, #3
+    b.eq .Lcalc_widen_vpad_ready
+    fmov d5, #22.0              // standard: 2 * 11dp
+    cmp w1, #1
+    b.ne .Lcalc_widen_chk_spacious
+    fmov d5, #16.0              // compact: 2 * 8dp
+    b .Lcalc_widen_vpad_max
+.Lcalc_widen_chk_spacious:
+    cmp w1, #2
+    b.ne .Lcalc_widen_vpad_max
+    fmov d5, #28.0              // spacious: 2 * 14dp
+.Lcalc_widen_vpad_max:
+    fmaxnm d4, d4, d5           // d4 = 2 * vPad_est
+.Lcalc_widen_vpad_ready:
+    fmov s1, w17
+    fcvt d1, s1                 // d1 = targetBudget
+    lsr x16, x17, #32           // n in [2..16]
+    scvtf d5, w16
+    fdiv d0, d1, d5             // bound1 = targetBudget / n
+    fsub d1, d1, d3             // targetBudget - iconSize
+    fsub d1, d1, d4             // targetBudget - iconSize - 2 * vPad_est
+    fcmp d1, #0.0
+    b.le .Lcalc_widen_done
+    sub w16, w16, #1            // n - 1 >= 1
+    scvtf d5, w16
+    fdiv d1, d1, d5             // bound2
+    fminnm d0, d0, d1           // maxAllowedW = min(bound1, bound2)
+    fminnm d0, d0, d2           // targetCellW = min(dockCellWidth, maxAllowedW)
+    ldur d1, [x29, #-0x20]      // baseScaledCellW
+    fcmp d0, d1
+    b.le .Lcalc_widen_done
+    stur d0, [x29, #-0x20]
+.Lcalc_widen_done:
+    ldur w1, [x0, #0x6b]
+kh_pad_calc_widen_resume:
+    nop
+
+// 31. HotSeatsConstants2.calcScaledIconSize + 0xc4: mov v0.16b, v2.16b (0x4ea21c40).
+// Clamps returned icon size <= iconSize ([x29, #-0x10]) when bit 14 is on so widened cells
+// keep 100% crisp Phone icon artwork without upscaling icons, folders, or drag previews.
+// d0/d1/x16 are dead right before epilogue ret; NZCV preserved cleanly.
+kh_pad_calc_icon_clamp:
+    mov v0.16b, v2.16b
+    ldr x16, .Lboot_ptr
+    ldr w16, [x16]
+    cbz w16, .Lcalc_icon_clamp_resume
+    ldr x16, .Lopts_ptr
+    ldr w16, [x16]
+    tbz w16, #14, .Lcalc_icon_clamp_resume
+    ldur d1, [x29, #-0x10]
+    fminnm d0, d0, d1
+kh_pad_calc_icon_clamp_resume:
+.Lcalc_icon_clamp_resume:
     nop
 
 // 25. _IconGestureWrapperState._handlePanDown: tbnz w1, #4, skip (container-gated -101..-106)

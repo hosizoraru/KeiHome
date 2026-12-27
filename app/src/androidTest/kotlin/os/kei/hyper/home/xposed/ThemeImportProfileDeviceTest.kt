@@ -14,7 +14,6 @@ import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.luckypray.dexkit.wrap.DexMethod
 
 @RunWith(AndroidJUnit4::class)
 class ThemeImportProfileDeviceTest {
@@ -48,35 +47,18 @@ class ThemeImportProfileDeviceTest {
       assertEquals("Incomplete method roles: $path", expected, proof.keys)
       // Use each APK's own classes, without initializing or running the Themes application.
       val loader = PathClassLoader(path, sharedLoader)
-      proof.forEach { (role, descriptor) ->
-        val method = DexMethod(descriptor).getMethodInstance(loader)
-        assertEquals("Role owner mismatch: $role in $path", method.declaringClass.classLoader, loader)
-      }
-      val download = DexMethod(proof.getValue("downloadRights")).getMethodInstance(loader)
-      assertEquals("com.android.thememanager.controller.online.DrmService", download.declaringClass.name)
-      assertEquals(listOf("com.android.thememanager.basemodule.resource.model.Resource", "int",
-        "java.lang.String", "boolean"), download.parameterTypes.map { it.name })
-      assertNotNull(download.returnType.getConstructor(Int::class.javaPrimitiveType))
-      val apply = DexMethod(proof.getValue("apply")).getMethodInstance(loader)
-      val removeObserver = DexMethod(proof.getValue("removeObserver")).getMethodInstance(loader)
-      assertEquals("androidx.lifecycle.LiveData", removeObserver.declaringClass.name)
-      assertEquals(listOf("androidx.lifecycle.Observer"), removeObserver.parameterTypes.map { it.name })
-      assertEquals(Void.TYPE, removeObserver.returnType)
-      assertEquals("androidx.lifecycle.MutableLiveData", apply.parameterTypes[6].name)
-      assertTrue(removeObserver.declaringClass.isAssignableFrom(apply.parameterTypes[6]))
+      val profile = ThemeImportProfile.reflect(loader, proof)
+      val contract = profile.verifyContract(loader)
       val pcService = Class.forName(ThemeIconImportRuntime.SERVICE_CLASS, false, loader)
       val onBind = pcService.getDeclaredMethod("onBind", Intent::class.java)
       assertEquals("ThemePCService.onBind return mismatch in $path", IBinder::class.java, onBind.returnType)
-      val resourceType = Class.forName("${ThemeIconImportRuntime.PACKAGE_NAME}.basemodule.resource.model.Resource", false, loader)
-      val validatorType = DexMethod(proof.getValue("validate")).getMethodInstance(loader).declaringClass
+      val resourceType = contract.resourceClass
+      val validatorType = profile["validate"].declaringClass
       val validatorInstanceFields = validatorType.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }
       assertEquals("ApplyValidateThemeTask Set field mismatch in $path", 1,
         validatorInstanceFields.count { Set::class.java.isAssignableFrom(it.type) })
       assertEquals("ApplyValidateThemeTask Resource field mismatch in $path", 1,
         validatorInstanceFields.count { it.type == resourceType })
-      val statusType = Class.forName("${ThemeIconImportRuntime.PACKAGE_NAME}.router.app.entity.ThemeStatus", false, loader)
-      assertNotNull(statusType.getConstructor(String::class.java))
-      assertEquals(Int::class.javaPrimitiveType, statusType.getField("status").type)
       val aiUtilsClass = runCatching {
         Class.forName("${ThemeIconImportRuntime.PACKAGE_NAME}.aiicon.MiuiAiHdIconUtils", false, loader)
       }.getOrNull()

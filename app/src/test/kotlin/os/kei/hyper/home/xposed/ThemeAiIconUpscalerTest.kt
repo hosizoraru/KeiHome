@@ -79,6 +79,31 @@ class ThemeAiIconUpscalerTest {
     @JvmStatic @Synchronized fun ld6() = Unit
   }
 
+  private object MissingFeatureFixture {
+    @JvmStatic @Synchronized fun s(context: Context) = Unit
+    @JvmStatic @Synchronized fun q(buffer: ByteBuffer): ByteBuffer = buffer
+    @JvmStatic @Synchronized fun ld6() = Unit
+  }
+
+  @Test fun absentUtilsAreProbedOncePerLoader() {
+    class MissingUtilsLoader : ClassLoader() {
+      var probes = 0
+      override fun loadClass(name: String): Class<*> {
+        probes++
+        throw ClassNotFoundException(name)
+      }
+    }
+    val first = MissingUtilsLoader()
+    val second = MissingUtilsLoader()
+    for (loader in listOf(first, second, first)) assertNull(ThemeAiIconUpscaler.resolveAiUtils(loader))
+    assertEquals(1, first.probes)
+    assertEquals(1, second.probes)
+  }
+
+  @Test fun missingFeatureProbeFailsClosed() {
+    assertNull(ThemeAiIconUpscaler.resolveAiUtilsFromClass(MissingFeatureFixture::class.java))
+  }
+
   private object AmbiguousLoadAiUtilsFixture {
     @JvmStatic fun f7l8(context: Context): Boolean = true
     @JvmStatic @Synchronized fun s(context: Context) = Unit

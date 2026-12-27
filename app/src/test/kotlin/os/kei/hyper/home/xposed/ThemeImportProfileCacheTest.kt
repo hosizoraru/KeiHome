@@ -23,20 +23,24 @@ class ThemeImportProfileCacheTest {
   private val cache by lazy { tmp.newFolder("cache") }
   private val index get() = File(cache, "fast-identity-v1.json")
   private val loader = javaClass.classLoader!!
-  private val method = String::class.java.getDeclaredMethod("isEmpty")
+  private class Fixture { fun role() = Unit }
+  private val method = Fixture::class.java.getDeclaredMethod("role")
   private val proof = listOf("rights", "downloadRights", "apply", "detailReady", "validate", "parent",
     "inner", "registry", "iconContext", "controllerManager", "lookup", "appContext", "removeObserver")
     .associateWith { DexSignUtil.getDescriptor(method) }
   private var inspections = 0
 
-  private fun load() = ThemeImportProfile.resolveInstalled(loader, apk, cache, inspectRoles = { _, _ ->
-    inspections++
-    proof
-  })
+  private fun load(validate: (ThemeImportProfile) -> Unit = {}) = ThemeImportProfile.resolveInstalled(
+    loader, apk, cache, inspectRoles = { _, _ ->
+      inspections++
+      proof
+    }, validateContract = validate,
+  )
 
-  private fun assertWarm() {
+  private fun assertWarm(validate: (ThemeImportProfile) -> Unit = {}) {
     val profile = ThemeImportProfile.resolveInstalled(loader, apk, cache,
-      stamp = { error("Unexpected ZIP scan") }, inspectRoles = { _, _ -> error("Unexpected inspection") })
+      stamp = { error("Unexpected ZIP scan") }, inspectRoles = { _, _ -> error("Unexpected inspection") },
+      validateContract = validate)
     proof.keys.forEach { assertEquals(method, profile[it]) }
   }
 
@@ -46,24 +50,51 @@ class ThemeImportProfileCacheTest {
     assertEquals(1, inspections)
   }
 
-  @Test fun staleV2IndexAndProfileTriggerV3Inspection() {
+  @Test fun staleV3IndexAndProfileTriggerV4Inspection() {
     val stamp = "fixture-stamp"
-    val identity = "theme-import-roles-v2:${apk.canonicalPath}:$stamp"
+    val identity = "theme-import-roles-v3:${apk.canonicalPath}:$stamp"
     val key = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray())
       .joinToString("") { "%02x".format(it) }
     File(cache, "$key.json").writeText(JSONObject().put("identity", identity)
-      .put("roles", JSONObject(proof - "removeObserver")).toString())
+      .put("roles", JSONObject(proof)).toString())
     index.writeText(JSONObject().put("canonicalPath", apk.canonicalPath).put("apkLength", apk.length())
       .put("apkLastModified", apk.lastModified()).put("cacheKey", key).put("identity", identity).toString())
 
     val profile = ThemeImportProfile.resolveInstalled(loader, apk, cache, stamp = { stamp }, inspectRoles = { _, _ ->
       inspections++
       proof
-    })
+    }, validateContract = {})
     assertEquals(1, inspections)
     assertEquals(method, profile["removeObserver"])
-    assertEquals("theme-import-roles-v3:${apk.canonicalPath}:$stamp", JSONObject(index.readText()).getString("identity"))
+    assertEquals("theme-import-roles-v4:${apk.canonicalPath}:$stamp", JSONObject(index.readText()).getString("identity"))
     assertWarm()
+  }
+
+  @Test fun bootClassDescriptorIsRejectedAndRebuilt() {
+    load()
+    val target = File(cache, JSONObject(index.readText()).getString("cacheKey") + ".json")
+    val data = JSONObject(target.readText())
+    data.getJSONObject("roles").put("lookup", "Ljava/lang/String;->isEmpty()Z")
+    target.writeText(data.toString())
+    load()
+    assertEquals(2, inspections)
+    assertWarm()
+  }
+
+  @Test fun incompatibleContractInCacheTriggersRediscovery() {
+    class AltFixture { fun wrong() = Unit }
+    val wrongDesc = DexSignUtil.getDescriptor(AltFixture::class.java.getDeclaredMethod("wrong"))
+    val requireExpected: (ThemeImportProfile) -> Unit = { profile ->
+      require(profile["lookup"] == method) { "Incompatible lookup signature" }
+    }
+    load(validate = requireExpected)
+    val target = File(cache, JSONObject(index.readText()).getString("cacheKey") + ".json")
+    val data = JSONObject(target.readText())
+    data.getJSONObject("roles").put("lookup", wrongDesc)
+    target.writeText(data.toString())
+    load(validate = requireExpected)
+    assertEquals(2, inspections)
+    assertWarm(validate = requireExpected)
   }
 
   private fun assertMetadataMiss() {
@@ -71,7 +102,7 @@ class ThemeImportProfileCacheTest {
     ThemeImportProfile.resolveInstalled(loader, apk, cache, stamp = {
       scans++
       "updated-stamp-$inspections"
-    }, inspectRoles = { _, _ -> inspections++; proof })
+    }, inspectRoles = { _, _ -> inspections++; proof }, validateContract = {})
     assertEquals(1, scans)
     assertWarm()
   }

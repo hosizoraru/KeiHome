@@ -4,7 +4,7 @@ This document records the verified HyperOS 4 AI HD Icon pipeline and KeiHome's i
 
 ## Verified OEM Contract
 
-Audited against live ROM artifacts from `pandora` (Xiaomi 17 Pro, SM8850, `OS4.0.10.0`, `ThemeManager 11.6.2.2`, `11.6.7.0`, and `11.6.7.1`), `hongkong` (Phone AVD, SM8950, `OS4.0.100.1`, `ThemeManager 11.6.5.0` -> `11.6.7.0` -> `11.6.7.1`), `yingtian` (Pad AVD, XRING O3, `OS4.0.100.1`, `ThemesPad 91.3.0.0-HD`), and five retained Fold APKs (`ThemesFold 80.8.4.0`–`81.0.3.0`, audited offline via DexSQL + `PathClassLoader`).
+Audited against live ROM artifacts from `pandora` (Xiaomi 17 Pro, SM8850, `OS4.0.10.0`, `ThemeManager 11.6.2.2`, `11.6.7.0`, and `11.6.7.1`), `hongkong` (Phone AVD, SM8950, `OS4.0.100.1`, `ThemeManager 11.6.5.0` -> `11.6.7.0` -> `11.6.7.1`), `yingtian` (Pad AVD, XRING O3, `OS4.0.100.1`, `ThemesPad 91.3.0.0-HD`), eight retained historical Pad APKs (`ThemesPad 91.0.7.0-HD`–`91.2.7.1-HD`), and five retained Fold APKs (`ThemesFold 80.8.4.0`–`81.0.3.0`, audited offline via DexSQL + `PathClassLoader`).
 
 1. **Single system feature gate**:
    - `ThemeManager` (`MiuiAiHdIconUtils.f7l8(Context)`), `miui.content.res.IconCustomizer.isAiHdIconSupported()`, and `PackageManagerServiceImpl` all query `miui.os.HyperOSCustFeatureResolve.getBoolean("support_ai_hd_icon", false)` -> Binder to `system_server`'s `com.miui.server.HyperOSCustFeatureResolveServer.getCustResolveBooleanFeature(String, boolean)`.
@@ -18,7 +18,7 @@ Audited against live ROM artifacts from `pandora` (Xiaomi 17 Pro, SM8850, `OS4.0
 3. **Storage & trigger rules**:
    - Generated icons are stored as `268×268` PNGs under `/data/system/theme/ai_icon/<packageName>.png`.
    - OEM triggers `IMiuiModIcon.genAIHDIcon(pkg)` (`com.android.thememanager.service.MiuiModIconService`, protected by `miui.permission.USE_INTERNAL_GENERAL_API`) only on app install/update; existing installed apps are not backfilled automatically.
-   - Eligible apps (`MiuiAiHdIconManager.d2ok()`, verified identical across ThemeManager `11.6.2.2`..`11.6.7.1`, `ThemesPad 91.3.0.0-HD`, and `ThemesFold 80.8.6.0`–`81.0.3.0` where `MiuiAiHdIconManager` is R8-renamed to `aiicon.ld6` while keeping `MiuiAiHdIconUtils`, `MiuiModIconService`, SharedPreferences keys, and the 38-package hardcoded blacklist unchanged; absent on pre-AI `ThemesFold 80.8.4.0`):
+   - Eligible apps (`MiuiAiHdIconManager.d2ok()`, verified identical across ThemeManager `11.6.2.2`..`11.6.7.1`, `ThemesPad 91.0.7.0-HD`–`91.3.0.0-HD`—noting `91.0.7.0-HD`–`91.1.9.0-HD` predate `ai_hd_icon_cloud`/`cloudBlacklist` where `readOemExclusions` safely returns an empty cloud list and `AIAbility.zy()` lazy-initializes Taiyi on demand before `91.2.1.0-HD` added explicit `gvn7()` pre-warming in `MiuiAiHdIconUtils.s(Context)`—and `ThemesFold 80.8.6.0`–`81.0.3.0` where `MiuiAiHdIconManager` is R8-renamed to `aiicon.ld6` while keeping `MiuiAiHdIconUtils`, `MiuiModIconService`, SharedPreferences keys, and the 38-package hardcoded blacklist unchanged; absent on pre-AI `ThemesFold 80.8.4.0`):
      1. `lvui(pkg)` — not in the 38-package hardcoded blacklist (`a9`), `ai_hd_icon_cloud` / `cloudBlacklist` (`oc()`), or `ai_hd_icon` / `secretCodeBlacklist` (`r()`).
      2. `dd(pkg)` — `sourceDir.startsWith("/data/app/")`, `(flags & FLAG_SYSTEM) == 0`, and `(flags & FLAG_UPDATED_SYSTEM_APP) == 0`.
      3. `eqxt(pkg)` — not opted out via `com.xiaomi.ALLOW_SYSTEM_HD_ICON=false`.

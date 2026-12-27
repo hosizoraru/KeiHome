@@ -14,14 +14,22 @@ production does not select a contract by an OEM version number.
 | 11.6.5.0 / 11650 | Phone | `.artifacts/inputs/themes/Themes-11650.apk` | `46c34957cc406cedf7b20d0328c79c4df131e8a3a966a6ca6762228af5f1e67f` | 13 / 13 (+ AI utils) |
 | 11.6.7.0 / 11670 | Phone | `.artifacts/inputs/themes/Themes-11670.apk` | `c4745e92cfac5c3c6a020cc606429da4c9e2cca197f6fa94d4cbab7d03faa36c` | 13 / 13 (+ AI utils) |
 | 11.6.7.1 / 11671 | Phone | `.artifacts/inputs/themes/Themes-11671.apk` | `723d7237323283c2e2bbbba46b67c9aee224b32476d559e0690ba85291ba00f6` | 13 / 13 (+ AI utils) |
-| 91.3.0.0-HD / 91300 | Pad | `.artifacts/inputs/themes/ThemesPad-91300.apk` | `77e5f4ea358b1e094c654c483a787fcdebcf0ff011b80ab87069d1b3f8f58d75` | 13 / 13 (+ AI utils) |
+| 91.0.7.0-HD / 91070 | Pad | `.artifacts/inputs/themes/ThemesPad-91070.apk` | `e55558cfbc2b4da00dd56cbc1673d356dd2f6f99e7efdb8a608ceb4fc4f93a6f` | 13 / 13 (+ AI utils, Pad bridge) |
+| 91.1.3.0-HD / 91130 | Pad | `.artifacts/inputs/themes/ThemesPad-91130.apk` | `7f6f8a33ceb40527d642d88759a9d85b69c24ffeb0e2432d7f4617993341fb2b` | 13 / 13 (+ AI utils, Pad bridge) |
+| 91.1.4.0-HD / 91140 | Pad | `.artifacts/inputs/themes/ThemesPad-91140.apk` | `892beace5d878a2e0102e6995ced01ccbde2b559e307a8223761ab51726eb19b` | 13 / 13 (+ AI utils, Pad bridge) |
+| 91.1.6.0-HD / 91160 | Pad | `.artifacts/inputs/themes/ThemesPad-91160.apk` | `3b3a9cc888639ce224d9a72326c2532d7318c34850914dd1b2c6016c575be38e` | 13 / 13 (+ AI utils, Pad bridge) |
+| 91.1.9.0-HD / 91190 | Pad | `.artifacts/inputs/themes/ThemesPad-91190.apk` | `aa12d0b449bf34e5f8437db8f5690bab30ddf95122351042098ff8cad5e4e340` | 13 / 13 (+ AI utils, Pad bridge) |
+| 91.2.1.0-HD / 91210 | Pad | `.artifacts/inputs/themes/ThemesPad-91210.apk` | `ef915fe57f81bc19696c41f9289b55a689bd506f143e002337dd70d5b21b2b71` | 13 / 13 (+ AI utils, Pad bridge) |
+| 91.2.4.0-HD / 91240 | Pad | `.artifacts/inputs/themes/ThemesPad-91240.apk` | `efc80a18323b1dfe7eee6394a33f60529d4e5772862ea980766dceea262074a0` | 13 / 13 (+ AI utils, Pad bridge) |
+| 91.2.7.1-HD / 91271 | Pad | `.artifacts/inputs/themes/ThemesPad-91271.apk` | `2957c00580516be16ca702aecefa9095bc73cb1766b3e9671211d0b9f534bb60` | 13 / 13 (+ AI utils, Pad bridge) |
+| 91.3.0.0-HD / 91300 | Pad | `.artifacts/inputs/themes/ThemesPad-91300.apk` | `77e5f4ea358b1e094c654c483a787fcdebcf0ff011b80ab87069d1b3f8f58d75` | 13 / 13 (+ AI utils, Pad bridge) |
 | 80.8.4.0 / 80840 | Fold | `.artifacts/inputs/themes/ThemesFold-80840.apk` | `1507b6bb0a775f8b34ae73f67097eb723aa33c6c90cfa6d66f343184f4bc844d` | 13 / 13 (no AI utils) |
 | 80.8.6.0 / 80860 | Fold | `.artifacts/inputs/themes/ThemesFold-80860.apk` | `413c16ab3a67fb0726fd1fe1f616954297225db0aa645f9bffb7f77931d780d1` | 13 / 13 (+ AI utils) |
 | 80.8.9.1 / 80891 | Fold | `.artifacts/inputs/themes/ThemesFold-80891.apk` | `0d8540989653e32131cc189581780dbbd2e35e43e0cb75fdc6311791320391ba` | 13 / 13 (+ AI utils) |
 | 80.9.6.0 / 80960 | Fold | `.artifacts/inputs/themes/ThemesFold-80960.apk` | `a70c21fa153194130bbe9f91854300304dacd085299888095cbab9fd2e8a3b7c` | 13 / 13 (+ AI utils) |
 | 81.0.3.0 / 81030 | Fold | `.artifacts/inputs/themes/ThemesFold-81030.apk` | `9784d11ad1e0d47e969470ef49ac0a59c8a5b98a1a41a32b4019b3a6eac16298` | 13 / 13 (+ AI utils) |
 
-All fourteen retained APK signatures verify with the same MIUI certificate SHA-256:
+All twenty-two retained APK signatures verify with the same MIUI certificate SHA-256:
 `c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`.
 
 ## Production contract
@@ -36,16 +44,16 @@ or OEM version tables. It rejects missing or ambiguous roles, verifies the full
 signatures) eagerly in the host loader, and invalidates cached entries when the
 installed APK identity or contract verification fails.
 
-Across all fourteen retained fixtures—including fully R8-obfuscated Fold
-builds—the structural resolver covers every fixture without a version-specific
-branch or a broader, less selective matcher. This is evidence for these
-fixtures, not a promise that every future APK has the same contract.
+Across all twenty-two retained fixtures—spanning Phone, Pad HD, and fully
+R8-obfuscated Fold builds—the structural resolver covers every fixture without a
+version-specific branch or a broader, less selective matcher. This is evidence
+for these fixtures, not a promise that every future APK has the same contract.
 
 ## Repeatable device diagnostics
 
 `ThemeImportProfileDeviceTest` always inspects the installed Themes APK. The
 optional `themesApks` instrumentation argument accepts a JSON array containing
-up to 16 additional APK paths. The older `previousThemesApk` argument remains
+up to 64 additional APK paths. The older `previousThemesApk` argument remains
 available. Fixture versions are diagnostic metadata, not matching conditions.
 
 Each fixture must independently resolve the complete role set. A separate
@@ -448,3 +456,86 @@ relative to Phone/Pad builds and drove a structural resolver rewrite (`theme-imp
   - **Boundary note**: Fold adaptation is **theoretical**—verified via DexSQL bytecode audit,
     isolated `PathClassLoader` contract reflection on all five Fold APKs, and separate-package
     obfuscated JVM tests, without live execution on physical Xiaomi Fold hardware.
+
+## Themes Pad 91.0.7.0-HD–91.3.0.0-HD (91070–91300) adaptation, Pad detail bridge & 22-version verification (December 27)
+
+DexSQL and `aapt2` Manifest inspection of eight newly archived Xiaomi Pad HD APKs
+(`91.0.7.0-HD/91070`, `91.1.3.0-HD/91130`, `91.1.4.0-HD/91140`, `91.1.6.0-HD/91160`,
+`91.1.9.0-HD/91190`, `91.2.1.0-HD/91210`, `91.2.4.0-HD/91240`, and `91.2.7.1-HD/91271`; all
+`minSdkVersion=34`, `targetSdkVersion=35`, `compileSdkVersion=36`, MIUI signing cert
+`c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`, retained at
+`.artifacts/inputs/themes/ThemesPad-*.apk`) alongside live `91.3.0.0-HD/91300` revealed a
+critical Pad-wide Activity export difference affecting all nine Pad versions:
+
+- **Bytecode & Manifest findings across all 9 Pad versions (`91070`–`91300`)**:
+  - All 9 Pad APKs keep unobfuscated internal class names (`ThemeImportProfile` v4 resolves
+    `13 / 13` roles—`detailReady` is `ThemeDetailActivity.cv06` on `91070` and `cfr` on
+    `91130`–`91300`—and `IThemePCService$Stub` opcodes `1..6`, `ThemeProvider`,
+    `ThemeRuntimeDataProvider`, `ApplyValidateThemeTask` fields, and `MiuiAiHdIconUtils` /
+    `MiuiModIconService` match across all 9). Minor OEM evolution (`DrmService.k` `239 -> 236 -> 263`
+    ops; `ai_hd_icon_cloud`/`cloudBlacklist` and `IconIsrAbility.gvn7()` pre-warm introduced in
+    `91210`) requires no version branches.
+  - **Pad-wide `ThemeDetailActivity` non-exported contract**: Unlike all 8 Phone APKs and all 5
+    Fold APKs (where `ThemeDetailActivity` is `exported="true"`), **all 9 Pad APKs** set
+    `com.android.thememanager.module.detail.view.ThemeDetailActivity` to `exported="false"` (no
+    `<intent-filter>`), while exporting `com.android.thememanager.settings.PadTransToSplitActivity`
+    (`exported="true"`, `launchMode="LAUNCH_MULTIPLE"`, owning `ViewLocalResource://view.local.resource`)
+    and `com.android.thememanager.settings.icon.activity.IconPadSettingActivity` (`exported="true"`,
+    owning `ViewLocalResource://view.local.large.device.resource/icons`).
+  - `PadTransToSplitActivity.v(Intent)` (`g1(Intent)` on `91070`) only dispatches
+    `REQUEST_BUY_EVENT=true`, `fonts`, and `theme`, silently returning without `finish()` for
+    `REQUEST_RESOURCE_CODE="icons"`. Consequently, KeiHome's previous explicit launch of
+    `ThemeDetailActivity` threw `SecurityException` on every HyperOS Pad for both manual
+    "View / Apply in Themes" and automatic native icon-pack apply.
+- **Capability-based Pad routing & authenticated host bridge**:
+  - `IconPackImportProtocol` now classifies `ThemeDetailActivity` and `PadTransToSplitActivity`
+    using `PackageManager.MATCH_DISABLED_COMPONENTS` (`ThemeActivityAvailability`:
+    `EXPORTED_ENABLED` / `PRIVATE_ENABLED` / `DISABLED` / `MISSING`), routing to
+    `PadTransToSplitActivity` **only** when `ThemeDetailActivity` is `PRIVATE_ENABLED` and
+    `PadTransToSplitActivity` is `EXPORTED_ENABLED` (keeping Phone/Fold and genuinely disabled
+    components strictly untouched), and centralizing `buildNativeDetailIntent` and auto-apply token
+    validators with one-way `xposed -> status` dependencies.
+  - `ThemeIconImportRuntime` optionally hooks `PadTransToSplitActivity.onCreate(Bundle)`
+    (`keihome.theme.pad.detail_bridge.v1`, skipping cleanly on `ClassNotFoundException` for
+    Phone/Fold and isolating `LinkageError`/`Exception` so core import/DRM hooks never roll back).
+    The hook follows API 102 `gate.enter()` admission discipline (cancelling recognized KeiHome
+    launches cleanly during retirement tear-down so the translucent activity never hangs),
+    authenticates callers strictly by `launchedFromPackage == BuildConfig.APPLICATION_ID` +
+    `launchedFromUid == getPackageUid(BuildConfig.APPLICATION_ID, 0)`, validates `extrasReadable`
+    before payload classification, enforces a strict canonical URI and extra allowlist (including
+    `-1`/`-1` index sentinels and validated optional `keihome.AUTO_APPLY_TOKEN`), reconstructs a
+    fresh sanitized `ThemeDetailActivity` intent with `Intent.FLAG_ACTIVITY_FORWARD_RESULT`, and
+    always calls `finish()` in `finally`.
+  - `openSystemThemesIcons(context)` (now shared with `ColorOsSettings.HyperOsPackCard`) checks
+    `isPadDetailSplitActive(pm)` and resolves package-pinned
+    `ViewLocalResource://view.local.large.device.resource/icons` (`IconPadSettingActivity`,
+    component-pinned before launch) on Pad before falling back to `ThemeTabActivity` -> launcher
+    intent -> toast.
+- **Verification & boundary receipts**:
+  - **Local JVM & R8 Release**: `coloros-dark` + all `Theme*`/`Native*`/`Pad*` unit tests
+    (including new `NativeThemeIntentRoutingTest` and `PadThemeDetailBridgeTest`) and
+    `:app:assembleRelease` (`minifyReleaseWithR8`, `lintVitalRelease`,
+    `verifyReleaseBuiltinIconStore`) all passed.
+  - **22-version instrumentation on `yingtian` Pad AVD (`emulator-5582`, `OS4.0.100.1`, SDK 37)**:
+    Historical Phone, Fold, and Pad APKs were staged **read-only** as fixtures and **never
+    installed**. `ThemeImportProfileDeviceTest` passed `OK (2 tests)` in `19.442s` across all
+    **22 / 22 APKs** (`8` Phone + `5` Fold + `9` Pad), verifying `13 / 13` roles, `HostContract`,
+    Manifest `exported`/`enabled`/`permission`/`launchMode` cross-assertions (`padRoute=true`,
+    `padCls=true`, `padIcons=true` on all 9 Pad APKs; `false` on all 13 Phone/Fold APKs), and
+    live `PackageManager.resolveActivity(PAD_ICONS_URI) -> IconPadSettingActivity` on installed
+    `91.3.0.0-HD`. `ThemeProviderInputStreamDeviceTest` passed `OK (7 tests)` in `0.048s`.
+  - **Minified Release API 102 hot reload & live checks on `yingtian` (Pad) and `hongkong` (Phone)**:
+    - `yingtian` (`emulator-5582`): `deploy-hyperos-avd.py` upgraded `124001472 -> 124001473`
+      (`7 / 7` observed targets succeeded, `failed=0, unknown=0`, critical PIDs unchanged,
+      `tombstones delta == 0`). Live `ThemesPad 91.3.0.0-HD` (PID `31354`) rebuilt
+      `theme-import-roles-v4:` and installed all hooks (including `PadTransToSplitActivity.onCreate`)
+      with zero warnings. Launching `PAD_ICONS_URI` pinned to `com.android.thememanager` resumed
+      `IconPadSettingActivity`; an untrusted shell (UID 2000) launch to `PadTransToSplitActivity`
+      was rejected and did not forward to non-exported `ThemeDetailActivity`.
+    - `hongkong` (`emulator-5584`): `deploy-hyperos-avd.py` upgraded `124001471 -> 124001473`
+      (`10 / 10` observed targets succeeded, `failed=0, unknown=0`). Live `11.6.7.1` (PID `18445`)
+      hot-reloaded in place with zero Pad bridge warnings and preserved its active icon pack.
+  - **Boundary note**: Pad versions `91.0.7.0-HD`–`91.2.7.1-HD` were verified theoretically via
+    DexSQL + isolated `PathClassLoader` reflection + Manifest cross-assertions without installing
+    historical APKs; on live `yingtian` (`91.3.0.0-HD`), end-to-end MTZ import + freeform
+    auto-apply mutation was not triggered so the AVD's default icon state stayed untouched.

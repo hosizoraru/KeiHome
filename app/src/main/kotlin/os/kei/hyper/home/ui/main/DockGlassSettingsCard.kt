@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.roundToInt
 import os.kei.hyper.home.BuildConfig
+import os.kei.hyper.home.LocalKeiHomeQuickNav
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.DockGlassChoice
 import os.kei.hyper.home.data.DockGlassCornerStyle
@@ -78,8 +79,11 @@ internal fun DockSectionContent(
   modifier: Modifier = Modifier,
   includeGlassMaterial: Boolean = true,
   includePadRecents: Boolean = true,
+  onOpenFloatingTrigger: (() -> Unit)? = null,
 ) {
   val context = LocalContext.current
+  val quickNav = LocalKeiHomeQuickNav.current
+  val openFloatingTrigger = onOpenFloatingTrigger ?: quickNav.openFloatingDockTriggerZone
   val dockState by model.dockGlass.state.collectAsStateWithLifecycle()
   val padState by model.padDock.state.collectAsStateWithLifecycle()
   val framework by model.framework.collectAsStateWithLifecycle()
@@ -189,12 +193,7 @@ internal fun DockSectionContent(
           stringResource(R.string.dock_mode_pad_summary)
         }
       }
-      val restartSummaryRes = when {
-        restartFailed -> R.string.dock_restart_failed
-        displayRestartReason == PadDockRestartReason.MODULE_UPDATE -> R.string.dock_restart_summary_update
-        displayRestartReason == PadDockRestartReason.FLOATING_DOCK -> R.string.dock_restart_summary_floating
-        else -> R.string.dock_restart_summary_pad
-      }
+      val restartSummaryRes = padDockRestartSummaryRes(displayRestartReason, restartFailed)
       Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
         OverlaySpinnerPreference(
           title = stringResource(R.string.dock_mode_title),
@@ -309,6 +308,33 @@ internal fun DockSectionContent(
               onCheckedChange = model::setPadDockFloating,
               modifier = Modifier.testTag("pad-dock.floating-dock"),
             )
+            Os4AnimatedVisibility(
+              visible = padChoice?.floatingDock == true,
+              label = "pad-dock-floating-trigger-entry",
+            ) {
+              val triggerPress = rememberOs4PressSource()
+              val triggerEnabled = padControlsEnabled && floatingAvailable
+              val triggerSummary = padChoice?.let {
+                formatFloatingTriggerEntrySummary(
+                  it.floatingTriggerPortraitMask,
+                  it.floatingTriggerLandscapeMask,
+                )
+              } ?: stringResource(R.string.pad_dock_floating_trigger_summary)
+              Column {
+                Os4InsetDivider(start = 16.dp)
+                BasicComponent(
+                  title = stringResource(R.string.pad_dock_floating_trigger_title),
+                  summary = triggerSummary,
+                  enabled = triggerEnabled,
+                  interactionSource = triggerPress,
+                  endActions = { Os4TrailingChevron() },
+                  onClick = openFloatingTrigger,
+                  modifier = Modifier
+                    .testTag("pad-dock.floating-trigger.open")
+                    .glassPress(triggerPress, triggerEnabled),
+                )
+              }
+            }
           }
           Card(Modifier.fillMaxWidth().os4ContentSize().testTag("pad-dock.settings"), insideMargin = PaddingValues(0.dp)) {
             OverlaySpinnerPreference(
@@ -489,8 +515,15 @@ internal fun padDockRecentCountLabel(count: Int, highlightDefault: Boolean = fal
   else -> stringResource(R.string.pad_dock_recent_count, count)
 }
 
+internal fun padDockRestartSummaryRes(reason: PadDockRestartReason, failed: Boolean): Int = when {
+  failed -> R.string.dock_restart_failed
+  reason == PadDockRestartReason.MODULE_UPDATE -> R.string.dock_restart_summary_update
+  reason == PadDockRestartReason.FLOATING_DOCK -> R.string.dock_restart_summary_floating
+  else -> R.string.dock_restart_summary_pad
+}
+
 @Composable
-private fun DockRestartBanner(
+internal fun DockRestartBanner(
   summaryRes: Int,
   restarting: Boolean,
   restartFailed: Boolean,

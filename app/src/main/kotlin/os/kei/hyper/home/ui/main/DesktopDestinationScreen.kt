@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -39,6 +40,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSection, onBack: () -> Unit,
   navigationPage: String? = null, onOpenNavigationPage: (String) -> Unit = {}) {
+  val isTabletDevice = remember { isTabletLauncherDevice() }
+  val dockPage = if (section == DesktopSection.DOCK && !isTabletDevice) {
+    DockPage.entries.find { it.route == navigationPage }
+  } else null
   val appearancePage = if (section == DesktopSection.APPEARANCE) {
     AppearancePage.entries.find { it.route == navigationPage }
   } else null
@@ -66,12 +71,12 @@ internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSect
   val refreshing by model.refreshing.collectAsStateWithLifecycle()
   val behavior = MiuixScrollBehavior()
   val backdrop = rememberKeiHomeBlurBackdrop()
-  val detail = appearancePage?.route ?: darkPage?.route ?: performancePage?.route
+  val detail = dockPage?.route ?: appearancePage?.route ?: darkPage?.route ?: performancePage?.route
   val pageTag = if (detail == null) section.route else "${section.route}.$detail"
   Scaffold(modifier = Modifier.testTag("desktop.page.$pageTag"), backdrop = backdrop, topBar = {
     BlurredBar(backdrop, backdrop != null) {
       TopAppBar(
-        title = stringResource(appearancePage?.title ?: darkPage?.title ?: performancePage?.title ?: section.title),
+        title = stringResource(dockPage?.title ?: appearancePage?.title ?: darkPage?.title ?: performancePage?.title ?: section.title),
         scrollBehavior = behavior,
         color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
         navigationIcon = { IconButton(onClick = onBack) {
@@ -94,12 +99,19 @@ internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSect
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (section != DesktopSection.DARK_MODE &&
           section != DesktopSection.PERFORMANCE &&
-          section != DesktopSection.APPEARANCE
+          section != DesktopSection.APPEARANCE &&
+          dockPage == null
         ) {
           DesktopStatusCard(model, section)
         }
         when (section) {
-          DesktopSection.DOCK -> DockSectionContent(model)
+          DesktopSection.DOCK -> when (dockPage) {
+            null -> DockSectionContent(
+              model = model,
+              onOpenFloatingTrigger = { onOpenNavigationPage(DockPage.FLOATING_TRIGGER.route) },
+            )
+            DockPage.FLOATING_TRIGGER -> FloatingDockTriggerZoneScreen(model)
+          }
           DesktopSection.APPEARANCE -> DesktopAppearanceContent(model, appearancePage) { onOpenNavigationPage(it.route) }
           DesktopSection.DARK_MODE -> when (darkPage) {
             null -> DarkModeOverview(model) { onOpenNavigationPage(it.route) }

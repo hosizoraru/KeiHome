@@ -156,36 +156,39 @@ internal fun Os4FilterChip(
   selected: Boolean,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  enabled: Boolean = true,
   accent: Color = MiuixTheme.colorScheme.primary,
 ) {
   val dark = LocalKeiHomeDarkTheme.current
   val readableAccent = os4ReadableAccent(accent, dark)
+  val alphaScale = if (enabled) 1f else 0.45f
   val bg by animateColorAsState(
     targetValue = if (selected) {
-      readableAccent.copy(alpha = if (dark) 0.22f else 0.12f)
+      readableAccent.copy(alpha = (if (dark) 0.22f else 0.12f) * alphaScale)
     } else {
-      if (dark) MiuixTheme.colorScheme.onSurface.copy(alpha = 0.09f)
-      else Color(0xFF1F2430).copy(alpha = 0.06f)
+      if (dark) MiuixTheme.colorScheme.onSurface.copy(alpha = 0.09f * alphaScale)
+      else Color(0xFF1F2430).copy(alpha = 0.06f * alphaScale)
     },
     animationSpec = Os4Motion.colorSpring(),
     label = "os4-filter-chip-bg",
   )
   val fg by animateColorAsState(
-    targetValue = if (selected) readableAccent else MiuixTheme.colorScheme.onSurfaceSecondary,
+    targetValue = (if (selected) readableAccent else MiuixTheme.colorScheme.onSurfaceSecondary)
+      .let { if (enabled) it else it.copy(alpha = 0.45f) },
     animationSpec = Os4Motion.colorSpring(),
     label = "os4-filter-chip-fg",
   )
   val borderColor = if (selected) {
-    readableAccent.copy(alpha = if (dark) 0.45f else 0.34f)
+    readableAccent.copy(alpha = (if (dark) 0.45f else 0.34f) * alphaScale)
   } else {
-    os4SubtleBorderColor(alphaLight = 0.10f, alphaDark = 0.08f)
+    os4SubtleBorderColor(alphaLight = 0.10f * alphaScale, alphaDark = 0.08f * alphaScale)
   }
   Box(
     modifier
       .clip(CircleShape)
       .background(bg)
       .border(if (selected) 1.dp else 0.5.dp, borderColor, CircleShape)
-      .os4Clickable(role = Role.Button, onClick = onClick)
+      .os4Clickable(enabled = enabled, role = Role.Button, onClick = onClick)
       .padding(horizontal = 11.dp, vertical = 6.dp),
     contentAlignment = Alignment.Center,
   ) {

@@ -193,13 +193,23 @@ internal fun SettingsContent(
       R.string.dock_glass_horizontal_padding_title, R.string.dock_glass_horizontal_padding_summary,
       R.string.dock_glass_offset_title, R.string.dock_glass_offset_summary,
       R.string.dock_glass_radius_title, R.string.dock_glass_radius_summary,
-      R.string.dock_glass_reset, R.string.dock_glass_reset_summary, extra = "Pad Dock Floating hotseat 回退 默认 Dock fallback empty spacing")
+      R.string.dock_glass_reset, R.string.dock_glass_reset_summary,
+      extra = "Pad Dock Floating hotseat 回退 默认 Dock fallback empty spacing")
   } else {
     matches(SettingsSection.HOOK, R.string.navigation_desktop, R.string.launcher_labels_section,
       R.string.desktop_dock_title, R.string.desktop_dock_tablet_summary,
       R.string.pad_dock_recent_title, R.string.pad_dock_recent_summary,
       extra = "Dock recent apps")
   }
+  val floatingTrigger = migratedSearch && showDockStyle && matches(
+    SettingsSection.HOOK,
+    R.string.navigation_desktop, R.string.desktop_dock_title, R.string.pad_dock_floating_title,
+    R.string.pad_dock_floating_trigger_title, R.string.pad_dock_floating_trigger_summary,
+    R.string.pad_dock_floating_trigger_portrait, R.string.pad_dock_floating_trigger_landscape,
+    R.string.pad_dock_floating_trigger_preset_sides, R.string.pad_dock_floating_trigger_preset_corners,
+    R.string.pad_dock_floating_trigger_edge_pill,
+    extra = "trigger zone swipe bottom edge 小白条 两侧 底角 横屏 竖屏 触发区域",
+  )
   val splashIconsVisible = migratedSearch && matches(SettingsSection.HOOK, R.string.splash_section, R.string.splash_icons_title, R.string.splash_icons_summary, R.string.splash_icons_help)
   val splashVisible = migratedSearch && matches(SettingsSection.HOOK, R.string.splash_section,
     R.string.splash_adapt, R.string.splash_adapt_summary, R.string.splash_adapt_help,
@@ -233,7 +243,7 @@ internal fun SettingsContent(
   val channel = matches(SettingsSection.ABOUT, R.string.polish_settings_about,
     R.string.update_channel, R.string.update_channel_summary, extra = "Telegram TG @${UpdateChannel.USERNAME}")
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    if (showEmptySearch && listOf(appTheme, language, fallback, recommendedMappings, aiHdIcons, effects, staticScope, launcherGlass, searchGlass, searchCapsule, iconShape, smallFolderScale, drawerBackground, mamlHdScale, padRecents, labels, dockGlass, splashVisible, splashIconsVisible, darkIcons, wallpaperDimming, wallpaperPresets, autoApply, manualThemeFallback, installedIconsOnly, rememberMenus, keepLatestGeneratedPacks,
+    if (showEmptySearch && listOf(appTheme, language, fallback, recommendedMappings, aiHdIcons, effects, staticScope, launcherGlass, searchGlass, searchCapsule, iconShape, smallFolderScale, drawerBackground, mamlHdScale, padRecents, labels, dockGlass, floatingTrigger, splashVisible, splashIconsVisible, darkIcons, wallpaperDimming, wallpaperPresets, autoApply, manualThemeFallback, installedIconsOnly, rememberMenus, keepLatestGeneratedPacks,
         pageScroll, pagerMode, previews, clear, about, aboutPackage, aboutApi, source, notices, hideIcon, channel).none { it }) {
       Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
         Text(stringResource(R.string.settings_search_empty), style = MiuixTheme.textStyles.body2,
@@ -291,10 +301,22 @@ internal fun SettingsContent(
     if (drawerBackground) drawerBackgroundContent()
     if (mamlHdScale) mamlHdScaleContent()
     if (padRecents) padRecentsContent()
-    if (labels || dockGlass) {
+    if (labels || dockGlass || floatingTrigger) {
       SmallTitle(stringResource(R.string.launcher_labels_section), modifier = Modifier.semantics { heading() })
       if (labels) launcherLabelsContent()
       if (dockGlass) dockGlassContent()
+      if (floatingTrigger) {
+        val quickNav = LocalKeiHomeQuickNav.current
+        Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+          BasicComponent(
+            title = stringResource(R.string.pad_dock_floating_trigger_title),
+            summary = stringResource(R.string.pad_dock_floating_trigger_summary),
+            modifier = Modifier.testTag("settings.entry.floating-trigger"),
+            endActions = { Os4TrailingChevron() },
+            onClick = quickNav.openFloatingDockTriggerZone,
+          )
+        }
+      }
     }
     if (splashIconsVisible) splashIconsContent()
     if (darkIcons) {

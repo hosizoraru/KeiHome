@@ -25,6 +25,18 @@ internal enum class DesktopSection(
   }
 }
 
+internal enum class DockPage(
+  val route: String,
+  @param:StringRes val title: Int,
+  @param:StringRes val summary: Int,
+) {
+  FLOATING_TRIGGER(
+    "floating-trigger",
+    R.string.pad_dock_floating_trigger_title,
+    R.string.pad_dock_floating_trigger_summary,
+  ),
+}
+
 internal enum class AppearancePage(
   val route: String,
   @param:StringRes val title: Int,

@@ -42,6 +42,7 @@ import os.kei.hyper.home.ui.components.ProvideKeiHomeNavChrome
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
 import os.kei.hyper.home.ui.main.DarkModePage
 import os.kei.hyper.home.ui.main.DesktopSection
+import os.kei.hyper.home.ui.main.DockPage
 import os.kei.hyper.home.ui.main.DesktopDestinationScreen
 import os.kei.hyper.home.ui.main.HomeViewModel
 import os.kei.hyper.home.ui.main.IconPackProgressHost
@@ -75,6 +76,7 @@ import top.yukonga.miuix.kmp.basic.NavigationItem
 internal class KeiHomeQuickNavigator(
   val openDarkModeIcons: () -> Unit = {},
   val openIconPacks: () -> Unit = {},
+  val openFloatingDockTriggerZone: () -> Unit = {},
 )
 
 internal val LocalKeiHomeQuickNav = staticCompositionLocalOf { KeiHomeQuickNavigator() }
@@ -195,6 +197,11 @@ internal fun MainNavigation(
         focus.clearFocus(force = true)
         tabNavigation.jumpToPage(MainTab.PACKS.ordinal)
         while (backStack.size > 1) back()
+      },
+      openFloatingDockTriggerZone = {
+        focus.clearFocus(force = true)
+        val route = DesktopRoute(DesktopSection.DOCK.route, DockPage.FLOATING_TRIGGER.route)
+        if (backStack.lastOrNull() != route) backStack.add(route)
       },
     )
   }

@@ -123,7 +123,7 @@ internal fun DesktopStatusCard(
   val visibleFeatures = when (section) {
     DesktopSection.DOCK -> section.features.filter { feature ->
       when (feature) {
-        DesktopFeature.DOCK_STYLE -> !isTabletLauncher
+        DesktopFeature.DOCK_STYLE -> !isTabletLauncher || isTabletDevice
         DesktopFeature.PAD_RECENTS -> !isTabletDevice
         DesktopFeature.DOCK_MATERIAL -> showDockMaterial
         else -> true
@@ -148,7 +148,15 @@ internal fun DesktopStatusCard(
         stringResource(glass.saved?.let { glassLabels[it.ordinal] } ?: R.string.theme_effects_loading),
         desktopGlassStatus(glass, runtime, framework.launcherGlassInScope(), now, version, scopeChecking),
         desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.GLASS))
-      DesktopFeature.DOCK_STYLE -> {
+      DesktopFeature.DOCK_STYLE -> if (isTabletDevice) {
+        val value = padDock.saved?.recentCount?.let { padDockRecentCountLabel(it) }
+          ?: stringResource(R.string.theme_effects_loading)
+        val status = desktopPadDockStatus(
+          padDock, runtime, framework.dockGlassInScope(), now, version,
+          scopeChecking = scopeChecking, launcherNeedsRestart = launcherNeedsRestart, isTabletDevice = true,
+        )
+        DesktopStatusEntry(feature, R.string.pad_dock_recent_title, value, status, padDockSupported)
+      } else {
         val padActive = padDock.saved?.enabled == true
         val padRestart = padDockRequiresRestart(padDock.saved, runtime, now, version, launcherNeedsRestart)
         val usePadTrack = padActive || padRestart || padDock.failed || padDock.saving
@@ -276,7 +284,11 @@ internal fun DesktopStatusCard(
     }
     val choiceKey: Any? = when (feature) {
       DesktopFeature.DOCK_MATERIAL -> glass.pending ?: glass.saved
-      DesktopFeature.DOCK_STYLE -> (dock.pending ?: dock.saved) to (padDock.pending ?: padDock.saved)
+      DesktopFeature.DOCK_STYLE -> if (isTabletDevice) {
+        padDock.pending ?: padDock.saved
+      } else {
+        (dock.pending ?: dock.saved) to (padDock.pending ?: padDock.saved)
+      }
       DesktopFeature.SEARCH_MATERIAL -> searchChoice
       DesktopFeature.SEARCH_ACTION -> searchCapsule.pending ?: searchCapsule.saved
       DesktopFeature.LABELS -> (labels.pending ?: labels.saved) to (labels.pendingOptions ?: labels.options)

@@ -59,7 +59,9 @@
     <string name="dock_restart_open_app_info">アプリ情報</string>
     <string name="pad_dock_recent_title">最近使ったアプリ</string>
     <string name="pad_dock_recent_summary">区切り線の右側に表示する最大数です。オフにすると区切り線も隠れます。</string>
+    <string name="pad_dock_recent_unavailable">現在のホーム画面バージョンでは最近使ったアプリの数を調整できません。</string>
     <string name="pad_dock_recent_off">オフ</string>
+    <string name="pad_dock_recent_default">既定 · 3 件</string>
     <string name="pad_dock_recent_count">%1$d 件</string>
     <string name="pad_dock_recent_count_one">1 件</string>
     <string name="pad_dock_search_title">検索アイコン</string>

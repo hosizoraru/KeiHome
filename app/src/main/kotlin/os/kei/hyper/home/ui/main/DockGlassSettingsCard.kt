@@ -26,6 +26,7 @@ import os.kei.hyper.home.data.DockGlassChoice
 import os.kei.hyper.home.data.DockGlassCornerStyle
 import os.kei.hyper.home.data.DockGlassOptions
 import os.kei.hyper.home.data.PadDockMarginBottom
+import os.kei.hyper.home.data.PadDockOptions
 import os.kei.hyper.home.data.PadDockPillPadding
 import os.kei.hyper.home.status.LauncherRuntimeCapabilities
 import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
@@ -126,7 +127,9 @@ internal fun DockSectionContent(
   val modeEnabled = inScope && !scopeChecking && !restarting && !modeSaving && !modeUnavailable && modeLoaded &&
     (dockSupported != false || padDockSupported != false || launcherNeedsRestart)
 
-  val restartReason = padDockRestartReason(padState.saved, runtime, now, version, launcherNeedsRestart)
+  val restartReason = padDockRestartReason(
+    padState.saved, runtime, now, version, launcherNeedsRestart, isTabletDevice = isTabletDevice,
+  )
   val restartNeeded = restartReason != PadDockRestartReason.NONE
   var lastRestartReason by remember { mutableStateOf(restartReason) }
   if (restartReason != PadDockRestartReason.NONE) lastRestartReason = restartReason
@@ -146,7 +149,9 @@ internal fun DockSectionContent(
   )
   val padStatus = rememberDesktopOperationStatus(
     if (framework.readFailed) DesktopFeatureStatus.READ_FAILED
-    else desktopPadDockStatus(padState, runtime, inScope, now, version, scopeChecking, launcherNeedsRestart),
+    else desktopPadDockStatus(
+      padState, runtime, inScope, now, version, scopeChecking, launcherNeedsRestart, isTabletDevice = isTabletDevice,
+    ),
     padChoice, refreshes[5],
   )
   val activeModeStatus = when {
@@ -212,40 +217,14 @@ internal fun DockSectionContent(
           visible = (restartNeeded || restarting || restartFailed) && inScope,
           label = "dock-restart-banner",
         ) {
-          Column {
-            Os4InsetDivider(start = 16.dp)
-            BasicComponent(
-              title = stringResource(R.string.dock_restart_title),
-              summary = stringResource(restartSummaryRes),
-              summaryColor = if (restartFailed) {
-                BasicComponentDefaults.summaryColor(color = MiuixTheme.colorScheme.error)
-              } else {
-                BasicComponentDefaults.summaryColor()
-              },
-              bottomAction = {
-                Row(
-                  modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  TextButton(
-                    text = stringResource(if (restarting) R.string.dock_restart_busy else R.string.dock_restart_action),
-                    onClick = model::restartLauncherForDock,
-                    enabled = !restarting && !modeSaving,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.weight(1f).testTag("dock.restart-launcher"),
-                  )
-                  if (restartFailed) {
-                    TextButton(
-                      text = stringResource(R.string.dock_restart_open_app_info),
-                      onClick = { openLauncherAppInfo(context) },
-                      enabled = !restarting,
-                      modifier = Modifier.weight(1f).testTag("dock.restart-launcher.app-info"),
-                    )
-                  }
-                }
-              },
-            )
-          }
+          DockRestartBanner(
+            summaryRes = restartSummaryRes,
+            restarting = restarting,
+            restartFailed = restartFailed,
+            actionEnabled = !restarting && !modeSaving,
+            onRestart = model::restartLauncherForDock,
+            onOpenAppInfo = { openLauncherAppInfo(context) },
+          )
         }
 
         Os4AnimatedVisibility(visible = (dockState.failed || padState.failed) && inScope, label = "dock-mode-retry") {
@@ -295,12 +274,9 @@ internal fun DockSectionContent(
           inScope, padState.saving, padState.unavailable, padState.saved != null,
           if (launcherNeedsRestart) null else padDockSupported, scopeChecking,
         )
-        val recentLabels = listOf(
-          stringResource(R.string.pad_dock_recent_off),
-          stringResource(R.string.pad_dock_recent_count_one),
-          stringResource(R.string.pad_dock_recent_count, 2),
-          stringResource(R.string.pad_dock_recent_count, 3),
-        )
+        val recentLabels = (0..PadDockOptions.MAX_RECENT_COUNT).map {
+          padDockRecentCountLabel(it)
+        }
         val paddingOptions = listOf(
           PadDockPillPadding.COMPACT to stringResource(R.string.pad_dock_padding_compact),
           PadDockPillPadding.STANDARD to stringResource(R.string.pad_dock_padding_standard),
@@ -339,10 +315,11 @@ internal fun DockSectionContent(
               title = stringResource(R.string.pad_dock_recent_title),
               summary = stringResource(R.string.pad_dock_recent_summary),
               items = recentLabels.map { DropdownItem(text = it) },
-              selectedIndex = (padChoice?.recentCount ?: 3).coerceIn(0, 3),
+              selectedIndex = (padChoice?.recentCount ?: PadDockOptions.DEFAULT_RECENT_COUNT)
+                .coerceIn(0, PadDockOptions.MAX_RECENT_COUNT),
               enabled = padControlsEnabled,
               onSelectedIndexChange = { index ->
-                if (padControlsEnabled && index in 0..3 && index != padChoice?.recentCount) {
+                if (padControlsEnabled && index in 0..PadDockOptions.MAX_RECENT_COUNT && index != padChoice?.recentCount) {
                   model.padDock.setRecentCount(index)
                 }
               },
@@ -404,6 +381,63 @@ internal fun DockSectionContent(
       if (includePadRecents) {
         PadRecentsSettingsCard(model)
       }
+    } else if (isTabletDevice) {
+      val tabletRecentEnabled = !restarting && desktopControlEnabled(
+        inScope, padState.saving, padState.unavailable, padState.saved != null,
+        if (launcherNeedsRestart) null else padDockSupported, scopeChecking,
+      )
+      val recentAvailable = padDockSupported != false || launcherNeedsRestart
+      val recentLabels = (0..PadDockOptions.MAX_RECENT_COUNT).map {
+        padDockRecentCountLabel(it, highlightDefault = true)
+      }
+      val selectedRecent = (padChoice?.recentCount ?: PadDockOptions.DEFAULT_RECENT_COUNT)
+        .coerceIn(0, PadDockOptions.MAX_RECENT_COUNT)
+      Card(Modifier.fillMaxWidth().os4ContentSize().testTag("pad-dock.settings"), insideMargin = PaddingValues(0.dp)) {
+        OverlaySpinnerPreference(
+          title = stringResource(R.string.pad_dock_recent_title),
+          summary = stringResource(
+            if (!scopeChecking && !recentAvailable) R.string.pad_dock_recent_unavailable
+            else R.string.pad_dock_recent_summary,
+          ),
+          items = recentLabels.map { DropdownItem(text = it) },
+          selectedIndex = selectedRecent,
+          enabled = tabletRecentEnabled && recentAvailable,
+          onSelectedIndexChange = { index ->
+            if (tabletRecentEnabled && index in 0..PadDockOptions.MAX_RECENT_COUNT && index != padChoice?.recentCount) {
+              model.padDock.setRecentCount(index)
+            }
+          },
+          modifier = Modifier.testTag("pad-dock.recent-count"),
+        )
+        DesktopSettingProgress(padStatus, tag = "desktop.feature.pad-dock.progress")
+
+        Os4AnimatedVisibility(
+          visible = (restartNeeded || restarting || restartFailed) && inScope,
+          label = "dock-restart-banner",
+        ) {
+          DockRestartBanner(
+            summaryRes = if (restartFailed) R.string.dock_restart_failed else R.string.dock_restart_summary_update,
+            restarting = restarting,
+            restartFailed = restartFailed,
+            actionEnabled = !restarting && !padState.saving,
+            onRestart = model::restartLauncherForDock,
+            onOpenAppInfo = { openLauncherAppInfo(context) },
+          )
+        }
+
+        Os4AnimatedVisibility(visible = padState.failed && inScope, label = "tablet-pad-dock-retry") {
+          Column {
+            Os4InsetDivider(start = 16.dp)
+            BasicComponent(
+              title = stringResource(R.string.launcher_labels_retry),
+              enabled = !scopeChecking && !restarting && !padState.saving,
+              onClick = {
+                padState.pending?.let(model.padDock::save) ?: model.readPadDockSettings()
+              },
+            )
+          }
+        }
+      }
     }
 
     // Show Dock Glass Material whenever a glass surface is active, pending exit from Pad Dock, on tablets, or loading.
@@ -435,6 +469,60 @@ internal fun DockSectionContent(
       dockState.pending?.let(model.dockGlass::save) ?: model.readDockGlassSettings()
     },
   )
+}
+
+@Composable
+internal fun padDockRecentCountLabel(count: Int, highlightDefault: Boolean = false): String = when {
+  count <= 0 -> stringResource(R.string.pad_dock_recent_off)
+  count == 1 -> stringResource(R.string.pad_dock_recent_count_one)
+  highlightDefault && count == PadDockOptions.DEFAULT_RECENT_COUNT ->
+    stringResource(R.string.pad_dock_recent_default)
+  else -> stringResource(R.string.pad_dock_recent_count, count)
+}
+
+@Composable
+private fun DockRestartBanner(
+  summaryRes: Int,
+  restarting: Boolean,
+  restartFailed: Boolean,
+  actionEnabled: Boolean,
+  onRestart: () -> Unit,
+  onOpenAppInfo: () -> Unit,
+) {
+  Column {
+    Os4InsetDivider(start = 16.dp)
+    BasicComponent(
+      title = stringResource(R.string.dock_restart_title),
+      summary = stringResource(summaryRes),
+      summaryColor = if (restartFailed) {
+        BasicComponentDefaults.summaryColor(color = MiuixTheme.colorScheme.error)
+      } else {
+        BasicComponentDefaults.summaryColor()
+      },
+      bottomAction = {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          TextButton(
+            text = stringResource(if (restarting) R.string.dock_restart_busy else R.string.dock_restart_action),
+            onClick = onRestart,
+            enabled = actionEnabled,
+            colors = ButtonDefaults.textButtonColorsPrimary(),
+            modifier = Modifier.weight(1f).testTag("dock.restart-launcher"),
+          )
+          if (restartFailed) {
+            TextButton(
+              text = stringResource(R.string.dock_restart_open_app_info),
+              onClick = onOpenAppInfo,
+              enabled = !restarting,
+              modifier = Modifier.weight(1f).testTag("dock.restart-launcher.app-info"),
+            )
+          }
+        }
+      },
+    )
+  }
 }
 
 @Composable

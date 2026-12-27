@@ -4,7 +4,7 @@
     <string name="desktop_connection_title">桌面连接</string>
     <string name="desktop_overview_summary">按分类调整设置，在子页面查看同步状态。</string>
     <string name="desktop_dock_summary">样式、悬浮、最近任务与质感</string>
-    <string name="desktop_dock_tablet_summary">外观与质感</string>
+    <string name="desktop_dock_tablet_summary">最近使用应用与质感</string>
     <string name="desktop_display_title">桌面外观</string>
     <string name="desktop_display_summary">搜索栏、名称文字、图标形状与抽屉</string>
     <string name="desktop_icons_title">图标与启动</string>

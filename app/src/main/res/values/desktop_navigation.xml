@@ -4,7 +4,7 @@
     <string name="desktop_connection_title">Desktop connection</string>
     <string name="desktop_overview_summary">Choose a category to view settings and sync status.</string>
     <string name="desktop_dock_summary">Style, floating Dock, Recents and material</string>
-    <string name="desktop_dock_tablet_summary">Appearance and material</string>
+    <string name="desktop_dock_tablet_summary">Recent apps and material</string>
     <string name="desktop_display_title">Appearance</string>
     <string name="desktop_display_summary">Search bar, labels, icon shapes and drawer</string>
     <string name="desktop_icons_title">Icons and launch screens</string>

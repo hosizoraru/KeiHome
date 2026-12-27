@@ -59,7 +59,9 @@
     <string name="dock_restart_open_app_info">App info</string>
     <string name="pad_dock_recent_title">Recent apps</string>
     <string name="pad_dock_recent_summary">Maximum recent apps right of the divider. Off hides it.</string>
+    <string name="pad_dock_recent_unavailable">This home screen version does not support adjusting recent apps.</string>
     <string name="pad_dock_recent_off">Off</string>
+    <string name="pad_dock_recent_default">Default · 3 apps</string>
     <string name="pad_dock_recent_count">%1$d apps</string>
     <string name="pad_dock_recent_count_one">1 app</string>
     <string name="pad_dock_search_title">Search icon</string>

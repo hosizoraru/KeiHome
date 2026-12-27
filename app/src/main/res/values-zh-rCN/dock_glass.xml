@@ -59,7 +59,9 @@
     <string name="dock_restart_open_app_info">打开应用信息</string>
     <string name="pad_dock_recent_title">最近使用应用</string>
     <string name="pad_dock_recent_summary">分隔线右侧最多显示的最近应用数，关闭后隐藏分隔线。</string>
+    <string name="pad_dock_recent_unavailable">当前桌面版本不支持调整最近使用应用数量。</string>
     <string name="pad_dock_recent_off">关闭</string>
+    <string name="pad_dock_recent_default">默认 · 3 个</string>
     <string name="pad_dock_recent_count">%1$d 个</string>
     <string name="pad_dock_recent_count_one">1 个</string>
     <string name="pad_dock_search_title">搜索图标</string>

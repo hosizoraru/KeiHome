@@ -52,15 +52,21 @@ class NativeMonetSocketBrokerTest {
 
     val validBootstrap = intArrayOf(0x334d484b, 1, 10141, 2)
     val validExtendedBootstrap = intArrayOf(0x334d484b, 1, 10141, 4)
+    val validV3Bootstrap = intArrayOf(0x334d484b, 1, 10141, 5)
     assertEquals(NativeMonetBrokerRequest.BOOTSTRAP_LEGACY_KIND,
       NativeMonetBrokerRequest.bootstrapKind(validBootstrap, 10141, 17240, 8818))
     assertEquals(NativeMonetBrokerRequest.BOOTSTRAP_EXTENDED_KIND,
       NativeMonetBrokerRequest.bootstrapKind(validExtendedBootstrap, 10141, 17240, 8818))
+    assertEquals(NativeMonetBrokerRequest.BOOTSTRAP_V3_KIND,
+      NativeMonetBrokerRequest.bootstrapKind(validV3Bootstrap, 10141, 17240, 8818))
     assertTrue(NativeMonetBrokerRequest.matchesBootstrap(validBootstrap, 10141, 17240, 8818))
     assertTrue(NativeMonetBrokerRequest.matchesBootstrap(validExtendedBootstrap, 10141, 17240, 8818))
+    assertTrue(NativeMonetBrokerRequest.matchesBootstrap(validV3Bootstrap, 10141, 17240, 8818))
     assertFalse(NativeMonetBrokerRequest.matchesBootstrap(valid, 10141, 17240, 8818))
     assertFalse(NativeMonetBrokerRequest.matchesBootstrap(validBootstrap, 10141, 17240, 8818, hasFileDescriptors = true))
+    assertFalse(NativeMonetBrokerRequest.matchesBootstrap(validV3Bootstrap, 10141, 17240, 8818, hasFileDescriptors = true))
     assertFalse(NativeMonetBrokerRequest.matchesBootstrap(validExtendedBootstrap, 10141, 8818, 8818))
+    assertFalse(NativeMonetBrokerRequest.matchesBootstrap(validV3Bootstrap, 10141, 8818, 8818))
     assertFalse(NativeMonetBrokerRequest.matchesBootstrap(validBootstrap, 10141, 8818, 8818))
 
     val validSearch = intArrayOf(0x334d484b, 1, 10141, 3)

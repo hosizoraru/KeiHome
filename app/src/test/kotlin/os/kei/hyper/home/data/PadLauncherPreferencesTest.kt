@@ -13,7 +13,7 @@ class PadLauncherPreferencesTest {
   @Test fun padDockDefaultsAndWireEncodingRoundTripEveryValidCombination() {
     assertEquals(PadDockChoice(), PadDockPreferences.readChoice(null))
     assertEquals(0 or (3 shl 1) or 8, PadDockChoice().options)
-    for (opts in 0..0x3fff) {
+    for (opts in 0..0x7fff) {
       val count = ((opts ushr 1) and 3) or ((opts ushr 10) and 12)
       if (count > 10) {
         assertFalse(PadDockOptions.isValid(opts))
@@ -24,10 +24,16 @@ class PadLauncherPreferencesTest {
       val decoded = requireNotNull(PadDockOptions.decode(opts))
       assertEquals(opts, decoded.options)
       assertEquals(count, decoded.recentCount)
+      assertEquals((opts and PadDockOptions.EMPTY_FALLBACK_BIT) != 0, decoded.emptyRecentFallback)
       assertEquals(PadDockChoice(recentCount = count).options, PadDockOptions.forTablet(decoded))
+      assertEquals(decoded.copy(emptyRecentFallback = false).options, PadDockOptions.stripEmptyFallback(opts))
       assertEquals(decoded.copy(recentCount = count.coerceAtMost(3)).options, PadDockOptions.clampLegacyRecent(opts))
+      assertEquals(
+        decoded.copy(recentCount = count.coerceAtMost(3), emptyRecentFallback = false).options,
+        PadDockOptions.clampLegacy12Bit(opts),
+      )
     }
-    for (invalid in listOf(-1, 0x4000, 0x10000, Int.MIN_VALUE, Int.MAX_VALUE)) {
+    for (invalid in listOf(-1, 0x8000, 0x10000, Int.MIN_VALUE, Int.MAX_VALUE)) {
       assertFalse(PadDockOptions.isValid(invalid))
       assertNull(PadDockOptions.decode(invalid))
     }
@@ -46,6 +52,7 @@ class PadLauncherPreferencesTest {
       pillPadding = PadDockPillPadding.SPACIOUS,
       floatingDock = true,
       marginBottom = PadDockMarginBottom.RAISE_12,
+      emptyRecentFallback = true,
     )
     PadDockPreferences.save(remote.preferences, custom)
     assertEquals(custom, PadDockPreferences.readConfirmed(remote.preferences))
@@ -69,6 +76,7 @@ class PadLauncherPreferencesTest {
     remote.values[PadDockPreferences.PILL_PADDING_KEY] = 99
     remote.values[PadDockPreferences.MARGIN_BOTTOM_KEY] = 99
     remote.values[PadDockPreferences.KEY] = "yes"
+    remote.values[PadDockPreferences.EMPTY_FALLBACK_KEY] = "yes"
     assertEquals(PadDockChoice(), PadDockPreferences.readChoice(remote.preferences))
     for (key in listOf(
       null,
@@ -80,6 +88,7 @@ class PadLauncherPreferencesTest {
       PadDockPreferences.PILL_PADDING_KEY,
       PadDockPreferences.FLOATING_DOCK_KEY,
       PadDockPreferences.MARGIN_BOTTOM_KEY,
+      PadDockPreferences.EMPTY_FALLBACK_KEY,
     )) {
       assertTrue(PadDockPreferences.isPreferenceKey(key))
     }

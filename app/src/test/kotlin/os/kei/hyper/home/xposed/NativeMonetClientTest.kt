@@ -59,35 +59,43 @@ class NativeMonetClientTest {
   }
 
   @Test fun padDockRetriesRejectedHighBitsOnFreshConnectionPerLauncherLifetime() {
-    val legacy = AtomicReference<NativeMonetProcessIdentity?>()
+    val legacyMasks = AtomicReference<Pair<NativeMonetProcessIdentity, Int>?>()
     val lease = PadDockLease()
-    val high = 0x2ffd
-    val clamped = 0xeff
-    fun sync(start: Long, firstReply: ByteArray, retryReply: ByteArray?, expected: Int, vararg sent: Int) {
+    val full15Bit = 0x6ffd // bit14=1, recentCount=10, bit8=1
+    val stripped14Bit = 0x2efd // bit8 stripped by missing FLOATING cap + bit14 stripped
+    val clamped12Bit = 0x0eff // bit8 + bit14 + recent clamped to 3
+
+    fun sync(
+      targetOptions: Int,
+      start: Long,
+      replies: List<ByteArray>,
+      expected: Int,
+      vararg sent: Int,
+    ) {
       val process = NativeMonetProcessIdentity(42, start)
       val written = mutableListOf<ByteArray>()
-      lease.synchronize(high, 0, { 100L }, { true }) { attempted, onEffective ->
-        val firstOut = ByteArrayOutputStream()
-        try {
-          assertTrue(NativeMonetProtocol.exchangeOnEstablished(
-            ByteArrayInputStream(firstReply), firstOut, NativeMonetProtocol.PAD_DOCK_CAPABILITY,
-            NativeMonetProtocol.padDockRequest(high), onWriteAttempt = attempted,
-            legacyPadDock12Bit = legacy.get() == process,
-            onEffectivePadDockOptions = onEffective,
-          ))
-          written += firstOut.toByteArray()
-        } catch (_: LegacyPadDock12BitRejectedException) {
-          written += firstOut.toByteArray()
-          // Native server closes the rejected socket immediately; retry uses a fresh stream.
-          legacy.set(process)
-          val retryOut = ByteArrayOutputStream()
-          assertTrue(NativeMonetProtocol.exchangeOnEstablished(
-            ByteArrayInputStream(requireNotNull(retryReply)), retryOut, NativeMonetProtocol.PAD_DOCK_CAPABILITY,
-            NativeMonetProtocol.padDockRequest(high), onWriteAttempt = attempted,
-            legacyPadDock12Bit = legacy.get() == process,
-            onEffectivePadDockOptions = onEffective,
-          ))
-          written += retryOut.toByteArray()
+      lease.synchronize(targetOptions, 0, { 100L }, { true }) { attempted, onEffective ->
+        var idx = 0
+        while (true) {
+          val mask = legacyMasks.get()?.takeIf { it.first == process }?.second ?: 0
+          val out = ByteArrayOutputStream()
+          try {
+            assertTrue(NativeMonetProtocol.exchangeOnEstablished(
+              ByteArrayInputStream(replies[idx++]), out, NativeMonetProtocol.PAD_DOCK_CAPABILITY,
+              NativeMonetProtocol.padDockRequest(targetOptions), onWriteAttempt = attempted,
+              legacyPadDockStripMask = mask,
+              onEffectivePadDockOptions = onEffective,
+            ))
+            written += out.toByteArray()
+            break
+          } catch (rejected: LegacyPadDockOptionsRejectedException) {
+            written += out.toByteArray()
+            // Native server closes the rejected socket immediately; retry uses a fresh stream.
+            legacyMasks.updateAndGet { cur ->
+              if (cur?.first == process) process to (cur.second or rejected.nextStripMask)
+              else process to rejected.nextStripMask
+            }
+          }
         }
         process
       }
@@ -97,14 +105,23 @@ class NativeMonetClientTest {
       }
       assertEquals(expected, lease.acknowledgedOptions(process, 0, 100L))
     }
-    sync(100L, words(magic, 1, 1), ack(), clamped, 0x2efd, clamped)
-    sync(100L, ack(), null, clamped, clamped)
-    sync(101L, ack(), null, 0x2efd, 0x2efd)
+
+    // 14-bit launcher: rejects bit 14 once, ACKs 14-bit word on retry, remembers mask for process.
+    sync(full15Bit, 100L, listOf(words(magic, 1, 1), ack()), stripped14Bit, 0x6efd, stripped14Bit)
+    sync(full15Bit, 100L, listOf(ack()), stripped14Bit, stripped14Bit)
+    // 12-bit launcher with both bit 14 and recent>3: downgrades 15->14->12 in 2 retries, then caches.
+    sync(full15Bit, 101L, listOf(words(magic, 1, 1), words(magic, 1, 1), ack()),
+      clamped12Bit, 0x6efd, stripped14Bit, clamped12Bit)
+    sync(full15Bit, 101L, listOf(ack()), clamped12Bit, clamped12Bit)
+    // 12-bit launcher with bit 14 OFF and recent>3: skips straight to 12-bit clamp in 1 retry.
+    sync(0x2ffd, 102L, listOf(words(magic, 1, 1), ack()), clamped12Bit, stripped14Bit, clamped12Bit)
+    // Fresh 15-bit launcher process resets mask and receives full 15-bit word directly.
+    sync(full15Bit, 103L, listOf(ack()), 0x6efd, 0x6efd)
   }
 
   @Test fun padDockCommandValidatesOptionsAndRequiresCapability() {
     val fullCaps = NativeMonetProtocol.PAD_DOCK_CAPABILITY or NativeMonetProtocol.PAD_DOCK_FLOATING_CAPABILITY
-    for (opts in listOf(0, 14, 15, 63, 192, 255, 256, 271, 511, 4096, 0x1fff, 0x2ffd)) {
+    for (opts in listOf(0, 14, 15, 63, 192, 255, 256, 271, 511, 4096, 0x1fff, 0x2ffd, 0x400f, 0x6ffd)) {
       val request = NativeMonetProtocol.padDockRequest(opts)
       val output = ByteArrayOutputStream()
       assertFalse(NativeMonetProtocol.exchangeOnEstablished(
@@ -123,7 +140,7 @@ class NativeMonetClientTest {
       ))
       assertArrayEquals(words(magic, 1, 19, opts and PadDockOptions.FLOATING_BIT.inv(), 0, 0), legacyOut.toByteArray())
     }
-    for (invalid in listOf(0x2006, 0x3fff, 0x4000)) {
+    for (invalid in listOf(0x2006, 0x3fff, 0x7fff, 0x8000)) {
       assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(invalid) }
     }
     assertThrows(IllegalArgumentException::class.java) { NativeMonetProtocol.padDockRequest(-1) }

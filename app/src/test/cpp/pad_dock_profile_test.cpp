@@ -157,7 +157,8 @@ int main(int argc, char** argv) {
                 sites.mount_closing, sites.mount_normal,
                 sites.handle_down, sites.build_tag, sites.start_app, sites.start_app_pre,
                 sites.cell_width_fold, sites.cell_width_pad, sites.cancel_uninstall,
-                sites.calc_height, sites.calc_hpad,
+                sites.calc_pre, sites.calc_widen, sites.calc_height, sites.calc_hpad,
+                sites.calc_scaled_icon,
                 sites.handle_pan_down, sites.ovl_hs_type, sites.ovl_hs_skip,
                 sites.margin_bottom, sites.pair_in_dock,
                 sites.floating.addon_init, sites.floating.create_window, sites.floating.safe_area,
@@ -165,7 +166,7 @@ int main(int argc, char** argv) {
                 sites.floating.dock_exists, sites.floating.has_floating, sites.floating.track_anim,
                 sites.floating.qs_horiz, sites.floating.qs_set, sites.floating.dock_gest,
             };
-            size_t phase_a_n = 28u;
+            size_t phase_a_n = 31u;
             size_t phase_b_n = 11u;
             assert(sites.recommend_max == recent.recommend_max);
             assert(sites.check_tasks_changed == recent.check_tasks_changed);
@@ -193,7 +194,9 @@ int main(int argc, char** argv) {
             }
             // Corrupting a Phase A site word must cause fail-closed rejection.
             for (size_t probe : {sites.item_spacing, sites.mount_normal,
-                                 sites.handle_down, sites.cell_width_pad, sites.calc_height,
+                                 sites.handle_down, sites.cell_width_pad,
+                                 sites.calc_pre, sites.calc_widen, sites.calc_height,
+                                 sites.calc_hpad, sites.calc_scaled_icon,
                                  sites.handle_pan_down, sites.ovl_hs_skip,
                                  sites.margin_bottom, sites.pair_in_dock}) {
                 uint32_t saved = 0;

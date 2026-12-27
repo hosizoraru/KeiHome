@@ -625,14 +625,23 @@ class DesktopFeatureStatusTest {
     val activeFloating = runtime.copy(report = report.copy(launcherCapabilities = activeFloatingCaps))
     val unsupported = runtime.copy(report = report.copy(launcherCapabilities = unsupportedCaps))
 
-    val dirty = padFloating.copy(recentCount = 10)
+    val dirty = padFloating.copy(recentCount = 10, emptyRecentFallback = true)
+    val emptyFallbackOnly = padFloating.copy(recentCount = 3, emptyRecentFallback = true)
     val tablet = runtime.copy(report = report.copy(
       launcherCapabilities = LauncherRuntimeCapabilities.PAD_DOCK,
       launcherPadDockOptions = PadDockChoice(recentCount = 10).options,
     ))
+    val legacy14Bit = runtime.copy(report = report.copy(
+      launcherCapabilities = activeFloatingCaps,
+      launcherPadDockOptions = PadDockOptions.stripEmptyFallback(dirty.options),
+    ))
+    val legacy14BitEmptyOnly = runtime.copy(report = report.copy(
+      launcherCapabilities = activeFloatingCaps,
+      launcherPadDockOptions = PadDockOptions.stripEmptyFallback(emptyFallbackOnly.options),
+    ))
     val legacyClamped = runtime.copy(report = report.copy(
       launcherCapabilities = activeFloatingCaps,
-      launcherPadDockOptions = PadDockOptions.clampLegacyRecent(dirty.options),
+      launcherPadDockOptions = PadDockOptions.clampLegacy12Bit(dirty.options),
     ))
     val unrelatedPending = runtime.copy(report = report.copy(
       launcherCapabilities = activeFloatingCaps,
@@ -642,6 +651,12 @@ class DesktopFeatureStatusTest {
     assertEquals(PadDockRestartReason.MODULE_UPDATE, padDockRestartReason(off, unsupported, now, version, true, true))
     assertEquals(DesktopFeatureStatus.ACCEPTED,
       desktopPadDockStatus(PadDockUiState(saved = dirty), tablet, true, now, version, isTabletDevice = true))
+    assertEquals(PadDockRestartReason.MODULE_UPDATE,
+      padDockRestartReason(dirty, legacy14Bit, now, version, launcherNeedsRestart = true))
+    assertEquals(PadDockRestartReason.MODULE_UPDATE,
+      padDockRestartReason(emptyFallbackOnly, legacy14BitEmptyOnly, now, version, launcherNeedsRestart = true))
+    assertEquals(PadDockRestartReason.NONE,
+      padDockRestartReason(emptyFallbackOnly, legacy14BitEmptyOnly, now, version, launcherNeedsRestart = false))
     assertEquals(PadDockRestartReason.MODULE_UPDATE,
       padDockRestartReason(dirty, legacyClamped, now, version, launcherNeedsRestart = true))
     // Missing or unrelated live-option ACK must stay PENDING, not falsely prompt MODULE_UPDATE.

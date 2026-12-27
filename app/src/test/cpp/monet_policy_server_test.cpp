@@ -1506,16 +1506,32 @@ int main() {
         assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x0fu, 0u, {}), 10u));
         __atomic_store_n(&kh_pad_dock_installed, 1u, __ATOMIC_RELEASE);
         assert(InstalledCapabilities() == kNativePadDockCapability);
-        assert(kNativePadDockDefaultOptions == 0xeu && kNativePadDockLiveMask == 0x3efeu);
+        assert(kNativePadDockDefaultOptions == 0xeu && kNativePadDockLiveMask == 0x7efeu);
+        static_assert(kPadDockBrokerStatusRejected == 1);
+        static_assert(kPadDockBrokerStatusBusy == 2);
+        static_assert(kPadDockBrokerStatusInactive == 3);
+        assert(NextPadDockBootstrapKind(kPadDockBootstrapV3Kind, kPadDockBrokerStatusRejected) ==
+               kPadDockBootstrapExtendedKind);
+        assert(NextPadDockBootstrapKind(kPadDockBootstrapExtendedKind, kPadDockBrokerStatusRejected) ==
+               kPadDockBootstrapLegacyKind);
+        assert(NextPadDockBootstrapKind(kPadDockBootstrapLegacyKind, kPadDockBrokerStatusRejected) == 0);
+        for (int32_t kind : {kPadDockBootstrapV3Kind, kPadDockBootstrapExtendedKind,
+                             kPadDockBootstrapLegacyKind}) {
+            assert(NextPadDockBootstrapKind(kind, 0) == 0);
+            assert(NextPadDockBootstrapKind(kind, kPadDockBrokerStatusBusy) == 0);
+            assert(NextPadDockBootstrapKind(kind, kPadDockBrokerStatusInactive) == 0);
+        }
         for (uint32_t count = 0; count < 16; ++count) {
             const uint32_t opts = ((count & 3u) << 1u) | ((count >> 2u) << 12u);
             assert(DecodePadDockRecentCount(opts) == count);
             assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, opts, 0u, {}), 11u) == (count <= 10u));
         }
-        for (uint32_t invalid : {0x3fffu, 0x4000u})
+        for (uint32_t invalid : {0x7fffu, 0x8000u})
             assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, invalid, 0u, {}), 11u));
         assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0xfffu, 0u, {}), 11u));
         assert(kh_pad_dock_options == 0xfffu);
+        assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x4fffu, 0u, {}), 11u));
+        assert(kh_pad_dock_options == 0x4fffu);
         assert(!ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x0fu, 1u, {}), 11u));
         assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x1cfu, 0u, {}), 12u));
         assert(kh_pad_dock_options == 0x1cfu);
@@ -1538,6 +1554,11 @@ int main() {
         assert(kh_dock_glass_revision == rev_before + 1u);  // Unchanged renewal does not bump revision.
         assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x201du, 0u, {}), 15u));
         assert(kh_dock_glass_revision == rev_before + 2u);
+        assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x601du, 0u, {}), 15u));
+        assert(kh_pad_dock_options == 0x601du);
+        assert(kh_dock_glass_revision == rev_before + 3u);
+        assert(ApplyRequest(&pad_state, Request(kNativePadDockCommand, 0x601du, 0u, {}), 15u));
+        assert(kh_dock_glass_revision == rev_before + 3u);  // Unchanged bit-14 renewal does not bump.
         __atomic_store_n(&kh_pad_dock_installed, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_pad_dock_boot_active, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_pad_dock_floating_installed, 0u, __ATOMIC_RELEASE);

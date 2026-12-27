@@ -96,14 +96,29 @@ class RuntimeStatusReportTest {
     assertFalse(tablet.acknowledgesPadDock(choice))
     assertFalse(tablet.acknowledgesPadDock(choice.copy(recentCount = 3), isTabletDevice = true))
     val legacyClamped = activeBoot.copy(
-      launcherPadDockOptions = os.kei.hyper.home.data.PadDockOptions.clampLegacyRecent(choice.options),
+      launcherPadDockOptions = os.kei.hyper.home.data.PadDockOptions.clampLegacy12Bit(choice.options),
     )
     assertTrue(legacyClamped.acknowledgesLegacyClampedPadDock(choice))
     assertFalse(activeBoot.acknowledgesLegacyClampedPadDock(choice))
     assertFalse(legacyClamped.acknowledgesLegacyClampedPadDock(choice.copy(recentCount = 3)))
     assertFalse(legacyClamped.copy(launcherPadDockOptions = choice.copy(compactSpacing = true).options)
       .acknowledgesLegacyClampedPadDock(choice))
-    for (invalid in listOf(0x2006, 0x3fff, 0x4000)) {
+
+    val emptyFallbackChoice = choice.copy(recentCount = 3, emptyRecentFallback = true)
+    val legacy14Bit = activeBoot.copy(
+      launcherPadDockOptions = os.kei.hyper.home.data.PadDockOptions.stripEmptyFallback(emptyFallbackChoice.options),
+    )
+    assertTrue(legacy14Bit.acknowledgesLegacyClampedPadDock(emptyFallbackChoice))
+    assertFalse(activeBoot.copy(launcherPadDockOptions = emptyFallbackChoice.options)
+      .acknowledgesLegacyClampedPadDock(emptyFallbackChoice))
+    val bothExtended = choice.copy(recentCount = 8, emptyRecentFallback = true)
+    assertTrue(activeBoot.copy(
+      launcherPadDockOptions = os.kei.hyper.home.data.PadDockOptions.stripEmptyFallback(bothExtended.options),
+    ).acknowledgesLegacyClampedPadDock(bothExtended))
+    assertTrue(activeBoot.copy(
+      launcherPadDockOptions = os.kei.hyper.home.data.PadDockOptions.clampLegacy12Bit(bothExtended.options),
+    ).acknowledgesLegacyClampedPadDock(bothExtended))
+    for (invalid in listOf(0x2006, 0x3fff, 0x7fff, 0x8000)) {
       assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|') + "|$invalid"))
     }
     assertNull(RuntimeStatusReport.decode(inactiveBoot.encode().substringBeforeLast('|')))

@@ -82,7 +82,7 @@ def run_to_label(entry: str, expected_label: str, regs=None, check_nzcv=True):
     vm.reg_write(arm.UC_ARM64_REG_NZCV, flags)
     start = BASE + symbols["kh_pad_" + entry]
     end = BASE + symbols["kh_pad_" + expected_label]
-    vm.emu_start(start, end, count=64)
+    vm.emu_start(start, end, count=128)
     assert vm.reg_read(arm.UC_ARM64_REG_PC) == end, (entry, expected_label, hex(vm.reg_read(arm.UC_ARM64_REG_PC)), hex(end))
     if check_nzcv:
         assert vm.reg_read(arm.UC_ARM64_REG_NZCV) == flags, (entry, expected_label)
@@ -440,4 +440,239 @@ run_to_label("b10_qs_set", "b10_qs_set_fall", {1: FALSE_OBJ})
 run_to_label("b11_non_gest", "b11_non_gest_fall", {1: FALSE_OBJ})
 run_to_label("b12_vel_enabled", "b12_vel_enabled_fall", {2: FALSE_OBJ})
 
-print(f"Pad Dock ARM64 bridge Unicorn verification passed ({len(code)} bytes <= 4096, inert + phone + tablet + both hash layouts + 512 option states + 8 margin steps)")
+# --- 29-31 + bit-14 emptyRecentFallback bridges (calc_pre, calc_widen, calc_height, calc_hpad, calc_icon_clamp) ---
+EMPTY_FALLBACK_BIT = 1 << 14
+BOXED_DOUBLE_RAW = 0x66000
+BOXED_DOUBLE = BOXED_DOUBLE_RAW | 1
+GRID_CFG_RAW = 0x67000
+GRID_CFG = GRID_CFG_RAW | 1
+ICON_METRICS_RAW = 0x68000
+ICON_METRICS = ICON_METRICS_RAW | 1
+DEFAULT_SIZE_RAW = 0x69000
+DEFAULT_SIZE = DEFAULT_SIZE_RAW | 1
+
+
+def write_f64(addr: int, val: float):
+    vm.mem_write(addr, struct.pack("<d", val))
+
+
+def read_f64(addr: int) -> float:
+    return struct.unpack("<d", vm.mem_read(addr, 8))[0]
+
+
+def read_u64(addr: int) -> int:
+    return struct.unpack("<Q", vm.mem_read(addr, 8))[0]
+
+
+def setup_calc_pre(total_offset: float, qsb: float, default_w: float, items_w: float, max_w: float):
+    write_f64(BOXED_DOUBLE + 7, total_offset)
+    write_f64(STACK_TOP - 0x38, qsb)
+    write_f64(STACK_TOP - 0x28, default_w)
+    write_f64(STACK_TOP - 0x20, items_w)
+    write_f64(STACK_TOP - 0x30, max_w)
+    vm.mem_write(STACK_TOP - 0x40, struct.pack("<Q", 0xDEADBEEF12345678))
+
+
+# 29a. kh_pad_calc_pre: inert mode never writes [fp-0x40], loads d0, preserves NZCV.
+set_state(0, EMPTY_FALLBACK_BIT | 0x0F)
+setup_calc_pre(0.0, 0.0, 62.0, 5 * 62.0, 402.0)
+run_to_label("calc_pre", "calc_pre_resume", {0: BOXED_DOUBLE}, check_nzcv=True)
+assert read_u64(STACK_TOP - 0x40) == 0xDEADBEEF12345678
+assert math.isclose(u2d(vm.reg_read(arm.UC_ARM64_REG_D0)), 0.0, abs_tol=1e-12)
+
+# 29b. Active + bit 14 OFF: clears [fp-0x40], preserves d0 and NZCV.
+set_state(1, 0x0F)
+setup_calc_pre(0.0, 0.0, 62.0, 5 * 62.0, 402.0)
+run_to_label("calc_pre", "calc_pre_resume", {0: BOXED_DOUBLE}, check_nzcv=True)
+assert read_u64(STACK_TOP - 0x40) == 0
+
+# 29c. Active + bit 14 ON: stashes packed (n << 32 | f32(maxWidth - 4.0)), handles 1-ULP rounding.
+set_state(1, EMPTY_FALLBACK_BIT | 0x0F)
+for n, dw, mw in ((2, 62.0, 350.0), (5, 58.3, 402.0), (16, 40.0, 800.0)):
+    for eps in (0.0, 1e-12, -1e-12):
+        setup_calc_pre(0.0, 0.0, dw, n * dw + eps, mw)
+        run_to_label("calc_pre", "calc_pre_resume", {0: BOXED_DOUBLE}, check_nzcv=False)
+        packed = read_u64(STACK_TOP - 0x40)
+        got_n = packed >> 32
+        got_budget = struct.unpack("<f", struct.pack("<I", packed & 0xFFFFFFFF))[0]
+        assert got_n == n, (n, eps, got_n)
+        assert math.isclose(got_budget, mw - 4.0, rel_tol=1e-6), (mw, got_budget)
+        assert math.isclose(u2d(vm.reg_read(arm.UC_ARM64_REG_D0)), 0.0, abs_tol=1e-12)
+
+# 29d. kh_pad_calc_pre rejection / fail-closed guards (NaN, Inf, <=0, divider, QSB, n<2, n>16, f32 overflow).
+nan = float("nan")
+inf = float("inf")
+neg_inf = float("-inf")
+for case in (
+    (17.0, 0.0, 62.0, 310.0, 402.0),      # divider present
+    (-1.0, 0.0, 62.0, 310.0, 402.0),      # negative totalOffset
+    (nan, 0.0, 62.0, 310.0, 402.0),       # NaN totalOffset
+    (inf, 0.0, 62.0, 310.0, 402.0),       # +Inf totalOffset
+    (0.0, 48.0, 62.0, 310.0, 402.0),      # QSB active
+    (0.0, nan, 62.0, 310.0, 402.0),       # NaN QSB
+    (0.0, 0.0, 0.0, 310.0, 402.0),        # zero defaultW
+    (0.0, 0.0, -0.0, 310.0, 402.0),       # -0.0 defaultW
+    (0.0, 0.0, -62.0, 310.0, 402.0),      # negative defaultW
+    (0.0, 0.0, nan, 310.0, 402.0),        # NaN defaultW
+    (0.0, 0.0, inf, 310.0, 402.0),        # +Inf defaultW
+    (0.0, 0.0, 62.0, 0.0, 402.0),         # zero itemsW
+    (0.0, 0.0, 62.0, -62.0, 402.0),       # negative itemsW
+    (0.0, 0.0, 62.0, nan, 402.0),         # NaN itemsW
+    (0.0, 0.0, 62.0, inf, 402.0),         # +Inf itemsW
+    (0.0, 0.0, 62.0, 62.0, 402.0),        # n == 1 (_calcMinOneItemBgParams)
+    (0.0, 0.0, 62.0, 17 * 62.0, 1200.0),  # n == 17 (> 16)
+    (0.0, 0.0, 62.0, 310.0, 4.0),         # targetBudget == 0.0
+    (0.0, 0.0, 62.0, 310.0, 3.0),         # targetBudget < 0.0
+    (0.0, 0.0, 62.0, 310.0, nan),         # NaN maxWidth
+    (0.0, 0.0, 62.0, 310.0, inf),         # +Inf maxWidth
+    (0.0, 0.0, 62.0, 310.0, neg_inf),     # -Inf maxWidth
+    (0.0, 0.0, 62.0, 310.0, 1e300),       # f32 overflow -> Inf
+):
+    setup_calc_pre(*case)
+    run_to_label("calc_pre", "calc_pre_resume", {0: BOXED_DOUBLE}, check_nzcv=False)
+    assert read_u64(STACK_TOP - 0x40) == 0, f"calc_pre should have rejected {case}"
+
+# 30. kh_pad_calc_widen unit & rejection tests.
+def setup_calc_widen(
+    packed: int,
+    scale: float,
+    base_cell_w: float,
+    dock_cell_w: float,
+    icon_size: float,
+    default_w: float,
+    default_h: float,
+):
+    vm.mem_write(STACK_TOP - 0x40, struct.pack("<Q", packed))
+    write_f64(STACK_TOP - 0x30, scale)
+    write_f64(STACK_TOP - 0x20, base_cell_w)
+    vm.mem_write(STACK_TOP - 0x10, struct.pack("<Q", DEFAULT_SIZE))
+    write_f64(DEFAULT_SIZE + 7, default_w)
+    write_f64(DEFAULT_SIZE + 0x0F, default_h)
+    write_f64(GRID_CFG + 0x2B, dock_cell_w)
+    vm.mem_write(GRID_CFG + 0x6B, struct.pack("<I", ICON_METRICS))
+    write_f64(ICON_METRICS + 0x17, icon_size)
+
+
+def pack_pre(n: int, budget: float) -> int:
+    return (n << 32) | struct.unpack("<I", struct.pack("<f", budget))[0]
+
+
+# Inert mode preserves base_cell_w, loads w1 = ICON_METRICS, preserves x0 and NZCV.
+set_state(0, EMPTY_FALLBACK_BIT | 0x0F)
+setup_calc_widen(pack_pre(4, 398.0), 1.0, 64.0, 88.0, 57.2, 64.0, 64.0)
+out = run_to_label("calc_widen", "calc_widen_resume", {0: GRID_CFG, 28: 0}, check_nzcv=True)
+assert out[0] == GRID_CFG and (out[1] & 0xFFFFFFFF) == ICON_METRICS
+assert math.isclose(read_f64(STACK_TOP - 0x20), 64.0)
+
+# Active rejection guards: bit 14 OFF, packed==0, scale!=1.0, non-finite/<=0 fields, tight budget, dockCellW<=baseW.
+set_state(1, 0x0F)
+setup_calc_widen(pack_pre(4, 398.0), 1.0, 64.0, 88.0, 57.2, 64.0, 64.0)
+run_to_label("calc_widen", "calc_widen_resume", {0: GRID_CFG, 28: 0}, check_nzcv=True)
+assert math.isclose(read_f64(STACK_TOP - 0x20), 64.0)
+
+set_state(1, EMPTY_FALLBACK_BIT | 0x0F)
+for bad in (
+    (0, 1.0, 64.0, 88.0, 57.2, 64.0, 64.0),                   # packed == 0
+    (pack_pre(4, 398.0), 0.92, 64.0, 88.0, 57.2, 64.0, 64.0), # scale < 1.0
+    (pack_pre(4, 398.0), nan, 64.0, 88.0, 57.2, 64.0, 64.0),  # scale == NaN
+    (pack_pre(4, 398.0), 1.0, 64.0, nan, 57.2, 64.0, 64.0),   # dockCellW == NaN
+    (pack_pre(4, 398.0), 1.0, 64.0, inf, 57.2, 64.0, 64.0),   # dockCellW == Inf
+    (pack_pre(4, 398.0), 1.0, 64.0, 0.0, 57.2, 64.0, 64.0),   # dockCellW == 0
+    (pack_pre(4, 398.0), 1.0, 64.0, 60.0, 57.2, 64.0, 64.0),  # dockCellW <= baseW
+    (pack_pre(4, 398.0), 1.0, 64.0, 88.0, nan, 64.0, 64.0),   # iconSize == NaN
+    (pack_pre(4, 398.0), 1.0, 64.0, 88.0, 0.0, 64.0, 64.0),   # iconSize == 0
+    (pack_pre(4, 398.0), 1.0, 64.0, 88.0, 57.2, 64.0, nan),   # defaultH == NaN
+    (pack_pre(4, 70.0), 1.0, 64.0, 88.0, 57.2, 64.0, 64.0),   # budget <= iconSize + 2*vPad
+):
+    setup_calc_widen(*bad)
+    out = run_to_label("calc_widen", "calc_widen_resume", {0: GRID_CFG, 28: 0}, check_nzcv=False)
+    assert out[0] == GRID_CFG and (out[1] & 0xFFFFFFFF) == ICON_METRICS
+    assert math.isclose(read_f64(STACK_TOP - 0x20), bad[2]), f"calc_widen should have skipped {bad}"
+
+# 31. kh_pad_calc_icon_clamp unit tests (inert, bit 14 OFF, bit 14 ON above/below iconSize).
+write_f64(STACK_TOP - 0x10, 57.2)
+for boot, opts, raw_icon, want_icon, nzcv_ok in (
+    (0, EMPTY_FALLBACK_BIT | 0x0F, 68.0, 68.0, True),
+    (1, 0x0F, 68.0, 68.0, True),
+    (1, EMPTY_FALLBACK_BIT | 0x0F, 68.0, 57.2, True),
+    (1, EMPTY_FALLBACK_BIT | 0x0F, 45.6, 45.6, True),
+):
+    set_state(boot, opts)
+    vm.reg_write(arm.UC_ARM64_REG_D2, d2u(raw_icon))
+    run_to_label("calc_icon_clamp", "calc_icon_clamp_resume", check_nzcv=nzcv_ok)
+    got_icon = u2d(vm.reg_read(arm.UC_ARM64_REG_D0))
+    assert math.isclose(got_icon, want_icon, abs_tol=1e-9), (boot, opts, raw_icon, got_icon, want_icon)
+
+# End-to-end geometry pipeline test across screen widths (360dp, 412dp), n=2..6, all 4 pillPadding modes.
+pad_floors = {0: 11.0, 1: 8.0, 2: 14.0, 3: 0.0}
+for screen_w in (360.0, 412.0):
+    max_w = screen_w - 10.0
+    target_budget = max_w - 4.0
+    icon_size = 57.2
+    default_w = 64.0
+    default_h = 64.0
+    for dock_cols, dock_cell_w in ((4, (screen_w - 28.0) / 4.0), (5, (screen_w - 28.0) / 5.0)):
+        for n in (2, 3, 4, 5, 6):
+            for pad_mode, vpad_floor in pad_floors.items():
+                opts = EMPTY_FALLBACK_BIT | (pad_mode << 6) | 0x0F
+                set_state(1, opts)
+
+                # Stage 1: kh_pad_calc_pre
+                setup_calc_pre(0.0, 0.0, default_w, n * default_w, max_w)
+                run_to_label("calc_pre", "calc_pre_resume", {0: BOXED_DOUBLE}, check_nzcv=False)
+                packed = read_u64(STACK_TOP - 0x40)
+                assert (packed >> 32) == n
+
+                # Stage 2: kh_pad_calc_widen (unshrunk only when n*default_w <= max_w)
+                scale = 1.0 if n * default_w <= max_w else max_w / (n * default_w)
+                base_cell_w = default_w * scale
+                setup_calc_widen(packed, scale, base_cell_w, dock_cell_w, icon_size, default_w, default_h)
+                run_to_label("calc_widen", "calc_widen_resume", {0: GRID_CFG, 28: 0}, check_nzcv=False)
+                cell_w = read_f64(STACK_TOP - 0x20)
+                assert cell_w >= base_cell_w - 1e-9
+
+                # Stage 3: HotSeatsConstants2.calcScaledIconSize clamp (stock upscales proportionally to cell_w)
+                raw_scaled_icon = icon_size * (cell_w / default_w)
+                write_f64(STACK_TOP - 0x10, icon_size)
+                vm.reg_write(arm.UC_ARM64_REG_D2, d2u(raw_scaled_icon))
+                run_to_label("calc_icon_clamp", "calc_icon_clamp_resume", check_nzcv=True)
+                scaled_icon = u2d(vm.reg_read(arm.UC_ARM64_REG_D0))
+                assert scaled_icon <= icon_size + 1e-9
+
+                # Stage 4: kh_pad_calc_height
+                stock_h = default_h * scale
+                vm.mem_write(STACK_TOP - 0x08, struct.pack("<Q", 0xABCD1234))
+                write_f64(STACK_TOP - 0x28, icon_size)
+                write_f64(STACK_TOP - 0x40, stock_h)
+                vm.reg_write(arm.UC_ARM64_REG_D4, d2u(stock_h))
+                vm.reg_write(arm.UC_ARM64_REG_D6, d2u(raw_scaled_icon))
+                run_to_label("calc_height", "calc_height_resume", check_nzcv=False)
+                cell_h = u2d(vm.reg_read(arm.UC_ARM64_REG_D4))
+                clamped_d6 = u2d(vm.reg_read(arm.UC_ARM64_REG_D6))
+                assert math.isclose(clamped_d6, scaled_icon, abs_tol=1e-9)
+
+                # Stage 5: kh_pad_calc_hpad
+                vpad = (cell_h - clamped_d6) / 2.0
+                cell_side_gap = (cell_w - clamped_d6) / 2.0
+                vm.mem_write(STACK_TOP - 0x10, struct.pack("<Q", DEFAULT_SIZE))
+                write_f64(DEFAULT_SIZE + 7, default_w)
+                vm.reg_write(arm.UC_ARM64_REG_D5, d2u(cell_w))
+                vm.reg_write(arm.UC_ARM64_REG_D6, d2u(cell_side_gap))
+                vm.reg_write(arm.UC_ARM64_REG_D7, d2u(vpad))
+                run_to_label("calc_hpad", "calc_hpad_resume", check_nzcv=False)
+                bg_hpad = read_f64(STACK_TOP - 0x28)
+                assert bg_hpad >= 0.0
+
+                w_bg = n * cell_w + 2.0 * bg_hpad
+                if scale == 1.0 and cell_w > default_w:
+                    assert w_bg <= target_budget + 1e-3, (
+                        screen_w, dock_cols, n, pad_mode, cell_w, bg_hpad, w_bg, target_budget
+                    )
+                    assert w_bg < max_w < screen_w
+                # On standard 412dp phone with 4 icons (4-col) or 5 icons (5-col) and standard 11dp pad,
+                # cell_w should match full dock_cell_w cleanly.
+                if screen_w == 412.0 and n == dock_cols and pad_mode == 0:
+                    assert math.isclose(cell_w, dock_cell_w, abs_tol=1e-3), (dock_cols, cell_w, dock_cell_w)
+                    assert math.isclose(clamped_d6, icon_size, abs_tol=1e-9)
+
+print(f"Pad Dock ARM64 bridge Unicorn verification passed ({len(code)} bytes <= 4096, inert + phone + tablet + both hash layouts + 512 option states + 8 margin steps + empty-recent fallback)")

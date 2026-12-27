@@ -64,7 +64,18 @@ def inspect(version, entry, launcher_root, binary):
     assert pattern_outer <= outer < pattern_outer + 0x400
     assert sync_call < pattern_outer + 0x400
     assert phone_end - phone == int(entry.get("phone_size", "0x4c0"), 16)
+    helpers = {at for at, _ in image.syms.get("FolderHelper.needWorkspaceSnapShot", [])}
+    snapshot_sites = []
+    for start, size in image.syms.get("FolderAnimController._setWorkspaceSnapshot", []):
+        for pc in range(start, start + size, 4):
+            if branch(pc) in helpers:
+                site = pc + 4
+                assert (word(site) & 0xfff8001f) == 0x37200000, (version, hex(site), hex(word(site)))
+                snapshot_sites.append(site)
+    assert len(snapshot_sites) <= 1, (version, [hex(s) for s in snapshot_sites])
+    snapshot = snapshot_sites[0] if snapshot_sites else 0
     expected = {
+        "folder_snapshot": snapshot,
         "phone": phone,
         "glass_child": int(entry.get("theme_child", False)),
         "bg": background_call,

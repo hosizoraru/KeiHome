@@ -27,6 +27,7 @@ int main(int argc, char** argv) {
     const IconHighlightImage image{bytes.data(), bytes.size(), ranges.data(), ranges.size()};
     DockGlassProfile p{}; const char* why=nullptr;
     if (!ResolveDockGlass(image,&p,&why)) {fprintf(stderr,"Rejected: %s\n",why);return 1;}
+    printf("folder_snapshot=%zx\n",p.folder_snapshot);
     printf("glass_child=%d\n", int(p.theme_precedes_glass));
     printf("phone=%zx bg=%zx gate=%zx outer=%zx mode=%zx tags=%x,%x,%x,%x stack=%x box=%x pos=%x device=%x corner=%x clip_none=%x native_clip=%x parent_clip_store=%zx\n",p.phone,p.background_call,p.gate,p.outer_call,p.mode,p.material_tags[0],p.material_tags[1],p.material_tags[2],p.material_tags[3],p.stack_tag,p.sized_box_tag,p.positioned_tag,p.device_slot,p.corner_field,p.clip_pp,p.native_clip_pp,p.parent_clip_store);
     printf("curve_getter=%zx adaptive=%zx radius=%x border=%x super=%x rect=%x behavior_pp=%x ordinary_bits=%llx stacked_min_bits=%llx dispatch=%zx..%zx\n",p.curve_getter,p.recents_adaptive_clip,p.recents_radius_tag,p.recents_border_radius_tag,p.recents_superellipse_tag,p.recents_rrect_tag,p.recents_clip_pp,(unsigned long long)p.recents_default_radius_bits,(unsigned long long)p.recents_stacked_min_radius_bits,p.recents_dispatch_start,p.recents_dispatch_end);

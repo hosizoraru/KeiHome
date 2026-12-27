@@ -375,8 +375,11 @@ void RunDart(const char* path) {
     printf("dart.dock_glass.ok=%d\n", dock_ok ? 1 : 0);
     PrintHex("dart.dock_glass.phone", dock.phone);
     PrintHex("dart.dock_glass.outer", dock.outer_call);
+    PrintHex("dart.dock_glass.folder_snapshot", dock.folder_snapshot);
     PrintHex("dart.dock_glass.hash", Fnv1a(&dock, sizeof(dock)));
     if (dock_ok) {
+        if (dock.folder_snapshot)
+            EmitPatch("dart", "dock_glass.folder_snapshot", dock.folder_snapshot, 4u);
         EmitPatch("dart", "dock_glass.bottom_margin_return", dock.bottom_margin_return, 4u);
         EmitPatch("dart", "dock_glass.recents_flight_radius", dock.recents_flight_radius, 4u);
         EmitPatch("dart", "dock_glass.recents_task_radius0", dock.recents_task_radius_returns[0], 4u);

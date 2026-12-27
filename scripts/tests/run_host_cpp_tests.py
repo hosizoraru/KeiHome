@@ -78,6 +78,15 @@ TESTS: tuple[HostCppTest, ...] = (
         no_exceptions=True,
     ),
     HostCppTest(
+        name="dock_glass_folder_snapshot",
+        sources=(
+            TEST_CPP / "dock_glass_folder_snapshot_test.cpp",
+            CPP / "dock_glass_profile.cpp",
+            CPP / "launcher_label_profile.cpp",
+            CPP / "icon_highlight_profile.cpp",
+        ),
+    ),
+    HostCppTest(
         name="dock_glass_geometry",
         sources=(SCRIPTS_TESTS / "dock-glass/test_geometry.cpp",),
         pedantic=True,

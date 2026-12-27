@@ -6,8 +6,8 @@ Usage: python test_bridge.py --elf <unstripped Release SO> [--report result.json
 Requires unicorn, pyelftools and capstone. Does not compile a fixture or call
 Gradle, connect a device, install, or activate anything. The test copies the
 actual parent payload bytes (including sibling configs) as the installer does.
-It executes only gate/render; original native targets are terminal sentinels.
-Authored roots/tags isolate the 456-byte render ABI from profile-resolution QA.
+It executes gate/render and folder snapshot routing; original native targets are terminal sentinels.
+Authored roots/tags isolate the 480-byte render ABI from profile-resolution QA.
 """
 import argparse
 import hashlib
@@ -37,7 +37,7 @@ with io.BytesIO(artifact) as stream:
     table = elf.get_section_by_name('.symtab')
     assert table is not None, 'Use the unstripped CMake output; hidden bridge symbols are required'
     syms = {symbol.name: symbol['st_value'] for symbol in table.iter_symbols()}
-    required = ('template', 'gate', 'parent_clip', 'themed_clip', 'parent_cid', 'background', 'config', 'end', 'payload_end', 'refresh_begin', 'refresh_event', 'refresh_value', 'refresh_config', 'refresh_end', 'mode_post', 'mode_replay', 'mode_config')
+    required = ('template', 'gate', 'parent_clip', 'themed_clip', 'parent_cid', 'background', 'folder_snapshot', 'config', 'end', 'payload_end', 'refresh_begin', 'refresh_event', 'refresh_value', 'refresh_config', 'refresh_end', 'mode_post', 'mode_replay', 'mode_config')
     missing = [name for name in required if 'kh_dock_' + name not in syms]
     assert not missing, f'Missing production payload symbols: {missing}'
     origin, payload_end = (syms['kh_dock_template'], syms['kh_dock_payload_end'])
@@ -54,7 +54,7 @@ with io.BytesIO(artifact) as stream:
         if isinstance(section, RelocationSection) and section['sh_type'] in ('SHT_REL', 'SHT_RELA'):
             assert not any((origin <= item['r_offset'] < payload_end for item in section.iter_relocations())), 'Copied payload contains a dynamic relocation'
 entry = {name: syms['kh_dock_' + name] - origin for name in required}
-assert entry['refresh_begin'] - entry['config'] == 456, 'Render config ABI must be 456 bytes'
+assert entry['refresh_begin'] - entry['config'] == 480, 'Render config ABI must be 480 bytes'
 assert entry['refresh_end'] - entry['refresh_config'] == 104, 'Refresh config ABI'
 assert entry['payload_end'] - entry['mode_config'] == 72, 'Mode config ABI'
 CODE, THREAD, FIELDS, POOL = 0x10000000, 0x20000000, 0x21000000, 0x22000000
@@ -77,6 +77,36 @@ assert sum(instruction.size for instruction in decoded) == entry['config']
 for i in decoded:
     assert i.mnemonic not in ('bl', 'blr', 'svc', 'hvc', 'smc'), (i.mnemonic, i.op_str)
     assert not re.search(r'\b(?:sp|x15|w15)\b', i.op_str), (i.mnemonic, i.op_str)
+
+def folder_snapshot_cases():
+    u = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
+    u.mem_map(CODE, (len(blob) + 4095) & ~4095)
+    u.mem_write(CODE, blob)
+    u.mem_map(POLICY, 4096)
+    config = CODE + entry['config']
+    u.mem_write(config, struct.pack('<Q', POLICY))
+    u.mem_write(config + 456, struct.pack('<3Q', ENTER, ORIGINAL, SKIP))
+    # Both stacks stay unmapped so any access fails.
+    regs = X + Q + [ar.UC_ARM64_REG_SP, ar.UC_ARM64_REG_NZCV]
+    for i, r in enumerate(X + Q):
+        u.reg_write(r, 0x1234000000000000 + i)
+    u.reg_write(X[15], STACK)
+    u.reg_write(ar.UC_ARM64_REG_SP, STACK + 512)
+    for enabled in range(3):
+        u.mem_write(POLICY, struct.pack('<I', enabled))
+        for bit in range(2):
+            target = ENTER if not bit else SKIP if enabled == 1 else ORIGINAL
+            u.reg_write(X[0], NULL + 32 + bit * 16)
+            for flags in range(16):
+                u.reg_write(ar.UC_ARM64_REG_NZCV, flags << 28)
+                before = [u.reg_read(r) for r in regs]
+                u.emu_start(CODE + entry['folder_snapshot'], target, count=16)
+                assert u.reg_read(ar.UC_ARM64_REG_PC) == target
+                for i, r in enumerate(regs):
+                    if i not in (16, 17):
+                        assert u.reg_read(r) == before[i], (enabled, bit, flags, i)
+    return 3 * 2 * 16
+
 
 def setup(count=1, elderly=False, C=400.0, H=80.0, w=56.0, native=True,
           enabled=1, pressure=None, change=None, gate=False, mode=0,
@@ -145,8 +175,8 @@ def setup(count=1, elderly=False, C=400.0, H=80.0, w=56.0, native=True,
                 struct.unpack('<Q',struct.pack('<d',20.0))[0],
                 struct.unpack('<Q',struct.pack('<d',30.0))[0],(-8)&((1<<64)-1),(-40)&((1<<64)-1),POLICY+40,POLICY+64,END,(-56)&((1<<64)-1),END])
     unlock_tag = 0x21eb31c
-    cfg.extend([unlock_tag, 0x140, 0x148])
-    assert len(cfg) * 8 == 456
+    cfg.extend([unlock_tag, 0x140, 0x148, 0, 0, 0])
+    assert len(cfg) * 8 == 480
     owned_material=(corner_style&7)==1 and mode==0
     arena = 400 if owned_material else (384 if mode == 0 else 368)
     word(POLICY + 8, mode)
@@ -154,7 +184,7 @@ def setup(count=1, elderly=False, C=400.0, H=80.0, w=56.0, native=True,
     word(POLICY + 24, corner_style)
     word(POLICY + 32, curve_enabled)
     number(POLICY+40,native_card_radius)
-    u.mem_write(CODE + entry['config'], struct.pack('<57Q', *cfg))
+    u.mem_write(CODE + entry['config'], struct.pack('<60Q', *cfg))
     word(POLICY, enabled)
     objects = {name: HEAP + 1052673 + 256 * i for i, name in enumerate(('outer', 'inner', 'box', 'grid', 'rx', 'config', 'device', 'grow', 'array', 'args', 'mode_controller', 'mode_rx', 'elderly_enum', 'normal_enum', 'metrics', 'no_word_rx', 'suppress_rx'))}
     for i, at in enumerate(objects.values()):
@@ -447,7 +477,7 @@ def test_failure(kind, value, traceback):
     print('FAIL scenario: ' + repr(active_case), file=sys.stderr)
     sys.__excepthook__(kind, value, traceback)
 sys.excepthook = test_failure
-cases = recents_cases + horizontal_cases
+cases = recents_cases + horizontal_cases + folder_snapshot_cases()
 # Literal ink bounds are independent of the production header/assembly formula.
 # The first case is the exact new boundary: five 80dp icons touch C=400 at 0dp.
 # setup executes linked ARM64 and checks every reference, allocation and inset.
@@ -948,7 +978,7 @@ for bit in range(20):
         parent_clip_case(1,0xa0000000,heap_high,SIZED^(1<<(bit+12)))
         cases+=1
 
-report = dict(passed=True, cases=cases, elf=str(args.elf.resolve()), sha256=artifact_sha256, payload_bytes=len(blob), render_config_bytes=456, arena_bytes={'rounded_glass':384,'recents_glass':400,'other':368}, coverage=['production linked bytes copied to a different address', 'enabled-only parent Clip.none; stock off; original child load/store; all registers/flags', 'native gate outcomes and all NZCV patterns', 'counts, native ink envelopes, cells wider than slots', 'independent device layout and elderly enum', 'four material headers/sizes/raw fields', 'Q8 corner adaptation and radius floor/caps', 'painted vertical bounds, no-word cell height, elderly bypass and branch read guards', 'legacy and extended no-word guards, suppression ordering and enum-index short-circuit', 'compressed references and dynamic offsets', 'one native UnlockAnimWidget scopes one IgnorePointer and leaves native background outside', 'native background inclusion/order and fallback target', 'register/stack preservation and zero corner-list reads', 'full arena initialization and exact-end pressure'], limits='Authored Dart roots and configured tags; does not validate profile resolution, VM GC, Flutter rendering, mode/refresh execution or device behavior')
+report = dict(passed=True, cases=cases, elf=str(args.elf.resolve()), sha256=artifact_sha256, payload_bytes=len(blob), render_config_bytes=480, arena_bytes={'rounded_glass':384,'recents_glass':400,'other':368}, coverage=['folder snapshot routing and all NZCV patterns', 'production linked bytes copied to a different address', 'enabled-only parent Clip.none; stock off; original child load/store; all registers/flags', 'native gate outcomes and all NZCV patterns', 'counts, native ink envelopes, cells wider than slots', 'independent device layout and elderly enum', 'four material headers/sizes/raw fields', 'Q8 corner adaptation and radius floor/caps', 'painted vertical bounds, no-word cell height, elderly bypass and branch read guards', 'legacy and extended no-word guards, suppression ordering and enum-index short-circuit', 'compressed references and dynamic offsets', 'one native UnlockAnimWidget scopes one IgnorePointer and leaves native background outside', 'native background inclusion/order and fallback target', 'register/stack preservation and zero corner-list reads', 'full arena initialization and exact-end pressure'], limits='Authored Dart roots and configured tags; does not validate profile resolution, VM GC, Flutter rendering, mode/refresh execution or device behavior')
 report['five_item_clearance_cases'] = five_item_cases
 report['horizontal_padding_cases'] = horizontal_cases
 report['coverage'].append('full-capacity five: inclusive zero-clearance ink, old 8dp boundary, negative overflow, unchanged one-to-four and elderly rejection')

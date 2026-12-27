@@ -76,6 +76,8 @@ import top.yukonga.miuix.kmp.basic.NavigationItem
 internal class KeiHomeQuickNavigator(
   val openDarkModeIcons: () -> Unit = {},
   val openIconPacks: () -> Unit = {},
+  val openDockRoot: () -> Unit = {},
+  val openPadDockContent: () -> Unit = {},
   val openFloatingDockTriggerZone: () -> Unit = {},
 )
 
@@ -197,6 +199,21 @@ internal fun MainNavigation(
         focus.clearFocus(force = true)
         tabNavigation.jumpToPage(MainTab.PACKS.ordinal)
         while (backStack.size > 1) back()
+      },
+      openDockRoot = {
+        focus.clearFocus(force = true)
+        val root = DesktopRoute(DesktopSection.DOCK.route)
+        val existing = backStack.indexOfLast { it == root }
+        if (existing >= 0) {
+          while (backStack.size > existing + 1) backStack.removeLastOrNull()
+        } else if (backStack.lastOrNull() != root) {
+          backStack.add(root)
+        }
+      },
+      openPadDockContent = {
+        focus.clearFocus(force = true)
+        val route = DesktopRoute(DesktopSection.DOCK.route, DockPage.PAD_CONTENT.route)
+        if (backStack.lastOrNull() != route) backStack.add(route)
       },
       openFloatingDockTriggerZone = {
         focus.clearFocus(force = true)

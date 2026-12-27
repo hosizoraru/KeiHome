@@ -30,9 +30,14 @@ internal enum class DockPage(
   @param:StringRes val title: Int,
   @param:StringRes val summary: Int,
 ) {
+  PAD_CONTENT(
+    "pad-content",
+    R.string.pad_dock_content_entry_title,
+    R.string.pad_dock_content_entry_summary,
+  ),
   FLOATING_TRIGGER(
     "floating-trigger",
-    R.string.pad_dock_floating_trigger_title,
+    R.string.pad_dock_floating_title,
     R.string.pad_dock_floating_trigger_summary,
   ),
 }

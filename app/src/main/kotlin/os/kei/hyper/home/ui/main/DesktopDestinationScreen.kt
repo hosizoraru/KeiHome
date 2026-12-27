@@ -108,8 +108,10 @@ internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSect
           DesktopSection.DOCK -> when (dockPage) {
             null -> DockSectionContent(
               model = model,
+              onOpenPadContent = { onOpenNavigationPage(DockPage.PAD_CONTENT.route) },
               onOpenFloatingTrigger = { onOpenNavigationPage(DockPage.FLOATING_TRIGGER.route) },
             )
+            DockPage.PAD_CONTENT -> PadDockContentScreen(model)
             DockPage.FLOATING_TRIGGER -> FloatingDockTriggerZoneScreen(model)
           }
           DesktopSection.APPEARANCE -> DesktopAppearanceContent(model, appearancePage) { onOpenNavigationPage(it.route) }

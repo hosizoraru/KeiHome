@@ -2,7 +2,6 @@
 <resources>
     <string name="dock_glass_title">Dock glass background</string>
     <string name="dock_glass_summary">Use the home screen’s native glass background for the Dock. Material appearance follows the system.</string>
-    <string name="dock_glass_pending">Waiting for the home screen to receive this choice…</string>
     <string name="dock_glass_corner_title">Dock corners</string>
     <string name="dock_glass_corner_summary">Choose a corner style for the Dock background.</string>
     <string name="dock_glass_corner_recents_summary">Follow the native Recents card corners.</string>
@@ -86,7 +85,6 @@
     <string name="pad_dock_floating_unavailable">This home screen version does not support in-app Floating Dock.</string>
     <string name="pad_dock_floating_trigger_title">Trigger zone</string>
     <string name="pad_dock_floating_trigger_summary">Customize bottom-edge swipe zones for portrait and landscape.</string>
-    <string name="pad_dock_floating_trigger_summary_default">Full bottom edge in portrait &amp; landscape (default)</string>
     <string name="pad_dock_floating_trigger_summary_pair">Portrait: %1$s · Landscape: %2$s</string>
     <string name="pad_dock_floating_trigger_portrait">Portrait</string>
     <string name="pad_dock_floating_trigger_landscape">Landscape</string>
@@ -110,7 +108,26 @@
     <string name="pad_dock_floating_trigger_state_enabled">Enabled</string>
     <string name="pad_dock_floating_trigger_state_disabled">Blocked</string>
     <string name="pad_dock_floating_trigger_both_off_note">Disabled in both portrait and landscape. Swiping up inside apps will not summon Floating Dock until at least one segment is enabled.</string>
-    <string name="pad_dock_floating_trigger_enable_first">Turn on In-app Floating Dock on the previous screen to use custom trigger zones.</string>
+    <string name="pad_dock_content_entry_title">Content and shortcuts</string>
+    <string name="pad_dock_content_entry_summary">Configure recent apps, empty-state spacing, and left-side shortcuts.</string>
+    <string name="pad_dock_content_recent_group">Recent apps</string>
+    <string name="pad_dock_content_shortcuts_group">Left-side shortcuts</string>
+    <string name="pad_dock_content_enable_pad_first">Switch Dock style to Pad-style Dock in Dock settings to configure these options.</string>
+    <string name="pad_dock_content_summary_recent">Recent: %1$s</string>
+    <string name="pad_dock_content_summary_recent_off">Recent apps off</string>
+    <string name="pad_dock_content_summary_empty_fallback">Empty expand</string>
+    <string name="pad_dock_content_summary_search">Search</string>
+    <string name="pad_dock_content_summary_xiaoai">XiaoAi</string>
+    <string name="pad_dock_spacing_entry_title">Size and spacing</string>
+    <string name="pad_dock_spacing_summary_compact">Compact 8 dp</string>
+    <string name="pad_dock_spacing_summary_standard">Standard 11 dp</string>
+    <string name="pad_dock_spacing_summary_spacious">Spacious 14 dp</string>
+    <string name="pad_dock_spacing_summary_system">System padding</string>
+    <string name="pad_dock_spacing_summary_offset">Offset %1$s</string>
+    <string name="pad_dock_floating_status_off">Off</string>
+    <string name="pad_dock_floating_status_on_full">On · Full edge</string>
+    <string name="pad_dock_floating_status_on_custom">On · %1$s</string>
+    <string name="pad_dock_floating_enable_pad_first">Switch Dock style to Pad-style Dock in Dock settings to enable In-app Floating Dock.</string>
     <string name="pad_dock_floating_trigger_reset">Reset to default</string>
     <string name="pad_dock_floating_trigger_reset_summary">Restore full bottom-edge trigger in both portrait and landscape.</string>
 </resources>

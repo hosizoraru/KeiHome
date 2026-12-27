@@ -2,7 +2,6 @@
 <resources>
     <string name="dock_glass_title">Dock 玻璃背景</string>
     <string name="dock_glass_summary">为 Dock 使用桌面原生玻璃背景，材质外观跟随系统。</string>
-    <string name="dock_glass_pending">等待桌面接收设置…</string>
     <string name="dock_glass_corner_title">Dock 圆角</string>
     <string name="dock_glass_corner_summary">选择 Dock 背景的圆角样式。</string>
     <string name="dock_glass_corner_recents_summary">跟随原生最近任务卡片的圆角。</string>
@@ -86,7 +85,6 @@
     <string name="pad_dock_floating_unavailable">当前桌面版本不支持应用内悬浮 Dock。</string>
     <string name="pad_dock_floating_trigger_title">触发区域</string>
     <string name="pad_dock_floating_trigger_summary">自定义竖屏与横屏底边可呼出悬浮 Dock 的上滑范围。</string>
-    <string name="pad_dock_floating_trigger_summary_default">竖屏与横屏均为全底边（默认）</string>
     <string name="pad_dock_floating_trigger_summary_pair">竖屏 %1$s · 横屏 %2$s</string>
     <string name="pad_dock_floating_trigger_portrait">竖屏</string>
     <string name="pad_dock_floating_trigger_landscape">横屏</string>
@@ -110,7 +108,26 @@
     <string name="pad_dock_floating_trigger_state_enabled">已启用</string>
     <string name="pad_dock_floating_trigger_state_disabled">已屏蔽</string>
     <string name="pad_dock_floating_trigger_both_off_note">竖屏与横屏均已停用，应用内上滑将不会呼出悬浮 Dock，启用任意一段即可恢复。</string>
-    <string name="pad_dock_floating_trigger_enable_first">请先在上一页开启「应用内悬浮 Dock」后再使用自定义触发区域。</string>
+    <string name="pad_dock_content_entry_title">内容与快捷入口</string>
+    <string name="pad_dock_content_entry_summary">调整最近使用应用数量、空时展开和左侧快捷图标。</string>
+    <string name="pad_dock_content_recent_group">最近应用</string>
+    <string name="pad_dock_content_shortcuts_group">左侧快捷图标</string>
+    <string name="pad_dock_content_enable_pad_first">请先在 Dock 设置中切换为「平板样式 Dock」后再调整此页选项。</string>
+    <string name="pad_dock_content_summary_recent">最近 %1$s</string>
+    <string name="pad_dock_content_summary_recent_off">不显示最近应用</string>
+    <string name="pad_dock_content_summary_empty_fallback">空时展开</string>
+    <string name="pad_dock_content_summary_search">搜索</string>
+    <string name="pad_dock_content_summary_xiaoai">超级小爱</string>
+    <string name="pad_dock_spacing_entry_title">尺寸与间距</string>
+    <string name="pad_dock_spacing_summary_compact">紧凑 8 dp</string>
+    <string name="pad_dock_spacing_summary_standard">标准 11 dp</string>
+    <string name="pad_dock_spacing_summary_spacious">宽大 14 dp</string>
+    <string name="pad_dock_spacing_summary_system">留白跟随系统</string>
+    <string name="pad_dock_spacing_summary_offset">偏移 %1$s</string>
+    <string name="pad_dock_floating_status_off">已关闭</string>
+    <string name="pad_dock_floating_status_on_full">已开启 · 全底边</string>
+    <string name="pad_dock_floating_status_on_custom">已开启 · %1$s</string>
+    <string name="pad_dock_floating_enable_pad_first">请先在 Dock 设置中切换为「平板样式 Dock」后再启用应用内悬浮 Dock。</string>
     <string name="pad_dock_floating_trigger_reset">恢复默认</string>
     <string name="pad_dock_floating_trigger_reset_summary">将竖屏与横屏均恢复为全底边触发。</string>
 </resources>

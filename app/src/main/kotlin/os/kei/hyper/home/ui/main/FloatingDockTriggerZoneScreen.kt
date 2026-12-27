@@ -27,10 +27,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -62,6 +60,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -71,14 +70,12 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
-import os.kei.hyper.home.BuildConfig
+import os.kei.hyper.home.LocalKeiHomeQuickNav
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.PadDockOptions
-import os.kei.hyper.home.status.LauncherRuntimeCapabilities
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4BadgePalette
 import os.kei.hyper.home.ui.components.Os4FilterChip
@@ -94,7 +91,9 @@ import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -165,18 +164,12 @@ internal fun formatFloatingTriggerMaskShort(mask: Int): String {
 }
 
 @Composable
-internal fun formatFloatingTriggerEntrySummary(portraitMask: Int, landscapeMask: Int): String {
-  val p = portraitMask and PadDockOptions.FULL_TRIGGER_MASK
-  val l = landscapeMask and PadDockOptions.FULL_TRIGGER_MASK
-  if (p == PadDockOptions.FULL_TRIGGER_MASK && l == PadDockOptions.FULL_TRIGGER_MASK) {
-    return stringResource(R.string.pad_dock_floating_trigger_summary_default)
-  }
-  return stringResource(
+internal fun formatFloatingTriggerEntrySummary(portraitMask: Int, landscapeMask: Int): String =
+  stringResource(
     R.string.pad_dock_floating_trigger_summary_pair,
-    formatFloatingTriggerMaskShort(p),
-    formatFloatingTriggerMaskShort(l),
+    formatFloatingTriggerMaskShort(portraitMask),
+    formatFloatingTriggerMaskShort(landscapeMask),
   )
-}
 
 @Composable
 private fun formatFloatingTriggerRangeReadout(mask: Int): String {
@@ -191,71 +184,18 @@ internal fun FloatingDockTriggerZoneScreen(
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
-  val padState by model.padDock.state.collectAsStateWithLifecycle()
-  val framework by model.framework.collectAsStateWithLifecycle()
-  val runtime by model.homeScreenRuntime.collectAsStateWithLifecycle()
-  val refreshes by model.refreshResults.collectAsStateWithLifecycle()
-  val restarting by model.launcherRestarting.collectAsStateWithLifecycle()
-  val restartFailed by model.launcherRestartFailed.collectAsStateWithLifecycle()
+  val quickNav = LocalKeiHomeQuickNav.current
+  val pad = rememberPadDockScreenState(model, isTabletDevice = false)
+  val padChoice = pad.choice
 
   var selectedOrientation by rememberSaveable { mutableIntStateOf(0) }
   val isLandscapeTab = selectedOrientation == 1
 
-  val inScope = framework.dockGlassInScope()
-  val scopeChecking = framework.desktopScopeChecking()
-  val padChoice = padState.pending ?: padState.saved
-  val now = android.os.SystemClock.elapsedRealtime()
-  val version = BuildConfig.VERSION_CODE.toLong()
-  val launcherNeedsRestart = rememberLauncherNeedsRestart(runtime)
-
-  val padDockSupported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.PAD_DOCK)
-  val padDockFloatingSupported =
-    desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.PAD_DOCK_FLOATING)
-  val floatingAvailable = padDockFloatingSupported != false || launcherNeedsRestart
-  val floatingEnabled = padChoice?.enabled == true && padChoice.floatingDock
-
-  // Keep interactive editing responsive while previous saves coalesce in DesktopSettingSaveQueue.
-  val controlsEnabled = !restarting && floatingEnabled && floatingAvailable && desktopControlEnabled(
-    inScope = inScope,
-    saving = false,
-    unavailable = padState.unavailable,
-    hasSaved = padState.saved != null,
-    supported = if (launcherNeedsRestart) null else padDockSupported,
-    scopeChecking = scopeChecking,
-  )
-
-  val restartReason = padDockRestartReason(
-    padState.saved,
-    runtime,
-    now,
-    version,
-    launcherNeedsRestart,
-    isTabletDevice = false,
-  )
-  val restartNeeded = restartReason != PadDockRestartReason.NONE
-  var lastRestartReason by remember { mutableStateOf(restartReason) }
-  if (restartReason != PadDockRestartReason.NONE) lastRestartReason = restartReason
-  val displayRestartReason = if (restartReason != PadDockRestartReason.NONE) restartReason else lastRestartReason
-  val confirmedBootState = desktopRuntimeReport(runtime, now, version)?.isPadDockBootActive() != null
-  LaunchedEffect(restartNeeded, restarting, confirmedBootState) {
-    if (!restartNeeded && !restarting && confirmedBootState) model.clearLauncherRestartFailure()
-  }
-
-  val padStatus = rememberDesktopOperationStatus(
-    if (framework.readFailed) DesktopFeatureStatus.READ_FAILED
-    else desktopPadDockStatus(
-      padState,
-      runtime,
-      inScope,
-      now,
-      version,
-      scopeChecking,
-      launcherNeedsRestart,
-      isTabletDevice = false,
-    ),
-    padChoice,
-    refreshes[5],
-  )
+  val floatingEnabled = pad.padModeActive && padChoice?.floatingDock == true
+  // Allow turning OFF an already-enabled toggle even if capability later became unavailable.
+  val switchEnabled = pad.padModeActive && pad.liveControlsEnabled &&
+    (pad.floatingAvailable || floatingEnabled)
+  val controlsEnabled = floatingEnabled && pad.liveControlsEnabled && pad.floatingAvailable
 
   val portraitMask = padChoice?.floatingTriggerPortraitMask ?: PadDockOptions.FULL_TRIGGER_MASK
   val landscapeMask = padChoice?.floatingTriggerLandscapeMask ?: PadDockOptions.FULL_TRIGGER_MASK
@@ -303,218 +243,40 @@ internal fun FloatingDockTriggerZoneScreen(
     modifier = modifier.fillMaxWidth().testTag("pad-dock.floating-trigger.screen"),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    if (padChoice != null && !floatingEnabled) {
-      Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
-        Text(
-          text = stringResource(R.string.pad_dock_floating_trigger_enable_first),
-          style = MiuixTheme.textStyles.body2,
-          color = MiuixTheme.colorScheme.onSurfaceSecondary,
-        )
-      }
-    }
-
-    Os4ViewTabs(
-      items = listOf(
-        stringResource(R.string.pad_dock_floating_trigger_portrait),
-        stringResource(R.string.pad_dock_floating_trigger_landscape),
-      ),
-      selectedIndex = selectedOrientation,
-      onSelect = { index ->
-        if (index != selectedOrientation) {
-          dragOwner = 0
-          selectedOrientation = index
-        }
-      },
-      modifier = Modifier.testTag("pad-dock.floating-trigger.tabs"),
+    PadDockSubpageNoticeCard(
+      state = pad,
+      enablePadFirstRes = R.string.pad_dock_floating_enable_pad_first,
+      onOpenDockSettings = quickNav.openDockRoot,
     )
 
-    Card(
-      modifier = Modifier.fillMaxWidth().os4ContentSize(),
-      insideMargin = PaddingValues(16.dp),
-    ) {
-      Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-      ) {
-        val activeSegments = Integer.bitCount(activeMask)
-        val coveragePercent = activeSegments * 10
-        val dark = LocalKeiHomeDarkTheme.current
-        val accent = os4ReadableAccent(MiuixTheme.colorScheme.primary, dark)
-        val badgeColor = if (activeMask == 0) MiuixTheme.colorScheme.onSurfaceSecondary else accent
-        val badgeText = if (activeMask == 0) {
-          stringResource(R.string.pad_dock_floating_trigger_preset_off)
-        } else {
-          stringResource(R.string.pad_dock_floating_trigger_coverage_pct, coveragePercent)
-        }
-
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.SpaceBetween,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-          ) {
-            Text(
-              text = stringResource(R.string.pad_dock_floating_trigger_preview_title),
-              style = MiuixTheme.textStyles.subtitle,
-              fontWeight = FontWeight.SemiBold,
-              color = MiuixTheme.colorScheme.onSurface,
-            )
-            Text(
-              text = formatFloatingTriggerRangeReadout(activeMask),
-              style = MiuixTheme.textStyles.body2.copy(fontFeatureSettings = "tnum"),
-              color = if (activeMask == 0) {
-                MiuixTheme.colorScheme.onSurfaceSecondary
-              } else {
-                accent
-              },
-              modifier = Modifier.testTag("pad-dock.floating-trigger.range"),
-            )
-          }
-          Spacer(Modifier.width(8.dp))
-          Box(
-            modifier = Modifier
-              .clip(RoundedCornerShape(10.dp))
-              .background(badgeColor.copy(alpha = if (dark) 0.18f else 0.11f))
-              .border(0.5.dp, badgeColor.copy(alpha = if (dark) 0.24f else 0.22f), RoundedCornerShape(10.dp))
-              .padding(horizontal = 10.dp, vertical = 4.dp),
-          ) {
-            Text(
-              text = badgeText,
-              style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
-              fontWeight = FontWeight.SemiBold,
-              color = badgeColor,
-              maxLines = 1,
-            )
-          }
-        }
-
-        // Physical bottom-edge mapping is always left-to-right (bit 0 = physical left, bit 9 = right).
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-          FloatingTriggerPhonePreview(
-            mask = activeMask,
-            isLandscape = isLandscapeTab,
-            enabled = controlsEnabled,
-            canStartDrag = { dragOwner == 0 || dragOwner == 1 },
-            onPreview = { onDragPreview(1, it) },
-            onCommit = { onDragCommit(1, it) },
-            onCancel = { onDragCancel(1) },
-          )
-
-          Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            FloatingTriggerSegmentBar(
-              mask = activeMask,
-              isLandscape = isLandscapeTab,
-              enabled = controlsEnabled,
-              canStartDrag = { dragOwner == 0 || dragOwner == 2 },
-              onPreview = { onDragPreview(2, it) },
-              onCommit = { onDragCommit(2, it) },
-              onCancel = { onDragCancel(2) },
-            )
-          }
-        }
-
-        Text(
-          text = stringResource(R.string.pad_dock_floating_trigger_drag_hint),
-          style = MiuixTheme.textStyles.footnote1,
-          color = MiuixTheme.colorScheme.onSurfaceSecondary,
-        )
-      }
-    }
-
-    Card(
-      modifier = Modifier.fillMaxWidth().os4ContentSize(),
-      insideMargin = PaddingValues(0.dp),
-    ) {
-      Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-      ) {
-        Text(
-          text = stringResource(R.string.pad_dock_floating_trigger_presets_title),
-          style = MiuixTheme.textStyles.subtitle,
-          fontWeight = FontWeight.SemiBold,
-          color = MiuixTheme.colorScheme.onSurface,
-        )
-        FlowRow(
-          modifier = Modifier.fillMaxWidth(),
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-          TRIGGER_PRESET_ITEMS.forEach { preset ->
-            Os4FilterChip(
-              label = stringResource(preset.labelRes),
-              selected = activeMask == preset.mask,
-              enabled = controlsEnabled,
-              onClick = {
-                dragOwner = 0
-                draftMask = preset.mask
-                commitMask(preset.mask)
-              },
-              accent = if (preset.mask == 0) Os4BadgePalette.Warning else MiuixTheme.colorScheme.primary,
-              modifier = Modifier.testTag("pad-dock.floating-trigger.preset.${preset.tag}"),
-            )
-          }
-        }
-      }
-
+    Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
+      SwitchPreference(
+        title = stringResource(R.string.pad_dock_floating_title),
+        summary = stringResource(
+          if (!pad.scopeChecking && !pad.floatingAvailable) R.string.pad_dock_floating_unavailable
+          else R.string.pad_dock_floating_summary,
+        ),
+        checked = floatingEnabled,
+        enabled = switchEnabled,
+        onCheckedChange = model::setPadDockFloating,
+        modifier = Modifier.testTag("pad-dock.floating-dock"),
+      )
+      DesktopSettingProgress(pad.status, tag = "desktop.feature.pad-dock.trigger.progress")
       Os4AnimatedVisibility(
-        visible = bothOrientationsOff,
-        label = "floating-trigger-both-off",
-      ) {
-        Column {
-          Os4InsetDivider(start = 16.dp)
-          Text(
-            text = stringResource(R.string.pad_dock_floating_trigger_both_off_note),
-            style = MiuixTheme.textStyles.footnote1,
-            color = os4ReadableAccent(Os4BadgePalette.Warning, LocalKeiHomeDarkTheme.current),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-          )
-        }
-      }
-
-      Os4AnimatedVisibility(
-        visible = hasCustomTrigger,
-        label = "floating-trigger-reset",
-      ) {
-        Column {
-          Os4InsetDivider(start = 16.dp)
-          BasicComponent(
-            title = stringResource(R.string.pad_dock_floating_trigger_reset),
-            summary = stringResource(R.string.pad_dock_floating_trigger_reset_summary),
-            enabled = controlsEnabled,
-            onClick = {
-              dragOwner = 0
-              draftMask = PadDockOptions.FULL_TRIGGER_MASK
-              model.padDock.resetFloatingTriggerMasks()
-            },
-            modifier = Modifier.testTag("pad-dock.floating-trigger.reset"),
-          )
-        }
-      }
-
-      if (!restartNeeded) {
-        DesktopSettingProgress(padStatus, tag = "desktop.feature.pad-dock.trigger.progress")
-      }
-
-      Os4AnimatedVisibility(
-        visible = (restartNeeded || restarting || restartFailed) && inScope,
+        visible = (pad.restartNeeded || pad.restarting || pad.restartFailed) && pad.inScope,
         label = "floating-trigger-restart-banner",
       ) {
         DockRestartBanner(
-          summaryRes = padDockRestartSummaryRes(displayRestartReason, restartFailed),
-          restarting = restarting,
-          restartFailed = restartFailed,
-          actionEnabled = !restarting && !padState.saving,
+          summaryRes = padDockRestartSummaryRes(pad.displayRestartReason, pad.restartFailed),
+          restarting = pad.restarting,
+          restartFailed = pad.restartFailed,
+          actionEnabled = !pad.restarting && !pad.padState.saving,
           onRestart = model::restartLauncherForDock,
           onOpenAppInfo = { openLauncherAppInfo(context) },
         )
       }
-
       Os4AnimatedVisibility(
-        visible = padState.failed && inScope,
+        visible = pad.padState.failed && pad.inScope,
         label = "floating-trigger-retry",
       ) {
         Column {
@@ -522,12 +284,209 @@ internal fun FloatingDockTriggerZoneScreen(
           BasicComponent(
             title = stringResource(R.string.launcher_labels_retry),
             titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
-            enabled = !scopeChecking && !restarting && !padState.saving,
+            enabled = !pad.scopeChecking && !pad.restarting && !pad.padState.saving,
             onClick = {
-              padState.pending?.let(model.padDock::save) ?: model.readPadDockSettings()
+              pad.padState.pending?.let(model.padDock::save) ?: model.readPadDockSettings()
             },
             modifier = Modifier.testTag("pad-dock.floating-trigger.retry"),
           )
+        }
+      }
+    }
+
+    Os4AnimatedVisibility(
+      visible = floatingEnabled,
+      label = "floating-trigger-editor",
+    ) {
+      Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        SmallTitle(
+          text = stringResource(R.string.pad_dock_floating_trigger_title),
+          modifier = Modifier.semantics { heading() },
+        )
+        Os4ViewTabs(
+          items = listOf(
+            stringResource(R.string.pad_dock_floating_trigger_portrait),
+            stringResource(R.string.pad_dock_floating_trigger_landscape),
+          ),
+          selectedIndex = selectedOrientation,
+          onSelect = { index ->
+            if (index != selectedOrientation) {
+              dragOwner = 0
+              selectedOrientation = index
+            }
+          },
+          modifier = Modifier.testTag("pad-dock.floating-trigger.tabs"),
+        )
+
+        Card(
+          modifier = Modifier.fillMaxWidth().os4ContentSize(),
+          insideMargin = PaddingValues(16.dp),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            val activeSegments = Integer.bitCount(activeMask)
+            val coveragePercent = activeSegments * 10
+            val dark = LocalKeiHomeDarkTheme.current
+            val accent = os4ReadableAccent(MiuixTheme.colorScheme.primary, dark)
+            val badgeColor = if (activeMask == 0) MiuixTheme.colorScheme.onSurfaceSecondary else accent
+            val badgeText = if (activeMask == 0) {
+              stringResource(R.string.pad_dock_floating_trigger_preset_off)
+            } else {
+              stringResource(R.string.pad_dock_floating_trigger_coverage_pct, coveragePercent)
+            }
+
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+              ) {
+                Text(
+                  text = stringResource(R.string.pad_dock_floating_trigger_preview_title),
+                  style = MiuixTheme.textStyles.subtitle,
+                  fontWeight = FontWeight.SemiBold,
+                  color = MiuixTheme.colorScheme.onSurface,
+                )
+                Text(
+                  text = formatFloatingTriggerRangeReadout(activeMask),
+                  style = MiuixTheme.textStyles.body2.copy(fontFeatureSettings = "tnum"),
+                  color = if (activeMask == 0) {
+                    MiuixTheme.colorScheme.onSurfaceSecondary
+                  } else {
+                    accent
+                  },
+                  modifier = Modifier.testTag("pad-dock.floating-trigger.range"),
+                )
+              }
+              Spacer(Modifier.width(8.dp))
+              Box(
+                modifier = Modifier
+                  .clip(RoundedCornerShape(10.dp))
+                  .background(badgeColor.copy(alpha = if (dark) 0.18f else 0.11f))
+                  .border(0.5.dp, badgeColor.copy(alpha = if (dark) 0.24f else 0.22f), RoundedCornerShape(10.dp))
+                  .padding(horizontal = 10.dp, vertical = 4.dp),
+              ) {
+                Text(
+                  text = badgeText,
+                  style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                  fontWeight = FontWeight.SemiBold,
+                  color = badgeColor,
+                  maxLines = 1,
+                )
+              }
+            }
+
+            // Physical bottom-edge mapping is always left-to-right (bit 0 = physical left, bit 9 = right).
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+              FloatingTriggerPhonePreview(
+                mask = activeMask,
+                isLandscape = isLandscapeTab,
+                enabled = controlsEnabled,
+                canStartDrag = { dragOwner == 0 || dragOwner == 1 },
+                onPreview = { onDragPreview(1, it) },
+                onCommit = { onDragCommit(1, it) },
+                onCancel = { onDragCancel(1) },
+              )
+
+              Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                FloatingTriggerSegmentBar(
+                  mask = activeMask,
+                  isLandscape = isLandscapeTab,
+                  enabled = controlsEnabled,
+                  canStartDrag = { dragOwner == 0 || dragOwner == 2 },
+                  onPreview = { onDragPreview(2, it) },
+                  onCommit = { onDragCommit(2, it) },
+                  onCancel = { onDragCancel(2) },
+                )
+              }
+            }
+
+            Text(
+              text = stringResource(R.string.pad_dock_floating_trigger_drag_hint),
+              style = MiuixTheme.textStyles.footnote1,
+              color = MiuixTheme.colorScheme.onSurfaceSecondary,
+            )
+          }
+        }
+
+        Card(
+          modifier = Modifier.fillMaxWidth().os4ContentSize(),
+          insideMargin = PaddingValues(0.dp),
+        ) {
+          Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Text(
+              text = stringResource(R.string.pad_dock_floating_trigger_presets_title),
+              style = MiuixTheme.textStyles.subtitle,
+              fontWeight = FontWeight.SemiBold,
+              color = MiuixTheme.colorScheme.onSurface,
+            )
+            FlowRow(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              TRIGGER_PRESET_ITEMS.forEach { preset ->
+                Os4FilterChip(
+                  label = stringResource(preset.labelRes),
+                  selected = activeMask == preset.mask,
+                  enabled = controlsEnabled,
+                  onClick = {
+                    dragOwner = 0
+                    draftMask = preset.mask
+                    commitMask(preset.mask)
+                  },
+                  accent = if (preset.mask == 0) Os4BadgePalette.Warning else MiuixTheme.colorScheme.primary,
+                  modifier = Modifier.testTag("pad-dock.floating-trigger.preset.${preset.tag}"),
+                )
+              }
+            }
+          }
+
+          Os4AnimatedVisibility(
+            visible = bothOrientationsOff,
+            label = "floating-trigger-both-off",
+          ) {
+            Column {
+              Os4InsetDivider(start = 16.dp)
+              Text(
+                text = stringResource(R.string.pad_dock_floating_trigger_both_off_note),
+                style = MiuixTheme.textStyles.footnote1,
+                color = os4ReadableAccent(Os4BadgePalette.Warning, LocalKeiHomeDarkTheme.current),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+              )
+            }
+          }
+
+          Os4AnimatedVisibility(
+            visible = hasCustomTrigger,
+            label = "floating-trigger-reset",
+          ) {
+            Column {
+              Os4InsetDivider(start = 16.dp)
+              BasicComponent(
+                title = stringResource(R.string.pad_dock_floating_trigger_reset),
+                summary = stringResource(R.string.pad_dock_floating_trigger_reset_summary),
+                enabled = controlsEnabled,
+                onClick = {
+                  dragOwner = 0
+                  draftMask = PadDockOptions.FULL_TRIGGER_MASK
+                  model.padDock.resetFloatingTriggerMasks()
+                },
+                modifier = Modifier.testTag("pad-dock.floating-trigger.reset"),
+              )
+            }
+          }
         }
       }
     }

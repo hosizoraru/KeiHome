@@ -2,7 +2,6 @@
 <resources>
     <string name="dock_glass_title">Dockのガラス背景</string>
     <string name="dock_glass_summary">Dockにホーム画面の標準ガラス背景を使用します。マテリアルの外観はシステムに従います。</string>
-    <string name="dock_glass_pending">ホーム画面への設定の反映を待っています…</string>
     <string name="dock_glass_corner_title">Dockの角の形状</string>
     <string name="dock_glass_corner_summary">Dock背景の角の形状を選びます。</string>
     <string name="dock_glass_corner_recents_summary">標準の「最近のタスク」カードの角に合わせます。</string>
@@ -86,7 +85,6 @@
     <string name="pad_dock_floating_unavailable">現在のホーム画面バージョンはアプリ内フローティングDockに対応していません。</string>
     <string name="pad_dock_floating_trigger_title">トリガー領域</string>
     <string name="pad_dock_floating_trigger_summary">縦向き・横向きごとに下端のスワイプ反応範囲を設定します。</string>
-    <string name="pad_dock_floating_trigger_summary_default">縦・横とも下端全体（既定）</string>
     <string name="pad_dock_floating_trigger_summary_pair">縦: %1$s · 横: %2$s</string>
     <string name="pad_dock_floating_trigger_portrait">縦向き</string>
     <string name="pad_dock_floating_trigger_landscape">横向き</string>
@@ -110,7 +108,26 @@
     <string name="pad_dock_floating_trigger_state_enabled">有効</string>
     <string name="pad_dock_floating_trigger_state_disabled">無効</string>
     <string name="pad_dock_floating_trigger_both_off_note">縦向き・横向きとも無効になっています。いずれかの区間を有効にするまでアプリ内の上スワイプではフローティングDockは表示されません。</string>
-    <string name="pad_dock_floating_trigger_enable_first">前の画面で「アプリ内フローティング Dock」をオンにしてから設定してください。</string>
+    <string name="pad_dock_content_entry_title">内容とショートカット</string>
+    <string name="pad_dock_content_entry_summary">最近使ったアプリ数、空時の幅調整、左側のショートカットを設定します。</string>
+    <string name="pad_dock_content_recent_group">最近使ったアプリ</string>
+    <string name="pad_dock_content_shortcuts_group">左側のショートカット</string>
+    <string name="pad_dock_content_enable_pad_first">これらの項目を調整するには、Dock設定でスタイルを「Padスタイル Dock」に切り替えてください。</string>
+    <string name="pad_dock_content_summary_recent">履歴 %1$s</string>
+    <string name="pad_dock_content_summary_recent_off">履歴なし</string>
+    <string name="pad_dock_content_summary_empty_fallback">空時は拡張</string>
+    <string name="pad_dock_content_summary_search">検索</string>
+    <string name="pad_dock_content_summary_xiaoai">XiaoAi</string>
+    <string name="pad_dock_spacing_entry_title">サイズと間隔</string>
+    <string name="pad_dock_spacing_summary_compact">コンパクト 8 dp</string>
+    <string name="pad_dock_spacing_summary_standard">標準 11 dp</string>
+    <string name="pad_dock_spacing_summary_spacious">ゆったり 14 dp</string>
+    <string name="pad_dock_spacing_summary_system">余白はシステム準拠</string>
+    <string name="pad_dock_spacing_summary_offset">位置 %1$s</string>
+    <string name="pad_dock_floating_status_off">オフ</string>
+    <string name="pad_dock_floating_status_on_full">オン · 下端全体</string>
+    <string name="pad_dock_floating_status_on_custom">オン · %1$s</string>
+    <string name="pad_dock_floating_enable_pad_first">アプリ内フローティングDockを使うには、Dock設定でスタイルを「Padスタイル Dock」に切り替えてください。</string>
     <string name="pad_dock_floating_trigger_reset">既定に戻す</string>
     <string name="pad_dock_floating_trigger_reset_summary">縦向き・横向きとも下端全体のトリガーに戻します。</string>
 </resources>

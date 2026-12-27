@@ -110,9 +110,17 @@ three-phase continuation uses the original native return PC and stack map;
 only primitive mode/eligibility values leave the managed call. Task-radius
 observers replay the original frame load or return instruction; they retain
 only raw numeric bits and never call a controller themselves. The copied
-render configuration is 456 bytes, mode configuration is 72 bytes, and the complete
-payload is 4,168 bytes. The executable mapping rounds that bounded payload up to
+render configuration is 480 bytes, mode configuration is 72 bytes, and the complete
+payload is 4,752 bytes. The executable mapping rounds that bounded payload up to
 the host page size; this uses two pages on a 4 KiB system.
+
+On HyperOS 4.1 Home 1029, 1032, 1036 and 1383, folder animations on pages
+with at most four items can freeze the Hotseat into a snapshot that clips the
+Dock’s ±12 dp overflow. When Dock Glass is enabled, an optional branch uses
+the launcher’s clear path to drop stale snapshots and keep the Hotseat live.
+Workspace snapshots and disabled behavior stay stock. Ambiguous or unreachable
+sites leave the mandatory hooks intact. The install log reports
+`folder_snapshot=0` when the branch is absent or skipped.
 
 The render bridge is a call-free leaf with a fully checked young-space arena:
 400 bytes for Recents soft glass plus a 16-byte native child key when eligible,

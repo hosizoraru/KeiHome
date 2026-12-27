@@ -98,7 +98,12 @@ preference application, and performance require separate AVD acceptance.
 The ownership suite also executes both native task-radius return observation and
 the inlined flight-radius join against linked production instructions. It checks
 exact primitive writes, native frame-load replay, ownership counters, preserved
-registers, and tail transfers. Config: 456 bytes; copied payload: 4,512 bytes.
+registers, and tail transfers. The config is 480 bytes and the copied payload is 4,752 bytes.
+The optional folder branch keeps sparse-page Hotseat glass live when enabled.
+Unicorn checks all 96 policy, boolean and NZCV combinations. Run
+`python3 scripts/tests/run_host_cpp_tests.py --filter dock_glass_folder_snapshot`
+for synthetic resolver mutations. The same test binary accepts a `libapp.so`
+path to check the real site and reject a mutated or duplicated controller.
 
 The render suite also executes the native unlock wrapper construction against
 linked production instructions. It checks the 48-byte widget, source-owned

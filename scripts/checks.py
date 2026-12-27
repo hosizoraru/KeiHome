@@ -202,7 +202,8 @@ GROUPS = {
         "NativeThemeApplyWindowTest", "NativeThemeIntentRoutingTest", "PadThemeDetailBridgeTest",
         "NativeImportReceiptRetriesTest")),
     "ai-hd-icon": ("jvm", "AI HD icon eligibility, upscaler runtime contracts and published pack enhancement", (
-        "AiHdIconModelTest", "PublishedAiHdPackEnhancementTest", "ThemeAiIconUpscalerTest")),
+        "AiHdIconModelTest", "AiHdIconServiceAvailabilityTest",
+        "PublishedAiHdPackEnhancementTest", "ThemeAiIconUpscalerTest")),
     "ui-about": ("device", "Fixed About copy action, scrolling and hero semantics", (
         UI + "AboutCopyUiTest",)),
     "ui-settings-search": ("device", "Settings search, preview placement and persistence", (

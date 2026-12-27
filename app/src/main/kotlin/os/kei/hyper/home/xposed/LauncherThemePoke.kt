@@ -101,17 +101,26 @@ internal object LauncherThemePoke {
   fun restart(launcherUid: Int, userId: Int, reason: String, stillDue: () -> Boolean): String {
     if (launcherUid < 0) return "no-launcher-uid"
     val uid = userId * PER_USER_RANGE + launcherUid % PER_USER_RANGE
-    val ams = service
-      .invoke(null, "activity") ?: return "no-ams"
-    val loader = ams.javaClass.classLoader
-    val internal = Class.forName("android.app.ActivityManagerInternal", false, loader)
-    val service = Class.forName("com.android.server.LocalServices", false, loader)
-      .getMethod("getService", Class::class.java).invoke(null, internal) ?: return "no-ami"
-    val kill = internal.getMethod("killProcess", String::class.java, Int::class.javaPrimitiveType, String::class.java)
     // Service lookups can overlap wake-up. Check immediately before dispatch.
     if (!stillDue()) return "deferred-screen-transition"
-    kill.invoke(service, LAUNCHER, uid, reason)
-    return "restarted uid=$uid"
+    val killed = killProcess(LAUNCHER, uid, reason) ?: return "no-ami"
+    return if (killed) "restarted uid=$uid" else "no-ams"
+  }
+
+  /**
+   * Ends [processName] for [uid] via `ActivityManagerInternal.killProcess`.
+   * Takes the ActivityManager lock; call only from a worker thread that holds no system lock.
+   * Returns `true` if invoked, `false` if AMS was unavailable, or `null` if AMI was unavailable.
+   */
+  fun killProcess(processName: String, uid: Int, reason: String): Boolean? {
+    val ams = service.invoke(null, "activity") ?: return false
+    val loader = ams.javaClass.classLoader
+    val internal = Class.forName("android.app.ActivityManagerInternal", false, loader)
+    val ami = Class.forName("com.android.server.LocalServices", false, loader)
+      .getMethod("getService", Class::class.java).invoke(null, internal) ?: return null
+    val kill = internal.getMethod("killProcess", String::class.java, Int::class.javaPrimitiveType, String::class.java)
+    kill.invoke(ami, processName, uid, reason)
+    return true
   }
 
   private const val PER_USER_RANGE = 100_000

@@ -1,11 +1,13 @@
 package os.kei.hyper.home.xposed
 
+import android.app.ActivityManager
 import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.ServiceConnection
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Binder
 import android.os.Bundle
@@ -15,6 +17,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import java.io.File
+import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
@@ -29,6 +32,121 @@ import os.kei.hyper.home.data.AiHdIconEnvironmentSnapshot
 import os.kei.hyper.home.data.NavigationBackdropPreferences
 import os.kei.hyper.home.status.AiHdIconProtocol
 import os.kei.hyper.home.status.RuntimeStatusInbox
+
+/**
+ * Safely recycles ThemeManager's isolated `IMiuiModIcon` worker process
+ * (`com.android.thememanager.aiicon`) without ever touching the main `com.android.thememanager`
+ * process, and formats OEM `genAIHDIcon` return codes into structured diagnostic details.
+ */
+internal object AiHdIconWorkerRecovery {
+  internal data class WorkerTarget(
+    val processName: String,
+    val uid: Int,
+  )
+
+  internal data class RecycleResult(
+    val processName: String,
+    val uid: Int,
+    val killedPid: Int?,
+  )
+
+  internal fun isIsolatedWorkerProcess(
+    processName: String?,
+    hostPackage: String = ThemeIconImportRuntime.PACKAGE_NAME,
+  ): Boolean {
+    if (processName.isNullOrBlank() || processName == hostPackage) return false
+    return processName.startsWith("$hostPackage.") || processName.startsWith("$hostPackage:")
+  }
+
+  internal fun summarizeBackfillFailure(
+    failureCodes: Map<Int, Int>,
+    firstException: String?,
+    failedCount: Int,
+  ): String? {
+    if (failedCount <= 0) return null
+    if (failureCodes.isEmpty()) {
+      return firstException?.takeIf { it.isNotBlank() }
+    }
+    if (failureCodes.size == 1) {
+      return when (val code = failureCodes.keys.single()) {
+        -1 -> AiHdIconProtocol.DETAIL_SERVICE_UNINITIALIZED
+        -2 -> AiHdIconProtocol.DETAIL_MODEL_INFERENCE_FAILED
+        else -> "${AiHdIconProtocol.DETAIL_PREFIX_CODE}$code"
+      }
+    }
+    val ordered = failureCodes.entries
+      .sortedWith(compareByDescending<Map.Entry<Int, Int>> { it.value }.thenBy { it.key })
+      .joinToString(",") { "${it.key}x${it.value}" }
+    return "${AiHdIconProtocol.DETAIL_PREFIX_CODES}$ordered"
+  }
+
+  internal fun resolveIsolatedWorker(context: Context): WorkerTarget? = runCatching {
+    val identity = Binder.clearCallingIdentity()
+    try {
+      val serviceInfo = context.packageManager.resolveService(
+        Intent(AiHdIconSystemRuntime.MOD_ICON_SERVICE_ACTION)
+          .setPackage(ThemeIconImportRuntime.PACKAGE_NAME),
+        PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DIRECT_BOOT_UNAWARE.toLong()),
+      )?.serviceInfo ?: return@runCatching null
+      val processName = serviceInfo.processName
+      if (!isIsolatedWorkerProcess(processName, ThemeIconImportRuntime.PACKAGE_NAME)) {
+        return@runCatching null
+      }
+      WorkerTarget(processName = processName, uid = serviceInfo.applicationInfo.uid)
+    } finally {
+      Binder.restoreCallingIdentity(identity)
+    }
+  }.getOrNull()
+
+  internal fun recycleModIconWorker(
+    context: Context,
+    reason: String,
+    onWarn: (String) -> Unit = {},
+  ): RecycleResult? = runCatching {
+    val identity = Binder.clearCallingIdentity()
+    try {
+      val target = resolveIsolatedWorker(context) ?: return@runCatching null
+      val runningPid = findRunningProcessPid(context, target.processName, target.uid)
+      if (runningPid == null) {
+        return@runCatching RecycleResult(processName = target.processName, uid = target.uid, killedPid = null)
+      }
+      val killed = LauncherThemePoke.killProcess(target.processName, target.uid, reason)
+      if (killed != true) {
+        onWarn("Could not recycle ${target.processName} (pid=$runningPid): ActivityManagerInternal unavailable")
+        return@runCatching null
+      }
+      RecycleResult(processName = target.processName, uid = target.uid, killedPid = runningPid)
+    } finally {
+      Binder.restoreCallingIdentity(identity)
+    }
+  }.onFailure { failure ->
+    onWarn("Failed to recycle AI HD icon worker: ${failure.javaClass.simpleName}: ${failure.message}")
+  }.getOrNull()
+
+  internal fun awaitProcessExited(
+    context: Context,
+    processName: String,
+    uid: Int,
+    oldPid: Int,
+    timeoutMs: Long = 1_200L,
+    accepting: () -> Boolean,
+  ): Boolean {
+    val deadline = SystemClock.elapsedRealtime() + timeoutMs
+    while (accepting() && !Thread.currentThread().isInterrupted) {
+      val currentPid = findRunningProcessPid(context, processName, uid)
+      if (currentPid == null || currentPid != oldPid) return true
+      val remaining = deadline - SystemClock.elapsedRealtime()
+      if (remaining <= 0L) return false
+      Thread.sleep(minOf(80L, remaining))
+    }
+    return false
+  }
+
+  private fun findRunningProcessPid(context: Context, processName: String, uid: Int): Int? = runCatching {
+    val am = context.getSystemService(ActivityManager::class.java) ?: return@runCatching null
+    am.runningAppProcesses?.firstOrNull { it.processName == processName && it.uid == uid }?.pid
+  }.getOrNull()
+}
 
 /**
  * Signed ordered-broadcast controller hosted in `system_server` for AI HD Icon diagnostics,
@@ -51,16 +169,58 @@ internal class AiHdIconControlReceiver(
   private val epoch = AtomicLong()
   private val workerLock = Any()
   private var activeWorker: Thread? = null
+  @Volatile private var activeRegistration: Registration? = null
   private val lifecycle = RestartableMonitor<Registration>(::createWorker, onFailure)
 
   @Synchronized fun start(context: Context, handler: Handler) {
-    lifecycle.start(Registration(context, handler, epoch.get()))
+    val registration = Registration(context, handler, epoch.get())
+    activeRegistration = registration
+    lifecycle.start(registration)
+    postServiceProbe(registration)
   }
 
   @Synchronized fun stop() {
     epoch.incrementAndGet()
+    activeRegistration = null
     synchronized(workerLock) { activeWorker?.interrupt() }
     lifecycle.stop()
+  }
+
+  /** Requests an asynchronous service-availability probe on the lock-free control handler. */
+  fun requestServiceProbe() {
+    val registration = activeRegistration ?: return
+    postServiceProbe(registration)
+  }
+
+  /** Requests an asynchronous recycle of the isolated `.aiicon` worker if idle. */
+  fun requestWorkerRecycle(reason: String) {
+    val registration = activeRegistration ?: return
+    registration.handler.post {
+      if (epoch.get() != registration.epoch) return@post
+      val busy = synchronized(workerLock) { activeWorker?.isAlive == true }
+      if (busy) return@post
+      runActive {
+        if (epoch.get() != registration.epoch) return@runActive
+        val recycled = AiHdIconWorkerRecovery.recycleModIconWorker(
+          context = registration.context,
+          reason = reason,
+          onWarn = { onLog(Log.WARN, it) },
+        )
+        if (recycled?.killedPid != null) {
+          onLog(Log.INFO, "Recycled AI HD icon worker ${recycled.processName} (pid=${recycled.killedPid}): $reason")
+        }
+      }
+    }
+  }
+
+  private fun postServiceProbe(registration: Registration) {
+    registration.handler.post {
+      if (epoch.get() != registration.epoch) return@post
+      runActive {
+        if (epoch.get() != registration.epoch) return@runActive
+        runtime.ensureServiceAvailabilityProbed(registration.context)
+      }
+    }
   }
 
   fun awaitStopped(deadlineNanos: Long): Boolean {
@@ -95,7 +255,7 @@ internal class AiHdIconControlReceiver(
             if (!accepting()) return@runActive
             when (op) {
               AiHdIconProtocol.OP_QUERY_STATUS -> handleQueryStatus(context, this)
-              AiHdIconProtocol.OP_RESET_FEATURE_CACHE -> handleResetFeatureCache(this)
+              AiHdIconProtocol.OP_RESET_FEATURE_CACHE -> handleResetFeatureCache(context, intent, this)
               AiHdIconProtocol.OP_DELETE_APPS -> handleDeleteApps(context, intent, this, ::accepting)
               AiHdIconProtocol.OP_GENERATE_APPS -> dispatchAsync(context, intent, op, this, ::accepting)
               AiHdIconProtocol.OP_SYNC_SYSTEM_ICONS -> dispatchAsync(context, intent, op, this, ::accepting)
@@ -145,10 +305,27 @@ internal class AiHdIconControlReceiver(
     }
   }
 
-  private fun handleResetFeatureCache(receiver: BroadcastReceiver) {
+  private fun handleResetFeatureCache(context: Context, intent: Intent, receiver: BroadcastReceiver) {
     val identity = Binder.clearCallingIdentity()
     try {
+      if (intent.hasExtra(AiHdIconProtocol.EXTRA_UNLOCK_REQUESTED)) {
+        runtime.applyRequestedUnlock(intent.getBooleanExtra(AiHdIconProtocol.EXTRA_UNLOCK_REQUESTED, false))
+      }
       runtime.resetIconCustomizerCache()
+      val busy = synchronized(workerLock) { activeWorker?.isAlive == true }
+      if (!busy) {
+        val recycled = AiHdIconWorkerRecovery.recycleModIconWorker(
+          context = context,
+          reason = "KeiHome AI HD icon unlock state changed",
+          onWarn = { onLog(Log.WARN, it) },
+        )
+        if (recycled?.killedPid != null) {
+          onLog(
+            Log.INFO,
+            "Recycled AI HD icon worker ${recycled.processName} (pid=${recycled.killedPid}) after feature cache reset",
+          )
+        }
+      }
       receiver.resultCode = AiHdIconProtocol.RESULT_OK
     } finally {
       Binder.restoreCallingIdentity(identity)
@@ -263,12 +440,14 @@ internal class AiHdIconControlReceiver(
               }
             } catch (failure: Throwable) {
               if (failure !is InterruptedException) onFailure(failure)
-              deliverDone(
-                context = context,
-                requestId = requestId!!,
-                ok = false,
-                detail = failure.message ?: failure.javaClass.simpleName,
-              )
+              if (accepting()) {
+                deliverDone(
+                  context = context,
+                  requestId = requestId!!,
+                  ok = false,
+                  detail = failure.message ?: failure.javaClass.simpleName,
+                )
+              }
             } finally {
               Binder.restoreCallingIdentity(identity)
               synchronized(workerLock) {
@@ -304,74 +483,178 @@ internal class AiHdIconControlReceiver(
     accepting: () -> Boolean,
   ) {
     if (packages.isEmpty()) {
-      deliverDone(context, requestId, ok = true, snapshot = runtime.probeEnvironment(context))
+      if (accepting()) deliverDone(context, requestId, ok = true, snapshot = runtime.probeEnvironment(context))
       return
-    }
-    val binderRef = AtomicReference<IBinder?>()
-    val boundLatch = CountDownLatch(1)
-    val connection = object : ServiceConnection {
-      override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-        binderRef.set(service)
-        boundLatch.countDown()
-      }
-
-      override fun onServiceDisconnected(name: ComponentName?) {
-        binderRef.set(null)
-      }
-
-      override fun onNullBinding(name: ComponentName?) {
-        boundLatch.countDown()
-      }
     }
     val bindIntent = Intent(AiHdIconSystemRuntime.MOD_ICON_SERVICE_ACTION)
       .setPackage(ThemeIconImportRuntime.PACKAGE_NAME)
-    var bound = false
+    val canRecycleWorker = AiHdIconWorkerRecovery.resolveIsolatedWorker(context) != null
+
+    var recycledWorker = false
     var succeeded = 0
     var skipped = 0
     var failed = 0
     val generatedPackages = ArrayList<String>()
     val skippedPackages = ArrayList<String>()
-    try {
-      bound = context.bindService(bindIntent, Context.BIND_AUTO_CREATE, Executor { it.run() }, connection)
-      if (!bound || !boundLatch.await(8L, TimeUnit.SECONDS)) {
-        deliverDone(context, requestId, ok = false, detail = "Failed to bind ThemeManager IMiuiModIcon service")
-        return
-      }
-      val rawBinder = binderRef.get()
-      if (rawBinder == null) {
-        deliverDone(context, requestId, ok = false, detail = "ThemeManager IMiuiModIcon returned null binder")
-        return
-      }
-      val stubClass = Class.forName("com.miui.icon.IMiuiModIcon\$Stub")
-      val asInterface = stubClass.getMethod("asInterface", IBinder::class.java)
-      val service = asInterface.invoke(null, rawBinder)
-        ?: error("IMiuiModIcon.Stub.asInterface returned null")
-      val genMethod = service.javaClass.getMethod("genAIHDIcon", String::class.java)
+    val failureCodes = LinkedHashMap<Int, Int>()
+    var firstException: String? = null
 
-      packages.forEachIndexed { index, pkg ->
-        if (!accepting() || Thread.currentThread().isInterrupted) {
-          throw InterruptedException("AI HD icon generation cancelled")
+    attemptLoop@ while (true) {
+      if (!accepting() || Thread.currentThread().isInterrupted) {
+        throw InterruptedException("AI HD icon generation cancelled")
+      }
+      succeeded = 0
+      skipped = 0
+      failed = 0
+      generatedPackages.clear()
+      skippedPackages.clear()
+      failureCodes.clear()
+      firstException = null
+
+      val binderRef = AtomicReference<IBinder?>()
+      val boundLatch = CountDownLatch(1)
+      val connection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
+          binderRef.set(service)
+          boundLatch.countDown()
         }
-        deliverProgress(context, requestId, AiHdIconProtocol.OP_GENERATE_APPS, index, packages.size, pkg)
-        val resultCode = runCatching { (genMethod.invoke(service, pkg) as? Int) ?: -1 }
-          .onFailure { onLog(Log.WARN, "genAIHDIcon($pkg) failed: ${it.message}") }
-          .getOrDefault(-1)
-        when (resultCode) {
-          0 -> {
-            succeeded++
-            generatedPackages.add(pkg)
-          }
-          -3 -> {
-            skipped++ // OEM MiuiAiHdIconManager: undo (already HD, system, blacklist, or activity-alias)
-            skippedPackages.add(pkg)
-          }
-          else -> failed++
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+          binderRef.set(null)
+        }
+
+        override fun onNullBinding(name: ComponentName?) {
+          boundLatch.countDown()
         }
       }
-      deliverProgress(context, requestId, AiHdIconProtocol.OP_GENERATE_APPS, packages.size, packages.size, null)
-    } finally {
-      if (bound) try { context.unbindService(connection) } catch (_: Throwable) {}
+      var bound = false
+      var shouldRecycleAndRetry = false
+      try {
+        bound = context.bindService(bindIntent, Context.BIND_AUTO_CREATE, Executor { it.run() }, connection)
+        if (!bound || !boundLatch.await(8L, TimeUnit.SECONDS)) {
+          if (accepting()) {
+            deliverDone(context, requestId, ok = false, detail = "Failed to bind ThemeManager IMiuiModIcon service")
+          }
+          return
+        }
+        val rawBinder = binderRef.get()
+        if (rawBinder == null) {
+          if (accepting()) {
+            deliverDone(context, requestId, ok = false, detail = "ThemeManager IMiuiModIcon returned null binder")
+          }
+          return
+        }
+        val stubClass = Class.forName("com.miui.icon.IMiuiModIcon\$Stub")
+        val asInterface = stubClass.getMethod("asInterface", IBinder::class.java)
+        val service = asInterface.invoke(null, rawBinder)
+          ?: error("IMiuiModIcon.Stub.asInterface returned null")
+        val genMethod = service.javaClass.getMethod("genAIHDIcon", String::class.java)
+
+        for ((index, pkg) in packages.withIndex()) {
+          if (!accepting() || Thread.currentThread().isInterrupted) {
+            throw InterruptedException("AI HD icon generation cancelled")
+          }
+          deliverProgress(context, requestId, AiHdIconProtocol.OP_GENERATE_APPS, index, packages.size, pkg)
+          var callError: Throwable? = null
+          val resultCode: Int? = try {
+            val rawResult = genMethod.invoke(service, pkg)
+            if (rawResult is Int) {
+              rawResult
+            } else {
+              val msg = "Unexpected genAIHDIcon return type: ${rawResult?.javaClass?.simpleName}"
+              if (firstException == null) firstException = msg
+              onLog(Log.WARN, "genAIHDIcon($pkg): $msg")
+              null
+            }
+          } catch (failure: Throwable) {
+            val root = if (failure is InvocationTargetException) failure.targetException ?: failure else failure
+            callError = root
+            if (firstException == null) {
+              firstException = root.message?.takeIf { it.isNotBlank() } ?: root.javaClass.simpleName
+            }
+            onLog(Log.WARN, "genAIHDIcon($pkg) failed: ${root.javaClass.simpleName}: ${root.message}")
+            null
+          }
+          // If the very first call returns -1 without a Binder/reflection error, ThemeManager's
+          // isolated .aiicon process may have started before support_ai_hd_icon was unlocked
+          // (caching MiuiModIconService.k == null). Unbind, recycle only .aiicon, and retry once.
+          if (index == 0 && !recycledWorker && canRecycleWorker && callError == null && resultCode == -1) {
+            shouldRecycleAndRetry = true
+            break
+          }
+          when (resultCode) {
+            0 -> {
+              succeeded++
+              generatedPackages.add(pkg)
+            }
+            -3 -> {
+              skipped++ // OEM MiuiAiHdIconManager: undo (already HD, system, blacklist, or activity-alias)
+              skippedPackages.add(pkg)
+            }
+            else -> {
+              failed++
+              if (resultCode != null) {
+                failureCodes[resultCode] = (failureCodes[resultCode] ?: 0) + 1
+              }
+            }
+          }
+        }
+        if (!shouldRecycleAndRetry) {
+          deliverProgress(context, requestId, AiHdIconProtocol.OP_GENERATE_APPS, packages.size, packages.size, null)
+        }
+      } finally {
+        if (bound) try { context.unbindService(connection) } catch (_: Throwable) {}
+      }
+
+      if (shouldRecycleAndRetry) {
+        if (!accepting() || Thread.currentThread().isInterrupted) {
+          throw InterruptedException("AI HD icon generation cancelled before worker recycle")
+        }
+        recycledWorker = true
+        val recycled = AiHdIconWorkerRecovery.recycleModIconWorker(
+          context = context,
+          reason = "KeiHome AI HD icon worker uninitialized (code -1)",
+          onWarn = { onLog(Log.WARN, it) },
+        )
+        if (recycled != null && recycled.killedPid != null) {
+          onLog(
+            Log.INFO,
+            "AI HD icon first call returned -1; recycling ${recycled.processName} (pid=${recycled.killedPid}) and retrying once",
+          )
+          val exited = AiHdIconWorkerRecovery.awaitProcessExited(
+            context = context,
+            processName = recycled.processName,
+            uid = recycled.uid,
+            oldPid = recycled.killedPid,
+            accepting = accepting,
+          )
+          if (!accepting() || Thread.currentThread().isInterrupted) {
+            throw InterruptedException("AI HD icon generation cancelled while waiting for worker exit")
+          }
+          if (exited) {
+            continue@attemptLoop
+          }
+          onLog(
+            Log.WARN,
+            "AI HD icon worker ${recycled.processName} (pid=${recycled.killedPid}) did not exit in time; aborting retry",
+          )
+          failed = 1
+          failureCodes[-1] = 1
+          break@attemptLoop
+        }
+        if (recycled != null && recycled.killedPid == null) {
+          onLog(Log.INFO, "AI HD icon worker ${recycled.processName} exited after unbind; retrying once")
+          continue@attemptLoop
+        }
+        onLog(Log.WARN, "AI HD icon first call returned -1 and worker could not be recycled; aborting retry")
+        failed = 1
+        failureCodes[-1] = 1
+        break@attemptLoop
+      }
+      break@attemptLoop
     }
+
+    if (!accepting()) return
 
     if (refresh && generatedPackages.isNotEmpty() && accepting()) {
       clearSystemIconCache()
@@ -383,22 +666,32 @@ internal class AiHdIconControlReceiver(
         }
       }
     }
+    val ok = succeeded > 0 || (failed == 0 && skipped > 0)
+    val failureDetail = if (!ok) {
+      AiHdIconWorkerRecovery.summarizeBackfillFailure(failureCodes, firstException, failed)
+    } else null
     onLog(
-      Log.INFO,
+      if (ok) Log.INFO else Log.WARN,
       "AI HD icon backfill finished: succeeded=$succeeded skipped=$skipped failed=$failed " +
         "total=${packages.size}" +
-        if (skippedPackages.isNotEmpty()) " skippedPkgs=$skippedPackages" else "",
+        (if (recycledWorker) " recycled=true" else "") +
+        (if (failureCodes.isNotEmpty()) " codes=$failureCodes" else "") +
+        (if (firstException != null) " exception=$firstException" else "") +
+        (if (skippedPackages.isNotEmpty()) " skippedPkgs=$skippedPackages" else ""),
     )
-    deliverDone(
-      context = context,
-      requestId = requestId,
-      ok = succeeded > 0 || (failed == 0 && skipped > 0),
-      succeeded = succeeded,
-      skipped = skipped,
-      failed = failed,
-      skippedPackages = skippedPackages,
-      snapshot = runtime.probeEnvironment(context),
-    )
+    if (accepting()) {
+      deliverDone(
+        context = context,
+        requestId = requestId,
+        ok = ok,
+        succeeded = succeeded,
+        skipped = skipped,
+        failed = failed,
+        skippedPackages = skippedPackages,
+        detail = failureDetail,
+        snapshot = runtime.probeEnvironment(context),
+      )
+    }
   }
 
   private fun runQueryExclusions(

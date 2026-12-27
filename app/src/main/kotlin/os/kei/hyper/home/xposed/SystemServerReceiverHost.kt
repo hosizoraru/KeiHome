@@ -51,9 +51,14 @@ internal class SystemServerReceiverHost(
     private set
   @Volatile var wallpaperSurfaces: WallpaperSurfaceDimming? = null
 
-  val aiHdIconRuntime = AiHdIconSystemRuntime(xposed)
+  val aiHdIconRuntime: AiHdIconSystemRuntime = AiHdIconSystemRuntime(
+    xposed = xposed,
+    onUnlockStateChanged = {
+      aiHdIconControl.requestWorkerRecycle("KeiHome AI HD icon unlock preference updated")
+    },
+  )
 
-  val aiHdIconControl = AiHdIconControlReceiver(
+  val aiHdIconControl: AiHdIconControlReceiver = AiHdIconControlReceiver(
     runActive = { work -> lifecycle.withActiveRuntime { work() } },
     runtime = aiHdIconRuntime,
     onNotifyIcon = onNotifyIcon,
@@ -191,6 +196,7 @@ internal class SystemServerReceiverHost(
     onStatusDiagnostic = { message -> xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "Runtime status: $message") },
     onUserUnlocked = {
       launcherControl.requestNavigationStatus()
+      aiHdIconControl.requestServiceProbe()
       iconPackImportMonitor.request()
       iconPackImportMonitor.requestAppearanceSync()
     },
@@ -296,10 +302,11 @@ internal class SystemServerReceiverHost(
     }
   }
 
+  fun deoptimizeAiHdIconCallers() {
+    if (aiHdIconReady) aiHdIconRuntime.deoptimizeCallers()
+  }
+
   fun startMonitors(context: Context) {
-    if (aiHdIconReady && !lifecycle.retiring && !lifecycle.retired) {
-      aiHdIconRuntime.probeServiceAvailability(context)
-    }
     launcherControl.start(context)
     wallpaperPresets.start(context)
     synchronized(lock) {

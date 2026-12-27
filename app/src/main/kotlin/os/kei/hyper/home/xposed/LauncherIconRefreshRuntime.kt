@@ -185,6 +185,7 @@ internal class LauncherIconRefreshRuntime(
       receiverHost.wallpaperSurfaces = hookResult.wallpaperSurfaces
 
       check(hooks.removeUnreplacedOldHooks { logFailure("could not remove old hook", it) })
+      receiverHost.deoptimizeAiHdIconCallers()
       dispatcher.setHooksReady(true)
       startMonitors()
       xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, "System-server icon refresh hooks installed")

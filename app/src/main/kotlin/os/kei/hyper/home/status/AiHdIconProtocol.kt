@@ -71,6 +71,7 @@ internal object AiHdIconProtocol {
   const val EXTRA_REFRESH = "refresh"
   const val EXTRA_TOKEN = "token"
   const val EXTRA_TARGET_SIZE = "target_size"
+  const val EXTRA_UNLOCK_REQUESTED = "unlock_requested"
 
   const val RESULT_SNAPSHOT = "snapshot"
   const val RESULT_DETAIL = "detail"
@@ -79,6 +80,11 @@ internal object AiHdIconProtocol {
   const val RESULT_FAILED = "failed"
   const val RESULT_SKIPPED_PACKAGES = "skipped_packages"
   const val RESULT_OK_BOOL = "ok"
+
+  const val DETAIL_PREFIX_CODE = "code:"
+  const val DETAIL_PREFIX_CODES = "codes:"
+  const val DETAIL_SERVICE_UNINITIALIZED = "code:-1"
+  const val DETAIL_MODEL_INFERENCE_FAILED = "code:-2"
 
   const val PROVIDER_PROGRESS_METHOD = "ai_hd_icon_progress"
   const val PROVIDER_DONE_METHOD = "ai_hd_icon_done"
@@ -199,12 +205,21 @@ internal object AiHdIconClient {
       AiHdIconEnvironmentSnapshot.decode(reply.second?.getString(AiHdIconProtocol.RESULT_SNAPSHOT))
     }
 
-  suspend fun resetFeatureCache(context: Context, timeoutMs: Long = 2_000L): Boolean =
+  suspend fun resetFeatureCache(
+    context: Context,
+    unlockRequested: Boolean? = null,
+    timeoutMs: Long = 2_000L,
+  ): Boolean =
     withContext(Dispatchers.IO) {
       val reply = sendOrdered(
         context = context,
         op = AiHdIconProtocol.OP_RESET_FEATURE_CACHE,
         timeoutMs = timeoutMs,
+        configure = { intent ->
+          if (unlockRequested != null) {
+            intent.putExtra(AiHdIconProtocol.EXTRA_UNLOCK_REQUESTED, unlockRequested)
+          }
+        },
       )
       reply?.first == AiHdIconProtocol.RESULT_OK
     }

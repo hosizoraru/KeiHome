@@ -77,6 +77,8 @@ internal fun SettingsContent(
   splashDarkStyle: SplashDarkStyleUiState = SplashDarkStyleUiState(),
   onSplashDarkStyleChange: (os.kei.hyper.home.data.SplashDarkStyle) -> Unit = {},
   showDockStyle: Boolean = true,
+  showTabletDockRecent: Boolean = !showDockStyle,
+  padDockActive: Boolean = false,
   fallbackContent: @Composable () -> Unit,
 ) {
   val context = LocalContext.current
@@ -173,19 +175,18 @@ internal fun SettingsContent(
     R.string.launcher_labels_summary, R.string.launcher_labels_native, R.string.launcher_labels_marquee,
     R.string.launcher_labels_two_lines, R.string.appearance_title_color, R.string.appearance_app_shadow,
     R.string.appearance_folder_color, R.string.appearance_folder_shadow, R.string.appearance_no_shadow)
-  val dockGlass = migratedSearch && if (showDockStyle) {
-    matches(SettingsSection.HOOK, R.string.navigation_desktop, R.string.launcher_labels_section,
+  val dockGlass = migratedSearch && when {
+    showDockStyle -> matches(SettingsSection.HOOK, R.string.navigation_desktop, R.string.desktop_home_title,
+      R.string.launcher_labels_section,
       R.string.desktop_dock_title, R.string.desktop_dock_summary,
       R.string.dock_glass_title, R.string.dock_glass_summary, R.string.dock_mode_title,
       R.string.dock_mode_native, R.string.dock_mode_glass_plate, R.string.dock_mode_pad, R.string.dock_mode_pad_summary,
       R.string.dock_geometry_entry_title, R.string.dock_geometry_sheet_title,
-      R.string.pad_dock_floating_title, R.string.pad_dock_floating_summary,
-      R.string.pad_dock_recent_title, R.string.pad_dock_recent_summary,
-      R.string.pad_dock_empty_fallback_title, R.string.pad_dock_empty_fallback_summary,
+      R.string.pad_dock_spacing_entry_title,
       R.string.pad_dock_padding_title, R.string.pad_dock_padding_summary,
-      R.string.pad_dock_padding_compact, R.string.pad_dock_padding_standard, R.string.pad_dock_padding_spacious,
-      R.string.pad_dock_search_title, R.string.pad_dock_search_summary,
-      R.string.pad_dock_xiaoai_title, R.string.pad_dock_xiaoai_summary,
+      R.string.pad_dock_padding_compact, R.string.pad_dock_padding_standard,
+      R.string.pad_dock_padding_spacious, R.string.pad_dock_padding_system,
+      R.string.pad_dock_margin_title, R.string.pad_dock_margin_summary, R.string.pad_dock_margin_system,
       R.string.dock_glass_corner_title,
       R.string.dock_glass_corner_summary, R.string.dock_glass_corner_recents, R.string.dock_glass_corner_rounded,
       R.string.dock_glass_corner_pad, R.string.dock_glass_corner_concentric, R.string.dock_glass_corner_custom,
@@ -194,21 +195,56 @@ internal fun SettingsContent(
       R.string.dock_glass_offset_title, R.string.dock_glass_offset_summary,
       R.string.dock_glass_radius_title, R.string.dock_glass_radius_summary,
       R.string.dock_glass_reset, R.string.dock_glass_reset_summary,
-      extra = "Pad Dock Floating hotseat 回退 默认 Dock fallback empty spacing")
-  } else {
-    matches(SettingsSection.HOOK, R.string.navigation_desktop, R.string.launcher_labels_section,
+      extra = "Pad Dock hotseat padding margin offset 留白 偏移 间距")
+    showTabletDockRecent -> matches(SettingsSection.HOOK, R.string.navigation_desktop, R.string.desktop_home_title,
+      R.string.launcher_labels_section,
       R.string.desktop_dock_title, R.string.desktop_dock_tablet_summary,
       R.string.pad_dock_recent_title, R.string.pad_dock_recent_summary,
       extra = "Dock recent apps")
+    else -> false
   }
-  val floatingTrigger = migratedSearch && showDockStyle && matches(
-    SettingsSection.HOOK,
-    R.string.navigation_desktop, R.string.desktop_dock_title, R.string.pad_dock_floating_title,
+  val padDockGenericText = listOf(
+    R.string.navigation_desktop, R.string.desktop_home_title, R.string.launcher_labels_section,
+    R.string.desktop_dock_title, R.string.dock_mode_title, R.string.dock_mode_pad,
+  ).joinToString(" ") { resources.getString(it) } + " Pad Dock"
+  val padDockContentSpecificText = listOf(
+    R.string.pad_dock_content_entry_title, R.string.pad_dock_content_entry_summary,
+    R.string.pad_dock_content_recent_group, R.string.pad_dock_content_shortcuts_group,
+    R.string.pad_dock_recent_title, R.string.pad_dock_recent_summary,
+    R.string.pad_dock_empty_fallback_title, R.string.pad_dock_empty_fallback_summary,
+    R.string.pad_dock_search_title, R.string.pad_dock_search_summary,
+    R.string.pad_dock_xiaoai_title, R.string.pad_dock_xiaoai_summary,
+  ).joinToString(" ") { resources.getString(it) } +
+    " recent fallback empty spacing search xiaoai 回退 默认间距 最近应用 快捷入口"
+  val padDockContent = migratedSearch && showDockStyle && settingsSubpageEntryVisible(
+    allTermsMatch = matches(
+      SettingsSection.HOOK,
+      R.string.navigation_desktop, R.string.desktop_home_title, R.string.launcher_labels_section,
+      R.string.desktop_dock_title, R.string.dock_mode_pad,
+      extra = padDockContentSpecificText,
+    ),
+    specificTermMatches = settingsQueryHasSpecificTerm(query, padDockContentSpecificText, padDockGenericText),
+    parentRendered = dockGlass,
+    parentShowsSubpageRow = padDockActive,
+  )
+  val floatingTriggerSpecificText = listOf(
+    R.string.pad_dock_floating_title, R.string.pad_dock_floating_summary,
     R.string.pad_dock_floating_trigger_title, R.string.pad_dock_floating_trigger_summary,
     R.string.pad_dock_floating_trigger_portrait, R.string.pad_dock_floating_trigger_landscape,
     R.string.pad_dock_floating_trigger_preset_sides, R.string.pad_dock_floating_trigger_preset_corners,
     R.string.pad_dock_floating_trigger_edge_pill,
-    extra = "trigger zone swipe bottom edge 小白条 两侧 底角 横屏 竖屏 触发区域",
+  ).joinToString(" ") { resources.getString(it) } +
+    " floating trigger zone swipe bottom edge 悬浮 小白条 两侧 底角 横屏 竖屏 触发区域"
+  val floatingTrigger = migratedSearch && showDockStyle && settingsSubpageEntryVisible(
+    allTermsMatch = matches(
+      SettingsSection.HOOK,
+      R.string.navigation_desktop, R.string.desktop_home_title, R.string.launcher_labels_section,
+      R.string.desktop_dock_title, R.string.dock_mode_pad,
+      extra = floatingTriggerSpecificText,
+    ),
+    specificTermMatches = settingsQueryHasSpecificTerm(query, floatingTriggerSpecificText, padDockGenericText),
+    parentRendered = dockGlass,
+    parentShowsSubpageRow = padDockActive,
   )
   val splashIconsVisible = migratedSearch && matches(SettingsSection.HOOK, R.string.splash_section, R.string.splash_icons_title, R.string.splash_icons_summary, R.string.splash_icons_help)
   val splashVisible = migratedSearch && matches(SettingsSection.HOOK, R.string.splash_section,
@@ -243,7 +279,7 @@ internal fun SettingsContent(
   val channel = matches(SettingsSection.ABOUT, R.string.polish_settings_about,
     R.string.update_channel, R.string.update_channel_summary, extra = "Telegram TG @${UpdateChannel.USERNAME}")
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    if (showEmptySearch && listOf(appTheme, language, fallback, recommendedMappings, aiHdIcons, effects, staticScope, launcherGlass, searchGlass, searchCapsule, iconShape, smallFolderScale, drawerBackground, mamlHdScale, padRecents, labels, dockGlass, floatingTrigger, splashVisible, splashIconsVisible, darkIcons, wallpaperDimming, wallpaperPresets, autoApply, manualThemeFallback, installedIconsOnly, rememberMenus, keepLatestGeneratedPacks,
+    if (showEmptySearch && listOf(appTheme, language, fallback, recommendedMappings, aiHdIcons, effects, staticScope, launcherGlass, searchGlass, searchCapsule, iconShape, smallFolderScale, drawerBackground, mamlHdScale, padRecents, labels, dockGlass, padDockContent, floatingTrigger, splashVisible, splashIconsVisible, darkIcons, wallpaperDimming, wallpaperPresets, autoApply, manualThemeFallback, installedIconsOnly, rememberMenus, keepLatestGeneratedPacks,
         pageScroll, pagerMode, previews, clear, about, aboutPackage, aboutApi, source, notices, hideIcon, channel).none { it }) {
       Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
         Text(stringResource(R.string.settings_search_empty), style = MiuixTheme.textStyles.body2,
@@ -288,7 +324,7 @@ internal fun SettingsContent(
     if (language) {
       Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) { LanguagePreference() }
     }
-    if (launcherGlass || searchGlass || searchCapsule || iconShape || smallFolderScale || drawerBackground || mamlHdScale || padRecents || labels || dockGlass || wallpaperDimming || wallpaperPresets) desktopStatusObserver()
+    if (launcherGlass || searchGlass || searchCapsule || iconShape || smallFolderScale || drawerBackground || mamlHdScale || padRecents || labels || dockGlass || padDockContent || floatingTrigger || wallpaperDimming || wallpaperPresets) desktopStatusObserver()
     if (effects || launcherGlass) {
       SmallTitle(stringResource(R.string.settings_system_appearance), modifier = Modifier.semantics { heading() })
       if (effects) ThemeEffectsCard(themeEffects, framework, onThemeEffectsChange)
@@ -301,15 +337,27 @@ internal fun SettingsContent(
     if (drawerBackground) drawerBackgroundContent()
     if (mamlHdScale) mamlHdScaleContent()
     if (padRecents) padRecentsContent()
-    if (labels || dockGlass || floatingTrigger) {
+    if (labels || dockGlass || padDockContent || floatingTrigger) {
       SmallTitle(stringResource(R.string.launcher_labels_section), modifier = Modifier.semantics { heading() })
       if (labels) launcherLabelsContent()
       if (dockGlass) dockGlassContent()
+      if (padDockContent) {
+        val quickNav = LocalKeiHomeQuickNav.current
+        Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+          BasicComponent(
+            title = stringResource(R.string.pad_dock_content_entry_title),
+            summary = stringResource(R.string.pad_dock_content_entry_summary),
+            modifier = Modifier.testTag("settings.entry.pad-content"),
+            endActions = { Os4TrailingChevron() },
+            onClick = quickNav.openPadDockContent,
+          )
+        }
+      }
       if (floatingTrigger) {
         val quickNav = LocalKeiHomeQuickNav.current
         Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
           BasicComponent(
-            title = stringResource(R.string.pad_dock_floating_trigger_title),
+            title = stringResource(R.string.pad_dock_floating_title),
             summary = stringResource(R.string.pad_dock_floating_trigger_summary),
             modifier = Modifier.testTag("settings.entry.floating-trigger"),
             endActions = { Os4TrailingChevron() },
@@ -460,4 +508,27 @@ private fun AboutCard(showVersion: Boolean, showPackage: Boolean, showApi: Boole
       summary = platform,
     )
   }
+}
+
+internal fun settingsQueryHasSpecificTerm(
+  query: String,
+  specificText: String,
+  genericText: String,
+): Boolean {
+  val terms = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+  if (terms.isEmpty()) return false
+  val specific = specificText.lowercase()
+  val generic = genericText.lowercase()
+  return terms.any { term -> specific.contains(term) && !generic.contains(term) }
+}
+
+internal fun settingsSubpageEntryVisible(
+  allTermsMatch: Boolean,
+  specificTermMatches: Boolean,
+  parentRendered: Boolean,
+  parentShowsSubpageRow: Boolean,
+): Boolean {
+  if (!allTermsMatch) return false
+  if (!parentRendered) return true
+  return specificTermMatches && !parentShowsSubpageRow
 }

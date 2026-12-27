@@ -35,6 +35,81 @@ class SettingsSearchTest {
     assertTrue(settingsQueryMatches("トリガー バー", "Dock トリガー領域 バーの両側 左右の隅 縦向き 横向き"))
   }
 
+  @Test fun padDockSpacingAndContentSearchMatchesLocalizedKeywords() {
+    assertTrue(settingsQueryMatches("底部偏移", "Dock 尺寸与间距 底托留白 底部偏移 跟随系统"))
+    assertTrue(settingsQueryMatches("bottom offset", "Dock Size and spacing Pill padding Bottom offset Follow system"))
+    assertTrue(settingsQueryMatches("下端オフセット", "Dock サイズと間隔 ピルの余白 下端オフセット システムに従う"))
+    assertTrue(settingsQueryMatches("平板样式 Dock 搜索", "桌面 Dock 平板样式 Dock 内容与快捷入口 搜索图标"))
+    assertTrue(settingsQueryMatches("Home screen trigger zone", "Home screen Dock Pad-style Dock Trigger zone"))
+    assertTrue(settingsQueryMatches("Padスタイル Dock 検索", "ホーム画面 Dock Padスタイル Dock 内容とショートカット 検索アイコン"))
+    org.junit.Assert.assertEquals(
+      os.kei.hyper.home.R.string.pad_dock_spacing_summary_compact,
+      padDockSpacingPaddingSummaryRes(os.kei.hyper.home.data.PadDockPillPadding.COMPACT),
+    )
+    org.junit.Assert.assertEquals(
+      os.kei.hyper.home.R.string.pad_dock_spacing_summary_standard,
+      padDockSpacingPaddingSummaryRes(os.kei.hyper.home.data.PadDockPillPadding.STANDARD),
+    )
+    org.junit.Assert.assertEquals(
+      os.kei.hyper.home.R.string.pad_dock_spacing_summary_spacious,
+      padDockSpacingPaddingSummaryRes(os.kei.hyper.home.data.PadDockPillPadding.SPACIOUS),
+    )
+    org.junit.Assert.assertEquals(
+      os.kei.hyper.home.R.string.pad_dock_spacing_summary_system,
+      padDockSpacingPaddingSummaryRes(os.kei.hyper.home.data.PadDockPillPadding.SYSTEM),
+    )
+  }
+
+  @Test fun subpageSearchVisibilityPreventsDuplicatesWithoutHidingUnreachableEntries() {
+    val generic = "桌面 Dock Dock 样式 平板样式 Dock Pad Dock"
+    val contentSpecific = "内容与快捷入口 最近使用应用 在 Dock 左侧显示系统搜索快捷入口 超级小爱"
+    val floatingSpecific = "应用内悬浮 Dock 触发区域 小白条 两侧 底角"
+    // Even though specific strings contain "Dock", bare "Dock" or "平板样式 Dock" must NOT count as specific.
+    assertFalse(settingsQueryHasSpecificTerm("Dock", contentSpecific, generic))
+    assertFalse(settingsQueryHasSpecificTerm("Dock", floatingSpecific, generic))
+    assertFalse(settingsQueryHasSpecificTerm("平板样式 Dock", floatingSpecific, generic))
+    assertTrue(settingsQueryHasSpecificTerm("Dock 最近使用应用", contentSpecific, generic))
+    assertTrue(settingsQueryHasSpecificTerm("平板样式 Dock 搜索", contentSpecific, generic))
+    assertTrue(settingsQueryHasSpecificTerm("Dock 悬浮", floatingSpecific, generic))
+    assertTrue(settingsQueryHasSpecificTerm("小白条", floatingSpecific, generic))
+    // Bare "Dock" with parent rendered -> suppress subpage card to avoid spamming Dock results.
+    assertFalse(
+      settingsSubpageEntryVisible(
+        allTermsMatch = true,
+        specificTermMatches = false,
+        parentRendered = true,
+        parentShowsSubpageRow = false,
+      ),
+    )
+    // Specific query while parent hides Pad Dock rows (NATIVE / GLASS_PLATE) -> keep direct shortcut visible.
+    assertTrue(
+      settingsSubpageEntryVisible(
+        allTermsMatch = true,
+        specificTermMatches = true,
+        parentRendered = true,
+        parentShowsSubpageRow = false,
+      ),
+    )
+    // Specific query while parent already renders Pad Dock rows (PAD_DOCK) -> deduplicate.
+    assertFalse(
+      settingsSubpageEntryVisible(
+        allTermsMatch = true,
+        specificTermMatches = true,
+        parentRendered = true,
+        parentShowsSubpageRow = true,
+      ),
+    )
+    // Query matched only subpage (parent not rendered) -> always visible.
+    assertTrue(
+      settingsSubpageEntryVisible(
+        allTermsMatch = true,
+        specificTermMatches = true,
+        parentRendered = false,
+        parentShowsSubpageRow = false,
+      ),
+    )
+  }
+
   @Test fun floatingTriggerSegmentHelpersHandleContiguousRangesAndDragPainting() {
     org.junit.Assert.assertEquals(emptyList<IntRange>(), floatingTriggerContiguousRanges(0))
     org.junit.Assert.assertEquals(listOf(0..9), floatingTriggerContiguousRanges(0x3ff))

@@ -13,6 +13,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -23,7 +24,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.R
+import os.kei.hyper.home.status.LauncherRuntimeCapabilities
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -161,7 +164,21 @@ internal fun SettingsSectionContent(model: HomeViewModel, section: SettingsSecti
   val splashIcons by model.splashIcons.state.collectAsStateWithLifecycle()
   val themeEffects by model.themeEffects.collectAsStateWithLifecycle()
   val framework by model.framework.collectAsStateWithLifecycle()
+  val runtime by model.homeScreenRuntime.collectAsStateWithLifecycle()
+  val padDock by model.padDock.state.collectAsStateWithLifecycle()
   val lifecycle = LocalLifecycleOwner.current.lifecycle
+  val isTabletDevice = remember { isTabletLauncherDevice() }
+  val now = android.os.SystemClock.elapsedRealtime()
+  val version = BuildConfig.VERSION_CODE.toLong()
+  val launcherNeedsRestart = rememberLauncherNeedsRestart(runtime)
+  val isTabletLauncher = isTabletDockLauncher(
+    tabletDevice = isTabletDevice,
+    scopeChecking = framework.desktopScopeChecking(),
+    dockSupported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.DOCK),
+    padDockSupported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.PAD_DOCK),
+    launcherNeedsRestart = launcherNeedsRestart,
+  )
+  val padDockActive = (padDock.pending ?: padDock.saved)?.enabled == true
   var cacheRefresh by rememberSaveable { mutableIntStateOf(0) }
   if (section == SettingsSection.CACHE) CacheOverview(model, cacheRefreshKey + cacheRefresh,
     onOpenPerfectIcons ?: {}, onOpenLogs = { onNavigate(SettingsSection.LOG.route) })
@@ -200,7 +217,9 @@ internal fun SettingsSectionContent(model: HomeViewModel, section: SettingsSecti
     onOpenAiHdIcons = onOpenPerfectIcons?.let { open -> { open("ai-hd-icons") } },
     splashDarkStyle = splashDarkStyle,
     onSplashDarkStyleChange = model::setSplashDarkStyle,
-    showDockStyle = !isTabletLauncherDevice(),
+    showDockStyle = !isTabletLauncher,
+    showTabletDockRecent = isTabletDevice,
+    padDockActive = padDockActive,
     desktopStatusObserver = {
       LaunchedEffect(model, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.observeDesktopStatus() }

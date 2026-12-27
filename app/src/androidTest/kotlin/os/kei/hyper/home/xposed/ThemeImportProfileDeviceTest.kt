@@ -1,7 +1,9 @@
 package os.kei.hyper.home.xposed
 
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.IBinder
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -14,6 +16,7 @@ import org.junit.Assert.*
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import os.kei.hyper.home.status.IconPackImportProtocol
 
 @RunWith(AndroidJUnit4::class)
 class ThemeImportProfileDeviceTest {
@@ -29,7 +32,7 @@ class ThemeImportProfileDeviceTest {
     arguments.getString("previousThemesApk")?.let(paths::add)
     arguments.getString("themesApks")?.let { value ->
       val provided = JSONArray(value)
-      require(provided.length() in 1..16)
+      require(provided.length() in 1..64)
       repeat(provided.length()) { paths += provided.getString(it) }
     }
     val expected = setOf("rights", "downloadRights", "apply", "detailReady", "validate", "parent", "inner", "registry",
@@ -69,11 +72,53 @@ class ThemeImportProfileDeviceTest {
       } else {
         false
       }
-      val info = requireNotNull(context.packageManager.getPackageArchiveInfo(path, 0))
+      val info = requireNotNull(context.packageManager.getPackageArchiveInfo(
+        path, PackageManager.PackageInfoFlags.of(PackageManager.GET_ACTIVITIES.toLong()),
+      ))
       assertEquals(ThemeIconImportRuntime.PACKAGE_NAME, info.packageName)
+      val activities = info.activities.orEmpty()
+      val detail = requireNotNull(activities.find { it.name == ThemeIconImportRuntime.DETAIL_CLASS }) {
+        "Missing ThemeDetailActivity in $path"
+      }
+      assertTrue("ThemeDetailActivity is disabled in $path", detail.enabled)
+      val splitManifest = activities.find { it.name == ThemeIconImportRuntime.PAD_SPLIT_CLASS }
+      val iconsManifest = activities.find { it.name == IconPackImportProtocol.PAD_ICON_SETTINGS_ACTIVITY }
+      val padSplitManifestRoute = !detail.exported
+      if (padSplitManifestRoute) {
+        val split = requireNotNull(splitManifest) { "Missing PadTransToSplitActivity in $path" }
+        assertTrue("Pad split activity is private/disabled/restricted in $path",
+          split.exported && split.enabled && split.permission == null)
+        assertEquals(ActivityInfo.LAUNCH_MULTIPLE, split.launchMode)
+        val icons = requireNotNull(iconsManifest) { "Missing IconPadSettingActivity in $path" }
+        assertTrue("Pad icon settings activity is private/disabled/restricted in $path",
+          icons.exported && icons.enabled && icons.permission == null)
+        if (path == current) {
+          val resolved = context.packageManager.resolveActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(IconPackImportProtocol.PAD_ICONS_URI))
+              .setPackage(ThemeIconImportRuntime.PACKAGE_NAME),
+            PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+          )?.activityInfo
+          assertEquals(IconPackImportProtocol.PAD_ICON_SETTINGS_ACTIVITY, resolved?.name)
+          assertTrue(resolved?.exported == true && resolved.isEnabled && resolved.permission == null)
+        }
+      }
+      val cls = try {
+        Class.forName(ThemeIconImportRuntime.PAD_SPLIT_CLASS, false, loader)
+      } catch (missing: ClassNotFoundException) {
+        if (padSplitManifestRoute) throw missing
+        null
+      }
+      val padSplitClassResolved = cls != null
+      if (cls != null) {
+        ThemeIconImportRuntime.resolvePadSplitOnCreate(cls, loader)
+      }
       reports.put(JSONObject().put("apk", path).put("versionName", info.versionName)
         .put("versionCode", info.longVersionCode).put("roles", JSONObject(proof))
         .put("aiHdIconUtilsResolved", aiUtilsResolved)
+        .put("detailExported", detail.exported)
+        .put("padSplitManifestRoute", padSplitManifestRoute)
+        .put("padSplitClassResolved", padSplitClassResolved)
+        .put("padIconsExported", iconsManifest?.exported == true)
         .put("elapsedMs", (System.nanoTime() - started) / 1_000_000))
     }
     if (arguments.getString("writeDiagnostics") == "true") {

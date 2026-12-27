@@ -199,7 +199,8 @@ GROUPS = {
         "ThemeAppearanceVariantsTest", "ConvertedAppearanceVariantsTest", "AppearanceFastSwapTest",
         "ActiveIconThemeTest", "SystemIconThemeReportTest", "ThemeImportBridgeTest",
         "ThemeSupersededIconPrunerTest", "PublishedArchiveOverlayTest",
-        "NativeThemeApplyWindowTest", "NativeImportReceiptRetriesTest")),
+        "NativeThemeApplyWindowTest", "NativeThemeIntentRoutingTest", "PadThemeDetailBridgeTest",
+        "NativeImportReceiptRetriesTest")),
     "ai-hd-icon": ("jvm", "AI HD icon eligibility, upscaler runtime contracts and published pack enhancement", (
         "AiHdIconModelTest", "PublishedAiHdPackEnhancementTest", "ThemeAiIconUpscalerTest")),
     "ui-about": ("device", "Fixed About copy action, scrolling and hero semantics", (

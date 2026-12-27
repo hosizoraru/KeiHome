@@ -85,6 +85,7 @@ uint32_t kh_carousel_idle_enabled = 0u;
 uint32_t kh_pad_dock_installed = 0u;
 uint32_t kh_pad_dock_boot_active = 0u;
 uint32_t kh_pad_dock_floating_installed = 0u;
+uint32_t kh_pad_dock_floating_trigger_zone = 0u;
 uint32_t kh_pad_dock_floating_boot_active = 0u;
 uint32_t kh_pad_dock_tablet_installed = 0u;
 uint32_t kh_pad_dock_tablet_recent_active = 0u;
@@ -336,7 +337,7 @@ bool ValidateIconDimming(const RequestHeader& h) {
                    h.background <= kNativeIconDimmingMaxBrightness));
 }
 bool ValidatePadDock(const RequestHeader& h) {
-    return ValidPadDockOptions(h.foreground) && h.background == 0u && h.count == 0u;
+    return ValidPadDockOptions(h.foreground) && ValidPadDockTriggerZone(h.background) && h.count == 0u;
 }
 bool ValidatePadRecents(const RequestHeader& h) {
     return ValidPadRecentsOptions(h.foreground) && h.background == 0u && h.count == 0u;
@@ -756,6 +757,10 @@ bool CommitCarouselIdleCommand(PolicyState* state, const RequestHeader& header, 
     return true;
 }
 bool CommitPadDockCommand(PolicyState*, const RequestHeader& header, uint64_t) {
+    if (header.background != 0u &&
+        __atomic_load_n(&kh_pad_dock_floating_installed, __ATOMIC_ACQUIRE) != 1u) return false;
+    // ValidPadDockTriggerZone guarantees bits 20..31 are 0, atomically clearing bit 20 (blocked).
+    __atomic_store_n(&kh_pad_dock_floating_trigger_zone, header.background, __ATOMIC_RELEASE);
     // Live sub-options (bits 1..7, 9..14) update atomically without flipping boot_active mid-process;
     // ignore boot-latched bits (bit 0 enabled / bit 8 floating) so toggling them does not churn Dock glass.
     const uint32_t previous = __atomic_exchange_n(&kh_pad_dock_options, header.foreground, __ATOMIC_ACQ_REL);
@@ -1520,17 +1525,18 @@ bool IsLauncherProcess() {
 #endif
 }
 
-bool FetchPadDockBootstrapConfig(uint32_t* out_options) {
+bool FetchPadDockBootstrapConfig(uint32_t* out_options, uint32_t* out_trigger_zone) {
+    if (out_trigger_zone) *out_trigger_zone = 0u;
     *out_options = kNativePadDockDefaultOptions;
 #if defined(__ANDROID__)
     if (!IsLauncherProcess()) return false;
     constexpr transaction_code_t kPadDockBootstrap = 0x4b484eu;
     constexpr int kMaxAttempts = 4;
-    constexpr int kMaxDowngrades = 2;
+    constexpr int kMaxDowngrades = 3;
     constexpr long kBackoffNs[kMaxAttempts] = {
         50L * 1000000L, 100L * 1000000L, 200L * 1000000L, 0L,
     };
-    int32_t request_kind = kPadDockBootstrapV3Kind;
+    int32_t request_kind = kPadDockBootstrapV4Kind;
     int downgrades = 0;
 
     for (int attempt = 0; attempt < kMaxAttempts; ++attempt) {
@@ -1559,7 +1565,7 @@ bool FetchPadDockBootstrapConfig(uint32_t* out_options) {
                 (code = AParcel_writeInt32(request, static_cast<int32_t>(getuid()))) == STATUS_OK &&
                 (code = AParcel_writeInt32(request, request_kind)) == STATUS_OK &&
                 (code = AIBinder_transact(service, kPadDockBootstrap, &request, &reply, 0)) == STATUS_OK) {
-            int32_t exception = -1, magic = 0, version = 0, status = -1, options = 0;
+            int32_t exception = -1, magic = 0, version = 0, status = -1, options = 0, zone = 0;
             if (AParcel_readInt32(reply, &exception) == STATUS_OK && exception == 0 &&
                     AParcel_readInt32(reply, &magic) == STATUS_OK &&
                     static_cast<uint32_t>(magic) == kNativeMonetMagic &&
@@ -1568,12 +1574,15 @@ bool FetchPadDockBootstrapConfig(uint32_t* out_options) {
                     AParcel_readInt32(reply, &status) == STATUS_OK) {
                 if (status == 0 &&
                         AParcel_readInt32(reply, &options) == STATUS_OK &&
-                        ValidPadDockOptions(static_cast<uint32_t>(options))) {
+                        (request_kind != kPadDockBootstrapV4Kind || AParcel_readInt32(reply, &zone) == STATUS_OK) &&
+                        ValidPadDockOptions(static_cast<uint32_t>(options)) &&
+                        ValidPadDockTriggerZone(static_cast<uint32_t>(zone))) {
+                    if (out_trigger_zone) *out_trigger_zone = static_cast<uint32_t>(zone);
                     *out_options = static_cast<uint32_t>(options);
                     result = true;
                 } else if (const int32_t next_kind = NextPadDockBootstrapKind(request_kind, status);
                         next_kind != 0 && downgrades < kMaxDowngrades) {
-                    // Older broker accepts only kind 4 (14-bit) or kind 2 (12-bit); step down 5 -> 4 -> 2.
+                    // Only explicit rejection permits 6 -> 5 -> 4 -> 2.
                     downgraded_kind = next_kind;
                 } else if ((status == kPadDockBrokerStatusBusy ||
                             status == kPadDockBrokerStatusInactive) &&

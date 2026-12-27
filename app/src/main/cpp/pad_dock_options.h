@@ -44,15 +44,25 @@ constexpr bool ValidPadDockOptions(uint32_t options) {
            DecodePadDockRecentCount(options) <= kNativePadDockRecentMax;
 }
 
+constexpr uint32_t kNativePadDockTriggerSegmentCount = 10u;
+constexpr uint32_t kNativePadDockFullTriggerMask = 0x3ffu;
+constexpr uint32_t kNativePadDockTriggerZoneMask = 0xfffffu;
+
+constexpr bool ValidPadDockTriggerZone(uint32_t zone) {
+    return (zone & ~kNativePadDockTriggerZoneMask) == 0u;
+}
+
 constexpr int32_t kPadDockBootstrapLegacyKind = 2;
 constexpr int32_t kPadDockBootstrapExtendedKind = 4;
 constexpr int32_t kPadDockBootstrapV3Kind = 5;
+constexpr int32_t kPadDockBootstrapV4Kind = 6;
 constexpr int32_t kPadDockBrokerStatusRejected = 1;
 constexpr int32_t kPadDockBrokerStatusBusy = 2;
 constexpr int32_t kPadDockBrokerStatusInactive = 3;
 
 constexpr int32_t NextPadDockBootstrapKind(int32_t current_kind, int32_t broker_status) {
     if (broker_status != kPadDockBrokerStatusRejected) return 0;
+    if (current_kind == kPadDockBootstrapV4Kind) return kPadDockBootstrapV3Kind;
     if (current_kind == kPadDockBootstrapV3Kind) return kPadDockBootstrapExtendedKind;
     if (current_kind == kPadDockBootstrapExtendedKind) return kPadDockBootstrapLegacyKind;
     return 0;

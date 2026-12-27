@@ -9,6 +9,11 @@
 .global kh_pad_tablet_recent_ptr
 .global kh_pad_tasks_hash, kh_pad_tasks_hash_orig, kh_pad_tasks_hash_resume
 .global kh_pad_boot_ptr, kh_pad_opts_ptr, kh_pad_floating_boot_ptr
+.global kh_pad_b14_tap_down, kh_pad_b14_resume, kh_pad_b14_dc_slot
+.global kh_pad_b14_hr_field, kh_pad_b14_rx_val, kh_pad_b14_rot_field
+.global kh_pad_b14_tracker_field, kh_pad_b14_dims_field, kh_pad_b15_start_gest
+.global kh_pad_b15_fall, kh_pad_b15_normal, kh_pad_zone_ptr
+.global kh_pad_allowed_ptr, kh_pad_density_ret
 
 .global kh_pad_ctrl_to, kh_pad_ctrl_to_fall, kh_pad_ctrl_to_pad
 .global kh_pad_compute_show, kh_pad_compute_show_true, kh_pad_compute_show_check
@@ -704,7 +709,17 @@ kh_pad_b2_create_win_proceed:
 kh_pad_b3_safe_area:
     ldr x16, .Lfloating_boot_ptr
     ldr w16, [x16]
-    cbnz w16, .Lb3_fall
+    cbz w16, .Lb3_stock
+    ldr x16, .Lzone_ptr
+    ldar w16, [x16]
+    tbnz w16, #20, .Lb3_skip
+    // Density initialization caches this height for later gestures.
+    ldr x16, [x29, #8]
+    ldr x17, .Ldensity_ret
+    eor x16, x16, x17
+    cbnz x16, .Lb3_fall
+    b .Lb3_skip
+.Lb3_stock:
     tbnz w0, #4, .Lb3_skip
 kh_pad_b3_safe_area_fall:
 .Lb3_fall:
@@ -717,7 +732,11 @@ kh_pad_b3_safe_area_skip:
 kh_pad_b4_skip_pre:
     ldr x16, .Lfloating_boot_ptr
     ldr w16, [x16]
-    cbnz w16, .Lb4_check
+    cbz w16, 1f
+    ldr x16, .Lzone_ptr
+    ldar w16, [x16]
+    tbz w16, #20, .Lb4_check
+1:
     tbz w1, #4, .Lb4_check
 kh_pad_b4_skip_pre_fall:
     nop
@@ -729,7 +748,11 @@ kh_pad_b4_skip_pre_check:
 kh_pad_b5_start_mode:
     ldr x16, .Lfloating_boot_ptr
     ldr w16, [x16]
-    cbnz w16, .Lb5_defer
+    cbz w16, 1f
+    ldr x16, .Lzone_ptr
+    ldar w16, [x16]
+    tbz w16, #20, .Lb5_defer
+1:
     tbz w1, #4, .Lb5_defer
 kh_pad_b5_start_mode_fall:
     nop
@@ -837,6 +860,9 @@ kh_pad_b13_dock_gest:
     ldr x16, .Lfloating_boot_ptr
     ldr w16, [x16]
     cbz w16, .Lb13_fall
+    ldr x16, .Lzone_ptr
+    ldar w16, [x16]
+    tbnz w16, #20, .Lb13_false
     ldr x16, [x26, #0x78]
     cbz x16, .Lb13_false
 kh_pad_b13_gmsm_slot:
@@ -856,6 +882,147 @@ kh_pad_b13_dock_gest_fall:
 kh_pad_b13_dock_gest_false:
 .Lb13_false:
     nop
+
+// B14. Latch one decision before initTouchRange. Only dereference tagged,
+// initialized objects. Compressed fields use the heap base supplied by x28.
+.macro check_object fail
+    cmp w16, w22
+    b.eq \fail
+    cmp w16, w12
+    b.eq \fail
+    tbz w16, #0, \fail
+.endm
+
+kh_pad_b14_tap_down:
+    ldur d0, [x0, #7]
+    stp x16, x17, [x15, #-16]!
+    ldr x16, .Lfloating_boot_ptr
+    ldr w16, [x16]
+    cbz w16, .Lb14_done
+    ldr x16, .Lzone_ptr
+    ldar w17, [x16]
+    cbz w17, .Lb14_done
+    mrs x11, nzcv
+    and w13, w17, #0xfffff
+    cbz w13, .Lb14_invalid
+    mov w17, w13
+    ldr x12, [x27, #0x40]
+    ldur x16, [x29, #-0x10]
+    check_object .Lb14_invalid
+kh_pad_b14_rot_field:
+    nop
+    cmp w16, w22
+    b.eq .Lb14_invalid
+    cmp w16, w12
+    b.eq .Lb14_invalid
+    asr w14, w16, #1
+    tbz w16, #0, 1f
+    add x16, x16, x28, lsl #32
+    ldur x14, [x16, #7]
+1:
+    ldur x16, [x29, #-0x10]
+kh_pad_b14_tracker_field:
+    nop
+    check_object .Lb14_invalid
+    add x16, x16, x28, lsl #32
+kh_pad_b14_dims_field:
+    nop
+    check_object .Lb14_invalid
+    add x16, x16, x28, lsl #32
+    ldur d1, [x16, #7]
+    ldur d2, [x16, #0xf]
+    fcmp d1, #0.0
+    b.le .Lb14_invalid
+    fcmp d2, #0.0
+    b.le .Lb14_invalid
+    fmaxnm d3, d1, d2
+    fminnm d1, d1, d2
+    fmov x16, d3
+    lsr x16, x16, #52
+    cmp x16, #0x7ff
+    b.eq .Lb14_invalid
+    cmp x14, #1
+    b.eq .Lb14_landscape
+    cmp x14, #3
+    b.ne .Lb14_bin
+.Lb14_landscape:
+    fmov d1, d3
+    lsr w17, w17, #10
+    ldr x16, [x26, #0x78]
+    cbz x16, .Lb14_fixed
+kh_pad_b14_dc_slot:
+    nop
+    check_object .Lb14_fixed
+kh_pad_b14_hr_field:
+    nop
+    check_object .Lb14_fixed
+    add x16, x16, x28, lsl #32
+kh_pad_b14_rx_val:
+    nop
+    check_object .Lb14_fixed
+    tbz w16, #4, .Lb14_bin
+.Lb14_fixed:
+    ldur d0, [x0, #0xf]
+    cmp x14, #1
+    b.eq .Lb14_bin
+    fsub d0, d1, d0
+.Lb14_bin:
+    fmov x16, d0
+    ubfx x16, x16, #52, #11
+    cmp x16, #0x7ff
+    b.eq .Lb14_invalid
+    fmov d2, #10.0
+    fmul d0, d0, d2
+    fdiv d0, d0, d1
+    // Unsigned conversion floors positives and saturates negatives to zero.
+    fcvtzu w16, d0
+    mov w12, #9
+    cmp w16, w12
+    csel w16, w16, w12, lo
+    lsr w17, w17, w16
+    and w17, w17, #1
+    b .Lb14_store
+.Lb14_invalid:
+    mov w17, #0
+.Lb14_store:
+    // Publish bit 20 (blocked) only if the 20-bit trigger zone has not changed concurrently.
+    orr w14, w13, w17, lsl #20
+    ldr x16, .Lzone_ptr
+1:
+    ldaxr w12, [x16]
+    and w17, w12, #0xfffff
+    cmp w17, w13
+    b.ne 2f
+    stlxr w17, w14, [x16]
+    cbnz w17, 1b
+    b 3f
+2:
+    clrex
+3:
+    msr nzcv, x11
+    ldur d0, [x0, #7]
+.Lb14_done:
+    ldp x16, x17, [x15], #16
+kh_pad_b14_resume:
+    nop
+
+// B15. Fall through to splitSingleSide for blocked gestures.
+kh_pad_b15_start_gest:
+    ldr x16, .Lfloating_boot_ptr
+    ldr w16, [x16]
+    cbz w16, 1f
+    ldr x16, .Lzone_ptr
+    ldar w16, [x16]
+    tbnz w16, #20, .Lb15_fall
+1:
+    tbnz w0, #4, .Lb15_normal
+kh_pad_b15_fall:
+.Lb15_fall:
+    nop
+kh_pad_b15_normal:
+.Lb15_normal:
+    nop
+
 
 // 27. GridController.hotSeatsMarginBottom tail: mov v0.16b, v2.16b (0x4ea21c40).
 // Adds live dp offset from options bits 9..11 (0=0, 1=-8, 2=-4, 3=+4, 4=+8, 5=+12, 6=+16, 7=+20),
@@ -906,5 +1073,11 @@ kh_pad_opts_ptr:
     .quad 0
 kh_pad_floating_boot_ptr:
 .Lfloating_boot_ptr:
+    .quad 0
+kh_pad_zone_ptr:
+.Lzone_ptr:
+    .quad 0
+kh_pad_density_ret:
+.Ldensity_ret:
     .quad 0
 kh_pad_end:

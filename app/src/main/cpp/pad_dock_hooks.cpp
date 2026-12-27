@@ -15,6 +15,11 @@ extern const uint8_t kh_pad_start[], kh_pad_end[];
 extern const uint8_t kh_pad_tablet_recent_ptr[];
 extern const uint8_t kh_pad_tasks_hash[], kh_pad_tasks_hash_orig[], kh_pad_tasks_hash_resume[];
 extern const uint8_t kh_pad_boot_ptr[], kh_pad_opts_ptr[], kh_pad_floating_boot_ptr[];
+extern const uint8_t kh_pad_b14_tap_down[], kh_pad_b14_resume[], kh_pad_b14_dc_slot[];
+extern const uint8_t kh_pad_b14_hr_field[], kh_pad_b14_rx_val[], kh_pad_b14_rot_field[];
+extern const uint8_t kh_pad_b14_tracker_field[], kh_pad_b14_dims_field[], kh_pad_b15_start_gest[];
+extern const uint8_t kh_pad_b15_fall[], kh_pad_b15_normal[], kh_pad_zone_ptr[];
+extern const uint8_t kh_pad_density_ret[];
 extern const uint8_t kh_pad_ctrl_to[], kh_pad_ctrl_to_fall[], kh_pad_ctrl_to_pad[];
 extern const uint8_t kh_pad_compute_show[], kh_pad_compute_show_true[], kh_pad_compute_show_check[];
 extern const uint8_t kh_pad_show_normal[], kh_pad_show_normal_fall[], kh_pad_show_normal_false[];
@@ -131,12 +136,12 @@ bool InstallPadDockRecentMax(const IconHighlightImage& image, const PadDockRecen
 }
 
 bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
-                    uint32_t bootstrap_options) {
+                    uint32_t bootstrap_options, uint32_t bootstrap_trigger_zone) {
     if (!s || !ValidPadDockOptions(bootstrap_options)) return false;
 
     const auto base = uintptr_t(image.base);
     constexpr size_t kMaxPhaseASites = 33u;
-    constexpr size_t kMaxPhaseBSites = 13u;
+    constexpr size_t kMaxPhaseBSites = 15u;
     constexpr size_t kMaxSites = kMaxPhaseASites + kMaxPhaseBSites;
     const bool has_hit_test = s.hit_test != 0u;
 
@@ -201,6 +206,8 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
         if (kh::arm64::ReadWord(image, sites[i] - base) != expected[i]) return false;
     }
 
+    const uint32_t init_trigger_zone =
+        ValidPadDockTriggerZone(bootstrap_trigger_zone) ? bootstrap_trigger_zone : 0u;
     bool has_floating = static_cast<bool>(s.floating);
     const bool has_non_gest = has_floating && s.floating.non_gest != 0u;
     const bool has_vel_enabled = has_floating && s.floating.vel_enabled != 0u;
@@ -219,6 +226,8 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
         push(bn, base + s.floating.qs_horiz, s.floating.qs_horiz_word, kh_pad_b9_qs_horiz);
         push(bn, base + s.floating.qs_set, s.floating.qs_set_word, kh_pad_b10_qs_set);
         push(bn, base + s.floating.dock_gest, 0x37200440u, kh_pad_b13_dock_gest);
+        push(bn, base + s.floating.tap_down, 0xfc407000u, kh_pad_b14_tap_down);
+        push(bn, base + s.floating.start_gest, 0x37200080u, kh_pad_b15_start_gest);
         if (has_non_gest) {
             push(bn, base + s.floating.non_gest, s.floating.non_gest_word, kh_pad_b11_non_gest);
         }
@@ -238,6 +247,8 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     const uint32_t boot_active = (bootstrap_options & kNativePadDockEnabledBit) != 0u ? 1u : 0u;
     const uint32_t floating_boot_active =
         (boot_active != 0u && has_floating && (bootstrap_options & kNativePadDockFloatingBit) != 0u) ? 1u : 0u;
+
+    __atomic_store_n(&kh_pad_dock_floating_trigger_zone, has_floating ? init_trigger_zone : 0u, __ATOMIC_RELEASE);
 
     // When Pad Dock is disabled at boot (the default), boot_active stays 0 for the
     // lifetime of this process. Skip mmap + all hot-path patches once every site
@@ -284,6 +295,16 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     put_word(kh_pad_start_app_orig, s.start_app_word);
     put_word(kh_pad_start_app_pre_orig, s.start_app_pre_word);
     if (has_floating) {
+        const uintptr_t zone = uintptr_t(&kh_pad_dock_floating_trigger_zone);
+        const uintptr_t density_ret = base + s.floating.apply_density_ret;
+        memcpy(code + Offset(kh_pad_zone_ptr), &zone, sizeof(zone));
+        memcpy(code + Offset(kh_pad_density_ret), &density_ret, sizeof(density_ret));
+        put_word(kh_pad_b14_dc_slot, s.floating.dc_slot_word);
+        put_word(kh_pad_b14_hr_field, s.floating.hr_field_word);
+        put_word(kh_pad_b14_rx_val, s.floating.rx_val_word);
+        put_word(kh_pad_b14_rot_field, s.floating.rot_field_word);
+        put_word(kh_pad_b14_tracker_field, s.floating.tracker_field_word);
+        put_word(kh_pad_b14_dims_field, s.floating.dims_field_word);
         put_word(kh_pad_b13_gmsm_slot, s.floating.gmsm_slot_word);
         put_word(kh_pad_b13_gmsm_field, s.floating.gmsm_field_word);
     }
@@ -384,8 +405,11 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
             link(kh_pad_b10_qs_set_fall, sites[fb + 9u] + 4u) &&
             link(kh_pad_b10_qs_set_skip, base + s.floating.qs_set_skip) &&
             link(kh_pad_b13_dock_gest_fall, sites[fb + 10u] + 4u) &&
-            link(kh_pad_b13_dock_gest_false, sites[fb + 10u] + 0x88u);
-        size_t opt_idx = fb + 11u;
+            link(kh_pad_b13_dock_gest_false, sites[fb + 10u] + 0x88u) &&
+            link(kh_pad_b14_resume, sites[fb + 11u] + 4u) &&
+            link(kh_pad_b15_fall, sites[fb + 12u] + 4u) &&
+            link(kh_pad_b15_normal, sites[fb + 12u] + 0x10u);
+        size_t opt_idx = fb + 13u;
         if (linked_b && has_non_gest) {
             linked_b = link(kh_pad_b11_non_gest_fall, sites[opt_idx] + 4u) &&
                        link(kh_pad_b11_non_gest_skip, base + s.floating.non_gest_skip);
@@ -422,7 +446,7 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     size_t floating_installed_sites = 0u;
     if (has_floating) {
         // Phase A only requires B1 (addon_init) so DockStateManager initializes;
-        // B2..B13 gesture hooks are patched only when Floating Dock is active at boot.
+        // B2..B15 gesture hooks are patched only when Floating Dock is active at boot.
         const size_t patch_b_count = floating_boot_active != 0u ? phase_b_count : 1u;
         if (PatchArm64InstructionsBatch(sites + fb, expected + fb, branches + fb, patch_b_count) == kHookSuccess) {
             floating_installed_sites = patch_b_count;

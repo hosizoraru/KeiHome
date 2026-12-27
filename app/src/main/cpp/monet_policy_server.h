@@ -158,6 +158,10 @@ extern uint32_t kh_carousel_idle_enabled;
 extern uint32_t kh_pad_dock_installed;
 extern uint32_t kh_pad_dock_boot_active;
 extern uint32_t kh_pad_dock_floating_installed;
+// Bits 0..19: 20-bit XOR-inverted blocked segment mask (0..0xfffff; 0 = full edge).
+// Bit 20: latched blocked flag for the active gesture (0 = allowed, 1 = blocked).
+// Policy commits always write 0..0xfffff, atomically clearing bit 20 with the new zone.
+extern uint32_t kh_pad_dock_floating_trigger_zone;
 extern uint32_t kh_pad_dock_floating_boot_active;
 extern uint32_t kh_pad_dock_tablet_installed;
 extern uint32_t kh_pad_dock_tablet_recent_active;
@@ -198,7 +202,7 @@ inline void ReleaseNativeMonetPolicy() {
 bool IsLauncherProcess();
 // Synchronously reads packed Pad Dock bootstrap options from system_server before
 // Dart isolate startup. On failure writes the default options and returns false.
-bool FetchPadDockBootstrapConfig(uint32_t* out_options);
+bool FetchPadDockBootstrapConfig(uint32_t* out_options, uint32_t* out_trigger_zone = nullptr);
 
 // Call from the target libapp child after native hook setup. The greeting
 // advertises the installed capabilities, including zero for status-only use.

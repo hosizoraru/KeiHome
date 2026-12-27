@@ -164,6 +164,128 @@ PadDockRecentMaxSites ResolveRecent(const Arm64DartEntryIndex& index, const char
     return {rec_max_site, tasks_site, Word(im, tasks_site)};
 }
 
+// Re-encode a verified Dart field access as ldur w16, [x16, #field].
+uint32_t TriggerField(uint32_t access) {
+    return 0xb8400210u | (access & 0x1ff000u);
+}
+
+bool ResolveTriggerSites(const IconHighlightImage& im, size_t safe, size_t skip, size_t start,
+                         size_t dg, size_t rx, PadDockFloatingSites& b) {
+    const size_t safe_fn = FindPrologueBefore(im, safe, 0, 0x200);
+    const size_t skip_fn = FindPrologueBefore(im, skip, 0, 0x400);
+    const size_t start_fn = FindPrologueBefore(im, start, 0, 0x400);
+    const uint32_t slot = Word(im, dg + 0x1c);
+    // Cross-check DeviceConfig against B3's own getter. Phase A's controller has a different isPad field.
+    const size_t is_pad = Call(im, safe - 4);
+    const uint32_t pad = Word(im, dg + 0x54);
+    if (!safe_fn || !skip_fn || !start_fn || Word(im, dg + 0x18) != 0xf9403f40u ||
+        LdrUimm64Off(slot, 0, 0) <= 0 || !IsLdurW(pad, 0, 1) ||
+        !is_pad || Word(im, is_pad + 0x10) != slot || Word(im, is_pad + 0x48) != pad ||
+        !ValidBoolField(kh::arm64::DecodeSignedImm9(pad))) return false;
+    b.dc_slot_word = slot | 0x210u;
+
+    size_t tap_call = 0, start_call = 0;
+    for (size_t i = 0; i < im.range_count; ++i) {
+        const auto& r = im.ranges[i];
+        if (!r.executable) continue;
+        for (size_t p = (r.begin + 3u) & ~size_t{3}; p + 4 <= r.end; p += 4) {
+            const uint32_t word = kh::arm64::ReadWordUnchecked(im, p);
+            if ((word & 0xfc000000u) != 0x94000000u) continue;
+            const size_t target = p + kh::arm64::DecodeBranchDelta(word & 0x3ffffffu, 26);
+            if (target == skip_fn) {
+                if (tap_call) return false;
+                tap_call = p;
+            } else if (target == start_fn && Word(im, p - 8) == 0x36200080u &&
+                       Word(im, p - 4) == 0xf85f83a1u && Word(im, p + 4) == 0x14000003u) {
+                // Other startGestureAppMode calls do not have this guarded source dispatch.
+                if (start_call) return false;
+                start_call = p;
+            } else if (target == safe_fn) {
+                if (Word(im, p + 4) == 0xf85f83a1u && Word(im, p + 8) == 0xfc097020u) {
+                    if (b.apply_density_ret) return false;
+                    b.apply_density_ret = p + 4;
+                }
+                // isSafeArea: late tracker dimensions followed by the safe-height call.
+                if (p >= 0x1c && Word(im, p - 0x1c) == 0xb8427001u &&
+                    Word(im, p - 0x18) == 0x8b1c8021u && Word(im, p - 0x14) == 0xf9402370u &&
+                    Word(im, p - 8) == 0xfc417020u && Word(im, p - 4) == 0xaa0003e1u) {
+                    b.dims_field_word = TriggerField(Word(im, p - 0x1c));
+                }
+            }
+        }
+    }
+    if (!tap_call || !start_call || !b.apply_density_ret || !b.dims_field_word) return false;
+    const size_t tap_fn = FindPrologueBefore(im, tap_call, 0, 0x500);
+    const size_t gesture_fn = FindPrologueBefore(im, start_call, 0, 0x900);
+    if (!tap_fn || !gesture_fn) return false;
+    for (size_t p = tap_fn; p < tap_call; p += 4) {
+        const size_t init_fn = Call(im, p + 8);
+        if (tap_call - p >= 0x28 && tap_call - p <= 0x38 &&
+            Word(im, p - 8) == 0xf87e7abeu && Word(im, p - 4) == 0xd63f03c0u &&
+            Word(im, p) == 0xfc407000u && Word(im, p + 4) == 0xf85f03a1u &&
+            init_fn && Word(im, init_fn) == kPrologue0 && Word(im, init_fn + 8) == 0xd100c1efu &&
+            Word(im, p + 12) == 0xf85f03a1u && Word(im, p + 16) == 0xf85e83a2u &&
+            Call(im, p + 20)) {
+            if (b.tap_down) return false;
+            b.tap_down = p;
+        }
+        const size_t callee = Call(im, p);
+        if (!callee) continue;
+        if (callee == rx && Word(im, p + 4) == 0xf85f03a1u && Word(im, p + 8) == 0xb8047020u) {
+            if (b.rot_field_word) return false;
+            b.rot_field_word = TriggerField(Word(im, p + 8));
+        }
+        const uint32_t hr = Word(im, callee + 8);
+        const int32_t hr_off = kh::arm64::DecodeSignedImm9(hr);
+        if (Word(im, callee) == kPrologue0 && IsLdurW(hr, 1, 0) &&
+            ValidBoolField(hr_off) && hr_off + 4 == kh::arm64::DecodeSignedImm9(pad) &&
+            Word(im, callee + 12) == 0x8b1c8000u &&
+            Word(im, callee + 16) == 0xaa0003e1u && Call(im, callee + 20) == rx &&
+            Word(im, callee + 32) == kRet && Word(im, p - 4) == 0xaa0003e1u &&
+            (Word(im, p - 0x44) == slot || Word(im, p - 0x28) == slot)) {
+            if (b.hr_field_word) return false;
+            b.hr_field_word = TriggerField(hr);
+        }
+    }
+    for (size_t p = rx; p < rx + 0x60; p += 4) {
+        if (Word(im, p) == 0xb8413020u && Word(im, p + 4) == 0x8b1c8000u &&
+            Word(im, p + 8) == 0xf9402370u) b.rx_val_word = TriggerField(Word(im, p));
+    }
+    for (size_t p = gesture_fn; p < start_call; p += 4) {
+        if (Word(im, p) == 0xb8417001u && Word(im, p - 4) == 0xf85f83a0u &&
+            Word(im, p + 4) == 0x8b1c8021u && Word(im, p + 8) == 0x6b16003fu) {
+            b.tracker_field_word = TriggerField(Word(im, p));
+        }
+    }
+    const auto source_pool = [&](size_t p) -> int32_t {
+        const uint32_t addw = Word(im, p);
+        const int32_t lo = LdrUimm64Off(Word(im, p + 4), 2, 2);
+        if ((addw & 0xffc003ffu) != 0x91400362u || lo < 0) return -1;
+        return static_cast<int32_t>((((addw >> 10) & 0xfffu) << 12) | static_cast<uint32_t>(lo));
+    };
+    const uint32_t spill_load = Word(im, start_call + 0x10u);
+    for (size_t p = start_call + 0x28u; p < start_call + 0x200u; p += 4) {
+        if (Word(im, p) == kPrologue0 || Word(im, p) == kRet) break;
+        const int32_t split_pool = source_pool(p + 4);
+        const int32_t norm_pool = source_pool(p + 16);
+        const size_t disp_fn = Call(im, p + 24);
+        if (Word(im, p - 0x28u) == 0xf9403f40u && LdrUimm64Off(Word(im, p - 0x24u), 0, 0) >= 0 &&
+            Word(im, p - 0x20u) == 0xf9402370u && Word(im, p - 0x1cu) == 0x6b10001fu &&
+            Word(im, p - 0x18u) == 0x54000081u && Call(im, p - 0x0cu) != 0u &&
+            Word(im, p - 8u) == 0xaa0003e1u &&
+            (Word(im, p - 4u) == 0xf85f03a0u || Word(im, p - 4u) == 0xf85e83a0u) &&
+            Word(im, p - 4u) == spill_load &&
+            Word(im, p) == 0x37200080u && split_pool >= 0 && norm_pool >= 0 &&
+            split_pool != norm_pool && Word(im, p + 12u) == 0x14000003u &&
+            disp_fn && Word(im, disp_fn) == kPrologue0 && Word(im, disp_fn + 4u) == 0xaa0f03fdu) {
+            if (b.start_gest) return false;
+            b.start_gest = p;
+        }
+    }
+    return b.tap_down && b.start_gest && b.hr_field_word && b.rot_field_word &&
+           b.tracker_field_word && b.rx_val_word;
+}
+
 }  // namespace
 
 PadDockRecentMaxSites ResolvePadDockRecentMax(const Arm64DartEntryIndex& index, const char** why) {
@@ -1387,6 +1509,10 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
         Fail(floating_why, "ambiguous GestureModeAppWidgetState._isPadNonGestureTouch");
     } else if (vel_enabled_hits > 1u) {
         Fail(floating_why, "ambiguous GestureAnimVelocityTracker.isEnabled");
+    } else if (!ResolveTriggerSites(im, safe_area, skip_pre_start, start_app_mode, dock_gest - 0x14,
+                                    rx_value_fn, out.floating)) {
+        out.floating = {};
+        Fail(floating_why, "missing or ambiguous Floating Dock trigger sites");
     } else {
         out.floating.addon_init = addon_init;
         out.floating.addon_init_proceed = addon_init_proceed;

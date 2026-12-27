@@ -34,6 +34,15 @@ struct PadDockFloatingSites {
     size_t vel_enabled_skip = 0;
     uint32_t vel_enabled_word = 0;
     size_t dock_gest = 0;            // B13: GlobalHotseatWindowManager.isDockGestureEnabled + 0x14 (tbnz w0, #4, +0x88)
+    size_t apply_density_ret = 0;    // B3 caller that caches stock height
+    size_t tap_down = 0;             // B14: onTapDown, raw pointer X
+    size_t start_gest = 0;           // B15: onStartGesture, GestureSource selection
+    uint32_t dc_slot_word = 0;
+    uint32_t hr_field_word = 0;
+    uint32_t rx_val_word = 0;
+    uint32_t rot_field_word = 0;
+    uint32_t tracker_field_word = 0;
+    uint32_t dims_field_word = 0;
     uint32_t gmsm_slot_word = 0;     // Encoded: ldr x16, [x16, #GestureModeStateManager._instance]
     uint32_t gmsm_field_word = 0;    // Encoded: ldur w16, [x16, #shouldShowGestureModeAppWidget]
 
@@ -51,6 +60,8 @@ struct PadDockFloatingSites {
                qs_horiz && qs_horiz_proceed && qs_horiz_word &&
                qs_set && qs_set_skip && qs_set_word &&
                dock_gest && gmsm_slot_word && gmsm_field_word &&
+               apply_density_ret && tap_down && start_gest && dc_slot_word && hr_field_word &&
+               rx_val_word && rot_field_word && tracker_field_word && dims_field_word &&
                non_gest_ok && vel_ok;
     }
 };
@@ -126,7 +137,7 @@ struct PadDockSites {
 PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why = nullptr,
                             const char** floating_why = nullptr);
 bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& sites,
-                    uint32_t bootstrap_options);
+                    uint32_t bootstrap_options, uint32_t bootstrap_trigger_zone = 0u);
 
 struct PadDockRecentMaxSites {
     size_t recommend_max = 0;

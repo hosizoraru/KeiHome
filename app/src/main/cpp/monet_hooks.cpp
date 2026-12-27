@@ -235,8 +235,9 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
         }
         if (!tablet && pad_dock) {
             uint32_t bootstrap;
-            if (!FetchPadDockBootstrapConfig(&bootstrap)) bootstrap = 0u;
-            if (!InstallPadDock(verified.HighlightView(), pad_dock, bootstrap)) {
+            uint32_t bootstrap_trigger_zone = 0u;
+            if (!FetchPadDockBootstrapConfig(&bootstrap, &bootstrap_trigger_zone)) bootstrap = 0u;
+            if (!InstallPadDock(verified.HighlightView(), pad_dock, bootstrap, bootstrap_trigger_zone)) {
                 __android_log_print(ANDROID_LOG_WARN, "KeiHomeDock",
                         "Pad Dock bridge installation failed");
             }

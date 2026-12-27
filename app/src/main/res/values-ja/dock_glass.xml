@@ -64,6 +64,8 @@
     <string name="pad_dock_recent_default">既定 · 3 件</string>
     <string name="pad_dock_recent_count">%1$d 件</string>
     <string name="pad_dock_recent_count_one">1 件</string>
+    <string name="pad_dock_empty_fallback_title">履歴がない時は標準間隔に広げる</string>
+    <string name="pad_dock_empty_fallback_summary">最近使ったアプリがない時（オフ設定時を含む）は、ガラス背景を保ったまま標準の列幅に広げます。</string>
     <string name="pad_dock_search_title">検索アイコン</string>
     <string name="pad_dock_search_summary">Dockの左側に検索ショートカットを表示します。</string>
     <string name="pad_dock_xiaoai_title">XiaoAiアイコン</string>

@@ -104,6 +104,12 @@ internal class PadDockSettings(
     }
   }
 
+  fun setEmptyRecentFallback(enabled: Boolean) {
+    (state.value.pending ?: state.value.saved)?.let {
+      if (it.emptyRecentFallback != enabled) save(it.copy(emptyRecentFallback = enabled))
+    }
+  }
+
   fun save(choice: PadDockChoice) {
     if (state.value.unavailable) return
     saves.enqueue(

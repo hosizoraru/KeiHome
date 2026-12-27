@@ -326,6 +326,15 @@ internal fun DockSectionContent(
               modifier = Modifier.testTag("pad-dock.recent-count"),
             )
             Os4InsetDivider(start = 16.dp)
+            SwitchPreference(
+              title = stringResource(R.string.pad_dock_empty_fallback_title),
+              summary = stringResource(R.string.pad_dock_empty_fallback_summary),
+              checked = padChoice?.emptyRecentFallback == true,
+              enabled = padControlsEnabled,
+              onCheckedChange = model.padDock::setEmptyRecentFallback,
+              modifier = Modifier.testTag("pad-dock.empty-fallback"),
+            )
+            Os4InsetDivider(start = 16.dp)
             OverlaySpinnerPreference(
               title = stringResource(R.string.pad_dock_padding_title),
               summary = stringResource(R.string.pad_dock_padding_summary),

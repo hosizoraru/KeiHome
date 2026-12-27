@@ -181,6 +181,7 @@ internal fun SettingsContent(
       R.string.dock_geometry_entry_title, R.string.dock_geometry_sheet_title,
       R.string.pad_dock_floating_title, R.string.pad_dock_floating_summary,
       R.string.pad_dock_recent_title, R.string.pad_dock_recent_summary,
+      R.string.pad_dock_empty_fallback_title, R.string.pad_dock_empty_fallback_summary,
       R.string.pad_dock_padding_title, R.string.pad_dock_padding_summary,
       R.string.pad_dock_padding_compact, R.string.pad_dock_padding_standard, R.string.pad_dock_padding_spacious,
       R.string.pad_dock_search_title, R.string.pad_dock_search_summary,
@@ -192,7 +193,7 @@ internal fun SettingsContent(
       R.string.dock_glass_horizontal_padding_title, R.string.dock_glass_horizontal_padding_summary,
       R.string.dock_glass_offset_title, R.string.dock_glass_offset_summary,
       R.string.dock_glass_radius_title, R.string.dock_glass_radius_summary,
-      R.string.dock_glass_reset, R.string.dock_glass_reset_summary, extra = "Pad Dock Floating hotseat")
+      R.string.dock_glass_reset, R.string.dock_glass_reset_summary, extra = "Pad Dock Floating hotseat 回退 默认 Dock fallback empty spacing")
   } else {
     matches(SettingsSection.HOOK, R.string.navigation_desktop, R.string.launcher_labels_section,
       R.string.desktop_dock_title, R.string.desktop_dock_tablet_summary,

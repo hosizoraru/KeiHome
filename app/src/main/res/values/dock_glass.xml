@@ -64,6 +64,8 @@
     <string name="pad_dock_recent_default">Default · 3 apps</string>
     <string name="pad_dock_recent_count">%1$d apps</string>
     <string name="pad_dock_recent_count_one">1 app</string>
+    <string name="pad_dock_empty_fallback_title">Expand to default spacing when empty</string>
+    <string name="pad_dock_empty_fallback_summary">Keep the Pad glass plate and widen icons to phone column spacing when no recent apps are shown (including when off).</string>
     <string name="pad_dock_search_title">Search icon</string>
     <string name="pad_dock_search_summary">Show the Search shortcut at the left side of the Dock.</string>
     <string name="pad_dock_xiaoai_title">XiaoAi icon</string>

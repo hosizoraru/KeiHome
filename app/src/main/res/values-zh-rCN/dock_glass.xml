@@ -64,6 +64,8 @@
     <string name="pad_dock_recent_default">默认 · 3 个</string>
     <string name="pad_dock_recent_count">%1$d 个</string>
     <string name="pad_dock_recent_count_one">1 个</string>
+    <string name="pad_dock_empty_fallback_title">无最近应用时展开默认间距</string>
+    <string name="pad_dock_empty_fallback_summary">右侧无最近应用（含已关闭）时，保留平板底托并展开至手机默认列宽。</string>
     <string name="pad_dock_search_title">搜索图标</string>
     <string name="pad_dock_search_summary">在 Dock 左侧显示系统搜索快捷入口。</string>
     <string name="pad_dock_xiaoai_title">超级小爱图标</string>

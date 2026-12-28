@@ -312,7 +312,7 @@ internal fun IconPacksPage(
         }
       }
       "builtin" -> {
-        item("hyperos") { HyperOsPackCard(model.framework.value.snapshot?.activeLauncherPackage) }
+        item("hyperos") { HyperOsPackCard(framework.snapshot?.activeLauncherPackage) }
         item("system-appearance") {
           PackInfoCard(
             stringResource(R.string.pack_system_appearance_note),

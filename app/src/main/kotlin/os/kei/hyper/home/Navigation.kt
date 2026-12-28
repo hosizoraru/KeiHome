@@ -263,11 +263,19 @@ internal fun MainNavigation(
             onOpenDesktopSection = ::openDesktop, pager = pager, tabNavigation = tabNavigation,
             navigation = navigation, backdrop = backdrop, wide = wide) {
             val show = current == Main && pendingVersion.isEmpty() && !transitionRunning
-            UpgradeRestartReminder(
-              version = if (show) releaseState?.restartReminderVersion.orEmpty() else "",
-              onAcknowledged = { releaseNotesPreferences?.acknowledgeRestart(it) },
-              activeLauncherPackage = model.framework.value.snapshot?.activeLauncherPackage,
-            )
+            val reminderVersion = if (show) releaseState?.restartReminderVersion.orEmpty() else ""
+            if (reminderVersion.isNotEmpty()) {
+              val activeLauncherFlow = remember(model) {
+                model.framework.map { it.snapshot?.activeLauncherPackage }.distinctUntilChanged()
+              }
+              val initialActiveLauncher = remember(model) { model.framework.value.snapshot?.activeLauncherPackage }
+              val activeLauncherPackage by activeLauncherFlow.collectAsStateWithLifecycle(initialValue = initialActiveLauncher)
+              UpgradeRestartReminder(
+                version = reminderVersion,
+                activeLauncherPackage = activeLauncherPackage,
+                onAcknowledged = { releaseNotesPreferences?.acknowledgeRestart(it) },
+              )
+            }
           }
         }
       }

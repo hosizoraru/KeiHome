@@ -1,10 +1,12 @@
 # Native Themes import compatibility
 
-Verified on HyperOS `emulator-5580`, 2026-11-04. APKs are local research inputs,
-excluded from source control. The version names below identify test fixtures;
-production does not select a contract by an OEM version number.
+The matrix covers 27 APKs. All 27 CN Phone, Pad, Fold and Global fixtures have
+isolated device reflection evidence on `yingtian`; Global live runtime execution
+is theoretical. APKs are local research inputs, excluded from source control.
+The version names below identify test fixtures; production does not select a
+contract by an OEM version number.
 
-| Fixture | Form factor | Local APK | SHA-256 | Resolved and reflected roles |
+| Fixture | Form factor | Local APK | SHA-256 | Contract evidence |
 | --- | --- | --- | --- | --- |
 | 11.5.4.0 / 11540 | Phone | `.artifacts/inputs/themes/thememanager.apk` | `089429477c7b33784e306a419e8684651bcad86f480e060cfb9bb8ed389a8659` | 13 / 13 (+ AI utils) |
 | 11.5.4.1 / 11541 | Phone | `.artifacts/inputs/themes/Themes-11541.apk` | `65db2e6521e3059a36e2e4fab3a97f31ab711a0dbd483235088079ace1f44fc3` | 13 / 13 (+ AI utils) |
@@ -28,11 +30,81 @@ production does not select a contract by an OEM version number.
 | 80.8.9.1 / 80891 | Fold | `.artifacts/inputs/themes/ThemesFold-80891.apk` | `0d8540989653e32131cc189581780dbbd2e35e43e0cb75fdc6311791320391ba` | 13 / 13 (+ AI utils) |
 | 80.9.6.0 / 80960 | Fold | `.artifacts/inputs/themes/ThemesFold-80960.apk` | `a70c21fa153194130bbe9f91854300304dacd085299888095cbab9fd2e8a3b7c` | 13 / 13 (+ AI utils) |
 | 81.0.3.0 / 81030 | Fold | `.artifacts/inputs/themes/ThemesFold-81030.apk` | `9784d11ad1e0d47e969470ef49ac0a59c8a5b98a1a41a32b4019b3a6eac16298` | 13 / 13 (+ AI utils) |
+| 3.4.1.25-global / 3040125 | Global | `.artifacts/inputs/themes/ThemesGlobal-3040125.apk` | `e37ca1de7bce2b386296d2a83446b93cea72038397a83685dd08194bb4a65889` | 21 / 21 (theoretical, no AI utils) |
+| 3.4.1.31-global / 3040131 | Global | `.artifacts/inputs/themes/ThemesGlobal-3040131.apk` | `8954a37184dbb98a5da00faf9f4b9d4d6baa14e3c50d8f19ea8c10f71ca0344e` | 21 / 21 (theoretical, no AI utils) |
+| 3.4.8.36-global / 3040836 | Global | `.artifacts/inputs/themes/ThemesGlobal-3040836.apk` | `847e6625293a3c80630e53b7df15a3b37cebfa3de22fec9f7a3db51e6820a9d1` | 21 / 21 (theoretical, no AI utils) |
+| 3.4.8.40-global / 3040840 | Global | `.artifacts/inputs/themes/ThemesGlobal-3040840.apk` | `5c91f31ef6aee6fdbd3d1d44e6783b9b3d4f54154b49cbcfadb203bf851d7c4a` | 21 / 21 (theoretical, no AI utils) |
+| 3.4.9.7-global / 3040907 | Global | `.artifacts/inputs/themes/ThemesGlobal-3040907.apk` | `f5930c6cd961a78fcb9e16299a237d05673c4d28c7fc79378c610ed69ce6b331` | 21 / 21 (theoretical, no AI utils) |
 
-All twenty-two retained APK signatures verify with the same MIUI certificate SHA-256:
+All 27 APKs share the MIUI signing certificate with SHA-256 digest
 `c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`.
 
-## Production contract
+## Global 3.4.x-global theoretical adaptation
+
+Global targets SDK 36 and keeps the CN provider contracts (`ThemeProvider` and
+`ThemeRuntimeDataProvider`). Its separate `theme-import-roles-global-v1:` cache
+holds 21 roles while preserving `theme-import-roles-v4:` untouched for all 22
+CN_PC builds. Structural DexKit resolution follows call graphs and signatures
+across R8 renames (`util/l0` -> `o0`, `util/c1` -> `g1`, `activity/r` -> `s`,
+`ThemeDetailActivity.y1` -> `K0`).
+
+- A declared `ThemePCService` locks the CN route even when disabled. Only the
+  absence of both that service and CN `module.detail.view.ThemeDetailActivity`
+  allows an enabled, exported, permissionless `ThemeService` with the Themes
+  UID. The guarded Binder forwards import (`2`) and list (`5`) only; internal
+  pruning deletes (`6`) solely through the private in-process adapter.
+- `GlobalThemePcAdapter` imports system-owned staged archives through the theme
+  controller (`basemodule.unzip.g.E`, verifying the written `Resource` localId
+  since `g.E` returns `null` on normal imports), copies the mutable icon list
+  under the manager monitor (`s.W(false,false,false)`), holds the same monitor
+  on `s.f(id)` lookups, and synchronously refreshes both `icons` and `theme`
+  indexes after import or deletion (because `s.z` leaves `s.g` stale).
+- Only authenticated KeiHome local icon requests retain `"icons"` in
+  `activity.ThemeDetailActivity` (`detailKeepCode`). Mismatched or missing IDs
+  are rejected at `detailLocalLookup` (`Y1`) and cancelled at `detailReady`
+  (`W1`). Global falls back to the launcher intent for general icon browsing
+  because its bare `ThemeTabActivity` requires `REQUEST_PAGE_GROUPS`. Converted
+  icon grants constrain `applyDirect` (`o0.j`) to icons; automatic apply
+  pre-checks `persist.sys.miui_optimization`, observes `MutableLiveData<Boolean>`
+  `Boolean.TRUE` once per token/activity across recreations, and cancels
+  immediately if `ApplyThemeTask.onPreExecute` is never entered or cancelled.
+- **Verification & boundary receipts (December 28)**:
+  - **Local JVM & R8 Release**: `./gradlew --offline :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest :app:assembleRelease`
+    passed (`2,777` unit tests completed, `0` failed, `9` optional external
+    fixtures skipped, including `GlobalThemeImportTest`,
+    `NativeThemeIntentRoutingTest`, `PadThemeDetailBridgeTest`,
+    `ThemeImportBridgeTest`, and `ThemeImportProfileCacheTest`), along with
+    `lintVitalRelease`, `minifyReleaseWithR8`, and `verifyReleaseBuiltinIconStore`.
+  - **27-version instrumentation on `yingtian` Pad AVD (`emulator-5582`, `OS4.0.100.1`, SDK 37)**:
+    All 26 non-installed APKs (including the 5 Global APKs) were staged
+    **read-only** (`0444`) and **never installed**. `ThemeImportProfileDeviceTest`
+    passed `OK (2 tests)` in `25.711s` across all **27 / 27 APKs** (`8` Phone +
+    `5` Fold + `9` Pad + `5` Global), verifying `13 / 13` roles on all 22 `CN_PC`
+    APKs, `21 / 21` roles (`778ms`–`1779ms`) on all 5 `GLOBAL` APKs, full
+    isolated `PathClassLoader` `HostContract` reflection, `ThemeService` /
+    `ThemeDetailActivity` / `ThemeProvider` / `ThemeRuntimeDataProvider`
+    Manifest contracts, `ApplyValidateThemeTask` fields, and unrelated APK
+    rejection. `ThemeProviderInputStreamDeviceTest` passed `OK (7 tests)` in
+    `0.06s`. Staged fixtures and `os.kei.hyper.home.test` were cleaned up.
+  - **Minified Release API 102 hot reload on `yingtian` and `hongkong`**:
+    - `yingtian` (`emulator-5582`): `deploy-hyperos-avd.py` upgraded
+      `125001512 -> 125001513` (`9 / 9` observed targets succeeded, `failed=0`,
+      `unknown=0`, critical PIDs unchanged, `tombstones delta == 0`); live
+      `ThemesPad 91.3.0.0-HD` (PID `29287`) hot-reloaded in place on warm `v4`
+      cache with zero warnings.
+    - `hongkong` (`emulator-5584`): `deploy-hyperos-avd.py` upgraded
+      `125001508 -> 125001513` (`9 / 9` observed targets succeeded, `failed=0`,
+      `unknown=0`, critical PIDs unchanged, `tombstones delta == 0`); live
+      `Themes 11.6.7.1` (PID `20298`) hot-reloaded in place on warm `v4` cache
+      with zero warnings.
+  - **Boundary note**: Global `3.4.1.25-global`–`3.4.9.7-global` adaptation is
+    **theoretical**—verified via DexSQL bytecode audit, isolated
+    `PathClassLoader` contract reflection + Manifest cross-assertions on all
+    five archives, and obfuscated JVM tests (`GlobalHost`), without live
+    import, apply, cancellation, or deletion execution on a physical Xiaomi
+    Global ROM device. Physical device `pandora` remained untouched.
+
+## CN_PC production contract
 
 `ThemeImportProfile` uses DexKit structural method signatures, call-graph
 relationships, and string anchors (`theme-import-roles-v4:`) to resolve all 13

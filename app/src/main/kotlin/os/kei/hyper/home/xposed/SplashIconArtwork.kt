@@ -71,6 +71,7 @@ internal class SplashIconArtwork(
       maintenance()
     }
 
+    @Suppress("OVERRIDE_DEPRECATION")
     override fun onLowMemory() {
       trimRequested.set(true)
       maintenance()
@@ -173,6 +174,7 @@ internal class SplashIconArtwork(
 
   fun clear() = synchronized(lock) {
     unregisterFallbackObserversLocked()
+    weatherTemperature.clear()
     snapshots.clear()
     lastKnownStamp = null
     warned = false
@@ -198,8 +200,8 @@ internal class SplashIconArtwork(
       if (Looper.myLooper() == Looper.getMainLooper()) return@traced Result(null, "main-thread")
       if (synchronized(lock) { closed }) return@traced Result(null, "closed")
       safely {
-        val now = SystemClock.uptimeMillis()
-        val acquired = traced("KeiHomeSplash/archive") { store.archive.acquire(now) }
+        val now = SystemClock.elapsedRealtime()
+        val acquired = traced("KeiHomeSplash/archive") { store.archive.acquire(SystemClock.uptimeMillis()) }
         val lease = when (acquired) {
           is ProcessThemeArchive.AcquireResult.Acquired -> acquired.lease
           is ProcessThemeArchive.AcquireResult.Missing -> null
@@ -246,7 +248,8 @@ internal class SplashIconArtwork(
           }
 
           // Render outside SplashIconArtwork.lock while keeping the shared archive lease alive.
-          var dynamic = false
+          var dynamic = DynamicIconKind.NONE
+          var weatherTempMissing = false
           val zip = lease?.zip
           val snapshot = traced("KeiHomeSplash/render") {
             if (zip == null) {
@@ -274,9 +277,11 @@ internal class SplashIconArtwork(
               dark, locale, wallTime, palette, packageName = activity.packageName,
               resolvedMask = resolvedMask,
               weatherTemperature = { global ->
-                synchronized(weatherLock) { weatherTemperature.read(context, global, wallTime) }
+                synchronized(weatherLock) { weatherTemperature.read(context, global) }.also {
+                  if (it == null) weatherTempMissing = true
+                }
               },
-              onDynamic = { dynamic = true },
+              onDynamicKind = { dynamic = it },
               originalIcon = {
                 preserved = true
                 original?.bitmap
@@ -308,8 +313,14 @@ internal class SplashIconArtwork(
             } else {
               snapshots.put(
                 key, snapshot, snapshot?.bitmap?.allocationByteCount ?: 0,
-                if (snapshot == null) now + 30_000 else Long.MAX_VALUE,
-                if (dynamic) minute else null,
+                when {
+                  snapshot == null -> now + 30_000
+                  dynamic == DynamicIconKind.WEATHER ->
+                    now + if (weatherTempMissing) WEATHER_RETRY_MS else WEATHER_TTL_MS
+                  else -> Long.MAX_VALUE
+                },
+                dynamic.minuteKey(minute),
+                dynamic.dayKey(wallTime),
               )
               Result(snapshot, "render")
             }

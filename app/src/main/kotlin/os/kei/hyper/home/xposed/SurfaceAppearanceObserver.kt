@@ -6,10 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.database.ContentObserver
 import android.net.Uri
 import android.os.FileObserver
 import android.os.Handler
+import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 import android.util.Log
@@ -58,7 +60,7 @@ internal class SurfaceObserverRegistry(
 }
 
 /**
- * Owns the 5 appearance/theme/palette observers previously interleaved inside
+ * Owns the appearance, palette and dynamic icon observers for
  * [CrossSurfaceIconCache], keeping registration and retryable cleanup strictly on the worker.
  */
 internal class SurfaceAppearanceObserver(
@@ -72,6 +74,7 @@ internal class SurfaceAppearanceObserver(
   private val onAppearanceChanged: () -> Unit,
   private val onPaletteChanged: () -> Unit,
   private val onTimeTick: () -> Unit,
+  private val onScreenOn: () -> Unit,
   private val onLowMemory: () -> Unit,
 ) {
   private val configLock = Any()
@@ -85,9 +88,31 @@ internal class SurfaceAppearanceObserver(
 
   private val registry = registry()
   private val tickRegistry = registry()
+  private val screenOnRegistry = registry()
+  private val power by lazy { context.getSystemService(PowerManager::class.java) }
+  fun interactive() = allowIconTick(power?.isInteractive)
+
+  private val screenOnReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+      if (isActive() && intent.action == Intent.ACTION_SCREEN_ON) onScreenOn()
+    }
+  }
+
+  fun setScreenOnEnabled(enabled: Boolean, handler: Handler) {
+    if (!enabled) {
+      screenOnRegistry.unregisterAll {}
+    } else if (refreshOnMinute && screenOnRegistry.activeCount == 0) {
+      screenOnRegistry.register("unregister screen-on receiver", isActive) {
+        context.registerReceiver(screenOnReceiver, IntentFilter(Intent.ACTION_SCREEN_ON), null, handler,
+          Context.RECEIVER_NOT_EXPORTED)
+        return@register { context.unregisterReceiver(screenOnReceiver) }
+      }
+    }
+  }
+
   private val timeTickReceiver = object : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-      if (isActive() && intent.action == Intent.ACTION_TIME_TICK) onTimeTick()
+      if (isActive() && intent.action == Intent.ACTION_TIME_TICK && interactive()) onTimeTick()
     }
   }
 
@@ -110,11 +135,11 @@ internal class SurfaceAppearanceObserver(
         else {
           if (intent.action == Intent.ACTION_CONFIGURATION_CHANGED) {
             synchronized(configLock) {
-              if (!hasAuthoritativeDelivery) {
-                val live = this@SurfaceAppearanceObserver.context.resources.configuration
-                appearanceConfiguration = Configuration(live)
-                configurationKey = configurationKey(live)
-              }
+              val live = this@SurfaceAppearanceObserver.context.resources.configuration
+              val next = configurationKey(if (hasAuthoritativeDelivery) appearanceConfiguration else live)
+              if (next == configurationKey) return
+              configurationKey = next
+              if (!hasAuthoritativeDelivery) appearanceConfiguration = Configuration(live)
             }
           }
           onAppearanceChanged()
@@ -145,6 +170,7 @@ internal class SurfaceAppearanceObserver(
       if (changed) onAppearanceChanged()
     }
 
+    @Suppress("OVERRIDE_DEPRECATION")
     override fun onLowMemory() {
       onLowMemory.invoke()
     }
@@ -249,12 +275,43 @@ internal class SurfaceAppearanceObserver(
   fun unregisterAll(onStage: (String) -> Unit): Boolean {
     sharedStore?.detachObserverDriver()
     val tickReleased = tickRegistry.unregisterAll(onStage)
-    return registry.unregisterAll(onStage) && tickReleased
+    val screenReleased = screenOnRegistry.unregisterAll(onStage)
+    return registry.unregisterAll(onStage) && tickReleased && screenReleased
   }
 
   private companion object {
     const val TAG = "KeiHomeSurfaceIcons"
-    fun configurationKey(config: Configuration): String =
-      "${config.uiMode and Configuration.UI_MODE_NIGHT_MASK}:${config.locales.toLanguageTags()}"
+    private val assetsSeqField by lazy { reflectedField(Configuration::class.java, "assetsSeq") }
+    private val extraConfigField by lazy { reflectedField(Configuration::class.java, "extraConfig") }
+    private val themeChangedFields = java.util.concurrent.ConcurrentHashMap<Class<*>, java.util.Optional<java.lang.reflect.Field>>()
+
+    fun configurationKey(config: Configuration) =
+      fields(config) to fields(Resources.getSystem().configuration)
+
+    private fun fields(config: Configuration) = IconConfigurationKey(
+      config.uiMode and Configuration.UI_MODE_NIGHT_MASK, config.locales.toLanguageTags(),
+      readField(config, assetsSeqField) as? Number,
+      readThemeChanged(readField(config, extraConfigField)) as? Number,
+    )
+
+    private fun reflectedField(type: Class<*>, name: String): java.lang.reflect.Field? = try {
+      type.getField(name).apply { isAccessible = true }
+    } catch (_: Exception) { null }
+
+    private fun readField(owner: Any?, field: java.lang.reflect.Field?): Any? = try {
+      if (owner != null && field != null) field.get(owner) else null
+    } catch (_: Exception) { null }
+
+    private fun readThemeChanged(extra: Any?): Any? {
+      if (extra == null) return null
+      val cached = themeChangedFields.computeIfAbsent(extra.javaClass) {
+        java.util.Optional.ofNullable(reflectedField(it, "themeChanged"))
+      }
+      return readField(extra, cached.orElse(null))
+    }
   }
 }
+
+internal data class IconConfigurationKey(
+  val nightMask: Int, val locales: String, val assetsSeq: Number?, val themeChanged: Number?,
+)

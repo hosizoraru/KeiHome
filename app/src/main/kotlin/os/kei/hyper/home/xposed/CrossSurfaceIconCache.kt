@@ -52,6 +52,7 @@ internal class CrossSurfaceIconCache(
 
   private val keys = SurfaceIconKeyIndex()
   private data class Appearance(val dark: Boolean, val locale: Locale, val palette: Long)
+  @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN") // Used for timedWait/notifyAll during retirement.
   private val lock = java.lang.Object()
   private val store: ProcessThemeIconStore = sharedStore ?: ProcessThemeIconStore(themeFile)
   private val revision: AtomicLong = store.revision
@@ -87,11 +88,74 @@ internal class CrossSurfaceIconCache(
   }
   private val dynamicMinutes = DynamicIconMinutes<Key>(::queueTickUpdateLocked)
 
+  private val calendarDays = mutableMapOf<Key, Long>()
+  private val weather = mutableMapOf<Key, WeatherState>()
+  private val weatherCheck = Runnable {
+    if (active && observers.interactive()) checkWeather()
+  }
+
+  private fun scheduleWeatherLocked() {
+    handler.removeCallbacks(weatherCheck)
+    if (!active || !refreshOnMinute || !eagerReload) return
+    val next = weather.values.minOfOrNull { it.deadline } ?: return
+    handler.postDelayed(weatherCheck, (next - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+  }
+
+  // Provider IPC belongs to the worker, outside the lock shared with view hooks.
+  private fun checkWeather() {
+    val now = SystemClock.elapsedRealtime()
+    while (active) {
+      val state = synchronized(lock) { weather.values.firstOrNull { now >= it.deadline } } ?: break
+      val temperature = weatherTemperature.read(context, state.global, forceRefresh = true)
+      synchronized(lock) {
+        if (!active) return
+        val lazyEvict = mutableListOf<Key>()
+        for ((key, current) in weather) {
+          if (current.global == state.global && now >= current.deadline && current.needsRender(temperature, now)) {
+            if (eagerReload) enqueueLocked(key) else lazyEvict += key
+          }
+        }
+        if (lazyEvict.isNotEmpty()) {
+          lazyEvict.forEach(cache::remove)
+          scheduleReadyLocked()
+        }
+      }
+    }
+    synchronized(lock) { scheduleWeatherLocked() }
+  }
+
+  private fun refreshDynamic(screenOn: Boolean) {
+    val now = System.currentTimeMillis()
+    val elapsed = SystemClock.elapsedRealtime()
+    var dueWeather = false
+    synchronized(lock) {
+      if (!active) return
+      if (eagerReload) {
+        dynamicMinutes.forEachStale(now / 60_000L, ::enqueueLocked)
+        if (screenOn && calendarDays.isNotEmpty()) {
+          val today = localDayKey(now)
+          for ((key, day) in calendarDays) if (day != today) enqueueLocked(key)
+        }
+        dueWeather = screenOn && weather.isNotEmpty()
+      } else {
+        var stale = false
+        dynamicMinutes.forEachStale(now / 60_000L) { stale = true }
+        if (screenOn && !stale && calendarDays.isNotEmpty()) {
+          val today = localDayKey(now)
+          if (calendarDays.values.any { it != today }) stale = true
+        }
+        dueWeather = screenOn && weather.values.any { elapsed >= it.deadline }
+        if (stale) scheduleReadyLocked()
+      }
+    }
+    if (dueWeather) checkWeather()
+  }
+
   private fun queueTickUpdateLocked() {
     if (active && refreshOnMinute) {
       handler.removeCallbacks(updateTickReceiver)
       // Debounce unregister slightly so minute rollover or reload does not thrash AMS register/unregister.
-      if (dynamicMinutes.hasIcons) handler.post(updateTickReceiver)
+      if (dynamicMinutes.hasIcons || calendarDays.isNotEmpty() || weather.isNotEmpty()) handler.post(updateTickReceiver)
       else handler.postDelayed(updateTickReceiver, TICK_UNREGISTER_DEBOUNCE_MS)
     }
   }
@@ -99,6 +163,8 @@ internal class CrossSurfaceIconCache(
   private val updateTickReceiver = Runnable {
     val needed = synchronized(lock) { active && dynamicMinutes.hasIcons }
     observers.setTimeTickEnabled(needed, handler)
+    val screen = synchronized(lock) { active && (needed || calendarDays.isNotEmpty() || weather.isNotEmpty()) }
+    observers.setScreenOnEnabled(screen, handler)
   }
 
   private fun scheduleRetryLocked() {
@@ -110,7 +176,14 @@ internal class CrossSurfaceIconCache(
     maxEntries * SurfaceIconSnapshotRenderer.SIZE * SurfaceIconSnapshotRenderer.SIZE * 4,
   ) {
     override fun entryRemoved(evicted: Boolean, key: Key, oldValue: Bitmap, newValue: Bitmap?) {
-      if (newValue == null) dynamicMinutes.update(key, null)
+      if (newValue == null) {
+        dynamicMinutes.update(key, null)
+        if (calendarDays.remove(key) != null && calendarDays.isEmpty()) queueTickUpdateLocked()
+        if (weather.remove(key) != null) {
+          scheduleWeatherLocked()
+          if (weather.isEmpty()) queueTickUpdateLocked()
+        }
+      }
     }
     override fun sizeOf(key: Key, value: Bitmap) = value.allocationByteCount
   }
@@ -139,11 +212,8 @@ internal class CrossSurfaceIconCache(
     isActive = { active },
     onAppearanceChanged = ::appearanceChanged,
     onPaletteChanged = ::paletteChanged,
-    onTimeTick = {
-      synchronized(lock) {
-        if (active && dynamicMinutes.hasIcons) scheduleReadyLocked()
-      }
-    },
+    onTimeTick = { refreshDynamic(screenOn = false) },
+    onScreenOn = { refreshDynamic(screenOn = true) },
     onLowMemory = {
       val notify = synchronized(lock) {
         if (!active) return@SurfaceAppearanceObserver
@@ -197,6 +267,10 @@ internal class CrossSurfaceIconCache(
     }
   }
 
+  fun peek(packageName: String): Bitmap? = synchronized(lock) {
+    if (!active || appearanceRefreshQueued) null else keys.peekPackage(packageName, cache::get)
+  }
+
   fun get(packageName: String, activityName: String? = null): Bitmap? {
     if (!validDottedName(packageName) || packageName.length > 240) return null
     val activity = activityName?.takeIf { validDottedName(it) && it.length <= 240 }
@@ -208,9 +282,15 @@ internal class CrossSurfaceIconCache(
       }
       val key = retainWantedLocked(packageName, activity)
       if (appearanceRefreshQueued) return null
-      dynamicMinutes[key]?.let { minute ->
-        if (minute != System.currentTimeMillis() / 60_000L) cache.remove(key)
+      val stale = dynamicMinutes[key]?.let { it != System.currentTimeMillis() / 60_000L } == true ||
+        calendarDays[key]?.let { it != localDayKey(System.currentTimeMillis()) } == true
+      if (stale) {
+        if (!eagerReload) cache.remove(key)
+        else if (key !in pending && !retries.waiting(key)) enqueueLocked(key)
       }
+      if ((!refreshOnMinute || !eagerReload) && weather[key]?.let {
+          SystemClock.elapsedRealtime() >= it.deadline
+        } == true && !handler.hasCallbacks(weatherCheck)) handler.post(weatherCheck)
       cache.get(key)?.let { return it }
       if (key in misses || key in pending || retries.waiting(key)) return null
       enqueueLocked(key)
@@ -344,6 +424,8 @@ internal class CrossSurfaceIconCache(
 
   private fun clearSnapshotsLocked() {
     cache.evictAll()
+    handler.removeCallbacks(weatherCheck)
+    weatherTemperature.clear()
     pending.clear()
     misses.clear()
     retries.clear()
@@ -433,7 +515,8 @@ internal class CrossSurfaceIconCache(
       return false
     }
     var bitmap: Bitmap? = null
-    var dynamic = false
+    var dynamic = DynamicIconKind.NONE
+    var reading: WeatherState? = null
     val now = System.currentTimeMillis()
     try {
       val currentStamp = store.archive.currentStamp()
@@ -450,7 +533,7 @@ internal class CrossSurfaceIconCache(
       val canUseOriginal = key.name in originalOnMiss
       val component = IconPackComponent(key.name, key.activity)
       if (acceptsComponent?.invoke(component) == false) {
-        return publish(key, generation, null, false, now)
+        return publish(key, generation, null, DynamicIconKind.NONE, now)
       }
       fun checkCurrent() { check(active && generation == revision.get()) }
       if (archiveGeneration != generation) {
@@ -488,7 +571,7 @@ internal class CrossSurfaceIconCache(
         Appearance(dark, locale, palette).also { appearance = it }
       }
       val monetActive = current.palette ushr 48 == 1L
-      if (!hasArchive && !canUseOriginal && !monetActive) return publish(key, generation, null, false, now)
+      if (!hasArchive && !canUseOriginal && !monetActive) return publish(key, generation, null, DynamicIconKind.NONE, now)
       val zip = if (hasArchive) acquireZip(currentStamp) else null
       if (hasArchive && zip == null && archiveGeneration != generation) return false
       var maskResolved = false
@@ -518,10 +601,13 @@ internal class CrossSurfaceIconCache(
               allowOriginalFallback = true, check = ::checkCurrent,
             )
           },
-          weatherTemperature = { global -> weatherTemperature.read(context, global, now) },
-        ) {
-          dynamic = true
-        }
+          weatherTemperature = { global ->
+            weatherTemperature.read(context, global).also {
+              reading = WeatherState(it, global, SystemClock.elapsedRealtime())
+            }
+          },
+          onDynamicKind = { dynamic = it },
+        )
       }
       if (bitmap == null && (canUseOriginal || monetActive)) {
         bitmap = SurfaceIconSnapshotRenderer.renderMonetOrOriginal(
@@ -541,12 +627,21 @@ internal class CrossSurfaceIconCache(
           scheduleRetryLocked()
           false
         } else {
+          if (cache.get(key) != null) {
+            if (dynamicMinutes[key] != null) dynamicMinutes.update(key, now / 60_000L)
+            if (calendarDays[key] != null) calendarDays[key] = localDayKey(now)
+            weather[key]?.let {
+              it.checkedAtElapsedMs = SystemClock.elapsedRealtime()
+              scheduleWeatherLocked()
+            }
+            return@synchronized false
+          }
           misses += key
           notifyOnMiss
         }
       }
     }
-    return publish(key, generation, bitmap, dynamic, now)
+    return publish(key, generation, bitmap, dynamic, now, reading)
   }
 
   private fun acquireZip(currentStamp: ThemeFileStamp?): ZipFile? {
@@ -570,7 +665,10 @@ internal class CrossSurfaceIconCache(
     }
   }
 
-  private fun publish(key: Key, generation: Long, bitmap: Bitmap?, dynamic: Boolean, now: Long): Boolean =
+  private fun publish(
+    key: Key, generation: Long, bitmap: Bitmap?, dynamic: DynamicIconKind, now: Long,
+    reading: WeatherState? = null,
+  ): Boolean =
     synchronized(lock) {
       if (!active || generation != revision.get() || key !in wanted) {
         bitmap?.recycle()
@@ -580,9 +678,23 @@ internal class CrossSurfaceIconCache(
       retries.remove(key)
       if (bitmap != null) {
         misses.remove(key)
-        dynamicMinutes.update(key, if (dynamic) now / 60_000L else null)
+        dynamicMinutes.update(key, dynamic.minuteKey(now / 60_000L))
+        val hadCalendar = calendarDays.isNotEmpty()
+        val day = dynamic.dayKey(now)
+        if (day != null) calendarDays[key] = day else calendarDays.remove(key)
+        if (hadCalendar != calendarDays.isNotEmpty()) queueTickUpdateLocked()
+        val hadWeather = weather.isNotEmpty()
+        if (dynamic == DynamicIconKind.WEATHER && reading != null) {
+          val previous = weather[key]
+          weather[key] = if (reading.temperature == null && previous?.temperature != null) {
+            WeatherState(previous.temperature, reading.global, reading.checkedAtElapsedMs)
+          } else reading
+        } else weather.remove(key)
+        if (hadWeather != weather.isNotEmpty()) queueTickUpdateLocked()
+        if (dynamic == DynamicIconKind.WEATHER || hadWeather != weather.isNotEmpty()) scheduleWeatherLocked()
         cache.put(key, bitmap)
       } else {
+        cache.remove(key)
         misses += key
       }
       bitmap != null || notifyOnMiss
@@ -708,3 +820,7 @@ internal class CrossSurfaceIconCache(
     const val TICK_UNREGISTER_DEBOUNCE_MS = 2_000L
   }
 }
+
+/** Folded replay must never admit an evicted source into the working set. */
+internal inline fun <T> SurfaceIconKeyIndex.peekPackage(name: String, read: (Key) -> T?): T? =
+  find(name, null)?.let(read)

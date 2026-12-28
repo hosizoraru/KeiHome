@@ -56,6 +56,7 @@ internal object SurfaceIconSnapshotRenderer {
     resolvedMask: NativeAdaptiveIconMask? = resolveMask(zip, check),
     originalIcon: (() -> Bitmap?)? = null,
     weatherTemperature: (global: Boolean) -> Int? = { null },
+    onDynamicKind: (DynamicIconKind) -> Unit = {},
     onDynamic: () -> Unit = {},
   ): Bitmap? {
     if (!validNativeIconName(name) || name.length > 240) return null
@@ -91,17 +92,25 @@ internal object SurfaceIconSnapshotRenderer {
     }
     val fallback = packageName?.takeIf { it != name && it.length <= 240 && validDottedName(it) }
     val weather = (packageName ?: name) == WeatherIconTemperature.PACKAGE
+    var kind = DynamicIconKind.NONE
+    val rendered: (DynamicIconKind) -> Unit = { kind = it }
     var matchedOwner = name
     val bitmap = renderArtwork(zip, name, dark, locale, now, palette, check, weather,
-      weatherTemperature, onDynamic)
+      weatherTemperature, rendered)
       ?: fallback?.let {
+        kind = DynamicIconKind.NONE
         matchedOwner = it
         renderArtwork(zip, it, dark, locale, now, palette, check, weather,
-          weatherTemperature, onDynamic)
+          weatherTemperature, rendered)
       }
       ?: return null
     return try {
-      if (matchedOwner in shapedNames) bitmap else IconMaskPolicy.clipIfExceeds(bitmap, resolvedMask, check)
+      val result = if (matchedOwner in shapedNames) bitmap else IconMaskPolicy.clipIfExceeds(bitmap, resolvedMask, check)
+      if (kind != DynamicIconKind.NONE) {
+        onDynamicKind(kind)
+        onDynamic()
+      }
+      result
     } catch (failure: Throwable) { bitmap.recycle(); throw failure }
   }
 
@@ -147,7 +156,7 @@ internal object SurfaceIconSnapshotRenderer {
   private fun renderArtwork(
     zip: ZipFile, name: String, dark: Boolean, locale: Locale, now: Long,
     palette: Long, check: () -> Unit, weather: Boolean,
-    weatherTemperature: (Boolean) -> Int?, onDynamic: () -> Unit,
+    weatherTemperature: (Boolean) -> Int?, onDynamic: (DynamicIconKind) -> Unit,
   ): Bitmap? {
     fun bytes(path: String, limit: Int = IMAGE_LIMIT): ByteArray? {
       check()
@@ -163,7 +172,8 @@ internal object SurfaceIconSnapshotRenderer {
     if (manifest != null) {
       // Older KeiHome calendars used this fixed accent/text pair (and its night-dimmed variant).
       // Authenticate the entire template after that finite substitution, without interpreting foreign MAML.
-      val legacyCalendar = NativeColorOsDynamicIcon.kindOfManifest(
+      val colorOs = NativeColorOsDynamicIcon.kindOfManifest(manifest)
+      val legacyCalendar = colorOs == null && NativeColorOsDynamicIcon.kindOfManifest(
         manifest.toString(Charsets.UTF_8)
           .replace("#FF1969FF", "#FF0A7FFB")
           .replace("#FF101010", "#FF000000")
@@ -171,11 +181,13 @@ internal object SurfaceIconSnapshotRenderer {
           .replace("#FF0D0D0D", "#FF000000")
           .toByteArray(Charsets.UTF_8),
       ) == NativeColorOsDynamicIcon.Kind.CALENDAR
-      val dynamic = legacyCalendar || NativeColorOsDynamicIcon.kindOfManifest(manifest) != null ||
-        NativeAppleDynamicIcon.kindOfManifest(manifest) != null
-      if (dynamic) {
-        onDynamic()
-        return dynamic(manifest, dark, locale, now, check) { image(root + it) }
+      val apple = if (colorOs == null && !legacyCalendar) NativeAppleDynamicIcon.kindOfManifest(manifest) else null
+      if (legacyCalendar || colorOs != null || apple != null) {
+        val result = dynamic(manifest, dark, locale, now, check) { image(root + it) }
+        val calendar = legacyCalendar || colorOs == NativeColorOsDynamicIcon.Kind.CALENDAR ||
+          apple == NativeAppleDynamicIcon.Kind.CALENDAR
+        onDynamic(if (calendar) DynamicIconKind.CALENDAR else DynamicIconKind.CLOCK)
+        return result
       }
       val pair = try { NativeMamlPair.parse(manifest, check) } catch (_: Exception) { null }
       if (pair != null) {
@@ -289,7 +301,7 @@ internal object SurfaceIconSnapshotRenderer {
                       bytes(path)?.let { decode(it, keepTexture = true) }
                     }
                   }
-                  onDynamic()
+                  onDynamic(DynamicIconKind.WEATHER)
                   return result
                 } catch (failure: Throwable) {
                   result.recycle()

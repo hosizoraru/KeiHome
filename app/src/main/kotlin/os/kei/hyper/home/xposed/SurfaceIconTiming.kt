@@ -1,5 +1,29 @@
 package os.kei.hyper.home.xposed
 
+import java.util.TimeZone
+
+internal enum class DynamicIconKind {
+  NONE, CLOCK, CALENDAR, WEATHER;
+
+  fun minuteKey(minute: Long): Long? = if (this == CLOCK) minute else null
+  fun dayKey(now: Long): Long? = if (this == CALENDAR) localDayKey(now) else null
+}
+
+internal fun localDayKey(now: Long, zone: TimeZone = TimeZone.getDefault()): Long =
+  Math.floorDiv(now + zone.getOffset(now), 86_400_000L)
+
+internal const val WEATHER_TTL_MS = 600_000L
+internal const val WEATHER_RETRY_MS = 60_000L
+
+internal class WeatherState(val temperature: Int?, val global: Boolean, var checkedAtElapsedMs: Long) {
+  val deadline get() = checkedAtElapsedMs + if (temperature == null) WEATHER_RETRY_MS else WEATHER_TTL_MS
+
+  fun needsRender(next: Int?, now: Long): Boolean {
+    checkedAtElapsedMs = now
+    return next != null && next != temperature
+  }
+}
+
 /** Owned by the cache lock. Deadlines use the handler's uptime clock. */
 internal class SurfaceIconRetries<K> {
   private data class Retry(val count: Int, var deadline: Long?)
@@ -38,9 +62,15 @@ internal class DynamicIconMinutes<K>(private val onDemandChanged: () -> Unit) {
   val hasIcons get() = minutes.isNotEmpty()
   operator fun get(key: K) = minutes[key]
 
+  inline fun forEachStale(minute: Long, action: (K) -> Unit) {
+    for ((key, previous) in minutes) if (previous != minute) action(key)
+  }
+
   fun update(key: K, minute: Long?) {
     val hadIcons = hasIcons
     if (minute == null) minutes.remove(key) else minutes[key] = minute
     if (hadIcons != hasIcons) onDemandChanged()
   }
 }
+
+internal fun allowIconTick(interactive: Boolean?) = interactive != false

@@ -16,11 +16,21 @@ internal class SystemUiNotificationRowReplay(
   private val onReattached: () -> Unit = {},
   private val limit: Int = 64,
 ) {
-  private class Row(view: View) {
-    val view = WeakReference(view)
-    var pending = true
+  internal class Row(val view: WeakReference<View>, var iconPackage: String, var pending: Boolean) {
     var rebinding = false
     var awaitingAttach = false
+
+    fun markPending(packageName: String? = null): Boolean {
+      if (rebinding || packageName != null && packageName != iconPackage) return false
+      pending = true
+      return true
+    }
+
+    fun remember(name: String, requestReplay: Boolean): Boolean {
+      val packageChanged = iconPackage != name
+      iconPackage = name
+      return packageChanged && requestReplay && markPending()
+    }
   }
 
   // Detached rows are common while the shade is hidden. Requeue once they become
@@ -50,18 +60,26 @@ internal class SystemUiNotificationRowReplay(
       !Modifier.isStatic(rebind.modifiers) && rebind.declaringClass.isAssignableFrom(rowType))
   }
 
-  fun remember(authenticatedImageView: View, notification: StatusBarNotification): Boolean = synchronized(lock) {
+  fun remember(
+    authenticatedImageView: View, notification: StatusBarNotification,
+    iconPackage: String = notification.packageName, pending: Boolean = true,
+  ): Boolean = synchronized(lock) {
     if (stopped) return@synchronized false
     val view = rowFor(authenticatedImageView) ?: return@synchronized false
-    rememberRowLocked(view, notification)
+    rememberRowLocked(view, notification, iconPackage, pending)
   }
 
-  fun rememberRow(row: View, notification: StatusBarNotification): Boolean = synchronized(lock) {
+  fun rememberRow(
+    row: View, notification: StatusBarNotification,
+    iconPackage: String = notification.packageName, pending: Boolean = true,
+  ): Boolean = synchronized(lock) {
     if (stopped || !rowType.isInstance(row)) return@synchronized false
-    rememberRowLocked(row, notification)
+    rememberRowLocked(row, notification, iconPackage, pending)
   }
 
-  private fun rememberRowLocked(view: View, notification: StatusBarNotification): Boolean {
+  private fun rememberRowLocked(
+    view: View, notification: StatusBarNotification, iconPackage: String, pending: Boolean,
+  ): Boolean {
     rows.removeAll { it.view.get() == null }
     val existing = rows.firstOrNull { it.view.get() === view }
     if (notification.uid < 0 || notification.uid / 100000 != currentUser ||
@@ -72,14 +90,14 @@ internal class SystemUiNotificationRowReplay(
       }
       return false
     }
-    if (existing != null) return false
+    if (existing != null) return existing.remember(iconPackage, pending)
     if (rows.size >= limit) {
       val detached = rows.indexOfFirst { !it.rebinding && it.view.get()?.isAttachedToWindow == false }
       if (detached < 0) return false
       rows.removeAt(detached).view.get()?.removeOnAttachStateChangeListener(listener)
     }
-    rows.add(Row(view))
-    return true
+    rows.add(Row(WeakReference(view), iconPackage, pending))
+    return pending
   }
 
   fun replay(): Int {
@@ -121,10 +139,10 @@ internal class SystemUiNotificationRowReplay(
     return count
   }
 
-  fun markPending() = synchronized(lock) {
+  fun markPending(packageName: String? = null) = synchronized(lock) {
     if (stopped) return@synchronized
     rows.removeAll { it.view.get() == null }
-    rows.forEach { if (!it.rebinding) it.pending = true }
+    rows.forEach { it.markPending(packageName) }
   }
 
   fun clear() = synchronized(lock) {

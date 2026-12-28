@@ -15,6 +15,9 @@ import java.lang.reflect.Method
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicBoolean
 
+internal fun takeSplashDiagnostic(sequence: AtomicInteger, detail: String): Boolean =
+  detail.isNotEmpty() && sequence.get() < 32 && sequence.incrementAndGet() <= 32
+
 /** Runs on Shell's splash worker; keeps the system's entrance/exit ownership. */
 internal class SplashIconFallbackRuntime(
   private val xposed: XposedInterface,
@@ -129,7 +132,6 @@ internal class SplashIconFallbackRuntime(
       val request = current.get()
       if (request == null || !lifecycle.enter()) chain.proceed() else try {
         val started = SystemClock.elapsedRealtimeNanos()
-        val diagnostics = sequence.incrementAndGet() <= 32
         val tracing = Trace.isEnabled()
         if (tracing) Trace.beginSection("KeiHomeSplash/prepare")
         val owner = chain.thisObject
@@ -147,6 +149,8 @@ internal class SplashIconFallbackRuntime(
           val earlyReason = SplashIconFallbackPolicy.beforeBackground(
             enabled.get(), request.initialType, oldType, request.hasSnapshot,
             icon.get(values) != null, brand.get(values) != null, ownPalette)
+          if (earlyReason == "disabled") return@run ""
+          val diagnostics = sequence.get() < 32
           if (earlyReason != null) return@run if (diagnostics)
             "package=${ai.packageName} reason=$earlyReason" else ""
           val oldOverlay = overlay.get(owner) as? Drawable
@@ -236,7 +240,7 @@ internal class SplashIconFallbackRuntime(
           val result = chain.proceed()
           guard.run(Unit) {
             // Bound diagnostics in a long-running SystemUI session.
-            if (diagnostics) {
+            if (takeSplashDiagnostic(sequence, detail)) {
               val iconView = result?.let { reflection.publicMethod(it.javaClass, "getIconView").invoke(it) }
               val finished = SystemClock.elapsedRealtimeNanos()
               xposed.log(Log.INFO, TAG, "$detail iconView=${iconView?.javaClass?.simpleName} " +

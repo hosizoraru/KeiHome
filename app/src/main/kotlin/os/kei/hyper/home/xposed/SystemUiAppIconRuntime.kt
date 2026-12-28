@@ -169,7 +169,8 @@ internal class SystemUiAppIconRuntime(
     for (entry in entries) {
       val row = profile.entryRow(entry) ?: continue
       val sbn = profile.entryNotification(entry) ?: continue
-      rows.rememberRow(row, sbn)
+      val name = profile.identity(sbn, currentUser) ?: continue
+      rows.rememberRow(row, sbn, name)
     }
   }
 
@@ -328,7 +329,7 @@ internal class SystemUiAppIconRuntime(
             val dependencies = synchronized(foldedSources) { foldedSources.toMap() }
             val forced = foldedForceRebuild.getAndSet(false)
             if (foldedInitialized && !forced && dependencies.none { (name, previous) ->
-              val current = cache?.get(name)?.takeUnless { it.isRecycled }
+              val current = cache?.peek(name)?.takeUnless { it.isRecycled }
               (current != null && current !== previous.bitmap.get()) ||
                 (current == null && previous.usedSnapshot && cache?.isMissing(name) == true)
             }) return@run
@@ -809,15 +810,14 @@ internal class SystemUiAppIconRuntime(
         val cached = profile.cached(notification)
         if (cached == null || view.drawable !== cached) {
           if (bindings.associated(view, name)) {
-            if (frameworkNotice != null &&
-              notificationRows?.remember(view, frameworkNotice) == true) queueReplay()
+            if (frameworkNotice != null) notificationRows?.remember(view, frameworkNotice, name, pending = false)
           } else {
             bindings.clear(view)
           }
           return@run null
         }
         if (frameworkNotice != null &&
-          notificationRows?.remember(view, frameworkNotice) == true) queueReplay()
+          notificationRows?.remember(view, frameworkNotice, name) == true) queueReplay()
         bindings.bindNative(view, cached, name, original = cached)
       }
       bound?.let(::boundReady)
@@ -839,12 +839,14 @@ internal class SystemUiAppIconRuntime(
     if (name == WeatherIconTemperature.PACKAGE && current !== profile.cached(notification) &&
       !bindings.associated(view, name)) return false
     val extras = notification.notification.extras
+    @Suppress("DEPRECATION") // OEM extras may hold several payload types.
     val isCustomNonApp = extras.get("custom_app_icon") != null ||
       notification.opPkg == "com.miui.hybrid" ||
       (notification.packageName == "com.os.callservice" && !extras.getString("miui.category").isNullOrEmpty())
     if (isCustomNonApp && profile.customIdentity(notification, currentUser) == null) return false
-    if (notificationRows?.remember(view, notification) == true) queueReplay()
-    if (!bindings.associated(view, name)) {
+    val associated = bindings.associated(view, name)
+    if (notificationRows?.remember(view, notification, name, pending = !associated) == true) queueReplay()
+    if (!associated) {
       bindings.bindNative(view, current, name, original = current)?.let { bound ->
         logOnce(existingHeaderLogged, "Adopted existing notification app-icon header")
         boundReady(bound)
@@ -898,7 +900,7 @@ internal class SystemUiAppIconRuntime(
       if (bound.usedSnapshot && cache?.isMissing(bound.name) == true) {
         bound.usedSnapshot = false
         bound.original?.get()?.let { orig -> write { view.setImageDrawable(orig) } }
-        notificationRows?.markPending()
+        notificationRows?.markPending(bound.name)
       }
       return
     }

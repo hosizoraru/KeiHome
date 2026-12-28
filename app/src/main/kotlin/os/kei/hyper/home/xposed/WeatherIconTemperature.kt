@@ -2,19 +2,22 @@ package os.kei.hyper.home.xposed
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import os.kei.hyper.home.iconpack.NativeWeatherLayerProgram
 
 /** Owned by one snapshot worker and scoped to its Android user. */
 internal class WeatherIconTemperature {
-  private data class Reading(val minute: Long, val temperature: Int?)
 
   private val temperaturePattern = Regex("""([+-]?\d{1,3})\s*(?:°\s*[CF]?|℃|℉)?""")
-  private val readings = arrayOfNulls<Reading>(2)
+  @Volatile private var readings = arrayOfNulls<WeatherState>(2)
 
-  fun read(context: Context, global: Boolean, now: Long): Int? {
+  fun clear() { readings = arrayOfNulls(2) }
+
+  fun read(context: Context, global: Boolean, forceRefresh: Boolean = false): Int? {
     val slot = if (global) 1 else 0
-    val minute = now / 60_000L
-    readings[slot]?.takeIf { it.minute == minute }?.let { return it.temperature }
+    val current = readings
+    val now = SystemClock.elapsedRealtime()
+    if (!forceRefresh) current[slot]?.takeIf { now < it.deadline }?.let { return it.temperature }
     val temperature = try {
       val owner = context.packageManager.resolveContentProvider("weather", 0)?.packageName
       if (owner != PACKAGE) null
@@ -24,7 +27,13 @@ internal class WeatherIconTemperature {
     } catch (_: RuntimeException) {
       null
     }
-    readings[slot] = Reading(minute, temperature)
+    val previous = current[slot]
+    if (temperature == null && previous?.temperature != null) {
+      previous.checkedAtElapsedMs = now
+      return previous.temperature
+    }
+    if (previous != null && previous.temperature == temperature) previous.checkedAtElapsedMs = now
+    else current[slot] = WeatherState(temperature, global, now)
     return temperature
   }
 

@@ -152,6 +152,59 @@ class DeviceInspectTests(unittest.TestCase):
         self.assertEqual(cmd[:5], ["adb", "shell", "timeout", "10", "su"])
         self.assertIn("/data/data/os.kei.hyper.home/shared_prefs/keihome_prefs.xml", cmd[-1])
 
+    def test_lspd_log_supports_modules_kind(self) -> None:
+        stdout_data = "__FILE__:/data/adb/lspd/log/modules_20261228.log\nKeiHome ready\nother\n"
+        with mock.patch.object(device_inspect.subprocess, "run", return_value=_completed(stdout_data)) as run_mock:
+            buf = io.StringIO()
+            with mock.patch("sys.stdout", buf):
+                rc = device_inspect.main(["lspd-log", "--kind", "modules", "--pattern", "KeiHome", "--json"])
+        self.assertEqual(rc, 0)
+        self.assertIn("/data/adb/lspd/log/modules_*.log", run_mock.call_args.args[0][-1])
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["kind"], "modules")
+        self.assertEqual(payload["file"], "/data/adb/lspd/log/modules_20261228.log")
+        self.assertEqual(payload["lines"], ["KeiHome ready"])
+
+    def test_prefs_supports_de_storage(self) -> None:
+        with mock.patch.object(
+            device_inspect.subprocess, "run", return_value=_completed('<map><boolean name="ok" value="true"/></map>\n')
+        ) as run_mock:
+            buf = io.StringIO()
+            with mock.patch("sys.stdout", buf):
+                rc = device_inspect.main(["prefs", "--storage", "de", "--name", "remote_prefs", "--json"])
+        self.assertEqual(rc, 0)
+        self.assertIn("/data/user_de/0/os.kei.hyper.home/shared_prefs/remote_prefs.xml", run_mock.call_args.args[0][-1])
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["storage"], "de")
+        self.assertEqual(payload["file"], "/data/user_de/0/os.kei.hyper.home/shared_prefs/remote_prefs.xml")
+
+    def test_app_logs_lists_reads_and_rejects_traversal(self) -> None:
+        err = io.StringIO()
+        with mock.patch("sys.stderr", err):
+            rc_bad = device_inspect.main(["app-logs", "--file", "../secret.log"])
+        self.assertEqual(rc_bad, 1)
+        self.assertIn("Invalid safe filename", err.getvalue())
+
+        with mock.patch.object(device_inspect.subprocess, "run", return_value=_completed("20261228.log\n20261227.log\n")) as run_mock:
+            buf = io.StringIO()
+            with mock.patch("sys.stdout", buf):
+                rc_list = device_inspect.main(["app-logs", "--list", "--json"])
+        self.assertEqual(rc_list, 0)
+        self.assertIn("/data/data/os.kei.hyper.home/files/app-logs/", run_mock.call_args.args[0][-1])
+        listed = json.loads(buf.getvalue())
+        self.assertEqual([item["name"] for item in listed["files"]], ["20261228.log", "20261227.log"])
+
+        stdout_data = "__FILE__:/data/data/os.kei.hyper.home/files/app-logs/20261228.log\nwarn: slow\ninfo: ok\n"
+        with mock.patch.object(device_inspect.subprocess, "run", return_value=_completed(stdout_data)) as run_mock:
+            buf = io.StringIO()
+            with mock.patch("sys.stdout", buf):
+                rc_read = device_inspect.main(["app-logs", "--pattern", "warn", "--json"])
+        self.assertEqual(rc_read, 0)
+        self.assertEqual(run_mock.call_args.args[0][:5], ["adb", "shell", "timeout", "15", "su"])
+        payload = json.loads(buf.getvalue())
+        self.assertEqual(payload["file"], "/data/data/os.kei.hyper.home/files/app-logs/20261228.log")
+        self.assertEqual(payload["lines"], ["warn: slow"])
+
     def test_screenshot_validates_png_header(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out_file = Path(tmp) / "nested" / "shot.png"

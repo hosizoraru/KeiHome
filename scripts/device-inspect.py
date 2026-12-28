@@ -384,8 +384,13 @@ def cmd_logcat(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def cmd_lspd_log(args: argparse.Namespace) -> dict[str, Any]:
+    kind = getattr(args, "kind", "verbose") or "verbose"
+    if kind not in ("verbose", "modules"):
+        raise InspectError(f"Invalid lspd-log kind: {kind!r}")
+    glob_pattern = f"/data/adb/lspd/log/{kind}_*.log"
+
     if args.list:
-        shell_cmd = "ls -1t /data/adb/lspd/log/verbose_*.log 2>/dev/null | head -n 20"
+        shell_cmd = f"ls -1t {glob_pattern} 2>/dev/null | head -n 20"
         res = run_adb(
             ["shell", "timeout", "15", "su", "-c", shell_cmd],
             serial=args.serial,
@@ -395,6 +400,7 @@ def cmd_lspd_log(args: argparse.Namespace) -> dict[str, Any]:
         assert isinstance(res.stdout, str)
         paths = [line.strip() for line in res.stdout.splitlines() if line.strip()]
         return {
+            "kind": kind,
             "files": [
                 {"name": Path(p).name, "path": p} for p in paths
             ]
@@ -409,7 +415,7 @@ def cmd_lspd_log(args: argparse.Namespace) -> dict[str, Any]:
         shell_cmd = f"echo __FILE__:{target}; tail -n {scan_lines} {target}"
     else:
         shell_cmd = (
-            "f=$(ls -1t /data/adb/lspd/log/verbose_*.log 2>/dev/null | head -n 1); "
+            f"f=$(ls -1t {glob_pattern} 2>/dev/null | head -n 1); "
             '[ -n "$f" ] || exit 3; '
             'echo "__FILE__:$f"; '
             f'tail -n {scan_lines} "$f"'
@@ -431,15 +437,25 @@ def cmd_lspd_log(args: argparse.Namespace) -> dict[str, Any]:
 
     filtered = filter_lines(content_lines, regex, args.max_matches)
     return {
+        "kind": kind,
         "file": selected_file,
         "scan_lines": scan_lines,
         **filtered,
     }
 
 
+def resolve_prefs_dir(package: str, storage: str) -> str:
+    if storage == "de":
+        return f"/data/user_de/0/{package}/shared_prefs"
+    if storage == "ce":
+        return f"/data/data/{package}/shared_prefs"
+    raise InspectError(f"Invalid prefs storage: {storage!r} (expected 'ce' or 'de')")
+
+
 def cmd_prefs(args: argparse.Namespace) -> dict[str, Any]:
     package = validate_package(args.package)
-    prefs_dir = f"/data/data/{package}/shared_prefs"
+    storage = getattr(args, "storage", "ce") or "ce"
+    prefs_dir = resolve_prefs_dir(package, storage)
 
     if not args.name:
         shell_cmd = f"ls -1 {prefs_dir}/ 2>/dev/null | head -n 200"
@@ -453,6 +469,7 @@ def cmd_prefs(args: argparse.Namespace) -> dict[str, Any]:
         files = [line.strip() for line in res.stdout.splitlines() if line.strip()]
         return {
             "package": package,
+            "storage": storage,
             "dir": prefs_dir,
             "files": files,
         }
@@ -470,7 +487,66 @@ def cmd_prefs(args: argparse.Namespace) -> dict[str, Any]:
     filtered = filter_lines(res.stdout.splitlines(), regex, args.max_matches)
     return {
         "package": package,
+        "storage": storage,
         "file": target,
+        **filtered,
+    }
+
+
+def cmd_app_logs(args: argparse.Namespace) -> dict[str, Any]:
+    package = validate_package(args.package)
+    logs_dir = f"/data/data/{package}/files/app-logs"
+
+    if args.list:
+        shell_cmd = f"ls -1t {logs_dir}/ 2>/dev/null | head -n 50"
+        res = run_adb(
+            ["shell", "timeout", "10", "su", "-c", shell_cmd],
+            serial=args.serial,
+            timeout=15,
+            check=False,
+        )
+        assert isinstance(res.stdout, str)
+        files = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+        return {
+            "package": package,
+            "dir": logs_dir,
+            "files": [{"name": name, "path": f"{logs_dir}/{name}"} for name in files],
+        }
+
+    scan_lines = clamp_int(args.scan_lines, 1, 20000)
+    regex = compile_pattern(args.pattern, args.ignore_case)
+
+    if args.file:
+        safe_name = validate_filename(args.file)
+        target = f"{logs_dir}/{safe_name}"
+        shell_cmd = f"echo __FILE__:{target}; tail -n {scan_lines} {target}"
+    else:
+        shell_cmd = (
+            f"f=$(ls -1t {logs_dir}/*.log 2>/dev/null | head -n 1); "
+            '[ -n "$f" ] || exit 3; '
+            'echo "__FILE__:$f"; '
+            f'tail -n {scan_lines} "$f"'
+        )
+
+    res = run_adb(
+        ["shell", "timeout", "15", "su", "-c", shell_cmd],
+        serial=args.serial,
+        timeout=20,
+    )
+    assert isinstance(res.stdout, str)
+
+    raw_lines = res.stdout.splitlines()
+    selected_file = ""
+    content_lines = raw_lines
+    if raw_lines and raw_lines[0].startswith("__FILE__:"):
+        selected_file = raw_lines[0].split(":", 1)[1].strip()
+        content_lines = raw_lines[1:]
+
+    filtered = filter_lines(content_lines, regex, args.max_matches)
+    return {
+        "package": package,
+        "file": selected_file,
+        "scan_lines": scan_lines,
         **filtered,
     }
 
@@ -623,10 +699,14 @@ def format_text(subcommand: str, data: dict[str, Any]) -> str:
             lines.append(f"  {item}")
         return "\n".join(lines)
 
-    if subcommand in ("logcat", "lspd-log", "prefs"):
-        if subcommand == "lspd-log" and "files" in data:
+    if subcommand in ("logcat", "lspd-log", "prefs", "app-logs"):
+        if subcommand in ("lspd-log", "app-logs") and "files" in data:
             if not data["files"]:
-                return "No LSPosed verbose logs found."
+                return (
+                    f"No LSPosed {data.get('kind', 'verbose')} logs found."
+                    if subcommand == "lspd-log"
+                    else f"No app logs found in {data['dir']}."
+                )
             return "\n".join(f"{f['name']}\t{f['path']}" for f in data["files"])
         if subcommand == "prefs" and "files" in data:
             if not data["files"]:
@@ -713,9 +793,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_logcat.set_defaults(handler=cmd_logcat)
 
     p_lspd = subparsers.add_parser(
-        "lspd-log", parents=[common], help="Bounded LSPosed verbose log reader (root)"
+        "lspd-log", parents=[common], help="Bounded LSPosed verbose/modules log reader (root)"
     )
-    p_lspd.add_argument("--list", action="store_true", help="List recent verbose_*.log files")
+    p_lspd.add_argument("--kind", choices=("verbose", "modules"), default="verbose", help="Log prefix (default: verbose)")
+    p_lspd.add_argument("--list", action="store_true", help="List recent verbose_*.log or modules_*.log files")
     p_lspd.add_argument("--file", default=None, help="Basename inside /data/adb/lspd/log/")
     p_lspd.add_argument("--scan-lines", type=int, default=4000, help="Tail lines to scan (1..20000)")
     p_lspd.add_argument("--pattern", default=None, help="Python regex filter")
@@ -724,14 +805,27 @@ def build_parser() -> argparse.ArgumentParser:
     p_lspd.set_defaults(handler=cmd_lspd_log)
 
     p_prefs = subparsers.add_parser(
-        "prefs", parents=[common], help="Bounded SharedPreferences reader (root)"
+        "prefs", parents=[common], help="Bounded SharedPreferences reader (root, ce or de storage)"
     )
     p_prefs.add_argument("--package", default=DEFAULT_PACKAGE, help="Target package name")
+    p_prefs.add_argument("--storage", choices=("ce", "de"), default="ce", help="Storage area: ce (/data/data) or de (/data/user_de/0)")
     p_prefs.add_argument("--name", default=None, help="SharedPreferences XML basename")
     p_prefs.add_argument("--pattern", default=None, help="Python regex filter")
     p_prefs.add_argument("-i", "--ignore-case", action="store_true", help="Case-insensitive regex")
     p_prefs.add_argument("--max-matches", type=int, default=120, help="Max returned lines")
     p_prefs.set_defaults(handler=cmd_prefs)
+
+    p_applogs = subparsers.add_parser(
+        "app-logs", parents=[common], help="Bounded app-logs reader under /data/data/<pkg>/files/app-logs (root)"
+    )
+    p_applogs.add_argument("--package", default=DEFAULT_PACKAGE, help="Target package name")
+    p_applogs.add_argument("--list", action="store_true", help="List recent files inside app-logs/")
+    p_applogs.add_argument("--file", default=None, help="Basename inside app-logs/")
+    p_applogs.add_argument("--scan-lines", type=int, default=4000, help="Tail lines to scan (1..20000)")
+    p_applogs.add_argument("--pattern", default=None, help="Python regex filter")
+    p_applogs.add_argument("-i", "--ignore-case", action="store_true", help="Case-insensitive regex")
+    p_applogs.add_argument("--max-matches", type=int, default=120, help="Max returned lines")
+    p_applogs.set_defaults(handler=cmd_app_logs)
 
     p_tombstones = subparsers.add_parser(
         "tombstones",

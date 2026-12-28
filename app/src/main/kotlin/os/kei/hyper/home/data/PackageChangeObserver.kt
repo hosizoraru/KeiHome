@@ -10,6 +10,7 @@ import android.os.Handler
 internal class PackageChangeObserver(
   private val context: Context, handler: Handler,
   onPackageChanged: ((String, android.os.UserHandle) -> Unit)? = null,
+  ignoreComponents: ((String, android.os.UserHandle, Array<String>) -> Boolean)? = null,
   onChanged: (String) -> Unit,
 ) : AutoCloseable {
   private val receiver = object : BroadcastReceiver() {
@@ -21,6 +22,10 @@ internal class PackageChangeObserver(
       val uid = intent.getIntExtra(Intent.EXTRA_UID, -1)
       val user = if (uid >= 0) android.os.UserHandle.getUserHandleForUid(uid)
         else android.os.Process.myUserHandle()
+      if (ignoreComponents != null && uid >= 0 && intent.action == Intent.ACTION_PACKAGE_CHANGED) {
+        val changed = intent.getStringArrayExtra(Intent.EXTRA_CHANGED_COMPONENT_NAME_LIST)
+        if (!changed.isNullOrEmpty() && name !in changed && ignoreComponents(name, user, changed)) return
+      }
       if (onPackageChanged != null) onPackageChanged(name, user) else onChanged(name)
     }
   }

@@ -203,7 +203,7 @@ internal class LauncherIconRefreshRuntime(
 
   override fun retire(saveState: () -> Unit): Boolean {
     val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(RETIRE_TIMEOUT_MS)
-    return lifecycle.retire(
+    val committed = lifecycle.retire(
       prepare = prepare@{
         if (dispatcher.pruneAndHasLiveClosing()) return@prepare false
         receiverHost.requestStopAll()
@@ -230,6 +230,15 @@ internal class LauncherIconRefreshRuntime(
       retireValidation = receiverHost::retireValidation,
       resumeValidation = receiverHost::resumeValidation,
     )
+    // Also cover an aborted drain before the worker shutdown phase.
+    if (!committed) lifecycle.reconcileMissedConfiguration {
+      dispatcher.scheduleArchiveRefresh()
+      receiverHost.monetColorMonitor.request()
+      receiverHost.iconPackImportMonitor.requestAppearanceSync()
+      receiverHost.launcherControl.requestWallpaperRefresh(resampleKeyguard = true)
+      receiverHost.wallpaperPresets.onUiModeChanged()
+    }
+    return committed
   }
 
   override fun retirementStatus(): String {

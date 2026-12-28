@@ -137,6 +137,9 @@ class RuntimeStatusProvider : ContentProvider() {
   override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
     check(Binder.getCallingUid() == Process.SYSTEM_UID) { "Runtime status requires the system owner" }
     return Bundle().apply {
+      if (method == NavigationBackdropInbox.METHOD) {
+        putLong("providerVersion", os.kei.hyper.home.BuildConfig.VERSION_CODE.toLong())
+      }
       putBoolean("accepted", when (method) {
         DesktopAppearanceInbox.CLAIM -> DesktopAppearanceInbox.claim(requireNotNull(context),
           extras?.getString("id"), extras?.getInt("user", -1) ?: -1)

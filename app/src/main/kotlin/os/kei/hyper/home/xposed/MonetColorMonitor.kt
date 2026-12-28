@@ -2,10 +2,12 @@ package os.kei.hyper.home.xposed
 
 import android.app.WallpaperManager
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.database.ContentObserver
 import android.hardware.display.DisplayManager
 import android.view.Display
@@ -619,7 +621,16 @@ internal class MonetColorMonitor(
           registrations.own { context.unregisterReceiver(configurationReceiver) }
         } catch (failure: Exception) { onFailure(failure) }
         try {
-          val packageObserver = os.kei.hyper.home.data.PackageChangeObserver(context, handler) { name ->
+          val packageObserver = os.kei.hyper.home.data.PackageChangeObserver(
+            context, handler, ignoreComponents = { name, user, changed ->
+              nonLauncherChanges(name, changed) {
+                val owner = NativeMonetPlatformMembers.contextUser.invoke(context) as Int
+                val target = if (user == NativeMonetPlatformMembers.userHandle.invoke(null, owner)) context
+                  else NativeMonetPlatformMembers.userContext.invoke(context, user, 0) as Context
+                target.packageManager
+              }
+            },
+          ) { name ->
             if (!closed) {
               synchronizer.invalidateIconResources(name)
               onPackageResourcesChanged(name)
@@ -729,4 +740,55 @@ internal class MonetColorMonitor(
     const val DEBOUNCE_MS = 750L
     const val HEARTBEAT_MS = 15_000L
   }
+}
+
+private const val COMPONENT_FLAGS = PackageManager.MATCH_DISABLED_COMPONENTS or
+  PackageManager.MATCH_DISABLED_UNTIL_USED_COMPONENTS or PackageManager.MATCH_DIRECT_BOOT_AWARE or
+  PackageManager.MATCH_DIRECT_BOOT_UNAWARE
+
+@Suppress("DEPRECATION")
+private fun nonLauncherChanges(name: String, changed: Array<String>, manager: () -> PackageManager): Boolean {
+  val pm by lazy(LazyThreadSafetyMode.NONE, manager)
+  return provenNonLauncherChanges(name, changed, isActivity = { className ->
+    val component = ComponentName(name, className)
+    try {
+      pm.getActivityInfo(component, COMPONENT_FLAGS)
+      true
+    } catch (_: PackageManager.NameNotFoundException) {
+      try {
+        pm.getServiceInfo(component, COMPONENT_FLAGS)
+      } catch (_: PackageManager.NameNotFoundException) {
+        try {
+          pm.getReceiverInfo(component, COMPONENT_FLAGS)
+        } catch (_: PackageManager.NameNotFoundException) {
+          pm.getProviderInfo(component, COMPONENT_FLAGS)
+        }
+      }
+      false
+    }
+  }, launchers = {
+    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(name)
+    buildSet {
+      for (resolved in pm.queryIntentActivities(intent, COMPONENT_FLAGS)) {
+        val activity = requireNotNull(resolved.activityInfo)
+        require(activity.packageName == name)
+        require(activity.name.isNotBlank())
+        add(activity.name)
+        activity.targetActivity?.let(::add)
+      }
+    }
+  })
+}
+
+internal fun provenNonLauncherChanges(
+  name: String, changed: Array<String>, isActivity: (String) -> Boolean, launchers: () -> Set<String>,
+): Boolean = try {
+  fun normalize(value: String) = if (value.startsWith('.')) name + value else value
+  val entries by lazy(LazyThreadSafetyMode.NONE) { launchers().mapTo(mutableSetOf(), ::normalize) }
+  changed.isNotEmpty() && name !in changed && changed.all {
+    val component = normalize(it)
+    component.isNotBlank() && (!isActivity(component) || entries.isNotEmpty() && component !in entries)
+  }
+} catch (_: Exception) {
+  false
 }

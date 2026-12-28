@@ -42,7 +42,9 @@ internal class MmkvIconAssessmentDiskStore(context: Context) : IconAssessmentDis
     runCatching { store?.getString(slot, null) }.getOrNull()
 
   override fun put(slot: String, value: String) {
-    val _ = runCatching { store?.putString(slot, value) }
+    val _ = runCatching {
+      store?.let { if (it.getString(slot, null) != value) it.putString(slot, value) }
+    }
   }
 
   override fun remove(slot: String) {

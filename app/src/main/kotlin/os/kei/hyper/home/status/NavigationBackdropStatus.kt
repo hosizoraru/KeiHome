@@ -8,6 +8,15 @@ import kotlinx.coroutines.flow.asStateFlow
 
 internal data class NavigationBackdropStatus(val version: Long, val available: Boolean, val choice: String)
 
+internal enum class NavigationReceipt { ACCEPTED, TRANSIENT, STALE_BUILD, REJECTED }
+
+internal fun navigationReceipt(accepted: Boolean?, providerVersion: Long): NavigationReceipt = when {
+  accepted == null -> NavigationReceipt.TRANSIENT
+  accepted -> NavigationReceipt.ACCEPTED
+  providerVersion > BuildConfig.VERSION_CODE.toLong() -> NavigationReceipt.STALE_BUILD
+  else -> NavigationReceipt.REJECTED
+}
+
 internal object NavigationBackdropInbox {
   private val latest = MutableStateFlow<NavigationBackdropStatus?>(null)
   val status = latest.asStateFlow()
@@ -22,13 +31,13 @@ internal object NavigationBackdropInbox {
       .also { latest.value = it }
   }
 
-  fun publish(context: Context, available: Boolean, choice: String) {
+  fun publish(context: Context, available: Boolean, choice: String): NavigationReceipt {
     val receipt = context.contentResolver.call(RuntimeStatusInbox.AUTHORITY, METHOD, null, Bundle().apply {
       putLong("version", BuildConfig.VERSION_CODE.toLong())
       putBoolean("available", available)
       putString("choice", choice)
     })
-    check(receipt?.getBoolean("accepted", false) == true)
+    return navigationReceipt(receipt?.getBoolean("accepted", false), receipt?.getLong("providerVersion", 0) ?: 0)
   }
 
   @Synchronized fun accept(context: Context, extras: Bundle): Boolean {

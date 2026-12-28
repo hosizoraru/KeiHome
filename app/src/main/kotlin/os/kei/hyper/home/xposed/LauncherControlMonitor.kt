@@ -9,6 +9,7 @@ import android.os.UserManager
 import os.kei.hyper.home.data.supportsLowBrightnessContrast
 import os.kei.hyper.home.data.supportsSystemDarkStyle
 import os.kei.hyper.home.status.NavigationBackdropInbox
+import os.kei.hyper.home.status.NavigationReceipt
 
 /** Short control operations that do not depend on completing an icon sweep. */
 internal class LauncherControlMonitor(
@@ -26,7 +27,8 @@ internal class LauncherControlMonitor(
   fun start(context: Context) = lifecycle.start(context)
   fun requestNavigationStatus() = lifecycle.withWorker { (it as Watch).requestNavigationStatus() }
   fun requestLauncherUpdate() = lifecycle.withWorker { (it as Watch).requestLauncherUpdate() }
-  fun requestWallpaperRefresh() = lifecycle.withWorker { (it as Watch).requestWallpaperRefresh() }
+  fun requestWallpaperRefresh(resampleKeyguard: Boolean = false) =
+    lifecycle.withWorker { (it as Watch).requestWallpaperRefresh(resampleKeyguard) }
   fun stop() = lifecycle.stop()
   fun awaitStopped(deadline: Long) = lifecycle.awaitStopped(deadline)
 
@@ -45,11 +47,11 @@ internal class LauncherControlMonitor(
     private var updateAttempts = 0
     @Volatile private var dimming: WallpaperDimmingControl? = null
 
-    fun requestWallpaperRefresh() {
-      dimming?.request(force = true)
+    fun requestWallpaperRefresh(resampleKeyguard: Boolean = false) {
+      dimming?.request(force = true, resampleKeyguard = resampleKeyguard)
     }
 
-    private val publish = object : Runnable {
+    private val publish: Runnable = object : Runnable {
       override fun run() {
         if (closed) return
         try {
@@ -57,21 +59,28 @@ internal class LauncherControlMonitor(
           if (context.getSystemService(UserManager::class.java)?.isUserUnlocked != true) return
           val status = navigationStatus()
           if (closed || status == published) return
-          NavigationBackdropInbox.publish(context, status.first, status.second)
-          published = status
-          synchronized(this@Watch) { publishAttempts = 0 }
-        } catch (failure: Exception) {
-          if (closed) return
-          // Package replacement can briefly unpublish KeiHome's provider while system_server reloads.
-          val retryDelay = if (isTransientRuntimeAuthorityFailure(failure)) {
-            synchronized(this@Watch) {
-              if (!closed && publishAttempts < PUBLISH_RETRY_DELAYS_MS.size && !handler.hasCallbacks(this)) {
-                PUBLISH_RETRY_DELAYS_MS[publishAttempts++]
-              } else null
+          val receipt = try {
+            NavigationBackdropInbox.publish(context, status.first, status.second)
+          } catch (failure: IllegalArgumentException) {
+            if (!isTransientRuntimeAuthorityFailure(failure)) throw failure
+            NavigationReceipt.TRANSIENT
+          }
+          when (receipt) {
+            NavigationReceipt.ACCEPTED, NavigationReceipt.STALE_BUILD -> {
+              published = status
+              synchronized(this@Watch) { publishAttempts = 0 }
             }
-          } else null
-          if (retryDelay != null && handler.postDelayed(this, retryDelay)) return
-          onFailure(failure)
+            NavigationReceipt.REJECTED -> error("Navigation backdrop receipt rejected")
+            NavigationReceipt.TRANSIENT -> synchronized(this@Watch) {
+              if (closed || handler.hasCallbacks(this)) return
+              val delay = PUBLISH_RETRY_DELAYS_MS.getOrNull(publishAttempts++)
+              check(delay != null && handler.postDelayed(this, delay)) {
+                "Navigation backdrop receipt unavailable after retries"
+              }
+            }
+          }
+        } catch (failure: Exception) {
+          if (!closed) onFailure(failure)
         }
       }
     }

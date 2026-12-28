@@ -30,7 +30,7 @@ internal class NativeNavigationBackdropRuntime(
   fun install(
     loader: ClassLoader,
     oldHooks: List<XposedInterface.HookHandle>,
-    runActive: ((() -> Any?) -> Any?),
+    lifecycle: IconRefreshReloadLifecycle,
   ): Pair<XposedInterface.HookHandle, XposedInterface.HookHandle?> {
     val type = Class.forName("com.android.nbi.MiuiNBIManagerService\$Inner", false, loader)
     val method = type.getDeclaredMethod("getSystemNBIRules", String::class.java)
@@ -38,14 +38,14 @@ internal class NativeNavigationBackdropRuntime(
     val context = type.getDeclaredField("mContext").apply { isAccessible = true }
     return installOrReplaceIconHook(xposed, findMatchingIconHook(oldHooks, HOOK_ID, method),
       HOOK_ID, method, XposedInterface.Hooker { chain ->
-        runActive trackNavigation@{
+        val selected = choice
+        val packageName = chain.getArg(0) as? String
+        if (packageName == null || !selected.selects(packageName) ||
+          packageName == BuildConfig.APPLICATION_ID || packageName == "com.android.systemui") return@Hooker chain.proceed()
+        lifecycle.tryTrackHook({ chain.proceed() }) trackNavigation@{
           val original = chain.proceed()
-          val cache = resolutions
-          val selected = choice
-          val packageName = chain.getArg(0) as? String
-          if (cache == null || packageName == null || !selected.selects(packageName) ||
-            packageName == BuildConfig.APPLICATION_ID || packageName == "com.android.systemui") original
-          else try {
+          val cache = resolutions ?: return@trackNavigation original
+          try {
             val uid = Binder.getCallingUid()
             if (!selected.includes(packageName, uid)) return@trackNavigation original
             val host = context.get(chain.thisObject) as Context

@@ -39,6 +39,7 @@ internal class WallpaperDimmingControl(
   private var publishedState: SystemUiWallpaperDimState? = null
   private var lastSeq = 0L
   private val refreshSurfaces = AtomicBoolean(true)
+  private val resampleKeyguard = AtomicBoolean(false)
   private val forceBroadcast = AtomicBoolean(false)
   private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
     if (WallpaperDimmingPreferences.affectsDimming(key)) request()
@@ -69,6 +70,7 @@ internal class WallpaperDimmingControl(
             strengths = strengths,
             force = refreshSurfaces.getAndSet(false),
             seq = seq,
+            resampleKeyguard = resampleKeyguard.getAndSet(false),
           )
         } else {
           val uniform = strengths.forScene(WallpaperDimScene.HOME) / 100f
@@ -174,9 +176,10 @@ internal class WallpaperDimmingControl(
     request()
   }
 
-  fun request(force: Boolean = false) {
+  fun request(force: Boolean = false, resampleKeyguard: Boolean = false) {
     if (!active()) return
     if (force) refreshSurfaces.set(true)
+    if (resampleKeyguard) this.resampleKeyguard.set(true)
     handler.removeCallbacks(synchronize)
     handler.post(synchronize)
   }

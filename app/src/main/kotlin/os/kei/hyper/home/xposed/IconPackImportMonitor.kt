@@ -569,20 +569,17 @@ internal class IconPackImportMonitor(
           pause = { Thread.sleep(it) },
           onFailure = { failure -> if (!closed) onFailure(failure) })
       }
-      fun scheduleDeliveryRetryIfNeeded(report: NativeIconImportReport, result: ReceiptDeliveryResult) {
-        if (result == ReceiptDeliveryResult.DELIVERED) {
-          if (deliveryRetryToken == request.token) deliveryRetries = 0
-          return
-        }
+      fun scheduleDeliveryRetryIfNeeded(report: NativeIconImportReport, result: ReceiptDeliveryResult): Boolean {
         val delayMs = nextDeliveryRetryDelay(
           terminal = !report.pending,
           transientFailure = result == ReceiptDeliveryResult.TRANSIENT_FAILURE,
           retries = deliveryRetries,
-        ) ?: return
-        if (!isCurrent()) return
-        deliveryRetries++
+        ) ?: return false
+        if (!isCurrent()) return false
         handler.removeCallbacks(retryDelivery)
-        handler.postDelayed(retryDelivery, delayMs)
+        if (!handler.postDelayed(retryDelivery, delayMs)) return false
+        deliveryRetries++
+        return true
       }
       fun deliver(report: NativeIconImportReport, allowRetry: Boolean = false): Boolean {
         val send = sendReport ?: return false
@@ -593,9 +590,9 @@ internal class IconPackImportMonitor(
           if (deliveryRetryToken == request.token) deliveryRetries = 0
           return true
         }
-        if (allowRetry) scheduleDeliveryRetryIfNeeded(report, result)
-        if (result == ReceiptDeliveryResult.REJECTED) return false
-        throw IOException("App did not acknowledge the native import receipt")
+        return failedReceiptDelivery(result, deliveryRetries, allowRetry) {
+          scheduleDeliveryRetryIfNeeded(report, result)
+        }
       }
       fun finishExpiredRequest(): Boolean {
         val expired = request.expiredBeforeSubmission(SystemClock.elapsedRealtime()) ?: return false
@@ -971,6 +968,13 @@ internal object ConvertedImportProofReceipt {
 private val DELIVERY_RETRY_DELAYS_MS = longArrayOf(1_500L, 4_000L)
 
 internal enum class ReceiptDeliveryResult { DELIVERED, TRANSIENT_FAILURE, REJECTED }
+
+internal inline fun failedReceiptDelivery(
+  result: ReceiptDeliveryResult, retries: Int, allowRetry: Boolean, schedule: () -> Boolean,
+): Boolean {
+  if (result == ReceiptDeliveryResult.REJECTED || allowRetry && schedule()) return false
+  throw IOException("Native icon import receipt delivery failed after $retries retries")
+}
 
 internal fun nextDeliveryRetryDelay(terminal: Boolean, transientFailure: Boolean, retries: Int): Long? =
   if (!terminal || !transientFailure) null else DELIVERY_RETRY_DELAYS_MS.getOrNull(retries)

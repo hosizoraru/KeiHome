@@ -53,6 +53,8 @@ internal class WallpaperDimStateMachine<Token>(
     private set
   @Volatile var keyguardLocked: Boolean? = null
     private set
+  var keyguardEpoch: Long = 0L
+    private set
   private val dozingDisplays = HashSet<Int>()
   var applied: Boolean = false
     private set
@@ -87,6 +89,7 @@ internal class WallpaperDimStateMachine<Token>(
     if (keyguardLocked == locked) return emptyList()
     return transition(currentUserId, connectors, { it.destination == FLAG_SHARED }) {
       keyguardLocked = locked
+      keyguardEpoch += 1L
     }
   }
 
@@ -154,6 +157,8 @@ internal class WallpaperDimStateMachine<Token>(
     nextStrengths: WallpaperDimStrengths,
     force: Boolean,
     initialKeyguard: Boolean?,
+    resampleKeyguard: Boolean = false,
+    keyguardSampleEpoch: Long = keyguardEpoch,
     applyConnectors: (
       previous: WallpaperDimStrengths,
       firstApply: Boolean,
@@ -166,7 +171,11 @@ internal class WallpaperDimStateMachine<Token>(
     if (applied && previous == nextStrengths && !force) {
       return null
     }
-    if (keyguardLocked == null) keyguardLocked = initialKeyguard
+    if ((keyguardLocked == null || resampleKeyguard) &&
+      initialKeyguard != null && keyguardSampleEpoch == keyguardEpoch
+    ) {
+      keyguardLocked = initialKeyguard
+    }
     val firstApply = !applied
     val reapply = force || !applied
     strengths = nextStrengths

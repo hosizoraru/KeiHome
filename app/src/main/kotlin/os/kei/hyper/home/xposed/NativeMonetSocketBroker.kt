@@ -412,6 +412,11 @@ internal object NativeMonetSocketBroker {
     }
   }
 
+  fun replyInactive(reply: Parcel?, flags: Int): Boolean {
+    if (flags and IBinder.FLAG_ONEWAY == 0 && reply != null) replyStatus(reply, STATUS_INACTIVE)
+    return true
+  }
+
   private fun replyStatus(reply: Parcel, status: Int): Boolean {
     reply.setDataSize(0)
     reply.setDataPosition(0)

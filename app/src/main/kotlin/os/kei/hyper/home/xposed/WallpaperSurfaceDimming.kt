@@ -101,11 +101,12 @@ internal class WallpaperSurfaceDimming(loader: ClassLoader) {
     guard: SystemUiHookGuard,
     lifecycle: IconRefreshReloadLifecycle? = null,
   ) {
-    fun <T> tracked(block: () -> T): T = if (lifecycle != null) lifecycle.trackHook(block) else block()
+    fun tracked(chain: XposedInterface.Chain, block: () -> Any?): Any? =
+      if (lifecycle != null) lifecycle.tryTrackHook({ chain.proceed() }, block) else block()
     fun active(): Boolean = lifecycle == null || (!lifecycle.retiring && !lifecycle.retired)
 
     replace(WALLPAPER_DIM_CHANGE_HOOK_ID, setDimAmountForUid, XposedInterface.Hooker { chain ->
-      tracked {
+      tracked(chain) {
         val result = chain.proceed()
         if (active() && clearingUidThread !== Thread.currentThread()) {
           request()
@@ -114,7 +115,7 @@ internal class WallpaperSurfaceDimming(loader: ClassLoader) {
       }
     })
     replace("keihome.wallpaper-surface-dim", applyDimming, XposedInterface.Hooker { chain ->
-      tracked {
+      tracked(chain) {
         val baseline = chain.getArg(0) as Float
         if (overlays != null) {
           // Keep the wallpaper BLAST layer opaque (alpha = 1) for platform/editor captures;
@@ -134,19 +135,19 @@ internal class WallpaperSurfaceDimming(loader: ClassLoader) {
       }
     })
     replace("keihome.wallpaper-engine-dim", attach, XposedInterface.Hooker { chain ->
-      tracked {
+      tracked(chain) {
         chain.proceed().also { if (active() && stateMachine.strengths != WallpaperDimStrengths.Off) request() }
       }
     })
     overlays?.let { host ->
       replace("keihome.wallpaper-bbq-surface", host.setWallpaperBBQSurface, XposedInterface.Hooker { chain ->
-        tracked {
+        tracked(chain) {
           chain.proceed().also { if (active() && stateMachine.strengths != WallpaperDimStrengths.Off) request() }
         }
       })
     }
     replace("keihome.wallpaper-shared-engine-dim", keyguardCommand, XposedInterface.Hooker { chain ->
-      tracked {
+      tracked(chain) {
         if (!active()) return@tracked chain.proceed()
         val locked = when (chain.getArg(0)) {
           "android.wallpaper.keyguardappearing" -> true
@@ -248,13 +249,17 @@ internal class WallpaperSurfaceDimming(loader: ClassLoader) {
     strengths: WallpaperDimStrengths,
     force: Boolean,
     seq: Long,
+    resampleKeyguard: Boolean = false,
   ): SystemUiWallpaperDimState? {
-    val initialKeyguard = if (stateMachine.keyguardLocked == null) {
+    val serviceMonitor = checkNotNull(serviceLock.get(service))
+    val shouldSample = resampleKeyguard || stateMachine.keyguardLocked == null
+    val sampleEpoch = if (shouldSample) synchronized(serviceMonitor) { stateMachine.keyguardEpoch } else -1L
+    val initialKeyguard = if (shouldSample) {
       context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked
     } else null
     val host = overlays
     var uiState: SystemUiWallpaperDimState? = null
-    val snapshot = synchronized(checkNotNull(serviceLock.get(service))) {
+    val snapshot = synchronized(serviceMonitor) {
       val currentUserId = user.getInt(service)
       val surfaces = ArrayList<Any>()
       val descriptors = collectConnectorsLocked(service, surfaces)
@@ -263,6 +268,8 @@ internal class WallpaperSurfaceDimming(loader: ClassLoader) {
         nextStrengths = strengths,
         force = force,
         initialKeyguard = initialKeyguard,
+        resampleKeyguard = resampleKeyguard,
+        keyguardSampleEpoch = if (shouldSample) sampleEpoch else stateMachine.keyguardEpoch,
       ) { previous, firstApply, reapply, recordOverlay ->
         if (host != null) {
           val previousApplying = applyingThread

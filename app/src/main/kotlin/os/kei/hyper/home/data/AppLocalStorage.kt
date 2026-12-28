@@ -3,6 +3,7 @@ package os.kei.hyper.home.data
 import android.content.Context
 import android.os.Process
 import com.tencent.mmkv.MMKV
+import com.tencent.mmkv.MMKVLogLevel
 import os.kei.hyper.home.BuildConfig
 
 /** Single App process only. A SharedPreferences-shaped API102 proxy is a separate IPC contract. */
@@ -17,7 +18,7 @@ internal object AppLocalStorage {
     }
     require(id.matches(Regex("[A-Za-z0-9_.-]{1,128}")))
     if (!initialized) {
-      MMKV.initialize(app)
+      MMKV.initialize(app, if (BuildConfig.DEBUG) MMKVLogLevel.LevelInfo else MMKVLogLevel.LevelWarning)
       initialized = true
     }
     return MMKV.mmkvWithID(id, MMKV.SINGLE_PROCESS_MODE)

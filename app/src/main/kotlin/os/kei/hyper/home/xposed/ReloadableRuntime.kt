@@ -246,6 +246,7 @@ internal class IconRefreshReloadLifecycle(
   private val drainTimeoutMillis: Long = 750L,
   private val isMainThread: () -> Boolean = { Thread.currentThread().name == "main" },
 ) {
+  @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN") // Used for timedWait/notifyAll during retirement.
   val lock = java.lang.Object()
   private val retirement = ReentrantLock()
   var activeHooks = 0
@@ -257,8 +258,29 @@ internal class IconRefreshReloadLifecycle(
   @Volatile var lastRetirementFailure: String? = null
     private set
 
-  fun <T> trackHook(block: () -> T): T {
-    synchronized(lock) { activeHooks += 1 }
+  private val missedConfigOrSwapDuringRetirement = java.util.concurrent.atomic.AtomicBoolean(false)
+
+  fun reconcileMissedConfiguration(reconcile: () -> Unit) {
+    if (!retiring && !retired && missedConfigOrSwapDuringRetirement.getAndSet(false)) reconcile()
+  }
+
+  fun <T> tryTrackHook(onRejected: () -> T, block: () -> T): T =
+    admit(false, onRejected, block)
+
+  fun <T> tryTrackConfiguration(onRejected: () -> T, block: () -> T): T =
+    admit(true, onRejected, block)
+
+  private fun <T> admit(configuration: Boolean, onRejected: () -> T, block: () -> T): T {
+    val admitted = synchronized(lock) {
+      if (retiring || retired) {
+        if (configuration && retiring) missedConfigOrSwapDuringRetirement.set(true)
+        false
+      } else {
+        activeHooks += 1
+        true
+      }
+    }
+    if (!admitted) return onRejected()
     try {
       return block()
     } finally {
@@ -270,10 +292,8 @@ internal class IconRefreshReloadLifecycle(
   }
 
   /** Registration is owned work too; retirement cannot pass an in-flight durable grant write. */
-  fun <T> withActiveRuntime(block: () -> T): T = trackHook {
-    check(!retiring && !retired) { "Icon runtime is retiring" }
-    block()
-  }
+  fun <T> withActiveRuntime(block: () -> T): T =
+    tryTrackHook({ error("Icon runtime is retiring") }, block)
 
   fun retire(
     prepare: () -> Boolean,

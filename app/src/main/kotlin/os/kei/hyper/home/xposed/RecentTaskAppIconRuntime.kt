@@ -43,6 +43,7 @@ internal class RecentTaskAppIconRuntime(
       if (snapshot == null) delivered == null && !exposedThemed else delivered?.get() === snapshot
   }
 
+  @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN") // Used for timedWait/notifyAll during retirement.
   private val lock = java.lang.Object()
   private val token = Any()
   private val entries = LinkedHashMap<Key, Entry>()
@@ -99,6 +100,7 @@ internal class RecentTaskAppIconRuntime(
               // native requests; it launches no app and introduces no polling.
               try {
                 val manager = checkNotNull(context.getSystemService(ActivityManager::class.java))
+                @Suppress("DEPRECATION")
                 val existing = manager.getRecentTasks(MAX_TASKS, 0)
                 xposed.log(Log.INFO, TAG,
                   "Reconciled existing recent tasks: returned=${existing.size} tracked=${synchronized(lock) { entries.size }}")
@@ -222,7 +224,13 @@ internal class RecentTaskAppIconRuntime(
     fun hook(method: java.lang.reflect.Method, id: String, body: (XposedInterface.Chain) -> Any?) {
       if (stopped) return
       val handle = xposed.hook(method).setId(id).intercept { chain ->
-        synchronized(lock) { activeHooks += 1 }
+        val admitted = synchronized(lock) {
+          if (stopped) false else {
+            activeHooks += 1
+            true
+          }
+        }
+        if (!admitted) return@intercept chain.proceed()
         try {
           if (stopped || Process.myTid() in replayingTids) chain.proceed() else body(chain)
         } finally {

@@ -60,7 +60,7 @@ internal class AiHdIconSystemRuntime(
   fun install(
     loader: ClassLoader,
     oldHooks: List<XposedInterface.HookHandle>,
-    runActive: ((() -> Any?) -> Any?),
+    lifecycle: IconRefreshReloadLifecycle,
   ): Pair<XposedInterface.HookHandle, XposedInterface.HookHandle?> {
     cachedFrameworkAvailable = isFrameworkAvailable(loader)
     val resolved = resolveHookTarget(loader)
@@ -71,18 +71,15 @@ internal class AiHdIconSystemRuntime(
       id = HOOK_ID,
       executable = resolved.targetMethod,
       hooker = XposedInterface.Hooker { chain ->
-        runActive {
-          val key = chain.getArg(0) as? String
-          if (key != AiHdIconEnvironmentSnapshot.FEATURE_NAME) {
-            return@runActive chain.proceed()
-          }
+        if (chain.getArg(0) != AiHdIconEnvironmentSnapshot.FEATURE_NAME) return@Hooker chain.proceed()
+        lifecycle.tryTrackHook({ chain.proceed() }) {
           val nativeValue = (chain.proceed() as? Boolean) == true
           cachedNativeSupported = nativeValue
           if (nativeValue) {
-            return@runActive true
+            return@tryTrackHook true
           }
           if (!choice.unlockSystemFeature) {
-            return@runActive false
+            return@tryTrackHook false
           }
           val assets = ensureAssetsProbed()
           if (canUnlock(assets.hasAnyRuntimeAsset, cachedFrameworkAvailable, cachedServiceAvailable)) {

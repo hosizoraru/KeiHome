@@ -61,7 +61,7 @@ internal class LauncherActivityConfigHook(
       LISTENER_HOOK_ID,
       profile.registerListener,
       XposedInterface.Hooker { chain ->
-        lifecycle.trackHook {
+        lifecycle.tryTrackHook({ chain.proceed() }) {
           val result = chain.proceed()
           try {
             if (chain.getArg(0) == LauncherAppsDispatchCoordinator.LAUNCHER_PACKAGE) {
@@ -83,7 +83,7 @@ internal class LauncherActivityConfigHook(
       XposedInterface.Hooker { chain ->
         Trace.beginSection("KeiHome:configuration-hook")
         try {
-          lifecycle.trackHook {
+          lifecycle.tryTrackConfiguration({ chain.proceed() }) {
             val previous = profile.readUiMode(chain.thisObject)
             Trace.beginSection("KeiHome:original-configuration")
             val result = try {
@@ -156,7 +156,9 @@ internal class LauncherActivityConfigHook(
             code != NativeMonetSocketBroker.TRANSACTION_SEARCH_CAPSULE
           ) {
             chain.proceed()
-          } else lifecycle.trackHook {
+          } else lifecycle.tryTrackHook(onRejected = {
+            NativeMonetSocketBroker.replyInactive(chain.getArg(2) as? Parcel, chain.getArg(3) as Int)
+          }) {
             val token = Binder.clearCallingIdentity()
             try {
               callbacks.onStartMonitorsForBinder()
@@ -222,7 +224,7 @@ internal class LauncherActivityConfigHook(
         APPEARANCE_SWAP_HOOK_ID,
         commit,
         XposedInterface.Hooker { chain ->
-          lifecycle.trackHook {
+          lifecycle.tryTrackConfiguration({ chain.proceed() }) {
             var swapped = false
             try {
               val instance = chain.thisObject

@@ -2,6 +2,8 @@ package os.kei.hyper.home.iconpack.perfect
 
 import android.content.Context
 import com.tencent.mmkv.MMKV
+import com.tencent.mmkv.MMKVLogLevel
+import os.kei.hyper.home.BuildConfig
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -1588,6 +1590,7 @@ class PerfectIconRepository internal constructor(
                   val convertedEstimate = minOf(sourceBytes * 2, DYNAMIC_NIGHT_GROUP_BYTES)
                   val reserved = budget.acquire(sourceBytes + convertedEstimate)
                   val predecessor = previous
+                  @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
                   previous = async(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
                     try {
                       val outputGroup = withContext(computeDispatcher) {
@@ -1827,7 +1830,7 @@ class PerfectIconRepository internal constructor(
 
   private class MmkvSettings(context: Context) : PerfectIconSettings {
     private val store = run {
-      MMKV.initialize(context)
+      MMKV.initialize(context, if (BuildConfig.DEBUG) MMKVLogLevel.LevelInfo else MMKVLogLevel.LevelWarning)
       requireNotNull(MMKV.mmkvWithID("perfect_icon_source", MMKV.MULTI_PROCESS_MODE))
     }
     override fun read(key: String): String? = store.decodeString(key)

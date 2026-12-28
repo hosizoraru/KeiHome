@@ -258,9 +258,7 @@ internal class SystemServerReceiverHost(
     hooks: HookGroup,
   ) {
     try {
-      val installed = navigationBackdrop.install(loader, oldHooks) { work ->
-        lifecycle.trackHook { work() }
-      }
+      val installed = navigationBackdrop.install(loader, oldHooks, lifecycle)
       hooks.adopt(installed)
       navigationBackdropReady = true
       navigationBackdrop.start()
@@ -289,9 +287,7 @@ internal class SystemServerReceiverHost(
     hooks: HookGroup,
   ) {
     try {
-      val installed = aiHdIconRuntime.install(loader, oldHooks) { work ->
-        lifecycle.trackHook { work() }
-      }
+      val installed = aiHdIconRuntime.install(loader, oldHooks, lifecycle)
       hooks.adopt(installed)
       aiHdIconReady = true
       aiHdIconRuntime.start()

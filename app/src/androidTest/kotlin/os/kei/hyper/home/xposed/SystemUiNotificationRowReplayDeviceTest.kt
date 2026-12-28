@@ -75,8 +75,8 @@ class SystemUiNotificationRowReplayDeviceTest {
     ) = StatusBarNotification(pkg, pkg, 1, null, uid, 0, 0, Notification(),
       UserHandle.getUserHandleForUid(notificationUser * 100000), postTime)
 
-    fun remember(binding: Binding, notification: StatusBarNotification = notification()): Boolean =
-      replay.remember(binding.image, notification)
+    fun remember(binding: Binding, notification: StatusBarNotification = notification(), pending: Boolean = true): Boolean =
+      replay.remember(binding.image, notification, pending = pending)
   }
 
   private fun onMain(block: () -> Unit) =

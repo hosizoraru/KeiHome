@@ -222,7 +222,7 @@ class IconRefreshHotReloadTest {
     val entered = CountDownLatch(1)
     val release = CountDownLatch(1)
     val hook = thread {
-      lifecycle.trackHook {
+      lifecycle.tryTrackHook({ error("rejected") }) {
         entered.countDown()
         release.await(2, TimeUnit.SECONDS)
       }
@@ -360,7 +360,7 @@ class IconRefreshHotReloadTest {
     assertTrue(reporterLive)
     assertFalse(lifecycle.retiring)
     assertFalse(lifecycle.retired)
-    lifecycle.trackHook { assertEquals(1, lifecycle.activeHooks) }
+    lifecycle.tryTrackHook({ error("rejected") }) { assertEquals(1, lifecycle.activeHooks) }
     assertEquals(0, lifecycle.activeHooks)
   }
 
@@ -381,13 +381,13 @@ class IconRefreshHotReloadTest {
     try {
       assertTrue(preparing.await(2, TimeUnit.SECONDS))
       val duringPrepare = CountDownLatch(1)
-      val first = thread { lifecycle.trackHook { duringPrepare.countDown() } }
+      val first = thread { lifecycle.tryTrackHook({ duringPrepare.countDown() }) { error("admitted") } }
       assertTrue(duringPrepare.await(1, TimeUnit.SECONDS))
       first.join(1_000)
       continuePrepare.countDown()
       assertTrue(recovering.await(2, TimeUnit.SECONDS))
       val duringRecovery = CountDownLatch(1)
-      val second = thread { lifecycle.trackHook { duringRecovery.countDown() } }
+      val second = thread { lifecycle.tryTrackHook({ error("rejected") }) { duringRecovery.countDown() } }
       assertTrue(duringRecovery.await(1, TimeUnit.SECONDS))
       second.join(1_000)
       assertFalse(lifecycle.retire({ true }, { true }, {}, {}))
@@ -405,7 +405,7 @@ class IconRefreshHotReloadTest {
   fun hookExceptionsDoNotLeaveActivityCountStuck() {
     val lifecycle = IconRefreshReloadLifecycle()
     assertThrows(IllegalStateException::class.java) {
-      lifecycle.trackHook { error("hook failed") }
+      lifecycle.tryTrackHook({ error("rejected") }) { error("hook failed") }
     }
     assertEquals(0, lifecycle.activeHooks)
     assertTrue(lifecycle.retire(
@@ -459,7 +459,7 @@ class IconRefreshHotReloadTest {
   }
 
   @Test
-  fun hookStartingDuringWaitRejectsRetirementAndRollsBack() {
+  fun rejectedHookCannotSabotageRetirementDuringAwait() {
     val lifecycle = IconRefreshReloadLifecycle()
     val awaiting = CountDownLatch(1)
     val finishAwait = CountDownLatch(1)
@@ -474,7 +474,7 @@ class IconRefreshHotReloadTest {
           awaiting.countDown()
           finishAwait.await(2, TimeUnit.SECONDS)
         },
-        commit = { error("must not commit while hook is active") },
+        commit = { assertEquals(0, lifecycle.activeHooks) },
         rollback = { rolledBack.set(true) },
       ))
     }
@@ -482,18 +482,19 @@ class IconRefreshHotReloadTest {
     try {
       assertTrue(awaiting.await(2, TimeUnit.SECONDS))
       hook = thread {
-        lifecycle.trackHook {
+        lifecycle.tryTrackHook(onRejected = {
+          assertFalse(Thread.holdsLock(lifecycle.lock))
           hookEntered.countDown()
           finishHook.await(2, TimeUnit.SECONDS)
-        }
+        }) { error("admitted during retirement") }
       }
       assertTrue(hookEntered.await(2, TimeUnit.SECONDS))
       finishAwait.countDown()
       retirement.join(2_000)
       assertFalse(retirement.isAlive)
-      assertFalse(retired.get())
-      assertTrue(rolledBack.get())
-      assertFalse(lifecycle.retired)
+      assertTrue(retired.get())
+      assertFalse(rolledBack.get())
+      assertTrue(lifecycle.retired)
     } finally {
       finishAwait.countDown()
       finishHook.countDown()
@@ -505,7 +506,7 @@ class IconRefreshHotReloadTest {
   }
 
   @Test
-  fun oldSnapshotMayEnterAfterSuccessfulRetirement() {
+  fun oldSnapshotPassesThroughAfterSuccessfulRetirement() {
     val lifecycle = IconRefreshReloadLifecycle()
     assertTrue(lifecycle.retire(
       prepare = { true },
@@ -514,11 +515,30 @@ class IconRefreshHotReloadTest {
       rollback = { error("must not roll back") },
     ))
 
-    lifecycle.trackHook {
-      assertTrue(lifecycle.retired)
-      assertEquals(1, lifecycle.activeHooks)
-    }
+    assertTrue(lifecycle.tryTrackHook({ true }) { false })
     assertEquals(0, lifecycle.activeHooks)
+  }
+
+  @Test
+  fun missedConfigurationIsReconciledOnceAfterRollback() {
+    val lifecycle = IconRefreshReloadLifecycle()
+    var reconciled = 0
+    assertFalse(lifecycle.retire(
+      prepare = { true },
+      await = {
+        repeat(2) { assertTrue(lifecycle.tryTrackConfiguration({ true }) { false }) }
+        assertEquals("Icon runtime is retiring", assertThrows(IllegalStateException::class.java) {
+          lifecycle.withActiveRuntime { error("admitted") }
+        }.message)
+        assertEquals(0, lifecycle.activeHooks)
+        false
+      },
+      commit = { error("unexpected commit") },
+      rollback = { lifecycle.reconcileMissedConfiguration { reconciled++ } },
+    ))
+    lifecycle.reconcileMissedConfiguration { reconciled++ }
+    assertEquals(1, reconciled)
+    assertTrue(lifecycle.tryTrackHook({ false }) { true })
   }
 
   private fun xposed(onHook: () -> Unit): XposedInterface =

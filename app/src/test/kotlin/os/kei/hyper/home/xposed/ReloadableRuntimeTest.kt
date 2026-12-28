@@ -176,7 +176,7 @@ class ReloadableRuntimeTest {
     val hookEntered = CountDownLatch(1)
     val releaseHook = CountDownLatch(1)
     val hookThread = Thread {
-      lifecycle.trackHook {
+      lifecycle.tryTrackHook({ error("rejected") }) {
         hookEntered.countDown()
         releaseHook.await(2, TimeUnit.SECONDS)
       }

@@ -33,7 +33,6 @@ import os.kei.hyper.home.data.MonetPaletteSnapshot
 import os.kei.hyper.home.data.MonetReadState
 import os.kei.hyper.home.ui.components.Os4BadgePalette
 import os.kei.hyper.home.ui.components.Os4IconBadge
-import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.os4ContentSize
 import os.kei.hyper.home.ui.components.os4ReadableAccent
 import os.kei.hyper.home.ui.components.os4SubtleBorderColor
@@ -42,6 +41,10 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 
 @Composable
 internal fun DashboardMonetCard(
@@ -243,11 +246,14 @@ internal fun DashboardActivePackCard(
     else -> R.string.status_unknown
   })
   Card(
-    Modifier.fillMaxWidth()
+    modifier = Modifier.fillMaxWidth()
       .testTag("status.icon-pack.card")
       .os4ContentSize()
-      .os4Clickable(role = Role.Button, cornerRadius = CardDefaults.CornerRadius, onClick = onOpenPacks),
+      .semantics { role = Role.Button },
     insideMargin = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+    pressFeedbackType = PressFeedbackType.Sink,
+    showIndication = true,
+    onClick = onOpenPacks,
   ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Row(
@@ -329,16 +335,18 @@ internal fun AppCapabilitiesCard(
 ) {
   val loadedAccent = colorResource(if (LocalKeiHomeDarkTheme.current)
     R.color.status_hero_loaded_accent_dark else R.color.status_hero_loaded_accent)
+  val openAppsLabel = stringResource(R.string.polish_apps_open)
   Card(
-    Modifier.fillMaxWidth()
+    modifier = Modifier.fillMaxWidth()
       .os4ContentSize()
-      .os4Clickable(
-        role = Role.Button,
-        cornerRadius = CardDefaults.CornerRadius,
-        onClickLabel = stringResource(R.string.polish_apps_open),
-        onClick = onOpenApps,
-      ),
+      .semantics {
+        role = Role.Button
+        onClick(label = openAppsLabel, action = null)
+      },
     insideMargin = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+    pressFeedbackType = PressFeedbackType.Sink,
+    showIndication = true,
+    onClick = onOpenApps,
   ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Row(

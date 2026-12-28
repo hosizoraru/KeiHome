@@ -29,8 +29,6 @@ import os.kei.hyper.home.ui.components.KeiHomeScaffold as Scaffold
 import os.kei.hyper.home.ui.components.KeiHomeTopAppBar as TopAppBar
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
@@ -112,7 +110,6 @@ internal fun PackSettingsContent(
         explanation = stringResource(R.string.pack_installed_icons_only_help), checked = preferences.installedIconsOnly,
         onCheckedChange = onInstalledOnly, tag = "icon-packs.installed-only")
       if (onOpenMask != null) {
-        val maskPress = rememberOs4PressSource()
         val maskSummary = when (preferences.iconMaskMode) {
           IconMaskMode.AUTO -> stringResource(R.string.icon_mask_entry_auto)
           IconMaskMode.HYPER_OS4 -> stringResource(R.string.icon_mask_entry_hyperos4)
@@ -124,9 +121,8 @@ internal fun PackSettingsContent(
           title = stringResource(R.string.icon_mask_entry_title),
           summary = maskSummary,
           onClick = onOpenMask,
-          interactionSource = maskPress,
           endActions = { Os4TrailingChevron() },
-          modifier = Modifier.glassPress(maskPress).testTag("icon-packs.open-mask"))
+          modifier = Modifier.testTag("icon-packs.open-mask"))
       }
     }
   }

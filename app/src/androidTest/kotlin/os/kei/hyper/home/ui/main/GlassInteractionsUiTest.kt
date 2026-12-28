@@ -1,7 +1,9 @@
 package os.kei.hyper.home.ui.main
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -54,11 +56,21 @@ import os.kei.hyper.home.data.WallpaperColorSnapshot
 import os.kei.hyper.home.ui.components.KeiHomeIconButton
 import os.kei.hyper.home.ui.components.KeiHomeScaffold
 import os.kei.hyper.home.ui.components.LocalOs4GlassSurface
+import os.kei.hyper.home.ui.components.Os4BadgePalette
 import os.kei.hyper.home.ui.components.Os4DetailsSheet
+import os.kei.hyper.home.ui.components.Os4FilterChip
+import os.kei.hyper.home.ui.components.Os4NavigationRow
 import os.kei.hyper.home.ui.components.Os4ViewTabs
 import os.kei.hyper.home.ui.components.os4Clickable
+import os.kei.hyper.home.ui.components.toCachedImageVector
 import os.kei.hyper.home.ui.theme.KeiHomeTheme
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.GlassCard
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import os.kei.hyper.home.R
 
 class GlassInteractionsUiTest {
@@ -258,6 +270,90 @@ class GlassInteractionsUiTest {
     compose.runOnIdle { assertEquals(1, actions); enabled = false }
     compose.onNodeWithTag("glass.press").assertIsNotEnabled().performTouchInput { click(center) }
     compose.runOnIdle { assertEquals(1, actions) }
+  }
+
+  @Test fun cardRowsPreserveFullBleedBoundsWhilePressedAndChipsHonorClickState() {
+    var rowClicks = 0
+    var sheetOptionClicks = 0
+    var chipClicks = 0
+    var pillClicks = 0
+    var cardClicks = 0
+    var chipEnabled by mutableStateOf(true)
+    compose.setContent {
+      KeiHomeTheme {
+        Column(Modifier.fillMaxSize()) {
+          Card(Modifier.fillMaxWidth().testTag("press.nav-card"), insideMargin = PaddingValues(0.dp)) {
+            Os4NavigationRow(
+              title = "Wallpaper",
+              summary = "Dimming and pairs",
+              icon = MiuixIcons.Symbol.Info.toCachedImageVector(),
+              tint = Os4BadgePalette.Blue,
+              modifier = Modifier.testTag("press.nav-row"),
+              onClick = { rowClicks++ },
+            )
+          }
+          GlassCard(Modifier.fillMaxWidth().testTag("press.glass-card"), insideMargin = PaddingValues(0.dp)) {
+            BasicComponent(
+              title = "Keep current pair",
+              summary = "Selected for this mode",
+              onClick = { sheetOptionClicks++ },
+              modifier = Modifier.testTag("press.glass-row"),
+            )
+          }
+          Os4FilterChip(
+            label = "Enabled",
+            selected = true,
+            enabled = chipEnabled,
+            onClick = { chipClicks++ },
+            modifier = Modifier.testTag("press.chip"),
+          )
+          MetadataPill(
+            label = "abc1234",
+            color = Os4BadgePalette.Blue,
+            modifier = Modifier.testTag("press.pill"),
+            onClick = { pillClicks++ },
+          )
+          Card(
+            modifier = Modifier.fillMaxWidth().testTag("press.sink-card"),
+            insideMargin = PaddingValues(12.dp),
+            pressFeedbackType = PressFeedbackType.Sink,
+            showIndication = true,
+            onClick = { cardClicks++ },
+          ) {
+            Text("Standalone card")
+          }
+        }
+      }
+    }
+    val navCardBounds = compose.onNodeWithTag("press.nav-card").getUnclippedBoundsInRoot()
+    val glassCardBounds = compose.onNodeWithTag("press.glass-card").getUnclippedBoundsInRoot()
+    compose.onNodeWithTag("press.nav-row").performTouchInput { down(center) }
+    compose.waitForIdle()
+    val navRowPressedBounds = compose.onNodeWithTag("press.nav-row").getUnclippedBoundsInRoot()
+    assertEquals(navCardBounds.left, navRowPressedBounds.left)
+    assertEquals(navCardBounds.right, navRowPressedBounds.right)
+    compose.onNodeWithTag("press.nav-row").performTouchInput { up() }
+
+    compose.onNodeWithTag("press.glass-row").performTouchInput { down(center) }
+    compose.waitForIdle()
+    val glassRowPressedBounds = compose.onNodeWithTag("press.glass-row").getUnclippedBoundsInRoot()
+    assertEquals(glassCardBounds.left, glassRowPressedBounds.left)
+    assertEquals(glassCardBounds.right, glassRowPressedBounds.right)
+    compose.onNodeWithTag("press.glass-row").performTouchInput { up() }
+
+    compose.onNodeWithTag("press.chip").performClick()
+    compose.onNodeWithTag("press.pill").performClick()
+    compose.onNodeWithTag("press.sink-card").performClick()
+    compose.runOnIdle {
+      assertEquals(1, rowClicks)
+      assertEquals(1, sheetOptionClicks)
+      assertEquals(1, chipClicks)
+      assertEquals(1, pillClicks)
+      assertEquals(1, cardClicks)
+      chipEnabled = false
+    }
+    compose.onNodeWithTag("press.chip").assertIsNotEnabled().performTouchInput { click(center) }
+    compose.runOnIdle { assertEquals(1, chipClicks) }
   }
 
   @Test fun sheetHeaderActionsUseGlassToolbarSizingAndExposeGlassSurfaceContext() {

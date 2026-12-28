@@ -196,8 +196,8 @@ internal fun CacheStorageChart(bytes: List<Long>, budget: Long, ready: Boolean, 
           val destination = when (index) { 4 -> "apple"; 5 -> "perfect"; 7 -> "library"; else -> null }
           val rowAlpha = focusAlphas[index].value
           Row(Modifier.fillMaxWidth().heightIn(min = 44.dp).alpha(rowAlpha)
-            .then(if (index == 6) Modifier.os4Clickable(role = Role.Button, onClick = onOpenLogs)
-              else if (destination != null) Modifier.os4Clickable(role = Role.Button) { onOpenPack(destination) }
+            .then(if (index == 6) Modifier.os4Clickable(role = Role.Button, cornerRadius = 10.dp, onClick = onOpenLogs)
+              else if (destination != null) Modifier.os4Clickable(role = Role.Button, cornerRadius = 10.dp) { onOpenPack(destination) }
               else Modifier)
             .padding(vertical = 3.dp).testTag("cache.category.$index"),
             verticalAlignment = Alignment.CenterVertically) {

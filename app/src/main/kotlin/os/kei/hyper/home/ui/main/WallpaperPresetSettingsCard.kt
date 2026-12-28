@@ -70,13 +70,11 @@ import os.kei.hyper.home.ui.components.Os4ShimmerPlaceholder
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.Os4ViewTabs
 import os.kei.hyper.home.ui.components.os4ContentSize
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -104,7 +102,6 @@ internal fun WallpaperPresetSettingsCard(model: HomeViewModel) {
     choices?.dark != null -> R.string.wallpaper_presets_summary_dark_only
     else -> R.string.wallpaper_presets_summary
   }
-  val press = rememberOs4PressSource()
   Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
     BasicComponent(
       title = stringResource(R.string.wallpaper_presets_title),
@@ -112,9 +109,8 @@ internal fun WallpaperPresetSettingsCard(model: HomeViewModel) {
       enabled = inScope,
       holdDownState = show && inScope,
       onClick = { show = true },
-      interactionSource = press,
       endActions = { Os4TrailingChevron() },
-      modifier = Modifier.testTag("wallpaper-presets.open").glassPress(press, inScope),
+      modifier = Modifier.testTag("wallpaper-presets.open"),
     )
   }
   WallpaperPresetSheet(show && inScope) { show = false }
@@ -452,16 +448,14 @@ private fun PresetOption(
   modifier: Modifier = Modifier,
   preview: (@Composable RowScope.() -> Unit)? = null,
 ) {
-  val press = rememberOs4PressSource()
   GlassCard(modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
     BasicComponent(
       title = title,
       enabled = enabled,
       onClick = onClick,
-      interactionSource = press,
       summary = summary,
       endActions = preview,
-      modifier = Modifier.glassPress(press, enabled).semantics {
+      modifier = Modifier.semantics {
         this.selected = selected
         role = Role.RadioButton
       },

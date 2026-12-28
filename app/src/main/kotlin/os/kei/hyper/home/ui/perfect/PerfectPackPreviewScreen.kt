@@ -61,7 +61,6 @@ import os.kei.hyper.home.ui.components.IconPreviewInspectionSheet
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4RefreshIconButton
 import os.kei.hyper.home.ui.components.Os4ShimmerPlaceholder
-import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.os4ContentSize
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -93,6 +92,9 @@ import os.kei.hyper.home.ui.main.Os4SearchField
 import os.kei.hyper.home.ui.main.PackIconPair
 import os.kei.hyper.home.ui.main.SnapshotIdentity
 import os.kei.hyper.home.ui.main.rememberLocalSearch
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 
 private val IconPackEntry.quietSnapshot: Boolean
   get() = (light as? IconPackArtwork.Archive)?.snapshot == true ||
@@ -316,12 +318,17 @@ internal fun PerfectPackPreviewScreen(vm: HomeViewModel, onBack: () -> Unit, onO
     }
     if (pack != null) {
       items(visible, key = { it.key }, contentType = { "icon" }) { entry ->
-        Card(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-          .animateItem(fadeInSpec = tween(180), fadeOutSpec = tween(120), placementSpec = null)
-          .os4Clickable(cornerRadius = CardDefaults.CornerRadius,
-          onClickLabel = stringResource(R.string.preview_glass_inspect),
-          onClick = { focusedIcon = pack to entry; showInspection = true })) {
-          Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically,
+        val inspectLabel = stringResource(R.string.preview_glass_inspect)
+        Card(
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+            .animateItem(fadeInSpec = tween(180), fadeOutSpec = tween(120), placementSpec = null)
+            .semantics { onClick(label = inspectLabel, action = null) },
+          insideMargin = PaddingValues(14.dp),
+          pressFeedbackType = PressFeedbackType.Sink,
+          showIndication = true,
+          onClick = { focusedIcon = pack to entry; showInspection = true },
+        ) {
+          Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             PackIconPair(pack, entry, vm.packPreviews, IconPackAppearance.SYSTEM,
               Modifier.width(58.dp), distinctOnly = true)

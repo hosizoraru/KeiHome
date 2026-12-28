@@ -65,7 +65,6 @@ import os.kei.hyper.home.ui.components.Os4DialogButton
 import os.kei.hyper.home.ui.components.Os4ShimmerPlaceholder
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.os4ContentSize
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.ui.main.HomeViewModel
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -77,7 +76,6 @@ import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.glass.GlassTextField
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import os.kei.hyper.home.ui.components.toCachedImageVector
@@ -271,18 +269,16 @@ internal fun PerfectStaticEditorSheet(
                 )
               }
               HorizontalDivider(Modifier.padding(horizontal = 14.dp))
-              val pickAppPress = rememberOs4PressSource()
               BasicComponent(
                 title = stringResource(R.string.perfect_custom_choose_app),
                 enabled = available,
-                interactionSource = pickAppPress,
                 startAction = {
                   Icon(rememberSymbolPainter(MiuixIcons.Symbol.GridView, defaultSize = 28.dp), contentDescription = null, modifier = Modifier.size(20.dp),
                     tint = MiuixTheme.colorScheme.primary)
                 },
                 endActions = { Os4TrailingChevron() },
                 onClick = { pickingApp = true },
-                modifier = Modifier.fillMaxWidth().glassPress(pickAppPress, available),
+                modifier = Modifier.fillMaxWidth(),
               )
             } else {
               BasicComponent(
@@ -454,15 +450,12 @@ private fun InSheetInstalledAppPicker(vm: HomeViewModel, onPick: (String) -> Uni
       else -> GlassCard(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 380.dp)) {
           items(matches, key = { it.targetId }) { item ->
-            val pressSource = rememberOs4PressSource()
             BasicComponent(
               title = item.label,
               summary = item.targetId,
-              interactionSource = pressSource,
               startAction = { AppPickerThumbnail(vm, item.capability) },
               endActions = { Os4TrailingChevron() },
               onClick = { onPick(item.targetId) },
-              modifier = Modifier.glassPress(pressSource),
             )
           }
         }

@@ -59,7 +59,6 @@ import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.Os4ViewTabs
 import os.kei.hyper.home.ui.components.os4ContentSize
 import os.kei.hyper.home.ui.components.os4SheetHeaderTabHorizontalPadding
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -70,7 +69,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Ok
@@ -380,7 +378,6 @@ internal fun openLauncherAppInfo(context: Context) {
 
 @Composable
 private fun LauncherRestartNoticeCard(onOpenLauncherSettings: () -> Unit) {
-  val actionPress = rememberOs4PressSource()
   Card(Modifier.fillMaxWidth().os4ContentSize().testTag("desktop.performance.restart-guide"),
     insideMargin = PaddingValues(0.dp)) {
     Column {
@@ -415,9 +412,8 @@ private fun LauncherRestartNoticeCard(onOpenLauncherSettings: () -> Unit) {
         summary = stringResource(R.string.desktop_perf_restart_card_action_summary),
         role = Role.Button,
         onClick = onOpenLauncherSettings,
-        interactionSource = actionPress,
         endActions = { Os4TrailingChevron() },
-        modifier = Modifier.testTag("desktop.performance.open-launcher-settings").glassPress(actionPress),
+        modifier = Modifier.testTag("desktop.performance.open-launcher-settings"),
       )
     }
   }
@@ -808,7 +804,6 @@ private fun DesktopPerformanceDiagnosticsSheet(
                 }
                 if (needsRestart) {
                   Os4InsetDivider(start = 16.dp)
-                  val press = rememberOs4PressSource()
                   BasicComponent(
                     title = stringResource(R.string.desktop_perf_restart_card_action),
                     summary = stringResource(R.string.desktop_perf_restart_card_action_summary),
@@ -817,9 +812,8 @@ private fun DesktopPerformanceDiagnosticsSheet(
                       pendingOpenLauncherSettings = true
                       onDismissRequest()
                     },
-                    interactionSource = press,
                     endActions = { Os4TrailingChevron() },
-                    modifier = Modifier.fillMaxWidth().glassPress(press),
+                    modifier = Modifier.fillMaxWidth(),
                   )
                 }
               }

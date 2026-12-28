@@ -62,7 +62,6 @@ import os.kei.hyper.home.ui.components.Os4Motion
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.keiHomeTopBarScroll
 import os.kei.hyper.home.ui.components.os4ContentSize
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.ui.main.HomeViewModel
 import os.kei.hyper.home.ui.main.MetadataPill
 import os.kei.hyper.home.ui.main.Os4SearchField
@@ -79,7 +78,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import os.kei.hyper.home.ui.components.toCachedImageVector
@@ -275,14 +273,11 @@ internal fun PerfectCustomStaticScreen(
         items(filteredIds, key = { it }) { id ->
           val artwork = rememberCustomStaticThumbnail(id, state.customStaticRevision, controller.customStaticPreviews)
           val resolvedLabel = resolveLabel(id)
-          val pressSource = rememberOs4PressSource()
           Card(Modifier.fillMaxWidth().animateItem(), insideMargin = PaddingValues(0.dp)) {
             BasicComponent(
               title = resolvedLabel ?: id,
               summary = if (resolvedLabel != null) id else "0.png + 1.png",
               enabled = !busy,
-              interactionSource = pressSource,
-              modifier = Modifier.glassPress(pressSource, !busy),
               startAction = {
                 StaticArtwork(
                   modifier = Modifier.size(52.dp),

@@ -59,8 +59,6 @@ import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4DetailsSheet
 import os.kei.hyper.home.ui.components.Os4Motion
 import os.kei.hyper.home.ui.components.os4ContentSize
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
-import top.yukonga.miuix.kmp.glass.glassPress
 import os.kei.hyper.home.ui.components.Os4ViewTabs
 import os.kei.hyper.home.ui.components.Os4DialogAction
 import os.kei.hyper.home.ui.components.Os4DialogActions
@@ -183,11 +181,9 @@ private fun ColorEditRow(
   title: String, color: Int, enabled: Boolean, tag: String, summary: String? = null, onClick: () -> Unit,
 ) {
   val hex = colorHex(color)
-  val press = rememberOs4PressSource()
   BasicComponent(title = title, summary = hex,
     insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-    interactionSource = press,
-    onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag).glassPress(press, enabled), endActions = {
+    onClick = onClick, enabled = enabled, modifier = Modifier.testTag(tag), endActions = {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (summary != null) MetadataPill(summary, MiuixTheme.colorScheme.primary)
         Box(

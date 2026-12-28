@@ -30,14 +30,12 @@ import os.kei.hyper.home.ui.components.Os4InsetDivider
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.OverlaySpinnerPreference
 import os.kei.hyper.home.ui.components.os4ContentSize
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -208,7 +206,6 @@ internal fun DockSectionContent(
       Os4AnimatedVisibility(visible = selectedMode == DockMode.GLASS_PLATE, label = "dock-glass-plate-section") {
         val geometrySummary = dockChoice?.let { formatDockGeometrySummary(it) }
           ?: stringResource(R.string.dock_glass_corner_summary)
-        val geometryPress = rememberOs4PressSource()
         val geometryEnabled = !pad.restarting && (dockLiveControlsEnabled || dockChoice != null)
         Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
           BasicComponent(
@@ -216,15 +213,12 @@ internal fun DockSectionContent(
             summary = geometrySummary,
             enabled = geometryEnabled,
             holdDownState = showGeometrySheet,
-            interactionSource = geometryPress,
             endActions = { Os4TrailingChevron() },
             onClick = {
               showSpacingSheet = false
               showGeometrySheet = true
             },
-            modifier = Modifier
-              .testTag("dock-glass.geometry.open")
-              .glassPress(geometryPress, geometryEnabled),
+            modifier = Modifier.testTag("dock-glass.geometry.open"),
           )
         }
       }
@@ -238,20 +232,14 @@ internal fun DockSectionContent(
         val spacingSummary = padChoice?.let { formatPadDockSpacingSummary(it) }
           ?: stringResource(R.string.pad_dock_padding_summary)
         val floatingSummary = formatPadDockFloatingSummary(padChoice, pad.floatingAvailable, scopeChecking)
-        val contentPress = rememberOs4PressSource()
-        val spacingPress = rememberOs4PressSource()
-        val floatingPress = rememberOs4PressSource()
         Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
           BasicComponent(
             title = stringResource(R.string.pad_dock_content_entry_title),
             summary = contentSummary,
             enabled = entryEnabled,
-            interactionSource = contentPress,
             endActions = { Os4TrailingChevron() },
             onClick = openPadContent,
-            modifier = Modifier
-              .testTag("pad-dock.content.open")
-              .glassPress(contentPress, entryEnabled),
+            modifier = Modifier.testTag("pad-dock.content.open"),
           )
           Os4InsetDivider(start = 16.dp)
           BasicComponent(
@@ -259,27 +247,21 @@ internal fun DockSectionContent(
             summary = spacingSummary,
             enabled = entryEnabled,
             holdDownState = showSpacingSheet,
-            interactionSource = spacingPress,
             endActions = { Os4TrailingChevron() },
             onClick = {
               showGeometrySheet = false
               showSpacingSheet = true
             },
-            modifier = Modifier
-              .testTag("pad-dock.spacing.open")
-              .glassPress(spacingPress, entryEnabled),
+            modifier = Modifier.testTag("pad-dock.spacing.open"),
           )
           Os4InsetDivider(start = 16.dp)
           BasicComponent(
             title = stringResource(R.string.pad_dock_floating_title),
             summary = floatingSummary,
             enabled = floatingEntryEnabled,
-            interactionSource = floatingPress,
             endActions = { Os4TrailingChevron() },
             onClick = openFloatingTrigger,
-            modifier = Modifier
-              .testTag("pad-dock.floating.open")
-              .glassPress(floatingPress, floatingEntryEnabled),
+            modifier = Modifier.testTag("pad-dock.floating.open"),
           )
         }
       }

@@ -48,7 +48,6 @@ import os.kei.hyper.home.iconpack.NativeAdaptiveIconMask
 import os.kei.hyper.home.ui.components.Os4BadgePalette
 import os.kei.hyper.home.ui.components.Os4ShimmerPlaceholder
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
-import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.os4ReadableAccent
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.Card
@@ -62,6 +61,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import androidx.compose.ui.semantics.onClick
 
 private enum class PreviewWellTone { LIGHT, DARK }
 
@@ -97,15 +98,18 @@ internal fun AppCapabilityCard(
   val dark = LocalKeiHomeDarkTheme.current
   val effectiveProvenance = provenance ?: browser?.let { resolveAppIconProvenance(it, source) }
 
+  val inspectLabel = stringResource(R.string.preview_glass_inspect)
   Card(
-    modifier = modifier.fillMaxWidth().os4Clickable(
-      cornerRadius = CardDefaults.CornerRadius,
-      onClickLabel = stringResource(R.string.preview_glass_inspect),
-      onClick = onInspect,
-    ),
+    modifier = modifier.fillMaxWidth(),
     insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+    pressFeedbackType = PressFeedbackType.Sink,
+    showIndication = true,
+    onClick = onInspect,
   ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+      modifier = Modifier.semantics { onClick(label = inspectLabel, action = null) },
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         val icon = previews?.let { if (dark) it.dark ?: it.light else it.light ?: it.dark }
         Crossfade(

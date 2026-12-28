@@ -87,7 +87,6 @@ import os.kei.hyper.home.ui.components.os4InsetSurfaceColor
 import os.kei.hyper.home.ui.components.os4ReadableAccent
 import os.kei.hyper.home.ui.components.os4SubtleBorderColor
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -101,7 +100,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
@@ -397,13 +395,11 @@ internal fun ReleaseNotesScreen(
 
 @Composable
 private fun ReleaseNotesGuideCard(onOpenGuide: () -> Unit) {
-  val guidePress = rememberOs4PressSource()
   Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
     BasicComponent(
       title = stringResource(R.string.setup_title),
       summary = stringResource(R.string.setup_replay_summary),
       onClick = onOpenGuide,
-      interactionSource = guidePress,
       insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
       startAction = {
         Os4IconBadge(
@@ -415,7 +411,7 @@ private fun ReleaseNotesGuideCard(onOpenGuide: () -> Unit) {
         )
       },
       endActions = { Os4TrailingChevron() },
-      modifier = Modifier.glassPress(guidePress).testTag("release-notes.guide"),
+      modifier = Modifier.testTag("release-notes.guide"),
     )
   }
 }

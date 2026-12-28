@@ -4,8 +4,6 @@ import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4RefreshIconButton
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.os4ContentSize
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
-import top.yukonga.miuix.kmp.glass.glassPress
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.graphics.Color
@@ -151,12 +149,9 @@ internal fun ScopeAuthorizationPage(
       val surfaces = declared.filterNot { it in primary }
       ScopeTargetGroup(R.string.scope_page_primary, primary, state, versions, reading)
       ScopeTargetGroup(R.string.scope_page_surfaces, surfaces, state, versions, reading)
-      Card(modifier = Modifier.fillMaxWidth().testTag("scope.page.manager")) {
-        val managerPress = rememberOs4PressSource()
+      Card(modifier = Modifier.fillMaxWidth().testTag("scope.page.manager"), insideMargin = PaddingValues(0.dp)) {
         BasicComponent(title = stringResource(R.string.scope_open_manager),
           summary = stringResource(R.string.scope_page_manager_summary),
-          interactionSource = managerPress,
-          modifier = Modifier.glassPress(managerPress),
           startAction = { Icon(ImageVector.vectorResource(LucideR.drawable.lucide_ic_shield), null,
             Modifier.size(24.dp), tint = MiuixTheme.colorScheme.primary) },
           endActions = { Os4TrailingChevron() },

@@ -18,7 +18,6 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
@@ -37,7 +36,6 @@ internal fun Os4DisclosureHeader(
   titleContent: (@Composable () -> Unit)? = null,
   bottomAction: (@Composable () -> Unit)? = null,
 ) {
-  val pressSource = rememberOs4PressSource()
   val rotation by animateFloatAsState(
     targetValue = if (expanded) -90f else 90f,
     animationSpec = Os4Motion.stateSpring(),
@@ -50,17 +48,15 @@ internal fun Os4DisclosureHeader(
   }
   if (titleContent != null) {
     BasicComponent(
-      modifier = modifier.glassPress(pressSource).semantics { stateDescription = stateLabel },
+      modifier = modifier.semantics { stateDescription = stateLabel },
       onClick = onToggle, onClickLabel = actionLabel, role = Role.Button,
-      interactionSource = pressSource,
       insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
       bottomAction = bottomAction, endActions = indicator,
     ) { titleContent() }
   } else BasicComponent(
     title = title, summary = summary,
-    modifier = modifier.glassPress(pressSource).semantics { stateDescription = stateLabel },
+    modifier = modifier.semantics { stateDescription = stateLabel },
     onClick = onToggle, onClickLabel = actionLabel, role = Role.Button,
-    interactionSource = pressSource,
     insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     bottomAction = bottomAction,
     endActions = indicator,

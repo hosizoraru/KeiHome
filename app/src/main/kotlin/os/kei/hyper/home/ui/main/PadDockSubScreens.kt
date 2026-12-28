@@ -35,7 +35,6 @@ import os.kei.hyper.home.ui.components.Os4InsetDivider
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.OverlaySpinnerPreference
 import os.kei.hyper.home.ui.components.os4ContentSize
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -45,7 +44,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -188,15 +186,13 @@ internal fun PadDockSubpageNoticeCard(
       }
     }
     state.choice != null && !state.padModeActive -> {
-      val press = rememberOs4PressSource()
       Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
         BasicComponent(
           title = stringResource(R.string.dock_mode_title),
           summary = stringResource(enablePadFirstRes),
-          interactionSource = press,
           endActions = { Os4TrailingChevron() },
           onClick = onOpenDockSettings,
-          modifier = Modifier.testTag("pad-dock.open-dock-root").glassPress(press),
+          modifier = Modifier.testTag("pad-dock.open-dock-root"),
         )
       }
     }

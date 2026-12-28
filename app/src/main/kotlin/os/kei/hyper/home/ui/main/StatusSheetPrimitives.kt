@@ -34,7 +34,6 @@ import os.kei.hyper.home.ui.components.Os4DetailsSheet
 import os.kei.hyper.home.ui.components.Os4DialogButton
 import os.kei.hyper.home.ui.components.Os4IconBadge
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
-import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.os4ContentSize
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.Card
@@ -44,6 +43,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 
 @Composable
 internal fun DashboardSheetCard(
@@ -68,21 +71,23 @@ internal fun DashboardSheetCard(
   val openDestination by rememberUpdatedState(onOpen)
   val actionLabel = stringResource(R.string.status_sheet_open, title)
   Card(
-    Modifier.fillMaxWidth()
+    modifier = Modifier.fillMaxWidth()
       .testTag("$tag.card")
       .os4ContentSize()
-      .os4Clickable(
-        role = Role.Button,
-        cornerRadius = CardDefaults.CornerRadius,
-        onClickLabel = actionLabel,
-      ) {
-        if (!mounted) {
-          openAfterExit = false
-          mounted = true
-          showing = true
-        }
+      .semantics {
+        role = Role.Button
+        onClick(label = actionLabel, action = null)
       },
     insideMargin = PaddingValues(horizontal = 14.dp, vertical = 11.dp),
+    pressFeedbackType = PressFeedbackType.Sink,
+    showIndication = true,
+    onClick = {
+      if (!mounted) {
+        openAfterExit = false
+        mounted = true
+        showing = true
+      }
+    },
   ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
       Row(

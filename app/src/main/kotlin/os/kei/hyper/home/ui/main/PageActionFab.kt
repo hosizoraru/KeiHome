@@ -3,6 +3,8 @@ package os.kei.hyper.home.ui.main
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -10,10 +12,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -28,13 +32,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import os.kei.hyper.home.ui.components.Os4FloatingToolbar
 import os.kei.hyper.home.ui.components.Os4Motion
-import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.os4ContentSize
+import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.R
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -49,7 +54,10 @@ internal fun PageActionFab(label: String, icon: ImageVector, onClick: () -> Unit
     label = "page-action-fg",
   )
   val processing = if (busy) stringResource(R.string.action_label_processing) else null
+  val interactive = enabled && !busy
+  val pressSource = rememberOs4PressSource()
   Os4FloatingToolbar(modifier = modifier.wrapContentWidth().heightIn(min = 56.dp)
+    .glassPress(pressSource, interactive)
     .onSizeChanged { onHeightChanged(it.height) }
     .clearAndSetSemantics {
       role = Role.Button
@@ -62,7 +70,13 @@ internal fun PageActionFab(label: String, icon: ImageVector, onClick: () -> Unit
     },
     primary = enabled || busy) {
     Row(Modifier.heightIn(min = 56.dp)
-      .os4Clickable(enabled = enabled && !busy, cornerRadius = 28.dp, onClick = onClick)
+      .clip(CircleShape)
+      .clickable(
+        interactionSource = pressSource,
+        indication = LocalIndication.current,
+        enabled = interactive,
+        onClick = onClick,
+      )
       .os4ContentSize()
       .padding(horizontal = 16.dp, vertical = 14.dp),
       verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

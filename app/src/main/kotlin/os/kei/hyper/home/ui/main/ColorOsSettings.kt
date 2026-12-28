@@ -33,7 +33,6 @@ import os.kei.hyper.home.data.DarkIconDimmingConfig
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4InsetDivider
 import os.kei.hyper.home.ui.components.Os4Motion
-import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.os4ContentSize
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -42,6 +41,12 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import os.kei.hyper.home.ui.components.rememberOs4PressSource
+import top.yukonga.miuix.kmp.glass.glassPress
+import top.yukonga.miuix.kmp.squircle.squircleClip
 
 @Composable
 internal fun ColorOsSettings(model: HomeViewModel) {
@@ -78,9 +83,17 @@ internal fun ColorOsSettings(model: HomeViewModel) {
             Os4Motion.stateSpring(),
             label = "coloros-style-scale",
           )
+          val pressSource = rememberOs4PressSource()
           Column(Modifier.width(82.dp).graphicsLayer { scaleX = tileScale; scaleY = tileScale }
+            .glassPress(pressSource, !busy)
+            .squircleClip(18.dp)
             .squircleBorder(2.dp, borderColor, 18.dp)
-            .os4Clickable(enabled = !busy, cornerRadius = 18.dp) { model.preferences.setColorOsStyle(option) }
+            .clickable(
+              interactionSource = pressSource,
+              indication = LocalIndication.current,
+              enabled = !busy,
+              role = Role.RadioButton,
+            ) { model.preferences.setColorOsStyle(option) }
             .padding(6.dp).semantics { this.selected = selected },
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp)) {

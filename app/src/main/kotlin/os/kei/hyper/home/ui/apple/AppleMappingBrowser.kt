@@ -69,13 +69,16 @@ import os.kei.hyper.home.ui.components.IconPreviewMode
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4Motion
 import os.kei.hyper.home.ui.components.Os4ShimmerPlaceholder
-import os.kei.hyper.home.ui.components.os4Clickable
-import os.kei.hyper.home.ui.components.os4Toggleable
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.text.Collator
 import java.util.Locale
 import os.kei.hyper.home.ui.main.MetadataPill
 import os.kei.hyper.home.ui.main.PackInfoCard
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.onClick
 
 internal enum class AppleMappingFilter {
   ALL, MAPPED, UNMAPPED, CUSTOM, AUTOMATIC, EXCLUDED, CROSS_REGION, SYSTEM, USER, MISSING_DARK,
@@ -230,16 +233,30 @@ internal fun LazyListScope.appleMappingCards(rows: List<AppleMappingRow>, state:
       catch (cancelled: CancellationException) { throw cancelled }
       catch (_: Exception) { null }
     }
-    val cardInteraction = if (selectionMode) Modifier.os4Toggleable(
-      value = row.target.componentKey in selectedPackages,
-      enabled = enabled && row.target.componentKey in selectablePackages, role = Role.Checkbox,
-      onValueChange = { onToggleSelection(row.target.componentKey) })
-    else Modifier.os4Clickable(enabled = enabled, role = Role.Button, cornerRadius = CardDefaults.CornerRadius,
-      onClickLabel = stringResource(if (row.app == null) R.string.apple_choose_icon else R.string.apple_glass_inspect),
-      onClick = { onSelect(row) })
-    Card(Modifier.fillMaxWidth().testTag("apple.mapping.${row.target.componentKey}")
-      .animateItem(fadeInSpec = tween(180), fadeOutSpec = tween(120), placementSpec = null).then(cardInteraction),
-      insideMargin = PaddingValues(14.dp)) {
+    val isSelected = row.target.componentKey in selectedPackages
+    val rowInteractive = if (selectionMode) enabled && row.target.componentKey in selectablePackages else enabled
+    val clickLabel = if (selectionMode) null else stringResource(
+      if (row.app == null) R.string.apple_choose_icon else R.string.apple_glass_inspect,
+    )
+    Card(
+      modifier = Modifier.fillMaxWidth().testTag("apple.mapping.${row.target.componentKey}")
+        .animateItem(fadeInSpec = tween(180), fadeOutSpec = tween(120), placementSpec = null)
+        .semantics(mergeDescendants = true) {
+          role = if (selectionMode) Role.Checkbox else Role.Button
+          if (selectionMode) toggleableState = ToggleableState(isSelected)
+          if (!rowInteractive) disabled()
+          if (clickLabel != null) onClick(label = clickLabel, action = null)
+        },
+      insideMargin = PaddingValues(14.dp),
+      pressFeedbackType = PressFeedbackType.Sink,
+      showIndication = true,
+      onClick = if (rowInteractive) {
+        {
+          if (selectionMode) onToggleSelection(row.target.componentKey)
+          else onSelect(row)
+        }
+      } else null,
+    ) {
       Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         val app = row.app
         val mappingDescription = if (app != null) {
@@ -256,9 +273,9 @@ internal fun LazyListScope.appleMappingCards(rows: List<AppleMappingRow>, state:
             label = "apple-mapping-checkbox",
           ) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
-              Checkbox(state = if (row.target.componentKey in selectedPackages) ToggleableState.On else ToggleableState.Off,
-                onClick = null, modifier = Modifier.clearAndSetSemantics {},
-                enabled = enabled && row.target.componentKey in selectablePackages)
+              Checkbox(checked = isSelected,
+                onCheckedChange = null, modifier = Modifier.clearAndSetSemantics {},
+                enabled = rowInteractive)
             }
           }
           Row(Modifier.weight(1f).clearAndSetSemantics { contentDescription = mappingDescription },

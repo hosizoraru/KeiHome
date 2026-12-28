@@ -6,8 +6,6 @@ import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4Motion
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.os4ContentSize
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
-import top.yukonga.miuix.kmp.glass.glassPress
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.verticalScroll
@@ -44,7 +42,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableIntStateOf
 import os.kei.hyper.home.ui.components.IconPreviewMode
 import os.kei.hyper.home.ui.components.IconPreviewModeTabs
-import os.kei.hyper.home.ui.components.os4Clickable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -90,6 +87,9 @@ import os.kei.hyper.home.ui.components.OverlaySpinnerPreference
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 internal enum class MonetSection(val title: Int) {
   OVERVIEW(R.string.navigation_monet),
@@ -247,7 +247,6 @@ internal fun MonetPicker(
         val panels = if (preferredStyle == null) listOf(MonetSection.SOURCE, MonetSection.STYLE, MonetSection.PREVIEW)
           else listOf(MonetSection.SOURCE, MonetSection.PREVIEW)
         for (destination in panels) {
-          val press = rememberOs4PressSource()
           BasicComponent(
             title = stringResource(destination.title),
             summary = when (destination) {
@@ -257,9 +256,8 @@ internal fun MonetPicker(
               else -> null
             },
             holdDownState = sheetOpen && sheet == destination,
-            interactionSource = press,
             endActions = { Os4TrailingChevron() },
-            modifier = Modifier.testTag("monet.open.${destination.name}").glassPress(press),
+            modifier = Modifier.testTag("monet.open.${destination.name}"),
             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             onClick = { openSheet(destination) },
           )
@@ -344,11 +342,15 @@ internal fun MonetPicker(
           val isSelected = choice.style == style
           MonetSurfaceCard(
             modifier = Modifier.weight(1f).testTag("monet.style.${style.name}")
-              .semantics { selected = isSelected }
-              .os4Clickable(enabled = !applying, cornerRadius = CardDefaults.CornerRadius, role = androidx.compose.ui.semantics.Role.RadioButton) {
-                change(choice.copy(style = style))
+              .semantics(mergeDescendants = true) {
+                role = androidx.compose.ui.semantics.Role.RadioButton
+                selected = isSelected
+                if (applying) disabled()
               },
             insideMargin = PaddingValues(12.dp),
+            pressFeedbackType = PressFeedbackType.Sink,
+            showIndication = true,
+            onClick = if (!applying) { { change(choice.copy(style = style)) } } else null,
           ) {
             Row(verticalAlignment = Alignment.CenterVertically,
               horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -461,16 +463,17 @@ private fun MonetSurfaceCard(
   modifier: Modifier = Modifier,
   insideMargin: PaddingValues = CardDefaults.InsideMargin,
   onClick: (() -> Unit)? = null,
+  pressFeedbackType: PressFeedbackType = PressFeedbackType.None,
   showIndication: Boolean = false,
   content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
   if (LocalOs4GlassSurface.current) {
     if (onClick != null) GlassCard(modifier = modifier, insideMargin = insideMargin,
-      onClick = onClick, showIndication = showIndication, content = content)
+      pressFeedbackType = pressFeedbackType, onClick = onClick, showIndication = showIndication, content = content)
     else GlassCard(modifier = modifier, insideMargin = insideMargin, content = content)
   } else {
     if (onClick != null) Card(modifier = modifier, insideMargin = insideMargin,
-      onClick = onClick, showIndication = showIndication, content = content)
+      pressFeedbackType = pressFeedbackType, onClick = onClick, showIndication = showIndication, content = content)
     else Card(modifier = modifier, insideMargin = insideMargin, content = content)
   }
 }

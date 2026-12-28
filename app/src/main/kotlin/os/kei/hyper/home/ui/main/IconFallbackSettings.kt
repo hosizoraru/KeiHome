@@ -247,7 +247,6 @@ internal fun IconFallbackOrderCard(model: HomeViewModel, expandedInline: Boolean
       } else {
         Column(
           Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
             .os4Clickable(cornerRadius = 12.dp) { showOrderDetails = true }
             .padding(vertical = 2.dp),
           verticalArrangement = Arrangement.spacedBy(8.dp),

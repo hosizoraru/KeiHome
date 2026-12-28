@@ -42,7 +42,6 @@ import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4LazyColumn
 import os.kei.hyper.home.ui.components.Os4Motion
 import os.kei.hyper.home.ui.components.Os4RefreshIconButton
-import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.os4ContentSize
 import os.kei.hyper.home.ui.components.rememberCopyFeedback
 import top.yukonga.miuix.kmp.basic.Card
@@ -191,12 +190,16 @@ internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenReso
               val copyLabel = stringResource(if (catalog.revision.matches(Regex("[0-9a-f]{40}")))
                 R.string.perfect_icons_revision else R.string.perfect_icons_snapshot_hash)
               val revisionCopy = rememberCopyFeedback()
-              MetadataPill(stringResource(R.string.perfect_icons_revision_short, revision.take(7)),
-                if (revisionCopy.copied) MiuixTheme.colorScheme.primary else color,
-                Modifier.testTag("icon-packs.perfect.revision").os4Clickable(onClickLabel = copyLabel) {
+              MetadataPill(
+                label = stringResource(R.string.perfect_icons_revision_short, revision.take(7)),
+                color = if (revisionCopy.copied) MiuixTheme.colorScheme.primary else color,
+                modifier = Modifier.testTag("icon-packs.perfect.revision"),
+                onClickLabel = copyLabel,
+                onClick = {
                   copyPerfectRevision(context, revision, copyLabel)
                   revisionCopy.trigger()
-                })
+                },
+              )
             }
           },
         )

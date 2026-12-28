@@ -53,7 +53,6 @@ import os.kei.hyper.home.R
 import os.kei.hyper.home.iconpack.perfect.PerfectCustomStatic
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4Motion
-import os.kei.hyper.home.ui.components.os4Clickable
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -66,6 +65,15 @@ import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import os.kei.hyper.home.ui.components.rememberOs4PressSource
+import top.yukonga.miuix.kmp.glass.glassPress
+import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 internal enum class StageBackdrop(val labelRes: Int) {
   GRID(R.string.perfect_custom_backdrop_grid),
@@ -203,9 +211,15 @@ internal fun InteractiveLayeredStage(
               Os4Motion.colorSpring(),
               label = "stage-bg-text",
             )
+            val chipPress = rememberOs4PressSource()
             Box(
-              Modifier.squircleBackground(chipBg, 10.dp)
-                .os4Clickable(cornerRadius = 10.dp) { onBackdropChange(option) }
+              Modifier.glassPress(chipPress)
+                .squircleSurface(chipBg, 10.dp)
+                .clickable(
+                  interactionSource = chipPress,
+                  indication = LocalIndication.current,
+                  role = Role.Button,
+                ) { onBackdropChange(option) }
                 .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
               Text(stringResource(option.labelRes), style = MiuixTheme.textStyles.footnote2, color = chipText)
@@ -311,13 +325,21 @@ internal fun StaticLayerCard(
   )
   GlassCard(
     modifier = modifier
-      .squircleBorder(1.dp, border, 18.dp)
-      .os4Clickable(enabled = enabled, role = Role.Button, cornerRadius = 18.dp, onClick = onPick)
-      .testTag(tag),
-    insideMargin = PaddingValues(12.dp),
+      .testTag(tag)
+      .semantics(mergeDescendants = true) {
+        role = Role.Button
+        if (!enabled) disabled()
+      },
+    cornerRadius = 18.dp,
+    insideMargin = PaddingValues(0.dp),
+    pressFeedbackType = PressFeedbackType.Sink,
+    showIndication = true,
+    onClick = if (enabled) onPick else null,
   ) {
     Column(
-      Modifier.fillMaxWidth(),
+      Modifier.fillMaxWidth()
+        .squircleBorder(1.dp, border, 18.dp)
+        .padding(12.dp),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {

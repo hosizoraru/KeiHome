@@ -2,7 +2,6 @@ package os.kei.hyper.home.ui.main
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +41,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import os.kei.hyper.home.ui.components.os4Clickable
 
 @Composable
 internal fun SplashAppearanceSettingsCard(
@@ -168,8 +168,7 @@ private fun SplashDarkStyleSwatch(
   val previewBg = Color(style.previewBackgroundArgb())
   Column(
     modifier = modifier
-      .squircleClip(14.dp)
-      .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
+      .os4Clickable(enabled = enabled, role = Role.RadioButton, cornerRadius = 14.dp, onClick = onClick)
       .semantics(mergeDescendants = true) {
         role = Role.RadioButton
         this.selected = selected

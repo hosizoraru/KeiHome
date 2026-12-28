@@ -57,6 +57,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Report
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import top.yukonga.miuix.kmp.squircle.squircleBorder
 
 @Composable
 internal fun StatusOverviewCard(
@@ -221,12 +222,8 @@ internal fun StatusHeroSurface(
   )
   val isTintedHero = tone != StatusTone.CHECKING
   Card(
-    modifier = modifier.fillMaxWidth().os4ContentSize()
-      .then(
-        if (!dark && isTintedHero) {
-          Modifier.border(0.75.dp, accentColor.copy(alpha = 0.22f), RoundedCornerShape(18.dp))
-        } else Modifier,
-      ),
+    modifier = modifier.fillMaxWidth().os4ContentSize(),
+    cornerRadius = CardDefaults.CornerRadius,
     insideMargin = PaddingValues(0.dp),
     colors = CardDefaults.defaultColors(color = backgroundColor, contentColor = contentColor),
     onClick = onClick,
@@ -235,9 +232,18 @@ internal fun StatusHeroSurface(
   ) {
     CompositionLocalProvider(LocalOnTintedSurface provides isTintedHero) {
       // MIUIX owns the clickable inner column; its semantics merge this content label.
-      Box(Modifier.fillMaxWidth().clipToBounds().semantics {
-        this.onClick(label = actionLabel, action = null)
-      }) {
+      Box(
+        Modifier.fillMaxWidth()
+          .then(
+            if (!dark && isTintedHero) {
+              Modifier.squircleBorder(0.75.dp, accentColor.copy(alpha = 0.22f), CardDefaults.CornerRadius)
+            } else Modifier,
+          )
+          .clipToBounds()
+          .semantics {
+            this.onClick(label = actionLabel, action = null)
+          },
+      ) {
         content(accentColor, contentColor)
       }
     }

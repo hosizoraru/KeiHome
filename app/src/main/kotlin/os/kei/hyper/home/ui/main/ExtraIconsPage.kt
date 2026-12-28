@@ -92,7 +92,6 @@ import os.kei.hyper.home.ui.components.Os4ShimmerPlaceholder
 import os.kei.hyper.home.ui.components.Os4ViewTabs
 import os.kei.hyper.home.ui.components.OverlayIconCascadingDropdownMenu
 import os.kei.hyper.home.ui.components.keiHomeTopBarScroll
-import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.os4ContentSize
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
 import os.kei.hyper.home.ui.components.toCachedImageVector
@@ -115,6 +114,7 @@ import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.clickable
 
 @Composable
 internal fun ExtraIconsScreen(model: HomeViewModel, onBack: () -> Unit) {
@@ -553,7 +553,7 @@ internal fun ExtraIconsScreen(model: HomeViewModel, onBack: () -> Unit) {
               ) {
                 ExtraIconsRow(
                   Modifier.testTag("extra-icons.row.${icon.packageName}")
-                    .os4Clickable(enabled = interactive) { model.preferences.setExtraIconEnabled(icon, !enabled) }
+                    .clickable(enabled = interactive) { model.preferences.setExtraIconEnabled(icon, !enabled) }
                     .heightIn(min = 66.dp)
                     .padding(vertical = 10.dp),
                   name = {

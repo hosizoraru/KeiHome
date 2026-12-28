@@ -57,7 +57,6 @@ import os.kei.hyper.home.ui.components.Os4LazyColumn
 import os.kei.hyper.home.ui.components.Os4RefreshIconButton
 import os.kei.hyper.home.ui.components.Os4ViewTabs
 import os.kei.hyper.home.ui.components.keiHomeTopBarScroll
-import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.os4ReadableAccent
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
@@ -75,6 +74,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Rocket
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 @Composable
 internal fun AiHdIconAppsScreen(
@@ -378,10 +378,12 @@ private fun AiHdAppRowCard(
   }
 
   Card(
-    Modifier
-      .fillMaxWidth()
-      .os4Clickable(cornerRadius = 16.dp, onClick = onClick),
+    modifier = Modifier.fillMaxWidth(),
+    cornerRadius = 16.dp,
     insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+    pressFeedbackType = PressFeedbackType.Sink,
+    showIndication = true,
+    onClick = onClick,
   ) {
     Row(
       Modifier.fillMaxWidth(),

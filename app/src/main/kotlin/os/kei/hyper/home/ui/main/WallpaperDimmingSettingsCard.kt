@@ -68,12 +68,10 @@ import os.kei.hyper.home.ui.components.Os4DropdownPreference
 import os.kei.hyper.home.ui.components.Os4RefreshIconButton
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.Os4ViewTabs
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleClip
@@ -100,14 +98,12 @@ internal fun WallpaperDimmingSettingsCard(model: HomeViewModel) {
           enabled = inScope && style != null,
           onSelectedIndexChange = { model.wallpaperDimmingStrength.setStyle(WallpaperDimStyle.entries[it]) },
           modifier = Modifier.testTag("wallpaper-dimming.style"))
-        val strengthPress = rememberOs4PressSource()
         BasicComponent(title = stringResource(if (style == WallpaperDimStyle.COLOR_OS)
           R.string.dark_mode_wallpaper_preview else R.string.wallpaper_dimming_strength),
           summary = stringResource(R.string.wallpaper_dimming_strength_entry),
           enabled = inScope, holdDownState = show && inScope, onClick = { show = true },
-          interactionSource = strengthPress,
           endActions = { Os4TrailingChevron() },
-          modifier = Modifier.testTag("wallpaper-dimming.strength").glassPress(strengthPress, inScope))
+          modifier = Modifier.testTag("wallpaper-dimming.strength"))
       }
     }
   }

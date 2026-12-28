@@ -55,19 +55,18 @@ import os.kei.hyper.home.ui.components.Os4IconBadge
 import os.kei.hyper.home.ui.components.Os4InfoPopup
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.os4ContentSize
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.ui.main.MetadataPill
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassTextField
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.squircle.squircleClip
 
 @Composable
 internal fun PerfectConnectionSettings(enabled: Boolean = true, onSaved: () -> Unit = {}) {
@@ -91,7 +90,6 @@ internal fun PerfectConnectionSettings(enabled: Boolean = true, onSaved: () -> U
   }
   val canEdit = enabled && !saving
   val title = stringResource(R.string.perfect_connection_title)
-  val pressSource = rememberOs4PressSource()
 
   val modeLabels = listOf(
     stringResource(R.string.perfect_connection_proxy_system),
@@ -118,8 +116,7 @@ internal fun PerfectConnectionSettings(enabled: Boolean = true, onSaved: () -> U
     holdDownState = show,
     role = Role.Button,
     onClickLabel = title,
-    interactionSource = pressSource,
-    modifier = Modifier.testTag("perfect.connection.open").glassPress(pressSource, canEdit),
+    modifier = Modifier.testTag("perfect.connection.open"),
     startAction = { Os4IconBadge(MiuixIcons.Symbol.Link.toCachedImageVector(), Os4BadgePalette.Teal) },
     onClick = {
       if (canEdit) {
@@ -226,7 +223,7 @@ internal fun PerfectConnectionSettings(enabled: Boolean = true, onSaved: () -> U
             onSelectedIndexChange = { proxyMode = modes[it]; invalid = false },
             enabled = canEdit,
             insideMargin = PaddingValues(vertical = 6.dp),
-            modifier = Modifier.testTag("perfect.connection.proxy.mode"),
+            modifier = Modifier.squircleClip(12.dp).testTag("perfect.connection.proxy.mode"),
           )
           Os4AnimatedVisibility(customProxy) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

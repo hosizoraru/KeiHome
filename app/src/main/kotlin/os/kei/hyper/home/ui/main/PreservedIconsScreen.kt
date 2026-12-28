@@ -41,7 +41,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -71,7 +70,6 @@ import os.kei.hyper.home.ui.components.Os4ViewTabs
 import os.kei.hyper.home.ui.components.OverlayIconCascadingDropdownMenu
 import os.kei.hyper.home.ui.components.os4ContentSize
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
-import os.kei.hyper.home.ui.components.os4Toggleable
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
@@ -97,6 +95,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
 import os.kei.hyper.home.ui.components.KeiHomeScaffold as Scaffold
 import os.kei.hyper.home.ui.components.KeiHomeTopAppBar as TopAppBar
+import androidx.compose.foundation.selection.toggleable
 
 private data class PreservedAppsState(
   val loading: Boolean = true,
@@ -408,7 +407,7 @@ internal fun PreservedIconsPage(
               failed -> R.string.preserved_icons_unavailable
               else -> R.string.preserved_icons_uninstalled
             }), modifier = Modifier.testTag("preserved-icons.app:$pkg")
-              .os4Toggleable(checked, enabled = editingEnabled, role = Role.Checkbox, onValueChange = { onToggle(pkg) }),
+              .toggleable(value = checked, enabled = editingEnabled, role = Role.Checkbox, onValueChange = { onToggle(pkg) }),
             startAction = { appIcon(app) },
             endActions = {
               Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -418,7 +417,7 @@ internal fun PreservedIconsPage(
                     os.kei.hyper.home.ui.components.Os4BadgePalette.Purple,
                   )
                 }
-                Checkbox(if (checked) ToggleableState.On else ToggleableState.Off, onClick = null,
+                Checkbox(checked = checked, onCheckedChange = null,
                   enabled = editingEnabled, modifier = Modifier.clearAndSetSemantics {})
               }
             })

@@ -63,7 +63,6 @@ import os.kei.hyper.home.ui.components.os4ContentSize
 import os.kei.hyper.home.ui.components.os4InsetSurfaceColor
 import os.kei.hyper.home.ui.components.os4ReadableAccent
 import os.kei.hyper.home.ui.components.os4SubtleBorderColor
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -74,7 +73,6 @@ import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.AppData
 import top.yukonga.miuix.kmp.icon.symbol.DisplayBrightness
@@ -533,13 +531,10 @@ private fun SetupExternalLink(
   tint: Color,
   onClick: () -> Unit,
 ) {
-  val pressSource = rememberOs4PressSource()
   BasicComponent(
     title = stringResource(title),
     summary = stringResource(body),
     role = Role.Button,
-    interactionSource = pressSource,
-    modifier = Modifier.glassPress(pressSource),
     startAction = { Os4IconBadge(icon = icon, tint = tint) },
     endActions = {
       Icon(

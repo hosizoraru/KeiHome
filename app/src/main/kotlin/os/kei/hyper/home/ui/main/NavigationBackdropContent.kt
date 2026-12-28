@@ -30,7 +30,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import io.github.libxposed.service.HookedTarget
@@ -62,9 +61,7 @@ import os.kei.hyper.home.ui.components.Os4ViewTabs
 import os.kei.hyper.home.ui.components.OverlayIconCascadingDropdownMenu
 import os.kei.hyper.home.ui.components.keiHomeTopBarScroll
 import os.kei.hyper.home.ui.components.os4ContentSize
-import os.kei.hyper.home.ui.components.os4Toggleable
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Checkbox
@@ -78,7 +75,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
@@ -88,6 +84,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Sort1
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.selection.toggleable
 
 internal enum class NavigationBackdropPage(val route: String, val title: Int) {
   OVERVIEW("", R.string.nav_backdrop_title),
@@ -425,11 +422,11 @@ internal fun NavigationBackdropContent(
               BasicComponent(title = app.label,
                 summary = if (bound) stringResource(R.string.nav_backdrop_bilibili_bound) else app.packageName,
                 modifier = Modifier.testTag("nav-backdrop.app:${app.packageName}")
-                  .os4Toggleable(checked, enabled = enabled, role = Role.Checkbox,
+                  .toggleable(value = checked, enabled = enabled, role = Role.Checkbox,
                     onValueChange = { onToggle(app.packageName) }),
                 startAction = { appIcon(app.artwork) },
                 endActions = {
-                  Checkbox(if (checked) ToggleableState.On else ToggleableState.Off, onClick = null,
+                  Checkbox(checked = checked, onCheckedChange = null,
                     enabled = enabled, modifier = Modifier.clearAndSetSemantics {})
                 })
             }
@@ -525,15 +522,13 @@ private fun NavigationBackdropActionRow(
   busy: Boolean,
   onClick: () -> Unit,
 ) {
-  val press = rememberOs4PressSource()
   Column {
     BasicComponent(
       title = stringResource(title),
       summary = summary,
       enabled = enabled,
       onClick = onClick,
-      interactionSource = press,
-      modifier = Modifier.testTag(tag).glassPress(press).semantics { if (!enabled) disabled() },
+      modifier = Modifier.testTag(tag).semantics { if (!enabled) disabled() },
       endActions = { Os4TrailingChevron() },
     )
     Os4AnimatedVisibility(visible = busy, label = "$tag-progress") {
@@ -544,10 +539,8 @@ private fun NavigationBackdropActionRow(
 
 @Composable
 private fun NavigationBackdropLink(title: Int, summary: String?, tag: String, onClick: () -> Unit) {
-  val press = rememberOs4PressSource()
   BasicComponent(title = stringResource(title), summary = summary, onClick = onClick,
-    interactionSource = press,
-    modifier = Modifier.testTag(tag).glassPress(press),
+    modifier = Modifier.testTag(tag),
     endActions = { Os4TrailingChevron() })
 }
 

@@ -1,5 +1,6 @@
 package os.kei.hyper.home.ui.main
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,16 +21,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import os.kei.hyper.home.R
 import os.kei.hyper.home.ui.components.os4ReadableAccent
+import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.icon.symbol.Theme
@@ -68,12 +74,19 @@ internal fun AppsSourceOverviewCard(
           overflow = TextOverflow.Ellipsis,
         )
         if (!syncing) {
+          val retryPress = rememberOs4PressSource()
           Text(
             stringResource(R.string.refresh),
             modifier = Modifier
+              .glassPress(retryPress)
               .clip(CircleShape)
               .background(MiuixTheme.colorScheme.primary.copy(alpha = if (darkTheme) 0.18f else 0.12f))
-              .clickable(onClick = onRetrySync)
+              .clickable(
+                interactionSource = retryPress,
+                indication = LocalIndication.current,
+                role = Role.Button,
+                onClick = onRetrySync,
+              )
               .padding(horizontal = 10.dp, vertical = 4.dp),
             style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Medium),
             color = MiuixTheme.colorScheme.primary,
@@ -168,12 +181,20 @@ private fun OverviewFilterChip(
     !darkTheme -> Modifier.border(0.5.dp, readableAccent.copy(alpha = 0.16f), CircleShape)
     else -> Modifier
   }
+  val pressSource = rememberOs4PressSource()
   Box(
     modifier = Modifier
+      .glassPress(pressSource)
       .clip(CircleShape)
       .background(bg)
       .then(borderMod)
-      .clickable(onClick = onClick)
+      .clickable(
+        interactionSource = pressSource,
+        indication = LocalIndication.current,
+        role = Role.Button,
+        onClick = onClick,
+      )
+      .semantics { this.selected = selected }
       .padding(horizontal = 9.dp, vertical = 4.dp),
     contentAlignment = Alignment.Center,
   ) {

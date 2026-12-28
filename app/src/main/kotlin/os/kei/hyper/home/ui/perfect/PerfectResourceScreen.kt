@@ -50,7 +50,6 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigationevent.NavigationEventInfo
@@ -72,7 +71,6 @@ import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.OverlayIconCascadingDropdownMenu
 import os.kei.hyper.home.ui.components.Os4ViewTabs
 import os.kei.hyper.home.ui.components.os4ContentSize
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
@@ -86,7 +84,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassIconButton
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.icon.symbol.More
@@ -563,12 +560,10 @@ internal fun PerfectResourceContent(state: PerfectPackState, busy: Boolean,
         color = MiuixTheme.colorScheme.onSurfaceSecondary)
     }
     items(visible, key = { "style:$it" }, contentType = { "style" }) { style ->
-      val pressSource = rememberOs4PressSource()
       Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp)
         .animateItem(fadeInSpec = tween(180), fadeOutSpec = tween(120), placementSpec = null)) {
         val detail = state.catalog?.styleDetails?.get(style)
         BasicComponent(title = if (style == "default") defaultName else style, enabled = !busy,
-          interactionSource = pressSource,
           onClick = { if (selecting) toggle(style) else styleDialog.open(style) }, endActions = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
               Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -588,12 +583,12 @@ internal fun PerfectResourceContent(state: PerfectPackState, busy: Boolean,
                 transitionSpec = { fadeIn(tween(160)) togetherWith fadeOut(tween(120)) },
                 label = "perfect-resource-trailing",
               ) { isSelecting ->
-                if (isSelecting) Checkbox(state = if (style in selected) ToggleableState.On else ToggleableState.Off, onClick = { toggle(style) },
+                if (isSelecting) Checkbox(checked = style in selected, onCheckedChange = { toggle(style) },
                   enabled = !busy, modifier = Modifier.testTag("perfect.resources.select.$style"))
                 else Os4TrailingChevron()
               }
             }
-          }, modifier = Modifier.glassPress(pressSource, !busy).testTag("perfect.resources.style.$style"))
+          }, modifier = Modifier.testTag("perfect.resources.style.$style"))
       }
     }
   }

@@ -28,11 +28,9 @@ import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.R
 import os.kei.hyper.home.status.LauncherRuntimeCapabilities
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.icon.symbol.AppData
@@ -113,34 +111,27 @@ internal fun SettingsRootPage(model: HomeViewModel, onNavigate: (String) -> Unit
             stringResource(R.string.environment_hyperos_rust_sdk),
           ).joinToString(" "))
           if (releaseNotes) {
-            val press = rememberOs4PressSource()
             Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
               BasicComponent(title = stringResource(R.string.release_notes_title),
                 summary = stringResource(R.string.release_notes_summary),
-                interactionSource = press,
-                modifier = Modifier.testTag("settings.entry.release-notes").glassPress(press),
+                modifier = Modifier.testTag("settings.entry.release-notes"),
                 onClick = { onNavigate(SettingsSection.RELEASE_NOTES.route) },
                 endActions = { Os4TrailingChevron() })
             }
           }
           if (logs) {
-            val press = rememberOs4PressSource()
             Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
               BasicComponent(title = stringResource(R.string.settings_log_section),
                 summary = stringResource(R.string.settings_log_summary), onClick = { onNavigate(SettingsSection.LOG.route) },
-                interactionSource = press,
-                modifier = Modifier.glassPress(press),
                 endActions = { Os4TrailingChevron() })
             }
           }
           if (environment) {
-            val press = rememberOs4PressSource()
             Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
               BasicComponent(
                 title = stringResource(R.string.environment_details_title),
                 summary = stringResource(R.string.environment_details_entry_fallback),
-                interactionSource = press,
-                modifier = Modifier.testTag("settings.entry.environment").glassPress(press),
+                modifier = Modifier.testTag("settings.entry.environment"),
                 onClick = { onNavigate("about/environment") },
                 endActions = { Os4TrailingChevron() },
               )

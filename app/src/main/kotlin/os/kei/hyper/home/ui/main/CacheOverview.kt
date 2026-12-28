@@ -57,7 +57,6 @@ import os.kei.hyper.home.ui.components.Os4Motion
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.os4ContentSize
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.data.CacheBucket
 import os.kei.hyper.home.data.CacheReminderBudget
 import os.kei.hyper.home.data.DiskCacheUsage
@@ -71,7 +70,6 @@ import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.icon.symbol.DisplayBrightness
@@ -171,7 +169,7 @@ internal fun CacheStorageContent(
       Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically) {
-          Column(Modifier.weight(1f).os4Clickable(onClick = onRefresh), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Column(Modifier.weight(1f).os4Clickable(cornerRadius = 10.dp, onClick = onRefresh), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(stringResource(R.string.storage_used), style = MiuixTheme.textStyles.footnote1,
               color = scheme.onSurfaceVariantSummary)
             val totalText = sample?.let { size(it.total) } ?: "\u2014"
@@ -325,12 +323,10 @@ private fun StorageManageRow(
   tag: String,
   onClick: () -> Unit,
 ) {
-  val pressSource = rememberOs4PressSource()
   BasicComponent(
     title = title,
     summary = summary,
     onClick = onClick,
-    interactionSource = pressSource,
     startAction = {
       os.kei.hyper.home.ui.components.Os4IconBadge(icon, accent, iconSize = 20.dp)
     },
@@ -347,6 +343,6 @@ private fun StorageManageRow(
         Os4TrailingChevron()
       }
     },
-    modifier = Modifier.testTag(tag).glassPress(pressSource),
+    modifier = Modifier.testTag(tag),
   )
 }

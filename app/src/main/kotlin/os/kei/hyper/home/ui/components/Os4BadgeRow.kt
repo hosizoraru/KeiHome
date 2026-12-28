@@ -1,8 +1,10 @@
 package os.kei.hyper.home.ui.components
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -183,12 +185,20 @@ internal fun Os4FilterChip(
   } else {
     os4SubtleBorderColor(alphaLight = 0.10f * alphaScale, alphaDark = 0.08f * alphaScale)
   }
+  val pressSource = rememberOs4PressSource()
   Box(
     modifier
+      .glassPress(pressSource, enabled)
       .clip(CircleShape)
       .background(bg)
       .border(if (selected) 1.dp else 0.5.dp, borderColor, CircleShape)
-      .os4Clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+      .clickable(
+        interactionSource = pressSource,
+        indication = LocalIndication.current,
+        enabled = enabled,
+        role = Role.Button,
+        onClick = onClick,
+      )
       .padding(horizontal = 11.dp, vertical = 6.dp),
     contentAlignment = Alignment.Center,
   ) {
@@ -249,14 +259,12 @@ internal fun Os4NavigationRow(
   onClick: () -> Unit,
 ) {
   val dark = LocalKeiHomeDarkTheme.current
-  val pressSource = rememberOs4PressSource()
   BasicComponent(
     title = title,
     summary = summary,
     enabled = enabled,
     role = Role.Button,
-    interactionSource = pressSource,
-    modifier = modifier.glassPress(pressSource, enabled),
+    modifier = modifier,
     startAction = { Os4IconBadge(icon = icon, tint = tint) },
     endActions = {
       Row(

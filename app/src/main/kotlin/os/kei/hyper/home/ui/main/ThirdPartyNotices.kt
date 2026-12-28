@@ -83,12 +83,10 @@ import os.kei.hyper.home.ui.components.Os4NavigationRow
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.OverlayIconCascadingDropdownMenu
 import os.kei.hyper.home.ui.components.keiHomeTopBarScroll
-import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.os4InsetSurfaceColor
 import os.kei.hyper.home.ui.components.os4ReadableAccent
 import os.kei.hyper.home.ui.components.os4SubtleBorderColor
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -103,7 +101,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.AppData
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
@@ -121,6 +118,7 @@ import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.clickable
 
 internal data class BundledLicense(val key: String, val title: String, val asset: String)
 
@@ -324,13 +322,10 @@ internal fun NoticesDestinationScreen(route: String, onBack: () -> Unit, onNavig
 
 @Composable
 private fun NoticePlaceholder(failed: Boolean, onRetry: () -> Unit) {
-  val press = rememberOs4PressSource()
   Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
     BasicComponent(
       title = stringResource(if (failed) R.string.settings_notice_unavailable else R.string.settings_notice_loading),
       summary = if (failed) stringResource(R.string.notices_retry) else null,
-      interactionSource = press,
-      modifier = Modifier.glassPress(press, enabled = failed),
       onClick = if (failed) onRetry else null,
       startAction = if (failed) {
         { Os4IconBadge(MiuixIcons.Symbol.Refresh.toCachedImageVector(), Os4BadgePalette.Warning) }
@@ -545,7 +540,7 @@ private fun NoticeComponentRow(
     modifier = Modifier
       .fillMaxWidth()
       .testTag("notices.component.${component.key}")
-      .os4Clickable(role = Role.Button, onClick = onClick)
+      .clickable(role = Role.Button, onClick = onClick)
       .padding(horizontal = 16.dp, vertical = 14.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -589,7 +584,6 @@ internal fun ThirdPartyComponentDetails(component: ThirdPartyComponent, onNaviga
     else state.text?.let { runCatching { component.dependencies(parseBundledDependencies(it)) }.getOrNull() }
   }
   val (categoryIcon, categoryTint) = component.category.badgeStyle()
-  val sourcePress = rememberOs4PressSource()
 
   Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
     Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
@@ -651,8 +645,7 @@ internal fun ThirdPartyComponentDetails(component: ThirdPartyComponent, onNaviga
         title = stringResource(R.string.notices_source),
         summary = component.source.removePrefix("https://"),
         role = Role.Button,
-        interactionSource = sourcePress,
-        modifier = Modifier.glassPress(sourcePress).testTag("notices.source"),
+        modifier = Modifier.testTag("notices.source"),
         startAction = {
           Os4IconBadge(
             icon = MiuixIcons.Symbol.Link.toCachedImageVector(),

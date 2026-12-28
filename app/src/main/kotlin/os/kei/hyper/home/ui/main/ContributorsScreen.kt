@@ -56,7 +56,6 @@ import os.kei.hyper.home.ui.components.Os4BadgePalette
 import os.kei.hyper.home.ui.components.Os4IconBadge
 import os.kei.hyper.home.ui.components.Os4InsetDivider
 import os.kei.hyper.home.ui.components.keiHomeTopBarScroll
-import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.os4ReadableAccent
 import os.kei.hyper.home.ui.components.os4SubtleBorderColor
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
@@ -75,6 +74,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.clickable
 
 private enum class ContributionKind(@param:StringRes val labelRes: Int) {
   PERF(R.string.about_contributors_kind_perf),
@@ -261,7 +261,7 @@ private fun ContributorCard(
         modifier = Modifier
           .fillMaxWidth()
           .testTag(contributor.tag)
-          .os4Clickable(
+          .clickable(
             role = Role.Button,
             onClickLabel = stringResource(R.string.about_contributors_open_profile),
           ) { onOpenUrl(contributor.profileUrl) }
@@ -371,7 +371,7 @@ private fun ContributionRow(
     modifier = Modifier
       .fillMaxWidth()
       .testTag(item.tag(handle))
-      .os4Clickable(
+      .clickable(
         role = Role.Button,
         onClickLabel = stringResource(R.string.about_contributors_open_contribution),
       ) { onOpenUrl(item.url) }
@@ -414,7 +414,7 @@ private fun JoinContributorsCard(onOpenPulls: () -> Unit) {
       modifier = Modifier
         .fillMaxWidth()
         .testTag("contributors.join")
-        .os4Clickable(
+        .clickable(
           role = Role.Button,
           onClickLabel = stringResource(R.string.about_contributors_join_action),
         ) { onOpenPulls() }

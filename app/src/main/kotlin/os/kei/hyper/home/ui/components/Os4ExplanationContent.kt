@@ -43,7 +43,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.icon.symbol.Info
@@ -483,7 +482,6 @@ internal fun Os4ExplanationSheetBody(
         Column(Modifier.fillMaxWidth()) {
           links.forEachIndexed { index, link ->
             if (index > 0) Os4InsetDivider(start = 16.dp)
-            val press = rememberOs4PressSource()
             BasicComponent(
               title = link.title,
               summary = link.summary,
@@ -492,12 +490,10 @@ internal fun Os4ExplanationSheetBody(
                 onDismiss()
                 link.onClick()
               },
-              interactionSource = press,
               endActions = { Os4TrailingChevron() },
               modifier = Modifier
                 .fillMaxWidth()
-                .then(if (link.tag != null) Modifier.testTag(link.tag) else Modifier)
-                .glassPress(press),
+                .then(if (link.tag != null) Modifier.testTag(link.tag) else Modifier),
             )
           }
         }

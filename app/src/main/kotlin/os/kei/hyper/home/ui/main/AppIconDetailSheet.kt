@@ -55,7 +55,6 @@ import os.kei.hyper.home.ui.components.Os4InsetDivider
 import os.kei.hyper.home.ui.components.Os4RefreshIconButton
 import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.os4SheetHeaderTabHorizontalPadding
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -63,7 +62,6 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Info
@@ -384,14 +382,12 @@ private fun SingleIconRefreshRow(
     confirmed -> stringResource(R.string.browser_icon_matching_edit)
     else -> stringResource(R.string.browser_icon_refresh_hint)
   }
-  val pressSource = rememberOs4PressSource()
   val feedbackError = feedback == R.string.browser_icon_unavailable || feedback == R.string.browser_icon_timeout
   BasicComponent(
     title = stringResource(if (busy) R.string.browser_icon_sending else R.string.browser_icon_refresh),
     summary = note,
     enabled = !busy,
     role = Role.Button,
-    interactionSource = pressSource,
     insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     onClick = onRefresh,
     endActions = {
@@ -426,7 +422,6 @@ private fun SingleIconRefreshRow(
     } else null,
     modifier = Modifier
       .fillMaxWidth()
-      .glassPress(pressSource)
       .testTag("apps.detail.refresh"),
   )
 }

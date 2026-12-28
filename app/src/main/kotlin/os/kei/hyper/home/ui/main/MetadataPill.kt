@@ -2,8 +2,10 @@ package os.kei.hyper.home.ui.main
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -17,15 +19,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import os.kei.hyper.home.ui.components.Os4Motion
 import os.kei.hyper.home.ui.components.os4ReadableAccent
+import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import androidx.compose.runtime.staticCompositionLocalOf
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal val LocalOnTintedSurface = staticCompositionLocalOf { false }
@@ -39,6 +44,8 @@ internal fun MetadataPill(
   onTintedSurface: Boolean = LocalOnTintedSurface.current,
   leadingIcon: ImageVector? = null,
   trailingContent: (@Composable RowScope.() -> Unit)? = null,
+  onClickLabel: String? = null,
+  onClick: (() -> Unit)? = null,
 ) {
   val dark = LocalKeiHomeDarkTheme.current
   val scheme = MiuixTheme.colorScheme
@@ -78,11 +85,23 @@ internal fun MetadataPill(
   )
   val horizontalPadding = if (compact) 6.dp else 8.dp
   val verticalPadding = if (compact) 2.dp else 4.dp
+  val pressSource = if (onClick != null) rememberOs4PressSource() else null
+  val interactiveModifier = if (pressSource != null && onClick != null) {
+    Modifier.clickable(
+      interactionSource = pressSource,
+      indication = LocalIndication.current,
+      role = Role.Button,
+      onClickLabel = onClickLabel,
+      onClick = onClick,
+    )
+  } else Modifier
   Row(
     modifier = modifier
+      .then(if (pressSource != null) Modifier.glassPress(pressSource) else Modifier)
       .clip(CircleShape)
       .background(animatedBg)
       .then(if (animatedBorder.alpha > 0.01f) Modifier.border(0.5.dp, animatedBorder, CircleShape) else Modifier)
+      .then(interactiveModifier)
       .animateContentSize(Os4Motion.revealSpring())
       .padding(horizontal = horizontalPadding, vertical = verticalPadding),
     verticalAlignment = Alignment.CenterVertically,

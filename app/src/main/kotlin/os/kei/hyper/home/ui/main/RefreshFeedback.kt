@@ -37,7 +37,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import os.kei.hyper.home.R
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
-import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.os4ContentSize
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -49,6 +48,8 @@ import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import androidx.compose.ui.semantics.onClick
 
 private const val REFRESH_SUCCESS_DISMISS_MS = 3_500L
 
@@ -81,14 +82,16 @@ internal fun RefreshFeedback(model: HomeViewModel, page: Int) {
       else -> R.string.refresh_monet_completed
     }
     val accent = if (value.failed) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.primary
-    val cardModifier = Modifier.fillMaxWidth().let { base ->
-      if (value.failed) base.os4Clickable(
-        cornerRadius = CardDefaults.CornerRadius,
-        onClickLabel = stringResource(R.string.refresh),
-        onClick = { model.refresh(page) },
-      ) else base
-    }
-    Card(modifier = cardModifier, insideMargin = PaddingValues(horizontal = 12.dp, vertical = 9.dp)) {
+    val refreshLabel = stringResource(R.string.refresh)
+    Card(
+      modifier = Modifier.fillMaxWidth().let { base ->
+        if (value.failed) base.semantics { onClick(label = refreshLabel, action = null) } else base
+      },
+      insideMargin = PaddingValues(horizontal = 12.dp, vertical = 9.dp),
+      pressFeedbackType = if (value.failed) PressFeedbackType.Sink else PressFeedbackType.None,
+      showIndication = value.failed,
+      onClick = if (value.failed) { { model.refresh(page) } } else null,
+    ) {
       Row(
         modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,

@@ -190,12 +190,12 @@ private fun MonetToneValue(family: String, tone: Int, color: Int, modifier: Modi
   )
   Card(
     modifier = modifier.widthIn(min = 96.dp)
-      .squircleBorder(if (copyFeedback.copied) 1.5.dp else 0.5.dp, borderColor, 16.dp)
       .semantics { onClick(label = copyLabel, action = null) },
+    cornerRadius = 16.dp,
     colors = top.yukonga.miuix.kmp.basic.CardDefaults.defaultColors(
       color = os.kei.hyper.home.ui.components.os4InsetSurfaceColor(),
     ),
-    insideMargin = PaddingValues(10.dp),
+    insideMargin = PaddingValues(0.dp),
     onClick = {
       context.getSystemService(ClipboardManager::class.java)
         .setPrimaryClip(ClipData.newPlainText("$family · $label", hex))
@@ -204,7 +204,12 @@ private fun MonetToneValue(family: String, tone: Int, color: Int, modifier: Modi
     pressFeedbackType = PressFeedbackType.Sink,
     showIndication = true,
   ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(
+      modifier = Modifier.fillMaxWidth()
+        .squircleBorder(if (copyFeedback.copied) 1.5.dp else 0.5.dp, borderColor, 16.dp)
+        .padding(10.dp),
+      verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
       MonetColorSample(color, Modifier.size(width = 60.dp, height = 20.dp))
       Text(label, style = MiuixTheme.textStyles.footnote1)
       Text(hex, style = MiuixTheme.textStyles.footnote1,

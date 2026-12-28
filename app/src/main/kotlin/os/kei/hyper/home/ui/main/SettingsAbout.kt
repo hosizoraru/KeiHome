@@ -71,14 +71,12 @@ import os.kei.hyper.home.ui.components.Os4IconBadge
 import os.kei.hyper.home.ui.components.Os4InsetDivider
 import os.kei.hyper.home.ui.components.os4ContentSize
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import os.kei.hyper.home.ui.theme.LocalKeiHomeScrollEndHaptic
 import androidx.compose.foundation.layout.Row
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.basic.Icon
 import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -263,14 +261,11 @@ internal fun AboutLinks(showSource: Boolean, showNotices: Boolean, onOpenNotices
   val links: @Composable ColumnScope.() -> Unit = {
     var hasPrevious = false
     if (showSource) {
-      val sourcePress = rememberOs4PressSource()
       BasicComponent(
         title = stringResource(R.string.settings_source),
         insideMargin = linkMargin,
         onClick = { uriHandler.openUri(ProjectLinks.SOURCE_URL) },
         onClickLabel = stringResource(R.string.settings_source_open),
-        interactionSource = sourcePress,
-        modifier = Modifier.glassPress(sourcePress),
         startAction = { Os4IconBadge(MiuixIcons.Symbol.Link.toCachedImageVector(), Os4BadgePalette.Indigo, size = 32.dp, cornerRadius = 9.dp, iconSize = 17.dp) },
         endActions = {
           Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -287,12 +282,9 @@ internal fun AboutLinks(showSource: Boolean, showNotices: Boolean, onOpenNotices
     }
     if (showChannel) {
       if (hasPrevious) Os4InsetDivider(start = 60.dp)
-      val channelPress = rememberOs4PressSource()
       BasicComponent(
         title = stringResource(R.string.update_channel),
         insideMargin = linkMargin,
-        interactionSource = channelPress,
-        modifier = Modifier.glassPress(channelPress),
         startAction = { Os4IconBadge(MiuixIcons.Symbol.Share.toCachedImageVector(), Os4BadgePalette.Blue, size = 32.dp, cornerRadius = 9.dp, iconSize = 17.dp) },
         onClick = {
           if (!UpdateChannel.open(context))
@@ -317,13 +309,11 @@ internal fun AboutLinks(showSource: Boolean, showNotices: Boolean, onOpenNotices
     }
     if (showNotices) {
       if (hasPrevious) Os4InsetDivider(start = 60.dp)
-      val noticesPress = rememberOs4PressSource()
       BasicComponent(
         title = stringResource(R.string.settings_notices),
         insideMargin = linkMargin,
         onClick = onOpenNotices,
-        interactionSource = noticesPress,
-        modifier = Modifier.glassPress(noticesPress).testTag("about.notices"),
+        modifier = Modifier.testTag("about.notices"),
         startAction = { Os4IconBadge(MiuixIcons.Symbol.Log1.toCachedImageVector(), Os4BadgePalette.Teal, size = 32.dp, cornerRadius = 9.dp, iconSize = 17.dp) },
         endActions = { Os4TrailingChevron() },
       )
@@ -331,13 +321,11 @@ internal fun AboutLinks(showSource: Boolean, showNotices: Boolean, onOpenNotices
     }
     if (onOpenContributors != null) {
       if (hasPrevious) Os4InsetDivider(start = 60.dp)
-      val contribPress = rememberOs4PressSource()
       BasicComponent(
         title = stringResource(R.string.about_contributors_title),
         insideMargin = linkMargin,
         onClick = onOpenContributors,
-        interactionSource = contribPress,
-        modifier = Modifier.glassPress(contribPress).testTag("about.contributors"),
+        modifier = Modifier.testTag("about.contributors"),
         startAction = { Os4IconBadge(MiuixIcons.Symbol.Info.toCachedImageVector(), Os4BadgePalette.Pink, size = 32.dp, cornerRadius = 9.dp, iconSize = 17.dp) },
         endActions = { Os4TrailingChevron() },
       )
@@ -360,15 +348,13 @@ private fun AboutEnvironmentEntry(
     val compact = listOfNotNull(system, launcher).joinToString(" · ")
     compact.ifBlank { deviceEnvironment?.marketName?.takeIf(String::isNotBlank) ?: Build.MODEL }
   }.ifBlank { stringResource(R.string.environment_details_entry_fallback) }
-  val press = rememberOs4PressSource()
   GlassCard(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
     BasicComponent(
       title = stringResource(R.string.environment_details_title),
       summary = summary,
       insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
       onClick = onOpenEnvironment,
-      interactionSource = press,
-      modifier = Modifier.glassPress(press).testTag("about.environment"),
+      modifier = Modifier.testTag("about.environment"),
       startAction = {
         Os4IconBadge(
           icon = MiuixIcons.Symbol.MyDevice.toCachedImageVector(),

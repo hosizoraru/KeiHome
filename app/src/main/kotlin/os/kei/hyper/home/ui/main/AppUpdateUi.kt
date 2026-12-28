@@ -54,7 +54,6 @@ import os.kei.hyper.home.ui.components.os4ContentSize
 import os.kei.hyper.home.ui.components.os4InsetSurfaceColor
 import os.kei.hyper.home.ui.components.os4ReadableAccent
 import os.kei.hyper.home.ui.components.os4SubtleBorderColor
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -69,7 +68,6 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Download
@@ -173,7 +171,6 @@ internal fun AppUpdateStatusCard(
             outcome.release.tagName,
           )
       }
-      val press = rememberOs4PressSource()
       Card(
         modifier = modifier
           .fillMaxWidth()
@@ -190,7 +187,6 @@ internal fun AppUpdateStatusCard(
           summary = summary,
           onClick = onOpenSheet,
           holdDownState = sheetOpen,
-          interactionSource = press,
           insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
           startAction = {
             Os4IconBadge(
@@ -202,7 +198,6 @@ internal fun AppUpdateStatusCard(
             )
           },
           endActions = { Os4TrailingChevron() },
-          modifier = Modifier.glassPress(press),
         )
       }
     }

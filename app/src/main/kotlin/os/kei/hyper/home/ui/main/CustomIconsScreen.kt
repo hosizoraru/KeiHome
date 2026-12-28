@@ -77,9 +77,7 @@ import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.Os4ViewTabs
 import os.kei.hyper.home.ui.components.OverlayIconCascadingDropdownMenu
 import os.kei.hyper.home.ui.components.keiHomeTopBarScroll
-import os.kei.hyper.home.ui.components.os4Clickable
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -93,13 +91,15 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.semantics.Role
+import top.yukonga.miuix.kmp.utils.PressFeedbackType
 
 @Composable
 internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavigate: (String) -> Unit) {
@@ -430,16 +430,13 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
           }
           if (levelRoot) {
             if (uncustomized) items(apps, key = { it.packageName }, contentType = { "app" }) { app ->
-              val pressSource = rememberOs4PressSource()
               val isPreserved = app.packageName in preservedPackages
               Card(Modifier.fillMaxWidth().animateItem(), insideMargin = PaddingValues(0.dp)) {
                 BasicComponent(
                   title = app.label,
                   summary = app.packageName,
                   enabled = state.ready && !state.busy,
-                  interactionSource = pressSource,
-                  modifier = Modifier.glassPress(pressSource, state.ready && !state.busy)
-                    .testTag("custom-icons.app.${app.packageName}"),
+                  modifier = Modifier.testTag("custom-icons.app.${app.packageName}"),
                   startAction = { OriginalPreservedIcon(app, controller.inventory, configuration) },
                   endActions = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -457,7 +454,7 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
               Card(Modifier.fillMaxWidth().animateItem(), insideMargin = PaddingValues(0.dp)) {
                 Row(
                   Modifier.fillMaxWidth().testTag("custom-icons.saved.${item.packageName}")
-                    .os4Clickable(enabled = !state.busy, cornerRadius = CardDefaults.CornerRadius) {
+                    .clickable(enabled = !state.busy, role = Role.Button) {
                       dismissSearch(); inspecting = item; inspectionVisible = true
                     }
                     .padding(14.dp),
@@ -551,13 +548,10 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
                     else -> R.string.custom_icons_source_examples
                   })
                   val origin = if (source.colorOsProfile != null) "ColorOS · " else ""
-                  val pressSource = rememberOs4PressSource()
                   Card(Modifier.fillMaxWidth().animateItem(), insideMargin = PaddingValues(0.dp)) {
                     BasicComponent(
                       title = customIconSourceTitle(source),
                       summary = origin + stringResource(R.string.custom_icons_count, source.entries.size) + "\n" + explanation,
-                      interactionSource = pressSource,
-                      modifier = Modifier.glassPress(pressSource, !state.busy),
                       startAction = {
                         Row(
                           Modifier.width(116.dp),
@@ -576,12 +570,9 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
                   }
                 }
                 item("get-packs") {
-                  val morePress = rememberOs4PressSource()
                   Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                     BasicComponent(
                       title = stringResource(R.string.custom_icons_more),
-                      interactionSource = morePress,
-                      modifier = Modifier.glassPress(morePress),
                       endActions = { Os4TrailingChevron() },
                       onClick = { dismissSearch(); onNavigate("library") },
                     )
@@ -592,24 +583,30 @@ internal fun CustomIconsScreen(model: HomeViewModel, onBack: () -> Unit, onNavig
                 items(entryRows, key = { it.first().key }, contentType = { "icons" }) { row ->
                   Row(Modifier.fillMaxWidth().animateItem(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { entry ->
-                      Column(
-                        Modifier.weight(1f)
-                          .squircleBackground(MiuixTheme.colorScheme.surfaceContainer, 20.dp)
-                          .os4Clickable(enabled = !state.busy, cornerRadius = 20.dp) {
-                            dismissSearch(); candidate = entry; showCandidate = true
-                          }
-                          .padding(12.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                      Card(
+                        modifier = Modifier.weight(1f),
+                        cornerRadius = 20.dp,
+                        insideMargin = PaddingValues(12.dp),
+                        pressFeedbackType = PressFeedbackType.Sink,
+                        showIndication = true,
+                        onClick = if (!state.busy) {
+                          { dismissSearch(); candidate = entry; showCandidate = true }
+                        } else null,
                       ) {
-                        SourceIconArtwork(controller, pack, entry, dark)
-                        Text(
-                          labels[entry.component?.packageName ?: entry.nativeName?.substringBefore('#')]
-                            ?: entry.component?.flattened ?: entry.nativeName ?: entry.key,
-                          style = MiuixTheme.textStyles.footnote2,
-                          maxLines = 2,
-                          overflow = TextOverflow.Ellipsis,
-                        )
+                        Column(
+                          Modifier.fillMaxWidth(),
+                          horizontalAlignment = Alignment.CenterHorizontally,
+                          verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                          SourceIconArtwork(controller, pack, entry, dark)
+                          Text(
+                            labels[entry.component?.packageName ?: entry.nativeName?.substringBefore('#')]
+                              ?: entry.component?.flattened ?: entry.nativeName ?: entry.key,
+                            style = MiuixTheme.textStyles.footnote2,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                          )
+                        }
                       }
                     }
                     repeat(gridColumns - row.size) { Spacer(Modifier.weight(1f)) }

@@ -107,7 +107,6 @@ import os.kei.hyper.home.ui.components.os4ContentSize
 import os.kei.hyper.home.ui.components.os4InsetSurfaceColor
 import os.kei.hyper.home.ui.components.os4SubtleBorderColor
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
@@ -119,7 +118,6 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
@@ -337,18 +335,16 @@ internal fun IconMaskSettingsContent(
       state.custom?.let { imported ->
         Column {
           Os4InsetDivider(start = 16.dp)
-          val removePress = rememberOs4PressSource()
           BasicComponent(
             title = stringResource(R.string.icon_mask_remove_custom),
             summary = stringResource(R.string.icon_mask_remove_custom_summary, imported.name),
             enabled = !state.busy,
             holdDownState = confirmRemove,
-            interactionSource = removePress,
             onClick = { confirmRemove = true },
             endActions = {
               Icon(actionIcon(PageActionIcon.CLEAR), null, Modifier.size(20.dp), tint = colors.error)
             },
-            modifier = Modifier.glassPress(removePress, !state.busy).testTag("icon-mask.restore"),
+            modifier = Modifier.testTag("icon-mask.restore"),
           )
         }
       }
@@ -389,7 +385,6 @@ private fun MaskModeOption(
   tag: String,
   onClick: () -> Unit,
 ) {
-  val press = rememberOs4PressSource()
   val tint by animateColorAsState(
     if (selected) MiuixTheme.colorScheme.primary else Color.Transparent,
     Os4Motion.colorSpring(),
@@ -399,14 +394,13 @@ private fun MaskModeOption(
     title = title,
     summary = summary,
     enabled = enabled,
-    interactionSource = press,
     onClick = onClick,
     endActions = {
       if (selected) {
         Icon(rememberSymbolPainter(MiuixIcons.Symbol.Ok, defaultSize = 28.dp), null, Modifier.size(20.dp), tint = tint)
       }
     },
-    modifier = Modifier.glassPress(press, enabled).semantics {
+    modifier = Modifier.semantics {
       role = Role.RadioButton
       this.selected = selected
     }.testTag(tag),

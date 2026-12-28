@@ -70,7 +70,6 @@ import os.kei.hyper.home.ui.components.OverlaySpinnerPreference
 import os.kei.hyper.home.ui.components.keiHomeTopBarScroll
 import os.kei.hyper.home.ui.components.os4ContentSize
 import os.kei.hyper.home.ui.components.rememberKeiHomeBlurBackdrop
-import os.kei.hyper.home.ui.components.rememberOs4PressSource
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -82,7 +81,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.glass.GlassTextField
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import os.kei.hyper.home.ui.components.toCachedImageVector
@@ -326,7 +324,6 @@ internal fun LogSettingsScreen(onBack: () -> Unit) {
 
       SmallTitle(stringResource(R.string.logs_section_storage))
       Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-        val clearPress = rememberOs4PressSource()
         BasicComponent(
           title = stringResource(R.string.logs_clear),
           summary = stringResource(R.string.logs_lines, stats.second),
@@ -334,8 +331,6 @@ internal fun LogSettingsScreen(onBack: () -> Unit) {
           enabled = !exporting,
           holdDownState = confirmClear,
           role = Role.Button,
-          interactionSource = clearPress,
-          modifier = Modifier.glassPress(clearPress, !exporting),
           startAction = { Os4IconBadge(actionIcon(PageActionIcon.CLEAR), scheme.error) },
           endActions = {
             Row(

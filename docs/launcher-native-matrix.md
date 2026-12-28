@@ -1,8 +1,54 @@
 # Native launcher compatibility matrix
 
-The retained launcher inventory now spans **24 Phone/unified builds** (plus
+The retained launcher inventory now spans **25 Phone/unified builds** (plus
 legacy `pad-5490` as a fail-closed negative fixture):
 
+- **HyperOS `OS4.0.100.4` unified update — 1052** (2026-12-28),
+  `RELEASE-8.01.03.1052-261123-12221900-R` (`versionCode=801031052`,
+  extracted from `hongkong-ota_full-OS4.0.100.4.XFRCNXM-user-17.0-c537be2b6a.zip`,
+  APK SHA-256 `6c278d2a4e46eaa70f63357e25f1cf2a3d4df4475bdd9d5a4669beedd387a98f`,
+  `libapp.so` SHA-256 `bea1604a30750ffbb69187805bac025cf1031ccf16308b2019ad589562564b50`,
+  V3.0 signing cert continuous with `1036`). Runtime audit of `OS4.0.100.4`:
+  `hyos_spawner` (`9f87b291...`) and `/system_ext/lib64/librust_maml_sdk.so`
+  (`e7130121...`, `maml_zip_share` + `VerifyMamlZipReleaseCandidate` pass) are
+  byte-identical to `OS4.0.100.1`; `libhyper_os_flutter.so` (`3.38.3-mi-1.17.32`,
+  `62b82158...`) keeps the exact file size (65 B diff) and `.rela.plt` `madvise`
+  slot (`0x1223b50`); `MIUIThemeManager` is `11.6.7.0` (already adapted);
+  `libapp_launcher.so` (`085f3962...`) and `libresources_frb.so` (`4df3ec98...`)
+  retain `setpriority`/`prctl`/`free` PLT slots and pass `wallpaper_reconnect`
+  and `top_task_guard` (`0x9cc4c0`).
+  Unmodified baseline resolution reproduced the user-reported `0x5dffbf56`
+  capability gap 1:1 on `1052/libapp.so`, failing closed on four resolvers:
+  1. `dock_glass`: `RecentsRenderMount` (`RenderObjectElement.mount`, 264 B)
+     combined 12-bit `ADD` + two 32-bit `MOVZ+MOVK` GDT dispatches (`2+4+4`,
+     bias `0x1000c` crossed 65,536). Added `1052` to `dock-glass/fixtures.json`
+     (`dock_glass_patterns.inc` `+19` lines, 1 variant; `dock_glass_profile.cpp`
+     unchanged).
+  2. `recents_white_backing`: `IconComposer.applyStyle` moved `whiteBacking` to
+     the first named-parameter slot (`-0x28`) with one intervening `movz x2, #0`
+     between `add x3, x22, #0x20` and `stur x3, [x29, #-0x28]`. Extended
+     `MatchApplyStyleAt` Step 3 to accept 0 or 1 intervening `movz xK, #imm`
+     (`K < 16 && K != RegRt(w0)`) while preserving the tight final-slot outer
+     loop bound (`at + 8 <= first_bl - 8`) and adding positive/negative tests.
+  3. `monet_image_recovery`: `UninstallAppHelper._buildShortCutDoBoomAnim`
+     folded a closure pool load from 4 words (`ADD+ADD+LDP+BLR`) to 3 words
+     (`ADD+LDP+BLR`), shifting `clone_call` by `-4 B` (`0x30c`). Replaced the
+     fixed `-0xec` generator offset with a bounded structural `b.ne -> movn x17;
+     ldr x2, [x29, x17]` anchor (`monet_image_recovery_patterns.h` `+2` lines;
+     `monet_image_recovery_resolver.cpp` unchanged).
+  4. `monet_selection`: 3 root roles (`FolderBuild`/`FolderFallback`/`LoadIcon`)
+     and 12 transitive dependency roles drifted in allocator/CID/codegen shapes;
+     added `1052` to `contract_inventory.json` and `fixture_inventory.json`
+     (`monet_selection_patterns.h` `+881` lines; `monet_tint_variants.h`
+     byte-identical; `selection_profile.cpp` unchanged).
+  Offline ASan+UBSan (all 22 `native-host` suites + 39-target fingerprint matrix
+  with 18/18 `1052` resolvers green), Dock/Labels/SmallFolder/PadDock/PadRecents/
+  CarouselIdle/TransitionBlur/Wave2B/Wave3/TopTaskGuard/RecentsWB real-ELF tests,
+  Monet selection/tint/image-recovery host + Unicorn ARM64 emulation,
+  `desktop-state` JVM tests, and `:app:assembleRelease` stripped-vs-unstripped
+  `.text` (`487,604 B`) / `.rodata` (`296,580 B`) SHA-256 parity all passed.
+  Live device acceptance on an `OS4.0.100.4` + `Home 1052` handset was not run
+  (managed AVDs stay on `OS4.0.100.1` / `Home 1383` and `Home 1032`).
 - **Mainline feature baseline — 1383** (2026-12-21),
   `RELEASE-8.01.03.1383-261207-12101349-R` (`versionCode=801031383`). See the
   [1036 to 1383 full delta teardown](launcher-1383-delta.md) and

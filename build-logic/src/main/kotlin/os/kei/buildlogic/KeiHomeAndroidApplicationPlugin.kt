@@ -177,6 +177,8 @@ class KeiHomeAndroidApplicationPlugin : Plugin<Project> {
     }
 
     project.tasks.withType(org.gradle.api.tasks.testing.Test::class.java).configureEach { task ->
+      task.maxParallelForks = (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 2)
+      task.maxHeapSize = "512m"
       task.testLogging { logging ->
         logging.events("failed", "skipped")
         logging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL

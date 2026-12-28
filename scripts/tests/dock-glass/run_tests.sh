@@ -1,13 +1,7 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Delegates to the unified host C++ runner (ASan + UBSan).
 set -euo pipefail
 
 test_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-repo_dir="$(cd -- "$test_dir/../../.." && pwd)"
-test_tmp="$(mktemp -d "${TMPDIR:-/tmp}/dock-glass-tests.XXXXXX")"
-trap 'rm -rf -- "$test_tmp"' EXIT
-
-"${CXX:-c++}" -std=c++17 -Wall -Wextra -Wpedantic -Werror -O2 \
-    -fsanitize=address,undefined -fno-omit-frame-pointer \
-    -I "$repo_dir/app/src/main/cpp" "$test_dir/test_geometry.cpp" \
-    -o "$test_tmp/test_geometry"
-"$test_tmp/test_geometry"
+exec python3 "${test_dir}/../run_host_cpp_tests.py" --filter dock_glass_geometry "$@"

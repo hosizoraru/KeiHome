@@ -60,7 +60,7 @@ def main():
         (args.output / f"{path.parent.name}-resolver.log").write_text(completed.stdout + completed.stderr)
         row = dict(pair.split("=") for pair in completed.stdout.splitlines()[0].split())
         image = Image(path)
-        if path.parent.name in ("1029", "1032", "1036", "1383"):
+        if path.parent.name in ("1029", "1032", "1036", "1383", "1052"):
             app_shadow_delta = 0x300 if path.parent.name in ("1032", "1383") else 0x2f4
             for key, name, delta in (("titleGate", "ShortcutIconWidget.getTextColor", 0x4c),
                                      ("appShadow", "ShortcutIconWidget._buildTextWidget", app_shadow_delta),

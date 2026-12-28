@@ -99,5 +99,11 @@
     "inner": "0x138d408",
     "outer": "0x138cbc0",
     "phone_size": "0x3a0"
+  },
+  "1052": {
+    "theme_child": true,
+    "inner": "0x13d43ec",
+    "outer": "0x13d3ba0",
+    "phone_size": "0x48c"
   }
 }

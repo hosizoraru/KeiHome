@@ -2422,6 +2422,24 @@ static constexpr uint8_t kDockRecentsRenderMount9M[] = {
     0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0,
     2, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, 0, 0, 0,
 };
+static constexpr uint32_t kDockRecentsRenderMount10W[] = {
+    0xa9bf79fdu, 0xaa0f03fdu, 0xd10061efu, 0xaa0103e5u, 0xaa0203e4u, 0xaa0303e0u, 0xf81f83a1u, 0xf81f03a3u,
+    0x94000000u, 0xf85f83a2u, 0xf85ff040u, 0xd34c7c00u, 0xaa0203e1u, 0x9100001eu, 0xf87e7abeu, 0xd63f03c0u,
+    0xaa0003e3u, 0xaa1603e2u, 0xaa1603e1u, 0xf81e83a3u, 0xf85ff004u, 0xd34c7c84u, 0x92800011u, 0x8b110084u,
+    0xf103d49fu, 0x540000c9u, 0x91400368u, 0xf9400108u, 0x91400363u, 0xf9400063u, 0x94000000u, 0xf85e83a1u,
+    0xf85ff020u, 0xd34c7c00u, 0xf85f83a2u, 0xd2800011u, 0xf2a00011u, 0x8b11001eu, 0xf87e7abeu, 0xd63f03c0u,
+    0xf85f83a2u, 0xb803b040u, 0x385ff050u, 0x385ff011u, 0x8a500a30u, 0xea5c821fu, 0x54000040u, 0x94000000u,
+    0xaa0203e1u, 0x94000000u, 0xf85f83a3u, 0xf85ff060u, 0xd34c7c00u, 0xaa0303e1u, 0xf85f03a2u, 0xd2800011u,
+    0xf2a00011u, 0x8b11001eu, 0xf87e7abeu, 0xd63f03c0u, 0xf85f83a1u, 0x94000000u, 0xaa1603e0u, 0xaa1d03efu,
+    0xa8c179fdu, 0xd65f03c0u,
+};
+static constexpr uint8_t kDockRecentsRenderMount10M[] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 0,
+    0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1, 1, 1, 1, 2, 0,
+    0, 0, 0, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2,
+    0, 2, 0, 0, 0, 0, 0, 3, 3, 0, 0, 0, 0, 2, 0, 0,
+    0, 0,
+};
 static constexpr DockPattern kDockRecentsRenderMount[] = {
     {kDockRecentsRenderMount0W, kDockRecentsRenderMount0M, sizeof(kDockRecentsRenderMount0W) / sizeof(uint32_t)},
     {kDockRecentsRenderMount1W, kDockRecentsRenderMount1M, sizeof(kDockRecentsRenderMount1W) / sizeof(uint32_t)},
@@ -2433,6 +2451,7 @@ static constexpr DockPattern kDockRecentsRenderMount[] = {
     {kDockRecentsRenderMount7W, kDockRecentsRenderMount7M, sizeof(kDockRecentsRenderMount7W) / sizeof(uint32_t)},
     {kDockRecentsRenderMount8W, kDockRecentsRenderMount8M, sizeof(kDockRecentsRenderMount8W) / sizeof(uint32_t)},
     {kDockRecentsRenderMount9W, kDockRecentsRenderMount9M, sizeof(kDockRecentsRenderMount9W) / sizeof(uint32_t)},
+    {kDockRecentsRenderMount10W, kDockRecentsRenderMount10M, sizeof(kDockRecentsRenderMount10W) / sizeof(uint32_t)},
 };
 static constexpr uint32_t kDockRecentsStatefulCreate0W[] = {
     0xa9bf79fdu, 0xaa0f03fdu, 0xd10021efu, 0xaa0103e2u, 0xf81f83a1u, 0x94000000u, 0xaa0003e1u, 0xf85f83a2u,

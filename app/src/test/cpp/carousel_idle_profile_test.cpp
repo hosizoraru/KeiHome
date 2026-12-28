@@ -27,7 +27,8 @@ int main(int argc, char** argv) {
                s.visible == fallback.visible && s.drag == fallback.drag && s.host == fallback.host);
         const bool is_1029 = path.find("/1029/") != std::string::npos;
         const bool is_1036 = path.find("/1036/") != std::string::npos;
-        if (!is_1029 && !is_1036) {
+        const bool is_1052 = path.find("/1052/") != std::string::npos;
+        if (!is_1029 && !is_1036 && !is_1052) {
             if (path.find("/7722/") != std::string::npos || path.find("/pad-5490/") != std::string::npos) {
                 assert(!s);
                 continue;
@@ -54,6 +55,16 @@ int main(int argc, char** argv) {
         if (is_1036) {
             assert(s.prepare == 0x1612a50 && s.eager == 0x1618684);
             assert(s.visible == 0x1a07688 && s.drag == 0xc77120);
+            for (size_t site : {s.prepare, s.eager, s.visible, s.drag}) {
+                bytes[site] ^= 1;
+                assert(!resolve(bytes));
+                bytes[site] ^= 1;
+            }
+            continue;
+        }
+        if (is_1052) {
+            assert(s.prepare == 0x164cc10 && s.eager == 0x1652844);
+            assert(s.visible == 0x1a6cc08 && s.drag == 0xc78a98);
             for (size_t site : {s.prepare, s.eager, s.visible, s.drag}) {
                 bytes[site] ^= 1;
                 assert(!resolve(bytes));

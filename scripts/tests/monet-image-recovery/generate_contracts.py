@@ -60,15 +60,37 @@ class Fixture:
             matches = [m for m in matches if m[0] in calls]
         assert len(matches) == 1, (name, matches)
         if name == "UninstallAppHelper._buildShortCutDoBoomAnim":
-            # Anchor the same 64-word guard window to the clone call when a
-            # spill-heavy compiler moves it out of the original prologue.
+            # Anchor the 64-word guard window structurally when a spill-heavy
+            # compiler moves the clone call out of the original prologue: locate
+            # the unique `b.ne <anchor>` landing on `movn x17, #imm; ldr x2, [x29, x17]`
+            # inside `[calls[0] - 0xfc, calls[0] - 0xd0]`.
             start, length = matches[0]
             clone, _ = self.role("Image.clone")
-            calls = [i*4 for i, (w,) in enumerate(struct.iter_unpack("<I", self.read(start, length)))
+            words = struct.unpack("<" + "I" * (length // 4), self.read(start, length))
+            calls = [i*4 for i, w in enumerate(words)
                      if w & 0xfc000000 == 0x94000000 and
                      start + i*4 + (((w & 0x3ffffff) ^ 0x2000000) - 0x2000000)*4 == clone]
             if calls and calls[0] >= 0x100:
-                return start + calls[0] - 0xec, 0x100
+                lo = max(0, calls[0] - 0xfc)
+                hi = calls[0] - 0xd0
+                anchors = []
+                for off in range(lo, hi + 1, 4):
+                    idx = off // 4
+                    if (idx + 1 < len(words) and
+                            (words[idx] & 0xffe0001f) == 0x92800011 and
+                            words[idx + 1] == 0xf8716ba2):
+                        for j in range(max(0, idx - 6), idx):
+                            wj = words[j]
+                            if (wj & 0xff00001f) == 0x54000001:
+                                imm19 = (wj >> 5) & 0x7ffff
+                                if imm19 & 0x40000:
+                                    imm19 -= 0x80000
+                                if j + imm19 == idx:
+                                    anchors.append(off)
+                                    break
+                assert len(anchors) == 1 and anchors[0] + 0x100 <= length, (
+                    self.path, hex(calls[0]), [hex(a) for a in anchors])
+                return start + anchors[0], 0x100
         return matches[0]
 
 

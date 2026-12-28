@@ -205,9 +205,12 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     deviceEnvironmentRead = viewModelScope.launch {
       deviceEnvironmentRefreshing.value = true
       try {
-        deviceEnvironment.value = withContext(Dispatchers.IO) { loadAboutDeviceDetails(getApplication()) }
+        val granted = framework.value.snapshot?.grantedScope.orEmpty()
+        deviceEnvironment.value = withContext(Dispatchers.IO) { loadAboutDeviceDetails(getApplication(), granted) }
       } finally {
-        deviceEnvironmentRefreshing.value = false
+        if (deviceEnvironmentRead === currentCoroutineContext()[Job]) {
+          deviceEnvironmentRefreshing.value = false
+        }
       }
     }
   }
@@ -942,7 +945,24 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
 
   fun abandonPendingNativeImport() = packImportCoordinator.abandonPendingNativeImport()
 
-  fun onForegroundResumed() = packImportCoordinator.onForegroundResumed()
+  private var launcherSwitchCheck: Job? = null
+
+  fun onForegroundResumed() {
+    packImportCoordinator.onForegroundResumed()
+    launcherSwitchCheck?.cancel()
+    launcherSwitchCheck = viewModelScope.launch {
+      if (FrameworkConnection.service.value != null) {
+        readFramework(force = true)
+      } else {
+        val current = withContext(Dispatchers.IO) {
+          os.kei.hyper.home.data.SupportedLaunchers.resolveActive(getApplication())
+        }
+        if (deviceEnvironment.value != null && deviceEnvironment.value?.launcherPackage != current) {
+          refreshDeviceEnvironment()
+        }
+      }
+    }
+  }
 
   fun onForegroundPaused() = packImportCoordinator.onForegroundPaused()
 
@@ -994,29 +1014,43 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     }
   }
 
-  private suspend fun readFramework() {
+  private suspend fun readFramework(force: Boolean = false) {
     val service = FrameworkConnection.service.value ?: return
     val client = scopeClient?.takeIf { it.identity === service } ?: return
     // Single-flight coalescing: concurrent cold-start/poll callers join the active Binder read
     // instead of racing on StaticScopeRequests.appliedRead and dropping valid snapshots.
-    frameworkRead?.takeIf { it.service === service && it.deferred.isActive }?.let {
-      awaitSupersededAware(it.deferred)
-      return
+    // Forced foreground-resume reads start a fresh snapshot after any superseded read settles.
+    frameworkRead?.takeIf { it.service === service && it.deferred.isActive }?.let { active ->
+      if (!force) {
+        awaitSupersededAware(active.deferred)
+        return
+      }
+      awaitSupersededAware(active.deferred)
+      if (FrameworkConnection.service.value !== service || scopeClient !== client) return
     }
     val scopeRead = scopeRequests.beginRead(service) ?: return
     val deferred = viewModelScope.async {
       try {
         val (result, scopePlan) = withContext(Dispatchers.IO) {
-          val activeLauncher = os.kei.hyper.home.data.SupportedLaunchers.resolveActive(getApplication())
-          val snapshot = service.readFrameworkSnapshot(activeLauncher)
-          snapshot to client.plan(snapshot.grantedScope, snapshot.frameworkProperties)
+          val app = getApplication<Application>()
+          val snapshot = service.readFrameworkSnapshot { granted ->
+            os.kei.hyper.home.data.SupportedLaunchers.resolveActive(app, granted)
+          }
+          snapshot to client.plan(snapshot.grantedScope, snapshot.frameworkProperties, snapshot.activeLauncherPackage)
         }
         if (FrameworkConnection.service.value === service && scopeClient === client) {
           val accepted = scopeRequests.observePlan(service, scopeRead, scopePlan)
           if (accepted) {
+            val previousLauncher = framework.value.snapshot?.activeLauncherPackage
             framework.value = FrameworkUiState(true, result)
             initialActivation.observe(result)
             FrameworkBinderRefresher.onFrameworkSnapshot(getApplication(), service, result)
+            if (result.activeLauncherPackage != null &&
+              (previousLauncher != result.activeLauncherPackage ||
+                deviceEnvironment.value?.launcherPackage != result.activeLauncherPackage)
+            ) {
+              refreshDeviceEnvironment()
+            }
           }
         }
       } catch (cancellation: CancellationException) {

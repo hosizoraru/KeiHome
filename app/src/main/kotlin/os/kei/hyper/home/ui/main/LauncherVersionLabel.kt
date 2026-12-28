@@ -26,13 +26,16 @@ internal fun compactLauncherVersion(versionName: String?): String? {
 
 /** Page entry/resume and completed manual refreshes are the only PackageManager triggers. */
 @Composable
-internal fun rememberLauncherVersionLabel(refreshKey: Long?): State<String?> {
+internal fun rememberLauncherVersionLabel(
+  refreshKey: Long?,
+  activeLauncherPackage: String? = null,
+): State<String?> {
   val context = LocalContext.current.applicationContext
   val lifecycle = LocalLifecycleOwner.current.lifecycle
-  return produceState<String?>(null, context, lifecycle, refreshKey) {
+  return produceState<String?>(null, context, lifecycle, refreshKey, activeLauncherPackage) {
     lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       value = withContext(Dispatchers.IO) {
-        val launcher = SupportedLaunchers.resolveActive(context) ?: return@withContext null
+        val launcher = activeLauncherPackage ?: SupportedLaunchers.resolveActive(context) ?: return@withContext null
         val version = try {
           context.packageManager.getPackageInfo(launcher, 0).versionName
         } catch (_: Exception) {

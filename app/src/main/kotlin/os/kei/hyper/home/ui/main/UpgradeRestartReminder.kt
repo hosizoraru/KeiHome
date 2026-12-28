@@ -47,7 +47,11 @@ import os.kei.hyper.home.data.SupportedLaunchers
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-internal fun UpgradeRestartReminder(version: String, onAcknowledged: (String) -> Unit) {
+internal fun UpgradeRestartReminder(
+  version: String,
+  activeLauncherPackage: String? = null,
+  onAcknowledged: (String) -> Unit,
+) {
   if (version.isEmpty()) return
   val context = LocalContext.current
   val deadline = remember(version) { SystemClock.elapsedRealtime() + 5_000L }
@@ -138,7 +142,7 @@ internal fun UpgradeRestartReminder(version: String, onAcknowledged: (String) ->
         enabled = visible && !confirmed,
         tag = "upgrade.restart.launcher_settings",
         onClick = {
-          val launcher = SupportedLaunchers.resolveActive(context) ?: return@Os4DialogAction
+          val launcher = activeLauncherPackage ?: SupportedLaunchers.resolveActive(context) ?: return@Os4DialogAction
           try {
             val intent = Intent(
               Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

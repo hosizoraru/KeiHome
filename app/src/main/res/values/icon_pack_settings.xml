@@ -51,6 +51,7 @@
   <string name="environment_kernel_version">Kernel</string>
   <string name="environment_system_flutter_engine">System Flutter engine</string>
   <string name="environment_system_dart_sdk">System Dart runtime</string>
+  <string name="environment_launcher_package">Launcher package</string>
   <string name="environment_launcher_version">Launcher version</string>
   <string name="environment_launcher_flutter_sdk">Flutter SDK</string>
   <string name="environment_sdk_range_value">API %1$d–%2$d</string>

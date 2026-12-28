@@ -60,7 +60,8 @@ internal fun StaticScopeCard(model: HomeViewModel, attentionOnly: Boolean = fals
       if (plan != null) FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        val multipleLaunchers = plan.declared.count(SupportedLaunchers::isSupported) > 1
+        val multipleLaunchers = plan.multipleLaunchersInstalled ||
+          plan.declared.count(SupportedLaunchers::isSupported) > 1
         for (name in plan.declared) {
           val label = scopeTargetLabel(name, showLauncherPackage = multipleLaunchers)
           val status = when (name) {

@@ -179,7 +179,7 @@ internal fun DockSectionContent(
             restartFailed = pad.restartFailed,
             actionEnabled = !pad.restarting && !modeSaving,
             onRestart = model::restartLauncherForDock,
-            onOpenAppInfo = { openLauncherAppInfo(context) },
+            onOpenAppInfo = { openLauncherAppInfo(context, model.framework.value.snapshot?.activeLauncherPackage) },
           )
         }
 
@@ -309,7 +309,7 @@ internal fun DockSectionContent(
             restartFailed = pad.restartFailed,
             actionEnabled = !pad.restarting && !pad.padState.saving,
             onRestart = model::restartLauncherForDock,
-            onOpenAppInfo = { openLauncherAppInfo(context) },
+            onOpenAppInfo = { openLauncherAppInfo(context, model.framework.value.snapshot?.activeLauncherPackage) },
           )
         }
 

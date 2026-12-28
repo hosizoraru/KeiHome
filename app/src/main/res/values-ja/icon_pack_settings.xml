@@ -21,6 +21,7 @@
   <string name="environment_kernel_version">カーネル</string>
   <string name="environment_system_flutter_engine">システム Flutter エンジン</string>
   <string name="environment_system_dart_sdk">システム Dart ランタイム</string>
+  <string name="environment_launcher_package">ランチャーパッケージ</string>
   <string name="environment_launcher_version">ランチャーバージョン</string>
   <string name="environment_launcher_flutter_sdk">Flutter SDK</string>
   <string name="environment_sdk_range_value">API %1$d–%2$d</string>

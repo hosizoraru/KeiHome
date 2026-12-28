@@ -247,6 +247,14 @@ private fun DeviceAndSystemSection(details: AboutDeviceDetails) {
 private fun LauncherIdentitySection(details: AboutDeviceDetails) {
   EnvironmentSectionTitle(R.string.environment_section_launcher)
   Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
+    details.launcherPackage?.takeIf(String::isNotBlank)?.let { pkg ->
+      EnvironmentKeyValueRow(
+        title = stringResource(R.string.environment_launcher_package),
+        value = pkg,
+        monospace = true,
+      )
+      Os4InsetDivider(start = 16.dp)
+    }
     val launcherVersion = details.launcherVersion ?: stringResource(R.string.polish_about_unavailable)
     val launcherSummary = buildList {
       details.launcherVersionCode?.let { add(it.toString()) }
@@ -548,6 +556,7 @@ internal fun formatEnvironmentReport(
   details.rustVersion?.takeIf(String::isNotBlank)?.let { appendLine("System Rust runtime: $it") }
   details.systemRuntime.flutterEngine?.takeIf(String::isNotBlank)?.let { appendLine("System Flutter engine: $it") }
   details.systemRuntime.dartSdk?.takeIf(String::isNotBlank)?.let { appendLine("System Dart SDK: $it") }
+  details.launcherPackage?.takeIf(String::isNotBlank)?.let { appendLine("Launcher package: $it") }
   details.launcherVersion?.takeIf(String::isNotBlank)?.let { ver ->
     val code = details.launcherVersionCode?.let { " ($it)" }.orEmpty()
     val compile = details.launcherCompileSdk?.takeIf { it > 0 }?.let { ", compileSdk=$it" }.orEmpty()

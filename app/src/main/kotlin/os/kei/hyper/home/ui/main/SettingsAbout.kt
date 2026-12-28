@@ -373,6 +373,7 @@ internal data class AboutDeviceDetails(
   val marketName: String,
   val launcherVersion: String?,
   val rustVersion: String?,
+  val launcherPackage: String? = null,
   val launcherBuild: LauncherBuildVersions = LauncherBuildVersions(),
   val launcherVersionCode: Long? = null,
   val launcherMinSdk: Int? = null,
@@ -383,8 +384,11 @@ internal data class AboutDeviceDetails(
   val systemRuntime: SystemRuntimeVersions = SystemRuntimeVersions(),
 )
 
-internal fun loadAboutDeviceDetails(context: android.content.Context): AboutDeviceDetails {
-  val launcherPackage = os.kei.hyper.home.data.SupportedLaunchers.resolveActive(context)
+internal fun loadAboutDeviceDetails(
+  context: android.content.Context,
+  grantedScope: Set<String> = emptySet(),
+): AboutDeviceDetails {
+  val launcherPackage = os.kei.hyper.home.data.SupportedLaunchers.resolveActive(context, grantedScope)
   val launcher = launcherPackage?.let {
     runCatching { context.packageManager.getPackageInfo(it, 0) }.getOrNull()
   }
@@ -396,6 +400,7 @@ internal fun loadAboutDeviceDetails(context: android.content.Context): AboutDevi
     marketName = systemProperty("ro.product.marketname").ifBlank { Build.MODEL },
     launcherVersion = launcher?.versionName,
     rustVersion = systemProperty("rust.runtime_version").ifBlank { null },
+    launcherPackage = launcherPackage,
     launcherBuild = appInfo?.sourceDir?.let(LauncherBuildVersions::read) ?: LauncherBuildVersions(),
     launcherVersionCode = launcher?.longVersionCode,
     launcherMinSdk = appInfo?.minSdkVersion?.takeIf { it > 0 },

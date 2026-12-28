@@ -122,7 +122,10 @@ internal fun DesktopPerformanceContent(
   val refreshes by model.refreshResults.collectAsStateWithLifecycle()
   val refreshing by model.refreshing.collectAsStateWithLifecycle()
   val appPreferences by model.preferences.state.collectAsStateWithLifecycle()
-  val launcherVersion by rememberLauncherVersionLabel(refreshes[5]?.completedAt)
+  val launcherVersion by rememberLauncherVersionLabel(
+    refreshes[5]?.completedAt,
+    framework.snapshot?.activeLauncherPackage,
+  )
 
   val moduleUpdatedAt = remember(context) {
     runCatching { context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime }.getOrDefault(0L)
@@ -285,7 +288,9 @@ internal fun DesktopPerformanceContent(
       }
     }
     Os4AnimatedVisibility(visible = needsRestartPrompt, label = "desktop-perf-restart-card") {
-      LauncherRestartNoticeCard(onOpenLauncherSettings = { openLauncherAppInfo(context) })
+      LauncherRestartNoticeCard(
+        onOpenLauncherSettings = { openLauncherAppInfo(context, framework.snapshot?.activeLauncherPackage) },
+      )
     }
 
     PerformanceSettingsGroup(R.string.desktop_perf_group_pack) {
@@ -327,7 +332,9 @@ internal fun DesktopPerformanceContent(
       onRefresh = { model.refresh(5, DesktopSection.PERFORMANCE) },
     )
     if (group.any { it.status == DesktopFeatureStatus.RESTART_REQUIRED }) {
-      LauncherRestartNoticeCard(onOpenLauncherSettings = { openLauncherAppInfo(context) })
+      LauncherRestartNoticeCard(
+        onOpenLauncherSettings = { openLauncherAppInfo(context, framework.snapshot?.activeLauncherPackage) },
+      )
     }
     LauncherMamlPerformanceCard(
       options = group,
@@ -359,12 +366,12 @@ internal fun DesktopPerformanceContent(
     needsRestart = group.any { it.status == DesktopFeatureStatus.RESTART_REQUIRED },
     refreshing = 5 in refreshing || framework.checking || runtime.checking,
     onRefresh = { model.refresh(5, DesktopSection.PERFORMANCE) },
-    onOpenLauncherSettings = { openLauncherAppInfo(context) },
+    onOpenLauncherSettings = { openLauncherAppInfo(context, framework.snapshot?.activeLauncherPackage) },
   )
 }
 
-internal fun openLauncherAppInfo(context: Context) {
-  val launcher = SupportedLaunchers.resolveActive(context) ?: return
+internal fun openLauncherAppInfo(context: Context, activeLauncherPackage: String? = null) {
+  val launcher = activeLauncherPackage ?: SupportedLaunchers.resolveActive(context) ?: return
   try {
     val intent = Intent(
       Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

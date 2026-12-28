@@ -77,27 +77,45 @@ internal fun ScopeAuthorizationScreen(model: HomeViewModel, onBack: () -> Unit) 
   val context = LocalContext.current
   val lifecycle = LocalLifecycleOwner.current
   var refreshKey by remember { mutableIntStateOf(0) }
-  var declared by remember { mutableStateOf(emptyList<String>()) }
+  var fallbackDeclared by remember { mutableStateOf(emptyList<String>()) }
+  var fallbackMultipleLaunchers by remember { mutableStateOf(false) }
   var versions by remember { mutableStateOf(emptyMap<String, ScopeTargetVersion>()) }
   var reading by remember { mutableStateOf(true) }
   var metadataFailed by remember { mutableStateOf(false) }
   LaunchedEffect(model, lifecycle) {
     lifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { model.observeScopeStatus() }
   }
-  LaunchedEffect(context, lifecycle, refreshKey) {
+  val planDeclared = state.plan?.declared
+  LaunchedEffect(context, lifecycle, refreshKey, planDeclared, state.checking) {
     lifecycle.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+      if (planDeclared == null && state.checking) {
+        reading = true
+        awaitCancellation()
+      }
       reading = true
       metadataFailed = false
       try {
-        val names = withContext(Dispatchers.IO) {
-          val raw = readStaticScopeDeclaration(context)
-          SupportedLaunchers.filterVisibleScopeTargets(raw) {
-            SupportedLaunchers.isInstalledSystemLauncher(context.packageManager, it)
+        val names = if (planDeclared != null) {
+          planDeclared
+        } else {
+          val (fallback, multiple) = withContext(Dispatchers.IO) {
+            val raw = readStaticScopeDeclaration(context)
+            val pm = context.packageManager
+            val states = raw.filter(SupportedLaunchers::isSupported).associateWith {
+              SupportedLaunchers.isInstalledTrustedLauncher(pm, it)
+            }
+            val active = SupportedLaunchers.selectActive(
+              runCatching { SupportedLaunchers.defaultHome(pm) }.getOrNull(),
+              states::get,
+            )
+            SupportedLaunchers.filterVisibleScopeTargets(raw, states::get, active) to
+              (states.values.count { it == true } > 1)
           }
+          fallbackDeclared = fallback
+          fallbackMultipleLaunchers = multiple
+          fallback
         }
-        val current = readScopeTargetVersions(context, names)
-        declared = names
-        versions = current
+        versions = if (names.isEmpty()) emptyMap() else readScopeTargetVersions(context, names)
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (_: Exception) {
@@ -108,11 +126,14 @@ internal fun ScopeAuthorizationScreen(model: HomeViewModel, onBack: () -> Unit) 
       awaitCancellation()
     }
   }
-  ScopeAuthorizationPage(state, state.plan?.declared ?: declared, versions,
+  val effectiveDeclared = planDeclared ?: fallbackDeclared
+  val showLauncherPackage = state.plan?.multipleLaunchersInstalled
+    ?: (fallbackMultipleLaunchers || effectiveDeclared.count(SupportedLaunchers::isSupported) > 1)
+  ScopeAuthorizationPage(state, effectiveDeclared, versions,
     reading || 4 in refreshing, metadataFailed, onBack, onRefresh = {
       refreshKey++
       model.refresh(4)
-    })
+    }, showLauncherPackage = showLauncherPackage)
 }
 
 @Composable
@@ -125,6 +146,8 @@ internal fun ScopeAuthorizationPage(
   onBack: () -> Unit,
   onRefresh: () -> Unit,
   onOpenManager: (() -> Unit)? = null,
+  showLauncherPackage: Boolean = state.plan?.multipleLaunchersInstalled == true ||
+    declared.count(SupportedLaunchers::isSupported) > 1,
 ) {
   val scroll = rememberScrollState()
   val behavior = MiuixScrollBehavior()
@@ -153,9 +176,8 @@ internal fun ScopeAuthorizationPage(
       ScopeAuthorizationSummary(state, declared, reading, metadataFailed)
       val primary = declared.filter { it == "system" || SupportedLaunchers.isSupported(it) || it == "com.android.thememanager" }
       val surfaces = declared.filterNot { it in primary }
-      val multipleLaunchers = declared.count(SupportedLaunchers::isSupported) > 1
-      ScopeTargetGroup(R.string.scope_page_primary, primary, state, versions, reading, multipleLaunchers)
-      ScopeTargetGroup(R.string.scope_page_surfaces, surfaces, state, versions, reading, multipleLaunchers)
+      ScopeTargetGroup(R.string.scope_page_primary, primary, state, versions, reading, showLauncherPackage)
+      ScopeTargetGroup(R.string.scope_page_surfaces, surfaces, state, versions, reading, showLauncherPackage)
       Card(modifier = Modifier.fillMaxWidth().testTag("scope.page.manager"), insideMargin = PaddingValues(0.dp)) {
         BasicComponent(title = stringResource(R.string.scope_open_manager),
           summary = stringResource(R.string.scope_page_manager_summary),

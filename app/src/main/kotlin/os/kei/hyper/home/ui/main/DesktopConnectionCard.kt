@@ -136,7 +136,10 @@ internal fun DesktopConnectionCard(model: HomeViewModel) {
   val framework by model.framework.collectAsStateWithLifecycle()
   val runtime by model.homeScreenRuntime.collectAsStateWithLifecycle()
   val refreshResults by model.refreshResults.collectAsStateWithLifecycle()
-  val launcherVersion by rememberLauncherVersionLabel(refreshResults[5]?.completedAt)
+  val launcherVersion by rememberLauncherVersionLabel(
+    refreshResults[5]?.completedAt,
+    framework.snapshot?.activeLauncherPackage,
+  )
   val checkedAt = runtime.report?.checkedAtElapsed
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   var elapsed by remember(checkedAt) { mutableLongStateOf(SystemClock.elapsedRealtime()) }

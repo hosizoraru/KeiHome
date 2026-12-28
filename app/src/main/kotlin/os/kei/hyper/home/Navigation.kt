@@ -266,6 +266,7 @@ internal fun MainNavigation(
             UpgradeRestartReminder(
               version = if (show) releaseState?.restartReminderVersion.orEmpty() else "",
               onAcknowledged = { releaseNotesPreferences?.acknowledgeRestart(it) },
+              activeLauncherPackage = model.framework.value.snapshot?.activeLauncherPackage,
             )
           }
         }

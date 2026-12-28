@@ -225,7 +225,7 @@ internal fun ColorOsSettings(model: HomeViewModel) {
 }
 
 @Composable
-internal fun HyperOsPackCard() {
+internal fun HyperOsPackCard(activeLauncherPackage: String? = null) {
   val context = LocalContext.current
   fun open(intent: Intent) {
     try { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
@@ -250,7 +250,9 @@ internal fun HyperOsPackCard() {
           minHeight = 48.dp, cornerRadius = 24.dp, colors = colors,
           insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp), textStyle = MiuixTheme.textStyles.footnote1,
           onClick = {
-            val launcher = os.kei.hyper.home.data.SupportedLaunchers.resolveActive(context) ?: return@TextButton
+            val launcher = activeLauncherPackage
+              ?: os.kei.hyper.home.data.SupportedLaunchers.resolveActive(context)
+              ?: return@TextButton
             open(Intent("com.miui.home.action.ICON_CUSTOMIZE").setPackage(launcher))
           })
       }

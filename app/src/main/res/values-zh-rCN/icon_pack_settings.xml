@@ -51,6 +51,7 @@
   <string name="environment_kernel_version">内核版本</string>
   <string name="environment_system_flutter_engine">系统 Flutter 引擎</string>
   <string name="environment_system_dart_sdk">系统 Dart 运行时</string>
+  <string name="environment_launcher_package">桌面包名</string>
   <string name="environment_launcher_version">桌面版本</string>
   <string name="environment_launcher_flutter_sdk">Flutter SDK</string>
   <string name="environment_sdk_range_value">API %1$d–%2$d</string>

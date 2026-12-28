@@ -293,7 +293,7 @@ internal fun PadDockContentScreen(
             restartFailed = pad.restartFailed,
             actionEnabled = !pad.restarting && !pad.padState.saving,
             onRestart = model::restartLauncherForDock,
-            onOpenAppInfo = { openLauncherAppInfo(context) },
+            onOpenAppInfo = { openLauncherAppInfo(context, model.framework.value.snapshot?.activeLauncherPackage) },
           )
         }
         Os4AnimatedVisibility(

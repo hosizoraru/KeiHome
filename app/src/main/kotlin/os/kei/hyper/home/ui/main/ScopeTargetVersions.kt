@@ -31,7 +31,7 @@ internal suspend fun readScopeTargetVersions(
             versionCode = Build.VERSION.SDK_INT.toLong(),
           )
         } else if (SupportedLaunchers.isSupported(packageName) &&
-          SupportedLaunchers.isInstalledSystemLauncher(context.packageManager, packageName) != true) {
+          SupportedLaunchers.isInstalledTrustedLauncher(context.packageManager, packageName) != true) {
           ScopeTargetVersion(versionName = null, versionCode = null)
         } else {
           val info = context.packageManager.getPackageInfo(packageName, 0)

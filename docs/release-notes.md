@@ -68,7 +68,7 @@ reminder guides users to force-stop and reopen System Launcher once (with a
 direct shortcut to Launcher app info) and fall back to rebooting the device only
 if the new native build still does not load. Releases with native library
 updates (including `1.11.0`, `1.13.0`, `1.14.0`, `1.18.0`, `1.19.0`, `1.20.0`,
-`1.21.0`, `1.22.0`, `1.23.0`, and `1.24.0`) enable `recommendSystemRestart = true`.
+`1.21.0`, `1.22.0`, `1.23.0`, `1.24.0`, and `1.25.0`) enable `recommendSystemRestart = true`.
 First activation independently requires a full system restart after module
 enablement and scope authorization, followed by unlocking to the home screen.
 Finishing or skipping the guide and confirming version advice cannot satisfy
@@ -116,6 +116,21 @@ Home screen performance optimizations with diagnostics, and OS4 Glass rewrites
 across the Icon Packs status card, Release Notes, Onboarding Guide, Open-source
 Notices, and Contributors screens. Chinese, English and Japanese use matching
 version entries and feature groupings.
+
+The 1.25.0 entry covers HyperOS System Launcher `0344` and `OS4.0.100.4` built-in
+Home `1052` adaptation (25-build Phone/unified matrix), Phone Themes `11.6.7.1`,
+Fold Themes (`80.8.4.0–81.0.3.0`), and Pad Themes (`91.0.7.0-HD–91.3.0.0-HD`),
+Pad-style Dock upgrades (`0–10` recent apps on Phones and Tablets, empty-recent
+spacing fallback, phone-only portrait/landscape Floating Dock trigger-zone
+subpage via B14/B15 native gating, compacted Dock subpages/spacing sheet, and
+HotseatLayer folder-clipping fix), full dark-mode icon dimming across right-side
+Dock recent and split-pair/asset icons via `_activeTags`, AI HD icon (Taiyi)
+deoptimize & stale worker fixes, v2 connection-scoped native policy leases,
+SystemUI dynamic-icon granularity / interactive tick gating / read-only folded
+`peek()` / configuration deduplication / idempotent targeted notification-row
+reinflation, `system_server` atomic hot-reload hook admission and background
+non-launcher `ACTION_PACKAGE_CHANGED` filtering, MIUIX `b461048b` snapshot
+migration with aligned press-feedback clipping, and verified dependency alignment.
 
 The 1.24.0 entry covers full HyperOS System Launcher 1383 (plus HyperOS 4.1 Home
 1032 Phone/Pad), Themes 11.6.7.0, and SecurityCenter 14.2.2 support, dual-path

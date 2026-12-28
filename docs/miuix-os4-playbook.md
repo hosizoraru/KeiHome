@@ -47,9 +47,9 @@ Compose Android 项目规划和实施 OS4 UI 使用。重点是材质、采样�
 
 ## 2. 版本、模块与源码核对
 
-2026-12-26 的迁移使用 `0.9.5-07186eb1-SNAPSHOT`、AGP / Zipflinger `9.6.0-rc01`、`androidx.core` `1.20.0`、`androidx.lifecycle` `2.12.0-rc01`、`androidx.savedstate` `1.6.0-rc01`、`kotlinx.coroutines` `1.12.0-rc01`、`MMKV` `2.5.0`、AndroidX Compose `1.13.1`、`androidx.activity` `1.13.1` 与 Kotlin `2.5.0`。
+2026-12-28 的迁移使用 `0.9.5-b461048b-SNAPSHOT`、AGP / Zipflinger `9.6.0-rc01`、`androidx.core` `1.20.0`、`androidx.lifecycle` `2.12.0-rc01`、`androidx.savedstate` `1.6.0-rc01`、`kotlinx.coroutines` `1.12.0-rc01`、`MMKV` `2.5.0`、AndroidX Compose `1.13.1`、`androidx.activity` `1.13.1` 与 Kotlin `2.5.0`。
 以[当前版本目录](../gradle/libs.versions.toml)为准。
-构件、调用链和验证范围见 [07186eb1 迁移记录](miuix/snapshots/miuix-snapshot-07186eb1.md)。
+构件、调用链和验证范围见 [b461048b 迁移记录](miuix/snapshots/miuix-snapshot-b461048b.md)。
 
 Glass 输入通过 `TextFieldState`
 编辑 Monet 色值、缓存预算、连接设置和日志自定义时长。共用搜索控件继续管理查询、
@@ -661,6 +661,9 @@ nested scroll 不足以禁用下拉。后台加载时还需关闭内层 spring �
 
 ## 14. 版本记录与依据
 
+- [b461048b 迁移](miuix/snapshots/miuix-snapshot-b461048b.md)记录平滑圆角与边缘光效统一（`#524`）、
+  `GlassActionBar` 与栏位过渡改进（`#549`）、`Checkbox` 布尔重载（`#553`，已替换全部 4 处调用）、
+  导航/弹窗退出触控释放（`#556`/`#557`）、渐进模糊曲线与默认参数调优，以及全仓按压态与连续圆角裁剪治理（移除卡片内子项 `glassPress` 防直角方块、独立卡片统一原生 `PressFeedbackType.Sink` + `showIndication`、修复芯片与浮层 5 层修饰符顺序）及 Phone/Pad AVD 实机按压截帧验证。
 - [07186eb1 迁移](miuix/snapshots/miuix-snapshot-07186eb1.md)记录 `GlassNavigationRail` 与 `GlassTopAppBar` 顶/底安全区统一、
   导航栏按屏幕圆角推导底距、`GlassDropdownPreference` 原生 `DropdownEntry` 重载退役本地 `Os4ItemDropdownPreference`、
   `ProvideDisplayCutoutFix` 浮窗/分屏修正、`BottomSheetContentLayout` 回弹期平滑关闭动画，以及 AGP/Zipflinger `9.6.0-rc01`、

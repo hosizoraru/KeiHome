@@ -356,4 +356,23 @@ class ThemeImportBridgeTest {
     assertEquals(updated, resolver.resolveStatus { lookups++; NativeIconPackManager.AppearancePrimaryQueryResult.Known(updated) })
     assertEquals(4, lookups)
   }
+
+  @Test fun aPresentPcServiceAlwaysLocksTheCnFamily() {
+    val pc = ThemeIconImportRuntime.SERVICE_CLASS
+    val global = ThemeImportProfile.bridgeServiceClassName(ThemeImportFamily.GLOBAL)
+    fun resolve(cn: Boolean?, detail: Boolean, enabled: Boolean = true, permission: String? = null) =
+      ThemePcBridge.selectBridgeService({ check(cn == null); detail }) { name ->
+        if (name == pc) cn?.let { ThemePcBridge.ServiceCapability(it, null) }
+        else {
+          check(cn == null && !detail && name == global)
+          ThemePcBridge.ServiceCapability(enabled, permission)
+        }
+      }
+    assertEquals(pc, resolve(true, true))
+    assertThrows(ThemePcBridge.UnsupportedContract::class.java) { resolve(false, true) }
+    assertThrows(ThemePcBridge.UnsupportedContract::class.java) { resolve(null, true) }
+    assertEquals(global, resolve(null, false))
+    assertThrows(ThemePcBridge.UnsupportedContract::class.java) { resolve(null, false, false) }
+    assertThrows(ThemePcBridge.UnsupportedContract::class.java) { resolve(null, false, permission = "private") }
+  }
 }

@@ -35,7 +35,7 @@ class ThemeImportProfileDeviceTest {
       require(provided.length() in 1..64)
       repeat(provided.length()) { paths += provided.getString(it) }
     }
-    val expected = setOf("rights", "downloadRights", "apply", "detailReady", "validate", "parent", "inner", "registry",
+    val cnRoles = setOf("rights", "downloadRights", "apply", "detailReady", "validate", "parent", "inner", "registry",
       "iconContext", "controllerManager", "lookup", "appContext", "removeObserver")
     val sharedLibraries = context.packageManager.getApplicationInfo(ThemeIconImportRuntime.PACKAGE_NAME,
       PackageManager.GET_SHARED_LIBRARY_FILES).sharedLibraryFiles.orEmpty()
@@ -47,14 +47,21 @@ class ThemeImportProfileDeviceTest {
       assertTrue("Unreadable Themes fixture: $path", apk.isFile && apk.canRead())
       val started = System.nanoTime()
       val proof = ThemeImportProfile.inspect(path, context.codeCacheDir)
-      assertEquals("Incomplete method roles: $path", expected, proof.keys)
       // Use each APK's own classes, without initializing or running the Themes application.
       val loader = PathClassLoader(path, sharedLoader)
+      val family = requireNotNull(ThemeImportProfile.detectFamily(loader))
+      val global = family == ThemeImportFamily.GLOBAL
+      val expected = if (!global) cnRoles else cnRoles - "apply" + setOf(
+        "applyDirect", "applyTaskOnPreExecute", "controllerFactory", "listLocal", "deleteLocal",
+        "importerSetController", "importerRun", "detailKeepCode", "detailLocalLookup")
+      assertEquals("Incomplete method roles: $path", expected, proof.keys)
       val profile = ThemeImportProfile.reflect(loader, proof)
       val contract = profile.verifyContract(loader)
-      val pcService = Class.forName(ThemeIconImportRuntime.SERVICE_CLASS, false, loader)
-      val onBind = pcService.getDeclaredMethod("onBind", Intent::class.java)
-      assertEquals("ThemePCService.onBind return mismatch in $path", IBinder::class.java, onBind.returnType)
+      assertEquals(family, contract.family)
+      val serviceName = ThemeImportProfile.bridgeServiceClassName(family)
+      val service = Class.forName(serviceName, false, loader)
+      val onBind = service.getDeclaredMethod("onBind", Intent::class.java)
+      assertEquals("$serviceName.onBind return mismatch in $path", IBinder::class.java, onBind.returnType)
       val resourceType = contract.resourceClass
       val validatorType = profile["validate"].declaringClass
       val validatorInstanceFields = validatorType.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }
@@ -73,14 +80,42 @@ class ThemeImportProfileDeviceTest {
         false
       }
       val info = requireNotNull(context.packageManager.getPackageArchiveInfo(
-        path, PackageManager.PackageInfoFlags.of(PackageManager.GET_ACTIVITIES.toLong()),
+        path, PackageManager.PackageInfoFlags.of((PackageManager.GET_ACTIVITIES or PackageManager.GET_SERVICES or PackageManager.GET_PROVIDERS).toLong()),
       ))
       assertEquals(ThemeIconImportRuntime.PACKAGE_NAME, info.packageName)
+      val providers = info.providers.orEmpty()
+      val themeProvider = providers.single { it.name == "${ThemeIconImportRuntime.PACKAGE_NAME}.service.ThemeProvider" }
+      assertTrue("ThemeProvider not exported/enabled in $path", themeProvider.exported && themeProvider.enabled)
+      assertEquals("${ThemeIconImportRuntime.PACKAGE_NAME}.theme_provider", themeProvider.authority)
+      val runtimeProvider = providers.single { it.name == "${ThemeIconImportRuntime.PACKAGE_NAME}.service.ThemeRuntimeDataProvider" }
+      assertTrue("ThemeRuntimeDataProvider not exported/enabled in $path", runtimeProvider.exported && runtimeProvider.enabled)
+      assertEquals("${ThemeIconImportRuntime.PACKAGE_NAME}.provider", runtimeProvider.authority)
       val activities = info.activities.orEmpty()
-      val detail = requireNotNull(activities.find { it.name == ThemeIconImportRuntime.DETAIL_CLASS }) {
+      val bridge = info.services.orEmpty().single { it.name == serviceName }
+      assertTrue(bridge.enabled && bridge.exported)
+      val detailName = if (global) IconPackImportProtocol.GLOBAL_THEME_DETAIL_ACTIVITY else ThemeIconImportRuntime.DETAIL_CLASS
+      val detail = requireNotNull(activities.find { it.name == detailName }) {
         "Missing ThemeDetailActivity in $path"
       }
       assertTrue("ThemeDetailActivity is disabled in $path", detail.enabled)
+      if (global) {
+        assertTrue(detail.exported)
+        assertNull(bridge.permission)
+        assertFalse(info.services.orEmpty().any { it.name == ThemeIconImportRuntime.SERVICE_CLASS })
+        assertFalse(activities.any { it.name == ThemeIconImportRuntime.DETAIL_CLASS })
+        assertNull(aiUtilsClass)
+        assertEquals(profile["detailLocalLookup"].declaringClass, profile["detailReady"].declaringClass)
+        val detailBase = profile["detailReady"].declaringClass.superclass
+        val hostField = requireNotNull(contract.fragmentHostField)
+        val resourceField = requireNotNull(contract.fragmentResourceField)
+        assertEquals(detailBase, hostField.declaringClass)
+        assertEquals(detailBase, resourceField.declaringClass)
+        assertEquals(contract.resourceClass, resourceField.type)
+        assertTrue(contract.liveDataObserveMethod.parameterTypes[0].isAssignableFrom(hostField.type))
+        assertEquals(contract.resourceContextClass, contract.detailResContextField!!.type)
+        assertEquals(profile["importerRun"].declaringClass, contract.importerConstructor!!.declaringClass)
+        assertEquals("onPreExecute", profile["applyTaskOnPreExecute"].name)
+      }
       val splitManifest = activities.find { it.name == ThemeIconImportRuntime.PAD_SPLIT_CLASS }
       val iconsManifest = activities.find { it.name == IconPackImportProtocol.PAD_ICON_SETTINGS_ACTIVITY }
       val padSplitManifestRoute = !detail.exported
@@ -113,7 +148,7 @@ class ThemeImportProfileDeviceTest {
         ThemeIconImportRuntime.resolvePadSplitOnCreate(cls, loader)
       }
       reports.put(JSONObject().put("apk", path).put("versionName", info.versionName)
-        .put("versionCode", info.longVersionCode).put("roles", JSONObject(proof))
+        .put("family", family.name).put("versionCode", info.longVersionCode).put("roles", JSONObject(proof))
         .put("aiHdIconUtilsResolved", aiUtilsResolved)
         .put("detailExported", detail.exported)
         .put("padSplitManifestRoute", padSplitManifestRoute)

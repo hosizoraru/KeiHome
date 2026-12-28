@@ -141,4 +141,21 @@ class ThemeImportProfileCacheTest {
     }
     assertEquals(5, inspections)
   }
+
+  @Test fun globalAndCnKeepSeparateWarmProofsEvenAtTheSamePath() {
+    load()
+    val cn = index.readText()
+    assertTrue(JSONObject(cn).getString("identity").startsWith("theme-import-roles-v4:"))
+    val global = ThemeImportProfile.globalRoles.associateWith { DexSignUtil.getDescriptor(method) }
+    repeat(2) {
+      val profile = ThemeImportProfile.resolveInstalled(loader, apk, cache, ThemeImportFamily.GLOBAL,
+        inspectRoles = { _, _ -> inspections++; global }, validateContract = {})
+      assertEquals(ThemeImportFamily.GLOBAL, profile.family)
+    }
+    val identity = JSONObject(File(cache, "fast-identity-global-v1.json").readText()).getString("identity")
+    assertTrue(identity.startsWith("theme-import-roles-global-v1:"))
+    assertEquals(cn, index.readText())
+    assertWarm()
+    assertEquals(2, inspections)
+  }
 }

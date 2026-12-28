@@ -65,4 +65,14 @@ class PadThemeDetailBridgeTest {
       assertTrue(evaluatePadDetailForward(manual.copy(fragment = it, encodedFragment = it)) is Cancel)
     }
   }
+
+  @Test fun globalLocalDetailAcceptsRotationButNeverBroadensCallerOrUriChecks() {
+    assertEquals(PadDetailForwardRequest("pack.1", null), globalDetailRequest(manual.copy(savedInstanceStatePresent = true)))
+    assertEquals(PadDetailForwardRequest("pack_1", token), globalDetailRequest(auto))
+    for (invalid in listOf(auto.copy(callerPackage = "other"), auto.copy(launchedFromUid = 42),
+      auto.copy(resourceCode = "theme"), auto.copy(query = "x"), auto.copy(encodedFragment = "%61"),
+      auto.copy(extraKeys = auto.extraKeys + "REQUEST_BUY_EVENT"), auto.copy(autoApplyToken = "bad"))) {
+      assertEquals(null, globalDetailRequest(invalid))
+    }
+  }
 }

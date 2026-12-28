@@ -18,4 +18,18 @@ class NativeThemeIntentRoutingTest {
     assertEquals(IconPackImportProtocol.PAD_SPLIT_ACTIVITY,
       resolveNativeDetailActivityClass(PRIVATE_ENABLED, EXPORTED_ENABLED))
   }
+
+  @Test fun globalRequiresAnAbsentCnActivityAndAnExportedEnabledLegacyDetail() {
+    for (detail in ThemeActivityAvailability.entries) {
+      for (legacy in ThemeActivityAvailability.entries) {
+        val global = detail == MISSING && legacy == EXPORTED_ENABLED
+        assertEquals(global, isGlobalLegacyThemes(detail, legacy))
+        assertEquals(when {
+          global -> IconPackImportProtocol.GLOBAL_THEME_DETAIL_ACTIVITY
+          detail == PRIVATE_ENABLED -> IconPackImportProtocol.PAD_SPLIT_ACTIVITY
+          else -> IconPackImportProtocol.THEME_DETAIL_ACTIVITY
+        }, resolveNativeDetailActivityClass(detail, EXPORTED_ENABLED, legacy))
+      }
+    }
+  }
 }

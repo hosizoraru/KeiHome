@@ -4,8 +4,13 @@ package os.kei.hyper.home.xposed
  * Coordinates the dark-mode desktop icon dimming lease with the launcher's native worker.
  * Unchanged 15s keepalive renewals refresh the lease without scheduling redundant repaints.
  */
-internal class LauncherIconDimmingLease {
+internal class LauncherIconDimmingLease : PolicyLease {
   private data class State(val active: Boolean, val brightnessByte: Int, val labels: Boolean)
+
+  override fun invalidate() = lease.invalidate()
+
+  override fun isExpiredFor(process: NativeMonetProcessIdentity?, userId: Int?, nowElapsed: Long) =
+    lease.isExpiredFor(process, userId, nowElapsed)
 
   private val lease = LauncherPolicyLease<State>(
     isActiveValue = { it.active || it.labels },
@@ -32,9 +37,10 @@ internal class LauncherIconDimmingLease {
     now: () -> Long,
     isCurrent: () -> Boolean,
     labels: Boolean = false,
+    expires: () -> Boolean = { true },
     exchange: (onWriteAttempted: () -> Unit) -> NativeMonetProcessIdentity?,
   ): Boolean {
     val effectiveByte = if (active) brightnessByte.coerceIn(128, 255) else 255
-    return lease.synchronize(State(active, effectiveByte, labels), user, now, isCurrent, exchange)
+    return lease.synchronize(State(active, effectiveByte, labels), user, now, isCurrent, expires, exchange)
   }
 }

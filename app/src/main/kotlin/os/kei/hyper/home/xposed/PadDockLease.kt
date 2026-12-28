@@ -11,10 +11,16 @@ internal data class PadDockWireState(val options: Int, val triggerZone: Int) {
 }
 
 /** Tracks per-process Pad Dock option ACKs; boot_active is reported independently via greeting capabilities. */
-internal class PadDockLease {
+internal class PadDockLease : PolicyLease {
   private class EffectiveOptions(var value: PadDockWireState)
 
+  override fun invalidate() = lease.invalidate()
+
+  override fun isExpiredFor(process: NativeMonetProcessIdentity?, userId: Int?, nowElapsed: Long) =
+    lease.isExpiredFor(process, userId, nowElapsed)
+
   private val lease = LauncherPolicyLease<EffectiveOptions>(
+    defaultExpires = false,
     isActiveValue = {
       (it.value.options and 1) != 0 ||
         PadDockOptions.recentCount(it.value.options) != PadDockOptions.DEFAULT_RECENT_COUNT
@@ -32,10 +38,11 @@ internal class PadDockLease {
     user: Int,
     now: () -> Long,
     isCurrent: () -> Boolean,
+    expires: () -> Boolean = { false },
     exchange: (onWriteAttempted: () -> Unit, onEffectiveOptions: (PadDockWireState) -> Unit) -> NativeMonetProcessIdentity?,
   ): Boolean {
     val effective = EffectiveOptions(state)
-    return lease.synchronize(effective, user, now, isCurrent) { attempted ->
+    return lease.synchronize(effective, user, now, isCurrent, expires) { attempted ->
       exchange(attempted) { effective.value = it }
     }
   }

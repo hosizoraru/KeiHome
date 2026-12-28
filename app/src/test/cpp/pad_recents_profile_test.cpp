@@ -165,9 +165,11 @@ int main(int argc, char** argv) {
                 dock.mount_closing, dock.mount_normal,
                 dock.handle_down, dock.build_tag, dock.start_app, dock.start_app_pre,
                 dock.cell_width_fold, dock.cell_width_pad, dock.cancel_uninstall,
-                dock.calc_height, dock.calc_hpad,
+                dock.calc_height, dock.calc_hpad, dock.calc_pre, dock.calc_widen,
+                dock.calc_scaled_icon, dock.margin_bottom, dock.pair_in_dock,
                 dock.handle_pan_down, dock.ovl_hs_type, dock.ovl_hs_skip,
             };
+            if (dock.check_tasks_changed != 0u) dock_sites.push_back(dock.check_tasks_changed);
             if (dock.hit_test != 0u) dock_sites.push_back(dock.hit_test);
             if (dock.floating) {
                 dock_sites.push_back(dock.floating.addon_init);

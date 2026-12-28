@@ -10,17 +10,13 @@ import java.util.concurrent.ConcurrentHashMap
 /** Host adapters shared by ordinary apply, PC import and bundlecrossprocess. */
 internal class ThemeConvertedGuard(
   private val context: Context,
-  contract: ThemeImportProfile.HostContract,
+  private val contract: ThemeImportProfile.HostContract,
 ) {
   private data class ValidatorFields(val codes: Field?, val resource: Field?)
 
   private val reflection = XposedReflectionCache()
-  private val profile = contract.profile
   private val resourceContext = contract.resourceContextClass
   private val resourceType = contract.resourceClass
-  private val newResourceContextMethod = contract.newResourceContextMethod
-  private val themeControllerConstructor = contract.themeControllerConstructor
-  private val resourceResolverConstructor = contract.resourceResolverConstructor
   private val validatorFields = ConcurrentHashMap<Class<*>, ValidatorFields>()
   private val storage = ThemeConvertedGrantFile(context)
   /** Fixed-appearance copies that may stand in for a granted icons archive at the active path. */
@@ -57,12 +53,12 @@ internal class ThemeConvertedGuard(
     val resource = resolved.resource?.get(validator) ?: return false
     val applied = identity(resource)
     if (!applied.hasNoStoreId) return false
-    val nativeContext = contextFor("icons") ?: return false
+    val nativeContext = contract.contextFor("icons") ?: return false
     return storage.read().values.filter {
       (applied.localId == it.localId && applied.hash == it.proof.icons.sha1) ||
         (applied.localId == it.parentLocalId && applied.hash == it.proof.archive.sha1)
     }.any { grant ->
-      val native = lookup(nativeContext, grant.localId) ?: return@any false
+      val native = contract.lookup(nativeContext, grant.localId) ?: return@any false
       val current = subject(native, nativeContext) ?: return@any false
       approvals.approve(current) && content.matchesIcons(path, grant, appearanceSiblings(grant.proof.icons))
     }
@@ -71,16 +67,15 @@ internal class ThemeConvertedGuard(
   private fun subject(resource: Any, suppliedContext: Any?): ThemeConvertedSubject? {
     val supplied = supplied(resource)
     if (!supplied.icon.hasNoStoreId) return null
-    val nativeContext = suppliedContext?.takeIf(resourceContext::isInstance) ?: contextFor("icons") ?: return null
-    val current = lookup(nativeContext, supplied.icon.localId) ?: return null
+    val nativeContext = suppliedContext?.takeIf(resourceContext::isInstance) ?: contract.contextFor("icons") ?: return null
+    val current = contract.lookup(nativeContext, supplied.icon.localId) ?: return null
     if (identity(current) != supplied.icon) return null
-    fun parentOf(value: Any): Any? = profile["parent"].invoke(null, value,
-      newResourceContextMethod.invoke(nativeContext))
+    fun parentOf(value: Any): Any? = contract.parentOf(value, nativeContext)
     val parent = parentOf(current) ?: return null
     if (identity(parentOf(resource) ?: return null) != identity(parent)) return null
     val iconContent = path(current, nativeContext) ?: return null
     if (path(resource, nativeContext) != iconContent) return null
-    val parentContext = contextFor("theme") ?: return null
+    val parentContext = contract.contextFor("theme") ?: return null
     return ThemeConvertedSubject(supplied.icon, identity(parent),
       iconContent, path(parent, parentContext) ?: return null, supplied)
   }
@@ -99,19 +94,8 @@ internal class ThemeConvertedGuard(
         (reflection.publicMethod(it.javaClass, "getResourceStorageType").invoke(it) as? Enum<*>)?.name) })
   }
 
-  private fun lookup(nativeContext: Any, id: String): Any? {
-    val controller = themeControllerConstructor.newInstance(nativeContext)
-    return profile["lookup"].invoke(profile["controllerManager"].invoke(controller), id)
-  }
-
-  private fun contextFor(code: String): Any? {
-    val inner = profile["inner"].invoke(null)
-    val manager = profile["registry"].invoke(inner)
-    return profile["iconContext"].invoke(manager, code)
-  }
-
   private fun path(resource: Any, nativeContext: Any): String? {
-    val resolver = resourceResolverConstructor.newInstance(resource, nativeContext)
+    val resolver = contract.newResourceResolver(resource, nativeContext)
     return reflection.publicMethod(resolver.javaClass, "getContentPath").invoke(resolver) as? String
   }
 

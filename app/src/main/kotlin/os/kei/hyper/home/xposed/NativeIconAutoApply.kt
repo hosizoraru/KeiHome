@@ -14,7 +14,11 @@ import java.util.concurrent.atomic.AtomicBoolean
 import os.kei.hyper.home.status.IconPackImportProtocol
 
 /** Uses the resolved native apply task, with an import-bound, single-use authorization. */
-internal class NativeIconAutoApply(private val contract: ThemeImportProfile.HostContract) {
+internal class NativeIconAutoApply(
+  private val contract: ThemeImportProfile.HostContract,
+  private val isMainThread: () -> Boolean = { Looper.myLooper() == Looper.getMainLooper() },
+  private val miuiOptimizationEnabled: () -> Boolean = ::readMiuiOptimizationEnabled,
+) {
   private class ActiveObserver(
     val live: WeakReference<Any>,
     val observer: Any,
@@ -23,9 +27,33 @@ internal class NativeIconAutoApply(private val contract: ThemeImportProfile.Host
     @Volatile var finishTask: Runnable? = null
   }
 
-  private val mainHandler = Handler(Looper.getMainLooper())
+  private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
   private val activeLock = Any()
   private val active = mutableListOf<ActiveObserver>()
+
+  // Main-thread-only start probe so unrelated manual applies never touch a ThreadLocalMap.
+  private var awaitingTaskStart = false
+  private var taskStarted = false
+
+  fun onTaskStarted() {
+    if (isMainThread() && awaitingTaskStart) taskStarted = true
+  }
+
+  private fun launchGlobal(activity: Activity, resource: Any, live: Any): Boolean {
+    val ctx = requireNotNull(contract.contextFor("icons"))
+    val info = contract.automaticInfo()
+    val previousAwaiting = awaitingTaskStart
+    val previousStarted = taskStarted
+    awaitingTaskStart = true
+    taskStarted = false
+    return try {
+      contract.applyMethod.invoke(null, activity, ctx, resource, info, null, live)
+      taskStarted
+    } finally {
+      awaitingTaskStart = previousAwaiting
+      taskStarted = previousStarted
+    }
+  }
 
   fun resourceReady(activity: Activity, resource: Any, code: String) {
     val token = activity.intent.getStringExtra(EXTRA) ?: return
@@ -44,8 +72,29 @@ internal class NativeIconAutoApply(private val contract: ThemeImportProfile.Host
       }
       return
     }
-    // ApplyThemeTask mutates the existing ThemeStatus and emits nothing for a null value.
     val live = newLiveData(contract, token)
+    val launched = observeAndApply(activity, resource, live, token, id) {
+      val consumed = synchronized(ticketLock) {
+        if (!validAutoApplyTicket(token, id, store.getString("token", null), store.getString("local", null),
+            store.getLong("at", -1), SystemClock.elapsedRealtime(), store.getBoolean("used", true))) {
+          false
+        } else {
+          check(store.edit().putBoolean("used", true).commit())
+          true
+        }
+      }
+      activity.intent.removeExtra(EXTRA)
+      if (consumed) android.util.Log.i("KeiHomeAutoApply", "Starting native icons apply token=$token component=$id")
+      consumed
+    }
+    if (!launched && !activity.isFinishing && !activity.isDestroyed) {
+      activity.setResult(Activity.RESULT_CANCELED)
+      activity.finish()
+    }
+  }
+
+  internal fun observeAndApply(activity: Activity, resource: Any, live: Any, token: String, id: String,
+    consume: () -> Boolean): Boolean {
     val observerType = contract.observerType
     val activityRef = WeakReference(activity)
     val liveRef = WeakReference(live)
@@ -58,7 +107,7 @@ internal class NativeIconAutoApply(private val contract: ThemeImportProfile.Host
         else -> {
           if (method == contract.observerOnChangedMethod) {
             val status = args?.firstOrNull()
-            if (status != null && contract.statusField.getInt(status) == 98 &&
+            if (completed(contract, status) &&
               entry.finishScheduled.compareAndSet(false, true)) {
               val owner = activityRef.get()
               if (owner == null || owner.isFinishing || owner.isDestroyed) {
@@ -96,27 +145,22 @@ internal class NativeIconAutoApply(private val contract: ThemeImportProfile.Host
     // active ApplyThemeTask or ThemeDetailActivity never pins a retired module ClassLoader.
     try {
       contract.liveDataObserveMethod.invoke(live, activity, observer)
-      val consumed = synchronized(ticketLock) {
-        if (!validAutoApplyTicket(token, id, store.getString("token", null), store.getString("local", null),
-            store.getLong("at", -1), SystemClock.elapsedRealtime(), store.getBoolean("used", true))) {
-          false
-        } else {
-          check(store.edit().putBoolean("used", true).commit())
-          true
-        }
-      }
-      if (!consumed) {
+      // When MIUI optimization is disabled, Global o0.k() opens a modal warning dialog on this
+      // Activity instead of starting ApplyThemeTask; skip before invoking o0.j() or consuming the
+      // ticket so finishing the Activity cannot leak that dialog or stall for 120s.
+      if (contract.family == ThemeImportFamily.GLOBAL && !miuiOptimizationEnabled()) {
         detach(entry)
-        activity.intent.removeExtra(EXTRA)
-        if (!activity.isFinishing && !activity.isDestroyed) {
-          activity.setResult(Activity.RESULT_CANCELED)
-          activity.finish()
-        }
-        return
+        return false
       }
-      activity.intent.removeExtra(EXTRA)
-      android.util.Log.i("KeiHomeAutoApply", "Starting native icons apply token=$token component=$id")
-      contract.applyMethod.invoke(null, activity, "icons", resource, 1, 63, false, live, false, false, true, true)
+      // Busy checks or cancelled onPreExecute can still return without starting a task.
+      if (!consume() || (contract.family == ThemeImportFamily.GLOBAL && !launchGlobal(activity, resource, live))) {
+        detach(entry)
+        return false
+      }
+      if (contract.family == ThemeImportFamily.CN_PC) {
+        contract.applyMethod.invoke(null, activity, "icons", resource, 1, 63, false, live, false, false, true, true)
+      }
+      return true
     } catch (failure: Throwable) {
       entry.finishTask?.let { task ->
         entry.finishTask = null
@@ -149,7 +193,7 @@ internal class NativeIconAutoApply(private val contract: ThemeImportProfile.Host
       }
       allDetached
     }
-    if (Looper.myLooper() == mainHandler.looper) return detach()
+    if (isMainThread()) return detach()
     val future = FutureTask(detach)
     if (!mainHandler.postAtFrontOfQueue(future)) return false
     return try {
@@ -170,7 +214,18 @@ internal class NativeIconAutoApply(private val contract: ThemeImportProfile.Host
 
   companion object {
     internal fun newLiveData(contract: ThemeImportProfile.HostContract, token: String): Any =
-      contract.liveDataConstructor.newInstance(contract.themeStatusConstructor.newInstance(token))
+      if (contract.family == ThemeImportFamily.GLOBAL) contract.liveDataConstructor.newInstance()
+      else contract.liveDataConstructor.newInstance(contract.themeStatusConstructor!!.newInstance(token))
+
+    internal fun completed(contract: ThemeImportProfile.HostContract, status: Any?): Boolean =
+      if (contract.family == ThemeImportFamily.GLOBAL) status == true
+      else status != null && contract.statusField.getInt(status) == 98
+
+    private fun readMiuiOptimizationEnabled(): Boolean = runCatching {
+      Class.forName("android.os.SystemProperties")
+        .getMethod("getBoolean", String::class.java, Boolean::class.javaPrimitiveType)
+        .invoke(null, "persist.sys.miui_optimization", true) as Boolean
+    }.getOrDefault(true)
 
     private const val STORE = "keihome_auto_apply"
     internal const val EXTRA = IconPackImportProtocol.AUTO_APPLY_TOKEN_EXTRA

@@ -241,7 +241,7 @@ class KeiHomeModule : XposedModule() {
           param.oldHookHandles.mapNotNull { it.executable.declaringClass.classLoader } +
           listOfNotNull(applicationLoader, Thread.currentThread().contextClassLoader, javaClass.classLoader)
         val loader = preferred.distinct().firstOrNull {
-          runCatching { Class.forName(ThemeIconImportRuntime.SERVICE_CLASS, false, it) }.isSuccess
+          ThemeImportProfile.detectFamily(it) != null
         }
         if (loader != null) installThemeImportHooks(loader, param.oldHookHandles)
         else {

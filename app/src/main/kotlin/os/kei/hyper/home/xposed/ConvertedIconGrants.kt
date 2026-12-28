@@ -25,11 +25,7 @@ internal class ConvertedIconGrants(
   private val reflection = XposedReflectionCache()
   private val profile = contract.profile
   private val resourceClass = contract.resourceClass
-  private val controllerConstructor = contract.themeControllerConstructor
-  private val newResourceContextMethod = contract.newResourceContextMethod
-  private val resolverConstructor = contract.resourceResolverConstructor
   private val taskFields = ConcurrentHashMap<Class<*>, TaskFields>()
-  private val parentMethod = profile["parent"]
   private val approvals = ConvertedIconApprovals()
   // Public model getters read fields; the separately resolved parent role reads parent metadata.
   private val resourceGetters = listOf("getLocalId", "getHash", "getOnlineId", "getProductId",
@@ -71,7 +67,7 @@ internal class ConvertedIconGrants(
     val ctx = iconContext()
     return icons.map { ref ->
       if (Thread.currentThread().isInterrupted) throw InterruptedException("Icon cleanup inspection interrupted")
-      val resource = lookupOrNull(ctx, ref.localId)
+      val resource = contract.lookup(ctx, ref.localId)
       if (resource == null) {
         LocalIconSnapshot(
           localId = ref.localId,
@@ -155,25 +151,12 @@ internal class ConvertedIconGrants(
   fun register(context: Context, stagePath: String, localId: String, expected: ConvertedIconArchive.Proof) {
     requireWorker()
     checkHost(context)
-    val stage = File(stagePath)
-    val directory = requireNotNull(stage.parentFile)
-    require(stage.isAbsolute && stage.name == "icons.mtz" &&
-      directory.parentFile == File(ThemeAppearanceVariants.IMPORT_STAGE_ROOT) &&
-      UUID.fromString(directory.name).toString() == directory.name && stage.canonicalFile == stage) {
-      "Converted proof is outside the system-owned staging path"
-    }
-    for (file in listOf(directory.parentFile!!, directory, stage)) {
-      val stat = Os.lstat(file.path)
-      require(stat.st_uid == 1000 && stat.st_mode and 0x12 == 0 &&
-        if (file == stage) OsConstants.S_ISREG(stat.st_mode) else OsConstants.S_ISDIR(stat.st_mode)) {
-        "Converted proof must remain system-owned without shared write access"
-      }
-    }
+    val stage = checkedImportStage(stagePath)
     val proof = ConvertedIconArchive.inspect(stage, expected.origin, context.cacheDir)
     require(proof == expected) { "Converted proof digest mismatch" }
     val ctx = iconContext()
     val icon = lookup(ctx, localId)
-    val parent = requireNotNull(parent(icon, ctx)) { "Imported converted Icon has no native parent" }
+    val parent = requireNotNull(contract.parentOf(icon, ctx)) { "Imported converted Icon has no native parent" }
     val grant = ConvertedIconGrant(proof, localId, snapshot(parent).localId)
     require(grant.matches(snapshot(icon), snapshot(parent))) { "Converted native association/store ID mismatch" }
     val approved = requireNotNull(association(icon, ctx, grant))
@@ -186,14 +169,15 @@ internal class ConvertedIconGrants(
   }
 
   /** Background rights preflight rechecks current association and the complete native component. */
-  fun eligible(resourceContext: Any, resource: Any): Boolean {
+  fun eligible(resourceContext: Any?, resource: Any): Boolean {
     requireWorker()
-    if (contract.resourceCodeMethod.invoke(resourceContext) != "icons") return false
-    approvals.load { read(appContext()) }
+    val ctx = resourceContext ?: iconContext()
+    if (contract.resourceCodeMethod.invoke(ctx) != "icons") return false
+    approvals.load { read(contract.appContext()) }
     val entry = approvals.entry(snapshot(resource).localId) ?: return false
     var accepted = false
     try {
-      val approved = association(resource, resourceContext, entry.grant) ?: return false
+      val approved = association(resource, ctx, entry.grant) ?: return false
       if (digest(File(approved.contentPath), "rights") != entry.grant.proof.icons ||
         supplied(resource) != approved.supplied) return false
       accepted = approvals.publish(entry, approved, preflight = true)
@@ -245,11 +229,11 @@ internal class ConvertedIconGrants(
     val supplied = supplied(resource)
     if (!supplied.icon.hasNoStoreId) return null
     val current = lookup(ctx, supplied.icon.localId)
-    val parent = parent(current, ctx) ?: return null
+    val parent = contract.parentOf(current, ctx) ?: return null
     val parentSnapshot = snapshot(parent)
     if (supplied.icon != snapshot(current) || !grant.matches(supplied.icon, parentSnapshot)) return null
     // Also check the caller's parent association; stale detail resources cannot gain approval.
-    if (snapshot(parent(resource, ctx) ?: return null) != parentSnapshot) return null
+    if (snapshot(contract.parentOf(resource, ctx) ?: return null) != parentSnapshot) return null
     val currentContent = content(current, ctx)
     if (content(resource, ctx) != currentContent) return null
     return ConvertedIconAssociation(supplied, parentSnapshot, currentContent.path)
@@ -261,29 +245,16 @@ internal class ConvertedIconGrants(
     finally { hashTiming(stage, System.nanoTime() - started) }
   }
 
-  private fun iconContext(): Any {
-    val inner = profile["inner"].invoke(null)
-    val registry = profile["registry"].invoke(inner)
-    return requireNotNull(profile["iconContext"].invoke(registry, "icons"))
-  }
+  private fun iconContext() = requireNotNull(contract.contextFor("icons"))
 
   private fun lookup(ctx: Any, localId: String): Any {
-    return requireNotNull(lookupOrNull(ctx, localId)) {
+    return requireNotNull(contract.lookup(ctx, localId)) {
       "Imported Icon is no longer in the native library"
     }
   }
 
-  private fun lookupOrNull(ctx: Any, localId: String): Any? {
-    val controller = controllerConstructor.newInstance(ctx)
-    val manager = profile["controllerManager"].invoke(controller)
-    return profile["lookup"].invoke(manager, localId)
-  }
-
-  private fun parent(resource: Any, ctx: Any): Any? = parentMethod.invoke(null, resource,
-    newResourceContextMethod.invoke(ctx))
-
   private fun content(resource: Any, ctx: Any): File {
-    val resolver = resolverConstructor.newInstance(resource, ctx)
+    val resolver = contract.newResourceResolver(resource, ctx)
     val file = File(requireNotNull(string(resolver, "getContentPath")))
     require(file.isAbsolute) { "Native Icon content path is not absolute" }
     // The native resolver can use /sdcard or /data/user/0 aliases. This path is native metadata,
@@ -294,7 +265,7 @@ internal class ConvertedIconGrants(
   private fun contentOrNull(resource: Any, ctx: Any): File? = runCatching { content(resource, ctx) }.getOrNull()
 
   private fun metaOrNull(resource: Any, ctx: Any, contentFile: File?, localId: String): File? {
-    val resolver = runCatching { resolverConstructor.newInstance(resource, ctx) }.getOrNull()
+    val resolver = runCatching { contract.newResourceResolver(resource, ctx) }.getOrNull()
     val fromResolver = resolver?.let { runCatching { string(it, "getMetaPath") }.getOrNull() }
     val fromResource = runCatching { resourceGetters.getValue("getMetaPath").invoke(resource) as? String }.getOrNull()
     val candidates = buildList {
@@ -329,8 +300,6 @@ internal class ConvertedIconGrants(
   private fun requireWorker() {
     check(Looper.myLooper() != Looper.getMainLooper()) { "Converted approval requires a worker thread" }
   }
-
-  private fun appContext(): Context = profile["appContext"].invoke(null) as Context
 
   private fun string(target: Any, name: String): String? =
     reflection.publicMethod(target.javaClass, name).invoke(target) as? String
@@ -508,4 +477,22 @@ internal class ConvertedIconApprovals {
     entry(supplied.icon.localId)?.association?.supplied == supplied
 
   fun retire() { state.set(State(retired = true)) }
+}
+
+internal fun checkedImportStage(stagePath: String): File {
+  val stage = File(stagePath)
+  val directory = requireNotNull(stage.parentFile)
+  require(stage.isAbsolute && stage.name == "icons.mtz" &&
+    directory.parentFile == File(ThemeAppearanceVariants.IMPORT_STAGE_ROOT) &&
+    UUID.fromString(directory.name).toString() == directory.name && stage.canonicalFile == stage) {
+    "Converted proof is outside the system-owned staging path"
+  }
+  for (file in listOf(directory.parentFile!!, directory, stage)) {
+    val stat = Os.lstat(file.path)
+    require(stat.st_uid == 1000 && stat.st_mode and 0x12 == 0 &&
+      if (file == stage) OsConstants.S_ISREG(stat.st_mode) else OsConstants.S_ISDIR(stat.st_mode)) {
+      "Converted proof must remain system-owned without shared write access"
+    }
+  }
+  return stage
 }

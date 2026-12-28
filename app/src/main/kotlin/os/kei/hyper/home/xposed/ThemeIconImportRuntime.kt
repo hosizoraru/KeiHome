@@ -18,6 +18,7 @@ import io.github.libxposed.api.XposedInterface
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.status.IconPackImportProtocol
@@ -61,7 +62,10 @@ internal data class PadDetailIncoming(
 private fun isKeiHomeCaller(callerPackage: String?, uid: Int, expectedUid: Int?): Boolean =
   expectedUid != null && callerPackage == BuildConfig.APPLICATION_ID && uid == expectedUid
 
-internal fun evaluatePadDetailForward(incoming: PadDetailIncoming): PadDetailForwardDecision = with(incoming) {
+internal fun evaluatePadDetailForward(incoming: PadDetailIncoming): PadDetailForwardDecision =
+  evaluateThemeDetail(incoming, allowRecreation = false)
+
+private fun evaluateThemeDetail(incoming: PadDetailIncoming, allowRecreation: Boolean): PadDetailForwardDecision = with(incoming) {
   if (!isKeiHomeCaller(callerPackage, launchedFromUid, expectedAppUid)) {
     return PadDetailForwardDecision.Ignore
   }
@@ -73,7 +77,7 @@ internal fun evaluatePadDetailForward(incoming: PadDetailIncoming): PadDetailFor
   if (hasBuyEventExtra || resourceCode != IconPackImportProtocol.RESOURCE_CODE_ICONS) {
     return PadDetailForwardDecision.Ignore
   }
-  if (savedInstanceStatePresent) return PadDetailForwardDecision.Cancel("recreated")
+  if (!allowRecreation && savedInstanceStatePresent) return PadDetailForwardDecision.Cancel("recreated")
   val allowed = setOf(
     IconPackImportProtocol.EXTRA_RESOURCE_CODE,
     IconPackImportProtocol.EXTRA_RES_GROUP,
@@ -104,7 +108,7 @@ internal fun evaluatePadDetailForward(incoming: PadDetailIncoming): PadDetailFor
 }
 
 @Suppress("DEPRECATION")
-private fun readPadDetailIncoming(activity: Activity, savedInstanceStatePresent: Boolean): PadDetailIncoming {
+private fun readDetailIncoming(activity: Activity, savedInstanceStatePresent: Boolean): PadDetailIncoming {
   val caller = activity.launchedFromPackage
   val uid = activity.launchedFromUid
   val expectedUid = runCatching { activity.packageManager.getPackageUid(BuildConfig.APPLICATION_ID, 0) }.getOrNull()
@@ -139,6 +143,33 @@ private fun readPadDetailIncoming(activity: Activity, savedInstanceStatePresent:
     uri?.fragment, uri?.encodedFragment, readable, keys, resourceCode, resGroup, resIndex,
     buyEvent, hasToken, token,
   )
+}
+
+internal fun globalDetailRequest(incoming: PadDetailIncoming): PadDetailForwardRequest? =
+  (evaluateThemeDetail(incoming, allowRecreation = true) as? PadDetailForwardDecision.Forward)?.request
+
+internal class GlobalDetailLaunches(
+  private val cancelActivity: (Activity) -> Unit = {
+    it.setResult(Activity.RESULT_CANCELED)
+    it.finish()
+  },
+) {
+  private val started = WeakHashMap<Activity, Boolean>()
+  private val dispatchedTokens = LinkedHashSet<String>()
+
+  @Synchronized fun ready(activity: Activity, request: PadDetailForwardRequest, loadedId: String?): Boolean {
+    if (loadedId != request.localId) {
+      cancelActivity(activity)
+      return false
+    }
+    val token = request.autoApplyToken ?: return false
+    if (token in dispatchedTokens || started.put(activity, true) != null) return false
+    if (dispatchedTokens.size >= 32) {
+      dispatchedTokens.remove(dispatchedTokens.first())
+    }
+    dispatchedTokens += token
+    return true
+  }
 }
 
 /** Private transport to the installed native PC importer; all actual import work stays in Themes. */
@@ -183,7 +214,9 @@ internal class ThemeIconImportRuntime(
     val hooks = HookGroup(xposed, oldHooks)
     try {
       val attach = Application::class.java.getDeclaredMethod("attach", Context::class.java)
-      val service = Class.forName(SERVICE_CLASS, false, classLoader)
+      val global = contract.family == ThemeImportFamily.GLOBAL
+      val service = Class.forName(ThemeImportProfile.bridgeServiceClassName(contract.family), false, classLoader)
+      val adapter = if (global) GlobalThemePcAdapter(contract) else null
       val method = service.getDeclaredMethod("onBind", Intent::class.java)
       require(method.returnType == IBinder::class.java) { "Unexpected Themes onBind contract" }
       val rights = profile["rights"]
@@ -224,9 +257,9 @@ internal class ThemeIconImportRuntime(
               val host = requireNotNull(chain.thisObject)
               val context = (host as Context).applicationContext
               (context as? Application)?.let { initialize(it) }
-              guardedBinder(resolveNativePcBinder(host), context)
+              guardedBinder(adapter ?: resolveNativePcBinder(host), context)
             } catch (failure: Exception) {
-              xposed.log(Log.WARN, TAG, "Could not resolve the native PC import Binder", failure)
+              xposed.log(Log.WARN, TAG, "Could not resolve the Themes import Binder", failure)
               ThemeBridgeDispatcher.createDiagnosticBinder(
                 gate,
                 "Native PC Binder unavailable: ${ThemeBridgeDispatcher.formatFailure(failure, "BinderError")}",
@@ -244,7 +277,7 @@ internal class ThemeIconImportRuntime(
         try {
           if (approved {
               val hostContext = requireNotNull(chain.getArg(0))
-              val supplied = requireNotNull(chain.getArg(3))
+              val supplied = requireNotNull(chain.getArg(if (global) 2 else 3))
               convertedGuard?.approve(supplied, hostContext) ?: grants.eligible(hostContext, supplied)
             }) success
           else chain.proceed()
@@ -255,7 +288,10 @@ internal class ThemeIconImportRuntime(
         try {
           ThemeConvertedApproval.dispatch(
             approval = {
-              if (approved { convertedGuard?.approve(requireNotNull(chain.getArg(0)), null) == true }) {
+              if (approved {
+                  val supplied = requireNotNull(chain.getArg(0))
+                  convertedGuard?.approve(supplied, null) ?: grants.eligible(null, supplied)
+                }) {
                 xposed.log(Log.INFO, TAG,
                   "Converted preapproved standard rights generation=$generation pid=${Process.myPid()}")
                 downloadResponse.newInstance(ThemeConvertedGuard.RIGHTS_SUCCESS)
@@ -269,14 +305,22 @@ internal class ThemeIconImportRuntime(
       hooks.installOrReplace(APPLY_HOOK_ID, apply, XposedInterface.Hooker { chain ->
         if (!gate.enter()) return@Hooker chain.proceed()
         try {
-          if (chain.getArg(1) == "icons" && approvedScope {
-              val supplied = requireNotNull(chain.getArg(2))
-              convertedGuard?.iconsOnly(supplied) == true || grants.iconsOnly(supplied)
-            }) {
-            val args = chain.args.toTypedArray()
-            args[8] = false // withRelateResource; native icons otherwise also relates wallpaper.
-            chain.proceed(args)
-          } else chain.proceed()
+          val rewritten = try {
+            val code = if (global) chain.getArg(1)?.let { contract.resourceCodeMethod.invoke(it) } else chain.getArg(1)
+            if (code == "icons" && approvedScope {
+                val supplied = requireNotNull(chain.getArg(2))
+                convertedGuard?.iconsOnly(supplied) == true || grants.iconsOnly(supplied)
+              }) {
+              chain.args.toTypedArray().also { args ->
+                if (global) args[3] = contract.iconsOnlyInfo(args[3])
+                else args[8] = false // withRelateResource; native icons otherwise also relates wallpaper.
+              }
+            } else null
+          } catch (failure: Exception) {
+            warnApproval(failure)
+            null
+          }
+          if (rewritten != null) chain.proceed(rewritten) else chain.proceed()
         } finally { gate.leave() }
       })
       hooks.installOrReplace(VALIDATE_HOOK_ID, validate, XposedInterface.Hooker { chain ->
@@ -290,39 +334,89 @@ internal class ThemeIconImportRuntime(
           else chain.proceed()
         } finally { gate.leave() }
       })
+      val launches = if (global) GlobalDetailLaunches() else null
+      if (global) {
+        hooks.installOrReplace("keihome.theme.global.keep_icons.v1", profile["detailKeepCode"], XposedInterface.Hooker { chain ->
+          if (chain.getArg(0) != "theme" || !gate.enter()) return@Hooker chain.proceed()
+          try {
+            val activity = chain.thisObject as Activity
+            val ctx = contract.detailResContextField!!.get(activity)
+            if (ctx != null && contract.resourceCodeMethod.invoke(ctx) == "icons" &&
+              globalDetailRequest(readDetailIncoming(activity, false)) != null) null else chain.proceed()
+          } finally { gate.leave() }
+        })
+        hooks.installOrReplace("keihome.theme.global.lookup.v1", profile["detailLocalLookup"], XposedInterface.Hooker { chain ->
+          if (!gate.enter()) return@Hooker chain.proceed()
+          try {
+            val result = chain.proceed()
+            val activity = contract.fragmentHostField!!.get(chain.thisObject) as? Activity ?: return@Hooker result
+            if (!profile["detailKeepCode"].declaringClass.isInstance(activity)) return@Hooker result
+            val request = globalDetailRequest(readDetailIncoming(activity, false)) ?: return@Hooker result
+            val loadedId = result?.let { contract.localIdMethod.invoke(it) as? String }
+            if (loadedId != request.localId) {
+              // Reject missing or mismatched local icons before u.V1/W1 renders a blank Resource.
+              activity.setResult(Activity.RESULT_CANCELED)
+              null
+            } else result
+          } finally { gate.leave() }
+        })
+        hooks.installOrReplace("keihome.theme.global.task.v1", profile["applyTaskOnPreExecute"], XposedInterface.Hooker { chain ->
+          if (!gate.enter()) return@Hooker chain.proceed()
+          try {
+            val result = chain.proceed()
+            @Suppress("DEPRECATION")
+            val cancelled = (chain.thisObject as? android.os.AsyncTask<*, *, *>)?.isCancelled == true
+            if (!cancelled) automatic.onTaskStarted()
+            result
+          } finally { gate.leave() }
+        })
+      }
       hooks.installOrReplace(AUTO_APPLY_HOOK_ID, detailReady, XposedInterface.Hooker { chain ->
         if (!gate.enter()) return@Hooker chain.proceed()
         try {
           val result = chain.proceed()
-          if (chain.getArg(2) == true) {
-            val activity = chain.thisObject as Activity
-            val readyResource = requireNotNull(chain.getArg(0))
-            val code = chain.getArg(1) as String
-            // The local resource arrives during onCreate. Let the native activity reach
-            // STARTED before applying, so lifecycle observers receive every status.
-            val activityRef = WeakReference(activity)
-            val resourceRef = WeakReference(readyResource)
-            lateinit var postTask: Runnable
-            postTask = Runnable {
-              synchronized(pendingAutoApplyPosts) { pendingAutoApplyPosts.remove(postTask) }
-              if (gate.enter()) try {
-                val targetActivity = activityRef.get() ?: return@Runnable
-                val targetResource = resourceRef.get() ?: return@Runnable
-                try { automatic.resourceReady(targetActivity, targetResource, code) }
-                catch (failure: Exception) {
-                  xposed.log(Log.WARN, TAG, "Automatic icons apply unavailable; native detail remains available", failure)
-                }
-              } finally { gate.leave() }
-            }
-            synchronized(pendingAutoApplyPosts) { pendingAutoApplyPosts += postTask }
-            if (!mainHandler.post(postTask)) {
-              synchronized(pendingAutoApplyPosts) { pendingAutoApplyPosts.remove(postTask) }
-            }
+          val activity: Activity
+          val readyResource: Any
+          val code: String
+          if (launches != null) {
+            activity = contract.fragmentHostField!!.get(chain.thisObject) as? Activity ?: return@Hooker result
+            if (!profile["detailKeepCode"].declaringClass.isInstance(activity)) return@Hooker result
+            val request = globalDetailRequest(readDetailIncoming(activity, false)) ?: return@Hooker result
+            val resource = contract.fragmentResourceField!!.get(chain.thisObject)
+            val id = resource?.let { contract.localIdMethod.invoke(it) as? String }
+            if (!launches.ready(activity, request, id)) return@Hooker result
+            readyResource = requireNotNull(resource)
+            code = "icons"
+          } else {
+            if (chain.getArg(2) != true) return@Hooker result
+            activity = chain.thisObject as Activity
+            readyResource = requireNotNull(chain.getArg(0))
+            code = chain.getArg(1) as String
+          }
+          // The local resource arrives during onCreate. Let the native activity reach
+          // STARTED before applying, so lifecycle observers receive every status.
+          val activityRef = WeakReference(activity)
+          val resourceRef = WeakReference(readyResource)
+          lateinit var postTask: Runnable
+          postTask = Runnable {
+            synchronized(pendingAutoApplyPosts) { pendingAutoApplyPosts.remove(postTask) }
+            if (gate.enter()) try {
+              val targetActivity = activityRef.get() ?: return@Runnable
+              val targetResource = resourceRef.get() ?: return@Runnable
+              try { automatic.resourceReady(targetActivity, targetResource, code) }
+              catch (failure: Exception) {
+                xposed.log(Log.WARN, TAG, "Automatic icons apply unavailable; native detail remains available", failure)
+              }
+            } finally { gate.leave() }
+          }
+          synchronized(pendingAutoApplyPosts) { pendingAutoApplyPosts += postTask }
+          if (!mainHandler.post(postTask)) {
+            synchronized(pendingAutoApplyPosts) { pendingAutoApplyPosts.remove(postTask) }
           }
           result
         } finally { gate.leave() }
       })
-      installPadDetailBridge(hooks)
+      if (!global) installPadDetailBridge(hooks)
       hooks.removeUnreplacedOldHooks { xposed.log(Log.WARN, TAG, "Could not remove old Themes hook", it) }
     } catch (failure: Throwable) {
       hooks.rollback { xposed.log(Log.WARN, TAG, "Could not roll back Themes hook", it) }
@@ -350,7 +444,7 @@ internal class ThemeIconImportRuntime(
           val result = chain.proceed()
           val activity = chain.thisObject as Activity
           if (!activity.isFinishing && !activity.isDestroyed &&
-            evaluatePadDetailForward(readPadDetailIncoming(activity, savedInstanceStatePresent = true)) !is
+            evaluatePadDetailForward(readDetailIncoming(activity, savedInstanceStatePresent = true)) !is
               PadDetailForwardDecision.Ignore
           ) {
             activity.setResult(Activity.RESULT_CANCELED)
@@ -375,7 +469,7 @@ internal class ThemeIconImportRuntime(
 
   private fun handlePadSplitOnCreate(activity: Activity, savedInstanceStatePresent: Boolean) {
     if (activity.isFinishing || activity.isDestroyed) return
-    val incoming = readPadDetailIncoming(activity, savedInstanceStatePresent)
+    val incoming = readDetailIncoming(activity, savedInstanceStatePresent)
     when (val decision = evaluatePadDetailForward(incoming)) {
       PadDetailForwardDecision.Ignore -> return
       is PadDetailForwardDecision.Cancel -> {
@@ -678,7 +772,7 @@ internal fun resolveNativePcBinder(
 
 /**
  * Fail-closed fallback runtime installed only when [ThemeImportProfile] or [ThemeIconImportRuntime]
- * setup fails. Hooks only `ThemePCService.onBind` for [ThemeIconImportRuntime.PRIVATE_ACTION] at
+ * setup fails. Hooks only the detected service’s `onBind` for [ThemeIconImportRuntime.PRIVATE_ACTION] at
  * [XposedInterface.PRIORITY_HIGHEST] so system_server receives the exact failure cause instead of
  * an opaque `onNullBinding`, while never exposing import or approval operations.
  */
@@ -693,7 +787,8 @@ internal class ThemeImportDiagnosticRuntime(
   @Volatile private var hookHandle: XposedInterface.HookHandle? = null
 
   fun install(oldHooks: List<XposedInterface.HookHandle> = emptyList()) {
-    val service = Class.forName(ThemeIconImportRuntime.SERVICE_CLASS, false, classLoader)
+    val family = requireNotNull(ThemeImportProfile.detectFamily(classLoader))
+    val service = Class.forName(ThemeImportProfile.bridgeServiceClassName(family), false, classLoader)
     val method = service.getDeclaredMethod("onBind", Intent::class.java)
     require(method.returnType == IBinder::class.java) { "Unexpected Themes onBind contract" }
     val hooks = HookGroup(xposed, oldHooks)

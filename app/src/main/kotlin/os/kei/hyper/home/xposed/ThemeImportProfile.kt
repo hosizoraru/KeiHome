@@ -1,5 +1,8 @@
 package os.kei.hyper.home.xposed
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import java.io.File
 import java.io.FileOutputStream
@@ -13,9 +16,12 @@ import org.luckypray.dexkit.annotations.DexKitExperimentalApi
 import org.luckypray.dexkit.query.matchers.MethodMatcher
 import org.luckypray.dexkit.result.MethodData
 import org.luckypray.dexkit.util.DexSignUtil
+import os.kei.hyper.home.status.IconPackImportProtocol
+
+internal enum class ThemeImportFamily { CN_PC, GLOBAL }
 
 /** Host method roles, resolved from the installed DEX; no OEM version or obfuscated member table. */
-internal class ThemeImportProfile private constructor(private val methods: Map<String, Method>) {
+internal class ThemeImportProfile private constructor(val family: ThemeImportFamily, private val methods: Map<String, Method>) {
   operator fun get(role: String): Method = methods.getValue(role)
 
   // Use loadClass (equivalent to Class.forName(name, false, loader) on ART PathClassLoader) so R8
@@ -27,18 +33,26 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
     private val string = String::class.java
     private val int = Integer.TYPE
     private val bool = java.lang.Boolean.TYPE
-    private val rights = profile["rights"].parameterTypes.also { require(it.size == 4) }
+    val family = profile.family
+    private val global = family == ThemeImportFamily.GLOBAL
+    private val rights = profile["rights"].parameterTypes.also { require(it.size == if (global) 3 else 4) }
     val resourceClass = resolve(RESOURCE)
     val relatedClass = resolve(PREFIX + "basemodule.resource.model.RelatedResource")
     val resourceContextClass = rights[0]
-    val newResourceContextMethod = resourceContextClass.getMethod("getNewResourceContext").apply { isAccessible = true }
+    private val newResourceContextMethod = if (global) null else
+      resourceContextClass.getMethod("getNewResourceContext").apply { isAccessible = true }
     val resourceCodeMethod = resourceContextClass.getMethod("getResourceCode").apply { isAccessible = true }
     val localIdMethod = resourceClass.getMethod("getLocalId").apply { isAccessible = true }
-    val applyMethod = profile["apply"]
+    val applyMethod = profile[if (global) "applyDirect" else "apply"]
     val removeObserver = profile["removeObserver"]
     val observerType = removeObserver.parameterTypes.single()
-    private val live = applyMethod.parameterTypes.also { require(it.size == 11) }[6]
-    private val status = resolve(PREFIX + "router.app.entity.ThemeStatus")
+    private val live = applyMethod.parameterTypes.also {
+      require(it.size == if (global) 6 else 11)
+    }[if (global) 5 else 6]
+    private val status = if (global) null else resolve(PREFIX + "router.app.entity.ThemeStatus")
+    private val detail = resolve(if (global) GLOBAL_DETAIL else DETAIL)
+    private val resolver = resolve(PREFIX + if (global) "basemodule.model.ResourceResolver" else "model.ResourceResolver")
+    private val info = if (global) resolve(GLOBAL_INFO) else null
 
     init {
       fun verify(role: String, static: Boolean, owner: Class<*>?, result: Class<*>, vararg params: Class<*>) {
@@ -46,33 +60,56 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
         require(Modifier.isStatic(method.modifiers) == static && (owner == null || method.declaringClass == owner) &&
           method.returnType == result && method.parameterTypes.contentEquals(params)) { "Themes $role signature" }
       }
-      val controller = rights[1]
-      val service = rights[2]
+      val controller = if (global) profile["controllerFactory"].returnType else rights[1]
+      val service = rights[if (global) 1 else 2]
       val inner = profile["inner"].declaringClass
       val registry = profile["iconContext"].declaringClass
       val manager = profile["lookup"].declaringClass
-      val detail = resolve(DETAIL)
-      val liveBase = resolve(LIVE_DATA)
-      val resolver = resolve(PREFIX + "model.ResourceResolver")
+      val liveBase = if (global) requireNotNull(live.superclass) else resolve(LIVE_DATA)
       val response = profile["downloadRights"].returnType
-      val newContext = newResourceContextMethod.returnType
-      require(listOf(
+      val newContext = newResourceContextMethod?.returnType ?: resourceContextClass
+      require(listOfNotNull(
         resourceContextClass, controller, service, newContext, response, manager, registry, inner,
-        detail, relatedClass, status, live, liveBase, observerType, resolver,
+        detail, relatedClass, status, live, liveBase, observerType, resolver, info,
       ).all { it.classLoader === resourceClass.classLoader && !it.isPrimitive })
-      require(manager != resourceContextClass && android.app.Activity::class.java.isAssignableFrom(detail))
-      require(!Modifier.isStatic(newResourceContextMethod.modifiers))
+      require(manager != resourceContextClass && Activity::class.java.isAssignableFrom(detail))
       require(listOf(resourceCodeMethod, localIdMethod).all { !Modifier.isStatic(it.modifiers) && it.returnType == string })
       require(observerType.isInterface && live != liveBase && liveBase.isAssignableFrom(live))
-      verify("rights", true, null, resolve(DRM_RESULT), resourceContextClass, controller, service, resourceClass)
-      verify("downloadRights", false, service, response, resourceClass, int, string, bool)
+      if (global) {
+        require(resourceContextClass == resolve(GLOBAL_CONTEXT))
+        verify("rights", true, null, resolve(DRM_RESULT), resourceContextClass, service, resourceClass)
+        verify("downloadRights", false, service, response, resourceClass, Map::class.java)
+        verify("controllerFactory", false, registry, controller, resourceContextClass)
+        verify("listLocal", false, manager, List::class.java, bool, bool, bool)
+        verify("deleteLocal", false, manager, bool, List::class.java, bool)
+        val importer = profile["importerRun"].declaringClass
+        verify("importerRun", false, importer, string, resourceClass)
+        verify("importerSetController", false, importer, Void.TYPE, controller)
+        verify("detailKeepCode", false, detail, Void.TYPE, string)
+        val fragment = profile["detailReady"].declaringClass
+        verify("detailLocalLookup", false, fragment, resourceClass, Intent::class.java)
+        verify("detailReady", false, fragment, Void.TYPE)
+        verify("applyDirect", true, null, Void.TYPE, Context::class.java, resourceContextClass, resourceClass,
+          requireNotNull(info), Runnable::class.java, live)
+        verify("applyTaskOnPreExecute", false, null, Void.TYPE)
+        val task = profile["applyTaskOnPreExecute"]
+        require(task.name == "onPreExecute")
+        task.declaringClass.constructor(Context::class.java, resourceContextClass, resourceClass, info, live)
+        val fields = profile["validate"].declaringClass.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }
+        require(fields.count { Set::class.java.isAssignableFrom(it.type) } == 1)
+        require(fields.count { it.type == resourceClass } == 1)
+      } else {
+        require(!Modifier.isStatic(requireNotNull(newResourceContextMethod).modifiers))
+        verify("rights", true, null, resolve(DRM_RESULT), resourceContextClass, controller, service, resourceClass)
+        verify("downloadRights", false, service, response, resourceClass, int, string, bool)
+        verify("apply", true, null, Void.TYPE, Activity::class.java, string, resourceClass,
+          int, int, bool, live, bool, bool, bool, bool)
+        verify("detailReady", false, detail, Void.TYPE, resourceClass, string, bool)
+      }
       verify("parent", true, null, resourceClass, resourceClass, newContext)
       verify("controllerManager", false, controller, manager)
       verify("lookup", false, manager, resourceClass, string)
-      verify("apply", true, null, Void.TYPE, android.app.Activity::class.java, string, resourceClass,
-        int, int, bool, live, bool, bool, bool, bool)
       verify("removeObserver", false, liveBase, Void.TYPE, observerType)
-      verify("detailReady", false, detail, Void.TYPE, resourceClass, string, bool)
       verify("validate", false, null, android.util.Pair::class.java, android.content.Context::class.java, string, string)
       verify("inner", true, inner, inner)
       verify("registry", false, inner, registry)
@@ -83,19 +120,21 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
     private fun Class<*>.constructor(vararg params: Class<*>) =
       getDeclaredConstructor(*params).apply { isAccessible = true }
 
-    val themeControllerConstructor = rights[1].constructor(resourceContextClass)
-    val resourceResolverConstructor = resolve(PREFIX + "model.ResourceResolver").constructor(resourceClass, resourceContextClass)
+    private val controllerConstructor = if (global) null else rights[1].constructor(resourceContextClass)
+    val themeControllerConstructor get() = requireNotNull(controllerConstructor)
+    val resourceResolverConstructor = resolver.constructor(resourceClass, resourceContextClass)
     val downloadResponseConstructor = profile["downloadRights"].returnType.constructor(int)
-    val themeStatusConstructor = status.constructor(string)
-    val statusField = status.getDeclaredField("status").apply {
+    val themeStatusConstructor = status?.constructor(string)
+    private val cnStatusField = status?.getDeclaredField("status")?.apply {
       require(type == int && !Modifier.isStatic(modifiers))
       isAccessible = true
     }
-    val liveDataConstructor = live.constructor(Any::class.java)
+    val statusField get() = requireNotNull(cnStatusField)
+    val liveDataConstructor = if (global) live.constructor() else live.constructor(Any::class.java)
     val liveDataObserveMethod = removeObserver.declaringClass.declaredMethods.single {
       val p = it.parameterTypes
       !Modifier.isStatic(it.modifiers) && !it.isBridge && !it.isSynthetic && it.returnType == Void.TYPE &&
-        p.size == 2 && p[0].isAssignableFrom(profile["detailReady"].declaringClass) && p[1] == observerType
+        p.size == 2 && p[0].isAssignableFrom(detail) && p[1] == observerType
     }.apply { isAccessible = true }
     val observerOnChangedMethod = observerType.methods.filter {
       Modifier.isAbstract(it.modifiers) && !Modifier.isStatic(it.modifiers)
@@ -104,18 +143,110 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
         "Themes observer signature"
       }
     }
+
+    // The generic UI fragment also holds an Activity. Only the detail base owns both
+    // the host and the resource consumed by its local-detail subclass.
+    private val fragmentFields = if (!global) null else requireNotNull(profile["detailReady"].declaringClass.superclass)
+      .declaredFields.filterNot { Modifier.isStatic(it.modifiers) }
+    val fragmentHostField = fragmentFields?.single {
+      Activity::class.java.isAssignableFrom(it.type) && liveDataObserveMethod.parameterTypes[0].isAssignableFrom(it.type)
+    }?.apply { isAccessible = true }
+    val fragmentResourceField = fragmentFields?.single { it.type == resourceClass }?.apply { isAccessible = true }
+    val detailResContextField = if (!global) null else generateSequence(detail) { it.superclass }
+      .takeWhile { it != Activity::class.java }
+      .flatMap { it.declaredFields.asSequence() }
+      .single { !Modifier.isStatic(it.modifiers) && it.type == resourceContextClass }.apply { isAccessible = true }
+    val importerConstructor = if (!global) null else profile["importerRun"].declaringClass.constructor(resourceContextClass)
+    private val resourceConstructor = if (!global) null else resourceClass.constructor()
+    private val setPath = if (!global) null else resourceClass.instance("setDownloadPath", Void.TYPE, string)
+    val title = if (!global) null else resourceClass.instance("getTitle", string)
+    val hash = if (!global) null else resourceClass.instance("getHash", string)
+    private val infoConstructor = info?.constructor()
+    private val related = info?.instance("getRelatedCodeSet", Set::class.java)
+    private val options = info?.let { type ->
+      mapOf("IgnoreCodeSet" to Set::class.java, "ThemeUsingType" to string, "ApplyThemeMessage" to string,
+        "TrackInfo" to resolve(PREFIX + "basemodule.model.v9.TrackInfo"), "ShowProgress" to bool).mapValues { (key, value) ->
+        val getter = if (key == "ShowProgress") "is$key" else "get$key"
+        val setterResult = if (key == "TrackInfo" || key == "ShowProgress") Void.TYPE else type
+        type.instance(getter, value) to type.instance("set$key", setterResult, value)
+      }
+    }
+
+    private fun Class<*>.instance(name: String, result: Class<*>, vararg params: Class<*>) =
+      getMethod(name, *params).apply {
+        require(!Modifier.isStatic(modifiers) && returnType == result)
+        isAccessible = true
+      }
+
+    fun importResource(path: String): Any = resourceConstructor!!.newInstance().also { setPath!!.invoke(it, path) }
+
+    fun automaticInfo(): Any = infoConstructor!!.newInstance().also {
+      options!!.getValue("ShowProgress").second.invoke(it, false)
+    }
+
+    fun iconsOnlyInfo(original: Any?): Any {
+      if (original == null) return infoConstructor!!.newInstance()
+      val codes = related!!.invoke(original) as Collection<*>?
+      if (codes.isNullOrEmpty()) return original
+      try {
+        (codes as MutableCollection<*>).clear()
+        return original
+      } catch (_: UnsupportedOperationException) {
+        return infoConstructor!!.newInstance().also { copy ->
+          options!!.values.forEach { (get, set) -> set.invoke(copy, get.invoke(original)) }
+          check((related.invoke(copy) as Collection<*>?).isNullOrEmpty())
+        }
+      }
+    }
+
+    private fun registry(): Any = requireNotNull(profile["registry"].invoke(profile["inner"].invoke(null)))
+    fun contextFor(code: String): Any? = profile["iconContext"].invoke(registry(), code)
+    fun controller(ctx: Any): Any = if (global) requireNotNull(profile["controllerFactory"].invoke(registry(), ctx))
+      else themeControllerConstructor.newInstance(ctx)
+    fun manager(controller: Any): Any = requireNotNull(profile["controllerManager"].invoke(controller))
+    fun lookup(nativeContext: Any, localId: String): Any? {
+      val manager = manager(controller(nativeContext))
+      // Global ResourceDataManager.s.f reads a non-thread-safe HashMap (s.g) that s.W rebuilds
+      // under synchronized(manager); hold the same monitor across lookups.
+      return if (global) synchronized(manager) { profile["lookup"].invoke(manager, localId) }
+      else profile["lookup"].invoke(manager, localId)
+    }
+    fun parentOf(resource: Any, nativeContext: Any): Any? =
+      profile["parent"].invoke(null, resource, if (global) nativeContext else newResourceContextMethod!!.invoke(nativeContext))
+    fun newResourceResolver(resource: Any, nativeContext: Any): Any =
+      resourceResolverConstructor.newInstance(resource, nativeContext)
+    fun appContext() = profile["appContext"].invoke(null) as Context
   }
 
   companion object {
     private const val PREFIX = "com.android.thememanager."
     private const val RESOURCE = PREFIX + "basemodule.resource.model.Resource"
+    private const val GLOBAL_DETAIL = IconPackImportProtocol.GLOBAL_THEME_DETAIL_ACTIVITY
+    private const val GLOBAL_INFO = PREFIX + "basemodule.resource.model.ApplyThemeInfo"
+    private const val GLOBAL_CONTEXT = PREFIX + "basemodule.model.ResourceContext"
     private const val DETAIL = ThemeIconImportRuntime.DETAIL_CLASS
     private const val LIVE_DATA = "androidx.lifecycle.LiveData"
     private const val DRM_RESULT = "miui.drm.DrmManager\$DrmResult"
     private const val IDENTITY_PREFIX = "theme-import-roles-v4:"
     private val DEX_ENTRY = Regex("classes(?:[0-9]+)?\\.dex")
-    private val roles = setOf("rights", "downloadRights", "apply", "detailReady", "validate", "parent", "inner", "registry",
+    private val cnRoles = setOf("rights", "downloadRights", "apply", "detailReady", "validate", "parent", "inner", "registry",
       "iconContext", "controllerManager", "lookup", "appContext", "removeObserver")
+
+    internal val globalRoles = cnRoles - "apply" + setOf("applyDirect", "applyTaskOnPreExecute", "detailKeepCode",
+      "detailLocalLookup", "controllerFactory", "listLocal", "deleteLocal", "importerRun", "importerSetController")
+
+    fun bridgeServiceClassName(family: ThemeImportFamily) = when (family) {
+      ThemeImportFamily.CN_PC -> ThemeIconImportRuntime.SERVICE_CLASS
+      ThemeImportFamily.GLOBAL -> IconPackImportProtocol.GLOBAL_THEME_SERVICE
+    }
+
+    fun detectFamily(loader: ClassLoader): ThemeImportFamily? = ThemeImportFamily.entries.firstOrNull {
+      try {
+        Class.forName(bridgeServiceClassName(it), false, loader)
+        true
+      } catch (_: ClassNotFoundException) { false }
+      catch (_: LinkageError) { false }
+    }
 
     fun resolve(loader: ClassLoader, info: ApplicationInfo): ThemeImportProfile {
       require(info.packageName == ThemeIconImportRuntime.PACKAGE_NAME && info.uid == android.os.Process.myUid())
@@ -123,35 +254,39 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
       directory.mkdirs()
       check(directory.isDirectory) { "Cannot create Themes profile cache directory" }
       val started = System.nanoTime()
-      return resolveInstalled(loader, File(info.sourceDir), directory).also {
-        android.util.Log.i("KeiHomeThemeProfile", "Loaded ${roles.size} method roles in ${(System.nanoTime() - started) / 1_000_000}ms")
+      return resolveInstalled(loader, File(info.sourceDir), directory, requireNotNull(detectFamily(loader))).also {
+        android.util.Log.i("KeiHomeThemeProfile", "Loaded ${it.methods.size} method roles in ${(System.nanoTime() - started) / 1_000_000}ms")
       }
     }
 
     internal fun resolveInstalled(loader: ClassLoader, apk: File, directory: File,
+      family: ThemeImportFamily = ThemeImportFamily.CN_PC,
       stamp: (File) -> String = ::dexStamp,
       inspectRoles: (String, File) -> Map<String, String> = ::inspect,
       validateContract: (ThemeImportProfile) -> Unit = { it.verifyContract(loader) }): ThemeImportProfile {
+      val prefix = if (family == ThemeImportFamily.CN_PC) IDENTITY_PREFIX else "theme-import-roles-global-v1:"
+      val roles = if (family == ThemeImportFamily.CN_PC) cnRoles else globalRoles
       val path = apk.canonicalPath
       val length = apk.length()
       val modified = apk.lastModified()
-      val index = File(directory, "fast-identity-v1.json")
+      val index = File(directory, if (family == ThemeImportFamily.CN_PC) "fast-identity-v1.json" else "fast-identity-global-v1.json")
       val fast = runCatching {
         val record = readCache(index)
         require(length > 0 && modified > 0 && record.getString("canonicalPath") == path &&
           record.getLong("apkLength") == length && record.getLong("apkLastModified") == modified)
         val identity = record.getString("identity")
-        require(identity.startsWith("$IDENTITY_PREFIX$path:"))
+        require(identity.startsWith("$prefix$path:"))
         val key = cacheKey(identity)
         require(record.getString("cacheKey") == key)
-        restore(directory, key, identity, loader, validateContract)
+        restore(directory, key, identity, loader, roles, validateContract)
       }.getOrNull()
       if (fast != null) return fast
 
-      val identity = "$IDENTITY_PREFIX$path:${stamp(apk)}"
+      val identity = "$prefix$path:${stamp(apk)}"
       val key = cacheKey(identity)
-      val profile = restore(directory, key, identity, loader, validateContract) ?: run {
+      val profile = restore(directory, key, identity, loader, roles, validateContract) ?: run {
         val proof = inspectRoles(apk.path, directory)
+        require(proof.keys == roles)
         val resolved = reflect(loader, proof).also(validateContract)
         val data = JSONObject().put("identity", identity).put("roles", JSONObject(proof))
         writeCacheAtomically(File(directory, "$key.json"), data)
@@ -183,6 +318,7 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
       key: String,
       identity: String,
       loader: ClassLoader,
+      roles: Set<String>,
       validateContract: (ThemeImportProfile) -> Unit,
     ) = runCatching {
       val root = readCache(File(directory, "$key.json"))
@@ -193,8 +329,12 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
     }.getOrNull()
 
     internal fun reflect(loader: ClassLoader, descriptors: Map<String, String>): ThemeImportProfile {
-      require(descriptors.keys == roles)
-      return ThemeImportProfile(descriptors.mapValues { (_, value) ->
+      val family = when (descriptors.keys) {
+        cnRoles -> ThemeImportFamily.CN_PC
+        globalRoles -> ThemeImportFamily.GLOBAL
+        else -> error("Unknown Themes roles")
+      }
+      return ThemeImportProfile(family, descriptors.mapValues { (_, value) ->
         HostDescriptorReflector.resolveMethod(value, loader, accessible = true, exactOwner = true).also {
           require(DexSignUtil.getDescriptor(it) == value && !Modifier.isNative(it.modifiers) &&
             it.declaringClass.classLoader === loader)
@@ -249,6 +389,98 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
               shape()
             }
           }.filter { it.className.substringBeforeLast('.') == pkg && it.static() == static }
+
+        if (dex.getClassData(ThemeIconImportRuntime.SERVICE_CLASS) == null) {
+          requireNotNull(dex.getClassData(IconPackImportProtocol.GLOBAL_THEME_SERVICE))
+          val ctx = "android.content.Context"
+          val intent = "android.content.Intent"
+          fun methods(owner: String) = requireNotNull(dex.getClassData(owner)).methods
+          val rights = pick("rights", inPackage(PREFIX + "detail", true) {
+            returnType = DRM_RESULT
+            paramTypes(GLOBAL_CONTEXT, null, RESOURCE)
+          })
+          pick("downloadRights", methods(rights.paramTypeNames[1]).filter {
+            !it.static() && it.paramTypeNames == listOf(RESOURCE, "java.util.Map")
+          }) { it.calls(it.returnTypeName, "<init>", "int") }
+          pick("parent", rights.invokes.filter {
+            it.static() && it.returnTypeName == RESOURCE && it.paramTypeNames == listOf(RESOURCE, GLOBAL_CONTEXT)
+          }) { parent ->
+            parent.invokes.any { it.static() && it.returnTypeName == RESOURCE &&
+              it.paramTypeNames == listOf(RESOURCE, PREFIX + "basemodule.model.ThemeFilePath") &&
+              it.calls(RESOURCE, "getParentResources") }
+          }
+          pick("validate", inPackage(PREFIX + "util", false) {
+            returnType = "android.util.Pair"
+            paramTypes(ctx, string, string)
+          }) { "validate theme in " in it.usingStrings &&
+            it.invokes.any { call -> call.className == "miui.drm.DrmManager" && call.name == "isLegal" } }
+
+          val apply = pick("applyDirect", inPackage(PREFIX + "util", true) {
+            returnType = "void"
+            paramTypes(ctx, GLOBAL_CONTEXT, RESOURCE, GLOBAL_INFO, "java.lang.Runnable", null)
+          })
+          val live = apply.paramTypeNames.last()
+          val base = requireNotNull(dex.getClassData(live)?.superClass)
+          pick("removeObserver", base.methods.filter {
+            !it.static() && it.returnTypeName == "void" && it.paramTypeNames.size == 1
+          }) { "removeObserver" in it.usingStrings && "observeForever" !in it.usingStrings }
+          val task = apply.invokes.filter { it.name == "<init>" &&
+            it.paramTypeNames == listOf(ctx, GLOBAL_CONTEXT, RESOURCE, GLOBAL_INFO, live)
+          }.map { it.className }.distinct().single()
+          pick("applyTaskOnPreExecute", methods(task).filter {
+            it.name == "onPreExecute" && it.paramTypeNames.isEmpty() && !it.static() && it.returnTypeName == "void"
+          })
+
+          // The local-detail code switch builds the entire controller chain, including the
+          // correct one of two String -> ResourceContext overloads.
+          val switch = methods(GLOBAL_DETAIL).single { it.usingStrings.containsAll(listOf("miwallpaper", "theme")) }
+          val keep = pick("detailKeepCode", switch.invokes.filter {
+            it.className == GLOBAL_DETAIL && !it.static() && it.paramTypeNames == listOf(string) && it.returnTypeName == "void"
+          })
+          val registry = pick("iconContext", keep.invokes.filter {
+            !it.static() && it.paramTypeNames == listOf(string) && it.returnTypeName == GLOBAL_CONTEXT
+          }).className
+          val inner = pick("registry", keep.invokes.filter {
+            !it.static() && it.paramTypeNames.isEmpty() && it.returnTypeName == registry
+          }).className
+          pick("inner", keep.invokes.filter {
+            it.static() && it.className == inner && it.returnTypeName == inner && it.paramTypeNames.isEmpty()
+          })
+          pick("appContext", methods(inner).filter { it.static() && it.paramTypeNames.isEmpty() && it.returnTypeName == ctx })
+          val controller = pick("controllerFactory", keep.invokes.filter {
+            !it.static() && it.className == registry && it.paramTypeNames == listOf(GLOBAL_CONTEXT)
+          }).returnTypeName
+          val manager = pick("listLocal", inPackage(PREFIX + "basemodule.controller", false) {
+            paramTypes("boolean", "boolean", "boolean")
+            returnType = "java.util.List"
+          }) { "refreshing local resources" in it.usingStrings }.className
+          pick("deleteLocal", methods(manager).filter {
+            !it.static() && it.paramTypeNames == listOf("java.util.List", "boolean") && it.returnTypeName == "boolean"
+          }) { "deleting local resources" in it.usingStrings }
+          val getManager = pick("controllerManager", methods(controller).filter {
+            !it.static() && it.paramTypeNames.isEmpty() && it.returnTypeName == manager
+          })
+          val local = pick("detailLocalLookup", inPackage(PREFIX + "activity", false) {
+            paramTypes(intent)
+            returnType = RESOURCE
+          }) { "ViewLocalResource" in it.usingStrings && it.calls(controller, getManager.name) }
+          pick("lookup", local.invokes.filter { it.className == manager && it.lookupShape() })
+          val fragment = requireNotNull(dex.getClassData(local.className))
+          val parent = requireNotNull(fragment.superClass).name
+          pick("detailReady", fragment.methods.filter {
+            !it.static() && it.paramTypeNames.isEmpty() && it.returnTypeName == "void"
+          }) { it.calls(parent, it.name) && it.invokes.any { call -> call.className == PREFIX + "view.ResourceOperationView" } }
+
+          val importer = pick("importerRun", inPackage(PREFIX + "basemodule.unzip", false) {
+            paramTypes(RESOURCE)
+            returnType = string
+          }) { it.calls(RESOURCE, "getDownloadPath") && it.calls("java.io.File", "delete") }.className
+          pick("importerSetController", methods(importer).filter {
+            !it.static() && it.paramTypeNames == listOf(controller) && it.returnTypeName == "void"
+          })
+          check(result.keys == globalRoles)
+          return@use result.mapValues { it.value.descriptor }
+        }
 
         val rights = pick("rights", inPackage(detailUtil, true) {
           returnType = DRM_RESULT
@@ -338,7 +570,7 @@ internal class ThemeImportProfile private constructor(private val methods: Map<S
           returnType = "android.content.Context"
           paramCount = 0
         })
-        check(result.keys == roles)
+        check(result.keys == cnRoles)
         result.mapValues { it.value.descriptor }
       }
   }

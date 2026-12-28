@@ -86,15 +86,22 @@ internal enum class ThemeActivityAvailability {
 internal fun resolveNativeDetailActivityClass(
   detail: ThemeActivityAvailability,
   padSplit: ThemeActivityAvailability,
-): String = if (detail == ThemeActivityAvailability.PRIVATE_ENABLED &&
-  padSplit == ThemeActivityAvailability.EXPORTED_ENABLED
-) {
-  IconPackImportProtocol.PAD_SPLIT_ACTIVITY
-} else IconPackImportProtocol.THEME_DETAIL_ACTIVITY
+  globalDetail: ThemeActivityAvailability = ThemeActivityAvailability.MISSING,
+): String = when {
+  detail == ThemeActivityAvailability.PRIVATE_ENABLED && padSplit == ThemeActivityAvailability.EXPORTED_ENABLED ->
+    IconPackImportProtocol.PAD_SPLIT_ACTIVITY
+  isGlobalLegacyThemes(detail, globalDetail) -> IconPackImportProtocol.GLOBAL_THEME_DETAIL_ACTIVITY
+  else -> IconPackImportProtocol.THEME_DETAIL_ACTIVITY
+}
+
+internal fun isGlobalLegacyThemes(detail: ThemeActivityAvailability, globalDetail: ThemeActivityAvailability) =
+  detail == ThemeActivityAvailability.MISSING && globalDetail == ThemeActivityAvailability.EXPORTED_ENABLED
 
 internal object IconPackImportProtocol {
   const val THEMES_PACKAGE = "com.android.thememanager"
   const val THEME_DETAIL_ACTIVITY = "$THEMES_PACKAGE.module.detail.view.ThemeDetailActivity"
+  const val GLOBAL_THEME_DETAIL_ACTIVITY = "$THEMES_PACKAGE.activity.ThemeDetailActivity"
+  const val GLOBAL_THEME_SERVICE = "$THEMES_PACKAGE.service.ThemeService"
   const val PAD_SPLIT_ACTIVITY = "$THEMES_PACKAGE.settings.PadTransToSplitActivity"
   const val PAD_ICON_SETTINGS_ACTIVITY = "$THEMES_PACKAGE.settings.icon.activity.IconPadSettingActivity"
   const val THEME_TAB_ACTIVITY = "$THEMES_PACKAGE.activity.ThemeTabActivity"
@@ -219,7 +226,7 @@ internal object IconPackImportProtocol {
   } catch (_: PackageManager.NameNotFoundException) {
     ThemeActivityAvailability.MISSING
   } catch (_: RuntimeException) {
-    ThemeActivityAvailability.MISSING
+    ThemeActivityAvailability.DISABLED
   }
 
   fun isPadDetailSplitActive(pm: PackageManager): Boolean =
@@ -236,13 +243,23 @@ internal object IconPackImportProtocol {
       .putExtra(EXTRA_RES_INDEX, -1)
       .apply { autoApplyToken?.let { putExtra(AUTO_APPLY_TOKEN_EXTRA, it) } }
 
+  fun isGlobalLegacyThemes(pm: PackageManager): Boolean {
+    val detail = activityAvailability(pm, ComponentName(THEMES_PACKAGE, THEME_DETAIL_ACTIVITY))
+    return isGlobalLegacyThemes(detail, globalDetail(pm, detail))
+  }
+
+  private fun globalDetail(pm: PackageManager, detail: ThemeActivityAvailability) =
+    if (detail == ThemeActivityAvailability.MISSING) {
+      activityAvailability(pm, ComponentName(THEMES_PACKAGE, GLOBAL_THEME_DETAIL_ACTIVITY))
+    } else ThemeActivityAvailability.MISSING
+
   fun nativeDetail(context: Context, localId: String): Intent {
     val pm = context.packageManager
     val detail = activityAvailability(pm, ComponentName(THEMES_PACKAGE, THEME_DETAIL_ACTIVITY))
     val split = if (detail == ThemeActivityAvailability.PRIVATE_ENABLED) {
       activityAvailability(pm, ComponentName(THEMES_PACKAGE, PAD_SPLIT_ACTIVITY))
     } else ThemeActivityAvailability.MISSING
-    return buildNativeDetailIntent(resolveNativeDetailActivityClass(detail, split), localId)
+    return buildNativeDetailIntent(resolveNativeDetailActivityClass(detail, split, globalDetail(pm, detail)), localId)
   }
 
   sealed interface AutoApplyDecision {

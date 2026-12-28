@@ -70,7 +70,6 @@ internal object NativeIconPackManager {
   private const val THEMES = "com.android.thememanager"
   private const val RUNTIME_URI = "content://com.android.thememanager.provider/icons"
   private const val PROVIDER_URI = "content://com.android.thememanager.theme_provider"
-  private const val PC_DESCRIPTOR = "com.android.thememanager.service.IThemePCService"
   private const val THEME_CONTEXT = "u:object_r:theme_data_file:s0"
   private const val MAX_ARCHIVE_BYTES = IconPackBudgets.ARCHIVE_BYTES
   private const val MAX_METADATA_BYTES = 32L * 1024 * 1024

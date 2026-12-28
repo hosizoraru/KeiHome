@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.IBinder
 import android.os.Parcel
@@ -15,9 +16,10 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
 import org.json.JSONObject
+import os.kei.hyper.home.status.IconPackImportProtocol
 
 /**
- * Verified client transport for Themes' private `ThemePCService` bridge (`IThemePCService` +
+ * Verified client transport for Themes' private import bridge (`IThemePCService` +
  * `GRANT_DESCRIPTOR` extensions). Runs exclusively on a system_server worker thread.
  */
 internal object ThemePcBridge {
@@ -34,20 +36,56 @@ internal object ThemePcBridge {
   private val EMPTY_DELAYS_MS = longArrayOf()
 
   fun verifyInstalledContract(context: Context) {
-    val info = context.packageManager.getPackageInfo(THEMES_PACKAGE, 0)
-    val app = info.applicationInfo
+    resolveBridgeService(context)
+  }
+
+  private fun resolveBridgeService(context: Context): ComponentName {
+    val pkg = context.packageManager.getPackageInfo(THEMES_PACKAGE, 0)
+    val app = pkg.applicationInfo
       ?: throw UnsupportedContract("Themes application info unavailable", retryable = false)
     if (app.uid < 0 ||
       app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) {
       throw UnsupportedContract("Themes system application identity unavailable", retryable = false)
     }
-    val service = context.packageManager.getServiceInfo(
-      ComponentName(THEMES_PACKAGE, "$THEMES_PACKAGE.service.ThemePCService"),
-      0,
+    val pm = context.packageManager
+    fun component(name: String) = ComponentName(THEMES_PACKAGE, name)
+    val flags = PackageManager.MATCH_DISABLED_COMPONENTS
+    val name = selectBridgeService(
+      cnDetailPresent = {
+        try {
+          pm.getActivityInfo(component(IconPackImportProtocol.THEME_DETAIL_ACTIVITY), flags)
+          true
+        } catch (_: PackageManager.NameNotFoundException) { false }
+      },
+      service = { name ->
+        val target = component(name)
+        try {
+          val info = pm.getServiceInfo(target, flags)
+          val enabled = when (pm.getComponentEnabledSetting(target)) {
+            PackageManager.COMPONENT_ENABLED_STATE_DEFAULT -> info.isEnabled
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED -> app.enabled
+            else -> false
+          }
+          ServiceCapability(info.exported && enabled && info.applicationInfo.uid == app.uid, info.permission)
+        } catch (_: PackageManager.NameNotFoundException) { null }
+      },
     )
-    if (!service.exported || service.applicationInfo.uid != app.uid) {
-      throw UnsupportedContract("Native PC service identity mismatch", retryable = false)
+    return component(name)
+  }
+
+  internal data class ServiceCapability(val available: Boolean, val permission: String?)
+
+  internal fun selectBridgeService(cnDetailPresent: () -> Boolean, service: (String) -> ServiceCapability?): String {
+    val pc = ThemeIconImportRuntime.SERVICE_CLASS
+    service(pc)?.let {
+      if (!it.available) throw UnsupportedContract("Unavailable $pc", false)
+      return pc
     }
+    if (cnDetailPresent()) throw UnsupportedContract("Missing $pc on CN Themes", false)
+    val global = IconPackImportProtocol.GLOBAL_THEME_SERVICE
+    val host = service(global)
+    if (host?.available != true || host.permission != null) throw UnsupportedContract("Unavailable $global", false)
+    return global
   }
 
   fun <T> withNativeImporter(
@@ -118,7 +156,7 @@ internal object ThemePcBridge {
     // Intent data participates in Android's binding cache key. A new request must not reuse a
     // guarded Binder from a retired Themes module generation.
     val intent = Intent(ThemeIconImportRuntime.PRIVATE_ACTION)
-      .setComponent(ComponentName(THEMES_PACKAGE, "$THEMES_PACKAGE.service.ThemePCService"))
+      .setComponent(resolveBridgeService(context))
       .setData(Uri.parse("keihome-icon-import://bridge/${UUID.randomUUID()}"))
     var attempted = false
     try {

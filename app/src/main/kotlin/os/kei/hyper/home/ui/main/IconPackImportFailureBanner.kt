@@ -234,7 +234,7 @@ internal fun openSystemThemesIcons(context: Context) {
     .putExtra(IconPackImportProtocol.EXTRA_RESOURCE_CODE, IconPackImportProtocol.RESOURCE_CODE_ICONS)
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
   val launcher = pm.getLaunchIntentForPackage(themes)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-  for (intent in listOfNotNull(padIntent, iconsTab, launcher)) {
+  for (intent in listOfNotNull(padIntent, iconsTab.takeUnless { IconPackImportProtocol.isGlobalLegacyThemes(pm) }, launcher)) {
     try {
       context.startActivity(intent)
       return

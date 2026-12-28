@@ -437,6 +437,39 @@ void TestSyntheticRejections() {
             profile, reinterpret_cast<const uint8_t*>(kBridgeTemplateWords),
             sizeof(kBridgeTemplateWords), built));
     }
+
+    // 7. Home 1052 first-named-param layout: 1 intervening `movz x2, #0` between
+    //    `add x3, x22, #0x20` and `stur x3, [x29, #-0x28]`, plus negative gap tests.
+    {
+        SyntheticImage syn = BuildSynthetic(-40, -16);
+        syn.words[(syn.apply_off + 0x40) / 4] = EncodeAddX22_20(3);
+        syn.words[(syn.apply_off + 0x44) / 4] = 0xd2800002u; // movz x2, #0
+        syn.words[(syn.apply_off + 0x48) / 4] = EncodeSturFp(3, -40);
+        IconHighlightRange ranges[2]{};
+        IconHighlightImage img = syn.View(ranges);
+        RecentsWhiteBackingProfile profile{};
+        assert(ResolveRecentsWhiteBacking(img, &profile));
+        assert(VerifyRecentsWhiteBackingTarget(img, profile));
+        assert(profile.white_backing_slot == -40);
+        uint8_t built[kRecentsWhiteBackingBridgeSize]{};
+        assert(BuildRecentsWhiteBackingBridge(
+            profile, reinterpret_cast<const uint8_t*>(kBridgeTemplateWords),
+            sizeof(kBridgeTemplateWords), built));
+        constexpr uint64_t kNull = 0x7700000000ull;
+        const auto sim = SimulateBuiltBridge(
+            built, profile.recents_return, kNull, kNull + 0x20u, kNull, -16, -40);
+        assert(sim.wb_slot_val == kNull + 0x30u && sim.last_slot_val == kNull);
+
+        // Intervening `movz x29, #0` (clobbers FP) must be rejected.
+        syn.words[(syn.apply_off + 0x44) / 4] = 0xd280001du;
+        assert(!ResolveRecentsWhiteBacking(syn.View(ranges), &profile));
+        // Intervening `movz x3, #0` (clobbers xD) must be rejected.
+        syn.words[(syn.apply_off + 0x44) / 4] = 0xd2800003u;
+        assert(!ResolveRecentsWhiteBacking(syn.View(ranges), &profile));
+        // Intervening branch must be rejected.
+        syn.words[(syn.apply_off + 0x44) / 4] = EncodeBne(syn.apply_off + 0x44, syn.apply_off + 0x60);
+        assert(!ResolveRecentsWhiteBacking(syn.View(ranges), &profile));
+    }
 }
 
 void TestRealElfIfProvided(const char* lib_path, uint64_t gt_apply, uint64_t gt_recents,

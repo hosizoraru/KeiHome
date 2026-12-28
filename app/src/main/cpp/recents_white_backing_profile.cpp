@@ -191,15 +191,31 @@ bool MatchApplyStyleAt(const IconHighlightImage& image, size_t start, ApplyStyle
         }
     }
 
-    // 3. Unique default `whiteBacking = true` (`add xD, x22, #0x20; stur xD, [x29, #wb_slot]`).
+    // 3. Unique default `whiteBacking = true`:
+    //    `add xD, x22, #0x20; [movz xK, #imm]; stur xD, [x29, #wb_slot]`.
+    //    When `whiteBacking` is not the final named parameter (e.g. Home 1052
+    //    moves it to the first named slot `-0x28`), Dart emits `movz x2, #0`
+    //    between loading `true` and storing to the frame slot. Keep the outer
+    //    `at + 8 <= first_bl - 8` bound so final-slot layouts stay matched.
     size_t wb_hits = 0;
     int32_t wb_slot = 0;
     for (size_t at = start + 4 * 4; at + 8 <= first_bl - 8; at += 4) {
         uint32_t w0 = 0, w1 = 0;
         memcpy(&w0, image.base + at, 4);
         memcpy(&w1, image.base + at + 4, 4);
-        if (IsAddXX22_20(w0) && IsSturXFp(w1) && RegRt(w1) == RegRt(w0)) {
-            const int32_t slot = Simm9(w1);
+        if (!IsAddXX22_20(w0)) continue;
+        uint32_t store = 0;
+        if (IsSturXFp(w1) && RegRt(w1) == RegRt(w0)) {
+            store = w1;
+        } else if (at + 12 <= first_bl - 8 &&
+                   (w1 & 0xffe00000u) == 0xd2800000u &&
+                   RegRt(w1) < 16u && RegRt(w1) != RegRt(w0)) {
+            uint32_t w2 = 0;
+            memcpy(&w2, image.base + at + 8, 4);
+            if (IsSturXFp(w2) && RegRt(w2) == RegRt(w0)) store = w2;
+        }
+        if (store != 0) {
+            const int32_t slot = Simm9(store);
             if (slot >= 0 || (slot & 7) != 0) return false;
             wb_slot = slot;
             ++wb_hits;

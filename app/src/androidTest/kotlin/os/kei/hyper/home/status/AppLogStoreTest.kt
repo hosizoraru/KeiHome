@@ -14,8 +14,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import os.kei.hyper.home.BuildConfig
-import os.kei.hyper.home.data.MIUI_HOME_PACKAGE
-import os.kei.hyper.home.data.SupportedLaunchers
 
 @RunWith(AndroidJUnit4::class)
 class AppLogStoreTest {
@@ -50,18 +48,29 @@ class AppLogStoreTest {
           assertTrue(environment.contains("system.build.incremental=${Build.VERSION.INCREMENTAL}\n"))
           val pm = context.packageManager
           val candidates = listOf("com.miui.home", "com.mi.android.globallauncher")
-          val sysMask = android.content.pm.ApplicationInfo.FLAG_SYSTEM or
-            android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
-          fun isValidSystem(pkg: String): Boolean = try {
+          val isReadOnlySystem: (android.content.pm.ApplicationInfo) -> Boolean = { a ->
+            a.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 &&
+              a.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP == 0
+          }
+          fun signer(pkg: String): String? {
+            val flags = android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES
+            val cert = pm.getPackageInfo(pkg, android.content.pm.PackageManager.PackageInfoFlags.of(flags.toLong()))
+              .signingInfo?.apkContentsSigners?.singleOrNull() ?: return null
+            return java.security.MessageDigest.getInstance("SHA-256").digest(cert.toByteArray()).toHexString()
+          }
+          fun isTrustedLauncher(pkg: String): Boolean = try {
             val a = pm.getApplicationInfo(pkg, android.content.pm.PackageManager.ApplicationInfoFlags.of(0))
-            a.flags and sysMask != 0 && a.flags and android.content.pm.ApplicationInfo.FLAG_INSTALLED != 0 && a.enabled
+            a.flags and android.content.pm.ApplicationInfo.FLAG_INSTALLED != 0 && a.enabled &&
+              (isReadOnlySystem(a) || signer(pkg)?.let {
+                it == "c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025" || it == signer("android")
+              } == true)
           } catch (_: Exception) { false }
           val homePkg = pm.resolveActivity(
             android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME),
             android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
           )?.activityInfo?.packageName
-          val expectedLauncher = homePkg?.takeIf { it in candidates && isValidSystem(it) }
-            ?: candidates.firstOrNull(::isValidSystem)
+          val expectedLauncher = homePkg?.takeIf { it in candidates && isTrustedLauncher(it) }
+            ?: candidates.firstOrNull(::isTrustedLauncher)
             ?: "com.miui.home"
           assertTrue(environment.contains("launcher.package=$expectedLauncher\n"))
           assertTrue(environment.contains("module.versionName=${BuildConfig.VERSION_NAME}\n"))

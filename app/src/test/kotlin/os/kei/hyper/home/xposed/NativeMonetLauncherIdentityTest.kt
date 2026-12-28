@@ -36,4 +36,16 @@ class NativeMonetLauncherIdentityTest {
       assertFalse(matches("${(SUPPORTED_LAUNCHER_PACKAGES - name).single()}\u0000"))
     }
   }
+
+  @Test fun switchingHomeReversesWhichTrustedCallerIsDormantForThatUser() {
+    val cn = MIUI_HOME_PACKAGE
+    val global = POCO_LAUNCHER_PACKAGE
+    val installed = mapOf(cn to 1012345, global to 1012346)
+    for ((home, uid) in installed) {
+      val siblingUid = installed.values.single { it != uid }
+      assertEquals(home, NativeMonetLauncherIdentity.select(10, home, uid, null, installed::get)?.packageName)
+      assertNull(NativeMonetLauncherIdentity.select(10, home, siblingUid, null, installed::get))
+      assertNull(NativeMonetLauncherIdentity.select(10, home, uid, null) { null })
+    }
+  }
 }

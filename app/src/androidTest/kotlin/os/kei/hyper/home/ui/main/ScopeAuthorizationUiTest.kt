@@ -148,12 +148,31 @@ class ScopeAuthorizationUiTest {
     val supportedLaunchers = setOf("com.miui.home", "com.mi.android.globallauncher")
     val systemMask = android.content.pm.ApplicationInfo.FLAG_SYSTEM or
       android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+    fun singleSignerSha256(pkg: String): ByteArray? = try {
+      val signers = app.packageManager.getPackageInfo(
+        pkg, android.content.pm.PackageManager.PackageInfoFlags.of(
+          android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES.toLong(),
+        ),
+      ).signingInfo?.apkContentsSigners
+      if (signers?.size == 1) java.security.MessageDigest.getInstance("SHA-256").digest(signers[0].toByteArray())
+      else null
+    } catch (_: Exception) { null }
+    val platformDigest = singleSignerSha256("android")
+    val xiaomiDigest = "c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025"
+      .chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+    fun trustedLauncher(name: String, appInfo: android.content.pm.ApplicationInfo?): Boolean {
+      if (appInfo == null || appInfo.flags and android.content.pm.ApplicationInfo.FLAG_INSTALLED == 0 || !appInfo.enabled) {
+        return false
+      }
+      if (appInfo.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0 &&
+          appInfo.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP == 0) return true
+      val digest = singleSignerSha256(name) ?: return false
+      return digest.contentEquals(xiaomiDigest) || (platformDigest != null && digest.contentEquals(platformDigest))
+    }
     for (name in declared.filterNot { it == "system" }) {
       val expected = try {
         val info = app.packageManager.getPackageInfo(name, 0)
-        val appInfo = info.applicationInfo
-        if (name in supportedLaunchers && (appInfo == null || appInfo.flags and systemMask == 0 ||
-            appInfo.flags and android.content.pm.ApplicationInfo.FLAG_INSTALLED == 0 || !appInfo.enabled)) {
+        if (name in supportedLaunchers && !trustedLauncher(name, info.applicationInfo)) {
           ScopeTargetVersion(null, null)
         } else {
           ScopeTargetVersion(info.versionName?.trim()?.takeIf(String::isNotEmpty), info.longVersionCode)

@@ -45,7 +45,7 @@ internal class IconPackImportMonitor(
   /** Themes replaced the archive after the transition; Home must reload icons in place. */
   private val onAppearanceReplaced: () -> Unit = {},
   /** Ends Home's process for a user so a new engine reads every icon; returns a status. */
-  private val onLauncherRebuild: (userId: Int, stillDue: () -> Boolean) -> String = { _, _ -> "unavailable" },
+  private val onLauncherRebuild: (target: NativeMonetLauncherIdentity, stillDue: () -> Boolean) -> String = { _, _ -> "unavailable" },
   /** Prunes stale system_server DRM registrations after Themes deletes superseded icon packs. */
   private val onPruneConvertedRegistrations: (
     deletedLocalIds: Set<String>,
@@ -141,13 +141,14 @@ internal class IconPackImportMonitor(
       if (closed || !rebuild.pending) return@Runnable
       try {
         val user = NativeMonetPlatformMembers.currentUser.invoke(null) as Int
+        val target = checkNotNull(NativeMonetLauncherIdentity.forUser(base, user)) { "No verified launcher" }
         val restore = if (interactive()) null else try {
-          LauncherTaskReturn.capture(base, user)
+          LauncherTaskReturn.capture(base, user, target.packageName)
         } catch (failure: Exception) {
           onAppearanceStatus("Home task unavailable: ${failure.javaClass.simpleName}")
           null
         }
-        val status = onLauncherRebuild(user) {
+        val status = onLauncherRebuild(target) {
           !closed && rebuild.due(interactive())
         }
         if (!status.startsWith("restarted")) rebuild.retry()

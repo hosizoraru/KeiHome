@@ -3,13 +3,13 @@ package os.kei.hyper.home.xposed
 import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.os.IBinder
 import android.os.SystemClock
 import android.util.Log
+import os.kei.hyper.home.data.SupportedLaunchers
 import os.kei.hyper.home.status.AppearanceRefreshResult
 import os.kei.hyper.home.status.DesktopAppearanceAction
 import os.kei.hyper.home.status.DesktopAppearanceDiagnostics
@@ -36,10 +36,8 @@ internal object DesktopAppearanceTools {
         if (port == null) AppearanceRefreshResult.UNSUPPORTED else DesktopAppearanceRefresh.run(port, isCurrent)
       }
     } else null
-    val home = runCatching {
-      context.packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
-        PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
-    }.getOrNull()
+    val userContext = NativeMonetPlatformMembers.forUser(context, request.userId)
+    val home = SupportedLaunchers.resolveActive(userContext)
     val service = runCatching {
       context.packageManager.resolveService(
         Intent("android.service.wallpaper.WallPaperControllerService").setPackage("com.miui.miwallpaper"), 0)
@@ -53,7 +51,7 @@ internal object DesktopAppearanceTools {
     val homeListenerCount = wallpaperSnapshot?.homeListenerCount
     val homeDark = if (home == null) null else DesktopAppearanceDiagnostics.homeDarkIcons(
       dump("window", arrayOf("windows"), diagnostic), request.userId, home)
-    val homeInfo = home?.let { runCatching { context.packageManager.getPackageInfo(it, 0) }.getOrNull() }
+    val homeInfo = home?.let { runCatching { userContext.packageManager.getPackageInfo(it, 0) }.getOrNull() }
     val wallpaperInfo = runCatching { context.packageManager.getPackageInfo("com.miui.miwallpaper", 0) }.getOrNull()
     diagnostic("appearance snapshot region=$dark subscription=$subscribed listeners=$homeListenerCount " +
       "homeDark=$homeDark selfHeal=$wallpaperReconnectActive wallpaperService=${service != null}")

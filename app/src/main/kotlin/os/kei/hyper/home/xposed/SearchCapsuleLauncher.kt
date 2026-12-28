@@ -8,6 +8,7 @@ import android.util.Log
 import os.kei.hyper.home.data.SearchCapsuleChoice
 import os.kei.hyper.home.data.SearchCapsuleMode
 import os.kei.hyper.home.data.SearchCapsulePreferences
+import os.kei.hyper.home.data.SupportedLaunchers
 
 /**
  * Launches the user-selected search action from `system_server` in the foreground user's context
@@ -58,7 +59,7 @@ internal object SearchCapsuleLauncher {
     try {
       for ((label, intent) in candidates) {
         val resolved = runCatching { intent.resolveActivity(pm) }.getOrNull() ?: continue
-        if (resolved.packageName == "com.miui.home") continue
+        if (SupportedLaunchers.isSupported(resolved.packageName)) continue
         try {
           userContext.startActivity(intent)
           log(Log.INFO, "Search capsule launched $label (${resolved.packageName}) for user=$userId")

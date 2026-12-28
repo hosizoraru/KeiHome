@@ -491,7 +491,7 @@ internal class NativeMonetClient {
           !parked.lease.closed && !parked.lease.peerClosed()
         ) {
           try {
-            return exchangeOnLease(parked.lease, target, parked)
+            return exchangeOnLease(parked.lease, parked)
           } catch (rejected: LegacyPadDockOptionsRejectedException) {
             recordLegacyPadDockStripMask(parked.lease.process, rejected.nextStripMask)
             checkActive()
@@ -513,9 +513,10 @@ internal class NativeMonetClient {
       while (true) {
         stage = "native Binder endpoint"
         val acquireDeadline = if (connected.count == 0L) deadline else connectDeadline
-        val acquired = NativeMonetSocketBroker.take(target, acquireDeadline)
+        val acquired = NativeMonetSocketBroker.take(target.userId, acquireDeadline)
         try {
-          return exchangeOnLease(acquired, target, null)
+          // A different supported launcher may have connected while we waited.
+          return exchangeOnLease(acquired, null)
         } catch (rejected: LegacyPadDockOptionsRejectedException) {
           recordLegacyPadDockStripMask(acquired.process, rejected.nextStripMask)
           if (++downgrades > 3) throw rejected
@@ -527,7 +528,6 @@ internal class NativeMonetClient {
 
     private fun exchangeOnLease(
       acquired: NativeMonetSocketBroker.Lease,
-      target: NativeMonetLauncherIdentity,
       parked: PersistentSession?,
     ): Boolean {
       var activeIo = false
@@ -551,13 +551,14 @@ internal class NativeMonetClient {
         val onUnsupportedCapability = { unsupportedCapability = true }
         val accepted = if (parked == null) {
           stage = "broker peer identity"
+          val resolved = NativeMonetLauncherIdentity.resolve(context)
           val peer = connection.peerCredentials
-          if (peer.uid != Process.SYSTEM_UID || peer.pid != Process.myPid() || acquired.target != target) {
+          if (peer.uid != Process.SYSTEM_UID || peer.pid != Process.myPid() || acquired.target != resolved) {
             failure = "broker peer rejected: socketpair creator or registered launcher mismatch"
             return false
           }
           stage = "native greeting/policy ACK"
-          NativeMonetProtocol.exchange(connection.inputStream, connection.outputStream, target.uid,
+          NativeMonetProtocol.exchange(connection.inputStream, connection.outputStream, resolved.uid,
             acquired.target.uid, request, beforeIo, isCurrent, onFailure, ::markWriteAttempt,
             command.readinessCapability, { greeting = NativeMonetGreeting(acquired.process, it, acquired.profileVersion) },
             command.allowDockOnlyGlassFallback, legacyPadDockStripMask, onEffectivePadDock,

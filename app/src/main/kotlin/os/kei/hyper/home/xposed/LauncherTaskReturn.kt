@@ -4,8 +4,10 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.view.Display
+import os.kei.hyper.home.data.SupportedLaunchers
 
 /** Rebuilding Home can remove its root task and uncover the app behind it while asleep. */
 internal data class LauncherTask(val id: Int, val user: Int, val home: Boolean)
@@ -39,11 +41,12 @@ internal class LauncherTaskReturn private constructor(
   private val context: Context,
   private val manager: ActivityManager,
   private val user: Int,
+  private val targetLauncherPackage: String,
   private val before: List<LauncherTask>,
 ) {
   @SuppressLint("MissingPermission") // Lint checks the APK manifest, not the system_server identity checked below.
   fun restoreIfUncovered(stillAsleep: () -> Boolean): HomeRestoreOutcome {
-    val (outcome, id) = replacementHomeState(before, snapshot(manager), user)
+    val (outcome, id) = replacementHomeState(before, snapshot(manager, targetLauncherPackage), user)
     if (outcome != HomeRestoreOutcome.RESTORED || id == null) return outcome
     // Only the system_server monitor may restore tasks. The app requests no task permission.
     if (context.checkSelfPermission(Manifest.permission.REORDER_TASKS) != PackageManager.PERMISSION_GRANTED) {
@@ -55,15 +58,15 @@ internal class LauncherTaskReturn private constructor(
   }
 
   companion object {
-    fun capture(context: Context, user: Int): LauncherTaskReturn? {
+    fun capture(context: Context, user: Int, targetLauncherPackage: String): LauncherTaskReturn? {
       val manager = context.getSystemService(ActivityManager::class.java) ?: return null
-      val before = snapshot(manager)
+      val before = snapshot(manager, targetLauncherPackage)
       if (before.firstOrNull()?.home != true || before.size < 2) return null
-      return LauncherTaskReturn(context, manager, user, before)
+      return LauncherTaskReturn(context, manager, user, targetLauncherPackage, before)
     }
 
     // Read only on a pending screen-off rebuild. Unsupported framework fields skip restoration.
-    private fun snapshot(manager: ActivityManager): List<LauncherTask> {
+    private fun snapshot(manager: ActivityManager, targetLauncherPackage: String): List<LauncherTask> {
       val type = ActivityManager.RunningTaskInfo::class.java
       val display = type.getField("displayId")
       val user = type.getField("userId")
@@ -71,9 +74,20 @@ internal class LauncherTaskReturn private constructor(
         display.getInt(it) == Display.DEFAULT_DISPLAY
       }.map {
         val top = it.topActivity
-        LauncherTask(it.taskId, user.getInt(it), top?.packageName == SYSTEM_LAUNCHER_PACKAGE &&
-          top.className == SYSTEM_LAUNCHER_HOME_ACTIVITY && it.baseActivity == top)
+        LauncherTask(it.taskId, user.getInt(it), it.baseActivity == top &&
+          isLauncherHome(targetLauncherPackage, top?.packageName, top?.className,
+            it.topInfo()?.applicationInfo?.let(SupportedLaunchers::isSystemApp)))
       }
     }
   }
 }
+
+private val topInfoField = runCatching {
+  ActivityManager.RunningTaskInfo::class.java.getField("topActivityInfo")
+}.getOrNull()
+
+internal fun ActivityManager.RunningTaskInfo.topInfo(): ActivityInfo? = topInfoField?.get(this) as? ActivityInfo
+
+internal fun isLauncherHome(target: String, name: String?, activity: String?, system: Boolean?): Boolean =
+  SupportedLaunchers.isSupported(target) && target == name &&
+    activity == SYSTEM_LAUNCHER_HOME_ACTIVITY && system != false

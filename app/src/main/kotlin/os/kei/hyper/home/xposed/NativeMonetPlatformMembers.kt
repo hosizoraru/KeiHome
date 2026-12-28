@@ -2,7 +2,6 @@ package os.kei.hyper.home.xposed
 
 import android.app.ActivityManager
 import android.content.Context
-import android.content.pm.PackageManager
 import android.net.LocalSocket
 import android.os.UserHandle
 import java.io.FileDescriptor
@@ -13,10 +12,11 @@ internal object NativeMonetPlatformMembers {
   val configuration by lazy { Class.forName("android.app.IActivityManager").getMethod("getConfiguration") }
   val currentUser by lazy { ActivityManager::class.java.getMethod("getCurrentUser") }
   val contextUser by lazy { Context::class.java.getMethod("getUserId") }
-  val packageUid by lazy {
-    PackageManager::class.java.getMethod("getPackageUidAsUser", String::class.java,
-      Int::class.javaPrimitiveType, Int::class.javaPrimitiveType)
-  }
+
+  fun forUser(context: Context, user: Int): Context =
+    if (contextUser.invoke(context) == user) context
+    else userContext.invoke(context, userHandle.invoke(null, user), 0) as Context
+
   val socketConstructor by lazy {
     LocalSocket::class.java.getConstructor(FileDescriptor::class.java)
   }

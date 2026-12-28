@@ -21,8 +21,11 @@ import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import os.kei.hyper.home.data.SUPPORTED_LAUNCHER_PACKAGES
+import os.kei.hyper.home.data.SupportedLaunchers
 
 internal data class ChannelState(
+  val target: NativeMonetLauncherIdentity,
   val process: NativeMonetProcessIdentity,
   val profileVersion: Int,
   val resyncEpoch: Long,
@@ -145,13 +148,13 @@ internal object NativeMonetSocketBroker {
       // Capture the kernel caller BEFORE clearing identity for PackageManager/current-user reads.
       val token = Binder.clearCallingIdentity()
       try {
-        val target = NativeMonetLauncherIdentity.resolve(owner.context, requireContextUser = false)
+        val target = NativeMonetLauncherIdentity.resolve(owner.context, callerUid)
         // Request admission already checked the captured caller PID against the broker PID.
         require(callerUid == target.uid) {
           "caller is not the foreground launcher"
         }
-        val process = NativeMonetProcessIdentity.read(callerPid, callerUid)
-        if (NativeMonetLauncherIdentity.resolve(owner.context, false) != target) {
+        val process = NativeMonetProcessIdentity.read(callerPid, callerUid, target.packageName)
+        if (NativeMonetLauncherIdentity.resolveOrNull(owner.context, target.uid) != target) {
           synchronized(lock) {
             lastOutcome = BrokerOutcome("foreground user changed", System.nanoTime())
           }
@@ -162,6 +165,10 @@ internal object NativeMonetSocketBroker {
         // An idle parked persistent lease whose peer already closed (e.g. after deep sleep) is dead
         // and must be replaced immediately instead of returning STATUS_BUSY and triggering backoff.
         val previousDead = previous?.let { (!it.borrowed || it.isIdle()) && it.peerClosed() } ?: false
+        val sameUserOtherLauncher = previous != null && !previous.closed && !previousDead &&
+          previous.target.userId == target.userId && previous.target.packageName != target.packageName
+        val allowCrossPackagePreempt = !sameUserOtherLauncher ||
+          NativeMonetLauncherIdentity.isDefaultHome(owner.context, target)
         val ticket = Any()
         val admission = synchronized(lock) {
           when {
@@ -173,6 +180,7 @@ internal object NativeMonetSocketBroker {
               lastOutcome = BrokerOutcome("broker busy", System.nanoTime())
               STATUS_BUSY
             }
+            !allowCrossPackagePreempt -> STATUS_REJECTED
             previous != null && previous.target == target && previous.process == process &&
               !previous.closed && !previousDead && (previous.borrowed || System.nanoTime() < previous.expiresAt) -> {
               lastOutcome = BrokerOutcome("broker busy", System.nanoTime())
@@ -238,10 +246,10 @@ internal object NativeMonetSocketBroker {
         ?: return replyStatus(reply, STATUS_INACTIVE)
       val token = Binder.clearCallingIdentity()
       try {
-        val target = NativeMonetLauncherIdentity.resolve(ownerContext, requireContextUser = false)
+        val target = NativeMonetLauncherIdentity.resolve(ownerContext, callerUid)
         require(callerUid == target.uid) { "bootstrap caller is not the foreground launcher" }
-        NativeMonetProcessIdentity.read(callerPid, callerUid)
-        if (NativeMonetLauncherIdentity.resolve(ownerContext, false) != target) {
+        NativeMonetProcessIdentity.read(callerPid, callerUid, target.packageName)
+        if (NativeMonetLauncherIdentity.resolveOrNull(ownerContext, target.uid) != target) {
           return replyStatus(reply, STATUS_BUSY)
         }
         val (options, triggerZone) = readOptions() ?: return replyStatus(reply, STATUS_BUSY)
@@ -274,7 +282,7 @@ internal object NativeMonetSocketBroker {
     }
   }
 
-  /** Authenticated Search Capsule launch trigger from com.miui.home; dispatches off-Binder. */
+  /** Authenticated Search Capsule launch trigger from the launcher; dispatches off-Binder. */
   fun onSearchCapsuleTransact(
     data: Parcel,
     reply: Parcel?,
@@ -300,10 +308,12 @@ internal object NativeMonetSocketBroker {
       } ?: return replyStatus(reply, STATUS_INACTIVE)
       val token = Binder.clearCallingIdentity()
       try {
-        val target = NativeMonetLauncherIdentity.resolve(owner.context, requireContextUser = false)
+        val target = NativeMonetLauncherIdentity.resolve(owner.context, callerUid)
         require(callerUid == target.uid) { "search capsule caller is not the foreground launcher" }
-        NativeMonetProcessIdentity.read(callerPid, callerUid)
-        require(NativeMonetLauncherIdentity.resolve(owner.context, false) == target) { "foreground user changed" }
+        NativeMonetProcessIdentity.read(callerPid, callerUid, target.packageName)
+        if (NativeMonetLauncherIdentity.resolveOrNull(owner.context, target.uid) != target) {
+          return replyStatus(reply, STATUS_BUSY)
+        }
         owner.worker.execute {
           try {
             onLaunch(owner.context, target.userId)
@@ -312,6 +322,8 @@ internal object NativeMonetSocketBroker {
           }
         }
         return replyStatus(reply, 0)
+      } catch (_: IOException) {
+        return replyStatus(reply, STATUS_BUSY)
       } finally {
         Binder.restoreCallingIdentity(token)
       }
@@ -355,8 +367,8 @@ internal object NativeMonetSocketBroker {
       synchronized(lock) { owned.add(candidate) }
       // Reauthenticate after allocation. Neither the PID nor the foreground user is pinned
       // across that work, so the earlier /proc and package ownership samples cannot be reused.
-      if (NativeMonetProcessIdentity.read(process.pid, target.uid) != process ||
-        NativeMonetLauncherIdentity.resolve(owner.context, false) != target
+      if (NativeMonetProcessIdentity.read(process.pid, target.uid, target.packageName) != process ||
+        NativeMonetLauncherIdentity.resolveOrNull(owner.context, target.uid) != target
       ) {
         synchronized(lock) {
           lastOutcome = BrokerOutcome("launcher changed during broker allocation", System.nanoTime())
@@ -389,7 +401,7 @@ internal object NativeMonetSocketBroker {
         ) {
           current = candidate
           resyncEpoch = epoch
-          latestChannel = ChannelState(process, profileVersion, epoch)
+          latestChannel = ChannelState(target, process, profileVersion, epoch)
           lastFailure = null
           lastOutcome = BrokerOutcome(null, System.nanoTime())
           lock.notifyAll()
@@ -427,7 +439,7 @@ internal object NativeMonetSocketBroker {
     return true
   }
 
-  fun take(target: NativeMonetLauncherIdentity, deadlineNanos: Long): Lease {
+  fun take(userId: Int, deadlineNanos: Long): Lease {
     while (true) {
       var expired: Lease? = null
       val taken = synchronized(lock) {
@@ -437,7 +449,7 @@ internal object NativeMonetSocketBroker {
         val lease = current
         if (lease != null && !lease.borrowed) {
           // An old user cannot evict a successor endpoint, even when its old request arrives late.
-          if (lease.target != target) throw IOException("broker endpoint belongs to another launcher user")
+          if (lease.target.userId != userId) throw IOException("broker endpoint belongs to another launcher user")
           if (lease.closed || System.nanoTime() >= lease.expiresAt) {
             current = null
             expired = lease
@@ -559,7 +571,7 @@ internal object NativeMonetSocketBroker {
 
     fun isCurrent(context: Context): Boolean = !closed &&
       NativeMonetLauncherIdentity.resolve(context) == target &&
-      NativeMonetProcessIdentity.read(process.pid, target.uid) == process
+      NativeMonetProcessIdentity.read(process.pid, target.uid, target.packageName) == process
 
     internal fun peerClosed(): Boolean {
       if (!beginIo()) return true
@@ -704,30 +716,66 @@ internal object NativeMonetBrokerRequest {
       words[3] == 3 && callerUid >= 0 && callerPid > 0 && callerPid != serverPid
 }
 
-internal data class NativeMonetLauncherIdentity(val userId: Int, val uid: Int) {
+internal data class NativeMonetLauncherIdentity(val userId: Int, val packageName: String, val uid: Int) {
   companion object {
-    private const val PACKAGE = "com.miui.home"
-
-    fun resolve(context: Context, requireContextUser: Boolean = true): NativeMonetLauncherIdentity {
-      val user = NativeMonetPlatformMembers.currentUser.invoke(null) as? Int
-        ?: throw IOException("currentUser=NULL")
-      require(user >= 0) { "currentUser invalid" }
-      if (requireContextUser) {
-        val contextUser = NativeMonetPlatformMembers.contextUser.invoke(context) as? Int
-          ?: throw IOException("contextUser=NULL")
-        require(contextUser == user) { "context user is not foreground user" }
+    fun select(
+      user: Int, home: String?, callerUid: Int?, preferred: NativeMonetLauncherIdentity?,
+      installedUid: (String) -> Int?,
+    ): NativeMonetLauncherIdentity? {
+      fun verified(name: String): NativeMonetLauncherIdentity? {
+        if (!SupportedLaunchers.isSupported(name)) return null
+        val uid = installedUid(name) ?: return null
+        if (uid < 0 || uid / 100_000 != user) return null
+        return NativeMonetLauncherIdentity(user, name, uid)
       }
-      val packages = context.packageManager
-      val uid = NativeMonetPlatformMembers.packageUid
-        .invoke(packages, PACKAGE, 0, user) as? Int
-        ?: throw IOException("launcherUid=NULL")
-      require(uid >= 0 && packages.getPackagesForUid(uid)?.contains(PACKAGE) == true) {
+      // A verified default takes precedence even if the caller owns another launcher.
+      home?.let(::verified)?.let { return it.takeIf { callerUid == null || callerUid == it.uid } }
+      if (callerUid == null && preferred?.userId == user && verified(preferred.packageName) == preferred) {
+        return preferred
+      }
+      return SUPPORTED_LAUNCHER_PACKAGES.firstNotNullOfOrNull { name ->
+        verified(name)?.takeIf { callerUid == null || it.uid == callerUid }
+      }
+    }
+
+    fun isDefaultHome(context: Context, target: NativeMonetLauncherIdentity): Boolean = runCatching {
+      val pm = NativeMonetPlatformMembers.forUser(context, target.userId).packageManager
+      SupportedLaunchers.defaultHome(pm) == target.packageName
+    }.getOrDefault(false)
+
+    fun forUser(context: Context, user: Int, callerUid: Int? = null): NativeMonetLauncherIdentity? {
+      val pm = NativeMonetPlatformMembers.forUser(context, user).packageManager
+      val preferred = if (callerUid == null) NativeMonetSocketBroker.latestChannelState()?.target else null
+      val home = runCatching { SupportedLaunchers.defaultHome(pm) }.getOrNull()
+      val target = select(user, home, callerUid, preferred) {
+        SupportedLaunchers.installedInfo(pm, it)?.uid
+      } ?: return null
+      require(pm.getPackagesForUid(target.uid)?.contains(target.packageName) == true) {
         "launcher UID package ownership rejected"
       }
-      require(NativeMonetPlatformMembers.currentUser.invoke(null) == user) {
-        "foreground user changed"
+      return target
+    }
+
+    fun resolveOrNull(context: Context, callerUid: Int? = null): NativeMonetLauncherIdentity? {
+      val user = NativeMonetPlatformMembers.currentUser.invoke(null) as Int
+      if (user < 0 || (callerUid == null && NativeMonetPlatformMembers.contextUser.invoke(context) != user)) {
+        return null
       }
-      return NativeMonetLauncherIdentity(user, uid)
+      val target = forUser(context, user, callerUid)
+      if (NativeMonetPlatformMembers.currentUser.invoke(null) != user) return null
+      return target
+    }
+
+    fun resolve(context: Context, callerUid: Int? = null): NativeMonetLauncherIdentity {
+      val user = NativeMonetPlatformMembers.currentUser.invoke(null) as Int
+      if (user < 0 || (callerUid == null && NativeMonetPlatformMembers.contextUser.invoke(context) != user)) {
+        throw IOException("context user is not foreground user")
+      }
+      val target = forUser(context, user, callerUid)
+      if (NativeMonetPlatformMembers.currentUser.invoke(null) != user) throw IOException("foreground user changed")
+      if (target != null) return target
+      if (callerUid != null) throw IllegalArgumentException("caller is not an authorized foreground launcher")
+      throw IOException("no matching foreground launcher")
     }
   }
 }
@@ -735,16 +783,20 @@ internal data class NativeMonetLauncherIdentity(val userId: Int, val uid: Int) {
 internal data class NativeMonetProcessIdentity(val pid: Int, val startTicks: Long) {
   companion object {
     private val whitespace = Regex("\\s+")
-    private val launcherCmdline = "com.miui.home\u0000".toByteArray(Charsets.US_ASCII)
+    fun matchesCmdline(input: java.io.InputStream, expectedPackage: String): Boolean {
+      if (!SupportedLaunchers.isSupported(expectedPackage)) return false
+      val expected = "$expectedPackage\u0000".toByteArray(Charsets.US_ASCII)
+      return input.readNBytes(expected.size).contentEquals(expected)
+    }
 
-    fun read(pid: Int, uid: Int): NativeMonetProcessIdentity {
+    fun read(pid: Int, uid: Int, expectedPackage: String): NativeMonetProcessIdentity {
       require(pid > 0) { "invalid launcher PID" }
       val root = File("/proc/$pid")
       val before = startTicks(File(root, "stat").readText())
       val name = File(root, "cmdline").inputStream().use { input ->
-        input.readNBytes(launcherCmdline.size).contentEquals(launcherCmdline)
+        matchesCmdline(input, expectedPackage)
       }
-      require(name) { "caller process is not com.miui.home" }
+      require(name) { "caller process is not $expectedPackage" }
       val ids = File(root, "status").useLines { lines ->
         lines.firstOrNull { it.startsWith("Uid:") }?.substringAfter(':')
           ?.trim()?.split(whitespace)?.mapNotNull(String::toIntOrNull)

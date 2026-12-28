@@ -13,6 +13,7 @@ import android.os.UserManager
 import android.util.Log
 import io.github.libxposed.api.XposedInterface
 import os.kei.hyper.home.BuildConfig
+import os.kei.hyper.home.data.SupportedLaunchers
 import os.kei.hyper.home.iconpack.NativeColorOsDynamicIcon
 import os.kei.hyper.home.status.IconRefreshReceipt
 
@@ -89,16 +90,17 @@ internal class LauncherAppsDispatchCoordinator(
   var lastRefreshReceipt: IconRefreshReceipt? = null
     private set
 
-  /** Home's uid for [LauncherThemePoke]; resolved on a worker, read from the UiMode hook. */
+  /** Published per user by the worker/channel handshake for lock-free reads from the UiMode hook. */
+  private val activeLaunchers = java.util.concurrent.ConcurrentHashMap<Int, ResolvedSystemLauncher>()
   @Volatile
-  var launcherUid: Int = -1
-    private set
+  private var refreshContextHint: Context? = null
 
   val isHooksReady: Boolean
     get() = hooksReady
 
   /** Home's theme sequence may be ahead after a poke; repeat so Home sees a real theme change. */
   private val launcherRepoke = Runnable { pokeLauncher("after icon theme change") }
+  private val launcherRefresh = Runnable { refreshLauncherNow() }
 
   fun attachProfile(resolved: SystemServerProfile) {
     profile = resolved
@@ -116,7 +118,7 @@ internal class LauncherAppsDispatchCoordinator(
 
   /**
    * Lazily recovers `LauncherAppsImpl` after cold boot: `onSystemServerStarting` runs before
-   * `SystemServer.startOtherServices` publishes `LauncherAppsServiceInternal`, while `com.miui.home`
+   * `SystemServer.startOtherServices` publishes `LauncherAppsServiceInternal`, while the launcher
    * loads `libapp.so` and requests Pad Dock bootstrap before registering its `LauncherApps` callback.
    */
   fun recoverServiceIfMissing(loader: ClassLoader): Boolean {
@@ -173,18 +175,48 @@ internal class LauncherAppsDispatchCoordinator(
     }
   }
 
-  fun ensureLauncherUid(context: Context) {
-    if (launcherUid < 0) {
-      launcherUid = try {
-        context.packageManager.getPackageUid(LauncherThemePoke.LAUNCHER, 0)
-      } catch (_: Exception) {
-        -1
-      }
+  fun recordActiveLauncher(target: NativeMonetLauncherIdentity?) {
+    if (target != null) {
+      activeLaunchers[target.userId] = ResolvedSystemLauncher(target.packageName, target.uid % PER_USER_RANGE)
     }
   }
 
+  private fun refreshLauncherNow() {
+    val base = refreshContextHint ?: resolveActiveContext() ?: resolveSystemContextIfReady() ?: return
+    try {
+      val user = NativeMonetPlatformMembers.currentUser.invoke(null) as Int
+      val resolved = NativeMonetLauncherIdentity.forUser(base, user)
+      if (resolved != null) {
+        activeLaunchers[user] = ResolvedSystemLauncher(resolved.packageName, resolved.uid % PER_USER_RANGE)
+      } else {
+        activeLaunchers.remove(user)
+      }
+    } catch (failure: Exception) {
+      logFailure("could not resolve launcher", failure)
+    }
+  }
+
+  fun refreshLauncher(context: Context? = null) {
+    if (context != null) refreshContextHint = context
+    synchronized(lock) {
+      worker.currentHandlerLocked()?.let { queue ->
+        queue.removeCallbacks(launcherRefresh)
+        queue.postAtFrontOfQueue(launcherRefresh)
+        return
+      }
+    }
+    worker.post(launcherRefresh)
+  }
+
   fun pokeLauncher(reason: String): Boolean = try {
-    val result = LauncherThemePoke.poke(launcherUid)
+    val user = NativeMonetPlatformMembers.currentUser.invoke(null) as Int
+    val launcher = activeLaunchers[user]
+    val result = if (launcher == null) {
+      refreshLauncher()
+      "no-launcher-uid"
+    } else {
+      LauncherThemePoke.poke(launcher.packageName, user * PER_USER_RANGE + launcher.appId)
+    }
     xposed.log(Log.INFO, TAG, "Launcher icon theme poke ($reason): $result")
     result.startsWith("sent")
   } catch (failure: Throwable) {
@@ -251,9 +283,11 @@ internal class LauncherAppsDispatchCoordinator(
       pending.replace(IconRefreshRequest(generation, 0))
       onQueued(isNightModeTransition(previous, current))
       worker.currentHandlerLocked()?.let { queue ->
-        // Drop stale refresh work, but keep a queued poke for a real icon-theme change.
+        // Drop stale refresh work, but keep a queued poke or launcher identity refresh.
         val repoke = queue.hasCallbacks(launcherRepoke)
+        val refresh = queue.hasCallbacks(launcherRefresh)
         queue.removeCallbacksAndMessages(null)
+        if (refresh) queue.postAtFrontOfQueue(launcherRefresh)
         if (repoke) queue.post(launcherRepoke)
       }
       postPendingLocked()
@@ -261,6 +295,7 @@ internal class LauncherAppsDispatchCoordinator(
   }
 
   fun schedulePackageRefresh(name: String) {
+    if (SupportedLaunchers.isSupported(name)) refreshLauncher()
     synchronized(lock) {
       if (!lifecycle.retiring && !lifecycle.retired && hooksReady) {
         generations.nextPackageRefresh(name)?.let { pending.replace(IconRefreshRequest(it, 0)) }
@@ -318,7 +353,7 @@ internal class LauncherAppsDispatchCoordinator(
     val isCurrent = { active() && !lifecycle.retiring && !lifecycle.retired }
     if (!isCurrent()) return 0
     val launcherService = service ?: return 0
-    val listeners = profile.snapshotListeners(launcherService, LAUNCHER_PACKAGE) ?: return 0
+    val listeners = profile.snapshotListeners(launcherService, context) ?: return 0
     val launcherApps = context.getSystemService(LauncherApps::class.java) ?: return 0
     val users = context.getSystemService(UserManager::class.java) ?: return 0
     var sent = 0
@@ -407,14 +442,14 @@ internal class LauncherAppsDispatchCoordinator(
     var completed = false
     try {
       val launcherService = service ?: return
-      val listeners = profile.snapshotListeners(launcherService, LAUNCHER_PACKAGE)
+      val context = profile.resolveContext(launcherService) ?: return
+      val listeners = profile.snapshotListeners(launcherService, context)
       if (listeners == null) {
         if (!retryRefresh(request) && refreshCurrent(generation)) {
           xposed.log(Log.WARN, TAG, "Registered launcher listener snapshot unavailable")
         }
         return
       }
-      val context = profile.resolveContext(launcherService) ?: return
       val launcherApps = context.getSystemService(LauncherApps::class.java) ?: return
       val userManager = context.getSystemService(UserManager::class.java) ?: return
       val probe = IconResourceProbeClient(context)
@@ -690,8 +725,10 @@ internal class LauncherAppsDispatchCoordinator(
 
   companion object {
     const val TAG = "KeiHomeIconRefresh"
-    const val LAUNCHER_PACKAGE = "com.miui.home"
     private const val SNAPSHOT_RETRY_MS = 250L
     private const val MAX_SNAPSHOT_RETRIES = 3
   }
 }
+
+private const val PER_USER_RANGE = 100_000
+internal data class ResolvedSystemLauncher(val packageName: String, val appId: Int)

@@ -1,13 +1,14 @@
 package os.kei.hyper.home.xposed
 
-import android.content.pm.ActivityInfo
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.os.Binder
 import android.os.Parcel
 import android.os.Trace
 import android.util.Log
 import io.github.libxposed.api.XposedInterface
+import os.kei.hyper.home.data.SupportedLaunchers
 
 /**
  * Installs all `system_server` hooks into a shared [HookGroup]:
@@ -64,7 +65,7 @@ internal class LauncherActivityConfigHook(
         lifecycle.tryTrackHook({ chain.proceed() }) {
           val result = chain.proceed()
           try {
-            if (chain.getArg(0) == LauncherAppsDispatchCoordinator.LAUNCHER_PACKAGE) {
+            if (SupportedLaunchers.isSupported(chain.getArg(0) as? String)) {
               callbacks.onLauncherListenerRegistered(chain.thisObject)
               callbacks.onStartMonitors()
             }

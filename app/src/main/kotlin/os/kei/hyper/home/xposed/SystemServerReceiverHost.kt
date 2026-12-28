@@ -23,7 +23,7 @@ internal class SystemServerReceiverHost(
   private val lifecycle: IconRefreshReloadLifecycle,
   iconTheme: ActiveIconTheme,
   private val isHooksReady: () -> Boolean,
-  private val launcherUid: () -> Int,
+  private val launcherContext: () -> Context?,
   private val refreshReceipt: () -> IconRefreshReceipt?,
   private val onPokeLauncher: (String) -> Boolean,
   private val onArchiveReplaced: () -> Unit,
@@ -89,7 +89,9 @@ internal class SystemServerReceiverHost(
     notifyLauncher = onNotifyLauncherAppearance,
     notifyIcon = onNotifyIcon,
     restartLauncher = { user, stillDue ->
-      LauncherThemePoke.restart(launcherUid(), user, "KeiHome Dock mode switch", stillDue)
+      launcherContext()?.let { NativeMonetLauncherIdentity.forUser(it, user) }?.let {
+        LauncherThemePoke.restart(it.packageName, it.uid, user, "KeiHome Dock mode switch", stillDue)
+      } ?: "no-launcher-uid"
     },
     wallpaperPreferences = { xposed.getRemotePreferences(WallpaperDimmingPreferences.GROUP) },
     wallpaperSurfaces = { wallpaperSurfaces },
@@ -139,8 +141,8 @@ internal class SystemServerReceiverHost(
     onAppearanceStatus = { message -> xposed.log(Log.INFO, LauncherAppsDispatchCoordinator.TAG, message) },
     onAppearancePrepared = onAppearancePrepared,
     onAppearanceReplaced = onArchiveReplaced,
-    onLauncherRebuild = { user, stillDue ->
-      LauncherThemePoke.restart(launcherUid(), user, "KeiHome fixed-appearance icons", stillDue)
+    onLauncherRebuild = { target, stillDue ->
+      LauncherThemePoke.restart(target.packageName, target.uid, target.userId, "KeiHome fixed-appearance icons", stillDue)
     },
     onPruneConvertedRegistrations = { deletedLocalIds, existingLocalIds, protectedLocalIds ->
       lifecycle.withActiveRuntime {

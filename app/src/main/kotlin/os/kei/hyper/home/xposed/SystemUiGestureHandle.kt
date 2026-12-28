@@ -7,7 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.SharedPreferences
-import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Handler
@@ -23,15 +23,19 @@ import android.view.inspector.WindowInspector
 import io.github.libxposed.api.XposedInterface
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
+import java.util.concurrent.ForkJoinPool
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.data.BILIBILI_PACKAGE
+import os.kei.hyper.home.data.MIUI_HOME_PACKAGE
 import os.kei.hyper.home.data.NavigationBackdropChoice
 import os.kei.hyper.home.data.NavigationBackdropPreferences
+import os.kei.hyper.home.data.SUPPORTED_LAUNCHER_PACKAGES
+import os.kei.hyper.home.data.SupportedLaunchers
 
-internal const val SYSTEM_LAUNCHER_PACKAGE = "com.miui.home"
+internal const val SYSTEM_LAUNCHER_PACKAGE = MIUI_HOME_PACKAGE
 internal const val SYSTEM_LAUNCHER_HOME_ACTIVITY = "com.miui.home.launcher.Launcher"
 
 /**
@@ -55,16 +59,17 @@ internal fun shouldHideGestureHandleOnLauncher(
   topPackageName: String?,
   topActivityClassName: String?,
   imeVisible: Boolean = false,
+  supportedLaunchers: Set<String> = SUPPORTED_LAUNCHER_PACKAGES.toSet(),
 ): Boolean {
   if (!hideEnabled || imeManagedBar || imeVisible) return false
   if (barPackageKnown) {
-    if (foregroundBarPackage != SYSTEM_LAUNCHER_PACKAGE) return false
-    if (topPackageName == SYSTEM_LAUNCHER_PACKAGE && topActivityClassName != null) {
+    if (foregroundBarPackage !in supportedLaunchers) return false
+    if (topPackageName == foregroundBarPackage && topActivityClassName != null) {
       return topActivityClassName == SYSTEM_LAUNCHER_HOME_ACTIVITY
     }
     return true
   }
-  return topPackageName == SYSTEM_LAUNCHER_PACKAGE && topActivityClassName == SYSTEM_LAUNCHER_HOME_ACTIVITY
+  return topPackageName in supportedLaunchers && topActivityClassName == SYSTEM_LAUNCHER_HOME_ACTIVITY
 }
 
 /**
@@ -96,6 +101,7 @@ internal class SystemUiGestureHandleController(
   private var allowedOwner: Boolean? = null
   private var barPackageKnown = false
   private var imeManagedBar = false
+  @Volatile private var verifiedSystemLaunchers: Set<String> = emptySet()
   private var foregroundBarPackage: String? = null
   private var plainHandle: WeakReference<View>? = null
   private var choice: NavigationBackdropChoice? = null
@@ -259,6 +265,7 @@ internal class SystemUiGestureHandleController(
     val wantHide = nextChoice?.hideHandleOnLauncher == true
     val prevHide = hideOnLauncher
     hideOnLauncher = wantHide
+    if (wantHide && !verifiedLoadComplete) scheduleLauncherVerification()
     if (prevHide != wantHide) {
       Log.i(TAG, "Hide gesture handle on launcher preference changed: $prevHide -> $wantHide")
     }
@@ -274,12 +281,56 @@ internal class SystemUiGestureHandleController(
     updateLauncherHideState(forceInvalidate = true)
   }
 
+  @Volatile private var verifyFuture: java.util.concurrent.Future<*>? = null
+  @Volatile private var verifiedLoadComplete = false
+
+  private fun scheduleLauncherVerification() {
+    if (closed || verifiedLoadComplete) return
+    val active = verifyFuture
+    if (active != null && !active.isDone) return
+    verifyFuture = ForkJoinPool.commonPool().submit {
+      if (closed) return@submit
+      val flags = PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong())
+      val found = mutableSetOf<String>()
+      var complete = true
+      for (pkg in SUPPORTED_LAUNCHER_PACKAGES) {
+        if (closed) return@submit
+        try {
+          val info = context.packageManager.getApplicationInfo(pkg, flags)
+          if (SupportedLaunchers.isSystemApp(info)) found += pkg
+        } catch (_: PackageManager.NameNotFoundException) {
+          // Definitive absence.
+        } catch (_: Exception) {
+          complete = false
+        }
+      }
+      if (closed) return@submit
+      if (found.isNotEmpty() || complete) {
+        verifiedSystemLaunchers = verifiedSystemLaunchers + found
+      }
+      if (complete) verifiedLoadComplete = true
+      if (!closed) main.post(launcherHideRunnable)
+    }
+  }
+
   private fun updateLauncherHideState(forceInvalidate: Boolean = false) {
     if (closed) return
+    if (hideOnLauncher && !verifiedLoadComplete) scheduleLauncherVerification()
     val needsTopActivity = hideOnLauncher && !imeManagedBar &&
-      (!barPackageKnown || foregroundBarPackage == SYSTEM_LAUNCHER_PACKAGE)
-    val top = if (needsTopActivity) runCatching { currentTopTask()?.topActivity }.getOrNull() else null
+      (!barPackageKnown || SupportedLaunchers.isSupported(foregroundBarPackage))
+    val task = if (needsTopActivity) runCatching { currentTopTask() }.getOrNull() else null
+    val top = task?.topActivity
+    val candidate = if (barPackageKnown) foregroundBarPackage else top?.packageName
+    val app = task?.topInfo()?.applicationInfo
+    val verified = if (candidate != null && SupportedLaunchers.isSupported(candidate) &&
+      app != null && app.packageName == candidate) {
+      if (SupportedLaunchers.isSystemApp(app)) {
+        if (candidate !in verifiedSystemLaunchers) verifiedSystemLaunchers = verifiedSystemLaunchers + candidate
+        setOf(candidate)
+      } else emptySet()
+    } else verifiedSystemLaunchers
     val nextHidden = shouldHideGestureHandleOnLauncher(
+      supportedLaunchers = verified,
       hideEnabled = hideOnLauncher,
       barPackageKnown = barPackageKnown,
       foregroundBarPackage = foregroundBarPackage,
@@ -308,7 +359,6 @@ internal class SystemUiGestureHandleController(
     } ?: return
     val viewField = runCatching { transitions.getDeclaredField("mView").apply { isAccessible = true } }.getOrNull() ?: return
     val modeField = runCatching { transitions.getDeclaredField("mNavBarMode").apply { isAccessible = true } }.getOrNull() ?: return
-    val activityInfo = runCatching { ActivityManager.RunningTaskInfo::class.java.getField("topActivityInfo") }.getOrNull() ?: return
 
     replace(duration, "keihome.systemui.gesture.contrast.duration", XposedInterface.Hooker { chain ->
       val native = chain.proceed() as Int
@@ -326,7 +376,7 @@ internal class SystemUiGestureHandleController(
         }
         val handle = view.findViewById<View>(handleId) ?: return@runCatching null
         val top = currentTopTask() ?: return@runCatching null
-        val info = activityInfo.get(top) as? ActivityInfo ?: return@runCatching null
+        val info = top.topInfo() ?: return@runCatching null
         if (top.topActivity?.packageName != pkg || info.packageName != pkg ||
           !settings.includes(pkg, info.applicationInfo.uid)) {
           return@runCatching null
@@ -419,8 +469,24 @@ internal class SystemUiGestureHandleController(
     glassOn = false
     hideOnLauncher = false
     hideOnLauncherActive = false
+    val pendingVerify = verifyFuture
+    verifyFuture = null
+    pendingVerify?.cancel(true)
     main.removeCallbacksAndMessages(null)
-    var allClean = true
+    var allClean = pendingVerify == null || pendingVerify.isDone
+    if (!allClean) {
+      allClean = try {
+        pendingVerify?.get(200, TimeUnit.MILLISECONDS)
+        true
+      } catch (_: java.util.concurrent.CancellationException) {
+        true
+      } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        false
+      } catch (_: Exception) {
+        pendingVerify?.isDone == true
+      }
+    }
     if (receiverRegistered) {
       try {
         context.unregisterReceiver(receiver)

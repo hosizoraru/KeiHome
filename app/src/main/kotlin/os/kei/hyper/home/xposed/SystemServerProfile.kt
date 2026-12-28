@@ -12,6 +12,7 @@ import java.lang.reflect.Constructor
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.lang.reflect.Modifier
+import os.kei.hyper.home.data.SupportedLaunchers
 
 internal data class LauncherListener(
   val cookie: Any,
@@ -80,7 +81,7 @@ internal data class SystemServerProfile(
     false
   }
 
-  fun snapshotListeners(launcherService: Any, launcherPackage: String): List<LauncherListener>? {
+  fun snapshotListeners(launcherService: Any, context: Context): List<LauncherListener>? {
     @Suppress("UNCHECKED_CAST")
     val callbacks = listeners.get(launcherService) as? RemoteCallbackList<IInterface>
       ?: return null
@@ -89,13 +90,19 @@ internal data class SystemServerProfile(
     for (entry in entries) {
       val cookie = entry.cookie ?: continue
       if (!cookieClass.isInstance(cookie)) continue
-      if (cookiePackage.get(cookie) != launcherPackage) continue
+      val name = cookiePackage.get(cookie) as? String ?: continue
+      if (!SupportedLaunchers.isSupported(name)) continue
       val owner = cookieUser.get(cookie) as? UserHandle ?: continue
       val uid = cookieUid.getInt(cookie)
       val callbackUser = userId.invoke(
         UserHandle.getUserHandleForUid(uid),
       ) as Int
       if (callbackUser != userId.invoke(owner) as Int) continue
+      val verifiedUid = runCatching {
+        val pm = NativeMonetPlatformMembers.forUser(context, callbackUser).packageManager
+        SupportedLaunchers.installedInfo(pm, name)?.uid
+      }.getOrNull()
+      if (verifiedUid != uid) continue
       val callback = entry.callback as? IInterface ?: continue
       if (!callbackClass.isInstance(callback)) continue
       result += LauncherListener(cookie, owner, callback)

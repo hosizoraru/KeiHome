@@ -50,12 +50,7 @@ internal class LauncherIconRefreshRuntime(
     lifecycle = lifecycle,
     iconTheme = iconTheme,
     isHooksReady = { dispatcher.isHooksReady },
-    launcherUid = {
-      if (dispatcher.launcherUid < 0) {
-        dispatcher.resolveActiveContext()?.let(dispatcher::ensureLauncherUid)
-      }
-      dispatcher.launcherUid
-    },
+    launcherContext = { dispatcher.resolveActiveContext() ?: dispatcher.resolveSystemContextIfReady() },
     refreshReceipt = { dispatcher.lastRefreshReceipt },
     onPokeLauncher = dispatcher::pokeLauncher,
     onArchiveReplaced = ::onArchiveReplaced,
@@ -117,6 +112,8 @@ internal class LauncherIconRefreshRuntime(
           }
 
           override fun onLauncherChannelReady(needsResync: Boolean) {
+            dispatcher.recordActiveLauncher(NativeMonetSocketBroker.latestChannelState()?.target)
+            dispatcher.refreshLauncher()
             receiverHost.monetColorMonitor.onLauncherChannelReady(needsResync)
           }
 
@@ -266,7 +263,7 @@ internal class LauncherIconRefreshRuntime(
       val context = dispatcher.resolveActiveContext()
         ?: (if (allowSystemContextFallback) dispatcher.resolveSystemContextIfReady() else null)
         ?: return
-      dispatcher.ensureLauncherUid(context)
+      dispatcher.refreshLauncher(context)
       receiverHost.startMonitors(context)
     } catch (failure: Throwable) {
       logFailure("could not observe Monet colors", failure)

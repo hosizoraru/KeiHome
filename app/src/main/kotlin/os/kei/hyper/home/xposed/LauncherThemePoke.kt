@@ -19,7 +19,6 @@ import java.util.concurrent.ConcurrentHashMap
  * both, and the caller repeats it after a real icon-theme change ([ahead]) so Home still sees that.
  */
 internal object LauncherThemePoke {
-  const val LAUNCHER = "com.miui.home"
   /** MiuiConfiguration.THEME_FLAG_FREE_HOME_DEPRECATED: no component restarts for it. */
   private const val NO_RESTART_FLAG = 2_097_152L
 
@@ -65,13 +64,13 @@ internal object LauncherThemePoke {
   }
 
   /** Takes the WM global lock. A caller may hold the UiModeManager lock (UiMode -> WM), no WM lock. */
-  fun poke(launcherUid: Int): String {
+  fun poke(packageName: String, launcherUid: Int): String {
     if (launcherUid < 0) return "no-launcher-uid"
     val atms = service
       .invoke(null, "activity_task") ?: return "no-atms"
     val manager = managers[atms.javaClass] ?: managers.computeIfAbsent(atms.javaClass, ::Manager)
     synchronized(manager.lock.get(atms)!!) {
-      val process = manager.lookup.invoke(atms, LAUNCHER, launcherUid) ?: return "no-process"
+      val process = manager.lookup.invoke(atms, packageName, launcherUid) ?: return "no-process"
       val controller = controllers[process.javaClass] ?: controllers.computeIfAbsent(process.javaClass, ::Controller)
       val config = Configuration(controller.configuration.invoke(process) as Configuration)
       val reported = controller.last.get(process) as Configuration
@@ -98,13 +97,12 @@ internal object LauncherThemePoke {
    * `ActivityManagerInternal.killProcess`, which records the exit and allows the restart.
    * Takes the ActivityManager lock; call it from a worker that holds no system lock.
    */
-  fun restart(launcherUid: Int, userId: Int, reason: String, stillDue: () -> Boolean): String {
-    if (launcherUid < 0) return "no-launcher-uid"
-    val uid = userId * PER_USER_RANGE + launcherUid % PER_USER_RANGE
+  fun restart(packageName: String, launcherUid: Int, userId: Int, reason: String, stillDue: () -> Boolean): String {
+    if (launcherUid < 0 || launcherUid / PER_USER_RANGE != userId) return "no-launcher-uid"
     // Service lookups can overlap wake-up. Check immediately before dispatch.
     if (!stillDue()) return "deferred-screen-transition"
-    val killed = killProcess(LAUNCHER, uid, reason) ?: return "no-ami"
-    return if (killed) "restarted uid=$uid" else "no-ams"
+    val killed = killProcess(packageName, launcherUid, reason) ?: return "no-ami"
+    return if (killed) "restarted uid=$launcherUid" else "no-ams"
   }
 
   /**

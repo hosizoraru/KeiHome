@@ -1,121 +1,129 @@
 package os.kei.hyper.home.data
 
-import android.content.SharedPreferences
-import java.lang.reflect.Proxy
 import org.junit.Assert.*
 import org.junit.Test
 import os.kei.hyper.home.ui.main.AppLanguage
 
 class AppDisplayPreferencesTest {
   @Test fun monetDisclosuresDefaultToExpandedAndRestoreIndependently() {
-    val store = Store(legacyValues())
+    val store = FakeSharedPreferences(legacyValues())
     val originalValues = store.values.toMap()
-    val preferences = store.open()
+    val preferences = store.openAppPreferences()
     val defaults = preferences.state.value
     assertEquals(true, defaults.monetPalettesExpanded)
     assertEquals(true, defaults.monetIconColorsExpanded)
     assertEquals(originalValues, store.values)
+    assertEquals(0, store.commits)
+    assertEquals(0, store.applies)
 
     preferences.setMonetPalettesExpanded(false)
     val palettesCollapsed = defaults.copy(monetPalettesExpanded = false)
     assertEquals(palettesCollapsed, preferences.state.value)
-    assertEquals(palettesCollapsed, store.open().state.value)
+    assertEquals(palettesCollapsed, store.openAppPreferences().state.value)
 
     preferences.setMonetIconColorsExpanded(false)
     preferences.setMonetPalettesExpanded(true)
     val iconColorsCollapsed = defaults.copy(monetIconColorsExpanded = false)
     assertEquals(iconColorsCollapsed, preferences.state.value)
-    assertEquals(iconColorsCollapsed, store.open().state.value)
+    assertEquals(iconColorsCollapsed, store.openAppPreferences().state.value)
     assertEquals(originalValues + mapOf("monet_palettes_expanded" to true,
       "monet_icon_colors_expanded" to false), store.values)
   }
 
   @Test fun displayControlsUseDefaultsWithoutMigratingExistingChoices() {
-    val store = Store(legacyValues())
+    val store = FakeSharedPreferences(legacyValues())
     val before = store.values.toMap()
-    val state = store.open().state.value
+    val state = store.openAppPreferences().state.value
 
     assertEquals(100, state.appScalePercent)
     assertEquals(true, state.squircleShapes)
     assertEquals(true, state.scrollEndHaptic)
     assertEquals(AppTopBarBlur.OFF, state.topBarBlur)
     assertEquals(before, store.values)
-    assertEquals(AppTopBarBlur.PROGRESSIVE, Store(mutableMapOf()).open().state.value.topBarBlur)
+    assertEquals(0, store.commits)
+    assertEquals(0, store.applies)
+    assertEquals(AppTopBarBlur.PROGRESSIVE, FakeSharedPreferences().openAppPreferences().state.value.topBarBlur)
   }
 
   @Test fun scaleAndDisabledEffectsRestoreWithOtherAppearancePreferences() {
-    val store = Store(legacyValues())
-    val initial = store.open().state.value
-    val preferences = store.open()
+    val store = FakeSharedPreferences(legacyValues())
+    val initial = store.openAppPreferences().state.value
+    val preferences = store.openAppPreferences()
     preferences.setSquircleShapes(false)
     preferences.setScrollEndHaptic(false)
     preferences.setAppScalePercent(107)
     val expected = initial.copy(squircleShapes = false, scrollEndHaptic = false, appScalePercent = 107)
 
     assertEquals(expected, preferences.state.value)
-    assertEquals(expected, store.open().state.value)
+    assertEquals(expected, store.openAppPreferences().state.value)
   }
 
   @Test fun scaleStaysWithinSupportedRangeWhenRestoredAndSaved() {
-    val store = Store(mutableMapOf("ui_scale_percent" to 70))
-    val preferences = store.open()
+    val store = FakeSharedPreferences(mapOf("ui_scale_percent" to 70))
+    val preferences = store.openAppPreferences()
     assertEquals(80, preferences.state.value.appScalePercent)
     assertEquals(70, store.values["ui_scale_percent"])
 
     preferences.setAppScalePercent(120)
     assertEquals(110, preferences.state.value.appScalePercent)
-    assertEquals(110, store.open().state.value.appScalePercent)
+    assertEquals(110, store.openAppPreferences().state.value.appScalePercent)
   }
 
   @Test fun missingStyleDefaultsToOs4GlassWithoutWritingPreferences() {
     assertEquals(AppNavigationBarStyle.OS4_GLASS, AppPreferencesState().navigationBarStyle)
     for (values in listOf(mutableMapOf<String, Any>(), legacyValues())) {
-      val store = Store(values)
+      val store = FakeSharedPreferences(values)
       val before = store.values.toMap()
 
-      assertEquals(AppNavigationBarStyle.OS4_GLASS, store.open().state.value.navigationBarStyle)
+      assertEquals(AppNavigationBarStyle.OS4_GLASS, store.openAppPreferences().state.value.navigationBarStyle)
       assertEquals(before, store.values)
+      assertEquals(0, store.commits)
+      assertEquals(0, store.applies)
       assertFalse(store.values.containsKey("navigation_bar_style"))
     }
   }
 
   @Test fun bothStylesRestoreWithoutOverwritingOtherPreferences() {
     for (style in AppNavigationBarStyle.entries) {
-      val store = Store(legacyValues().apply { put("navigation_bar_style", style.name) })
+      val store = FakeSharedPreferences(legacyValues().apply { put("navigation_bar_style", style.name) })
       val before = store.values.toMap()
 
-      assertEquals(style, store.open().state.value.navigationBarStyle)
+      assertEquals(style, store.openAppPreferences().state.value.navigationBarStyle)
       assertEquals(before, store.values)
+      assertEquals(0, store.commits)
+      assertEquals(0, store.applies)
     }
   }
 
   @Test fun changesUpdateStateImmediatelyAndPersistAcrossInstancesPreservingOtherKeys() {
-    val store = Store(legacyValues())
+    val store = FakeSharedPreferences(legacyValues())
     val originalValues = store.values.toMap()
-    val originalState = store.open().state.value
-    var preferences = store.open()
+    val originalState = store.openAppPreferences().state.value
+    var preferences = store.openAppPreferences()
 
     for (style in listOf(AppNavigationBarStyle.OS4_GLASS, AppNavigationBarStyle.IOS_LIKE,
         AppNavigationBarStyle.OS4_GLASS)) {
       preferences.setNavigationBarStyle(style)
       assertEquals(originalState.copy(navigationBarStyle = style), preferences.state.value)
       assertEquals(originalValues + ("navigation_bar_style" to style.name), store.values)
-      preferences = store.open()
+      preferences = store.openAppPreferences()
       assertEquals(originalState.copy(navigationBarStyle = style), preferences.state.value)
     }
   }
 
   @Test fun unknownStylesFallBackWithoutRewritingStorageAndCanBeReplaced() {
     for (name in listOf("FUTURE_STYLE", "", "ios_like", " OS4_GLASS ")) {
-      val store = Store(legacyValues().apply { put("navigation_bar_style", name) })
+      val store = FakeSharedPreferences(legacyValues().apply { put("navigation_bar_style", name) })
       val before = store.values.toMap()
-      val preferences = store.open()
+      val preferences = store.openAppPreferences()
 
       assertEquals(AppNavigationBarStyle.OS4_GLASS, preferences.state.value.navigationBarStyle)
       assertEquals(before, store.values)
+      assertEquals(0, store.commits)
+      assertEquals(0, store.applies)
       preferences.setNavigationBarStyle(AppNavigationBarStyle.OS4_GLASS)
       assertEquals(AppNavigationBarStyle.OS4_GLASS, preferences.state.value.navigationBarStyle)
-      assertEquals(AppNavigationBarStyle.OS4_GLASS, store.open().state.value.navigationBarStyle)
+      assertEquals(AppNavigationBarStyle.OS4_GLASS, store.openAppPreferences().state.value.navigationBarStyle)
       assertEquals(before + ("navigation_bar_style" to AppNavigationBarStyle.OS4_GLASS.name), store.values)
     }
   }
@@ -131,41 +139,6 @@ class AppDisplayPreferencesTest {
     "pack_sort_order" to 2,
     "unrelated_key" to "keep",
   )
-
-  private class Store(val values: MutableMap<String, Any>) {
-    private val preferences = Proxy.newProxyInstance(
-      SharedPreferences::class.java.classLoader, arrayOf(SharedPreferences::class.java),
-    ) { _, method, args ->
-      when (method.name) {
-        "getAll" -> values.toMap()
-        "getString", "getBoolean", "getLong", "getInt" -> values[args!![0] as String] ?: args[1]
-        "contains" -> values.containsKey(args!![0] as String)
-        "edit" -> editor()
-        else -> error("Unexpected preference call: ${method.name}")
-      }
-    } as SharedPreferences
-
-    fun open() = AppPreferences(preferences, SystemIconFallback.entries)
-
-    private fun editor(): SharedPreferences.Editor {
-      val pending = mutableMapOf<String, Any>()
-      return Proxy.newProxyInstance(
-        SharedPreferences.Editor::class.java.classLoader, arrayOf(SharedPreferences.Editor::class.java),
-      ) { editor, method, args ->
-        when (method.name) {
-          "putString", "putBoolean", "putInt" -> {
-            pending[args!![0] as String] = requireNotNull(args[1])
-            editor
-          }
-          "apply" -> {
-            values.putAll(pending)
-            null
-          }
-          else -> error("Unexpected editor call: ${method.name}")
-        }
-      } as SharedPreferences.Editor
-    }
-  }
 
   @Test fun savesEveryUserChoiceIncludingDirectionAndOverlayVisibility() {
     val value = IconBrowserOptions(2, 1, 2, 4, 3, true, true, true)
@@ -192,33 +165,33 @@ class AppDisplayPreferencesTest {
   }
 
   @Test fun newOptionDefaultsOffPersistsAndDoesNotEnableItsParent() {
-    val store = Store(mutableMapOf())
-    val preferences = store.open()
+    val store = FakeSharedPreferences()
+    val preferences = store.openAppPreferences()
     assertFalse(preferences.state.value.monetFullBleedIconPadding)
     preferences.setMonetFullBleedIconPadding(true)
-    assertTrue(store.open().state.value.monetFullBleedIconPadding)
+    assertTrue(store.openAppPreferences().state.value.monetFullBleedIconPadding)
     assertFalse(preferences.state.value.monetUnadaptedIcons)
     preferences.setMonetUnadaptedIcons(true)
     preferences.setMonetUnadaptedIcons(false)
     assertTrue(preferences.state.value.monetFullBleedIconPadding)
     preferences.setMonetFullBleedIconPadding(false)
-    assertFalse(store.open().state.value.monetFullBleedIconPadding)
+    assertFalse(store.openAppPreferences().state.value.monetFullBleedIconPadding)
   }
 
   @Test
   fun retiredGestureRestoresSupportedModeWithoutChangingAppearance() {
-    val store = Store(mutableMapOf(
+    val store = FakeSharedPreferences(mapOf(
       "pager_gesture" to "IOS_LIKE",
       "appearance" to "DARK",
       "navigation_bar_style" to "IOS_LIKE",
     ))
-    val preferences = store.open()
+    val preferences = store.openAppPreferences()
     assertEquals(AppPagerGesture.CROSS_AXIS, preferences.state.value.pagerGesture)
     assertEquals(AppAppearance.DARK, preferences.state.value.appearance)
     assertEquals(AppNavigationBarStyle.IOS_LIKE, preferences.state.value.navigationBarStyle)
 
     preferences.setPagerGesture(AppPagerGesture.NATIVE)
-    val restored = store.open().state.value
+    val restored = store.openAppPreferences().state.value
     assertEquals(AppPagerGesture.NATIVE, restored.pagerGesture)
     assertEquals(AppAppearance.DARK, restored.appearance)
     assertEquals(AppNavigationBarStyle.IOS_LIKE, restored.navigationBarStyle)

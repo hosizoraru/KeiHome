@@ -310,8 +310,6 @@ at 12:56:05), and the notification shade at 12:58 showed Mi Health's dark artwor
 ./gradlew :app:testDebugUnitTest \
   --tests 'os.kei.hyper.home.iconpack.NativeAppearanceVariantsTest' \
   --tests 'os.kei.hyper.home.xposed.ConvertedAppearanceVariantsTest' \
-  --tests 'os.kei.hyper.home.xposed.AppearanceFastSwapTest' \
-  --tests 'os.kei.hyper.home.xposed.LauncherIconBatchTest' \
   --tests 'os.kei.hyper.home.xposed.ThemeAppearanceVariantsTest' \
   --tests 'os.kei.hyper.home.xposed.ConvertedIconRuntimeTest' \
   --tests 'os.kei.hyper.home.xposed.LauncherRebuildScheduleTest'

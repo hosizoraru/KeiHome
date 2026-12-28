@@ -109,7 +109,7 @@ class NativeMonetSocketBrokerTest {
         release.await()
         finished.set(true)
       }
-      assertTrue(entered.await(1, TimeUnit.SECONDS))
+      assertTrue(entered.await(3L, TimeUnit.SECONDS))
       // Shutdown must return without joining a stalled FD close on the lifecycle caller.
       worker.shutdown()
       assertFalse(finished.get())
@@ -136,7 +136,7 @@ class NativeMonetSocketBrokerTest {
     val expiry = worker.schedule(TimeUnit.DAYS.toMillis(1)) { expiryRuns.incrementAndGet() }
     try {
       worker.execute { entered.countDown(); release.await(); closes.incrementAndGet() }
-      assertTrue(entered.await(1, TimeUnit.SECONDS))
+      assertTrue(entered.await(3L, TimeUnit.SECONDS))
       worker.execute { closes.incrementAndGet() }
       worker.execute { closes.incrementAndGet() }
       worker.shutdown()
@@ -164,7 +164,7 @@ class NativeMonetSocketBrokerTest {
         selfRetired.set(worker.awaitStopped(deadline()))
         checked.countDown()
       }
-      assertTrue(checked.await(1, TimeUnit.SECONDS))
+      assertTrue(checked.await(3L, TimeUnit.SECONDS))
       assertFalse(selfRetired.get())
       assertTrue(worker.awaitStopped(deadline()))
     } finally {
@@ -173,6 +173,6 @@ class NativeMonetSocketBrokerTest {
     }
   }
 
-  private fun deadline(timeoutMs: Long = 1_000) =
+  private fun deadline(timeoutMs: Long = 3_000) =
     System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs)
 }

@@ -3,6 +3,7 @@ package os.kei.hyper.home.xposed
 import java.io.InterruptedIOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -275,5 +276,137 @@ class ThemeMaterialLeaseTest {
           os.kei.hyper.home.status.LauncherRuntimeCapabilities.LABEL_BADGE_DIMMING,
       ),
     )
+  }
+
+  private val dimmingProcess = NativeMonetProcessIdentity(9000, 123L)
+  private val lease = LauncherIconDimmingLease()
+  private var now = 100L
+
+  private fun sync(active: Boolean, brightness: Int = 180, labels: Boolean = false, ack: Boolean = true) =
+    lease.synchronize(active, brightness, 0, { now }, { true }, labels) { attempted ->
+      attempted()
+      dimmingProcess.takeIf { ack }
+    }
+
+  @Test fun repaintsOnlyForVisibleChanges() {
+    assertFalse(sync(false))
+    assertFalse(sync(false, 200))
+    assertTrue(sync(true, brightness = 64))
+    assertEquals(128, lease.acknowledgedBrightness(dimmingProcess, 0, now))
+    assertEquals(false, lease.acknowledgedLabels(dimmingProcess, 0, now))
+    assertFalse(sync(true, brightness = 128))
+    assertTrue(sync(true, 200))
+    assertEquals(200, lease.acknowledgedBrightness(dimmingProcess, 0, now))
+    assertTrue(sync(true, 200, labels = true))
+    assertEquals(true, lease.acknowledgedLabels(dimmingProcess, 0, now))
+    assertTrue(sync(false, labels = true))
+    assertNull(lease.acknowledgedBrightness(dimmingProcess, 0, now))
+    assertEquals(true, lease.acknowledgedLabels(dimmingProcess, 0, now))
+    assertFalse(sync(false, labels = true))
+    assertTrue(sync(false))
+    assertEquals(false, lease.acknowledgedLabels(dimmingProcess, 0, now))
+  }
+
+  @Test fun processAndUserSwitchesResetAckAndStaySilentWhenInactive() {
+    assertFalse(sync(false))
+    val nextProcess = NativeMonetProcessIdentity(9001, 456L)
+    assertFalse(lease.synchronize(false, 255, 0, { now }, { true }) { attempted ->
+      attempted(); nextProcess
+    })
+    assertNull(lease.acknowledgedActive(dimmingProcess, 0, now))
+    assertEquals(false, lease.acknowledgedActive(nextProcess, 0, now))
+    assertFalse(lease.synchronize(false, 255, 10, { now }, { true }) { attempted ->
+      attempted(); nextProcess
+    })
+    assertNull(lease.acknowledgedActive(nextProcess, 0, now))
+    assertEquals(false, lease.acknowledgedActive(nextProcess, 10, now))
+  }
+
+  @Test fun expiredRenewalsRepaintOnlyForIconsOrLabels() {
+    assertFalse(sync(false))
+    now += 45_001
+    assertFalse(sync(false))
+    assertTrue(sync(false, labels = true))
+    now += 45_001
+    assertTrue(sync(false, labels = true))
+    assertTrue(sync(true))
+    now += 45_001
+    assertTrue(sync(true))
+  }
+
+  @Test fun lostAckForcesOneRepaintEvenWhenReturningToInactive() {
+    assertFalse(sync(false))
+    assertFalse(sync(true, ack = false))
+    assertNull(lease.acknowledgedActive(dimmingProcess, 0, now))
+    assertTrue(sync(false))
+    assertFalse(sync(false))
+  }
+
+  @Test fun performanceFirstAckIsSilentOnlyWhenInactiveIncludingAfterLauncherRestart() {
+    val toggle = LauncherPerformanceToggleLease()
+    val restarted = process.copy(startTicks = process.startTicks + 1)
+    fun sync(enabled: Boolean, owner: NativeMonetProcessIdentity) =
+      toggle.synchronize(enabled, 0, { 0L }, { true }) { attempted -> attempted(); owner }
+
+    assertFalse(sync(false, process))
+    assertEquals(false, toggle.acknowledgedEnabled(process, 0, 0L))
+    assertTrue(sync(true, process))
+    assertFalse(sync(false, restarted))
+    assertNull(toggle.acknowledgedEnabled(process, 0, 0L))
+    assertEquals(false, toggle.acknowledgedEnabled(restarted, 0, 0L))
+    toggle.invalidate()
+    assertNull(toggle.acknowledgedEnabled(restarted, 0, 0L))
+    assertTrue(sync(true, restarted))
+    assertFalse(sync(true, restarted))
+  }
+
+  @Test fun performanceExpiredRenewalNotifiesOnlyForAnActiveToggle() {
+    val toggle = LauncherPerformanceToggleLease()
+    var time = 0L
+    fun sync(enabled: Boolean) =
+      toggle.synchronize(enabled, 0, { time }, { true }) { attempted -> attempted(); process }
+
+    assertFalse(sync(false))
+    time += 45_001L
+    assertTrue(toggle.isExpiredFor(process, 0, time))
+    assertNull(toggle.acknowledgedEnabled(process, 0, time))
+    assertFalse(sync(false))
+    assertEquals(false, toggle.acknowledgedEnabled(process, 0, time))
+    assertTrue(sync(true))
+    time += 45_001L
+    assertTrue(toggle.isExpiredFor(process, 0, time))
+    assertTrue(sync(true))
+    assertFalse(sync(true))
+    assertTrue(sync(false))
+  }
+
+  @Test fun performanceV2AcknowledgementsSurviveTimeButRemainBoundToProcessAndUser() {
+    val toggle = LauncherPerformanceToggleLease()
+    var owner = process
+    var time = 0L
+    fun sync(enabled: Boolean, user: Int = 0) =
+      toggle.synchronize(enabled, user, { time }, { true }, expires = { false }) { attempted ->
+        attempted()
+        owner
+      }
+
+    assertTrue(sync(true))
+    time += 90_000L
+    assertFalse(toggle.isExpiredFor(process, 0, time))
+    assertEquals(true, toggle.acknowledgedEnabled(process, 0, time))
+    assertFalse(sync(true))
+    assertTrue(sync(false))
+    time += 90_000L
+    assertEquals(false, toggle.acknowledgedEnabled(process, 0, time))
+    assertFalse(sync(false))
+    assertTrue(sync(true))
+    owner = process.copy(startTicks = process.startTicks + 1)
+    assertNull(toggle.acknowledgedEnabled(owner, 0, time))
+    assertTrue(sync(true))
+    assertNull(toggle.acknowledgedEnabled(process, 0, time))
+    assertFalse(sync(false, user = 10))
+    assertNull(toggle.acknowledgedEnabled(owner, 0, time))
+    time += 90_000L
+    assertEquals(false, toggle.acknowledgedEnabled(owner, 10, time))
   }
 }

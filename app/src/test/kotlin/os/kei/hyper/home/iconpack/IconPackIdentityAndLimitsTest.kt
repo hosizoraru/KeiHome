@@ -1,6 +1,8 @@
 package os.kei.hyper.home.iconpack
 
 import java.time.Instant
+import java.util.Base64
+import java.util.concurrent.CancellationException
 import org.junit.Assert.*
 import org.junit.Test
 import os.kei.hyper.home.data.SystemIconFallback
@@ -165,4 +167,119 @@ class IconPackIdentityAndLimitsTest {
     assertEquals("2.4.1", KeiHomePackVersion.resolveForExport("1.0", "2.4.1", epoch))
     assertTrue(KeiHomePackVersion.resolveForExport("1", null, epoch).endsWith("-261127.0245"))
   }
+
+  @Test fun unicodeDisplayLabelsRoundTripAtTheirLimits() {
+    val metadata = IconThemeMetadata("\u4e3b".repeat(120), "\u7248".repeat(80), "\u4f5c".repeat(120))
+    assertTrue(metadata.encode().size <= 4 * 1024)
+    assertEquals(metadata, IconThemeMetadata.decode(metadata.encode()))
+    assertEquals(IconThemeMetadata(null, null), IconThemeMetadata.decode(IconThemeMetadata(null, null).encode()))
+    assertEquals(IconThemeMetadata("Title", null), IconThemeMetadata.decode(IconThemeMetadata("Title", null).encode()))
+    assertEquals("keihome-theme-metadata.txt", IconThemeMetadata.PATH)
+  }
+
+  @Test fun oversizedFieldsAreRejectedOnBothEncodingAndDecoding() {
+    for (metadata in listOf(
+      IconThemeMetadata("t".repeat(121), "1"),
+      IconThemeMetadata("Title", "v".repeat(81)),
+      IconThemeMetadata("Title", "1", "a".repeat(121)),
+    )) {
+      assertThrows(IllegalArgumentException::class.java) { metadata.encode() }
+      assertNull(IconThemeMetadata.decode(wire(metadata.title, metadata.version, metadata.author)))
+    }
+    assertNull(IconThemeMetadata.decode(ByteArray(4096)))
+    assertNull(IconThemeMetadata.decode(ByteArray(4097)))
+  }
+
+  @Test fun malformedStructureBase64AndUtf8AreNotDisplayMetadata() {
+    val invalidUtf8 = Base64.getEncoder().encodeToString(byteArrayOf(0xc3.toByte(), 0x28))
+    for (bytes in listOf(
+      byteArrayOf(),
+      "2\nVGl0bGU=\nMQ==\n".toByteArray(),
+      "1\nVGl0bGU=\nMQ==".toByteArray(),
+      "1\nVGl0bGU=\nMQ==\n\n".toByteArray(),
+      "1\n%%%\nMQ==\n".toByteArray(),
+      "1\n$invalidUtf8\nMQ==\n".toByteArray(),
+      "1\nVGl0bGU\nMQ==\n".toByteArray(), // Noncanonical, missing Base64 padding.
+      byteArrayOf(0xc3.toByte(), 0x28),
+    )) assertNull(IconThemeMetadata.decode(bytes))
+  }
+
+  @Test fun blankControlAndUnpairedSurrogateLabelsAreRejected() {
+    for (value in listOf("", " ", "A\nB", "A\u0000B", "A\u007fB", "\uD800")) {
+      assertThrows(IllegalArgumentException::class.java) { IconThemeMetadata(value, null).encode() }
+      if (value.isNotEmpty() && value != "\uD800") assertNull(IconThemeMetadata.decode(wire(value, null, null)))
+    }
+  }
+
+  private fun wire(title: String?, version: String?, author: String?): ByteArray =
+    (listOf("1") + listOf(title, version, author).map {
+      Base64.getEncoder().encodeToString(it.orEmpty().toByteArray(Charsets.UTF_8))
+    }).joinToString("\n").toByteArray(Charsets.UTF_8)
+
+  @Test fun cusconExplicitStringsResolveWithFixedPrecedence() {
+    // Cuscon 4.1.2.3 installed on emulator-5580 declares all four as Yazazuyo.
+    for (key in listOf("theme_author", "authorName", "developer_name", "developerName")) {
+      assertEquals("Yazazuyo", read(mapOf(key to " Yazazuyo ")))
+    }
+    assertEquals("Theme author", read(mapOf("theme_author" to "Theme author", "authorName" to "Other")))
+  }
+
+  @Test fun creatorFallbackReceivesDeclaredTitleAndPreservesResolvedName() {
+    assertEquals("Onno van den Dungen", ApkIconPackAuthorMetadata.read(
+      mapOf("about_title" to " Arcticons ")::get,
+      { title ->
+        assertEquals("Arcticons", title)
+        "Onno van den Dungen"
+      },
+    ))
+    assertEquals("Declared author", ApkIconPackAuthorMetadata.read(
+      mapOf("theme_author" to "Declared author", "about_title" to "Arcticons")::get,
+      { throw AssertionError("Explicit author must take precedence over XML") },
+    ))
+  }
+
+  @Test fun absentOrInvalidTitleDoesNotInvokeCreatorReader() {
+    for (value in listOf(null, "", "  ", "a".repeat(121), "bad\nname")) {
+      assertNull(ApkIconPackAuthorMetadata.read(
+        { key -> value.takeIf { key == "about_title" } },
+        { throw AssertionError("Invalid title must not trigger XML parsing") },
+      ))
+    }
+  }
+
+  @Test fun arbitraryLabelsCreditsAndPublisherLikeStringsNeverSupplyAnAuthor() {
+    val keys = mutableListOf<String>()
+    assertNull(ApkIconPackAuthorMetadata.read(readString = { key ->
+      keys += key
+      mapOf("app_name" to "Pack", "name" to "Publisher", "about_dashboard_dev" to "Dani",
+        "about_desc" to "Created by Someone")[key]
+    }))
+    assertEquals(listOf("theme_author", "authorName", "developer_name", "developerName", "about_title"), keys)
+  }
+
+  @Test fun blanksDefaultsOversizeAndControlsAreUnknownAndCanFallThrough() {
+    for (value in listOf("", "  ", "Developer", "developer", "a".repeat(121), "bad\nname", "bad\u0000name")) {
+      assertNull(read(mapOf("theme_author" to value)))
+      assertEquals("Actual author", read(mapOf("theme_author" to value, "authorName" to "Actual author")))
+    }
+    assertEquals("\u4f5c\u8005", read(mapOf("theme_author" to "\u4f5c\u8005")))
+  }
+
+  @Test fun missingOrBrokenOptionalResourcesDoNotFailThePackButCancellationPropagates() {
+    assertNull(ApkIconPackAuthorMetadata.read(readString = { error("Missing resource") }))
+    assertEquals("Author", ApkIconPackAuthorMetadata.read(readString = {
+      if (it == "theme_author") error("Broken alias") else "Author"
+    }))
+    assertNull(ApkIconPackAuthorMetadata.read({ key -> "Arcticons".takeIf { key == "about_title" } },
+      { error("Broken XML") }))
+    assertThrows(CancellationException::class.java) {
+      ApkIconPackAuthorMetadata.read(readString = { throw CancellationException() })
+    }
+    assertThrows(CancellationException::class.java) {
+      ApkIconPackAuthorMetadata.read(readString = { null }, check = { throw CancellationException() })
+    }
+  }
+
+  private fun read(strings: Map<String, String>): String? =
+    ApkIconPackAuthorMetadata.read(strings::get)
 }

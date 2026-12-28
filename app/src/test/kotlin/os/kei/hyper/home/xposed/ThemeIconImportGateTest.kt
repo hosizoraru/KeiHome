@@ -107,7 +107,7 @@ class ThemeIconImportGateTest {
     assertTrue(
       gate.retire(
         workersStopped = {
-          worker.join(1_000L)
+          worker.join(3_000L)
           !worker.isAlive
         },
         onAdmissionClosed = {

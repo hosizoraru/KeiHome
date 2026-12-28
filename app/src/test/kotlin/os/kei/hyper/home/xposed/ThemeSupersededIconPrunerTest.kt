@@ -253,8 +253,8 @@ class ThemeSupersededIconPrunerTest {
     ) { _, _, _ -> null } as XposedInterface
 
     val activeFile = Files.createTempFile("keihome-active-icons-", ".zip").toFile()
-    activeFile.writeBytes(byteArrayOf(1, 2, 3, 4))
     try {
+      activeFile.writeBytes(byteArrayOf(1, 2, 3, 4))
       val runtime = ConvertedIconRuntime(
         xposed = fakeXposed,
         storage = object : ConvertedIconValidationStorage {

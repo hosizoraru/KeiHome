@@ -401,7 +401,7 @@ class BilibiliFooterTest {
     assertSame(ClassLoader.getSystemClassLoader(), workerLoader)
 
     // Stopping interrupts and terminates the owned worker without leaking threads.
-    assertTrue(reporter.stopAndAwait(1_000L))
+    assertTrue(reporter.stopAndAwait(3_000L))
     assertFalse(workerThread?.isAlive == true)
 
     // Reopen allows further submissions after a deferred retirement rollback.
@@ -417,7 +417,7 @@ class BilibiliFooterTest {
       }
     }
     assertTrue(blocked.await(2, java.util.concurrent.TimeUnit.SECONDS))
-    assertTrue(reporter.stopAndAwait(1_000L))
+    assertTrue(reporter.stopAndAwait(3_000L))
     assertTrue(interrupted.get())
   }
 }

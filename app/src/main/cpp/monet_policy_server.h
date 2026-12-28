@@ -10,6 +10,9 @@ constexpr uint32_t kNativeMonetMagic = 0x334d484bu;
 constexpr uint32_t kNativeMonetProtocolVersion = 1u;
 // Binder channel-acquisition ABI only. Socket greeting word 4 is a capability mask.
 constexpr uint32_t kNativeMonetProfileVersion = 1u;
+constexpr uint32_t kNativeMonetProfileV2Clean = 7u;
+constexpr uint32_t kNativeMonetProfileV2NeedsResync = 8u;
+constexpr uint32_t kNativeDisconnectGraceMs = 10000u;
 constexpr uint32_t kNativeMonetCapability = 1u;
 constexpr uint32_t kNativeThemeMaterialsCapability = 2u;
 constexpr uint32_t kNativeLauncherLabelsCapability = 4u;

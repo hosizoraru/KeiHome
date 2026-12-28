@@ -1187,6 +1187,66 @@ void TestLauncherGlassPairCommands() {
     puts("Glass pair: nine policies, capability gating, validation, renewals, shared legacy lease passed");
 }
 
+void TestConnectionScopedLeases() {
+    for (uint32_t profile : {7u, 8u}) {
+        assert(NextChannelProfile(profile, 1) == 1u);
+        for (int status : {-1, 0, 2, 3}) assert(!NextChannelProfile(profile, status));
+    }
+    assert(!NextChannelProfile(1u, 1));
+    PolicyState state{};
+    state.needs_resync = true;
+    kh_monet_installed = kh_theme_materials_installed = 1u;
+    ConfigureChannelMode(&state, kNativeMonetProfileV2NeedsResync, 1u);
+    const auto request = Request(1u, 0xff000000u, 0xffffffffu, {"com.example"});
+    assert(ApplyRequest(&state, request, 2u));
+    AcceptChannel(&state);
+    assert(!state.needs_resync && HasActivePolicy(&state));
+    auto* expiration = state.expiration;
+    assert(expiration && ApplyRequest(&state, request, 3u));
+    assert(CommitThemeMaterials(&state, true, 4u));
+    constexpr uint64_t hours = 7200000ull * kNanosecondsPerMs;
+    MaintainPolicy(&state, hours);
+    assert(kh_theme_materials_enabled && kh_monet_policy->count == 1u);
+    assert(!state.expires_at && !state.materials_expires_at && state.active_feature_mask);
+    assert(PollTimeoutMs(&state, hours, 10u, false, UINT64_MAX) == -1);
+    assert(PollTimeoutMs(&state, hours, 10u, true, UINT64_MAX) == INT_MAX);
+    int pair[2];
+    assert(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+    assert(write(pair[1], "x", 1) == 1);
+    assert(WaitForFd(pair[0], POLLIN, false, 0u, &state) == WaitResult::Ready);
+    const uint32_t before_caps = GreetingCapabilities();
+    __atomic_store_n(&kh_maml_zip_share_installed, 1u, __ATOMIC_RELEASE);
+    assert(WaitForFd(pair[0], POLLIN, false, 0u, &state, before_caps, true) ==
+           WaitResult::CapabilityChanged);
+    __atomic_store_n(&kh_maml_zip_share_installed, 0u, __ATOMIC_RELEASE);
+    close(pair[0]);
+    close(pair[1]);
+    state.retired = AllocatePolicy();
+    state.retired_count = 1u;
+    assert(PollTimeoutMs(&state, hours, 10u, false, 0u) == 10);
+    ReclaimDrainedPolicies(&state);
+    ArmDisconnectGrace(&state, 10u);
+    ArmDisconnectGrace(&state, 20u);
+    const uint64_t end = 10u + 10000ull * kNanosecondsPerMs;
+    assert(state.disconnect_grace_deadline == end);
+    assert(PollTimeoutMs(&state, hours, 10u, false, 0u) == 10000);
+    ConfigureChannelMode(&state, kNativeMonetProfileV2Clean, hours);
+    assert(!MaintainDisconnectGrace(&state, end - 1u));
+    assert(ApplyRequest(&state, Request(kConfirmCapabilities, GreetingCapabilities(), 0, {}), hours));
+    AcceptChannel(&state);
+    assert(!MaintainDisconnectGrace(&state, end) && HasActivePolicy(&state));
+    ConfigureChannelMode(&state, kNativeMonetProfileVersion, hours);
+    assert(state.expires_at == hours + 45000ull * kNanosecondsPerMs);
+    assert(state.materials_expires_at == state.expires_at);
+    ConfigureChannelMode(&state, kNativeMonetProfileV2Clean, hours + 1u);
+    assert(!state.materials_expires_at && !state.expires_at && state.expiration == expiration);
+    ArmDisconnectGrace(&state, end);
+    assert(MaintainDisconnectGrace(&state, end + 10000ull * kNanosecondsPerMs));
+    assert(state.needs_resync && !HasActivePolicy(&state) && !state.disconnect_grace_deadline);
+    assert(!kh_theme_materials_enabled && kh_monet_policy == &expiration->policy && !kh_monet_policy->count);
+    Clear(&state);
+}
+
 void TestConcurrentReaders() {
     PolicyState state{};
     std::atomic<bool> stop{false};
@@ -1692,5 +1752,6 @@ int main() {
         __atomic_store_n(&kh_search_capsule_installed, 0u, __ATOMIC_RELEASE);
     }
     TestConcurrentReaders();
+    TestConnectionScopedLeases();
     puts("monet identity, capabilities, command isolation, leases and reader lifetime tests passed");
 }

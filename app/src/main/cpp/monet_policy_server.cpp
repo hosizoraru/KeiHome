@@ -11,6 +11,7 @@
 #include "maml_hd_scale.h"
 
 #include <errno.h>
+#include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -29,6 +30,9 @@
 #include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
+#if defined(__linux__)
+#include <sys/eventfd.h>
+#endif
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/un.h>
@@ -138,6 +142,10 @@ struct PolicyAllocation {
 static_assert(offsetof(PolicyAllocation, policy) == 0u);
 
 struct PolicyState {
+    bool connection_scoped;
+    bool needs_resync;
+    uint32_t active_feature_mask;
+    uint64_t disconnect_grace_deadline;  // CLOCK_MONOTONIC, unlike v1 passive expiry.
     PolicyAllocation* retired;
     uint32_t retired_count;
     PolicyAllocation* expiration;
@@ -615,6 +623,81 @@ constexpr PolicyFeatureSlot kPolicyFeatureSlots[] = {
     {&PolicyState::maml_hd_scale_expires_at, &kh_maml_hd_scale_installed, DisableMamlHdScale},
     {&PolicyState::search_capsule_expires_at, &kh_search_capsule_installed, DisableSearchCapsule},
 };
+static_assert(sizeof(kPolicyFeatureSlots) / sizeof(kPolicyFeatureSlots[0]) <= 32u);
+
+uint32_t FeatureBit(const PolicyFeatureSlot& slot) {
+    return 1u << (&slot - kPolicyFeatureSlots);
+}
+
+void SetFeatureLease(PolicyState* state, uint64_t PolicyState::* field, bool active, uint64_t now) {
+    for (const auto& slot : kPolicyFeatureSlots) {
+        if (slot.expires_at != field) continue;
+        if (active) state->active_feature_mask |= FeatureBit(slot);
+        else state->active_feature_mask &= ~FeatureBit(slot);
+        state->*field = active && !state->connection_scoped
+                ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+        return;
+    }
+}
+
+bool HasActivePolicy(const PolicyState* state) {
+    return state->active_feature_mask != 0u || state->expiration != nullptr;
+}
+
+void RevokeAll(PolicyState* state) {
+    for (const auto& slot : kPolicyFeatureSlots) {
+        slot.revoke();
+        state->*(slot.expires_at) = 0u;
+    }
+    state->active_feature_mask = 0u;
+    state->expires_at = 0u;
+    if (state->expiration != nullptr) {
+        PublishPolicy(state, state->expiration);
+        state->expiration = nullptr;
+    }
+    state->disconnect_grace_deadline = 0u;
+    state->needs_resync = true;
+}
+
+void ArmDisconnectGrace(PolicyState* state, uint64_t now_monotonic) {
+    if (state->connection_scoped && !state->disconnect_grace_deadline && HasActivePolicy(state)) {
+        state->disconnect_grace_deadline = now_monotonic +
+                uint64_t{kNativeDisconnectGraceMs} * kNanosecondsPerMs;
+    }
+}
+
+bool MaintainDisconnectGrace(PolicyState* state, uint64_t now_monotonic) {
+    if (!state->disconnect_grace_deadline || now_monotonic < state->disconnect_grace_deadline) return false;
+    RevokeAll(state);
+    return true;
+}
+
+void AcceptChannel(PolicyState* state) {
+    if (!state->connection_scoped) return;
+    state->disconnect_grace_deadline = 0u;
+    state->needs_resync = false;
+}
+
+void ConfigureChannelMode(PolicyState* state, uint32_t profile, uint64_t now_boottime) {
+    if (profile == kNativeMonetProfileVersion) {
+        state->disconnect_grace_deadline = 0u;
+        if (!state->connection_scoped) return;
+        state->connection_scoped = false;
+    } else if (profile == kNativeMonetProfileV2Clean || profile == kNativeMonetProfileV2NeedsResync) {
+        state->connection_scoped = true;
+    } else return;
+    const uint64_t expiry = state->connection_scoped ? 0u :
+            now_boottime + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs;
+    for (const auto& slot : kPolicyFeatureSlots) {
+        state->*(slot.expires_at) = (state->active_feature_mask & FeatureBit(slot)) ? expiry : 0u;
+    }
+    state->expires_at = state->expiration ? expiry : 0u;
+}
+
+uint32_t NextChannelProfile(uint32_t current_profile, int32_t reply_status) {
+    return current_profile != kNativeMonetProfileVersion && reply_status == 1
+            ? kNativeMonetProfileVersion : 0u;
+}
 
 void MaintainPolicy(PolicyState* state, uint64_t now) {
 #if defined(__ANDROID__)
@@ -622,14 +705,15 @@ void MaintainPolicy(PolicyState* state, uint64_t now) {
 #endif
     for (const auto& slot : kPolicyFeatureSlots) {
         uint64_t& expires = state->*(slot.expires_at);
-        if (expires != 0u &&
-                (now >= expires ||
+        if ((expires != 0u && now >= expires) ||
+                ((state->active_feature_mask & FeatureBit(slot)) &&
                  __atomic_load_n(slot.installed_flag, __ATOMIC_ACQUIRE) != 1u)) {
             slot.revoke();
             expires = 0u;
+            state->active_feature_mask &= ~FeatureBit(slot);
         }
     }
-    if (state->expiration != nullptr && now >= state->expires_at) {
+    if (state->expiration != nullptr && state->expires_at != 0u && now >= state->expires_at) {
         PolicyAllocation* expired = state->expiration;
         state->expiration = nullptr;
         state->expires_at = 0u;
@@ -658,7 +742,7 @@ bool CommitPolicy(PolicyState* state, PolicyAllocation* next, uint64_t now) {
         free(state->expiration);  // This allocation has never been published.
     }
     state->expiration = expiration;
-    state->expires_at = expiration != nullptr
+    state->expires_at = !state->connection_scoped && expiration != nullptr
             ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
     PublishPolicy(state, next);
     return true;
@@ -667,8 +751,7 @@ bool CommitPolicy(PolicyState* state, PolicyAllocation* next, uint64_t now) {
 bool CommitThemeMaterials(PolicyState* state, bool enabled, uint64_t now) {
     MaintainPolicy(state, now);
     if (__atomic_load_n(&kh_theme_materials_installed, __ATOMIC_ACQUIRE) != 1u) return false;
-    state->materials_expires_at = enabled
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::materials_expires_at, enabled, now);
     __atomic_store_n(&kh_theme_materials_enabled, enabled ? uint32_t{1} : uint32_t{0},
                      __ATOMIC_RELEASE);
     return true;
@@ -679,15 +762,13 @@ bool CommitThemeMaterialsCommand(PolicyState* state, const RequestHeader& header
 }
 
 bool CommitLauncherLabelsCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
-    state->labels_expires_at = (header.foreground || header.background)
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::labels_expires_at, (header.foreground || header.background), now);
     SetLauncherLabelMode(header.foreground, header.background);
     return true;
 }
 
 bool CommitDockGlassCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
-    state->dock_glass_expires_at = header.foreground
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::dock_glass_expires_at, header.foreground, now);
     SetDockGlassEnabled(header.foreground, header.background, header.count);
     return true;
 }
@@ -697,23 +778,20 @@ bool CommitLauncherGlassCommand(PolicyState* state, const RequestHeader& header,
             ? RequestLauncherGlassPolicy(header.foreground)
             : RequestLauncherGlassStyle(header.foreground);
     if (!accepted) return false;
-    state->launcher_glass_expires_at = header.foreground
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::launcher_glass_expires_at, header.foreground, now);
     return true;
 }
 
 bool CommitIconDimmingCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
     if (header.count && !__atomic_load_n(&kh_label_badge_dimming_installed, __ATOMIC_ACQUIRE)) return false;
-    state->icon_dimming_expires_at = (header.foreground || header.count)
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::icon_dimming_expires_at, (header.foreground || header.count), now);
     SetIconDimming(header.foreground, header.background, header.count);
     return true;
 }
 
 bool CommitMamlZipShareCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
     const bool enabled = header.foreground == 1u;
-    state->maml_zip_share_expires_at = enabled
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::maml_zip_share_expires_at, enabled, now);
     if (enabled) __atomic_store_n(&kh_maml_zip_share_enabled, uint32_t{1}, __ATOMIC_RELEASE);
     else DisableMamlZipShare();
     return true;
@@ -724,35 +802,30 @@ bool CommitMamlZipReleaseCommand(PolicyState* state, const RequestHeader& header
 #if defined(__ANDROID__)
     if (enabled && !EnsureMamlZipReleaseWorkerStarted()) return false;
 #endif
-    state->maml_zip_release_expires_at = enabled
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::maml_zip_release_expires_at, enabled, now);
     __atomic_store_n(&kh_maml_zip_release_enabled, enabled ? uint32_t{1} : uint32_t{0},
                      __ATOMIC_RELEASE);
     return true;
 }
 
 bool CommitFolderBlurCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
-    state->folder_blur_expires_at = header.foreground
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::folder_blur_expires_at, header.foreground, now);
     __atomic_store_n(&kh_folder_blur_enabled, header.foreground, __ATOMIC_RELEASE);
     return true;
 }
 
 bool CommitDrawerBlurCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
-    state->drawer_blur_expires_at = header.foreground
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::drawer_blur_expires_at, header.foreground, now);
     __atomic_store_n(&kh_drawer_blur_enabled, header.foreground, __ATOMIC_RELEASE);
     return true;
 }
 bool CommitDrawerIdleCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
-    state->drawer_idle_expires_at = header.foreground
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::drawer_idle_expires_at, header.foreground, now);
     __atomic_store_n(&kh_drawer_idle_enabled, header.foreground, __ATOMIC_RELEASE);
     return true;
 }
 bool CommitCarouselIdleCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
-    state->carousel_idle_expires_at = header.foreground
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::carousel_idle_expires_at, header.foreground, now);
     __atomic_store_n(&kh_carousel_idle_enabled, header.foreground, __ATOMIC_RELEASE);
     return true;
 }
@@ -786,15 +859,13 @@ bool CommitPadDockCommand(PolicyState*, const RequestHeader& header, uint64_t) {
 }
 bool CommitPadRecentsCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
     const bool enabled = (header.foreground & kNativePadRecentsEnabledBit) != 0u;
-    state->pad_recents_expires_at = enabled
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::pad_recents_expires_at, enabled, now);
     SetPadRecentsEnabled(enabled ? 1u : 0u);
     return true;
 }
 bool CommitSmallFolderScaleCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
     const uint32_t pct = header.foreground;
-    state->small_folder_scale_expires_at = pct != kNativeSmallFolderScaleDefaultPct
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::small_folder_scale_expires_at, pct != kNativeSmallFolderScaleDefaultPct, now);
     const uint32_t prev = __atomic_exchange_n(&kh_small_folder_scale_pct, pct, __ATOMIC_ACQ_REL);
     if (prev != pct && __atomic_load_n(&kh_launcher_labels_installed, __ATOMIC_ACQUIRE) == 1u) {
         __atomic_fetch_add(&kh_launcher_label_revision, uint64_t{1}, __ATOMIC_ACQ_REL);
@@ -802,29 +873,25 @@ bool CommitSmallFolderScaleCommand(PolicyState* state, const RequestHeader& head
     return true;
 }
 bool CommitDrawerBackgroundCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
-    state->drawer_bg_expires_at = header.foreground != 0u
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::drawer_bg_expires_at, header.foreground != 0u, now);
     __atomic_store_n(&kh_drawer_bg_options, header.foreground, __ATOMIC_RELEASE);
     return true;
 }
 bool CommitMamlHdScaleCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
-    state->maml_hd_scale_expires_at = header.foreground != kNativeMamlHdScaleSystem
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::maml_hd_scale_expires_at, header.foreground != kNativeMamlHdScaleSystem, now);
     __atomic_store_n(&kh_maml_hd_scale_mode, header.foreground, __ATOMIC_RELEASE);
     return true;
 }
 bool CommitSearchCapsuleCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
     const uint32_t enabled = header.foreground == 1u ? 1u : 0u;
-    state->search_capsule_expires_at = enabled != 0u
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::search_capsule_expires_at, enabled != 0u, now);
     __atomic_store_n(&kh_search_capsule_enabled, enabled, __ATOMIC_RELEASE);
     return true;
 }
 
 bool CommitBgThreadPriorityCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
     const bool enabled = header.foreground == 1u;
-    state->bg_thread_priority_expires_at = enabled
-            ? now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs : 0u;
+    SetFeatureLease(state, &PolicyState::bg_thread_priority_expires_at, enabled, now);
 #if defined(__ANDROID__)
     SetBgThreadPriorityEnabled(enabled);
 #else
@@ -936,7 +1003,7 @@ bool DispatchRequest(PolicyState* state, Reader read_exactly, Clock now_before_d
     if (current != nullptr && PolicyEqual(current, decoded)) {
         if (decoded->flags == 1u && decoded->count != 0u) {
             if (state->expiration != nullptr) {
-                state->expires_at = now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs;
+                state->expires_at = state->connection_scoped ? 0u : now + uint64_t{kNativeMonetExpiryMs} * kNanosecondsPerMs;
                 return true;
             }
         } else if (state->expiration == nullptr && state->expires_at == 0u) {
@@ -975,9 +1042,9 @@ bool ReadAndCommitRequest(PolicyState* state, Reader read_exactly, Clock now_bef
 uint64_t NextMaintenanceWake(const PolicyState* state, uint64_t deadline) {
     for (const auto& slot : kPolicyFeatureSlots) {
         const uint64_t expires = state->*(slot.expires_at);
-        if (expires != 0u && expires < deadline) deadline = expires;
+        if (expires != 0u && (!deadline || expires < deadline)) deadline = expires;
     }
-    if (state->expiration != nullptr && state->expires_at < deadline) {
+    if (state->expires_at && (!deadline || state->expires_at < deadline)) {
         deadline = state->expires_at;
     }
     return deadline;
@@ -990,6 +1057,7 @@ constexpr uint32_t kServerRunning = 1u;
 pthread_mutex_t g_start_lock = PTHREAD_MUTEX_INITIALIZER;
 uint32_t g_server_state = kServerStopped;
 pid_t g_server_pid = 0;
+int g_capability_wake_fd = -1;
 
 struct ServerState {
     PolicyState policies;
@@ -1065,7 +1133,7 @@ AIBinder* AcquireAssociatedPackageBinder(ChannelStage* stage_out) {
 // may transfer an already connected pair instead. The private transaction is
 // authenticated by the Java hook before allocation; ordinary PackageManager
 // calls retain their original behavior. No service or SELinux rule is added.
-int RequestPolicyChannel(ChannelAttempt* out) {
+int OpenPolicyChannel(uint32_t profile, ChannelAttempt* out) {
 #if defined(__ANDROID__)
     constexpr transaction_code_t kOpenChannel = 0x4b484du;
     AIBinder* service = AcquireAssociatedPackageBinder(&out->stage);
@@ -1080,7 +1148,7 @@ int RequestPolicyChannel(ChannelAttempt* out) {
             (code = AParcel_writeInt32(request, kNativeMonetMagic)) == STATUS_OK &&
             (code = AParcel_writeInt32(request, kNativeMonetProtocolVersion)) == STATUS_OK &&
             (code = AParcel_writeInt32(request, static_cast<int32_t>(getuid()))) == STATUS_OK &&
-            (code = AParcel_writeInt32(request, kNativeMonetProfileVersion)) == STATUS_OK &&
+            (code = AParcel_writeInt32(request, profile)) == STATUS_OK &&
             (code = AIBinder_transact(service, kOpenChannel, &request, &reply, 0)) == STATUS_OK) {
         out->stage = kChannelReplyRejected;
         int32_t exception = -1, magic = 0, version = 0;
@@ -1108,9 +1176,23 @@ int RequestPolicyChannel(ChannelAttempt* out) {
     AIBinder_decStrong(service);
     return result;
 #else
+    (void)profile;
     (void)out;
     return -1;
 #endif
+}
+
+int RequestPolicyChannel(uint32_t profile, uint32_t* negotiated_profile, ChannelAttempt* out) {
+    do {
+        *out = ChannelAttempt{};
+        const int fd = OpenPolicyChannel(profile, out);
+        if (fd >= 0) {
+            *negotiated_profile = profile;
+            return fd;
+        }
+        profile = NextChannelProfile(profile, out->reply_status);
+    } while (profile != 0u);
+    return -1;
 }
 
 bool AuthenticatePeer(int fd) {
@@ -1161,7 +1243,33 @@ uint64_t NowNs() {
             static_cast<uint64_t>(now.tv_nsec);
 }
 
-enum class WaitResult { Ready, Timeout, Failed };
+uint64_t NowMonotonicNs() {
+    timespec now{};
+    if (clock_gettime(CLOCK_MONOTONIC, &now) != 0) return 0u;
+    return static_cast<uint64_t>(now.tv_sec) * 1000000000u + static_cast<uint64_t>(now.tv_nsec);
+}
+
+uint64_t ClampToGrace(const PolicyState* state, uint64_t delay, uint64_t monotonic) {
+    const uint64_t end = state->disconnect_grace_deadline;
+    if (!end) return delay;
+    const uint64_t remaining = end > monotonic ? end - monotonic : 0u;
+    return !delay || remaining < delay ? remaining : delay;
+}
+
+int PollTimeoutMs(const PolicyState* state, uint64_t now, uint64_t monotonic,
+                  bool has_deadline, uint64_t deadline) {
+    const uint64_t wake = NextMaintenanceWake(state, has_deadline ? deadline : 0u);
+    if (wake && wake <= now) return 0;
+    uint64_t delay = wake ? wake - now : 0u;
+    if (state->retired && (!delay || delay > 10u * kNanosecondsPerMs)) delay = 10u * kNanosecondsPerMs;
+    if (!delay && !state->disconnect_grace_deadline) return -1;
+    delay = ClampToGrace(state, delay, monotonic);
+    const uint64_t max_ms = static_cast<uint64_t>(INT_MAX);
+    const uint64_t ms = delay / kNanosecondsPerMs + ((delay % kNanosecondsPerMs) != 0u ? 1u : 0u);
+    return ms > max_ms ? INT_MAX : static_cast<int>(ms);
+}
+
+enum class WaitResult { Ready, Timeout, Failed, CapabilityChanged };
 
 void DispatchSearchCapsuleLaunch() {
 #if defined(__ANDROID__)
@@ -1194,8 +1302,9 @@ void DrainSearchCapsuleEventfd(int efd) {
     }
 }
 
-WaitResult WaitForFd(int fd, short events, uint64_t deadline,
-                     PolicyState* policies) {
+WaitResult WaitForFd(int fd, short events, bool has_deadline, uint64_t deadline,
+                     PolicyState* policies, uint32_t expected_capabilities = 0u,
+                     bool check_capabilities = false) {
     for (;;) {
 #if defined(__ANDROID__)
         PrepareMamlZipReleaseWorker();
@@ -1203,27 +1312,48 @@ WaitResult WaitForFd(int fd, short events, uint64_t deadline,
         const uint64_t now = NowNs();
         if (now == 0u) return WaitResult::Failed;
         MaintainPolicy(policies, now);
-        if (now >= deadline) return WaitResult::Timeout;
-        uint64_t wake = NextMaintenanceWake(policies, deadline);
-        // Retired snapshots need a reader grace period, never a blocking writer
-        // wait that could overrun the connection's deadline or the policy lease.
-        if (policies->retired != nullptr && now + 10u * kNanosecondsPerMs < wake) {
-            wake = now + 10u * kNanosecondsPerMs;
+        const uint64_t monotonic = NowMonotonicNs();
+        if (monotonic == 0u) return WaitResult::Failed;
+        // A clean greeting cannot represent policies revoked while waiting for adoption.
+        if (MaintainDisconnectGrace(policies, monotonic)) return WaitResult::Failed;
+        if (check_capabilities && GreetingCapabilities() != expected_capabilities) {
+            return WaitResult::CapabilityChanged;
         }
-        const int timeout = static_cast<int>(
-                (wake - now + kNanosecondsPerMs - 1u) / kNanosecondsPerMs);
+        if (has_deadline && now >= deadline) return WaitResult::Timeout;
+        const int timeout = PollTimeoutMs(policies, now, monotonic, has_deadline, deadline);
         const int efd = __atomic_load_n(&kh_search_capsule_eventfd, __ATOMIC_ACQUIRE);
-        pollfd fds[2] = {
-            {fd, events, 0},
-            {efd, POLLIN, 0},
-        };
-        const nfds_t nfds = efd >= 0 ? 2u : 1u;
+#if defined(__linux__)
+        const int wake_fd = check_capabilities
+                ? __atomic_load_n(&g_capability_wake_fd, __ATOMIC_ACQUIRE) : -1;
+#else
+        const int wake_fd = -1;
+#endif
+        pollfd fds[3] = {{fd, events, 0}, {-1, POLLIN, 0}, {-1, POLLIN, 0}};
+        nfds_t nfds = 1u;
+        int sc_index = -1;
+        int wake_index = -1;
+        if (efd >= 0) {
+            sc_index = static_cast<int>(nfds);
+            fds[nfds++] = {efd, POLLIN, 0};
+        }
+        if (wake_fd >= 0) {
+            wake_index = static_cast<int>(nfds);
+            fds[nfds++] = {wake_fd, POLLIN, 0};
+        }
         const int result = poll(fds, nfds, timeout);
         if (result < 0 && errno == EINTR) continue;
         if (result < 0) return WaitResult::Failed;
         if (result == 0) continue;
-        if (nfds == 2u && (fds[1].revents & POLLIN) != 0) {
+        if (sc_index >= 0 && (fds[sc_index].revents & POLLIN) != 0) {
             DrainSearchCapsuleEventfd(efd);
+        }
+        if (wake_index >= 0 && (fds[wake_index].revents & POLLIN) != 0) {
+            uint64_t ignored = 0u;
+            const ssize_t drained = read(wake_fd, &ignored, sizeof(ignored));
+            (void)drained;
+            if (check_capabilities && GreetingCapabilities() != expected_capabilities) {
+                return WaitResult::CapabilityChanged;
+            }
         }
         // A peer can close after sending its request: drain readable bytes even
         // when POLLHUP is also set, then let recv report EOF on an incomplete one.
@@ -1253,7 +1383,7 @@ public:
             const ssize_t n = recv(fd_, buffer_, sizeof(buffer_), MSG_DONTWAIT);
             if (n < 0 && errno == EINTR) continue;
             if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-                if (WaitForFd(fd_, POLLIN, deadline, policies_) != WaitResult::Ready) return false;
+                if (WaitForFd(fd_, POLLIN, true, deadline, policies_) != WaitResult::Ready) return false;
                 continue;
             }
             if (n <= 0) return false;
@@ -1296,7 +1426,7 @@ bool Transfer(int fd, const uint8_t* bytes, size_t length, uint64_t deadline, Po
         const ssize_t n = send(fd, bytes, length, kSendFlags);
         if (n < 0 && errno == EINTR) continue;
         if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-            if (WaitForFd(fd, POLLOUT, deadline, policies) != WaitResult::Ready) return false;
+            if (WaitForFd(fd, POLLOUT, true, deadline, policies) != WaitResult::Ready) return false;
             continue;
         }
         if (n <= 0) return false;
@@ -1309,9 +1439,9 @@ bool Transfer(int fd, const uint8_t* bytes, size_t length, uint64_t deadline, Po
 
 #if defined(__linux__)
 bool HandleConnection(ServerState* server, int fd, uint64_t accepted_at,
-                      bool* rejected_out = nullptr, bool* empty_fast_out = nullptr) {
+                      bool* rejected_out = nullptr, bool* empty_out = nullptr) {
     if (rejected_out) *rejected_out = false;
-    if (empty_fast_out) *empty_fast_out = false;
+    if (empty_out) *empty_out = false;
     if (!AuthenticatePeer(fd)) return false;
     const timeval timeout{1, 0};
     if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 ||
@@ -1344,16 +1474,30 @@ bool HandleConnection(ServerState* server, int fd, uint64_t accepted_at,
     for (;;) {
         const uint64_t idle_start = NowNs();
         if (idle_start == 0u) break;
-        if (!reader.HasBuffered() && WaitForFd(fd, POLLIN, idle_start + 60000u * kNanosecondsPerMs,
-                &server->policies) != WaitResult::Ready) break;
+        if (!reader.HasBuffered()) {
+            const WaitResult waited = WaitForFd(fd, POLLIN, !server->policies.connection_scoped,
+                    idle_start + 60000u * kNanosecondsPerMs, &server->policies,
+                    advertised_capabilities, true);
+            if (waited == WaitResult::CapabilityChanged) {
+                capability_changed = true;
+                break;
+            }
+            if (waited != WaitResult::Ready) break;
+        }
         const uint64_t request_start = NowNs();
         if (request_start == 0u) break;
         const uint64_t deadline = request_start + uint64_t{kNativeMonetIoTimeoutMs} * kNanosecondsPerMs;
         if (!reader.EnsureBuffered(deadline)) break;  // EOF between requests is a clean disconnect.
+        bool grace_revoked = false;
         const bool accepted = DispatchRequest(&server->policies,
                 [&](void* bytes, size_t length) { return reader.ReadExactly(bytes, length, deadline); },
                 [&] {
                     const uint64_t now = NowNs();
+                    const uint64_t mono = NowMonotonicNs();
+                    if (mono == 0u || MaintainDisconnectGrace(&server->policies, mono)) {
+                        grace_revoked = true;
+                        return uint64_t{0};
+                    }
                     return now < deadline ? now : uint64_t{0};
                 }, [&] {
                     if (server->decode_scratch == nullptr) {
@@ -1361,12 +1505,17 @@ bool HandleConnection(ServerState* server, int fd, uint64_t accepted_at,
                     }
                     return server->decode_scratch;
                 });
+        // Never send ACK=1 after disconnect-grace revocation (would trigger SetPadDock legacy strip).
+        if (grace_revoked) break;
         uint8_t ack[12];
         WriteLe32(ack, kNativeMonetMagic);
         WriteLe32(ack + 4u, kNativeMonetProtocolVersion);
         WriteLe32(ack + 8u, accepted ? 0u : 1u);
         if (!accepted) rejected = true;
-        else accepted_any = true;
+        else if (!accepted_any) {
+            AcceptChannel(&server->policies);
+            accepted_any = true;
+        }
         if (!Transfer(fd, ack, sizeof(ack), deadline, &server->policies) || !accepted) break;
         // Close after ACK if a lazy library (e.g. librust_maml_sdk) installed new hooks so the
         // next connection advertises the updated capability bitmask immediately.
@@ -1376,10 +1525,14 @@ bool HandleConnection(ServerState* server, int fd, uint64_t accepted_at,
         }
     }
     if (rejected_out) *rejected_out = rejected;
-    if (empty_fast_out) {
-        const uint64_t ended_at = NowNs();
-        *empty_fast_out = !accepted_any && !rejected && !capability_changed &&
-                (ended_at <= accepted_at || (ended_at - accepted_at) < 250u * kNanosecondsPerMs);
+    if (empty_out) {
+        if (server->policies.connection_scoped) {
+            *empty_out = !accepted_any && !rejected && !capability_changed;
+        } else {
+            const uint64_t ended_at = NowNs();
+            *empty_out = !accepted_any && !rejected && !capability_changed &&
+                    (ended_at <= accepted_at || (ended_at - accepted_at) < 250u * kNanosecondsPerMs);
+        }
     }
     return true;
 }
@@ -1388,7 +1541,7 @@ void* PolicyWorker(void* data) {
     auto* server = static_cast<ServerState*>(data);
     if (getpid() == server->pid && getuid() == server->uid && IsLauncherProcess()) {
         uint32_t retry_ms = kMinPolicyRetryMs;
-        uint32_t consecutive_empty_fast = 0u;
+        uint32_t consecutive_empty = 0u;
 #if defined(__ANDROID__)
         ChannelAttempt last_attempt{kChannelOk};
 #endif
@@ -1402,15 +1555,31 @@ void* PolicyWorker(void* data) {
             const uint64_t now = NowNs();
             if (now == 0u) break;
             MaintainPolicy(&server->policies, now);
+            auto& policies = server->policies;
+            MaintainDisconnectGrace(&policies, NowMonotonicNs());
             ChannelAttempt attempt;
-            const int connection = RequestPolicyChannel(&attempt);
+            // Status-only launchers (GreetingCapabilities() == 0) cannot persist or confirm a v2
+            // session; keep them on v1 so they never spin resyncEpoch on every probe.
+            const uint32_t profile = (GreetingCapabilities() & kNativePersistentChannelCapability) == 0u
+                    ? kNativeMonetProfileVersion
+                    : (policies.needs_resync ? kNativeMonetProfileV2NeedsResync : kNativeMonetProfileV2Clean);
+            uint32_t negotiated = 0u;
+            const int connection = RequestPolicyChannel(profile, &negotiated, &attempt);
+            const uint64_t accepted_at = NowNs();
+            MaintainPolicy(&policies, accepted_at);
+            const uint64_t accepted_mono = NowMonotonicNs();
+            const bool revoked = accepted_mono == 0u || MaintainDisconnectGrace(&policies, accepted_mono);
             bool rejected = false;
-            bool empty_fast = false;
+            bool empty = false;
             if (connection >= 0) {
-                const uint64_t accepted_at = NowNs();
-                const bool greeted = accepted_at != 0u &&
-                        HandleConnection(server, connection, accepted_at, &rejected, &empty_fast);
+                if (!revoked) ConfigureChannelMode(&policies, negotiated, accepted_at);
+                const bool greeted = !revoked && accepted_at != 0u &&
+                        HandleConnection(server, connection, accepted_at, &rejected, &empty);
                 close(connection);  // Only the worker owns accepted descriptors.
+                MaintainPolicy(&policies, NowNs());
+                const uint64_t disconnected = NowMonotonicNs();
+                MaintainDisconnectGrace(&policies, disconnected);
+                ArmDisconnectGrace(&policies, disconnected);
                 if (!greeted) attempt.stage = kChannelGreetingFailed;
             }
 #if defined(__ANDROID__)
@@ -1427,23 +1596,23 @@ void* PolicyWorker(void* data) {
             last_attempt = attempt;
 #endif
             if (attempt.stage == kChannelOk) {
-                consecutive_empty_fast = empty_fast ? (consecutive_empty_fast + 1u) : 0u;
+                consecutive_empty = empty ? (consecutive_empty + 1u) : 0u;
                 // Allow normal greeting-only probes to reconnect immediately, but back off
                 // if a peer repeatedly disconnects empty or sends rejected requests.
-                if (!rejected && consecutive_empty_fast < 4u) {
+                if (!rejected && consecutive_empty < 4u) {
                     retry_ms = kMinPolicyRetryMs;
                     continue;
                 }
             } else {
-                consecutive_empty_fast = 0u;
+                consecutive_empty = 0u;
             }
             // A retiring Java owner closes its pair and temporarily rejects acquisition.
             const uint64_t after_request = NowNs();
             if (after_request == 0u) break;
             MaintainPolicy(&server->policies, after_request);
             if (attempt.reply_status == kBrokerStatusBusy) retry_ms = kMinPolicyRetryMs;
-            const uint64_t delay_ns = NextMaintenanceWake(&server->policies,
-                    after_request + retry_ms * kNanosecondsPerMs) - after_request;
+            const uint64_t delay_ns = ClampToGrace(&policies, NextMaintenanceWake(&policies,
+                    after_request + retry_ms * kNanosecondsPerMs) - after_request, NowMonotonicNs());
             const int efd = __atomic_load_n(&kh_search_capsule_eventfd, __ATOMIC_ACQUIRE);
             if (efd >= 0) {
                 pollfd wake_fd{efd, POLLIN, 0};
@@ -1482,11 +1651,25 @@ void* PolicyWorker(void* data) {
 bool StartLocked() {
     const uint32_t state = __atomic_load_n(&g_server_state, __ATOMIC_ACQUIRE);
     if (state != kServerStopped) {
-        return state == kServerRunning && g_server_pid == getpid();
+        if (state == kServerRunning && g_server_pid == getpid()) {
+            const int wake_fd = __atomic_load_n(&g_capability_wake_fd, __ATOMIC_ACQUIRE);
+            if (wake_fd >= 0) {
+                const uint64_t one = 1u;
+                const ssize_t written = write(wake_fd, &one, sizeof(one));
+                (void)written;
+            }
+            return true;
+        }
+        return false;
     }
     if (NowNs() == 0u) return false;
+    if (__atomic_load_n(&g_capability_wake_fd, __ATOMIC_ACQUIRE) < 0) {
+        const int wake_fd = eventfd(0u, EFD_NONBLOCK | EFD_CLOEXEC);
+        if (wake_fd >= 0) __atomic_store_n(&g_capability_wake_fd, wake_fd, __ATOMIC_RELEASE);
+    }
     auto* server = static_cast<ServerState*>(calloc(1u, sizeof(ServerState)));
     if (server == nullptr) return false;
+    server->policies.needs_resync = true;
     server->pid = getpid();
     server->uid = getuid();
     pthread_attr_t attributes{};

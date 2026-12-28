@@ -33,7 +33,8 @@ int main(int argc, char** argv) {
             assert(!changed.drawerIdle && changed.folder == s.folder && changed.drawer == s.drawer);
             b[tagLoad + 1] ^= 0x40;
         }
-        if (strstr(argv[i], "/1029/") || strstr(argv[i], "/1036/") || strstr(argv[i], "/0343/")) {
+        if (strstr(argv[i], "/1029/") || strstr(argv[i], "/1036/") || strstr(argv[i], "/0343/") ||
+            strstr(argv[i], "/0344/")) {
             assert(s.folder && s.drawer && s.drawerIdle);
             for (size_t delta : {0, 4, 8}) {
                 b[s.drawerIdle + delta] ^= 1;

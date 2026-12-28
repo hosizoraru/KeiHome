@@ -71,13 +71,7 @@ bool IsLauncherUi() {
 bool HomeProcess() {
     const pid_t pid = getpid();
     if (__atomic_load_n(&home_pid, __ATOMIC_ACQUIRE) == pid) return true;
-    static const char kHome[] = "com.miui.home";
-    char name[sizeof(kHome)]{};
-    FILE* file = fopen("/proc/self/cmdline", "re");
-    if (!file) return false;
-    const size_t length = fread(name, 1, sizeof(name), file);
-    fclose(file);
-    if (length != sizeof(name) || memcmp(name, kHome, sizeof(name))) return false;
+    if (!IsLauncherProcess()) return false;
     __atomic_store_n(&home_pid, pid, __ATOMIC_RELEASE);
     return true;
 }

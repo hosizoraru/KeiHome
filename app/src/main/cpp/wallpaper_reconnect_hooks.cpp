@@ -182,25 +182,13 @@ DoBindServiceFn g_orig_do_bind = nullptr;
 GetServiceFn g_orig_get_service = nullptr;
 
 pid_t g_cached_pid = 0;
-bool g_cached_is_launcher = false;
 
 bool IsLauncherProcessCached() {
     const pid_t pid = getpid();
-    if (__atomic_load_n(&g_cached_pid, __ATOMIC_ACQUIRE) == pid) {
-        return __atomic_load_n(&g_cached_is_launcher, __ATOMIC_RELAXED);
-    }
-    char cmdline[128]{};
-    bool launcher = false;
-    FILE* f = fopen("/proc/self/cmdline", "re");
-    if (f != nullptr) {
-        const size_t n = fread(cmdline, 1u, sizeof(cmdline) - 1u, f);
-        fclose(f);
-        cmdline[n] = '\0';
-        launcher = strcmp(cmdline, "com.miui.home") == 0;
-    }
-    __atomic_store_n(&g_cached_is_launcher, launcher, __ATOMIC_RELAXED);
+    if (__atomic_load_n(&g_cached_pid, __ATOMIC_ACQUIRE) == pid) return true;
+    if (!IsLauncherProcess()) return false;
     __atomic_store_n(&g_cached_pid, pid, __ATOMIC_RELEASE);
-    return launcher;
+    return true;
 }
 
 bool IsUiThread() {

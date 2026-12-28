@@ -13,7 +13,7 @@ extern const uint8_t kh_folder_default[], kh_folder_resume[], kh_folder_policy[]
 }
 
 namespace {
-// The bridges replay the OEM instruction until BOTH sites are installed.
+// The bridges replay the OEM instruction until all required sites are installed.
 const uint32_t* activePolicy = nullptr;
 size_t offset(const uint8_t* label) {
     return reinterpret_cast<uintptr_t>(label) - reinterpret_cast<uintptr_t>(kh_folder_template);
@@ -23,15 +23,16 @@ size_t offset(const uint8_t* label) {
 bool InstallSmallFolderMaterial(const IconHighlightImage& image, const SmallFolderMaterial& p) {
     const long page = sysconf(_SC_PAGESIZE);
     const size_t stride = offset(kh_folder_end);
-    if (page <= 0 || !stride || stride > size_t(page) / 2 ||
+    const unsigned count = p.background ? 2u : 1u;
+    if (!p.build || page <= 0 || !stride || stride > size_t(page) / count ||
             kh::arm64::ReadWord(image, p.build) != p.defaultIconLoad ||
-            kh::arm64::ReadWord(image, p.background) != p.defaultIconLoad) return false;
+            (count == 2 && kh::arm64::ReadWord(image, p.background) != p.defaultIconLoad)) return false;
     uintptr_t sites[] = {reinterpret_cast<uintptr_t>(image.base) + p.build,
                          reinterpret_cast<uintptr_t>(image.base) + p.background};
-    auto* code = static_cast<uint8_t*>(AllocateLauncherGlassCode(sites, 2, size_t(page)));
+    auto* code = static_cast<uint8_t*>(AllocateLauncherGlassCode(sites, count, size_t(page)));
     if (!code) return false;
     uint32_t branches[2]{};
-    for (unsigned i = 0; i < 2; ++i) {
+    for (unsigned i = 0; i < count; ++i) {
         auto* bridge = code + i * stride;
         const auto base = reinterpret_cast<uintptr_t>(bridge);
         uint32_t resume = 0;
@@ -54,7 +55,7 @@ bool InstallSmallFolderMaterial(const IconHighlightImage& image, const SmallFold
         return false;
     }
     // A failed patch may already be reachable if restoring page protection failed.
-    for (unsigned i = 0; i < 2; ++i)
+    for (unsigned i = 0; i < count; ++i)
         if (PatchArm64Instruction(reinterpret_cast<void*>(sites[i]), p.defaultIconLoad,
                                  branches[i]) != kHookSuccess) return false;
     __atomic_store_n(&activePolicy, &kh_theme_materials_enabled, __ATOMIC_RELEASE);

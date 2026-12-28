@@ -202,6 +202,7 @@ inline void ReleaseNativeMonetPolicy() {
     __atomic_fetch_sub(&kh_monet_readers, uint32_t{1}, __ATOMIC_RELEASE);
 }
 
+const char* LauncherProcessName();
 bool IsLauncherProcess();
 // Synchronously reads packed Pad Dock bootstrap options from system_server before
 // Dart isolate startup. On failure writes the default options and returns false.
@@ -209,7 +210,8 @@ bool FetchPadDockBootstrapConfig(uint32_t* out_options, uint32_t* out_trigger_zo
 
 // Call from the target libapp child after native hook setup. The greeting
 // advertises the installed capabilities, including zero for status-only use.
-// Requires argv[0] to equal com.miui.home; it never starts in hyos_spawner.
+// Requires argv[0] to match a supported system launcher (com.miui.home or
+// com.mi.android.globallauncher); it never starts in hyos_spawner.
 // Idempotent for this process. Failure leaves an initially null policy null,
 // so hooks must preserve original behavior whenever kh_monet_policy is null.
 // The detached worker owns its descriptors for the process lifetime; no signal,

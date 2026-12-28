@@ -11,6 +11,9 @@ bool ResolveSmallFolderMaterial(const Arm64DartEntryIndex& image, SmallFolderMat
     SmallFolderMaterial p{};
     size_t buildFind = 0, backgroundFind = 0;
     unsigned builds = 0, backgrounds = 0;
+    struct PocoShortCandidate { size_t entry; size_t find; };
+    PocoShortCandidate pocoShort[8]{};
+    unsigned pocoShortCount = 0;
     image.VisitCandidates(true, [&](size_t entry, uint32_t first) {
         if (first != 0xa9bf79fd) return true;
         const auto word = [&](size_t delta) { return ReadWord(image, entry + delta); };
@@ -49,7 +52,18 @@ bool ResolveSmallFolderMaterial(const Arm64DartEntryIndex& image, SmallFolderMat
                 call(128) && call(128) == call(272) && call(184) && call(184) == call(328) &&
                 word(196) == 0xd65f03c0 && call(208) && call(260) &&
                 call(392) == call(100) && call(412) && word(424) == 0xd65f03c0;
-        if (word(12) == 0xaa0303e0 && word(40) == 0xf81e03a5 && word(108) == 0xaa0403e0 &&
+        // Short POCO 03xx _build1x1Background delegates directly to adjacent _getResourceName
+        // (entry + 264). Collect candidates and verify delegate + buildFind after scan so
+        // unrelated 264B functions cannot abort standard CN/1383 discovery.
+        const bool poco03xx1x1 =
+                word(12) == 0xaa0303e0 && word(40) == 0xf81e03a5 &&
+                word(104) == 0xf85f83a1 && word(108) == 0xf85e03a2 &&
+                call(100) && call(112) == entry + 264 && call(164) && call(176) &&
+                call(228) && call(248) && word(260) == 0xd65f03c0;
+        if (poco03xx1x1) {
+            if (pocoShortCount < 8) pocoShort[pocoShortCount] = {entry, call(100)};
+            ++pocoShortCount;
+        } else if (word(12) == 0xaa0303e0 && word(40) == 0xf81e03a5 && word(108) == 0xaa0403e0 &&
                 word(116) == 0x8b1c8021 && (classic1x1 || poco1x1)) {
             ++backgrounds;
             p.background = entry + 112;
@@ -57,8 +71,34 @@ bool ResolveSmallFolderMaterial(const Arm64DartEntryIndex& image, SmallFolderMat
         }
         return builds <= 1 && backgrounds <= 1;
     });
-    if (builds != 1 || backgrounds != 1 || buildFind != backgroundFind ||
-            ReadWord(image, p.background) != p.defaultIconLoad) return false;
+    if (builds == 1 && backgrounds == 0 && p.build && pocoShortCount > 0 && pocoShortCount <= 8) {
+        unsigned matchedShort = 0;
+        for (unsigned i = 0; i < pocoShortCount; ++i) {
+            const size_t entry = pocoShort[i].entry;
+            const size_t delegate = entry + 264;
+            if (pocoShort[i].find != buildFind) continue;
+            const uint32_t fieldMov = ReadWord(image, delegate + 76);
+            if (ReadWord(image, delegate) != 0xa9bf79fd ||
+                    DecodeBranch26(image, delegate + 72) != buildFind ||
+                    (fieldMov & 0xffe0001f) != 0xd2800011 ||
+                    ReadWord(image, delegate + 80) != 0xb8716801 ||
+                    ReadWord(image, delegate + 84) != 0x8b1c8021) continue;
+            bool hasDefaultLoad = false;
+            for (size_t off = 0; off < 264 + 268; off += 4) {
+                if (ReadWord(image, entry + off) == p.defaultIconLoad) {
+                    hasDefaultLoad = true;
+                    break;
+                }
+            }
+            if (hasDefaultLoad) continue;
+            ++matchedShort;
+            p.background = 0;
+            backgroundFind = buildFind;
+        }
+        backgrounds = matchedShort;
+    }
+    if (!p.build || builds != 1 || backgrounds != 1 || buildFind != backgroundFind ||
+            (p.background && ReadWord(image, p.background) != p.defaultIconLoad)) return false;
     *out = p;
     return true;
 }

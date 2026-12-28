@@ -50,13 +50,6 @@ bool IsHyosSpawnerProcess() {
     return StringsEqual(executable, kHyosSpawnerPath);
 }
 
-bool IsLauncherHookProcess() {
-    // HYOS loads this module in the spawner before it forks the launcher.
-    // Keep the executable check exact so unrelated app_process children do
-    // not receive the AOT patch.
-    return IsLauncherProcess() || IsHyosSpawnerProcess();
-}
-
 bool TryInstallMonochromeGatePatch(void* handle) {
     uint32_t expected = 0u;
     if (!__atomic_compare_exchange_n(
@@ -191,7 +184,7 @@ extern "C" __attribute__((visibility("default")))
 NativeOnModuleLoaded native_init(const NativeAPIEntries* entries) {
     const bool backend_ready = InitializeLsposedHookBackend(entries);
     const bool spawner_process = IsHyosSpawnerProcess();
-    const bool launcher_process = IsLauncherProcess();
+    const char* launcher_process = LauncherProcessName();
     __android_log_print(
         ANDROID_LOG_INFO, kLogTag,
         "native_init checks: entries=%u hook=%u unhook=%u backend=%u "
@@ -201,7 +194,7 @@ NativeOnModuleLoaded native_init(const NativeAPIEntries* entries) {
         entries != nullptr && entries->unhookFunc != nullptr ? 1u : 0u,
         backend_ready ? 1u : 0u, spawner_process ? 1u : 0u,
         launcher_process ? 1u : 0u);
-    if (!backend_ready || !IsLauncherHookProcess()) {
+    if (!backend_ready || (!spawner_process && !launcher_process)) {
         __android_log_print(
             ANDROID_LOG_WARN, kLogTag,
             "native_init rejected non-launcher HYOS process");
@@ -210,7 +203,7 @@ NativeOnModuleLoaded native_init(const NativeAPIEntries* entries) {
     __android_log_print(
         ANDROID_LOG_INFO, kLogTag,
         "native_init accepted %s",
-        spawner_process ? "hyos_spawner" : "com.miui.home");
+        launcher_process ? launcher_process : "hyos_spawner");
     BackfillLoadedLibraries();
     return OnLsposedLibraryLoaded;
 }

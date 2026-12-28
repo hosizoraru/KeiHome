@@ -114,6 +114,7 @@ namespace {
 
 constexpr uint64_t kNanosecondsPerMs = 1000000u;
 constexpr char kLauncherProcess[] = "com.miui.home";
+constexpr char kPocoProcess[] = "com.mi.android.globallauncher";
 constexpr uint32_t kMinPolicyRetryMs = 250u;
 constexpr uint32_t kMaxPolicyRetryMs = 1000u;
 constexpr int32_t kBrokerStatusBusy = kPadDockBrokerStatusBusy;
@@ -123,11 +124,30 @@ constexpr uint32_t kSystemUid = 1000u;
 // rejected under pressure; one preallocated expiry publication is still allowed.
 constexpr uint32_t kMaxRetiredPolicies = 4u;
 
-bool IsLauncherCmdline(const char* data, size_t length) {
-    constexpr size_t name_length = sizeof(kLauncherProcess) - 1u;
-    return data != nullptr && length >= name_length &&
-            memcmp(data, kLauncherProcess, name_length) == 0 &&
-            (length == name_length || data[name_length] == '\0');
+// Matches a single argv[0] slice (with optional single trailing NUL); callers
+// reading raw NUL-padded /proc/self/cmdline must extract argv[0] first via
+// LauncherProcessNameFromCmdline().
+const char* MatchLauncherName(const char* data, size_t length) {
+    if (!data) return nullptr;
+    if (length && data[length - 1] == '\0') --length;
+    if (length == sizeof(kLauncherProcess) - 1 && !memcmp(data, kLauncherProcess, length)) {
+        return kLauncherProcess;
+    }
+    if (length == sizeof(kPocoProcess) - 1 && !memcmp(data, kPocoProcess, length)) {
+        return kPocoProcess;
+    }
+    return nullptr;
+}
+
+[[maybe_unused]] bool IsLauncherCmdline(const char* data, size_t length) {
+    return MatchLauncherName(data, length) != nullptr;
+}
+
+const char* LauncherProcessNameFromCmdline(const char* data, size_t length) {
+    if (!data || length == 0u) return nullptr;
+    // Only argv[0] identifies the process. Android may pad the argument area with NULs.
+    const size_t size = strnlen(data, length);
+    return MatchLauncherName(data, size);
 }
 
 uint32_t NextPolicyRetryMs(uint32_t current_ms, int32_t broker_status) {
@@ -1695,17 +1715,20 @@ bool StartLocked() {
 #endif  // defined(__linux__)
 }  // namespace
 
-bool IsLauncherProcess() {
+const char* LauncherProcessName() {
 #if defined(__linux__)
-    char name[sizeof(kLauncherProcess)] = {};
+    char name[64] = {};
     FILE* file = fopen("/proc/self/cmdline", "re");
-    if (file == nullptr) return false;
+    if (!file) return nullptr;
     const size_t length = fread(name, 1u, sizeof(name), file);
     fclose(file);
-    return IsLauncherCmdline(name, length);
-#else
-    return false;
+    return LauncherProcessNameFromCmdline(name, length);
 #endif
+    return nullptr;
+}
+
+bool IsLauncherProcess() {
+    return LauncherProcessName() != nullptr;
 }
 
 bool FetchPadDockBootstrapConfig(uint32_t* out_options, uint32_t* out_trigger_zone) {

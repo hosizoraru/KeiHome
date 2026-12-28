@@ -1,10 +1,35 @@
 # Native launcher compatibility matrix
 
-The latest Phone fixture is **1383** (2026-12-21),
-`RELEASE-8.01.03.1383-261207-12101349-R` (`versionCode=801031383`), bringing the
-retained launcher inventory to 23 builds. See the
-[1036 to 1383 full delta teardown](launcher-1383-delta.md) and
-[1383 adaptation, hongkong acceptance, and feature opportunities](launcher-1383-compatibility.md).
+The retained launcher inventory now spans **24 Phone/unified builds** (plus
+legacy `pad-5490` as a fail-closed negative fixture):
+
+- **Mainline feature baseline — 1383** (2026-12-21),
+  `RELEASE-8.01.03.1383-261207-12101349-R` (`versionCode=801031383`). See the
+  [1036 to 1383 full delta teardown](launcher-1383-delta.md) and
+  [1383 adaptation, hongkong acceptance, and feature opportunities](launcher-1383-compatibility.md).
+- **Old-channel `03xx` update — 0344** (2026-12-28),
+  `RELEASE-8.01.03.344-261102-12221729-R` (`versionCode=801030344`,
+  APK SHA-256 `809544c397b48eeba576931706f7c959ba708d7831ae73dc44d91cf53e8b88fa`,
+  `libapp.so` SHA-256 `db5543d475d6593a...`, V3.0 signing cert continuous with
+  `0343`). `libapp_launcher.so` and `libnative_widget_sdk.so` are byte-identical
+  to `0343`; `libresources_frb.so` (`f31d90437b357cee...`, `1.38.5 -> 1.38.6`)
+  retains `setpriority` (`R_AARCH64_JUMP_SLOT`) and `theme-frb` strings.
+  Unmodified baseline resolution passed 23/25 resolvers and failed closed only
+  on `dock_glass` (4 roles drifted by `+2` Dart CIDs / negative 12-bit GDT bias
+  in `RecentsEligibility`, `GlassDiagnosticInterpolate`, `GlassStatelessBuild`,
+  and `RecentsRenderMount`) and `monet_selection` (`FolderBuild`/`LoadIcon`
+  GDT/CID shifts and child body sizes, while the independent ABI audit passed
+  unchanged). Adding tight contextual CID / `SUB x30` masks in
+  `scripts/tests/dock-glass/generate_patterns.py` shrank
+  `app/src/main/cpp/dock_glass_patterns.inc` by 491 lines (`148 -> 133`
+  variants, `Outer` unchanged at 4) with zero changes to `dock_glass_profile.cpp`
+  or `selection_profile.cpp`; regenerating `monet_selection_patterns.h` added
+  `+13` patterns / `+104` bodies / `+681` edges with zero diff in
+  `monet_tint_variants.h` and `monet_image_recovery_patterns.h`. Offline host
+  ASan+UBSan, 24-build zero-drift fingerprint checks, 180-interval zero-overlap
+  proof, Release APK `.text`/`.rodata` SHA-256 parity, and linked ARM64 Unicorn
+  emulation all passed; live device acceptance on a `0344` handset remains
+  pending (offline-only boundary).
 
 HyperOS 4.1 (`OS4.0.100.1`, Android 17 / API 37) Phone + Pad AVDs ship unified
 fixture **1032** (`RELEASE-8.01.03.1032-261123-12102056-R`), extending shared

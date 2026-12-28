@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import os.kei.hyper.home.R
+import os.kei.hyper.home.data.SupportedLaunchers
 import os.kei.hyper.home.status.ScopeRequestFeedback
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.os4ContentSize
@@ -59,8 +60,9 @@ internal fun StaticScopeCard(model: HomeViewModel, attentionOnly: Boolean = fals
       if (plan != null) FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
+        val multipleLaunchers = plan.declared.count(SupportedLaunchers::isSupported) > 1
         for (name in plan.declared) {
-          val label = scopeTargetLabel(name)
+          val label = scopeTargetLabel(name, showLauncherPackage = multipleLaunchers)
           val status = when (name) {
             in plan.granted -> R.string.scope_granted
             in plan.absent -> R.string.scope_absent
@@ -104,14 +106,17 @@ internal fun StaticScopeCard(model: HomeViewModel, attentionOnly: Boolean = fals
 }
 
 @Composable
-internal fun scopeTargetLabel(name: String): String = when (name) {
-  "system" -> stringResource(R.string.scope_system)
-  "com.miui.home" -> stringResource(R.string.scope_launcher)
-  "com.android.thememanager" -> stringResource(R.string.scope_themes)
-  "com.android.systemui" -> stringResource(R.string.scope_system_ui)
-  "com.android.intentresolver" -> stringResource(R.string.scope_system_share)
-  "com.miui.securitycenter" -> stringResource(R.string.scope_security_center)
-  "com.android.settings" -> stringResource(R.string.scope_settings)
-  "tv.danmaku.bili" -> stringResource(R.string.scope_bilibili)
+internal fun scopeTargetLabel(name: String, showLauncherPackage: Boolean = false): String = when {
+  name == "system" -> stringResource(R.string.scope_system)
+  SupportedLaunchers.isSupported(name) -> {
+    val base = stringResource(R.string.scope_launcher)
+    if (showLauncherPackage) "$base ($name)" else base
+  }
+  name == "com.android.thememanager" -> stringResource(R.string.scope_themes)
+  name == "com.android.systemui" -> stringResource(R.string.scope_system_ui)
+  name == "com.android.intentresolver" -> stringResource(R.string.scope_system_share)
+  name == "com.miui.securitycenter" -> stringResource(R.string.scope_security_center)
+  name == "com.android.settings" -> stringResource(R.string.scope_settings)
+  name == "tv.danmaku.bili" -> stringResource(R.string.scope_bilibili)
   else -> name
 }

@@ -257,7 +257,7 @@ private fun SearchCapsuleAppPickerSheet(
         .mapNotNull { info ->
           val pkg = info.activityInfo?.packageName?.takeIf(SearchCapsulePreferences::isValidPackage)
             ?: return@mapNotNull null
-          if (pkg == "com.miui.home") return@mapNotNull null
+          if (os.kei.hyper.home.data.SupportedLaunchers.isSupported(pkg)) return@mapNotNull null
           val label = info.loadLabel(pm).toString().trim().takeUnless { it.isEmpty() } ?: pkg
           LaunchableAppEntry(pkg, label)
         }

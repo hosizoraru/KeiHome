@@ -89,7 +89,7 @@ internal class AppsInventoryCoordinator(
   private val packageObserver = PackageChangeObserver(
     application, Handler(Looper.getMainLooper()),
     onPackageChanged = { name, user ->
-      if (name == "com.miui.home" && user == android.os.Process.myUserHandle()) onLauncherPackageChanged()
+      if (os.kei.hyper.home.data.SupportedLaunchers.isSupported(name) && user == android.os.Process.myUserHandle()) onLauncherPackageChanged()
       packageChanged(name, user)
     },
   ) {}

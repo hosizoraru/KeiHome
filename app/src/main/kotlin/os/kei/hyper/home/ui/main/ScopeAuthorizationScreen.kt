@@ -51,6 +51,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
 import os.kei.hyper.home.R
+import os.kei.hyper.home.data.SupportedLaunchers
 import os.kei.hyper.home.status.StaticScopeUiState
 import os.kei.hyper.home.status.readStaticScopeDeclaration
 import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
@@ -88,7 +89,12 @@ internal fun ScopeAuthorizationScreen(model: HomeViewModel, onBack: () -> Unit) 
       reading = true
       metadataFailed = false
       try {
-        val names = withContext(Dispatchers.IO) { readStaticScopeDeclaration(context) }
+        val names = withContext(Dispatchers.IO) {
+          val raw = readStaticScopeDeclaration(context)
+          SupportedLaunchers.filterVisibleScopeTargets(raw) {
+            SupportedLaunchers.isInstalledSystemLauncher(context.packageManager, it)
+          }
+        }
         val current = readScopeTargetVersions(context, names)
         declared = names
         versions = current
@@ -145,10 +151,11 @@ internal fun ScopeAuthorizationPage(
         bottom = padding.calculateBottomPadding() + 24.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp)) {
       ScopeAuthorizationSummary(state, declared, reading, metadataFailed)
-      val primary = declared.filter { it == "system" || it == "com.miui.home" || it == "com.android.thememanager" }
+      val primary = declared.filter { it == "system" || SupportedLaunchers.isSupported(it) || it == "com.android.thememanager" }
       val surfaces = declared.filterNot { it in primary }
-      ScopeTargetGroup(R.string.scope_page_primary, primary, state, versions, reading)
-      ScopeTargetGroup(R.string.scope_page_surfaces, surfaces, state, versions, reading)
+      val multipleLaunchers = declared.count(SupportedLaunchers::isSupported) > 1
+      ScopeTargetGroup(R.string.scope_page_primary, primary, state, versions, reading, multipleLaunchers)
+      ScopeTargetGroup(R.string.scope_page_surfaces, surfaces, state, versions, reading, multipleLaunchers)
       Card(modifier = Modifier.fillMaxWidth().testTag("scope.page.manager"), insideMargin = PaddingValues(0.dp)) {
         BasicComponent(title = stringResource(R.string.scope_open_manager),
           summary = stringResource(R.string.scope_page_manager_summary),
@@ -236,7 +243,7 @@ private fun ScopeAuthorizationSummary(
 @Composable
 private fun ScopeTargetGroup(
   title: Int, names: List<String>, state: StaticScopeUiState,
-  versions: Map<String, ScopeTargetVersion>, reading: Boolean,
+  versions: Map<String, ScopeTargetVersion>, reading: Boolean, showLauncherPackage: Boolean,
 ) {
   if (names.isEmpty()) return
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -245,7 +252,7 @@ private fun ScopeTargetGroup(
       Column {
         names.forEachIndexed { index, name ->
           if (index > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-          ScopeTargetRow(name, state, versions[name], reading)
+          ScopeTargetRow(name, state, versions[name], reading, showLauncherPackage)
         }
       }
     }
@@ -253,7 +260,10 @@ private fun ScopeTargetGroup(
 }
 
 @Composable
-private fun ScopeTargetRow(name: String, state: StaticScopeUiState, version: ScopeTargetVersion?, reading: Boolean) {
+private fun ScopeTargetRow(
+  name: String, state: StaticScopeUiState, version: ScopeTargetVersion?,
+  reading: Boolean, showLauncherPackage: Boolean,
+) {
   val plan = state.plan
   val trusted = state.connected && !state.readFailed && plan != null
   val status = when {
@@ -271,7 +281,7 @@ private fun ScopeTargetRow(name: String, state: StaticScopeUiState, version: Sco
       if (optional) MiuixTheme.colorScheme.onSurfaceSecondary else desktopStatusColor(StatusTone.WARNING)
     else -> MiuixTheme.colorScheme.onSurfaceSecondary
   }
-  BasicComponent(title = scopeTargetLabel(name), summary = stringResource(scopeTargetPurpose(name)),
+  BasicComponent(title = scopeTargetLabel(name, showLauncherPackage), summary = stringResource(scopeTargetPurpose(name)),
     modifier = Modifier.testTag("scope.target.$name"), endActions = {
       MetadataPill(stringResource(status), color)
     }, bottomAction = {
@@ -290,14 +300,14 @@ private fun ScopeTargetRow(name: String, state: StaticScopeUiState, version: Sco
     })
 }
 
-private fun scopeTargetPurpose(name: String): Int = when (name) {
-  "system" -> R.string.scope_page_purpose_system
-  "com.miui.home" -> R.string.scope_page_purpose_launcher
-  "com.android.thememanager" -> R.string.scope_page_purpose_themes
-  "com.android.systemui" -> R.string.scope_page_purpose_systemui
-  "com.android.intentresolver" -> R.string.scope_page_purpose_share
-  "com.miui.securitycenter" -> R.string.scope_page_purpose_security
-  "com.android.settings" -> R.string.scope_page_purpose_settings
-  "tv.danmaku.bili" -> R.string.scope_page_purpose_bilibili
+private fun scopeTargetPurpose(name: String): Int = when {
+  name == "system" -> R.string.scope_page_purpose_system
+  SupportedLaunchers.isSupported(name) -> R.string.scope_page_purpose_launcher
+  name == "com.android.thememanager" -> R.string.scope_page_purpose_themes
+  name == "com.android.systemui" -> R.string.scope_page_purpose_systemui
+  name == "com.android.intentresolver" -> R.string.scope_page_purpose_share
+  name == "com.miui.securitycenter" -> R.string.scope_page_purpose_security
+  name == "com.android.settings" -> R.string.scope_page_purpose_settings
+  name == "tv.danmaku.bili" -> R.string.scope_page_purpose_bilibili
   else -> R.string.scope_page_purpose_other
 }

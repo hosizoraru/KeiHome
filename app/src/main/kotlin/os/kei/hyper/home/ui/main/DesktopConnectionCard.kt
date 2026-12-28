@@ -80,7 +80,7 @@ internal fun desktopConnectionPresentation(
   val snapshot = framework.snapshot.takeIf { frameworkStatus == DesktopConnectionStatus.CONNECTED }
     ?: return DesktopConnectionPresentation(frameworkStatus, frameworkStatus,
       DesktopConnectionStatus.WAITING, DesktopConnectionStatus.WAITING)
-  val inScope = snapshot.systemInScope && "com.miui.home" in snapshot.grantedScope
+  val inScope = snapshot.launcherInScope
   val system = if (inScope) desktopTargetConnectionStatus(snapshot.target, installedVersion)
     else DesktopConnectionStatus.SCOPE_MISSING
   // The native Launcher may legitimately have no Java target. Explicit faults still matter.

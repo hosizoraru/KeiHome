@@ -3,7 +3,7 @@
     <string name="upgrade_restart_title">重启系统桌面以加载新版原生库</string>
     <string name="upgrade_restart_body">%1$s 更新了系统桌面原生库（.so）。其余作用域已通过 API 102 自动热重载生效，无需重启整台手机，只需重启一次「系统桌面」即可。</string>
     <string name="upgrade_restart_reason_title">为什么只需要重启系统桌面？</string>
-    <string name="upgrade_restart_reason_body">仅系统桌面（com.miui.home）加载了本模块的原生库；热重载无法替换进程中已载入的 .so，但系统框架、系统界面、主题壁纸等 Java 层能力均已自动热重载完毕。</string>
+    <string name="upgrade_restart_reason_body">仅系统桌面加载了本模块的原生库；热重载无法替换进程中已载入的 .so，但系统框架、系统界面、主题壁纸等 Java 层能力均已自动热重载完毕。</string>
     <string name="upgrade_restart_steps_title">如何快捷生效？</string>
     <string name="upgrade_restart_steps_body">点击下方「前往系统桌面详情」后选择「结束运行」，或通过 LSPosed／快捷方式重启系统桌面，再返回桌面即可立即加载新版原生库；仅当极少数环境重启桌面后仍未生效时，再按需重启手机。</string>
     <string name="upgrade_restart_note">点击确认仅表示已知晓，不会自动结束桌面或重启手机，也不会改变桌面布局与设置；此提醒每个涉及原生库更新的版本仅出现一次。</string>

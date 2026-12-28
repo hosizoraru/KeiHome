@@ -76,9 +76,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Rocket
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import os.kei.hyper.home.data.SupportedLaunchers
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-private const val SYSTEM_LAUNCHER_PACKAGE = "com.miui.home"
 
 internal enum class PerformancePage(
   val route: String,
@@ -365,10 +364,11 @@ internal fun DesktopPerformanceContent(
 }
 
 internal fun openLauncherAppInfo(context: Context) {
+  val launcher = SupportedLaunchers.resolveActive(context) ?: return
   try {
     val intent = Intent(
       Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-      Uri.fromParts("package", SYSTEM_LAUNCHER_PACKAGE, null),
+      Uri.fromParts("package", launcher, null),
     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     context.startActivity(intent)
   } catch (_: RuntimeException) {

@@ -43,9 +43,8 @@ import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import os.kei.hyper.home.data.SupportedLaunchers
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-private const val SYSTEM_LAUNCHER_PACKAGE = "com.miui.home"
 
 @Composable
 internal fun UpgradeRestartReminder(version: String, onAcknowledged: (String) -> Unit) {
@@ -139,10 +138,11 @@ internal fun UpgradeRestartReminder(version: String, onAcknowledged: (String) ->
         enabled = visible && !confirmed,
         tag = "upgrade.restart.launcher_settings",
         onClick = {
+          val launcher = SupportedLaunchers.resolveActive(context) ?: return@Os4DialogAction
           try {
             val intent = Intent(
               Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-              Uri.fromParts("package", SYSTEM_LAUNCHER_PACKAGE, null),
+              Uri.fromParts("package", launcher, null),
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             context.startActivity(intent)
           } catch (_: Throwable) {

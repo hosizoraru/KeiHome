@@ -6,6 +6,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import os.kei.hyper.home.data.SupportedLaunchers
 
 internal data class ScopeTargetVersion(
   val versionName: String?,
@@ -29,6 +30,9 @@ internal suspend fun readScopeTargetVersions(
             versionName = Build.VERSION.RELEASE,
             versionCode = Build.VERSION.SDK_INT.toLong(),
           )
+        } else if (SupportedLaunchers.isSupported(packageName) &&
+          SupportedLaunchers.isInstalledSystemLauncher(context.packageManager, packageName) != true) {
+          ScopeTargetVersion(versionName = null, versionCode = null)
         } else {
           val info = context.packageManager.getPackageInfo(packageName, 0)
           ScopeTargetVersion(

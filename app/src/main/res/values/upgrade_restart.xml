@@ -3,7 +3,7 @@
     <string name="upgrade_restart_title">Restart System Launcher to load update</string>
     <string name="upgrade_restart_body">Version %1$s updates System Launcher’s native library (.so). Other scopes already refreshed via API 102 hot reload, so you do not need to reboot your phone — restarting System Launcher once is enough.</string>
     <string name="upgrade_restart_reason_title">Why only System Launcher?</string>
-    <string name="upgrade_restart_reason_body">Only System Launcher (com.miui.home) loads KeiHome’s native .so library. Hot reload cannot replace a library already mapped into that process, while Java hooks in System Framework, SystemUI, Themes, and other scopes are already up to date.</string>
+    <string name="upgrade_restart_reason_body">Only System Launcher loads KeiHome’s native .so library. Hot reload cannot replace a library already mapped into that process, while Java hooks in System Framework, SystemUI, Themes, and other scopes are already up to date.</string>
     <string name="upgrade_restart_steps_title">How to apply quickly</string>
     <string name="upgrade_restart_steps_body">Tap “Open Launcher app info” below and choose Force stop (or restart System Launcher via LSPosed), then return Home to load the new native library right away. Reboot your phone only as a fallback if a specific ROM still keeps the previous build.</string>
     <string name="upgrade_restart_note">Confirming only dismisses this reminder — it will not stop System Launcher, reboot your phone, or change your layout and settings. This notice appears once per native-library update.</string>

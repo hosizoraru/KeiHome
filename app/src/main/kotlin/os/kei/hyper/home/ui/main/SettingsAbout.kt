@@ -384,7 +384,10 @@ internal data class AboutDeviceDetails(
 )
 
 internal fun loadAboutDeviceDetails(context: android.content.Context): AboutDeviceDetails {
-  val launcher = runCatching { context.packageManager.getPackageInfo("com.miui.home", 0) }.getOrNull()
+  val launcherPackage = os.kei.hyper.home.data.SupportedLaunchers.resolveActive(context)
+  val launcher = launcherPackage?.let {
+    runCatching { context.packageManager.getPackageInfo(it, 0) }.getOrNull()
+  }
   val appInfo = launcher?.applicationInfo
   val kernel = systemProperty("ro.kernel.version").ifBlank {
     runCatching { Os.uname().release.substringBefore('-') }.getOrDefault("")

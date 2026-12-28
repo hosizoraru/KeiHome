@@ -249,7 +249,10 @@ internal fun HyperOsPackCard() {
         TextButton(stringResource(R.string.pack_hyperos_icons_open),
           minHeight = 48.dp, cornerRadius = 24.dp, colors = colors,
           insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp), textStyle = MiuixTheme.textStyles.footnote1,
-          onClick = { open(Intent("com.miui.home.action.ICON_CUSTOMIZE").setPackage("com.miui.home")) })
+          onClick = {
+            val launcher = os.kei.hyper.home.data.SupportedLaunchers.resolveActive(context) ?: return@TextButton
+            open(Intent("com.miui.home.action.ICON_CUSTOMIZE").setPackage(launcher))
+          })
       }
     }
   }

@@ -94,9 +94,7 @@ internal fun FrameworkUiState.launcherLabelsInScope(): Boolean =
   launcherScopeGranted()
 
 private fun FrameworkUiState.launcherScopeGranted(): Boolean =
-  connected && !readFailed && snapshot?.let {
-    it.systemInScope && "com.miui.home" in it.grantedScope
-  } == true
+  connected && !readFailed && snapshot?.launcherInScope == true
 
 internal data class MonetUiState(
   val snapshot: MonetPaletteSnapshot? = null,
@@ -1009,7 +1007,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     val deferred = viewModelScope.async {
       try {
         val (result, scopePlan) = withContext(Dispatchers.IO) {
-          val snapshot = service.readFrameworkSnapshot()
+          val activeLauncher = os.kei.hyper.home.data.SupportedLaunchers.resolveActive(getApplication())
+          val snapshot = service.readFrameworkSnapshot(activeLauncher)
           snapshot to client.plan(snapshot.grantedScope, snapshot.frameworkProperties)
         }
         if (FrameworkConnection.service.value === service && scopeClient === client) {

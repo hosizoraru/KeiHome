@@ -10,6 +10,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
+import os.kei.hyper.home.data.SupportedLaunchers
 
 private val launcherBuildPattern = Regex("(?<![0-9])[0-9]{3,5}(?![0-9])")
 private val shortLauncherVersionPattern = Regex("[0-9]{1,2}(?:\\.[0-9]{1,2}){1,3}")
@@ -31,8 +32,9 @@ internal fun rememberLauncherVersionLabel(refreshKey: Long?): State<String?> {
   return produceState<String?>(null, context, lifecycle, refreshKey) {
     lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
       value = withContext(Dispatchers.IO) {
+        val launcher = SupportedLaunchers.resolveActive(context) ?: return@withContext null
         val version = try {
-          context.packageManager.getPackageInfo("com.miui.home", 0).versionName
+          context.packageManager.getPackageInfo(launcher, 0).versionName
         } catch (_: Exception) {
           null
         }

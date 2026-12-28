@@ -151,18 +151,23 @@ internal fun isBilibiliTargetPending(
   return effective != HookedTarget.State.UP_TO_DATE
 }
 
-internal fun XposedService.readFrameworkSnapshot(activeLauncherPackage: String? = null): FrameworkSnapshot {
+internal fun XposedService.readFrameworkSnapshot(activeLauncherPackage: String? = null): FrameworkSnapshot =
+  readFrameworkSnapshot { activeLauncherPackage }
+
+internal fun XposedService.readFrameworkSnapshot(resolveActiveLauncher: (Set<String>) -> String?): FrameworkSnapshot {
+  val currentScope = scope.toSet()
+  val activeLauncher = resolveActiveLauncher(currentScope)
   val targets = runningTargets
   val target = targets.firstOrNull {
     it.uid == Process.SYSTEM_UID &&
       (it.processName == "system_server" || it.processName == "system")
   }
-  val user = Process.myUid() / 100_000
+  val user by lazy(LazyThreadSafetyMode.NONE) { Process.myUid() / 100_000 }
   val launcherTargets = targets.filter {
     SupportedLaunchers.isSupported(it.processName) && it.uid / 100_000 == user
   }
-  val launcherTarget = if (activeLauncherPackage != null) {
-    launcherTargets.firstOrNull { it.processName == activeLauncherPackage }
+  val launcherTarget = if (activeLauncher != null) {
+    launcherTargets.firstOrNull { it.processName == activeLauncher }
   } else {
     launcherTargets.firstOrNull()
   }
@@ -195,13 +200,12 @@ internal fun XposedService.readFrameworkSnapshot(activeLauncherPackage: String? 
       installedVersion = installedVersion,
     )
   }
-  val currentScope = scope
   return FrameworkSnapshot(
     name = frameworkName,
     apiVersion = apiVersion,
     systemInScope = "system" in currentScope,
     target = target?.let { FrameworkTarget(it.state, it.loadedVersionCode) },
-    activeLauncherPackage = activeLauncherPackage,
+    activeLauncherPackage = activeLauncher,
     launcherTarget = launcherTarget?.let { FrameworkTarget(it.state, it.loadedVersionCode) },
     // libxposed service 102 exposes these separately from the service API level.
     // Let a service read failure invalidate the snapshot instead of retaining stale identity.
@@ -210,7 +214,7 @@ internal fun XposedService.readFrameworkSnapshot(activeLauncherPackage: String? 
     themesInScope = "com.android.thememanager" in currentScope,
     systemUiInScope = "com.android.systemui" in currentScope,
     systemUiTarget = systemUiTarget?.let { FrameworkTarget(it.state, it.loadedVersionCode) },
-    grantedScope = currentScope.toSet(),
+    grantedScope = currentScope,
     frameworkProperties = frameworkProperties,
     pendingTargets = pendingTargets,
     bilibiliPending = bilibiliPending,

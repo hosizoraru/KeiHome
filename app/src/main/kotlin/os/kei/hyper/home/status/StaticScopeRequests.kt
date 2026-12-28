@@ -20,6 +20,7 @@ internal data class StaticScopePlan(
   val unconfirmed: List<String>,
   val unsupported: List<String>,
   val optional: Set<String> = emptySet(),
+  val multipleLaunchersInstalled: Boolean = false,
 ) {
   val requiredEligible: List<String> get() = eligible.filterNot { it in optional }
   val requiredGranted: Int get() = requiredEligible.count { it in granted }
@@ -31,6 +32,7 @@ internal data class StaticScopePlan(
 internal fun planStaticScope(
   declared: List<String>, granted: Set<String>, systemSupported: Boolean,
   optional: Set<String> = emptySet(),
+  multipleLaunchersInstalled: Boolean = false,
   installed: (String) -> Boolean?,
 ): StaticScopePlan {
   require(declared.isNotEmpty())
@@ -48,7 +50,7 @@ internal fun planStaticScope(
     }
   }
   return StaticScopePlan(declared.distinct(), eligible, granted.intersect(eligible.toSet()),
-    absent, unconfirmed, unsupported, optional)
+    absent, unconfirmed, unsupported, optional, multipleLaunchersInstalled)
 }
 
 internal enum class ScopeRequestFeedback { NONE, APPROVED, FAILED, RETURNED, TIMEOUT }

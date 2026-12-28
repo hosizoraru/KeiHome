@@ -14,13 +14,16 @@ internal class LibxposedStaticScopeClient(
   override val identity: Any get() = service
   private val declared by lazy { readStaticScopeDeclaration(context) }
 
-  fun plan(granted: Set<String>, properties: Long): StaticScopePlan {
+  fun plan(granted: Set<String>, properties: Long, activeLauncher: String? = null): StaticScopePlan {
     val launchers = declared.filter(SupportedLaunchers::isSupported).associateWith {
-      SupportedLaunchers.isInstalledSystemLauncher(context.packageManager, it)
+      SupportedLaunchers.isInstalledTrustedLauncher(context.packageManager, it)
     }
-    val visibleDeclared = SupportedLaunchers.filterVisibleScopeTargets(declared, launchers::get)
+    val resolvedActive = activeLauncher?.takeIf { launchers[it] == true } ?: SupportedLaunchers.selectActive(
+      runCatching { SupportedLaunchers.defaultHome(context.packageManager) }.getOrNull(), launchers::get, granted,
+    )
+    val visibleDeclared = SupportedLaunchers.filterVisibleScopeTargets(declared, launchers::get, resolvedActive)
     return planStaticScope(visibleDeclared, granted, properties and XposedService.PROP_CAP_SYSTEM != 0L,
-      optional = setOf(BILIBILI_PACKAGE)) { name ->
+      optional = setOf(BILIBILI_PACKAGE), multipleLaunchersInstalled = launchers.values.count { it == true } > 1) { name ->
       if (name in launchers) return@planStaticScope launchers[name]
       try {
         context.packageManager.getApplicationInfo(name, PackageManager.ApplicationInfoFlags.of(0))

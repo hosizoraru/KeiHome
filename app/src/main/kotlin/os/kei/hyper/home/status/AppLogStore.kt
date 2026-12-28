@@ -94,10 +94,13 @@ object AppLogStore {
   private fun exportEnvironment(context: Context): String {
     val collectedAt = System.currentTimeMillis()
     val timeZone = TimeZone.getDefault()
-    val details = runCatching { loadAboutDeviceDetails(context) }.getOrNull()
-    val active = SupportedLaunchers.resolveActive(context)
+    val grantedScope = runCatching { FrameworkConnection.service.value?.scope?.toSet() }.getOrNull().orEmpty()
+    val details = runCatching { loadAboutDeviceDetails(context, grantedScope) }.getOrNull()
+    val active = details?.launcherPackage ?: SupportedLaunchers.resolveActive(context, grantedScope)
     val launcherPackage = active ?: MIUI_HOME_PACKAGE
-    val launcher = active?.let { runCatching { context.packageManager.getPackageInfo(it, 0) }.getOrNull() }
+    val fallbackLauncher = if (details == null && active != null) {
+      runCatching { context.packageManager.getPackageInfo(active, 0) }.getOrNull()
+    } else null
     return AppLogExportEnvironment(
       marketName = details?.marketName ?: Build.MODEL,
       model = Build.MODEL,
@@ -107,8 +110,8 @@ object AppLogStore {
       androidRelease = Build.VERSION.RELEASE,
       androidSdk = Build.VERSION.SDK_INT,
       launcherPackage = launcherPackage,
-      launcherVersionName = launcher?.versionName,
-      launcherVersionCode = launcher?.longVersionCode,
+      launcherVersionName = details?.launcherVersion ?: fallbackLauncher?.versionName,
+      launcherVersionCode = details?.launcherVersionCode ?: fallbackLauncher?.longVersionCode,
       moduleVersionName = BuildConfig.VERSION_NAME,
       moduleVersionCode = BuildConfig.VERSION_CODE,
       rustVersion = details?.rustVersion,

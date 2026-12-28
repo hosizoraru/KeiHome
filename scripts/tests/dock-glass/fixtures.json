@@ -94,5 +94,10 @@
     "inner": "0x1441be0",
     "outer": "0x1441394",
     "phone_size": "0x48c"
+  },
+  "0344": {
+    "inner": "0x138d408",
+    "outer": "0x138cbc0",
+    "phone_size": "0x3a0"
   }
 }

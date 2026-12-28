@@ -26,6 +26,26 @@ def body_masks(words, role):
                 and words[i] & 0xffe0001f == 0xd2800011
                 and words[i+1:i+3] == (0xeb11009f, 0x540000c0)):
                 result[i] = 0xffe0001f
+    # Only relocate class IDs in these type tests. Keep range spans exact.
+    if role == 'RecentsEligibility':
+        for i in range(2, len(words) - 10):
+            if (words[i-2:i] == (0xf85ff003, 0xd34c7c63)
+                and all(words[j] & 0xffe0001f == 0xd2800011
+                        and words[j+1] == 0xeb11007f
+                        and words[j+2] & 0xff00001f == 0x54000000
+                        for j in (i, i+3, i+6))
+                and words[i+9] & 0xffe0001f == 0x92800011
+                and words[i+10] == 0x8b110063):
+                for j in (i, i+3, i+6, i+9):
+                    result[j] = 0xffe0001f
+    if role in ('GlassStatelessBuild', 'RecentsRenderMount'):
+        for i in range(2, len(words) - 3):
+            if (words[i-2:i] == (0xf85ff004, 0xd34c7c84)
+                and words[i] & 0xffe0001f == 0x92800011
+                and words[i+1] == 0x8b110084
+                and words[i+2] & 0xffc003ff == 0xf100009f
+                and words[i+3] & 0xff00001f == 0x54000009):
+                result[i] = 0xffe0001f
     if role == 'ScrollBuild':
         for offset in (0x24, 0x4c):
             assert words[offset//4] & 0xff00001f == 0x54000000
@@ -35,7 +55,7 @@ def body_masks(words, role):
             words[i] & 0xffc003e0 == 0xf9000000 | ((words[i-1] & 31) << 5)):
             result[i] = 0xffc003ff
     for i in range(len(words) - 1):
-        if words[i] & 0xffc003ff == 0x9100001e and words[i+1] == 0xf87e7abe:
+        if words[i] & 0xffc003ff in (0x9100001e, 0xd100001e) and words[i+1] == 0xf87e7abe:
             result[i] = 0xffc003ff
         if i + 2 < len(words) and words[i] & 0xffe0001f == 0xd2800011:
             if words[i+1] == 0x8b11001e and words[i+2] == 0xf87e7abe:

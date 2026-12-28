@@ -118,8 +118,15 @@ Notices, and Contributors screens. Chinese, English and Japanese use matching
 version entries and feature groupings.
 
 The 1.25.0 entry covers HyperOS System Launcher `0344` and `OS4.0.100.4` built-in
-Home `1052` adaptation (25-build Phone/unified matrix), Phone Themes `11.6.7.1`,
-Fold Themes (`80.8.4.0–81.0.3.0`), and Pad Themes (`91.0.7.0-HD–91.3.0.0-HD`),
+Home `1052` adaptation (25-build Phone/unified matrix), theoretical POCO Launcher
+(`com.mi.android.globallauncher`, `0330`–`0346`, 6-build matrix, 45-target native
+matrix and linked ARM64 emulation) adaptation with dual-launcher and cross-region
+sideloaded CN Launcher handling (system-app or direct single-signer Xiaomi/platform
+certificate verification, active-launcher-scoped static scope without demanding the
+unused sibling, and active launcher package visibility in Environment & versions),
+Phone Themes `11.6.7.1`, Fold Themes (`80.8.4.0–81.0.3.0`), Pad Themes
+(`91.0.7.0-HD–91.3.0.0-HD`), and theoretical Global Themes (`3.4.1.25-global`–
+`3.4.9.7-global`, 27-APK multi-form-factor device contract matrix),
 Pad-style Dock upgrades (`0–10` recent apps on Phones and Tablets, empty-recent
 spacing fallback, phone-only portrait/landscape Floating Dock trigger-zone
 subpage via B14/B15 native gating, compacted Dock subpages/spacing sheet, and

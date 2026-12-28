@@ -22,23 +22,43 @@ negative fixture):
   - `poco-0346`: `RELEASE-8.01.03.346-261102-12111725-R` (`801030346`, APK `e42561ae...`, `libapp.so` `a10c32f0...`)
   - **Scope, cross-process & security integration**:
     Added `com.mi.android.globallauncher` to `META-INF/xposed/scope.list` and
-    introduced single-authority `SupportedLaunchers` (`FLAG_SYSTEM |
-    FLAG_UPDATED_SYSTEM_APP`, `FLAG_INSTALLED`, and `enabled` checks preventing
-    sideloaded package-name spoofing). Static scope planning and UI hide an
-    uninstalled/disabled sibling launcher when the other supported system
-    launcher is installed+enabled (disambiguating labels only when both are
-    installed). `NativeMonetSocketBroker`/`NativeMonetClient` authenticate in
-    the foreground `currentUser` context with exact `"$expectedPackage\0"`
-    cmdline binding, returning `STATUS_REJECTED` for unauthorized/non-foreground
-    callers and blocking cross-package ping-pong preemption under 3rd-party
-    default Home. `LauncherAppsDispatchCoordinator`/`LauncherThemePoke`
-    maintain per-user lock-free snapshots (zero PM IPC under `UiMode` lock),
-    `SystemUiGestureHandle` runs tracked API-102-cancellable background
-    verification with zero main-thread PM IPC, and C++ `LauncherProcessName()`
-    unifies `monet_policy_server.cpp`, `maml_zip_release_hooks.cpp`,
-    `wallpaper_reconnect_hooks.cpp`, and `keihome_hyos_native_hook.cpp` with
-    64B cmdline parsing (strictly rejecting `:safe_mode`) and positive-only PID
-    caching.
+    introduced single-authority `SupportedLaunchers` accepting installed+enabled
+    launchers via a single `GET_SIGNING_CERTIFICATES` read: read-only system
+    preinstalls (`FLAG_SYSTEM` without `FLAG_UPDATED_SYSTEM_APP`) are admitted
+    directly, while `/data/app/` packages (both `FLAG_UPDATED_SYSTEM_APP`
+    updates and sideloaded user APKs such as official CN `com.miui.home` on
+    Global POCO ROMs) must present a single `apkContentsSigners` certificate
+    matching Xiaomi MIUI V3.0 (`c9009d01...49025`) or the device's `"android"`
+    platform certificate via direct SHA-256 byte comparison. Avoiding
+    `PackageManager.checkSignatures` prevents `compareSignatures` hook bypasses
+    (while noting that a ROM/module disabling APK digest verification itself
+    remains outside app-layer control). Active-launcher resolution prioritizes
+    verified default Home, then a single granted launcher in LSPosed scope when
+    default Home is unset/`"android"`/3rd-party, then `com.miui.home` before
+    POCO; static scope planning and UI focus exclusively on the active launcher
+    so dual-preinstalled CN devices and Global+CN-sideloaded devices never nag
+    for the unused sibling (while disambiguating `($pkg)` in Scope and surfacing
+    `launcherPackage` in Environment & versions). `NativeMonetSocketBroker`
+    authenticates callers via a single-snapshot lookup in the foreground
+    `currentUser` context with exact `"$expectedPackage\0"` cmdline binding,
+    silently rejects dormant trusted sibling or background-user polling without
+    poisoning `lastFailure`/`lastOutcome`, distinguishes transient PM errors as
+    `STATUS_BUSY`, and blocks cross-package ping-pong preemption under 3rd-party
+    default Home. `SystemServerProfile.snapshotListeners` converges
+    multi-launcher listeners per user onto the active launcher when registered;
+    `MonetColorMonitor` tracks `ACTION_PREFERRED_ACTIVITY_CHANGED` across users
+    (`UserHandle.ALL` with per-user `lastHome` tracking) to refresh
+    `LauncherAppsDispatchCoordinator`'s lock-free per-user snapshot and broker
+    sync; `LauncherTaskReturn` authenticates the restored task by `target.uid`;
+    `SystemUiGestureHandle` offloads task queries and signature checks to a
+    bounded daemon worker (`systemClassLoader`, drained on retirement's
+    background thread against the full retirement deadline with zero main-thread
+    blocking) using per-package single-slot immutable `(packageName, uid,
+    sourceDir)` caching and generation-gated task queries; and C++
+    `LauncherProcessName()` unifies `monet_policy_server.cpp`,
+    `maml_zip_release_hooks.cpp`, `wallpaper_reconnect_hooks.cpp`, and
+    `keihome_hyos_native_hook.cpp` with 64B cmdline parsing (strictly rejecting
+    `:safe_mode`) and positive-only PID caching.
   - **Native resolver gaps closed**:
     Unmodified baseline already passed 24/26 resolvers on all six POCO builds
     (`MamlHdScale` is `1383+`-only, matching CN `0344`). Closed the remaining

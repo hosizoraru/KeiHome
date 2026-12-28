@@ -1,31 +1,48 @@
-*.iml
-.gradle
+# Build outputs, Gradle, Kotlin, and native caches
+.gradle/
 .kotlin/
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/build-logic/build
-/captures
-.externalNativeBuild
-.cxx
+/build/
+/build-logic/build/
+/app/release/
+/captures/
+.externalNativeBuild/
+.cxx/
 local.properties
+*.o
+*.dSYM/
+
+# IDE and OS metadata
+*.iml
+/.idea/
+/.vscode/
+.DS_Store
+._*
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Python tooling and test caches
 __pycache__/
-*.pyc
+*.py[cod]
 .ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
 
 # Reusable repository agent guidance under .agents/rules/ and .agents/skills/ is
 # intentionally versioned for forks and contributors. Keep machine-local agent
-# directories, MCP configs, and sync markers ignored.
+# directories, local overrides, MCP configs, and sync markers ignored.
 /.codex/
 /.claude/
+/.gemini/
+/.cursor/
+/.agent/
 /.mcp/
 /.mcp.json
+/CLAUDE.local.md
+/AGENTS.local.md
 **/.magpie-library
 
 # Local research inputs, compressed evidence and release diagnostics.
@@ -37,6 +54,7 @@ __pycache__/
 *.apk
 *.apks
 *.aab
+*.dm
 *.idsig
 *.jks
 *.keystore
@@ -45,6 +63,7 @@ __pycache__/
 *.pem
 keystore.properties
 secrets.properties
+signing.properties
 .env
 .env.*
 !.env.example
@@ -53,4 +72,6 @@ secrets.properties
 *.hprof
 *.heapdump
 *.perfetto-trace
+*.pftrace
 *.log
+!scripts/tests/fixtures/*.log

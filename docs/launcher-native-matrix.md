@@ -1,7 +1,74 @@
 # Native launcher compatibility matrix
 
-The retained launcher inventory now spans **25 Phone/unified builds** (plus
-legacy `pad-5490` as a fail-closed negative fixture):
+The retained launcher inventory now spans **31 builds** (**25 MIUI Home**
+`com.miui.home` Phone/unified builds + **6 POCO Launcher**
+`com.mi.android.globallauncher` builds, plus legacy `pad-5490` as a fail-closed
+negative fixture):
+
+- **POCO Launcher (`com.mi.android.globallauncher`) `0330`–`0346` adaptation**
+  (2026-12-28, theoretical):
+  Retained six pure-native (`hasCode=false`, 0 DEX) POCO Launcher builds under
+  `.artifacts/inputs/launchers/poco-{0330,0338,0339,0343,0344,0346}/`, all
+  sharing the MIUI V3.0 signing certificate
+  (`c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`),
+  `minSdk=35`, `targetSdk=36`, main Activity `com.miui.home.launcher.Launcher`,
+  `WallpaperPaletteProvider` authority `com.miui.launcher.wallpaper.palette`,
+  `com.miui.home.action.ICON_CUSTOMIZE`, and `:safe_mode` subprocess:
+  - `poco-0330`: `RELEASE-8.01.03.330-261102-11251009-R` (`801030330`, APK `1463d2d9...`, `libapp.so` `86e606f8...`)
+  - `poco-0338`: `RELEASE-8.01.03.338-261102-11302146-R` (`801030338`, APK `72725009...`, `libapp.so` `c8250802...`)
+  - `poco-0339`: `RELEASE-8.01.03.339-261102-12031004-R` (`801030339`, APK `2398f89a...`, `libapp.so` `0a835d33...`)
+  - `poco-0343`: `RELEASE-8.01.03.343-261102-12081005-R` (`801030343`, APK `6695ce82...`, `libapp.so` `f61f8a12...`)
+  - `poco-0344`: `RELEASE-8.01.03.344-261102-12111435-R` (`801030344`, APK `6069d2a0...`, `libapp.so` `5c97cf1f...`)
+  - `poco-0346`: `RELEASE-8.01.03.346-261102-12111725-R` (`801030346`, APK `e42561ae...`, `libapp.so` `a10c32f0...`)
+  - **Scope, cross-process & security integration**:
+    Added `com.mi.android.globallauncher` to `META-INF/xposed/scope.list` and
+    introduced single-authority `SupportedLaunchers` (`FLAG_SYSTEM |
+    FLAG_UPDATED_SYSTEM_APP`, `FLAG_INSTALLED`, and `enabled` checks preventing
+    sideloaded package-name spoofing). Static scope planning and UI hide an
+    uninstalled/disabled sibling launcher when the other supported system
+    launcher is installed+enabled (disambiguating labels only when both are
+    installed). `NativeMonetSocketBroker`/`NativeMonetClient` authenticate in
+    the foreground `currentUser` context with exact `"$expectedPackage\0"`
+    cmdline binding, returning `STATUS_REJECTED` for unauthorized/non-foreground
+    callers and blocking cross-package ping-pong preemption under 3rd-party
+    default Home. `LauncherAppsDispatchCoordinator`/`LauncherThemePoke`
+    maintain per-user lock-free snapshots (zero PM IPC under `UiMode` lock),
+    `SystemUiGestureHandle` runs tracked API-102-cancellable background
+    verification with zero main-thread PM IPC, and C++ `LauncherProcessName()`
+    unifies `monet_policy_server.cpp`, `maml_zip_release_hooks.cpp`,
+    `wallpaper_reconnect_hooks.cpp`, and `keihome_hyos_native_hook.cpp` with
+    64B cmdline parsing (strictly rejecting `:safe_mode`) and positive-only PID
+    caching.
+  - **Native resolver gaps closed**:
+    Unmodified baseline already passed 24/26 resolvers on all six POCO builds
+    (`MamlHdScale` is `1383+`-only, matching CN `0344`). Closed the remaining
+    two:
+    1. `small_folder_material`: POCO `0330`–`0346` AOT-folded `_build1x1Background`
+       into a 264B delegate straight to adjacent `_getResourceName` (`entry +
+       264`) without an `isUseDefaultIcon` branch, while `FolderBackgroundWidget.build`
+       (`+128`) retains the sole `defaultIconLoad` gate (`+364` returns glass
+       directly when `true`). Added deferred `poco03xx1x1` discovery verifying
+       `entry + 264` prologue, `Inst|find`, `folderField` load, and absence of
+       `defaultIconLoad` across both functions (`p.background = 0`, 1-site
+       patch in `small_folder_material.cpp`, `static_assert(sizeof == 24)`).
+    2. `monet_selection`: added only `poco-0344` to `contract_inventory.json`
+       (`monet_selection_patterns.h` `+288` lines), generalizing zero-delta to
+       held-out `poco-0346`; all six POCO builds added to `fixture_inventory.json`.
+  - **Verification & boundary**:
+    All 22 ASan+UBSan host C++ suites, 45-target `run_native_resolver_fingerprint.py --all-inventory`
+    (18/18 `ok=1` on all 6 POCO builds), 8-build linked ARM64 Unicorn
+    `icon-highlight/run.py` (`small_folder` `admitted=true`, `12` linked bridge
+    cases, delegate `folderField` tamper & `defaultIconLoad` injection negative
+    checks across `0344`, `1383`, and `poco-0330`–`poco-0346`), full offline JVM
+    unit tests + `:app:assembleRelease` (`lintVitalRelease`, `minifyReleaseWithR8`,
+    `verifyReleaseBuiltinIconStore`), stripped-vs-unstripped `.text` (`488,852B`,
+    `1cc2de35...`) / `.rodata` (`299,172B`, `0e5462bf...`) SHA-256 parity, and
+    dual-AVD `--reload-native` deployments (`125001516 -> 125001517`: `yingtian`
+    `8/8`, PID `17254`, `capabilities=0x587ff317`; `hongkong` `9/9`, PID `18436`,
+    `capabilities=0x7dfff3ff`; `tombstones_added=[]`, `crash_len=0`) all passed.
+    Live execution on a physical Global ROM device running POCO Launcher was not
+    performed (theoretical offline + CN Phone/Pad regression boundary); physical
+    `pandora` remained untouched.
 
 - **HyperOS `OS4.0.100.4` unified update — 1052** (2026-12-28),
   `RELEASE-8.01.03.1052-261123-12221900-R` (`versionCode=801031052`,

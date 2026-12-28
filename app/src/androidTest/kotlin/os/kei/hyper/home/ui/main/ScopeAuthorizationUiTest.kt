@@ -24,6 +24,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import os.kei.hyper.home.R
+import os.kei.hyper.home.data.SupportedLaunchers
 import os.kei.hyper.home.status.StaticScopeUiState
 import os.kei.hyper.home.status.planStaticScope
 import os.kei.hyper.home.status.readStaticScopeDeclaration
@@ -144,10 +145,19 @@ class ScopeAuthorizationUiTest {
     val versions = readScopeTargetVersions(app, declared)
     assertEquals(declared.toSet(), versions.keys)
     assertEquals(ScopeTargetVersion(Build.VERSION.RELEASE, Build.VERSION.SDK_INT.toLong()), versions["system"])
+    val supportedLaunchers = setOf("com.miui.home", "com.mi.android.globallauncher")
+    val systemMask = android.content.pm.ApplicationInfo.FLAG_SYSTEM or
+      android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
     for (name in declared.filterNot { it == "system" }) {
       val expected = try {
         val info = app.packageManager.getPackageInfo(name, 0)
-        ScopeTargetVersion(info.versionName?.trim()?.takeIf(String::isNotEmpty), info.longVersionCode)
+        val appInfo = info.applicationInfo
+        if (name in supportedLaunchers && (appInfo == null || appInfo.flags and systemMask == 0 ||
+            appInfo.flags and android.content.pm.ApplicationInfo.FLAG_INSTALLED == 0 || !appInfo.enabled)) {
+          ScopeTargetVersion(null, null)
+        } else {
+          ScopeTargetVersion(info.versionName?.trim()?.takeIf(String::isNotEmpty), info.longVersionCode)
+        }
       } catch (_: Exception) { ScopeTargetVersion(null, null) }
       assertEquals(name, expected, versions[name])
     }

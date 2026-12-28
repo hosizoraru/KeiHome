@@ -65,9 +65,10 @@ class MonetRuntimeReleaseGateTest {
       assertEquals("Legacy MAML must remain disabled", "0", setting("system", NativePaletteIcon.ENABLED_KEY))
       assertEquals("Packed MAML must remain disabled", "0", setting("system", NativePaletteIcon.STATE_KEY))
     }
+    val launcher = requireNotNull(SupportedLaunchers.resolveActive(context))
     fun assertLauncherForeground() {
       check(root("dumpsys activity activities").lineSequence().any {
-        "topResumedActivity=" in it && "com.miui.home/" in it
+        "topResumedActivity=" in it && "$launcher/" in it
       }) { "The icon witness requires the actual foreground launcher" }
     }
     fun captureIcon(): IconSample {

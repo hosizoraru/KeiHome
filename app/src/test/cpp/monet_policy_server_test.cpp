@@ -1350,7 +1350,23 @@ int main() {
     assert(IsLauncherCmdline("com.miui.home", 13u));
     assert(IsLauncherCmdline("com.miui.home", 14u));
     constexpr char padded[] = "com.miui.home\0\0\0";
-    assert(IsLauncherCmdline(padded, sizeof(padded)));
+    assert(!IsLauncherCmdline(padded, sizeof(padded)));
+    assert(strcmp(LauncherProcessNameFromCmdline(padded, sizeof(padded)), "com.miui.home") == 0);
+    constexpr char poco[] = "com.mi.android.globallauncher";
+    assert(IsLauncherCmdline(poco, sizeof(poco)));
+    assert(IsLauncherCmdline(poco, sizeof(poco) - 1));
+    assert(!IsLauncherCmdline(poco, sizeof(poco) - 2));
+    constexpr char poco_padded[] = "com.mi.android.globallauncher\0--extra\0\0";
+    assert(strcmp(LauncherProcessNameFromCmdline(poco_padded, sizeof(poco_padded)), poco) == 0);
+    constexpr char safe[] = "com.mi.android.globallauncher:safe_mode";
+    assert(!IsLauncherCmdline(safe, sizeof(safe)));
+    assert(!IsLauncherCmdline(safe, sizeof(poco)));
+    assert(LauncherProcessNameFromCmdline(safe, sizeof(safe)) == nullptr);
+    char overlong[70];
+    memset(overlong, 'a', sizeof(overlong));
+    memcpy(overlong, poco, sizeof(poco) - 1);
+    assert(LauncherProcessNameFromCmdline(overlong, 64u) == nullptr);
+    assert(!IsLauncherCmdline("xcom.mi.android.globallauncher", sizeof(poco)));
     constexpr char suffix[] = "com.miui.home:safe_mode";
     assert(!IsLauncherCmdline(suffix, sizeof(suffix)));
     assert(!IsLauncherCmdline(suffix, 14u));
@@ -1360,7 +1376,7 @@ int main() {
     assert(NextPolicyRetryMs(1000u, 3) == 1000u);
     assert(NextPolicyRetryMs(250u, 2) == 250u);
     assert(NextPolicyRetryMs(1000u, 2) == 250u);
-    assert(!StartNativeMonetPolicyServer());  // This host is not com.miui.home.
+    assert(!StartNativeMonetPolicyServer());  // This host is not a supported launcher process.
     assert(__atomic_load_n(&kh_monet_policy, __ATOMIC_ACQUIRE) == nullptr);
     assert(InstalledCapabilities() == 0u);
     assert(GreetingCapabilities() == 0u);

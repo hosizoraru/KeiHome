@@ -20,22 +20,39 @@ def check_folder(resolve, image, range_type, path, payload):
 
     admitted = matches()
     # This is the fixture oracle, independent of the production resolver.
-    assert admitted == (path.parent.name in {
+    short = path.parent.name in {
+        "poco-0330", "poco-0338", "poco-0339", "poco-0343", "poco-0344", "poco-0346",
+    }
+    assert admitted == (short or path.parent.name in {
         "9209", "9226", "9239", "9248", "9258", "9259", "9261", "9263", "0308", "0311", "0330", "0338", "0339", "0343", "1029", "1032", "1036", "1383", "0344", "1052",
     }), path
     if not admitted:
         return {"admitted": False}
-    for site, name, offset in (
-        (profile.build, "FolderBackgroundWidget.build", 128),
-        (profile.background, "FolderBackgroundWidget._build1x1Background", 112),
-    ):
-        assert site == image.syms[name][0][0] + offset
+    build = image.syms["FolderBackgroundWidget.build"][0][0] + 128
+    bg_entry = image.syms["FolderBackgroundWidget._build1x1Background"][0][0]
+    background = bg_entry + 112
+    assert profile.build == build
+    assert profile.background == (0 if short else background)
+    # On short POCO 03xx builds, +112 is the delegate call to adjacent _getResourceName (entry + 264),
+    # and +264+76 is _getResourceName's mov x17, #folderField load. Tampering any of them must reject.
+    tamper_sites = (build, background, bg_entry + 264 + 76) if short else (build, background)
+    for site in tamper_sites:
         saved = image.mapped[site:site + 4]
         struct.pack_into("<I", image.mapped, site, 0xd503201f)
         try:
             assert not matches()
         finally:
             image.mapped[site:site + 4] = saved
+        assert matches()
+    if short:
+        # Injecting defaultIconLoad into the POCO delegate must also fail closed.
+        probe = bg_entry + 264 + 120
+        saved = image.mapped[probe:probe + 4]
+        struct.pack_into("<I", image.mapped, probe, profile.default_load)
+        try:
+            assert not matches()
+        finally:
+            image.mapped[probe:probe + 4] = saved
         assert matches()
     if payload:
         execute_bridge(profile, payload)

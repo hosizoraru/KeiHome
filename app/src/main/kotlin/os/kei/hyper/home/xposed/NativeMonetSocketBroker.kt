@@ -148,7 +148,8 @@ internal object NativeMonetSocketBroker {
       // Capture the kernel caller BEFORE clearing identity for PackageManager/current-user reads.
       val token = Binder.clearCallingIdentity()
       try {
-        val target = NativeMonetLauncherIdentity.resolve(owner.context, callerUid)
+        val target = resolveCaller(owner.context, callerUid)
+          ?: return replyStatus(reply, STATUS_REJECTED)
         // Request admission already checked the captured caller PID against the broker PID.
         require(callerUid == target.uid) {
           "caller is not the foreground launcher"
@@ -246,7 +247,8 @@ internal object NativeMonetSocketBroker {
         ?: return replyStatus(reply, STATUS_INACTIVE)
       val token = Binder.clearCallingIdentity()
       try {
-        val target = NativeMonetLauncherIdentity.resolve(ownerContext, callerUid)
+        val target = resolveCaller(ownerContext, callerUid)
+          ?: return replyStatus(reply, STATUS_REJECTED)
         require(callerUid == target.uid) { "bootstrap caller is not the foreground launcher" }
         NativeMonetProcessIdentity.read(callerPid, callerUid, target.packageName)
         if (NativeMonetLauncherIdentity.resolveOrNull(ownerContext, target.uid) != target) {
@@ -308,7 +310,8 @@ internal object NativeMonetSocketBroker {
       } ?: return replyStatus(reply, STATUS_INACTIVE)
       val token = Binder.clearCallingIdentity()
       try {
-        val target = NativeMonetLauncherIdentity.resolve(owner.context, callerUid)
+        val target = resolveCaller(owner.context, callerUid)
+          ?: return replyStatus(reply, STATUS_REJECTED)
         require(callerUid == target.uid) { "search capsule caller is not the foreground launcher" }
         NativeMonetProcessIdentity.read(callerPid, callerUid, target.packageName)
         if (NativeMonetLauncherIdentity.resolveOrNull(owner.context, target.uid) != target) {
@@ -334,6 +337,16 @@ internal object NativeMonetSocketBroker {
       return replyStatus(reply, STATUS_REJECTED)
     }
   }
+
+  // Single-snapshot caller authentication: avoids TOCTOU and prevents dormant sibling or
+  // background-user polling from poisoning the active channel's diagnostics.
+  private fun resolveCaller(context: Context, callerUid: Int): NativeMonetLauncherIdentity? =
+    when (val auth = NativeMonetLauncherIdentity.authenticateCaller(context, callerUid)) {
+      is NativeMonetLauncherIdentity.CallerAuth.Authorized -> auth.target
+      NativeMonetLauncherIdentity.CallerAuth.SilentReject -> null
+      is NativeMonetLauncherIdentity.CallerAuth.Transient -> throw IOException(auth.reason)
+      is NativeMonetLauncherIdentity.CallerAuth.Unauthorized -> throw IllegalArgumentException(auth.reason)
+    }
 
   private data class Owner(val context: Context, val generation: Long, val worker: NativeMonetBrokerWorker)
 
@@ -717,6 +730,13 @@ internal object NativeMonetBrokerRequest {
 }
 
 internal data class NativeMonetLauncherIdentity(val userId: Int, val packageName: String, val uid: Int) {
+  sealed interface CallerAuth {
+    data class Authorized(val target: NativeMonetLauncherIdentity) : CallerAuth
+    data object SilentReject : CallerAuth
+    data class Transient(val reason: String) : CallerAuth
+    data class Unauthorized(val reason: String) : CallerAuth
+  }
+
   companion object {
     fun select(
       user: Int, home: String?, callerUid: Int?, preferred: NativeMonetLauncherIdentity?,
@@ -754,6 +774,61 @@ internal data class NativeMonetLauncherIdentity(val userId: Int, val packageName
         "launcher UID package ownership rejected"
       }
       return target
+    }
+
+    fun authenticateCaller(context: Context, callerUid: Int): CallerAuth {
+      val user = try {
+        NativeMonetPlatformMembers.currentUser.invoke(null) as Int
+      } catch (failure: Exception) {
+        return CallerAuth.Transient(nativeMonetFailure("current user unavailable", failure))
+      }
+      if (user < 0) return CallerAuth.Transient("foreground user unavailable")
+      val callerUser = if (callerUid >= 0) callerUid / 100_000 else -1
+      if (callerUser < 0) return CallerAuth.Unauthorized("invalid caller uid")
+      if (callerUser != user) {
+        val bgTrusted = runCatching {
+          val bgPm = NativeMonetPlatformMembers.forUser(context, callerUser).packageManager
+          val bgCaller = select(callerUser, null, callerUid, null) {
+            SupportedLaunchers.installedInfo(bgPm, it)?.uid
+          }
+          bgCaller != null && bgPm.getPackagesForUid(callerUid)?.contains(bgCaller.packageName) == true
+        }.getOrDefault(false)
+        return if (bgTrusted) CallerAuth.SilentReject
+        else CallerAuth.Unauthorized("caller is not in the foreground user")
+      }
+      val pm = try {
+        NativeMonetPlatformMembers.forUser(context, user).packageManager
+      } catch (failure: Exception) {
+        return CallerAuth.Transient(nativeMonetFailure("user package manager unavailable", failure))
+      }
+      var transientFailure: Exception? = null
+      val trustedUids = mutableMapOf<String, Int>()
+      for (name in SUPPORTED_LAUNCHER_PACKAGES) {
+        when (val lookup = SupportedLaunchers.lookupTrusted(pm, name)) {
+          is SupportedLaunchers.LookupResult.Trusted -> trustedUids[name] = lookup.info.uid
+          SupportedLaunchers.LookupResult.NotTrusted -> Unit
+          is SupportedLaunchers.LookupResult.Transient -> transientFailure = lookup.failure
+        }
+      }
+      val home = runCatching { SupportedLaunchers.defaultHome(pm) }.getOrNull()
+      val selected = select(user, home, callerUid, null, trustedUids::get)
+      val currentAfter = runCatching { NativeMonetPlatformMembers.currentUser.invoke(null) as Int }.getOrNull()
+      if (currentAfter != user) return CallerAuth.Transient("foreground user changed")
+      if (selected != null) {
+        return if (pm.getPackagesForUid(selected.uid)?.contains(selected.packageName) == true) {
+          CallerAuth.Authorized(selected)
+        } else {
+          CallerAuth.Unauthorized("launcher UID package ownership rejected")
+        }
+      }
+      val sibling = select(user, null, callerUid, null, trustedUids::get)
+      if (sibling != null && pm.getPackagesForUid(callerUid)?.contains(sibling.packageName) == true) {
+        return CallerAuth.SilentReject
+      }
+      if (transientFailure != null) {
+        return CallerAuth.Transient(nativeMonetFailure("launcher trust check transient", transientFailure))
+      }
+      return CallerAuth.Unauthorized("caller is not an authorized foreground launcher")
     }
 
     fun resolveOrNull(context: Context, callerUid: Int? = null): NativeMonetLauncherIdentity? {

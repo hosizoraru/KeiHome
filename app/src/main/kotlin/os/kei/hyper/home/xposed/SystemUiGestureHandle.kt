@@ -23,8 +23,12 @@ import android.view.inspector.WindowInspector
 import io.github.libxposed.api.XposedInterface
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
-import java.util.concurrent.ForkJoinPool
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Future
 import java.util.concurrent.FutureTask
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import os.kei.hyper.home.BuildConfig
@@ -34,6 +38,8 @@ import os.kei.hyper.home.data.NavigationBackdropChoice
 import os.kei.hyper.home.data.NavigationBackdropPreferences
 import os.kei.hyper.home.data.SUPPORTED_LAUNCHER_PACKAGES
 import os.kei.hyper.home.data.SupportedLaunchers
+
+internal data class LauncherTrustKey(val packageName: String, val uid: Int, val sourceDir: String?)
 
 internal const val SYSTEM_LAUNCHER_PACKAGE = MIUI_HOME_PACKAGE
 internal const val SYSTEM_LAUNCHER_HOME_ACTIVITY = "com.miui.home.launcher.Launcher"
@@ -101,7 +107,7 @@ internal class SystemUiGestureHandleController(
   private var allowedOwner: Boolean? = null
   private var barPackageKnown = false
   private var imeManagedBar = false
-  @Volatile private var verifiedSystemLaunchers: Set<String> = emptySet()
+  @Volatile private var bootTrustedPackages: Set<String> = emptySet()
   private var foregroundBarPackage: String? = null
   private var plainHandle: WeakReference<View>? = null
   private var choice: NavigationBackdropChoice? = null
@@ -265,7 +271,7 @@ internal class SystemUiGestureHandleController(
     val wantHide = nextChoice?.hideHandleOnLauncher == true
     val prevHide = hideOnLauncher
     hideOnLauncher = wantHide
-    if (wantHide && !verifiedLoadComplete) scheduleLauncherVerification()
+    if (wantHide) scheduleLauncherVerification()
     if (prevHide != wantHide) {
       Log.i(TAG, "Hide gesture handle on launcher preference changed: $prevHide -> $wantHide")
     }
@@ -281,63 +287,168 @@ internal class SystemUiGestureHandleController(
     updateLauncherHideState(forceInvalidate = true)
   }
 
-  @Volatile private var verifyFuture: java.util.concurrent.Future<*>? = null
-  @Volatile private var verifiedLoadComplete = false
+  private val workerThreads = ConcurrentHashMap.newKeySet<Thread>()
+  private val launcherWorker = ThreadPoolExecutor(
+    0, 1, 30L, TimeUnit.SECONDS, LinkedBlockingQueue(),
+  ) { work ->
+    Thread(work, "KeiHome-LauncherTrust").apply {
+      isDaemon = true
+      contextClassLoader = ClassLoader.getSystemClassLoader()
+      workerThreads.add(this)
+    }
+  }
+  private val trustCache = mutableMapOf<String, Pair<LauncherTrustKey, Boolean>>()
+  private val transientRetries = mutableMapOf<LauncherTrustKey, Int>()
+  private val pendingChecks = mutableMapOf<LauncherTrustKey, Future<*>>()
+  private var verifyFuture: Future<*>? = null
+  private var taskQuery: Future<*>? = null
+  private var queryGeneration = 0L
+  private var queryAgain = false
+  private var invalidateAfterQuery = false
+
+  private fun submitWorker(task: () -> Unit): Future<*>? {
+    if (closed) return null
+    return try {
+      launcherWorker.submit(task)
+    } catch (_: RejectedExecutionException) {
+      null
+    }
+  }
 
   private fun scheduleLauncherVerification() {
-    if (closed || verifiedLoadComplete) return
-    val active = verifyFuture
-    if (active != null && !active.isDone) return
-    verifyFuture = ForkJoinPool.commonPool().submit {
-      if (closed) return@submit
+    if (closed || verifyFuture != null) return
+    verifyFuture = submitWorker {
       val flags = PackageManager.ApplicationInfoFlags.of(PackageManager.MATCH_UNINSTALLED_PACKAGES.toLong())
-      val found = mutableSetOf<String>()
-      var complete = true
+      val pm = context.packageManager
+      val verified = mutableSetOf<String>()
+      var hadTransient = false
       for (pkg in SUPPORTED_LAUNCHER_PACKAGES) {
-        if (closed) return@submit
+        if (closed) return@submitWorker
         try {
-          val info = context.packageManager.getApplicationInfo(pkg, flags)
-          if (SupportedLaunchers.isSystemApp(info)) found += pkg
+          val info = pm.getApplicationInfo(pkg, flags)
+          if (SupportedLaunchers.isReadOnlySystemApp(info)) {
+            verified += pkg
+          } else {
+            when (SupportedLaunchers.hasTrustedSignature(pm, pkg, matchUninstalled = true)) {
+              true -> verified += pkg
+              false -> Unit
+              null -> hadTransient = true
+            }
+          }
         } catch (_: PackageManager.NameNotFoundException) {
           // Definitive absence.
         } catch (_: Exception) {
-          complete = false
+          hadTransient = true
         }
       }
-      if (closed) return@submit
-      if (found.isNotEmpty() || complete) {
-        verifiedSystemLaunchers = verifiedSystemLaunchers + found
+      if (!closed) main.post {
+        if (closed) return@post
+        if (hadTransient) verifyFuture = null
+        bootTrustedPackages = verified
+        updateLauncherHideState()
       }
-      if (complete) verifiedLoadComplete = true
-      if (!closed) main.post(launcherHideRunnable)
     }
+  }
+
+  private fun verifyLauncher(key: LauncherTrustKey) {
+    if (closed || key in pendingChecks || pendingChecks.size >= 16) return
+    if ((transientRetries[key] ?: 0) >= 2) return
+    val future = submitWorker {
+      val userId = key.uid / 100_000
+      val pm = if (userId == 0) context.packageManager else runCatching {
+        NativeMonetPlatformMembers.forUser(context, userId).packageManager
+      }.getOrNull()
+      val trusted: Boolean? = if (pm != null) {
+        SupportedLaunchers.hasTrustedSignature(pm, key.packageName)
+      } else null
+      if (!closed) main.post {
+        pendingChecks.remove(key)
+        if (closed) return@post
+        if (trusted == null) {
+          if (transientRetries.size >= 16) transientRetries.clear()
+          transientRetries[key] = (transientRetries[key] ?: 0) + 1
+          return@post
+        }
+        transientRetries.remove(key)
+        trustCache[key.packageName] = key to trusted
+        if (trusted) {
+          updateLauncherHideState()
+        } else {
+          bootTrustedPackages = bootTrustedPackages - key.packageName
+        }
+      }
+    }
+    if (future != null) pendingChecks[key] = future
   }
 
   private fun updateLauncherHideState(forceInvalidate: Boolean = false) {
     if (closed) return
-    if (hideOnLauncher && !verifiedLoadComplete) scheduleLauncherVerification()
     val needsTopActivity = hideOnLauncher && !imeManagedBar &&
       (!barPackageKnown || SupportedLaunchers.isSupported(foregroundBarPackage))
-    val task = if (needsTopActivity) runCatching { currentTopTask() }.getOrNull() else null
-    val top = task?.topActivity
-    val candidate = if (barPackageKnown) foregroundBarPackage else top?.packageName
-    val app = task?.topInfo()?.applicationInfo
-    val verified = if (candidate != null && SupportedLaunchers.isSupported(candidate) &&
-      app != null && app.packageName == candidate) {
-      if (SupportedLaunchers.isSystemApp(app)) {
-        if (candidate !in verifiedSystemLaunchers) verifiedSystemLaunchers = verifiedSystemLaunchers + candidate
-        setOf(candidate)
-      } else emptySet()
-    } else verifiedSystemLaunchers
-    val nextHidden = shouldHideGestureHandleOnLauncher(
-      supportedLaunchers = verified,
-      hideEnabled = hideOnLauncher,
-      barPackageKnown = barPackageKnown,
-      foregroundBarPackage = foregroundBarPackage,
-      imeManagedBar = imeManagedBar,
-      topPackageName = top?.packageName,
-      topActivityClassName = top?.className,
-    )
+    if (!needsTopActivity) {
+      queryGeneration++
+      queryAgain = false
+      invalidateAfterQuery = false
+      taskQuery?.cancel(false)
+      taskQuery = null
+      applyLauncherHideState(null, forceInvalidate)
+      return
+    }
+    // getRunningTasks is also Binder IPC. Coalesce bursts and discard superseded snapshots.
+    invalidateAfterQuery = invalidateAfterQuery || forceInvalidate
+    if (taskQuery != null) {
+      queryAgain = true
+      return
+    }
+    val generation = ++queryGeneration
+    taskQuery = submitWorker {
+      val task = runCatching { currentTopTask() }.getOrNull()
+      if (!closed) main.post {
+        if (closed) return@post
+        if (generation != queryGeneration) return@post
+        taskQuery = null
+        val invalidate = invalidateAfterQuery
+        invalidateAfterQuery = false
+        if (queryAgain) {
+          queryAgain = false
+          updateLauncherHideState(invalidate)
+        } else applyLauncherHideState(task, invalidate)
+      }
+    }
+  }
+
+  private fun applyLauncherHideState(task: ActivityManager.RunningTaskInfo?, forceInvalidate: Boolean) {
+    val nextHidden = if (!hideOnLauncher || imeManagedBar) {
+      false
+    } else {
+      val top = task?.topActivity
+      val candidate = if (barPackageKnown) foregroundBarPackage else top?.packageName
+      val app = task?.topInfo()?.applicationInfo
+      val verified = if (candidate != null && SupportedLaunchers.isSupported(candidate) &&
+        app != null && app.packageName == candidate) {
+        val trusted = SupportedLaunchers.isReadOnlySystemApp(app) || run {
+          val key = LauncherTrustKey(candidate, app.uid, app.sourceDir)
+          val cached = trustCache[candidate]
+          if (cached != null && cached.first == key) cached.second
+          else {
+            verifyLauncher(key)
+            false
+          }
+        }
+        if (trusted) setOf(candidate) else emptySet()
+      } else {
+        bootTrustedPackages + trustCache.values.mapNotNull { (k, ok) -> k.packageName.takeIf { ok } }
+      }
+      shouldHideGestureHandleOnLauncher(
+        supportedLaunchers = verified,
+        hideEnabled = hideOnLauncher,
+        barPackageKnown = barPackageKnown,
+        foregroundBarPackage = foregroundBarPackage,
+        imeManagedBar = imeManagedBar,
+        topPackageName = top?.packageName,
+        topActivityClassName = top?.className,
+      )
+    }
     val changed = hideOnLauncherActive != nextHidden
     hideOnLauncherActive = nextHidden
     glass?.setHidden(nextHidden)
@@ -463,30 +574,40 @@ internal class SystemUiGestureHandleController(
     false
   }
 
+  /** Wait on the retirement background thread for the trust worker thread to actually exit. */
+  fun awaitWorkerStopped(deadlineNanos: Long): Boolean {
+    if (Thread.currentThread() in workerThreads) return false
+    launcherWorker.shutdownNow()
+    try {
+      val remaining = (deadlineNanos - System.nanoTime()).coerceAtLeast(0L)
+      if (!launcherWorker.awaitTermination(remaining, TimeUnit.NANOSECONDS)) return false
+      for (thread in workerThreads) {
+        val left = deadlineNanos - System.nanoTime()
+        if (thread.isAlive && left > 0L) TimeUnit.NANOSECONDS.timedJoin(thread, left)
+      }
+    } catch (_: InterruptedException) {
+      Thread.currentThread().interrupt()
+      return false
+    }
+    return launcherWorker.isTerminated && workerThreads.none { it.isAlive }
+  }
+
   private fun dispose(): Boolean {
     trackPlainHandle(null)
     closed = true
     glassOn = false
     hideOnLauncher = false
     hideOnLauncherActive = false
-    val pendingVerify = verifyFuture
-    verifyFuture = null
-    pendingVerify?.cancel(true)
+    queryGeneration++
+    verifyFuture?.cancel(true)
+    taskQuery?.cancel(true)
+    pendingChecks.values.forEach { it.cancel(true) }
+    pendingChecks.clear()
+    trustCache.clear()
+    transientRetries.clear()
+    launcherWorker.shutdownNow()
     main.removeCallbacksAndMessages(null)
-    var allClean = pendingVerify == null || pendingVerify.isDone
-    if (!allClean) {
-      allClean = try {
-        pendingVerify?.get(200, TimeUnit.MILLISECONDS)
-        true
-      } catch (_: java.util.concurrent.CancellationException) {
-        true
-      } catch (_: InterruptedException) {
-        Thread.currentThread().interrupt()
-        false
-      } catch (_: Exception) {
-        pendingVerify?.isDone == true
-      }
-    }
+    var allClean = true
     if (receiverRegistered) {
       try {
         context.unregisterReceiver(receiver)

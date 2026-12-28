@@ -37,7 +37,8 @@ internal object DesktopAppearanceTools {
       }
     } else null
     val userContext = NativeMonetPlatformMembers.forUser(context, request.userId)
-    val home = SupportedLaunchers.resolveActive(userContext)
+    val home = NativeMonetLauncherIdentity.forUser(context, request.userId)?.packageName
+      ?: SupportedLaunchers.resolveActive(userContext)
     val service = runCatching {
       context.packageManager.resolveService(
         Intent("android.service.wallpaper.WallPaperControllerService").setPackage("com.miui.miwallpaper"), 0)

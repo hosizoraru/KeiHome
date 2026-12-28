@@ -42,11 +42,12 @@ internal class LauncherTaskReturn private constructor(
   private val manager: ActivityManager,
   private val user: Int,
   private val targetLauncherPackage: String,
+  private val targetLauncherUid: Int,
   private val before: List<LauncherTask>,
 ) {
   @SuppressLint("MissingPermission") // Lint checks the APK manifest, not the system_server identity checked below.
   fun restoreIfUncovered(stillAsleep: () -> Boolean): HomeRestoreOutcome {
-    val (outcome, id) = replacementHomeState(before, snapshot(manager, targetLauncherPackage), user)
+    val (outcome, id) = replacementHomeState(before, snapshot(manager, targetLauncherPackage, targetLauncherUid), user)
     if (outcome != HomeRestoreOutcome.RESTORED || id == null) return outcome
     // Only the system_server monitor may restore tasks. The app requests no task permission.
     if (context.checkSelfPermission(Manifest.permission.REORDER_TASKS) != PackageManager.PERMISSION_GRANTED) {
@@ -58,15 +59,15 @@ internal class LauncherTaskReturn private constructor(
   }
 
   companion object {
-    fun capture(context: Context, user: Int, targetLauncherPackage: String): LauncherTaskReturn? {
+    fun capture(context: Context, user: Int, targetLauncherPackage: String, targetLauncherUid: Int): LauncherTaskReturn? {
       val manager = context.getSystemService(ActivityManager::class.java) ?: return null
-      val before = snapshot(manager, targetLauncherPackage)
+      val before = snapshot(manager, targetLauncherPackage, targetLauncherUid)
       if (before.firstOrNull()?.home != true || before.size < 2) return null
-      return LauncherTaskReturn(context, manager, user, targetLauncherPackage, before)
+      return LauncherTaskReturn(context, manager, user, targetLauncherPackage, targetLauncherUid, before)
     }
 
     // Read only on a pending screen-off rebuild. Unsupported framework fields skip restoration.
-    private fun snapshot(manager: ActivityManager, targetLauncherPackage: String): List<LauncherTask> {
+    private fun snapshot(manager: ActivityManager, targetLauncherPackage: String, targetLauncherUid: Int): List<LauncherTask> {
       val type = ActivityManager.RunningTaskInfo::class.java
       val display = type.getField("displayId")
       val user = type.getField("userId")
@@ -76,7 +77,7 @@ internal class LauncherTaskReturn private constructor(
         val top = it.topActivity
         LauncherTask(it.taskId, user.getInt(it), it.baseActivity == top &&
           isLauncherHome(targetLauncherPackage, top?.packageName, top?.className,
-            it.topInfo()?.applicationInfo?.let(SupportedLaunchers::isSystemApp)))
+            it.topInfo()?.applicationInfo?.let { app -> app.uid == targetLauncherUid }))
       }
     }
   }
@@ -88,6 +89,6 @@ private val topInfoField = runCatching {
 
 internal fun ActivityManager.RunningTaskInfo.topInfo(): ActivityInfo? = topInfoField?.get(this) as? ActivityInfo
 
-internal fun isLauncherHome(target: String, name: String?, activity: String?, system: Boolean?): Boolean =
+internal fun isLauncherHome(target: String, name: String?, activity: String?, trusted: Boolean?): Boolean =
   SupportedLaunchers.isSupported(target) && target == name &&
-    activity == SYSTEM_LAUNCHER_HOME_ACTIVITY && system != false
+    activity == SYSTEM_LAUNCHER_HOME_ACTIVITY && trusted != false

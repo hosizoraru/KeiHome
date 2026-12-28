@@ -25,6 +25,7 @@ import os.kei.hyper.home.data.PadDockPreferences
 import os.kei.hyper.home.data.PadRecentsPreferences
 import os.kei.hyper.home.data.SearchCapsulePreferences
 import os.kei.hyper.home.data.SmallFolderScalePreferences
+import os.kei.hyper.home.data.SupportedLaunchers
 import os.kei.hyper.home.data.LauncherGlassPreferences
 import os.kei.hyper.home.data.LauncherIconDimmingPreferences
 import os.kei.hyper.home.data.LauncherLabelPreferences
@@ -111,6 +112,7 @@ internal class MonetColorMonitor(
   private val onOverlayResourcesChanged: (String) -> Unit = {},
   private val onTimeResourcesChanged: (Boolean) -> Unit = {},
   private val onStatusDiagnostic: (String) -> Unit = {},
+  private val onDefaultLauncherChanged: () -> Unit = {},
   private val onUserUnlocked: () -> Unit = {},
   private val ensureBrokerStarted: (Context) -> Unit = {},
 ) {
@@ -609,6 +611,49 @@ internal class MonetColorMonitor(
           registrations.own { context.unregisterReceiver(unlockReceiver) }
         } catch (failure: Exception) { onFailure(failure) }
         try {
+          fun homeForUser(user: Int): String? =
+            SupportedLaunchers.defaultHome(NativeMonetPlatformMembers.forUser(context, user).packageManager)
+          val lastHomeByUser = mutableMapOf<Int, String?>()
+          val _ = runCatching {
+            val initialUser = NativeMonetPlatformMembers.currentUser.invoke(null) as Int
+            lastHomeByUser[initialUser] = homeForUser(initialUser)
+          }
+          val homeReceiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+              if (closed || intent.action != ACTION_PREFERRED_ACTIVITY_CHANGED) return
+              val currentUser = runCatching { NativeMonetPlatformMembers.currentUser.invoke(null) as Int }
+                .getOrElse { return }
+              val targetUser = intent.getIntExtra(EXTRA_USER_HANDLE, currentUser)
+              val home = runCatching { homeForUser(targetUser) }.getOrElse { return }
+              val hadPrevious = targetUser in lastHomeByUser
+              val previous = lastHomeByUser.put(targetUser, home)
+              if (hadPrevious && home == previous) return
+              if (targetUser != currentUser) return
+              onDefaultLauncherChanged()
+              val channel = NativeMonetSocketBroker.latestChannelState()
+              if (channel != null && channel.target.userId == currentUser &&
+                channel.target.packageName != home) request()
+            }
+          }
+          val filter = IntentFilter(ACTION_PREFERRED_ACTIVITY_CHANGED)
+          val registeredAllUsers = runCatching {
+            val allUsers = android.os.UserHandle::class.java.getField("ALL").get(null) as android.os.UserHandle
+            Context::class.java.getMethod(
+              "registerReceiverAsUser",
+              BroadcastReceiver::class.java,
+              android.os.UserHandle::class.java,
+              IntentFilter::class.java,
+              String::class.java,
+              Handler::class.java,
+            ).invoke(context, homeReceiver, allUsers, filter, null, handler)
+            true
+          }.getOrDefault(false)
+          if (!registeredAllUsers) {
+            context.registerReceiver(homeReceiver, filter, null, handler, Context.RECEIVER_NOT_EXPORTED)
+          }
+          registrations.own { context.unregisterReceiver(homeReceiver) }
+        } catch (failure: Exception) { onFailure(failure) }
+        try {
           val configurationReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
               if (!closed && intent.action == Intent.ACTION_CONFIGURATION_CHANGED) {
@@ -792,3 +837,7 @@ internal fun provenNonLauncherChanges(
 } catch (_: Exception) {
   false
 }
+
+// Intent.ACTION_PREFERRED_ACTIVITY_CHANGED / EXTRA_USER_HANDLE are hidden from the public SDK.
+private const val ACTION_PREFERRED_ACTIVITY_CHANGED = "android.intent.action.ACTION_PREFERRED_ACTIVITY_CHANGED"
+private const val EXTRA_USER_HANDLE = "android.intent.extra.user_handle"

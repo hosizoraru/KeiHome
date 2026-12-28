@@ -143,7 +143,7 @@ internal class IconPackImportMonitor(
         val user = NativeMonetPlatformMembers.currentUser.invoke(null) as Int
         val target = checkNotNull(NativeMonetLauncherIdentity.forUser(base, user)) { "No verified launcher" }
         val restore = if (interactive()) null else try {
-          LauncherTaskReturn.capture(base, user, target.packageName)
+          LauncherTaskReturn.capture(base, user, target.packageName, target.uid)
         } catch (failure: Exception) {
           onAppearanceStatus("Home task unavailable: ${failure.javaClass.simpleName}")
           null

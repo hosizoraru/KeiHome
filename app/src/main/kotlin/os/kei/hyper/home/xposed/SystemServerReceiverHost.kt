@@ -25,6 +25,7 @@ internal class SystemServerReceiverHost(
   private val isHooksReady: () -> Boolean,
   private val launcherContext: () -> Context?,
   private val refreshReceipt: () -> IconRefreshReceipt?,
+  onDefaultLauncherChanged: () -> Unit,
   private val onPokeLauncher: (String) -> Boolean,
   private val onArchiveReplaced: () -> Unit,
   private val onSchedulePaletteRefresh: () -> Unit,
@@ -153,6 +154,7 @@ internal class SystemServerReceiverHost(
 
   val monetColorMonitor = MonetColorMonitor(
     monetColorSynchronizer,
+    onDefaultLauncherChanged = onDefaultLauncherChanged,
     onResult = { result ->
       val state = result.diagnosticName
       val reasons = if (result is MonetColorSynchronizer.SynchronizationResult.NativeUnavailable) {

@@ -18,6 +18,8 @@ internal data class LauncherListener(
   val cookie: Any,
   val owner: UserHandle,
   val callback: IInterface,
+  val userId: Int,
+  val packageName: String,
 )
 
 internal data class SystemServerProfile(
@@ -105,9 +107,13 @@ internal data class SystemServerProfile(
       if (verifiedUid != uid) continue
       val callback = entry.callback as? IInterface ?: continue
       if (!callbackClass.isInstance(callback)) continue
-      result += LauncherListener(cookie, owner, callback)
+      result += LauncherListener(cookie, owner, callback, callbackUser, name)
     }
-    return result
+    return result.groupBy { it.userId }.flatMap { (user, listeners) ->
+      if (listeners.all { it.packageName == listeners.first().packageName }) return@flatMap listeners
+      val active = runCatching { NativeMonetLauncherIdentity.forUser(context, user)?.packageName }.getOrNull()
+      listeners.filter { it.packageName == active }.ifEmpty { listeners }
+    }
   }
 
   fun enabledProfiles(manager: UserManager, owner: UserHandle): List<UserHandle>? {

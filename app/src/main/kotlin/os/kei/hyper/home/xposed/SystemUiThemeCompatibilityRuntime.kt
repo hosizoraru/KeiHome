@@ -54,6 +54,7 @@ internal class SystemUiThemeCompatibilityRuntime(
 
   @Volatile private var hostContext: Context? = null
   @Volatile private var gestureHandle: SystemUiGestureHandleController? = null
+  @Volatile private var gestureHandleToDrain: SystemUiGestureHandleController? = null
   private val themeIconStore = ProcessThemeIconStore()
   private var appIconRuntime: SystemUiAppIconRuntime? = null
 
@@ -262,6 +263,14 @@ internal class SystemUiThemeCompatibilityRuntime(
         materialControlCenter.cancelPendingSync()
         splashFeature.unregisterPreferences()
         retireMainThreadControllers(deadline)
+        check(gestureHandle?.awaitWorkerStopped(deadline) != false) {
+          "Gesture handle trust worker has not stopped"
+        }
+        val drainedGesture = gestureHandleToDrain
+        gestureHandleToDrain = null
+        check(drainedGesture?.awaitWorkerStopped(deadline) != false) {
+          "Gesture handle trust worker has not stopped"
+        }
         check(appIconRuntime?.stop(deadline) != false) {
           "Notification icon runtime has not stopped: ${appIconRuntime?.retirementStatus()}"
         }
@@ -310,7 +319,10 @@ internal class SystemUiThemeCompatibilityRuntime(
       val depthClosed = depth == null || depth.close()
       if (depthClosed) keyguardDepth.clearReference()
       val gestureClosed = gesture == null || gesture.close()
-      if (gestureClosed) gestureHandle = null
+      if (gestureClosed) {
+        gestureHandleToDrain = gesture
+        gestureHandle = null
+      }
       depthClosed && gestureClosed
     }
     val completed = if (Looper.myLooper() == main.looper) {

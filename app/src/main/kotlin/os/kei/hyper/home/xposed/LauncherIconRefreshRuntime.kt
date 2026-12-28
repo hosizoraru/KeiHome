@@ -53,6 +53,7 @@ internal class LauncherIconRefreshRuntime(
     launcherContext = { dispatcher.resolveActiveContext() ?: dispatcher.resolveSystemContextIfReady() },
     refreshReceipt = { dispatcher.lastRefreshReceipt },
     onPokeLauncher = dispatcher::pokeLauncher,
+    onDefaultLauncherChanged = { dispatcher.refreshLauncher() },
     onArchiveReplaced = ::onArchiveReplaced,
     onSchedulePaletteRefresh = dispatcher::schedulePaletteRefresh,
     onNotifyIcon = dispatcher::notifyIcon,
@@ -101,6 +102,7 @@ internal class LauncherIconRefreshRuntime(
         callbacks = object : LauncherActivityConfigHook.Callbacks {
           override fun onLauncherListenerRegistered(service: Any?) {
             dispatcher.onLauncherListenerRegistered(service)
+            dispatcher.refreshLauncher()
           }
 
           override fun onStartMonitors() {

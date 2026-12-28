@@ -32,7 +32,7 @@ internal class LauncherActivityConfigHook(
     fun onLauncherListenerRegistered(service: Any?)
     fun onStartMonitors()
     fun onStartMonitorsForBinder() = onStartMonitors()
-    fun onRequestLauncherMaterials()
+    fun onLauncherChannelReady(needsResync: Boolean)
     fun onThemeOrResourceChanged(themeChanged: Boolean)
     fun onNightModeChanged(previous: Int, current: Int)
     fun onUiModeChanged()
@@ -182,9 +182,9 @@ internal class LauncherActivityConfigHook(
                 chain.getArg(1) as Parcel,
                 chain.getArg(2) as? Parcel,
                 chain.getArg(3) as Int,
-              ) {
+              ) { needsResync ->
                 try {
-                  callbacks.onRequestLauncherMaterials()
+                  callbacks.onLauncherChannelReady(needsResync)
                 } catch (failure: Exception) {
                   logFailure("could not queue launcher material replay", failure)
                 }

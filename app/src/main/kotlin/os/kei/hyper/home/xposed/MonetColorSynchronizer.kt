@@ -116,7 +116,9 @@ internal class MonetColorSynchronizer(
   private val activeAppearanceStatusLookup: ((Context) -> NativeIconPackManager.AppearancePrimaryQueryResult)? = null,
 ) {
   private val native = NativeMonetClient()
-  val lastExchangeHadGreeting: Boolean get() = native.lastGreeting != null
+  val lastExchangeNeedsRetry: Boolean
+    get() = !native.lastExchangeSucceeded && !native.lastFailureWasUnsupportedCapability
+  val lastGreeting: NativeMonetGreeting? get() = native.lastGreeting
   val exchangeCount: Long get() = native.exchangeCount
   private val resources = MonetResourcePolicy(iconTheme)
   private val actionBaseline = MonetAction.Baseline()
@@ -148,6 +150,32 @@ internal class MonetColorSynchronizer(
   private val drawerBlur = LauncherPerformanceToggleLease()
   private val drawerIdle = LauncherPerformanceToggleLease()
   private val carouselIdle = LauncherPerformanceToggleLease()
+  private val leases = listOf<PolicyLease>(
+    themeMaterials, launcherLabels, dockGlass, padDock, padRecents, smallFolderScale,
+    drawerBackground, mamlHdScale, searchCapsule, launcherGlass, iconDimming, mamlZipShare,
+    mamlZipRelease, bgThreadPriority, folderBlur, drawerBlur, drawerIdle, carouselIdle,
+  )
+  private var lastInvalidatedEpoch = -1L
+  private val expires = { native.lastExchangeUsesV1Expiry }
+
+  fun invalidateForResync(epoch: Long) {
+    if (epoch == lastInvalidatedEpoch) return
+    leases.forEach { it.invalidate() }
+    previousPolicy = null
+    resetAck.invalidate()
+    lastInvalidatedEpoch = epoch
+  }
+
+  fun hasExpiredV1Leases(process: NativeMonetProcessIdentity, userId: Int, nowElapsed: Long): Boolean =
+    leases.any { it.isExpiredFor(process, userId, nowElapsed) }
+
+  fun adoptPendingChannel(baseContext: Context, mayWrite: () -> Boolean): Boolean {
+    if (!mayWrite() || Thread.currentThread().isInterrupted) return false
+    val user = currentUserId() ?: return false
+    val context = contextForUser(baseContext, user) ?: return false
+    return mayWrite() && native.adoptPendingChannel(context)
+  }
+
   private val appearancePrimary = AppearancePrimaryResolver(iconTheme, hasAppearanceVariants)
   private val themeIdentityCache = ActiveThemeIdentityCache(iconTheme)
 
@@ -168,7 +196,7 @@ internal class MonetColorSynchronizer(
     val style = os.kei.hyper.home.data.LauncherGlassPreferences.readChoice(preferences).nativePolicy
     val current = { mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
       os.kei.hyper.home.data.LauncherGlassPreferences.readChoice(preferences).nativePolicy == style }
-    return launcherGlass.synchronize(style, user, SystemClock::elapsedRealtime, current) { attempted ->
+    return launcherGlass.synchronize(style, user, SystemClock::elapsedRealtime, current, expires) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetLauncherGlass(style), attempted)
     }
   }
@@ -183,7 +211,7 @@ internal class MonetColorSynchronizer(
     val cornerQ8 = if (enabled) DockScreenCorners.readQ8(context) else 0
     val current = { mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
       os.kei.hyper.home.data.DockGlassPreferences.readChoice(preferences) == choice }
-    return dockGlass.synchronize(enabled, user, SystemClock::elapsedRealtime, current, cornerQ8, options) { attempted ->
+    return dockGlass.synchronize(enabled, user, SystemClock::elapsedRealtime, current, cornerQ8, options, expires) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetDockGlass(enabled, cornerQ8, options), attempted)
     }
   }
@@ -213,7 +241,7 @@ internal class MonetColorSynchronizer(
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
         os.kei.hyper.home.data.PadRecentsPreferences.readChoice(preferences).enabled == enabled
     }
-    return padRecents.synchronize(enabled, user, SystemClock::elapsedRealtime, current) { attempted ->
+    return padRecents.synchronize(enabled, user, SystemClock::elapsedRealtime, current, expires) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetPadRecents(enabled), attempted)
     }
   }
@@ -227,7 +255,7 @@ internal class MonetColorSynchronizer(
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
         os.kei.hyper.home.data.SmallFolderScalePreferences.readChoice(preferences).scalePercent == pct
     }
-    return smallFolderScale.synchronize(pct, user, SystemClock::elapsedRealtime, current) { attempted ->
+    return smallFolderScale.synchronize(pct, user, SystemClock::elapsedRealtime, current, expires) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetSmallFolderScale(pct), attempted)
     }
   }
@@ -241,7 +269,7 @@ internal class MonetColorSynchronizer(
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
         os.kei.hyper.home.data.DrawerBackgroundPreferences.readChoice(preferences).options == options
     }
-    return drawerBackground.synchronize(options, user, SystemClock::elapsedRealtime, current) { attempted ->
+    return drawerBackground.synchronize(options, user, SystemClock::elapsedRealtime, current, expires) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetDrawerBackground(options), attempted)
     }
   }
@@ -255,7 +283,7 @@ internal class MonetColorSynchronizer(
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
         os.kei.hyper.home.data.MamlHdScalePreferences.readChoice(preferences).wireValue == mode
     }
-    return mamlHdScale.synchronize(mode, user, SystemClock::elapsedRealtime, current) { attempted ->
+    return mamlHdScale.synchronize(mode, user, SystemClock::elapsedRealtime, current, expires) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetMamlHdScale(mode), attempted)
     }
   }
@@ -269,7 +297,7 @@ internal class MonetColorSynchronizer(
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
         os.kei.hyper.home.data.SearchCapsulePreferences.readChoice(preferences).nativeEnabled == enabled
     }
-    return searchCapsule.synchronize(enabled, user, SystemClock::elapsedRealtime, current) { attempted ->
+    return searchCapsule.synchronize(enabled, user, SystemClock::elapsedRealtime, current, expires) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetSearchCapsule(enabled), attempted)
     }
   }
@@ -283,7 +311,7 @@ internal class MonetColorSynchronizer(
     val current = { mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
       os.kei.hyper.home.data.LauncherLabelPreferences.read(preferences).nativeValue == mode &&
       os.kei.hyper.home.data.LauncherLabelPreferences.options(preferences) == options }
-    return launcherLabels.synchronize(mode or (options shl 2), user, SystemClock::elapsedRealtime, current) { attempted ->
+    return launcherLabels.synchronize(mode or (options shl 2), user, SystemClock::elapsedRealtime, current, expires) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetLauncherLabels(mode, options), attempted)
     }
   }
@@ -306,7 +334,7 @@ internal class MonetColorSynchronizer(
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
         computeEffective() == command
     }
-    return iconDimming.synchronize(command.enabled, command.brightnessByte, user, SystemClock::elapsedRealtime, current, command.dimLabelsAndBadges) { attempted ->
+    return iconDimming.synchronize(command.enabled, command.brightnessByte, user, SystemClock::elapsedRealtime, current, command.dimLabelsAndBadges, expires) { attempted ->
       native.executeForProcess(context, command, attempted)
     }
   }
@@ -320,7 +348,7 @@ internal class MonetColorSynchronizer(
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
         os.kei.hyper.home.data.LauncherPerformancePreferences.readChoice(preferences).mamlZipShare == enabled
     }
-    return mamlZipShare.synchronize(enabled, user, SystemClock::elapsedRealtime, current) { attempted ->
+    return mamlZipShare.synchronize(enabled, user, SystemClock::elapsedRealtime, current, expires) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetMamlZipShare(enabled), attempted)
     }
   }
@@ -334,7 +362,7 @@ internal class MonetColorSynchronizer(
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
         os.kei.hyper.home.data.LauncherPerformancePreferences.readChoice(preferences).mamlZipRelease == enabled
     }
-    return mamlZipRelease.synchronize(enabled, user, SystemClock::elapsedRealtime, current) { attempted ->
+    return mamlZipRelease.synchronize(enabled, user, SystemClock::elapsedRealtime, current, expires) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetMamlZipRelease(enabled), attempted)
     }
   }
@@ -348,7 +376,7 @@ internal class MonetColorSynchronizer(
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
         os.kei.hyper.home.data.LauncherPerformancePreferences.readChoice(preferences).bgThreadPriority == enabled
     }
-    return bgThreadPriority.synchronize(enabled, user, SystemClock::elapsedRealtime, current) { attempted ->
+    return bgThreadPriority.synchronize(enabled, user, SystemClock::elapsedRealtime, current, expires) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetBgThreadPriority(enabled), attempted)
     }
   }
@@ -361,7 +389,7 @@ internal class MonetColorSynchronizer(
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
         os.kei.hyper.home.data.LauncherPerformancePreferences.readChoice(preferences).folderBlur == enabled
     }
-    return folderBlur.synchronize(enabled, user, SystemClock::elapsedRealtime, current) { attempted ->
+    return folderBlur.synchronize(enabled, user, SystemClock::elapsedRealtime, current, expires) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetFolderBlur(enabled), attempted)
     }
   }
@@ -374,7 +402,7 @@ internal class MonetColorSynchronizer(
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
         os.kei.hyper.home.data.LauncherPerformancePreferences.readChoice(preferences).drawerBlur == enabled
     }
-    return drawerBlur.synchronize(enabled, user, SystemClock::elapsedRealtime, current) { attempted ->
+    return drawerBlur.synchronize(enabled, user, SystemClock::elapsedRealtime, current, expires) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetDrawerBlur(enabled), attempted)
     }
   }
@@ -387,7 +415,7 @@ internal class MonetColorSynchronizer(
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
         os.kei.hyper.home.data.LauncherPerformancePreferences.readChoice(preferences).drawerIdle == enabled
     }
-    return drawerIdle.synchronize(enabled, user, SystemClock::elapsedRealtime, current) { attempted ->
+    return drawerIdle.synchronize(enabled, user, SystemClock::elapsedRealtime, current, expires) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetDrawerIdle(enabled), attempted)
     }
   }
@@ -400,7 +428,7 @@ internal class MonetColorSynchronizer(
       mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
         os.kei.hyper.home.data.LauncherPerformancePreferences.readChoice(preferences).carouselIdle == enabled
     }
-    return carouselIdle.synchronize(enabled, user, SystemClock::elapsedRealtime, current) { attempted ->
+    return carouselIdle.synchronize(enabled, user, SystemClock::elapsedRealtime, current, expires) { attempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetCarouselIdle(enabled), attempted)
     }
   }
@@ -425,8 +453,7 @@ internal class MonetColorSynchronizer(
       colors != previous.colors
   }
   private var previousPolicy: Publication? = null
-  private var acknowledgedReset = false
-  private var lastResetProcess: NativeMonetProcessIdentity? = null
+  private val resetAck = MonetResetAcknowledgement()
   @Volatile private var lastLoggedLauncherHandshake: String? = null
   private val paletteQuery = AtomicReference<CancellationSignal?>()
 
@@ -493,7 +520,7 @@ internal class MonetColorSynchronizer(
         (preferences?.getBoolean(ThemeEffectsPreferences.KEY, false) ?: false) == enabled
     }
     return themeMaterials.synchronize(
-      enabled, userId, nowElapsed = { SystemClock.elapsedRealtime() }, isCurrent = isCurrent,
+      enabled, userId, nowElapsed = { SystemClock.elapsedRealtime() }, isCurrent = isCurrent, expires = expires,
     ) { onWriteAttempted ->
       native.executeForProcess(context, LauncherBridgeCommand.SetThemeMaterials(enabled), onWriteAttempted)
     }
@@ -775,7 +802,7 @@ internal class MonetColorSynchronizer(
     actionInterruption()?.let { return it }
     if (action?.enabled == false && !action.preserveEnabled) {
       val reset = withdraw(context, excludingObserver, actionCurrent)
-      if (!acknowledgedReset) return actionInterruption() ?: SynchronizationResult.NativeUnavailable
+      if (!reset.acknowledged) return actionInterruption() ?: SynchronizationResult.NativeUnavailable
       val disabled = MonetAction.applyDisabled(action, initial, actionStore, actionCurrent)
       if (disabled == MonetAction.ApplyResult.WRITE_FAILED) return SynchronizationResult.WriteFailed(0)
       if (disabled != MonetAction.ApplyResult.APPLIED) return SynchronizationResult.SelectionChanged
@@ -786,19 +813,22 @@ internal class MonetColorSynchronizer(
       if (!actionStore.write(MonetAction.Setting.APPLIED, action.revision.toString())) {
         return SynchronizationResult.WriteFailed(0)
       }
-      return SynchronizationResult.Applied(0, refreshPackages = initial.enabled == "1" || reset)
+      return SynchronizationResult.Applied(0, refreshPackages = initial.enabled == "1" || reset.changed)
     }
     if (action == null && initial.enabled != "1") {
       if (wallpaperChanged) ensureWallpaper(force = true)
-      if (acknowledgedReset && previousPolicy == null && !forceRefresh &&
-        lastResetProcess != null && NativeMonetSocketBroker.latestProcess() == lastResetProcess
+      if (previousPolicy == null && !forceRefresh &&
+        resetAck.matches(NativeMonetSocketBroker.latestProcess())
       ) {
         return SynchronizationResult.Disabled
       }
       val reset = withdraw(context, excludingObserver, stillCurrent)
+      if (!reset.acknowledged && (previousPolicy != null || lastExchangeNeedsRetry)) {
+        return SynchronizationResult.NativeUnavailable
+      }
       // The background remains stored when the toggle alone is turned off.
       // Keep its ownership marker so re-enabling can resume automatic colors.
-      return if (reset) SynchronizationResult.Restored else SynchronizationResult.Disabled
+      return if (reset.changed) SynchronizationResult.Restored else SynchronizationResult.Disabled
     }
 
     val wallpaper = ensureWallpaper(force = wallpaperChanged)
@@ -844,15 +874,13 @@ internal class MonetColorSynchronizer(
         publishNative = {
           native.publish(context, colors.foreground, selected, denied).also { acknowledged ->
             if (acknowledged) {
-              acknowledgedReset = false
-              lastResetProcess = null
+              resetAck.invalidate()
               policy = Publication(colors, denied, native.acknowledgedProcess, resources.themeSignature, userId)
             }
           }
         },
         withdrawNative = {
-          withdraw(context, excludingObserver) { actionCurrent() && actionStore.read() == initial }
-          acknowledgedReset
+          withdraw(context, excludingObserver) { actionCurrent() && actionStore.read() == initial }.acknowledged
         },
         publishPalette = { expected ->
           when (publishMamlPalette(context, colors, excludingObserver) {
@@ -869,7 +897,7 @@ internal class MonetColorSynchronizer(
         MonetAction.ApplyResult.APPLIED -> {
           if (initial.enabled == "1") {
             previousPolicy = policy
-            lastResetProcess = null
+            resetAck.invalidate()
           }
           SynchronizationResult.Applied(selected, refreshPackages = initial.enabled == "1")
         }
@@ -895,10 +923,13 @@ internal class MonetColorSynchronizer(
       !MonetColorPolicy.mayReplace(true, current, marker))
     ) {
       val reset = withdraw(context, excludingObserver, stillCurrent)
+      if (!reset.acknowledged && (previousPolicy != null || lastExchangeNeedsRetry)) {
+        return SynchronizationResult.NativeUnavailable
+      }
       if (marker != null && stillCurrent()) {
         Settings.Secure.putString(resolver, KEY_AUTO_COLOR, null)
       }
-      return if (reset) SynchronizationResult.Restored else SynchronizationResult.Manual(current)
+      return if (reset.changed) SynchronizationResult.Restored else SynchronizationResult.Manual(current)
     }
     actionInterruption()?.let { return it }
     val denied = resources.deniedPackages(context, actionCurrent)
@@ -919,8 +950,7 @@ internal class MonetColorSynchronizer(
     // Publishing authenticates the endpoint and waits for its ACK in the same exchange.
     val policy = Publication(colors, denied, native.acknowledgedProcess, resources.themeSignature, userId)
     val refreshPackages = policy.needsPackageRefresh(previousPolicy)
-    acknowledgedReset = false
-    lastResetProcess = null
+    resetAck.invalidate()
     var paletteChanged = false
     fun publishPalette(): SynchronizationResult? {
       val result = publishMamlPalette(context, colors, excludingObserver) {
@@ -961,7 +991,7 @@ internal class MonetColorSynchronizer(
       return when (applyResult) {
         MonetAction.ApplyResult.APPLIED -> {
           previousPolicy = policy
-          lastResetProcess = null
+          resetAck.invalidate()
           SynchronizationResult.Applied(selected, refreshPackages = true)
         }
         MonetAction.ApplyResult.WRITE_FAILED -> {
@@ -983,7 +1013,7 @@ internal class MonetColorSynchronizer(
     if (current == selected && marker == current) {
       publishPalette()?.let { return it }
       previousPolicy = policy
-      lastResetProcess = null
+      resetAck.invalidate()
       if (changed) resolver.notifyChange(Settings.System.getUriFor(KEY_MONOCHROME_COLOR), excludingObserver)
       return if (changed || paletteChanged) SynchronizationResult.Applied(selected, refreshPackages || paletteChanged)
       else SynchronizationResult.Unchanged(selected)
@@ -1000,7 +1030,7 @@ internal class MonetColorSynchronizer(
     }
     publishPalette()?.let { return it }
     previousPolicy = policy
-    lastResetProcess = null
+    resetAck.invalidate()
     resolver.notifyChange(Settings.System.getUriFor(KEY_MONOCHROME_COLOR), excludingObserver)
     return SynchronizationResult.Applied(selected, refreshPackages || paletteChanged)
   }
@@ -1022,16 +1052,17 @@ internal class MonetColorSynchronizer(
       }, isCurrent = isCurrent)
   }
 
+  private data class WithdrawResult(val acknowledged: Boolean, val changed: Boolean)
+
   private fun withdraw(
     context: Context, excludingObserver: ContentObserver?, isCurrent: () -> Boolean,
-  ): Boolean {
-    // This call needs its own reset ACK; a previous successful disable cannot acknowledge a failure.
-    val hadReset = acknowledgedReset
-    acknowledgedReset = false
-    if (!isCurrent() || !native.disable(context)) return false
+  ): WithdrawResult {
+    if (!isCurrent()) return WithdrawResult(false, false)
+    val hadReset = resetAck.beginWithdrawal { if (native.disable(context)) native.acknowledgedProcess else null }
+      ?: return WithdrawResult(false, false)
     val palette = publishMamlPalette(context, null, excludingObserver, isCurrent)
     if (palette == GeneratedPalettePublication.Result.SELECTION_CHANGED ||
-      palette == GeneratedPalettePublication.Result.NATIVE_UNAVAILABLE || !isCurrent()) return false
+      palette == GeneratedPalettePublication.Result.NATIVE_UNAVAILABLE || !isCurrent()) return WithdrawResult(false, false)
     if (palette == GeneratedPalettePublication.Result.WRITE_FAILED) throw IOException("Could not disable generated icon palette")
     val changed = previousPolicy != null || !hadReset ||
       palette == GeneratedPalettePublication.Result.CHANGED
@@ -1039,9 +1070,8 @@ internal class MonetColorSynchronizer(
       Settings.System.getUriFor(KEY_MONOCHROME_COLOR), excludingObserver,
     )
     previousPolicy = null
-    acknowledgedReset = true
-    lastResetProcess = native.acknowledgedProcess
-    return changed
+    resetAck.acknowledge(native.acknowledgedProcess)
+    return WithdrawResult(true, changed)
   }
 
   private fun currentUserId(): Int? = try {
@@ -1231,12 +1261,33 @@ internal fun applyPreservedMonetSelection(
     isCurrent = isCurrent)
 }
 
+internal class MonetResetAcknowledgement {
+  private var lastResetProcess: NativeMonetProcessIdentity? = null
+
+  // A failed disable leaves the prior ACK intact, but cannot acknowledge the current request.
+  fun beginWithdrawal(disable: () -> NativeMonetProcessIdentity?): Boolean? {
+    val process = disable() ?: return null
+    return matches(process).also { invalidate() }
+  }
+
+  fun matches(process: NativeMonetProcessIdentity?) = process != null && process == lastResetProcess
+  fun invalidate() { lastResetProcess = null }
+  fun acknowledge(process: NativeMonetProcessIdentity?) { lastResetProcess = process }
+}
+
 /** Confirmed changes and recovery from uncertain writes reconcile icons; normal renewals do not. */
-internal class ThemeMaterialLease {
+internal class ThemeMaterialLease : PolicyLease {
+  override fun invalidate() = lease.invalidate()
+
+  override fun isExpiredFor(process: NativeMonetProcessIdentity?, userId: Int?, nowElapsed: Long) =
+    lease.isExpiredFor(process, userId, nowElapsed)
+
   private val lease = LauncherPolicyLease<Boolean>(
     isActiveValue = { it },
     notifyOnFirstAck = false,
   )
+
+  fun hasAcknowledgement(userId: Int, nowElapsed: Long) = lease.hasAcknowledgement(userId, nowElapsed)
 
   /** exchange reports attempted writes on this caller's thread before returning or throwing. */
   fun synchronize(
@@ -1244,6 +1295,7 @@ internal class ThemeMaterialLease {
     userId: Int,
     nowElapsed: () -> Long,
     isCurrent: () -> Boolean,
+    expires: () -> Boolean = { true },
     exchange: (onWriteAttempted: () -> Unit) -> NativeMonetProcessIdentity?,
-  ): Boolean = lease.synchronize(enabled, userId, nowElapsed, isCurrent, exchange)
+  ): Boolean = lease.synchronize(enabled, userId, nowElapsed, isCurrent, expires, exchange)
 }

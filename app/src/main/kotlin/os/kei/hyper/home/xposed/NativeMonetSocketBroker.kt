@@ -22,6 +22,12 @@ import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
+internal data class ChannelState(
+  val process: NativeMonetProcessIdentity,
+  val profileVersion: Int,
+  val resyncEpoch: Long,
+)
+
 /**
  * system_server owns both socketpair endpoints until an authenticated Binder reply transfers one.
  * No bind/connect, service registration, JNI library or SELinux mutation is involved. This object
@@ -47,7 +53,8 @@ internal object NativeMonetSocketBroker {
   private var generation = 0L
   private var allocating: Any? = null
   private var current: Lease? = null
-  private var lastPublishedProcess: NativeMonetProcessIdentity? = null
+  private var latestChannel: ChannelState? = null
+  private var resyncEpoch = 0L
   private var worker: NativeMonetBrokerWorker? = null
   private val owned = mutableSetOf<Lease>()
   private var lastOutcome = BrokerOutcome(null, 0L)
@@ -71,7 +78,13 @@ internal object NativeMonetSocketBroker {
     }
   }
 
-  fun latestProcess(): NativeMonetProcessIdentity? = synchronized(lock) { lastPublishedProcess }
+  fun latestProcess(): NativeMonetProcessIdentity? = latestChannelState()?.process
+
+  fun latestChannelState(): ChannelState? = synchronized(lock) { latestChannel }
+
+  fun hasPendingChannel(process: NativeMonetProcessIdentity? = null): Boolean = synchronized(lock) {
+    current?.let { !it.closed && !it.borrowed && (process == null || it.process == process) } == true
+  }
 
   fun isAccepting(): Boolean = synchronized(lock) { accepting }
 
@@ -93,7 +106,7 @@ internal object NativeMonetSocketBroker {
     // Construction starts no thread and performs no socket/identity work under the lifecycle lock.
     worker = NativeMonetBrokerWorker()
     generation += 1
-    lastPublishedProcess = null
+    latestChannel = null
     lastFailure = null
     lastOutcome = BrokerOutcome(null, 0L)
     context = owner
@@ -103,7 +116,7 @@ internal object NativeMonetSocketBroker {
   }
 
   /** Invoked only for TRANSACTION on the generated package Stub, never for normal PM calls. */
-  fun onTransact(data: Parcel, reply: Parcel?, flags: Int, onLauncherReady: () -> Unit): Boolean {
+  fun onTransact(data: Parcel, reply: Parcel?, flags: Int, onLauncherReady: (Boolean) -> Unit): Boolean {
     if (!NativeMonetBrokerRequest.isSynchronous(reply != null, flags)) {
       lastFailure = "broker: a synchronous transaction is required"
       return true
@@ -117,7 +130,7 @@ internal object NativeMonetSocketBroker {
       require(data.dataAvail() == 4 * Int.SIZE_BYTES) {
         "invalid broker request length or descriptors"
       }
-      require(NativeMonetBrokerRequest.matches(
+      val requestedProfile = requireNotNull(NativeMonetBrokerRequest.channelProfile(
         IntArray(4) { data.readInt() }, callerUid, callerPid, Process.myPid(), hasDescriptors,
       )) { "invalid broker request identity" }
       data.enforceNoDataAvail()
@@ -138,7 +151,12 @@ internal object NativeMonetSocketBroker {
           "caller is not the foreground launcher"
         }
         val process = NativeMonetProcessIdentity.read(callerPid, callerUid)
-        require(NativeMonetLauncherIdentity.resolve(owner.context, false) == target) { "foreground user changed" }
+        if (NativeMonetLauncherIdentity.resolve(owner.context, false) != target) {
+          synchronized(lock) {
+            lastOutcome = BrokerOutcome("foreground user changed", System.nanoTime())
+          }
+          return replyStatus(reply, STATUS_BUSY)
+        }
         val previous = synchronized(lock) { current }
         // poll(2), like all descriptor/identity operations, is outside both broker/lifecycle locks.
         // An idle parked persistent lease whose peer already closed (e.g. after deep sleep) is dead
@@ -166,7 +184,7 @@ internal object NativeMonetSocketBroker {
         if (admission != 0) return replyStatus(reply, admission)
         try {
           previous?.close()
-          return allocate(owner, ticket, target, process, reply, onLauncherReady)
+          return allocate(owner, ticket, target, process, requestedProfile, reply, onLauncherReady)
         } finally {
           val retiring = synchronized(lock) {
             if (allocating === ticket) allocating = null
@@ -175,6 +193,13 @@ internal object NativeMonetSocketBroker {
           }
           retiring?.shutdown()
         }
+      } catch (transient: IOException) {
+        synchronized(lock) {
+          val reason = nativeMonetFailure("broker transient", transient)
+          lastFailure = reason
+          lastOutcome = BrokerOutcome(reason, System.nanoTime())
+        }
+        return replyStatus(reply, STATUS_BUSY)
       } finally {
         Binder.restoreCallingIdentity(token)
       }
@@ -309,7 +334,7 @@ internal object NativeMonetSocketBroker {
 
   private fun allocate(
     owner: Owner, ticket: Any, target: NativeMonetLauncherIdentity,
-    process: NativeMonetProcessIdentity, reply: Parcel, onLauncherReady: () -> Unit,
+    process: NativeMonetProcessIdentity, requestedProfile: Int, reply: Parcel, onLauncherReady: (Boolean) -> Unit,
   ): Boolean {
     // Authentication and a bounded reservation precede allocation. A stop can invalidate that
     // reservation while this slow work runs; publication checks the generation again below.
@@ -317,14 +342,27 @@ internal object NativeMonetSocketBroker {
     var lease: Lease? = null
     var published = false
     try {
-      val candidate = Lease(target, process, pair[0], owner.worker)
+      // The allocation ticket serializes publishers. Commit the epoch only after reauthentication.
+      val profileVersion = if (requestedProfile == NativeMonetBrokerRequest.CHANNEL_PROFILE_V1) 1 else 2
+      val needsResync: Boolean
+      val epoch = synchronized(lock) {
+        needsResync = latestChannel?.process != process ||
+          requestedProfile == NativeMonetBrokerRequest.CHANNEL_PROFILE_V2_NEEDS_RESYNC
+        if (needsResync) resyncEpoch + 1 else resyncEpoch
+      }
+      val candidate = Lease(target, process, profileVersion, epoch, pair[0], owner.worker)
       lease = candidate
       synchronized(lock) { owned.add(candidate) }
       // Reauthenticate after allocation. Neither the PID nor the foreground user is pinned
       // across that work, so the earlier /proc and package ownership samples cannot be reused.
       if (NativeMonetProcessIdentity.read(process.pid, target.uid) != process ||
         NativeMonetLauncherIdentity.resolve(owner.context, false) != target
-      ) throw IOException("launcher changed during broker allocation")
+      ) {
+        synchronized(lock) {
+          lastOutcome = BrokerOutcome("launcher changed during broker allocation", System.nanoTime())
+        }
+        return replyStatus(reply, STATUS_BUSY)
+      }
       candidate.installExpiry(owner.worker.schedule(PENDING_TTL_MS) {
         val expired = synchronized(lock) {
           if (current === candidate && !candidate.borrowed) {
@@ -345,26 +383,24 @@ internal object NativeMonetSocketBroker {
       replyStatus(reply, 0)
       // NDK reads optional<ParcelFileDescriptor>, including both presence and PFD comm markers.
       reply.writeTypedObject(pair[1], 0)
-      val newProcess = synchronized(lock) {
+      published = synchronized(lock) {
         if (matchesOwner(owner) && allocating === ticket && !candidate.closed &&
           System.nanoTime() < candidate.expiresAt
         ) {
           current = candidate
-          val changed = lastPublishedProcess != process
-          lastPublishedProcess = process
+          resyncEpoch = epoch
+          latestChannel = ChannelState(process, profileVersion, epoch)
           lastFailure = null
           lastOutcome = BrokerOutcome(null, System.nanoTime())
           lock.notifyAll()
-          changed
+          true
         } else {
           lastOutcome = BrokerOutcome("broker inactive", System.nanoTime())
-          null
+          false
         }
-      } ?: return replyStatus(reply, STATUS_INACTIVE)
-      published = true
-      // A launcher requests another channel after each exchange. Only the first
-      // successful publication for a process should wake the material monitor.
-      if (newProcess) onLauncherReady()
+      }
+      if (!published) return replyStatus(reply, STATUS_INACTIVE)
+      if (needsResync || profileVersion == 2) onLauncherReady(needsResync)
       return true
     } finally {
       try {
@@ -432,6 +468,7 @@ internal object NativeMonetSocketBroker {
       accepting = false
       context = null
       current = null
+      latestChannel = null
       lock.notifyAll()
       owned.toList()
     }
@@ -473,6 +510,8 @@ internal object NativeMonetSocketBroker {
   class Lease internal constructor(
     val target: NativeMonetLauncherIdentity,
     val process: NativeMonetProcessIdentity,
+    val profileVersion: Int,
+    val resyncEpoch: Long,
     private val descriptor: ParcelFileDescriptor,
     private val cleanup: NativeMonetBrokerWorker,
   ) : Closeable {
@@ -608,16 +647,29 @@ internal class NativeMonetBrokerWorker {
   }
 }
 
-/** Exact v1 request admission; called before resolving a launcher or allocating any endpoint. */
+/** Exact request admission; called before resolving a launcher or allocating any endpoint. */
 internal object NativeMonetBrokerRequest {
   fun isSynchronous(hasReply: Boolean, flags: Int): Boolean = hasReply && flags and IBinder.FLAG_ONEWAY == 0
+
+  const val CHANNEL_PROFILE_V1 = 1
+  const val CHANNEL_PROFILE_V2_CLEAN = 7
+  const val CHANNEL_PROFILE_V2_NEEDS_RESYNC = 8
 
   fun matches(
     words: IntArray, callerUid: Int, callerPid: Int, serverPid: Int,
     hasFileDescriptors: Boolean = false,
-  ): Boolean = !hasFileDescriptors &&
+  ): Boolean = channelProfile(words, callerUid, callerPid, serverPid, hasFileDescriptors) != null
+
+  fun channelProfile(
+    words: IntArray, callerUid: Int, callerPid: Int, serverPid: Int,
+    hasFileDescriptors: Boolean = false,
+  ): Int? = if (!hasFileDescriptors &&
     words.size == 4 && words[0] == 0x334d484b && words[1] == 1 && words[2] == callerUid &&
-      words[3] == 1 && callerUid >= 0 && callerPid > 0 && callerPid != serverPid
+    callerUid >= 0 && callerPid > 0 && callerPid != serverPid
+  ) when (words[3]) {
+    CHANNEL_PROFILE_V1, CHANNEL_PROFILE_V2_CLEAN, CHANNEL_PROFILE_V2_NEEDS_RESYNC -> words[3]
+    else -> null
+  } else null
 
   const val BOOTSTRAP_LEGACY_KIND = 2
   const val BOOTSTRAP_EXTENDED_KIND = 4

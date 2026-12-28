@@ -12,6 +12,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NativeMonetSocketBrokerTest {
+  @Test fun channelProfilesAreDisjointFromBootstrapAndSearch() {
+    for (profile in 0..9) {
+      val words = intArrayOf(0x334d484b, 1, 10001, profile)
+      val expected = profile.takeIf { it == 1 || it == 7 || it == 8 }
+      assertEquals(expected, NativeMonetBrokerRequest.channelProfile(words, 10001, 42, 43))
+      assertEquals(expected != null, NativeMonetBrokerRequest.matches(words, 10001, 42, 43))
+      assertNull(NativeMonetBrokerRequest.channelProfile(words, 10001, 42, 43, true))
+    }
+  }
+
   @Test fun recentBrokerOutcomeExpiresAndPublicationClearsIt() {
     assertFalse(NativeMonetSocketBroker.isAccepting())
     assertEquals("broker inactive", NativeMonetSocketBroker.recentFailure(100L, 10L))

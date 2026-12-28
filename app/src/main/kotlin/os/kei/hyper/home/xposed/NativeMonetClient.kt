@@ -62,6 +62,7 @@ internal enum class BridgeChannel {
   DRAWER_BACKGROUND,
   MAML_HD_SCALE,
   SEARCH_CAPSULE,
+  ADOPT_CHANNEL,
 }
 
 /**
@@ -89,6 +90,13 @@ internal sealed class LauncherBridgeCommand(
 
   data object DisableMonet : LauncherBridgeCommand(BridgeChannel.MONET) {
     override fun encodeWireRequest(): ByteArray = NativeMonetProtocol.disableRequest()
+  }
+
+  data object AdoptChannel : LauncherBridgeCommand(
+    BridgeChannel.ADOPT_CHANNEL, NativeMonetProtocol.PERSISTENT_CHANNEL_CAPABILITY,
+  ) {
+    override val isProbeOnly: Boolean get() = true
+    override fun encodeWireRequest(): ByteArray? = null
   }
 
   data object ProbeMonet : LauncherBridgeCommand(BridgeChannel.MONET) {
@@ -272,6 +280,14 @@ internal class NativeMonetClient {
     get() = acknowledgedByChannel.get(BridgeChannel.DOCK_GLASS.ordinal)
   val acknowledgedLauncherGlassProcess: NativeMonetProcessIdentity?
     get() = acknowledgedByChannel.get(BridgeChannel.LAUNCHER_GLASS.ordinal)
+  private var lastExchangeProfileVersion = 1
+  val lastExchangeUsesV1Expiry: Boolean get() = lastExchangeProfileVersion == 1
+
+  var lastExchangeSucceeded = false
+    private set
+  var lastFailureWasUnsupportedCapability = false
+    private set
+
   /** Most recent attempt's authenticated greeting; capabilities never acknowledge a setting. */
   @Volatile var lastGreeting: NativeMonetGreeting? = null
     private set
@@ -331,6 +347,14 @@ internal class NativeMonetClient {
     denied: Set<String>,
   ): Boolean = execute(context, LauncherBridgeCommand.PublishMonet(foreground, background, denied))
 
+  fun adoptPendingChannel(context: Context): Boolean {
+    val parked = synchronized(sessionLock) { persistentSession }
+    if (parked != null && !parked.lease.closed && !parked.lease.peerClosed() &&
+      !NativeMonetSocketBroker.hasPendingChannel()
+    ) return true
+    return execute(context, LauncherBridgeCommand.AdoptChannel)
+  }
+
   fun disable(context: Context): Boolean = execute(context, LauncherBridgeCommand.DisableMonet)
 
   fun isDockGlassAvailable(context: Context): Boolean = execute(context, LauncherBridgeCommand.ProbeDockGlass)
@@ -355,6 +379,8 @@ internal class NativeMonetClient {
     onEffectivePadDockOptions: (PadDockWireState) -> Unit = {},
   ): Boolean {
     exchangeCounter.incrementAndGet()
+    lastExchangeSucceeded = false
+    lastFailureWasUnsupportedCapability = false
     lastGreeting = null
     val request = command.encodeWireRequest()
     if (!command.isProbeOnly && request == null) {
@@ -383,6 +409,8 @@ internal class NativeMonetClient {
       task.get(attempt.remainingNanos(), TimeUnit.NANOSECONDS).also {
         succeeded = it
         if (it) {
+          val greeting = requireNotNull(attempt.greeting)
+          lastExchangeProfileVersion = greeting.profileVersion
           attempt.effectivePadDockOptions?.let(onEffectivePadDockOptions)
           recordAcknowledgement(command.channel, attempt.process)
         }
@@ -406,6 +434,8 @@ internal class NativeMonetClient {
       attempt.cancel()
       task.cancel(true)
       worker.release(task)
+      lastExchangeSucceeded = succeeded
+      lastFailureWasUnsupportedCapability = !succeeded && attempt.unsupportedCapability
       lastGreeting = attempt.greeting
       recordFailure(
         command.channel,
@@ -437,6 +467,8 @@ internal class NativeMonetClient {
       private set
     @Volatile var writeAttempted = false
       private set
+    @Volatile var unsupportedCapability = false
+      private set
 
     fun remainingNanos(): Long = (deadline - System.nanoTime()).coerceAtLeast(0)
 
@@ -455,7 +487,9 @@ internal class NativeMonetClient {
       val target = NativeMonetLauncherIdentity.resolve(context)
       val parked = detachSession()
       if (parked != null) {
-        if (parked.lease.target == target && !parked.lease.closed && !parked.lease.peerClosed()) {
+        if (!NativeMonetSocketBroker.hasPendingChannel() && parked.lease.target == target &&
+          !parked.lease.closed && !parked.lease.peerClosed()
+        ) {
           try {
             return exchangeOnLease(parked.lease, target, parked)
           } catch (rejected: LegacyPadDockOptionsRejectedException) {
@@ -514,6 +548,7 @@ internal class NativeMonetClient {
           padDockStripMaskFor(acquired.process)
         } else 0
         val onEffectivePadDock = { effective: PadDockWireState -> effectivePadDockOptions = effective }
+        val onUnsupportedCapability = { unsupportedCapability = true }
         val accepted = if (parked == null) {
           stage = "broker peer identity"
           val peer = connection.peerCredentials
@@ -524,8 +559,9 @@ internal class NativeMonetClient {
           stage = "native greeting/policy ACK"
           NativeMonetProtocol.exchange(connection.inputStream, connection.outputStream, target.uid,
             acquired.target.uid, request, beforeIo, isCurrent, onFailure, ::markWriteAttempt,
-            command.readinessCapability, { greeting = NativeMonetGreeting(acquired.process, it) },
-            command.allowDockOnlyGlassFallback, legacyPadDockStripMask, onEffectivePadDock)
+            command.readinessCapability, { greeting = NativeMonetGreeting(acquired.process, it, acquired.profileVersion) },
+            command.allowDockOnlyGlassFallback, legacyPadDockStripMask, onEffectivePadDock,
+            onUnsupportedCapability)
         } else if (command.isProbeOnly) {
           stage = "native capability confirmation"
           val caps = parked.greeting.capabilities
@@ -535,7 +571,8 @@ internal class NativeMonetClient {
             caps, beforeIo, isCurrent)
           NativeMonetProtocol.exchangeOnEstablished(connection.inputStream, connection.outputStream,
             caps, null, beforeIo, isCurrent, onFailure, readinessCapability = command.readinessCapability,
-            onGreeting = { greeting = parked.greeting })
+            onGreeting = { greeting = parked.greeting },
+            onUnsupportedCapability = onUnsupportedCapability)
         } else {
           stage = "native policy ACK"
           NativeMonetProtocol.exchangeOnEstablished(connection.inputStream, connection.outputStream,
@@ -543,17 +580,31 @@ internal class NativeMonetClient {
             ::markWriteAttempt, onGreeting = { greeting = parked.greeting },
             allowDockOnlyGlass = command.allowDockOnlyGlassFallback,
             legacyPadDockStripMask = legacyPadDockStripMask,
-            onEffectivePadDockOptions = onEffectivePadDock)
+            onEffectivePadDockOptions = onEffectivePadDock,
+            onUnsupportedCapability = onUnsupportedCapability)
         }
         val authenticated = greeting
+        val lazyCapability = command.readinessCapability and
+          (NativeMonetProtocol.MAML_ZIP_SHARE_CAPABILITY or NativeMonetProtocol.MAML_ZIP_RELEASE_CAPABILITY)
+        val missingLazyCapability = lazyCapability != 0 &&
+          (authenticated == null || authenticated.capabilities and lazyCapability != lazyCapability)
+        // A probe or an unsupported optional feature may take the socket before AdoptChannel.
+        // Confirm the new v2 greeting so the worker can cancel disconnect grace, while preserving
+        // lazy MAML library rediscovery when its capability bits are not yet installed.
+        if (parked == null && !writeAttempted &&
+          (acquired.profileVersion == 2 || command === LauncherBridgeCommand.AdoptChannel) &&
+          authenticated != null &&
+          authenticated.capabilities and NativeMonetProtocol.PERSISTENT_CHANNEL_CAPABILITY != 0 &&
+          (accepted || !missingLazyCapability) && !acquired.closed && isCurrent()
+        ) {
+          NativeMonetProtocol.confirmCapabilities(connection.inputStream, connection.outputStream,
+            authenticated.capabilities, beforeIo, isCurrent)
+          keep = PersistentSession(acquired, authenticated)
+        }
         if (!accepted) {
           // A client-side capability rejection wrote zero bytes; keep a healthy persistent
           // connection parked so unsupported optional features do not thrash reconnects,
           // except for lazily loaded MAML library capabilities whose bits can appear later.
-          val lazyCapability = command.readinessCapability and
-            (NativeMonetProtocol.MAML_ZIP_SHARE_CAPABILITY or NativeMonetProtocol.MAML_ZIP_RELEASE_CAPABILITY)
-          val missingLazyCapability = lazyCapability != 0 &&
-            (authenticated == null || authenticated.capabilities and lazyCapability != lazyCapability)
           if (parked != null && !writeAttempted && !missingLazyCapability &&
             authenticated != null &&
             authenticated.capabilities and NativeMonetProtocol.PERSISTENT_CHANNEL_CAPABILITY != 0 &&
@@ -567,7 +618,7 @@ internal class NativeMonetClient {
         process = acquired.process
         val confirmed = requireNotNull(authenticated)
         if (confirmed.capabilities and NativeMonetProtocol.PERSISTENT_CHANNEL_CAPABILITY != 0) {
-          keep = parked ?: PersistentSession(acquired, confirmed)
+          keep = parked ?: keep ?: PersistentSession(acquired, confirmed)
         }
         return true
       } finally {
@@ -623,7 +674,11 @@ internal class NativeMonetClient {
   }
 }
 
-internal data class NativeMonetGreeting(val process: NativeMonetProcessIdentity, val capabilities: Int) {
+internal data class NativeMonetGreeting(
+  val process: NativeMonetProcessIdentity,
+  val capabilities: Int,
+  val profileVersion: Int = 1,
+) {
   val monetAvailable: Boolean
     get() = capabilities and NativeMonetProtocol.MONET_CAPABILITY != 0
   /** Launcher-local wallpaper glass material selection, independent of Monet readiness. */
@@ -923,6 +978,7 @@ internal object NativeMonetProtocol {
     allowDockOnlyGlass: Boolean = false,
     legacyPadDockStripMask: Int = 0,
     onEffectivePadDockOptions: (PadDockWireState) -> Unit = {},
+    onUnsupportedCapability: () -> Unit = {},
   ): Boolean {
     fun reject(reason: String): Boolean { onFailure(reason); return false }
     if (targetUid < 0 || peerUid != targetUid) return reject("registered launcher UID rejected")
@@ -932,7 +988,7 @@ internal object NativeMonetProtocol {
     if (greeting[2] != targetUid) return reject("native greeting launcher UID mismatch")
     return exchangeOnEstablished(input, output, greeting[3], request, beforeIo, isCurrentTarget,
       onFailure, onWriteAttempt, readinessCapability, onGreeting, allowDockOnlyGlass,
-      legacyPadDockStripMask, onEffectivePadDockOptions)
+      legacyPadDockStripMask, onEffectivePadDockOptions, onUnsupportedCapability)
   }
 
   fun exchangeOnEstablished(
@@ -949,12 +1005,14 @@ internal object NativeMonetProtocol {
     allowDockOnlyGlass: Boolean = false,
     legacyPadDockStripMask: Int = 0,
     onEffectivePadDockOptions: (PadDockWireState) -> Unit = {},
+    onUnsupportedCapability: () -> Unit = {},
   ): Boolean {
     fun reject(reason: String): Boolean { onFailure(reason); return false }
     if (!LauncherRuntimeCapabilities.isValid(capabilities)) {
       return reject("native greeting capabilities invalid")
     }
-    if (readinessCapability != MONET_CAPABILITY && readinessCapability != DOCK_GLASS_CAPABILITY &&
+    if (readinessCapability != PERSISTENT_CHANNEL_CAPABILITY &&
+      readinessCapability != MONET_CAPABILITY && readinessCapability != DOCK_GLASS_CAPABILITY &&
       readinessCapability != LAUNCHER_GLASS_CAPABILITY && readinessCapability != ICON_DIMMING_CAPABILITY &&
       readinessCapability != MAML_ZIP_SHARE_CAPABILITY && readinessCapability != MAML_ZIP_RELEASE_CAPABILITY &&
       readinessCapability != BG_THREAD_PRIORITY_CAPABILITY && readinessCapability != FOLDER_BLUR_CAPABILITY &&
@@ -1056,7 +1114,9 @@ internal object NativeMonetProtocol {
     if (!isCurrentTarget()) return reject("launcher changed before policy publication")
     onGreeting(capabilities)
     if (capabilities and requiredCapability != requiredCapability) {
-      return reject(if (requiredCapability == MONET_CAPABILITY) NativeRuntimeDiagnostic.MONET_CAPABILITY_UNAVAILABLE
+      onUnsupportedCapability()
+      return reject(if (requiredCapability == PERSISTENT_CHANNEL_CAPABILITY) "native persistent channel capability unavailable"
+      else if (requiredCapability == MONET_CAPABILITY) NativeRuntimeDiagnostic.MONET_CAPABILITY_UNAVAILABLE
       else if (requiredCapability == LAUNCHER_LABELS_CAPABILITY) "native launcher labels capability unavailable"
       else if (requiredCapability == DOCK_GLASS_CAPABILITY) "native Dock glass capability unavailable"
       else if (requiredCapability and DOCK_HORIZONTAL_PADDING_CAPABILITY != 0 &&

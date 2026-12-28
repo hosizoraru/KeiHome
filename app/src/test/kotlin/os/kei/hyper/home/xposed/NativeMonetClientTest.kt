@@ -299,6 +299,31 @@ class NativeMonetClientTest {
     }
   }
 
+  @Test fun adoptionRequiresOnlyPersistentCapabilityAndKeepsMonetDiagnosticsSeparate() {
+    val command = LauncherBridgeCommand.AdoptChannel
+    assertTrue(command.isProbeOnly)
+    assertFalse(command.channel == BridgeChannel.MONET)
+    val caps = NativeMonetProtocol.PERSISTENT_CHANNEL_CAPABILITY or NativeMonetProtocol.LAUNCHER_GLASS_CAPABILITY
+    val output = ByteArrayOutputStream()
+    var failure: String? = null
+    var unsupported = 0
+    fun probe(bits: Int, isCurrent: Boolean = true) = NativeMonetProtocol.exchange(
+      ByteArrayInputStream(greeting(bits)), output, targetUid, targetUid, command.encodeWireRequest(),
+      isCurrentTarget = { isCurrent },
+      onFailure = { failure = it },
+      readinessCapability = command.readinessCapability,
+      onUnsupportedCapability = { unsupported++ },
+    )
+    assertTrue(probe(caps))
+    assertEquals(0, unsupported)
+    assertFalse(probe(1))
+    assertEquals(1, unsupported)
+    assertEquals("native persistent channel capability unavailable", failure)
+    assertFalse(probe(caps, isCurrent = false))
+    assertEquals(1, unsupported)
+    assertEquals(0, output.size())
+  }
+
   @Test fun persistentReadinessRequiresAnExactLiveConfirmation() {
     val caps = NativeMonetProtocol.PERSISTENT_CHANNEL_CAPABILITY or 1
     val output = ByteArrayOutputStream()

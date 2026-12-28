@@ -32,6 +32,56 @@ import os.kei.hyper.home.data.ThemeEffectsPreferences
 import os.kei.hyper.home.status.IconRefreshReceipt
 import os.kei.hyper.home.status.RuntimeStatusProtocol
 
+internal fun needsPolicyHeartbeat(
+  profileVersion: Int?, monetPendingRetry: Boolean, preferencesConnected: Boolean, materialsDirty: Boolean,
+): Boolean = profileVersion != 2 || monetPendingRetry || !preferencesConnected || materialsDirty
+
+internal fun needsMonetRetry(result: MonetColorSynchronizer.SynchronizationResult): Boolean =
+  result is MonetColorSynchronizer.SynchronizationResult.NativeUnavailable ||
+    result is MonetColorSynchronizer.SynchronizationResult.WriteFailed ||
+    result is MonetColorSynchronizer.SynchronizationResult.SelectionChanged
+
+internal enum class LauncherMaterialChannel {
+  BG_PRIORITY, FOLDER_BLUR, DRAWER_BLUR, DRAWER_IDLE, CAROUSEL_IDLE, ZIP_SHARE, ZIP_RELEASE,
+  MAML_HD_SCALE, GLASS, DOCK, PAD_DOCK, PAD_RECENTS, SMALL_FOLDER_SCALE, DRAWER_BACKGROUND,
+  SEARCH_CAPSULE, LABELS, DIMMING, THEME,
+}
+
+internal fun materialsForCapabilities(capabilities: Int): Set<LauncherMaterialChannel> {
+  if (capabilities == 0) return emptySet()
+  val caps = os.kei.hyper.home.status.LauncherRuntimeCapabilities
+  val result = java.util.EnumSet.noneOf(LauncherMaterialChannel::class.java)
+  if (capabilities and caps.BG_THREAD_PRIORITY != 0) result.add(LauncherMaterialChannel.BG_PRIORITY)
+  if (capabilities and caps.FOLDER_BLUR != 0) result.add(LauncherMaterialChannel.FOLDER_BLUR)
+  if (capabilities and caps.DRAWER_BLUR != 0) result.add(LauncherMaterialChannel.DRAWER_BLUR)
+  if (capabilities and caps.DRAWER_IDLE != 0) result.add(LauncherMaterialChannel.DRAWER_IDLE)
+  if (capabilities and caps.CAROUSEL_IDLE != 0) result.add(LauncherMaterialChannel.CAROUSEL_IDLE)
+  if (capabilities and caps.MAML_ZIP_SHARE != 0) result.add(LauncherMaterialChannel.ZIP_SHARE)
+  if (capabilities and caps.MAML_ZIP_RELEASE != 0) result.add(LauncherMaterialChannel.ZIP_RELEASE)
+  if (capabilities and caps.MAML_HD_SCALE != 0) result.add(LauncherMaterialChannel.MAML_HD_SCALE)
+  if (capabilities and (caps.GLASS or caps.GLASS_PAIR) != 0) result.add(LauncherMaterialChannel.GLASS)
+  if (capabilities and (caps.DOCK or caps.DOCK_LAYOUT or caps.DOCK_HORIZONTAL_PADDING) != 0) {
+    result.add(LauncherMaterialChannel.DOCK)
+  }
+  if (capabilities and (caps.PAD_DOCK or caps.PAD_DOCK_FLOATING) != 0) {
+    result.add(LauncherMaterialChannel.PAD_DOCK)
+  }
+  if (capabilities and caps.PAD_RECENTS != 0) result.add(LauncherMaterialChannel.PAD_RECENTS)
+  if (capabilities and caps.SMALL_FOLDER_SCALE != 0) result.add(LauncherMaterialChannel.SMALL_FOLDER_SCALE)
+  if (capabilities and caps.DRAWER_BACKGROUND != 0) result.add(LauncherMaterialChannel.DRAWER_BACKGROUND)
+  if (capabilities and caps.SEARCH_CAPSULE != 0) result.add(LauncherMaterialChannel.SEARCH_CAPSULE)
+  if (capabilities and (caps.LABELS or caps.APPEARANCE or caps.INDEPENDENT_TITLES) != 0) {
+    result.add(LauncherMaterialChannel.LABELS)
+  }
+  if (capabilities and (caps.ICON_DIMMING or caps.LABEL_BADGE_DIMMING) != 0) {
+    result.add(LauncherMaterialChannel.DIMMING)
+  }
+  if (capabilities and caps.THEME_MATERIALS != 0) result.add(LauncherMaterialChannel.THEME)
+  return result
+}
+
+private typealias Material = LauncherMaterialChannel
+
 /**
  * Observe only the settings and palette consumed by the known launcher.
  * All resolver calls and hashing stay off system_server's main threads.
@@ -75,8 +125,8 @@ internal class MonetColorMonitor(
 
   fun request(immediate: Boolean = false) = lifecycle.withWorker { (it as Watch).request(immediate) }
 
-  fun requestLauncherMaterials() = lifecycle.withWorker {
-    (it as Watch).requestMaterialsFromLauncher()
+  fun onLauncherChannelReady(needsResync: Boolean) = lifecycle.withWorker {
+    (it as Watch).onLauncherChannelReady(needsResync)
   }
 
   fun stop() {
@@ -87,8 +137,6 @@ internal class MonetColorMonitor(
 
   fun awaitStopped(deadlineNanos: Long): Boolean = lifecycle.awaitStopped(deadlineNanos) &&
     synchronizer.awaitStopped(deadlineNanos)
-
-  private enum class Material { BG_PRIORITY, FOLDER_BLUR, DRAWER_BLUR, DRAWER_IDLE, CAROUSEL_IDLE, ZIP_SHARE, ZIP_RELEASE, MAML_HD_SCALE, GLASS, DOCK, PAD_DOCK, PAD_RECENTS, SMALL_FOLDER_SCALE, DRAWER_BACKGROUND, SEARCH_CAPSULE, LABELS, DIMMING, THEME }
 
   private inner class Watch(private val context: Context) : MonitorWorker {
     // In system_server, service calls can hold AMS/Settings locks on this thread.
@@ -219,8 +267,8 @@ internal class MonetColorMonitor(
       }
     }
 
-    private fun connectMaterialPreferences() {
-      if (closed || materialPreferences != null) return
+    private fun connectMaterialPreferences(): Boolean {
+      if (closed || materialPreferences != null) return false
       try {
         themePreferences()?.let { preferences ->
           preferences.registerOnSharedPreferenceChangeListener(materialListener)
@@ -230,16 +278,40 @@ internal class MonetColorMonitor(
             materialPreferences = null
           }
           materialPreferenceFailureReported = false
+          return true
         }
       } catch (failure: Exception) {
         if (!materialPreferenceFailureReported) onFailure(failure)
         materialPreferenceFailureReported = true
       }
+      return false
     }
 
     // All mutations, including preference notifications, are serialized on the monitor handler.
     private val dirtyMaterials = java.util.EnumSet.noneOf(Material::class.java)
+    private var lastSyncedResyncEpoch = -1L
+    private var monetPendingRetry = false
     private var lastFullMaterialSyncProcess: NativeMonetProcessIdentity? = null
+    private var lastObservedCapabilitiesProcess: NativeMonetProcessIdentity? = null
+    private var lastObservedCapabilities = 0
+
+    private fun observeGreeting(greeting: NativeMonetGreeting?): Boolean {
+      if (greeting == null) return false
+      if (greeting.process != lastObservedCapabilitiesProcess) {
+        lastObservedCapabilitiesProcess = greeting.process
+        lastObservedCapabilities = greeting.capabilities
+        return false
+      }
+      val added = greeting.capabilities and lastObservedCapabilities.inv()
+      if (added == 0) return false
+      lastObservedCapabilities = lastObservedCapabilities or greeting.capabilities
+      dirtyMaterials.addAll(materialsForCapabilities(added))
+      if (added and NativeMonetProtocol.MONET_CAPABILITY != 0) {
+        monetPendingRetry = true
+        return true
+      }
+      return false
+    }
 
     private fun requestMaterials(channel: Material? = null) {
       if (closed) return
@@ -267,7 +339,8 @@ internal class MonetColorMonitor(
         return
       }
       ensureBrokerStarted(context)
-      connectMaterialPreferences()
+      if (reconcileChannel(NativeMonetSocketBroker.latestChannelState())) request(immediate = true)
+      if (connectMaterialPreferences()) dirtyMaterials.addAll(Material.entries)
       val activeProcess = observedProcess ?: NativeMonetSocketBroker.latestProcess()
       if (activeProcess != null && activeProcess != lastFullMaterialSyncProcess) {
         dirtyMaterials.addAll(Material.entries)
@@ -307,9 +380,12 @@ internal class MonetColorMonitor(
             Material.DIMMING -> synchronizer.synchronizeIconDimming(context, materialPreferences) { !closed }
             Material.THEME -> synchronizer.synchronizeThemeMaterials(context, materialPreferences, { !closed })
           }
-          if (synchronizer.exchangeCount != exchangesBefore && !synchronizer.lastExchangeHadGreeting) {
-            transportFailed = true
-            continue
+          if (synchronizer.exchangeCount != exchangesBefore) {
+            observeGreeting(synchronizer.lastGreeting)
+            if (synchronizer.lastExchangeNeedsRetry) {
+              transportFailed = true
+              continue
+            }
           }
           dirtyMaterials.remove(channel)
           if (changed && !closed) when (channel) {
@@ -335,6 +411,10 @@ internal class MonetColorMonitor(
         (activeProcess == null || syncedProcess == activeProcess)
       ) {
         lastFullMaterialSyncProcess = syncedProcess
+      }
+      if (!shouldScheduleHeartbeat()) handler.removeCallbacks(heartbeat)
+      else if (!closed && dirtyMaterials.isNotEmpty() && !handler.hasCallbacks(heartbeat)) {
+        handler.postDelayed(heartbeat, HEARTBEAT_MS)
       }
     }
 
@@ -369,6 +449,12 @@ internal class MonetColorMonitor(
           context, request, refreshReceipt(), isCurrent, onStatusDiagnostic,
           onLauncherObserved = { observed ->
             if (!closed && !monitorStopped && isCurrent()) {
+              val channel = NativeMonetSocketBroker.latestChannelState()
+              observeGreeting(synchronizer.lastGreeting)
+              if (reconcileChannel(channel)) request(immediate = true)
+              if (channel?.profileVersion == 1 &&
+                synchronizer.hasExpiredV1Leases(observed, request.userId, SystemClock.elapsedRealtime())
+              ) dirtyMaterials.addAll(Material.entries)
               changes.drainTo(dirtyMaterials)
               if (observed != lastFullMaterialSyncProcess || dirtyMaterials.isNotEmpty()) {
                 handler.removeCallbacks(synchronizeMaterials)
@@ -410,18 +496,24 @@ internal class MonetColorMonitor(
         try {
           connectActionPreferences()
           connectStatusPreferences()
+          if (connectMaterialPreferences()) dirtyMaterials.addAll(Material.entries)
           // Renew the independent opt-in before any Monet-OFF/manual/no-palette early return.
           // A rejected optional opcode does not change normal Monet retry/publication state.
           handler.removeCallbacks(synchronizeMaterials)
           handler.removeCallbacks(collectChanges)
           changes.drainTo(dirtyMaterials)
-          dirtyMaterials.addAll(Material.entries)
-          syncDirtyMaterials()
+          val channel = NativeMonetSocketBroker.latestChannelState()
+          reconcileChannel(channel)
+          if (channel == null || channel.profileVersion == 1) dirtyMaterials.addAll(Material.entries)
+          if (dirtyMaterials.isNotEmpty()) syncDirtyMaterials()
           val result = synchronizer.synchronize(
             context, observer, actionPreferences, wallpaperDirty.getAndSet(false),
           ) { !closed }
+          val monetAdded = observeGreeting(synchronizer.lastGreeting)
+          if (dirtyMaterials.isNotEmpty()) syncDirtyMaterials()
           onResult(result)
-          if (result is MonetColorSynchronizer.SynchronizationResult.NativeUnavailable) {
+          monetPendingRetry = monetAdded || needsMonetRetry(result)
+          if (monetPendingRetry) {
             nextDelay = retryDelay
             retryDelay = (retryDelay * 2).coerceAtMost(HEARTBEAT_MS)
           } else {
@@ -429,19 +521,66 @@ internal class MonetColorMonitor(
           }
         } catch (_: OperationCanceledException) {
           wallpaperDirty.set(true)
+          monetPendingRetry = true
+          nextDelay = retryDelay
+          retryDelay = (retryDelay * 2).coerceAtMost(HEARTBEAT_MS)
         } catch (_: IconProbeCancelledException) {
           // Probe cancellation reflects launcher/package invalidation, not a wallpaper change.
+          monetPendingRetry = true
+          nextDelay = retryDelay
+          retryDelay = (retryDelay * 2).coerceAtMost(HEARTBEAT_MS)
         } catch (failure: Throwable) {
+          monetPendingRetry = true
+          nextDelay = retryDelay
+          retryDelay = (retryDelay * 2).coerceAtMost(HEARTBEAT_MS)
           onFailure(failure)
         } finally {
-          if (!closed) handler.postDelayed(heartbeat, nextDelay)
+          handler.removeCallbacks(heartbeat)
+          if (!closed && shouldScheduleHeartbeat()) handler.postDelayed(heartbeat, nextDelay)
         }
       }
     }
+    private fun shouldScheduleHeartbeat() = needsPolicyHeartbeat(
+      NativeMonetSocketBroker.latestChannelState()?.profileVersion, monetPendingRetry,
+      actionPreferences != null && runtimePreferences != null && materialPreferences != null,
+      dirtyMaterials.isNotEmpty(),
+    )
+
     private val heartbeat = Runnable { request() }
 
-    fun requestMaterialsFromLauncher() {
-      if (!closed) handler.post { requestMaterials() }
+    private fun reconcileChannel(channel: ChannelState?): Boolean {
+      if (channel == null || channel.resyncEpoch == lastSyncedResyncEpoch) return false
+      synchronizer.invalidateForResync(channel.resyncEpoch)
+      dirtyMaterials.addAll(Material.entries)
+      lastSyncedResyncEpoch = channel.resyncEpoch
+      return true
+    }
+
+    fun onLauncherChannelReady(needsResync: Boolean) {
+      if (closed) return
+      handler.post {
+        if (closed) return@post
+        val channel = NativeMonetSocketBroker.latestChannelState() ?: return@post
+        val resync = reconcileChannel(channel)
+        if (dirtyMaterials.isNotEmpty()) syncDirtyMaterials()
+        if (!closed && channel.profileVersion == 2 && NativeMonetSocketBroker.hasPendingChannel(channel.process)) {
+          val canAdopt = synchronized(this@Watch) {
+            if (closed || monitorStopped) return@post
+            synchronizer.start()
+          }
+          if (canAdopt) {
+            val adopted = synchronizer.adoptPendingChannel(context) { !closed }
+            observeGreeting(synchronizer.lastGreeting)
+            if (dirtyMaterials.isNotEmpty()) syncDirtyMaterials()
+            if (!adopted && NativeMonetSocketBroker.hasPendingChannel(channel.process) && !handler.hasCallbacks(heartbeat)) {
+              handler.postDelayed(heartbeat, 1_000L)
+            }
+          } else if (!handler.hasCallbacks(heartbeat)) {
+            handler.postDelayed(heartbeat, 1_000L)
+          }
+        }
+        if (resync || needsResync || monetPendingRetry) request(immediate = true)
+      }
     }
     private val observer by lazy {
       object : ContentObserver(handler) {

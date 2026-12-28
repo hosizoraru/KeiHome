@@ -196,4 +196,84 @@ class ThemeMaterialLeaseTest {
     assertTrue(newOwner.synchronize(true, 0, { time }, { true }) { process })
     assertFalse(newOwner.synchronize(true, 0, { time + 15_000 }, { true }) { process })
   }
+
+  @Test fun connectionScopedAckSurvivesSleepUntilResync() {
+    val lease = ThemeMaterialLease()
+    fun sync(now: Long) = lease.synchronize(true, 0, { now }, { true }, expires = { false }) { process }
+    assertTrue(sync(0))
+    assertTrue(lease.hasAcknowledgement(0, 7_200_000))
+    assertFalse(lease.isExpiredFor(process, 0, 7_200_000))
+    assertFalse(sync(7_200_000))
+    lease.invalidate()
+    assertFalse(lease.hasAcknowledgement(0, 7_200_000))
+    assertTrue(sync(7_200_000))
+  }
+
+  @Test fun sameValueTimeoutOnlyDirtiesAnExpiredAck() {
+    val lease = ThemeMaterialLease()
+    fun timeout(time: Long) = lease.synchronize(false, 0, { time }, { true }) { it(); null }
+    assertFalse(lease.synchronize(false, 0, { 0 }, { true }) { process })
+    assertFalse(timeout(44_999))
+    assertTrue(lease.hasAcknowledgement(0, 44_999))
+    assertTrue(lease.isExpiredFor(process, null, 45_000))
+    assertFalse(lease.isExpiredFor(process, 1, 45_000))
+    assertFalse(timeout(45_000))
+    assertTrue(lease.synchronize(false, 0, { 45_001 }, { true }) { process })
+  }
+
+  @Test fun padDockHasNoPassiveExpiryEvenWithLegacyChannel() {
+    val lease = PadDockLease()
+    val state = PadDockWireState(1, 0)
+    fun sync(now: Long) = lease.synchronize(state, 0, { now }, { true }) { _, _ -> process }
+    assertTrue(sync(0))
+    assertEquals(state, lease.acknowledged(process, 0, 7_200_000))
+    assertFalse(sync(7_200_000))
+  }
+
+  @Test fun failedDisableDoesNotAcknowledgeRequestOrForgetPreviousReset() {
+    val reset = MonetResetAcknowledgement()
+    assertEquals(false, reset.beginWithdrawal { process })
+    reset.acknowledge(process)
+    assertEquals(null, reset.beginWithdrawal { null })
+    assertTrue(reset.matches(process))
+    assertEquals(true, reset.beginWithdrawal { process })
+  }
+
+  @Test fun onlyIdleFullyConnectedV2StopsHeartbeat() {
+    assertFalse(needsPolicyHeartbeat(2, false, true, false))
+    assertTrue(needsPolicyHeartbeat(1, false, true, false))
+    assertTrue(needsPolicyHeartbeat(null, false, true, false))
+    assertTrue(needsPolicyHeartbeat(2, true, true, false))
+    assertTrue(needsPolicyHeartbeat(2, false, false, false))
+    assertTrue(needsPolicyHeartbeat(2, false, true, true))
+  }
+
+  @Test fun transientMonetResultsKeepRetryArmedWhileSettledResultsDoNot() {
+    assertTrue(needsMonetRetry(MonetColorSynchronizer.SynchronizationResult.NativeUnavailable))
+    assertTrue(needsMonetRetry(MonetColorSynchronizer.SynchronizationResult.WriteFailed(0)))
+    assertTrue(needsMonetRetry(MonetColorSynchronizer.SynchronizationResult.SelectionChanged))
+    assertFalse(needsMonetRetry(MonetColorSynchronizer.SynchronizationResult.Disabled))
+    assertFalse(needsMonetRetry(MonetColorSynchronizer.SynchronizationResult.Manual(0)))
+    assertFalse(needsMonetRetry(MonetColorSynchronizer.SynchronizationResult.Unchanged(0)))
+    assertFalse(needsMonetRetry(MonetColorSynchronizer.SynchronizationResult.Applied(0, false)))
+    assertFalse(needsMonetRetry(MonetColorSynchronizer.SynchronizationResult.Restored))
+  }
+
+  @Test fun newlyInstalledLazyCapabilitiesTargetOnlyMatchingMaterialChannels() {
+    assertEquals(emptySet<LauncherMaterialChannel>(), materialsForCapabilities(0))
+    assertEquals(
+      setOf(LauncherMaterialChannel.ZIP_SHARE, LauncherMaterialChannel.ZIP_RELEASE),
+      materialsForCapabilities(
+        NativeMonetProtocol.MAML_ZIP_SHARE_CAPABILITY or NativeMonetProtocol.MAML_ZIP_RELEASE_CAPABILITY,
+      ),
+    )
+    assertEquals(
+      setOf(LauncherMaterialChannel.BG_PRIORITY, LauncherMaterialChannel.LABELS, LauncherMaterialChannel.DIMMING),
+      materialsForCapabilities(
+        NativeMonetProtocol.BG_THREAD_PRIORITY_CAPABILITY or
+          os.kei.hyper.home.status.LauncherRuntimeCapabilities.APPEARANCE or
+          os.kei.hyper.home.status.LauncherRuntimeCapabilities.LABEL_BADGE_DIMMING,
+      ),
+    )
+  }
 }

@@ -116,9 +116,8 @@ internal class LauncherIconRefreshRuntime(
             startMonitors(allowSystemContextFallback = true)
           }
 
-          override fun onRequestLauncherMaterials() {
-            receiverHost.monetColorMonitor.requestLauncherMaterials()
-            receiverHost.monetColorMonitor.request()
+          override fun onLauncherChannelReady(needsResync: Boolean) {
+            receiverHost.monetColorMonitor.onLauncherChannelReady(needsResync)
           }
 
           override fun onThemeOrResourceChanged(themeChanged: Boolean) {

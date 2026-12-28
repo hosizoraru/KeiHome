@@ -5,6 +5,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import io.github.libxposed.service.XposedService
 import os.kei.hyper.home.data.BILIBILI_PACKAGE
+import os.kei.hyper.home.data.SupportedLaunchers
 
 internal class LibxposedStaticScopeClient(
   private val context: Context,
@@ -13,9 +14,14 @@ internal class LibxposedStaticScopeClient(
   override val identity: Any get() = service
   private val declared by lazy { readStaticScopeDeclaration(context) }
 
-  fun plan(granted: Set<String>, properties: Long): StaticScopePlan =
-    planStaticScope(declared, granted, properties and XposedService.PROP_CAP_SYSTEM.toLong() != 0L,
+  fun plan(granted: Set<String>, properties: Long): StaticScopePlan {
+    val launchers = declared.filter(SupportedLaunchers::isSupported).associateWith {
+      SupportedLaunchers.isInstalledSystemLauncher(context.packageManager, it)
+    }
+    val visibleDeclared = SupportedLaunchers.filterVisibleScopeTargets(declared, launchers::get)
+    return planStaticScope(visibleDeclared, granted, properties and XposedService.PROP_CAP_SYSTEM != 0L,
       optional = setOf(BILIBILI_PACKAGE)) { name ->
+      if (name in launchers) return@planStaticScope launchers[name]
       try {
         context.packageManager.getApplicationInfo(name, PackageManager.ApplicationInfoFlags.of(0))
           .flags and ApplicationInfo.FLAG_INSTALLED != 0
@@ -25,6 +31,7 @@ internal class LibxposedStaticScopeClient(
         null
       }
     }
+  }
 
   override fun readPlan(): StaticScopePlan = plan(service.scope.toSet(), service.frameworkProperties)
 

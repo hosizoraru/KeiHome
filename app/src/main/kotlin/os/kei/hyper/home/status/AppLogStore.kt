@@ -3,13 +3,15 @@ package os.kei.hyper.home.status
 import android.content.Context
 import android.os.Build
 import android.os.Process
-import os.kei.hyper.home.BuildConfig
-import os.kei.hyper.home.data.AppLocalStorage
-import os.kei.hyper.home.ui.main.loadAboutDeviceDetails
 import java.io.File
 import java.util.TimeZone
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import os.kei.hyper.home.BuildConfig
+import os.kei.hyper.home.data.AppLocalStorage
+import os.kei.hyper.home.data.MIUI_HOME_PACKAGE
+import os.kei.hyper.home.data.SupportedLaunchers
+import os.kei.hyper.home.ui.main.loadAboutDeviceDetails
 
 /** App-process logcat archive. Hook-process logs remain in the framework's own log store. */
 object AppLogStore {
@@ -93,8 +95,9 @@ object AppLogStore {
     val collectedAt = System.currentTimeMillis()
     val timeZone = TimeZone.getDefault()
     val details = runCatching { loadAboutDeviceDetails(context) }.getOrNull()
-    val launcherPackage = "com.miui.home"
-    val launcher = runCatching { context.packageManager.getPackageInfo(launcherPackage, 0) }.getOrNull()
+    val active = SupportedLaunchers.resolveActive(context)
+    val launcherPackage = active ?: MIUI_HOME_PACKAGE
+    val launcher = active?.let { runCatching { context.packageManager.getPackageInfo(it, 0) }.getOrNull() }
     return AppLogExportEnvironment(
       marketName = details?.marketName ?: Build.MODEL,
       model = Build.MODEL,

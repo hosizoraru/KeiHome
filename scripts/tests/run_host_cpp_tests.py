@@ -39,6 +39,12 @@ class HostCppTest:
 TESTS: tuple[HostCppTest, ...] = (
     # Tier 1: pure zero-fixture host C++ unit tests
     HostCppTest(
+        name="got_slot_patch",
+        sources=(TEST_CPP / "got_slot_patch_test.cpp",),
+        pthread=True,
+        no_exceptions=True,
+    ),
+    HostCppTest(
         name="icon_dimming_profile",
         sources=(TEST_CPP / "icon_dimming_profile_test.cpp", CPP / "icon_highlight_profile.cpp"),
     ),

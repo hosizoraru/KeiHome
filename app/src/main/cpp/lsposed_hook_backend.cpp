@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "lsposed_hook_backend.h"
 #include "arm64_exact_patch.h"
+#include "arm64_got_patch.h"
 
 #include <android/log.h>
 #include <elf.h>
@@ -22,14 +23,14 @@ constexpr char kLogTag[] = "KeiHomeLspMadvise";
 constexpr char kHyperRuntimeName[] = "libhyper_os_flutter.so";
 constexpr size_t kMaxSegments = 16u;
 constexpr size_t kMaxProtectedPages = 512u;
-constexpr size_t kMaxPltSlots = 16u;
+constexpr size_t kMaxPltSlots = kMaxGotPatchSlots;
 constexpr size_t kMaxMadviseSlots = 8u;
 constexpr size_t kMaxSymbols = 1u << 24;
 constexpr size_t kInlinePatchGuardSpan = 32u;
 
 const NativeAPIEntries* g_lsposed_api = nullptr;
 using MadviseFn = int (*)(void*, size_t, int);
-MadviseFn g_madvise_slot_backups[kMaxMadviseSlots]{};
+void* g_madvise_slot_backups[kMaxMadviseSlots]{};
 uint32_t g_direct_madvise_guard_state = 0u;  // 0 new, 2 installed, 3 failed
 pthread_mutex_t g_madvise_init_mutex = PTHREAD_MUTEX_INITIALIZER;
 pthread_mutex_t g_code_patch_mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -73,7 +74,7 @@ bool CollectRelocationSlots(const Image& image, const DynamicView& view,
                             const ElfW(Rela)* relocations, size_t count,
                             const char* symbol, void*** slots,
                             size_t* slot_count);
-bool WritePointerLocked(void** slot, void* value);
+GotSlotPatchOps GotOps();
 
 size_t PageSize() {
     static size_t value = 0u;
@@ -210,7 +211,8 @@ int GuardedMadviseWith(MadviseFn original, void* address, size_t length,
 template <size_t Slot>
 int GuardedMadviseSlot(void* address, size_t length, int advice) {
     return GuardedMadviseWith(
-            __atomic_load_n(&g_madvise_slot_backups[Slot], __ATOMIC_ACQUIRE),
+            reinterpret_cast<MadviseFn>(__atomic_load_n(
+                    &g_madvise_slot_backups[Slot], __ATOMIC_ACQUIRE)),
             address, length, advice);
 }
 
@@ -299,74 +301,39 @@ bool FindImage(const char* path, uintptr_t base, Image* output) {
 bool InstallPerSlotMadviseGuardLocked(const Image& image) {
     DynamicView view{};
     if (!BuildDynamicView(image, &view)) return false;
-    void** raw_slots[kMaxPltSlots]{};
-    size_t raw_count = 0u;
+    void** slots[kMaxPltSlots]{};
+    size_t slot_count = 0u;
     if (!CollectRelocationSlots(image, view, view.plt_rela,
-                                view.plt_rela_count, "madvise", raw_slots,
-                                &raw_count) ||
+                                view.plt_rela_count, "madvise", slots,
+                                &slot_count) ||
             !CollectRelocationSlots(image, view, view.dyn_rela,
-                                    view.dyn_rela_count, "madvise", raw_slots,
-                                    &raw_count) ||
-            raw_count == 0u) {
+                                    view.dyn_rela_count, "madvise", slots,
+                                    &slot_count) ||
+            slot_count == 0u || slot_count > kMaxMadviseSlots) {
         return false;
     }
-    void** slots[kMaxMadviseSlots]{};
-    MadviseFn originals[kMaxMadviseSlots]{};
-    size_t slot_count = 0u;
-    for (size_t i = 0u; i < raw_count; ++i) {
-        bool duplicate = false;
-        for (size_t j = 0u; j < slot_count; ++j) {
-            if (slots[j] == raw_slots[i]) {
-                duplicate = true;
-                break;
-            }
-        }
-        if (duplicate) continue;
-        if (slot_count >= kMaxMadviseSlots) return false;
-        auto* previous = reinterpret_cast<MadviseFn>(
-                __atomic_load_n(raw_slots[i], __ATOMIC_ACQUIRE));
-        if (previous == nullptr ||
-                previous == kMadviseSlotTrampolines[slot_count]) {
-            return false;
-        }
-        slots[slot_count] = raw_slots[i];
-        originals[slot_count] = previous;
-        ++slot_count;
+    void* replacements[kMaxMadviseSlots]{};
+    void** backups[kMaxMadviseSlots]{};
+    for (size_t i = 0; i < kMaxMadviseSlots; ++i) {
+        replacements[i] = reinterpret_cast<void*>(kMadviseSlotTrampolines[i]);
+        backups[i] = &g_madvise_slot_backups[i];
     }
-    if (slot_count == 0u) return false;
     for (size_t i = 0u; i < slot_count; ++i) {
         if (!AddProtectedPage(reinterpret_cast<uintptr_t>(slots[i]))) {
             return false;
         }
     }
     pthread_mutex_lock(&g_code_patch_mutex);
-    size_t written = 0u;
-    for (; written < slot_count; ++written) {
-        __atomic_store_n(&g_madvise_slot_backups[written], originals[written],
-                         __ATOMIC_RELEASE);
-        if (!WritePointerLocked(
-                    slots[written],
-                    reinterpret_cast<void*>(kMadviseSlotTrampolines[written]))) {
-            break;
-        }
-    }
-    if (written != slot_count) {
-        for (size_t i = 0u; i <= written && i < slot_count; ++i) {
-            void* installed = reinterpret_cast<void*>(kMadviseSlotTrampolines[i]);
-            if (__atomic_load_n(slots[i], __ATOMIC_ACQUIRE) == installed &&
-                    !WritePointerLocked(
-                            slots[i], reinterpret_cast<void*>(originals[i]))) {
-                __android_log_print(
-                    ANDROID_LOG_ERROR, kLogTag,
-                    "failed to restore madvise slot %zu after installation failure",
-                    i);
-            }
-        }
-        pthread_mutex_unlock(&g_code_patch_mutex);
-        return false;
-    }
+    GotSlotPatchResult result{};
+    const bool ok = CasInstallGotSlots(slots, replacements, backups, slot_count, false,
+                                       replacements, kMaxMadviseSlots, GotOps(), &result);
     pthread_mutex_unlock(&g_code_patch_mutex);
-    return true;
+    if (result.retained_by_rival || result.restore_prot_failures) {
+        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
+                            "madvise GOT rollback: %zu retained by rival, %zu protection restore failures",
+                            result.retained_by_rival, result.restore_prot_failures);
+    }
+    return ok;
 }
 
 bool RegisterMadviseGuardLocked(const Image& image) {
@@ -590,15 +557,14 @@ int ReadProtection(uintptr_t address) {
     return result;
 }
 
-bool WritePointerLocked(void** slot, void* value) {
-    const uintptr_t page = PageStart(reinterpret_cast<uintptr_t>(slot));
-    const int protection = ReadProtection(reinterpret_cast<uintptr_t>(slot));
-    if (protection < 0 || mprotect(reinterpret_cast<void*>(page), PageSize(),
-                                  protection | PROT_WRITE) != 0) {
-        return false;
-    }
-    __atomic_store_n(slot, value, __ATOMIC_RELEASE);
-    return mprotect(reinterpret_cast<void*>(page), PageSize(), protection) == 0;
+GotSlotPatchOps GotOps() {
+    return {
+        nullptr, PageSize(),
+        [](void*, uintptr_t page) { return ReadProtection(page); },
+        [](void*, uintptr_t page, int prot) {
+            return mprotect(reinterpret_cast<void*>(page), PageSize(), prot) == 0;
+        },
+    };
 }
 
 bool CollectRelocationSlots(const Image& image, const DynamicView& view,
@@ -612,9 +578,14 @@ bool CollectRelocationSlots(const Image& image, const DynamicView& view,
         const uint32_t symbol_index = ELF64_R_SYM(relocation.r_info);
         if (!SymbolNameEquals(view, symbol_index, symbol)) continue;
         const uintptr_t address = RuntimeAddress(image, relocation.r_offset);
-        if (address == 0u || !RangeInImage(image, address, sizeof(void*))) {
+        if (address == 0u || (address & (alignof(void*) - 1u)) ||
+                !RangeInImage(image, address, sizeof(void*))) {
             return false;
         }
+        // Both relocation tables can name the same GOT slot.
+        size_t i = 0;
+        while (i < *slot_count && slots[i] != reinterpret_cast<void**>(address)) ++i;
+        if (i < *slot_count) continue;
         if (*slot_count >= kMaxPltSlots) return false;
         slots[(*slot_count)++] = reinterpret_cast<void**>(address);
     }
@@ -644,41 +615,24 @@ int PltHookRaw(void* base, const char* symbol, void* replacement,
             slot_count == 0u) {
         return kHookFailed;
     }
-    void* expected = __atomic_load_n(slots[0], __ATOMIC_ACQUIRE);
-    if (expected == nullptr || expected == replacement) return kHookFailed;
-    for (size_t index = 1u; index < slot_count; ++index) {
-        if (__atomic_load_n(slots[index], __ATOMIC_ACQUIRE) != expected) {
-            return kHookFailed;
-        }
-    }
-    for (size_t index = 0u; index < slot_count; ++index) {
-        if (!AddProtectedPage(reinterpret_cast<uintptr_t>(slots[index]))) {
-            return kHookFailed;
-        }
+    void* replacements[kMaxPltSlots]{};
+    void** backups[kMaxPltSlots]{};
+    for (size_t i = 0; i < slot_count; ++i) {
+        if (!AddProtectedPage(reinterpret_cast<uintptr_t>(slots[i]))) return kHookFailed;
+        replacements[i] = replacement;
+        backups[i] = original;
     }
     pthread_mutex_lock(&g_code_patch_mutex);
-    // The replacement can run immediately after the first slot changes.
-    __atomic_store_n(original, expected, __ATOMIC_RELEASE);
-    size_t written = 0u;
-    for (; written < slot_count; ++written) {
-        if (!WritePointerLocked(slots[written], replacement)) break;
-    }
-    if (written != slot_count) {
-        // WritePointerLocked can fail after writing when restoring protection fails.
-        // Only undo slots still owned by us, including the failing slot.
-        for (size_t index = 0u; index <= written; ++index) {
-            if (__atomic_load_n(slots[index], __ATOMIC_ACQUIRE) == replacement &&
-                    !WritePointerLocked(slots[index], expected)) {
-                __android_log_print(
-                    ANDROID_LOG_ERROR, kLogTag,
-                    "failed to restore PLT slot after installation failure");
-            }
-        }
-        pthread_mutex_unlock(&g_code_patch_mutex);
-        return kHookFailed;
-    }
+    GotSlotPatchResult result{};
+    const bool ok = CasInstallGotSlots(slots, replacements, backups, slot_count, true,
+                                       nullptr, 0, GotOps(), &result);
     pthread_mutex_unlock(&g_code_patch_mutex);
-    return kHookSuccess;
+    if (result.retained_by_rival || result.restore_prot_failures) {
+        __android_log_print(ANDROID_LOG_ERROR, kLogTag,
+                            "PLT hook (%s) GOT rollback: %zu retained by rival, %zu protection restore failures",
+                            symbol, result.retained_by_rival, result.restore_prot_failures);
+    }
+    return ok ? kHookSuccess : kHookFailed;
 }
 
 }  // namespace

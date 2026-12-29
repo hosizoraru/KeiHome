@@ -3,6 +3,7 @@
 """Unicorn ARM64 verification for pad_dock_bridge.S with optional Release .so or APK parity."""
 
 from pathlib import Path
+import argparse
 import hashlib
 import math
 import struct
@@ -14,24 +15,27 @@ from unicorn import arm64_const as arm
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common.ndk import load_asm_section
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--apk", type=Path, help="verify exact .rodata.pad_dock bytes in APK")
+parser.add_argument("library", nargs="?", type=Path, help="optional stripped/unstripped .so path")
+args = parser.parse_args()
+
 code, symbols = load_asm_section(
     "pad_dock_bridge.S", ".rodata.pad_dock", lambda name: name.startswith("kh_pad_")
 )
 template = bytes(code)
 
 assert len(template) <= 4096, f"pad_dock_bridge exceeds 4 KiB page: {len(template)}"
-release_apks = sorted(Path("app/build/outputs/apk/release").glob("*.apk"), key=lambda p: p.stat().st_mtime)
-if len(sys.argv) > 1:
-    library = Path(sys.argv[1]).read_bytes()
+if args.library is not None:
+    library = args.library.read_bytes()
     offset = library.index(template)
     code = bytearray(library[offset:offset + len(template)])
     print(f"Release bridge matches ({len(code)} bytes)", flush=True)
-elif release_apks:
-    apk_path = release_apks[-1]
-    with zipfile.ZipFile(apk_path) as zf:
+elif args.apk is not None:
+    with zipfile.ZipFile(args.apk) as zf:
         so_bytes = zf.read("lib/arm64-v8a/libkeihome_hyos_lsp.so")
-    assert template in so_bytes, f"template bytes missing from {apk_path.name}"
-    print(f"APK parity OK: {apk_path.name} contains exact .rodata.pad_dock "
+    assert template in so_bytes, f"template bytes missing from {args.apk.name}"
+    print(f"APK parity OK: {args.apk.name} contains exact .rodata.pad_dock "
           f"(sha256={hashlib.sha256(template).hexdigest()[:16]})")
 
 BASE = 0x10000
@@ -42,9 +46,15 @@ FLOATING_BOOT_ADDR = DATA + 0x10
 TABLET_ADDR = DATA + 0x18
 STACK_TOP = 0x22000
 RET_PC = 0x18000
-NULL_OBJ = 0x30000
-TRUE_OBJ = NULL_OBJ + 0x20   # bit 4 == 0 (0x30020 & 0x10 == 0!)
-FALSE_OBJ = NULL_OBJ + 0x30  # bit 4 == 1 (0x30030 & 0x10 == 0x10!)
+HEAP_HIGH = 0x74
+HEAP_BASE = HEAP_HIGH << 32
+X28_HEAP = (0xA5 << 32) | HEAP_HIGH
+NULL_OBJ = HEAP_BASE + 0x30000
+TRUE_OBJ = NULL_OBJ + 0x20   # bit 4 == 0
+FALSE_OBJ = NULL_OBJ + 0x30  # bit 4 == 1
+FPCR_SENTINEL = 0x00400000
+FPSR_SENTINEL = 0x00000002
+Q_CALLEE_SAVED = {i: ((0xC000 + i) << 64) | (0x4000 + i) for i in range(8, 16)}
 
 struct.pack_into("<Q", code, symbols["kh_pad_tablet_recent_ptr"], TABLET_ADDR)
 struct.pack_into("<Q", code, symbols["kh_pad_boot_ptr"], BOOT_ADDR)
@@ -58,6 +68,8 @@ assert len(code) <= 4096, f"pad_dock_bridge exceeds 4 KiB page: {len(code)}"
 
 vm = uc.Uc(uc.UC_ARCH_ARM64, uc.UC_MODE_ARM)
 vm.mem_map(BASE, 0x20000)
+# Map Dart heap exclusively >4 GiB so missing `x28, lsl #32` faults.
+vm.mem_map(HEAP_BASE + 0x30000, 0x50000)
 vm.mem_write(BASE, bytes(code))
 vm.mem_write(ZONE_ADDR, struct.pack("<I", 0))
 
@@ -72,11 +84,11 @@ def set_state(boot_active: int, options: int, floating_boot_active: int = 0):
     vm.mem_write(FLOATING_BOOT_ADDR, struct.pack("<I", floating_boot_active))
 
 
-def run_to_label(entry: str, expected_label: str, regs=None, check_nzcv=True):
+def run_to_label(entry: str, expected_label: str, regs=None, check_nzcv=True, check_fpsr=False):
     base_regs = {
         0: 0x1111, 1: 0x2222, 2: 0x3333, 3: 0x4444, 4: 0x5555,
         15: STACK_TOP - 0x20, 16: 0xAAAA, 17: 0xBBBB,
-        22: NULL_OBJ, 26: 0x50000, 27: 0x60000, 28: 0x70000,
+        22: NULL_OBJ, 26: 0x50000, 27: 0x60000, 28: X28_HEAP,
         29: STACK_TOP, 30: RET_PC,
     }
     if regs:
@@ -85,12 +97,21 @@ def run_to_label(entry: str, expected_label: str, regs=None, check_nzcv=True):
         vm.reg_write(getattr(arm, f"UC_ARM64_REG_X{k}"), v)
     flags = 0xA0000000
     vm.reg_write(arm.UC_ARM64_REG_NZCV, flags)
+    vm.reg_write(arm.UC_ARM64_REG_FPCR, FPCR_SENTINEL)
+    vm.reg_write(arm.UC_ARM64_REG_FPSR, FPSR_SENTINEL)
+    for qi, qv in Q_CALLEE_SAVED.items():
+        vm.reg_write(getattr(arm, f"UC_ARM64_REG_Q{qi}"), qv)
     start = BASE + symbols["kh_pad_" + entry]
     end = BASE + symbols["kh_pad_" + expected_label]
     vm.emu_start(start, end, count=128)
     assert vm.reg_read(arm.UC_ARM64_REG_PC) == end, (entry, expected_label, hex(vm.reg_read(arm.UC_ARM64_REG_PC)), hex(end))
     if check_nzcv:
         assert vm.reg_read(arm.UC_ARM64_REG_NZCV) == flags, (entry, expected_label)
+    assert vm.reg_read(arm.UC_ARM64_REG_FPCR) == FPCR_SENTINEL, (entry, expected_label)
+    if check_fpsr:
+        assert vm.reg_read(arm.UC_ARM64_REG_FPSR) == FPSR_SENTINEL, (entry, expected_label)
+    for qi, qv in Q_CALLEE_SAVED.items():
+        assert vm.reg_read(getattr(arm, f"UC_ARM64_REG_Q{qi}")) == qv, (entry, expected_label, qi)
     # Preserved Dart ABI registers (x22/x26/x27/x28) never change.
     for k in (22, 26, 27, 28):
         assert vm.reg_read(getattr(arm, f"UC_ARM64_REG_X{k}")) == base_regs[k], (entry, k)
@@ -101,7 +122,7 @@ def run_return(entry: str, regs=None):
     base_regs = {
         0: 0x1111, 1: 0x2222, 2: 0x3333, 4: 0x5555,
         15: STACK_TOP, 16: 0xAAAA, 17: 0xBBBB,
-        22: NULL_OBJ, 26: 0x50000, 27: 0x60000, 28: 0x70000,
+        22: NULL_OBJ, 26: 0x50000, 27: 0x60000, 28: X28_HEAP,
         29: STACK_TOP, 30: RET_PC,
     }
     if regs:
@@ -110,12 +131,16 @@ def run_return(entry: str, regs=None):
         vm.reg_write(getattr(arm, f"UC_ARM64_REG_X{k}"), v)
     flags = 0xA0000000
     vm.reg_write(arm.UC_ARM64_REG_NZCV, flags)
+    vm.reg_write(arm.UC_ARM64_REG_FPCR, FPCR_SENTINEL)
+    vm.reg_write(arm.UC_ARM64_REG_FPSR, FPSR_SENTINEL)
     start = BASE + symbols["kh_pad_" + entry]
     vm.emu_start(start, RET_PC, count=64)
     assert vm.reg_read(arm.UC_ARM64_REG_PC) == RET_PC, entry
     assert vm.reg_read(arm.UC_ARM64_REG_X15) == STACK_TOP + 0x10, entry
     assert vm.reg_read(arm.UC_ARM64_REG_X29) == CALLER_FP, entry
     assert vm.reg_read(arm.UC_ARM64_REG_NZCV) == flags, entry
+    assert vm.reg_read(arm.UC_ARM64_REG_FPCR) == FPCR_SENTINEL, entry
+    assert vm.reg_read(arm.UC_ARM64_REG_FPSR) == FPSR_SENTINEL, entry
     return vm.reg_read(arm.UC_ARM64_REG_X0)
 
 
@@ -386,14 +411,15 @@ run_to_label("b12_vel_enabled", "b12_vel_enabled_fall", {2: TRUE_OBJ})
 run_to_label("b12_vel_enabled", "b12_vel_enabled_skip", {2: FALSE_OBJ})
 
 # B13. GlobalHotseatWindowManager.isDockGestureEnabled desktop guard:
-# Map Dart Thread (x26), field_table_values_ ([x26, #0x78]), ObjectPool (x27), and GestureModeStateManager object.
+# Map Dart Thread (x26), field_table_values_ ([x26, #0x78]), ObjectPool (x27) in low mem,
+# and Dart Heap objects exclusively in high memory (`HEAP_BASE`).
 DART_MEM = 0x50000
-vm.mem_map(DART_MEM, 0x30000)
+vm.mem_map(DART_MEM, 0x14000)
 THREAD_PTR = 0x50000
 FIELD_TABLE = 0x54000
 POOL_PTR = 0x60000
-SENTINEL_OBJ = 0x30060
-GMSM_RAW = 0x64000
+SENTINEL_OBJ = HEAP_BASE + 0x30060
+GMSM_RAW = HEAP_BASE + 0x64000
 GMSM_TAGGED = GMSM_RAW | 1  # Dart heap object pointer (low bit == 1)
 
 vm.mem_write(THREAD_PTR + 0x78, struct.pack("<Q", FIELD_TABLE))
@@ -408,26 +434,26 @@ for slot_off, fld_off in ((0x2DF0, 0x2F), (0x2800, 0x2B)):
 
     # Inert when floating_boot_active == 0 (preserves NZCV and stock tbnz w0, #4):
     set_state(1, 0x1FF, 0)
-    run_to_label("b13_dock_gest", "b13_dock_gest_fall", {0: TRUE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=True)
-    run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: FALSE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=True)
+    run_to_label("b13_dock_gest", "b13_dock_gest_fall", {0: TRUE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=True, check_fpsr=True)
+    run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: FALSE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=True, check_fpsr=True)
 
     # Active when floating_boot_active == 1:
     set_state(1, 0x1FF, 1)
     # 1) !_isWindowReady (w0 == FALSE_OBJ) always returns false even if in-app:
     vm.mem_write(FIELD_TABLE + slot_off, struct.pack("<Q", GMSM_TAGGED))
-    vm.mem_write(GMSM_TAGGED + fld_off, struct.pack("<I", TRUE_OBJ))
-    run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: FALSE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=True)
+    vm.mem_write(GMSM_TAGGED + fld_off, struct.pack("<I", TRUE_OBJ & 0xFFFFFFFF))
+    run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: FALSE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=True, check_fpsr=True)
     # 2) In-app mode (shouldShowGestureModeAppWidget == TRUE_OBJ): falls through to stock flow:
-    run_to_label("b13_dock_gest", "b13_dock_gest_fall", {0: TRUE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False)
+    run_to_label("b13_dock_gest", "b13_dock_gest_fall", {0: TRUE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False, check_fpsr=True)
     # 3) Desktop / Recents mode (shouldShowGestureModeAppWidget == FALSE_OBJ): returns false!
-    vm.mem_write(GMSM_TAGGED + fld_off, struct.pack("<I", FALSE_OBJ))
-    run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: TRUE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False)
+    vm.mem_write(GMSM_TAGGED + fld_off, struct.pack("<I", FALSE_OBJ & 0xFFFFFFFF))
+    run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: TRUE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False, check_fpsr=True)
     # 4) Null / uninitialized sentinel / untagged Smi / null field table: fail-safe returns false!
     for bad_obj in (NULL_OBJ, SENTINEL_OBJ, GMSM_RAW):
         vm.mem_write(FIELD_TABLE + slot_off, struct.pack("<Q", bad_obj))
-        run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: TRUE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False)
+        run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: TRUE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False, check_fpsr=True)
     vm.mem_write(THREAD_PTR + 0x78, struct.pack("<Q", 0))
-    run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: TRUE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False)
+    run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: TRUE_OBJ, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False, check_fpsr=True)
     vm.mem_write(THREAD_PTR + 0x78, struct.pack("<Q", FIELD_TABLE))
 
 # Active when floating_boot_active == 1: bypasses B1..B12 gates regardless of FALSE_OBJ!
@@ -466,8 +492,8 @@ for active in (0, 1):
                              else "b5_start_mode_fall", {1: value}, check_nzcv=True)
                 run_to_label("b13_dock_gest", "b13_dock_gest_false", {0: value}, check_nzcv=True)
 
-# B14. Use distinct tagged objects and independent portrait/landscape masks.
-POINT, STATE, TRACKER, DIMS, DC, RX, MINT = range(0x65001, 0x6C001, 0x1000)
+# B14. Use distinct tagged objects in high >4 GiB heap and independent portrait/landscape masks.
+POINT, STATE, TRACKER, DIMS, DC, RX, MINT = (HEAP_BASE + off for off in range(0x65001, 0x6C001, 0x1000))
 DC_SLOT = FIELD_TABLE + 0x2F80
 vm.mem_write(STACK_TOP - 0x10, struct.pack("<Q", STATE))
 vm.mem_write(BASE + symbols["kh_pad_b14_dc_slot"], struct.pack("<I", 0xF9400210 | (0x2F80 << 7)))
@@ -483,18 +509,21 @@ def tap(zone, rot, home, x, y, expected_allowed, *, active=1, dims=(100., 200.),
         initial_blocked = expected_allowed if active and zone != 0 else 0
     vm.mem_write(ZONE_ADDR, struct.pack("<I", zone | (BLOCKED_BIT if initial_blocked else 0)))
     vm.mem_write(POINT + 7, struct.pack("<dd", x, y))
-    vm.mem_write(STATE + 0x47, struct.pack("<I", MINT if mint else rot * 2))
+    vm.mem_write(STATE + 0x47, struct.pack("<I", (MINT & 0xFFFFFFFF) if mint else rot * 2))
     vm.mem_write(MINT + 7, struct.pack("<q", rot))
-    vm.mem_write(STATE + 0x17, struct.pack("<I", TRACKER))
-    vm.mem_write(TRACKER + 0x27, struct.pack("<I", DIMS))
+    vm.mem_write(STATE + 0x17, struct.pack("<I", TRACKER & 0xFFFFFFFF))
+    vm.mem_write(TRACKER + 0x27, struct.pack("<I", DIMS & 0xFFFFFFFF))
     vm.mem_write(DIMS + 7, struct.pack("<dd", *dims))
     vm.mem_write(DC_SLOT, struct.pack("<Q", DC))
-    vm.mem_write(DC + hr, struct.pack("<I", RX))
-    vm.mem_write(RX + 0x13, struct.pack("<I", (TRUE_OBJ if home else FALSE_OBJ) | 1))
+    vm.mem_write(DC + hr, struct.pack("<I", RX & 0xFFFFFFFF))
+    vm.mem_write(RX + 0x13, struct.pack("<I", ((TRUE_OBJ if home else FALSE_OBJ) | 1) & 0xFFFFFFFF))
     if corrupt:
-        vm.mem_write(corrupt[0], struct.pack("<I", corrupt[1]))
-    regs = {0: POINT, 15: STACK_TOP - 0x40, 16: 123, 17: 456, 26: THREAD_PTR, 27: POOL_PTR, 28: 0}
-    out = run_to_label("b14_tap_down", "b14_resume", regs, check_nzcv=True)
+        if corrupt[0] == DC_SLOT:
+            vm.mem_write(corrupt[0], struct.pack("<Q", corrupt[1]))
+        else:
+            vm.mem_write(corrupt[0], struct.pack("<I", corrupt[1] & 0xFFFFFFFF))
+    regs = {0: POINT, 15: STACK_TOP - 0x40, 16: 123, 17: 456, 26: THREAD_PTR, 27: POOL_PTR, 28: X28_HEAP}
+    out = run_to_label("b14_tap_down", "b14_resume", regs, check_nzcv=True, check_fpsr=(active == 0))
     assert all(out[r] == v for r, v in regs.items())
     assert vm.reg_read(arm.UC_ARM64_REG_D0) == struct.unpack("<Q", struct.pack("<d", x))[0]
     state_word = struct.unpack("<I", vm.mem_read(ZONE_ADDR, 4))[0]
@@ -554,8 +583,8 @@ for concurrent_zone in (0, 0x001):
     vm.mem_write(ZONE_ADDR, struct.pack("<I", 0xFFFFF))
     vm.mem_write(POINT + 7, struct.pack("<dd", 50.0, 33.0))
     vm.mem_write(STATE + 0x47, struct.pack("<I", 0))
-    vm.mem_write(STATE + 0x17, struct.pack("<I", TRACKER))
-    vm.mem_write(TRACKER + 0x27, struct.pack("<I", DIMS))
+    vm.mem_write(STATE + 0x17, struct.pack("<I", TRACKER & 0xFFFFFFFF))
+    vm.mem_write(TRACKER + 0x27, struct.pack("<I", DIMS & 0xFFFFFFFF))
     vm.mem_write(DIMS + 7, struct.pack("<dd", 100.0, 200.0))
     injected = [False]
 
@@ -567,7 +596,7 @@ for concurrent_zone in (0, 0x001):
     hook_id = vm.hook_add(uc.UC_HOOK_CODE, _race_hook, begin=ldaxr_pc, end=ldaxr_pc)
     vm.ctl_flush_tb()
     try:
-        regs = {0: POINT, 15: STACK_TOP - 0x40, 16: 123, 17: 456, 26: THREAD_PTR, 27: POOL_PTR, 28: 0}
+        regs = {0: POINT, 15: STACK_TOP - 0x40, 16: 123, 17: 456, 26: THREAD_PTR, 27: POOL_PTR, 28: X28_HEAP}
         run_to_label("b14_tap_down", "b14_resume", regs, check_nzcv=True)
     finally:
         vm.hook_del(hook_id)
@@ -579,13 +608,13 @@ print(f"pad_dock_bridge size={len(template)} bytes (limit 4096)")
 
 # --- 29-31 + bit-14 emptyRecentFallback bridges (calc_pre, calc_widen, calc_height, calc_hpad, calc_icon_clamp) ---
 EMPTY_FALLBACK_BIT = 1 << 14
-BOXED_DOUBLE_RAW = 0x66000
+BOXED_DOUBLE_RAW = HEAP_BASE + 0x6C000
 BOXED_DOUBLE = BOXED_DOUBLE_RAW | 1
-GRID_CFG_RAW = 0x67000
+GRID_CFG_RAW = HEAP_BASE + 0x6D000
 GRID_CFG = GRID_CFG_RAW | 1
-ICON_METRICS_RAW = 0x68000
+ICON_METRICS_RAW = HEAP_BASE + 0x6E000
 ICON_METRICS = ICON_METRICS_RAW | 1
-DEFAULT_SIZE_RAW = 0x69000
+DEFAULT_SIZE_RAW = HEAP_BASE + 0x6F000
 DEFAULT_SIZE = DEFAULT_SIZE_RAW | 1
 
 
@@ -686,7 +715,7 @@ def setup_calc_widen(
     write_f64(DEFAULT_SIZE + 7, default_w)
     write_f64(DEFAULT_SIZE + 0x0F, default_h)
     write_f64(GRID_CFG + 0x2B, dock_cell_w)
-    vm.mem_write(GRID_CFG + 0x6B, struct.pack("<I", ICON_METRICS))
+    vm.mem_write(GRID_CFG + 0x6B, struct.pack("<I", ICON_METRICS & 0xFFFFFFFF))
     write_f64(ICON_METRICS + 0x17, icon_size)
 
 
@@ -697,14 +726,14 @@ def pack_pre(n: int, budget: float) -> int:
 # Inert mode preserves base_cell_w, loads w1 = ICON_METRICS, preserves x0 and NZCV.
 set_state(0, EMPTY_FALLBACK_BIT | 0x0F)
 setup_calc_widen(pack_pre(4, 398.0), 1.0, 64.0, 88.0, 57.2, 64.0, 64.0)
-out = run_to_label("calc_widen", "calc_widen_resume", {0: GRID_CFG, 28: 0}, check_nzcv=True)
-assert out[0] == GRID_CFG and (out[1] & 0xFFFFFFFF) == ICON_METRICS
+out = run_to_label("calc_widen", "calc_widen_resume", {0: GRID_CFG, 28: X28_HEAP}, check_nzcv=True, check_fpsr=True)
+assert out[0] == GRID_CFG and (out[1] & 0xFFFFFFFF) == (ICON_METRICS & 0xFFFFFFFF)
 assert math.isclose(read_f64(STACK_TOP - 0x20), 64.0)
 
 # Active rejection guards: bit 14 OFF, packed==0, scale!=1.0, non-finite/<=0 fields, tight budget, dockCellW<=baseW.
 set_state(1, 0x0F)
 setup_calc_widen(pack_pre(4, 398.0), 1.0, 64.0, 88.0, 57.2, 64.0, 64.0)
-run_to_label("calc_widen", "calc_widen_resume", {0: GRID_CFG, 28: 0}, check_nzcv=True)
+run_to_label("calc_widen", "calc_widen_resume", {0: GRID_CFG, 28: X28_HEAP}, check_nzcv=True, check_fpsr=True)
 assert math.isclose(read_f64(STACK_TOP - 0x20), 64.0)
 
 set_state(1, EMPTY_FALLBACK_BIT | 0x0F)
@@ -722,8 +751,8 @@ for bad in (
     (pack_pre(4, 70.0), 1.0, 64.0, 88.0, 57.2, 64.0, 64.0),   # budget <= iconSize + 2*vPad
 ):
     setup_calc_widen(*bad)
-    out = run_to_label("calc_widen", "calc_widen_resume", {0: GRID_CFG, 28: 0}, check_nzcv=False)
-    assert out[0] == GRID_CFG and (out[1] & 0xFFFFFFFF) == ICON_METRICS
+    out = run_to_label("calc_widen", "calc_widen_resume", {0: GRID_CFG, 28: X28_HEAP}, check_nzcv=False)
+    assert out[0] == GRID_CFG and (out[1] & 0xFFFFFFFF) == (ICON_METRICS & 0xFFFFFFFF)
     assert math.isclose(read_f64(STACK_TOP - 0x20), bad[2]), f"calc_widen should have skipped {bad}"
 
 # 31. kh_pad_calc_icon_clamp unit tests (inert, bit 14 OFF, bit 14 ON above/below iconSize).
@@ -764,7 +793,7 @@ for screen_w in (360.0, 412.0):
                 scale = 1.0 if n * default_w <= max_w else max_w / (n * default_w)
                 base_cell_w = default_w * scale
                 setup_calc_widen(packed, scale, base_cell_w, dock_cell_w, icon_size, default_w, default_h)
-                run_to_label("calc_widen", "calc_widen_resume", {0: GRID_CFG, 28: 0}, check_nzcv=False)
+                run_to_label("calc_widen", "calc_widen_resume", {0: GRID_CFG, 28: X28_HEAP}, check_nzcv=False)
                 cell_w = read_f64(STACK_TOP - 0x20)
                 assert cell_w >= base_cell_w - 1e-9
 

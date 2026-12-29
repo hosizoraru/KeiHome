@@ -6,8 +6,10 @@ import struct
 import sys
 from pathlib import Path
 from unicorn import Uc, UC_ARCH_ARM64, UC_MODE_ARM, UC_HOOK_INTR
+from unicorn import arm64_const as arm
 from unicorn.arm64_const import (
     UC_ARM64_REG_D0, UC_ARM64_REG_D1,
+    UC_ARM64_REG_FPCR, UC_ARM64_REG_FPSR, UC_ARM64_REG_NZCV,
     UC_ARM64_REG_X0, UC_ARM64_REG_X1, UC_ARM64_REG_X2, UC_ARM64_REG_X8,
     UC_ARM64_REG_X15, UC_ARM64_REG_X19, UC_ARM64_REG_X22, UC_ARM64_REG_X29,
     UC_ARM64_REG_X30, UC_ARM64_REG_PC,
@@ -21,6 +23,10 @@ CODE_BASE = 0x10000
 DATA_BASE = 0x20000
 STACK_BASE = 0x30000
 RET_SENTINEL = 0x18000
+FPCR_SENTINEL = 0x00400000
+FPSR_SENTINEL = 0x00000002
+NZCV_SENTINEL = 0xA0000000
+Q_SENTINELS = {i: ((0xF000 + i) << 64) | (0x7000 + i) for i in range(32)}
 
 
 def load_section(asm_src: str, section: str, prefix: str):
@@ -56,23 +62,49 @@ def test_maml_hd_scale():
     quiet_end = CODE_BASE + syms["kh_mhd_quiet_resume"]
     for mode, inp, exp in cases:
         mu.mem_write(mode_addr, struct.pack("<I", mode))
+        for qi, qv in Q_SENTINELS.items():
+            mu.reg_write(getattr(arm, f"UC_ARM64_REG_Q{qi}"), qv)
         mu.reg_write(UC_ARM64_REG_D0, f64_to_u64(inp))
         mu.reg_write(UC_ARM64_REG_X19, 0x123456789ABCDEF0)
         mu.reg_write(UC_ARM64_REG_X30, RET_SENTINEL)
+        mu.reg_write(UC_ARM64_REG_NZCV, NZCV_SENTINEL)
+        mu.reg_write(UC_ARM64_REG_FPCR, FPCR_SENTINEL)
+        mu.reg_write(UC_ARM64_REG_FPSR, FPSR_SENTINEL)
         mu.emu_start(CODE_BASE + syms["kh_mhd_root"], RET_SENTINEL, count=64)
         assert mu.reg_read(UC_ARM64_REG_PC) == RET_SENTINEL
         got = u64_to_f64(mu.reg_read(UC_ARM64_REG_D0))
         assert math.isclose(got, exp, abs_tol=1e-9), f"root mode={mode}: got {got}, expected {exp}"
         assert mu.reg_read(UC_ARM64_REG_X19) == 0x123456789ABCDEF0
+        assert mu.reg_read(UC_ARM64_REG_FPCR) == FPCR_SENTINEL
+        if mode == 0:
+            assert mu.reg_read(UC_ARM64_REG_NZCV) == NZCV_SENTINEL
+        if mode in (0, 3):
+            assert mu.reg_read(UC_ARM64_REG_FPSR) == FPSR_SENTINEL
+        for qi in range(1, 32):
+            if qi != 16:
+                assert mu.reg_read(getattr(arm, f"UC_ARM64_REG_Q{qi}")) == Q_SENTINELS[qi], (mode, qi)
 
+        for qi, qv in Q_SENTINELS.items():
+            mu.reg_write(getattr(arm, f"UC_ARM64_REG_Q{qi}"), qv)
         mu.reg_write(UC_ARM64_REG_D0, f64_to_u64(999.0))
         mu.reg_write(UC_ARM64_REG_D1, f64_to_u64(inp))
         mu.reg_write(UC_ARM64_REG_X19, 0xFEDCBA9876543210)
+        mu.reg_write(UC_ARM64_REG_NZCV, NZCV_SENTINEL)
+        mu.reg_write(UC_ARM64_REG_FPCR, FPCR_SENTINEL)
+        mu.reg_write(UC_ARM64_REG_FPSR, FPSR_SENTINEL)
         mu.emu_start(CODE_BASE + syms["kh_mhd_quiet"], quiet_end, count=64)
         assert mu.reg_read(UC_ARM64_REG_PC) == quiet_end
         got_q = u64_to_f64(mu.reg_read(UC_ARM64_REG_D0))
         assert math.isclose(got_q, exp, abs_tol=1e-9), f"quiet mode={mode}: got {got_q}, expected {exp}"
         assert mu.reg_read(UC_ARM64_REG_X19) == 0xFEDCBA9876543210
+        assert mu.reg_read(UC_ARM64_REG_FPCR) == FPCR_SENTINEL
+        if mode == 0:
+            assert mu.reg_read(UC_ARM64_REG_NZCV) == NZCV_SENTINEL
+        if mode in (0, 3):
+            assert mu.reg_read(UC_ARM64_REG_FPSR) == FPSR_SENTINEL
+        for qi in range(2, 32):
+            if qi != 16:
+                assert mu.reg_read(getattr(arm, f"UC_ARM64_REG_Q{qi}")) == Q_SENTINELS[qi], (mode, qi)
 
     print(f"MamlHdScale ARM64 Unicorn passed ({len(blob)} bytes)")
 
@@ -113,10 +145,16 @@ def test_search_capsule():
     mu.reg_write(UC_ARM64_REG_X29, 0x1111222233334444)
     mu.reg_write(UC_ARM64_REG_X30, RET_SENTINEL)
     mu.reg_write(UC_ARM64_REG_X22, 0x5555666677778888)
+    mu.reg_write(UC_ARM64_REG_NZCV, NZCV_SENTINEL)
+    mu.reg_write(UC_ARM64_REG_FPCR, FPCR_SENTINEL)
+    mu.reg_write(UC_ARM64_REG_FPSR, FPSR_SENTINEL)
     mu.emu_start(CODE_BASE + syms["kh_sc_entry"], orig_end, count=64)
     assert mu.reg_read(UC_ARM64_REG_PC) == orig_end
     assert syscalls == []
     assert mu.reg_read(UC_ARM64_REG_X15) == dart_sp - 0x10
+    assert mu.reg_read(UC_ARM64_REG_NZCV) == NZCV_SENTINEL
+    assert mu.reg_read(UC_ARM64_REG_FPCR) == FPCR_SENTINEL
+    assert mu.reg_read(UC_ARM64_REG_FPSR) == FPSR_SENTINEL
     saved_fp, saved_lr = struct.unpack("<QQ", mu.mem_read(dart_sp - 0x10, 16))
     assert saved_fp == 0x1111222233334444 and saved_lr == RET_SENTINEL
 
@@ -126,10 +164,16 @@ def test_search_capsule():
     mu.reg_write(UC_ARM64_REG_X15, dart_sp)
     mu.reg_write(UC_ARM64_REG_X29, 0xAAAABBBBCCCCDDDD)
     mu.reg_write(UC_ARM64_REG_X30, RET_SENTINEL)
+    mu.reg_write(UC_ARM64_REG_NZCV, NZCV_SENTINEL)
+    mu.reg_write(UC_ARM64_REG_FPCR, FPCR_SENTINEL)
+    mu.reg_write(UC_ARM64_REG_FPSR, FPSR_SENTINEL)
     mu.emu_start(CODE_BASE + syms["kh_sc_entry"], orig_end, count=64)
     assert mu.reg_read(UC_ARM64_REG_PC) == orig_end
     assert syscalls == []
     assert mu.reg_read(UC_ARM64_REG_X15) == dart_sp - 0x10
+    assert mu.reg_read(UC_ARM64_REG_NZCV) == NZCV_SENTINEL
+    assert mu.reg_read(UC_ARM64_REG_FPCR) == FPCR_SENTINEL
+    assert mu.reg_read(UC_ARM64_REG_FPSR) == FPSR_SENTINEL
 
     # Case 3: enabled + valid eventfd=42 -> write(42, &1, 8) via svc #0, returns Dart null (x22)
     mu.mem_write(enabled_addr, struct.pack("<I", 1))
@@ -140,6 +184,9 @@ def test_search_capsule():
     mu.reg_write(UC_ARM64_REG_X8, 0x8080808080808080)
     mu.reg_write(UC_ARM64_REG_X22, 0x5555666677778888)
     mu.reg_write(UC_ARM64_REG_X30, RET_SENTINEL)
+    mu.reg_write(UC_ARM64_REG_NZCV, NZCV_SENTINEL)
+    mu.reg_write(UC_ARM64_REG_FPCR, FPCR_SENTINEL)
+    mu.reg_write(UC_ARM64_REG_FPSR, FPSR_SENTINEL)
     mu.emu_start(CODE_BASE + syms["kh_sc_entry"], RET_SENTINEL, count=64)
     assert mu.reg_read(UC_ARM64_REG_PC) == RET_SENTINEL
     assert syscalls == [(64, 42, 8, 1)], f"unexpected syscalls: {syscalls}"
@@ -148,6 +195,9 @@ def test_search_capsule():
     assert mu.reg_read(UC_ARM64_REG_X2) == 0x2020202020202020
     assert mu.reg_read(UC_ARM64_REG_X8) == 0x8080808080808080
     assert mu.reg_read(UC_ARM64_REG_X15) == dart_sp
+    assert mu.reg_read(UC_ARM64_REG_NZCV) == NZCV_SENTINEL
+    assert mu.reg_read(UC_ARM64_REG_FPCR) == FPCR_SENTINEL
+    assert mu.reg_read(UC_ARM64_REG_FPSR) == FPSR_SENTINEL
 
     print(f"SearchCapsule ARM64 Unicorn passed ({len(blob)} bytes)")
 

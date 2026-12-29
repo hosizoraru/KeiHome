@@ -3,6 +3,7 @@
 """Unicorn ARM64 verification for top_task_guard_bridge.S + release APK parity."""
 
 from pathlib import Path
+import argparse
 import hashlib
 import struct
 import sys
@@ -13,6 +14,11 @@ from unicorn import arm64_const as arm
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common.ndk import load_asm_section
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--apk", type=Path, help="verify exact .rodata.top_task_guard bytes in APK")
+parser.add_argument("library", nargs="?", type=Path, help="optional stripped/unstripped .so path")
+args = parser.parse_args()
+
 _code, symbols = load_asm_section(
     "top_task_guard_bridge.S",
     ".rodata.top_task_guard",
@@ -22,17 +28,19 @@ template = bytes(_code)
 
 assert 0 < len(template) <= 4096, f"top_task_guard_bridge size out of range: {len(template)}"
 
-release_apks = sorted(
-    Path("app/build/outputs/apk/release").glob("*.apk"),
-    key=lambda p: p.stat().st_mtime,
-)
-if release_apks:
-    apk_path = release_apks[-1]
-    with zipfile.ZipFile(apk_path) as zf:
-        so_bytes = zf.read("lib/arm64-v8a/libkeihome_hyos_lsp.so")
-    assert template in so_bytes, f"template bytes missing from {apk_path.name}"
+if args.library is not None:
+    so_bytes = args.library.read_bytes()
+    assert template in so_bytes, f"template bytes missing from {args.library}"
     print(
-        f"APK parity OK: {apk_path.name} contains exact .rodata.top_task_guard "
+        f"Library parity OK: {args.library.name} contains exact .rodata.top_task_guard "
+        f"({len(template)} B, sha256={hashlib.sha256(template).hexdigest()[:16]})"
+    )
+elif args.apk is not None:
+    with zipfile.ZipFile(args.apk) as zf:
+        so_bytes = zf.read("lib/arm64-v8a/libkeihome_hyos_lsp.so")
+    assert template in so_bytes, f"template bytes missing from {args.apk.name}"
+    print(
+        f"APK parity OK: {args.apk.name} contains exact .rodata.top_task_guard "
         f"({len(template)} B, sha256={hashlib.sha256(template).hexdigest()[:16]})"
     )
 
@@ -57,7 +65,10 @@ def run_case(
     new_base_pkg: int,
     new_action: int,
     expect_skip: bool,
+    new_display_id: int | None = None,
 ):
+    if new_display_id is None:
+        new_display_id = old_display_id
     # Populate old_entry (80 B) and new_entry (80 B).
     vm.mem_write(OLD_ENTRY, b"\x00" * 0x50)
     vm.mem_write(NEW_ENTRY, b"\x00" * 0x50)
@@ -65,6 +76,7 @@ def run_case(
     vm.mem_write(OLD_ENTRY + 0x40, struct.pack("<I", old_act_type))
     vm.mem_write(NEW_ENTRY + 0x00, struct.pack("<Q", new_base_pkg))
     vm.mem_write(NEW_ENTRY + 0x18, struct.pack("<Q", new_action))
+    vm.mem_write(NEW_ENTRY + 0x3C, struct.pack("<I", new_display_id))
     vm.mem_write(NEW_ENTRY + 0x40, struct.pack("<I", new_act_type))
 
     preserved = {
@@ -78,6 +90,8 @@ def run_case(
     vm.reg_write(arm.UC_ARM64_REG_X8, 0xDEADBEEF)
     vm.reg_write(arm.UC_ARM64_REG_X9, 0x99999999)
     vm.reg_write(arm.UC_ARM64_REG_SP, FRAME_X29 - 0x100)
+    vm.reg_write(arm.UC_ARM64_REG_FPCR, 0x00400000)
+    vm.reg_write(arm.UC_ARM64_REG_FPSR, 0x00000002)
     for r, v in preserved.items():
         vm.reg_write(getattr(arm, f"UC_ARM64_REG_X{r}"), v)
 
@@ -92,6 +106,8 @@ def run_case(
         assert vm.reg_read(getattr(arm, f"UC_ARM64_REG_X{r}")) == v, (name, r)
     assert vm.reg_read(arm.UC_ARM64_REG_SP) == FRAME_X29 - 0x100, name
     assert vm.reg_read(arm.UC_ARM64_REG_X9) == 0x99999999, name
+    assert vm.reg_read(arm.UC_ARM64_REG_FPCR) == 0x00400000, name
+    assert vm.reg_read(arm.UC_ARM64_REG_FPSR) == 0x00000002, name
     if not expect_skip:
         assert vm.reg_read(arm.UC_ARM64_REG_W8) == old_display_id, (
             name,
@@ -164,11 +180,23 @@ run_case(
 run_case(
     "full_update",
     old_display_id=2,
+    new_display_id=0,
     old_act_type=1,
     new_act_type=1,
     new_base_pkg=0x18,
     new_action=0x28,
     expect_skip=False,
 )
+# 8. Sparse update across display migration (display 2 -> 0) -> ALLOW!
+run_case(
+    "cross_display_migration",
+    old_display_id=2,
+    new_display_id=0,
+    old_act_type=1,
+    new_act_type=0,
+    new_base_pkg=NONE_NICHE,
+    new_action=NONE_NICHE,
+    expect_skip=False,
+)
 
-print(f"TopTaskGuard ARM64 bridge Unicorn verification passed (7 cases, {len(template)} bytes <= 4096)")
+print(f"TopTaskGuard ARM64 bridge Unicorn verification passed (8 cases, {len(template)} bytes <= 4096)")

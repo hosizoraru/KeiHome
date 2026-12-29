@@ -2,9 +2,11 @@
 """Preview or run a deliberately selected check group; never build/install device APKs."""
 
 import argparse
+import importlib.util
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -88,6 +90,8 @@ GROUPS = {
         "scripts/tests/release-notes/check_catalog.py",)),
     "native-host": ("python", "Zero-fixture host C++ unit and negative resolver suites under ASan + UBSan", (
         "scripts/tests/run_host_cpp_tests.py",)),
+    "native-arm64-bridges": ("python", "Standalone ARM64 .S bridge Unicorn tests (requires NDK + unicorn)", (
+        "scripts/tests/run_arm64_bridge_tests.py",)),
     "coloros-tools": ("python", "ColorOS sync/import and Apple artwork unit tests (Pillow)", (
         "-m", "unittest", "scripts/tests/test_sync_coloros_resources.py",
         "scripts/tests/test_import_coloros_icons.py", "scripts/tests/test_apple_icon_artwork.py")),
@@ -286,6 +290,14 @@ def command_for(group, serial, method):
     if kind == "python":
         if method:
             raise ValueError(f"--method is not supported for Python check group '{group}'")
+        if (group == "native-arm64-bridges" and
+                importlib.util.find_spec("unicorn") is None and
+                shutil.which("uv")):
+            return [
+                "uv", "run", "--with-requirements",
+                "scripts/tests/requirements-emulation.txt",
+                "python3", *classes,
+            ]
         return [sys.executable, *classes]
     # Keep the original scope method target when running a single test.
     if method and group == "scope":

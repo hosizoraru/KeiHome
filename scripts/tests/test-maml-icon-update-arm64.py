@@ -20,7 +20,11 @@ _raw_code, offsets = load_asm_section(
 code = bytes(_raw_code)
 
 base = 0x10000
-heap = 0x100000000
+HEAP_HIGH = 0x74
+heap = HEAP_HIGH << 32
+X28_HEAP = (0xA5 << 32) | HEAP_HIGH
+FPCR_SENTINEL = 0x00400000
+FPSR_SENTINEL = 0x00000002
 null, state, widget, proxy, weak = (heap + n for n in (0x20001, 0x21001, 0x22001, 0x23001, 0x24001))
 
 
@@ -54,9 +58,11 @@ def exercise(clock=False, old=False, shifted_flag=False, extended=False, expecte
     pointer(vm, state, 0x3F if old else 0x3B, weak)
     pointer(vm, state, timer, changes.get("timer", null))
     before = vm.mem_read(heap + 0x20000, 0x6000)
-    registers = {1: state, 15: 0x1870, 22: null, 28: 1, 29: 0x1790, 30: base + 0x800}
+    registers = {1: state, 15: 0x1870, 22: null, 28: X28_HEAP, 29: 0x1790, 30: base + 0x800}
     for i, value in registers.items():
         vm.reg_write(getattr(arm, f"UC_ARM64_REG_X{i}"), value)
+    vm.reg_write(arm.UC_ARM64_REG_FPCR, FPCR_SENTINEL)
+    vm.reg_write(arm.UC_ARM64_REG_FPSR, FPSR_SENTINEL)
     entry = offsets["kh_update_clock" if clock else "kh_update_proxy"]
     if extended:
         entry = offsets["kh_update_fields"]
@@ -68,6 +74,8 @@ def exercise(clock=False, old=False, shifted_flag=False, extended=False, expecte
         assert vm.reg_read(arm.UC_ARM64_REG_X0) == null
     for i, value in registers.items():
         assert vm.reg_read(getattr(arm, f"UC_ARM64_REG_X{i}")) == value
+    assert vm.reg_read(arm.UC_ARM64_REG_FPCR) == FPCR_SENTINEL
+    assert vm.reg_read(arm.UC_ARM64_REG_FPSR) == FPSR_SENTINEL
     assert vm.mem_read(heap + 0x20000, 0x6000) == before
 
 
@@ -99,9 +107,12 @@ def cover(visibility):
     vm.mem_write(base, code)
     vm.reg_write(arm.UC_ARM64_REG_X22, null)
     vm.reg_write(arm.UC_ARM64_REG_X27, pool)
+    vm.reg_write(arm.UC_ARM64_REG_X28, X28_HEAP)
     vm.reg_write(arm.UC_ARM64_REG_X29, fp)
     vm.reg_write(arm.UC_ARM64_REG_X3, proxy)
     vm.reg_write(arm.UC_ARM64_REG_X2, state)
+    vm.reg_write(arm.UC_ARM64_REG_FPCR, FPCR_SENTINEL)
+    vm.reg_write(arm.UC_ARM64_REG_FPSR, FPSR_SENTINEL)
     vm.mem_write(fp - 24, struct.pack("<QQQ", weak, visibility, state))
     vm.mem_write(pool + 0x63F0, struct.pack("<Q", widget))
     vm.mem_write(base + offsets["kh_cover_child"], struct.pack("<I", 0xF971FB60))
@@ -113,6 +124,9 @@ def cover(visibility):
     vm.emu_start(base + offsets["kh_cover_start"], end, count=20)
     assert vm.reg_read(arm.UC_ARM64_REG_PC) == end
     assert vm.reg_read(arm.UC_ARM64_REG_X2) == (state if hidden else proxy)
+    assert vm.reg_read(arm.UC_ARM64_REG_X28) == X28_HEAP
+    assert vm.reg_read(arm.UC_ARM64_REG_FPCR) == FPCR_SENTINEL
+    assert vm.reg_read(arm.UC_ARM64_REG_FPSR) == FPSR_SENTINEL
     assert vm.mem_read(fp - 24, 24) == struct.pack("<QQQ", weak, visibility, widget if hidden else state)
 
 

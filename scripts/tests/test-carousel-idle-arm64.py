@@ -13,34 +13,55 @@ from _common.ndk import load_asm_section
 code, symbols = load_asm_section(
     "carousel_idle.S", ".rodata.carousel_idle", lambda name: name.startswith("kh_card_")
 )
+HEAP_HIGH = 0x74
+HEAP_BASE = HEAP_HIGH << 32
+X28_HEAP = (0xA5 << 32) | HEAP_HIGH
+HEAP_MAP_START = HEAP_BASE + 0x40000
+HEAP_MAP_SIZE = 0x10000
+FPCR_SENTINEL = 0x00400000
+FPSR_SENTINEL = 0x00000002
+
 vm = uc.Uc(uc.UC_ARCH_ARM64, uc.UC_MODE_ARM)
 vm.mem_map(0x10000, 0x20000)
+# Dart objects live exclusively >4 GiB so missing `x28, lsl #32` faults.
+vm.mem_map(HEAP_MAP_START, HEAP_MAP_SIZE)
 pack = struct.pack
 for name, address in [("flag", 0x12000), ("cells", 0x13000)]:
     struct.pack_into("<Q", code, symbols["kh_card_" + name], address)
 vm.mem_write(0x10000, bytes(code))
-null, state, widget, controller, pair = 0x14001, 0x15001, 0x16001, 0x17001, 0x18001
-parent, model, context, front = 0x19001, 0x1A001, 0x1B001, null + 32
+null, state, widget, controller, pair = (
+    HEAP_MAP_START + off for off in (0x0001, 0x1001, 0x2001, 0x3001, 0x4001)
+)
+parent, model, context = (
+    HEAP_MAP_START + off for off in (0x5001, 0x6001, 0x7001)
+)
+front = null + 32
 fp = 0x22000
 
 
 def write(obj, offset, value, fmt="<I"):
+    if fmt == "<I":
+        value &= 0xFFFFFFFF
     vm.mem_write(obj + offset, pack(fmt, value))
 
 
 def run(entry, expected, x0=front):
     registers = {
         0: x0, 1: context, 2: model, 14: 0xDEAD, 15: fp - 24, 16: 11, 17: 12,
-        22: null, 28: 0, 29: fp, 30: 0xBAD,
+        22: null, 28: X28_HEAP, 29: fp, 30: 0xBAD,
     }
     for key, value in registers.items():
         vm.reg_write(getattr(arm, f"UC_ARM64_REG_X{key}"), value)
     flags = 0xB0000000
     vm.reg_write(arm.UC_ARM64_REG_NZCV, flags)
+    vm.reg_write(arm.UC_ARM64_REG_FPCR, FPCR_SENTINEL)
+    vm.reg_write(arm.UC_ARM64_REG_FPSR, FPSR_SENTINEL)
     start, end = (0x10000 + symbols["kh_card_" + n] for n in (entry, expected))
     vm.emu_start(start, end, count=512)
     assert vm.reg_read(arm.UC_ARM64_REG_PC) == end, (entry, expected)
     assert vm.reg_read(arm.UC_ARM64_REG_NZCV) == flags
+    assert vm.reg_read(arm.UC_ARM64_REG_FPCR) == FPCR_SENTINEL
+    assert vm.reg_read(arm.UC_ARM64_REG_FPSR) == FPSR_SENTINEL
     if entry == "prepare":
         registers[1] = model
     elif expected == "page":
@@ -99,7 +120,7 @@ assert vm.mem_read(model + 0x2F, 8) == pack("<q", 42)
 # Exercise the single-item host. Put the +7 field at the end of mapped
 # memory. Reading the optional +11 field would fault, even if discarded.
 write(0x10000, symbols["kh_card_single"], 1)
-single = 0x30000 - 11
+single = HEAP_MAP_START + HEAP_MAP_SIZE - 11
 write(parent, 0x2F, 12, "<q")
 write(controller, 0x57, single)
 write(single, 7, parent)

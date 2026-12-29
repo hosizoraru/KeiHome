@@ -3,6 +3,7 @@
 """Unicorn ARM64 verification for pad_recents_bridge.S stubs + release APK parity."""
 
 from pathlib import Path
+import argparse
 import hashlib
 import struct
 import sys
@@ -13,6 +14,11 @@ from unicorn import arm64_const as arm
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from _common.ndk import load_asm_section
 
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--apk", type=Path, help="verify exact .rodata.pad_recents bytes in APK")
+parser.add_argument("library", nargs="?", type=Path, help="optional stripped/unstripped .so path")
+args = parser.parse_args()
+
 _code, symbols = load_asm_section(
     "pad_recents_bridge.S", ".rodata.pad_recents", lambda name: name.startswith("kh_pr_")
 )
@@ -21,14 +27,16 @@ template = bytes(_code)
 assert len(template) <= 4096, f"pad_recents_bridge exceeds 4 KiB page: {len(template)}"
 print(f"pad_recents_bridge size: {len(template)} bytes (<= 4096)")
 
-# Verify exact payload bytes appear inside stripped release libkeihome_hyos_lsp.so if built.
-release_apks = sorted(Path("app/build/outputs/apk/release").glob("*.apk"), key=lambda p: p.stat().st_mtime)
-if release_apks:
-    apk_path = release_apks[-1]
-    with zipfile.ZipFile(apk_path) as zf:
+if args.library is not None:
+    so_bytes = args.library.read_bytes()
+    assert template in so_bytes, f"template bytes missing from {args.library}"
+    print(f"Library parity OK: {args.library.name} contains exact .rodata.pad_recents "
+          f"(sha256={hashlib.sha256(template).hexdigest()[:16]})")
+elif args.apk is not None:
+    with zipfile.ZipFile(args.apk) as zf:
         so_bytes = zf.read("lib/arm64-v8a/libkeihome_hyos_lsp.so")
-    assert template in so_bytes, f"template bytes missing from {apk_path.name}"
-    print(f"APK parity OK: {apk_path.name} contains exact .rodata.pad_recents "
+    assert template in so_bytes, f"template bytes missing from {args.apk.name}"
+    print(f"APK parity OK: {args.apk.name} contains exact .rodata.pad_recents "
           f"(sha256={hashlib.sha256(template).hexdigest()[:16]})")
 
 BASE = 0x10000
@@ -36,7 +44,6 @@ DATA = 0x12000
 ENABLED_ADDR = DATA + 0x00
 REV_ADDR = DATA + 0x08
 APPLIED_ADDR = DATA + 0x10
-OBJ_MEM = 0x14000
 STACK_TOP = 0x22000
 CALLER_FP = 0x22400
 RET_PC = 0x18000
@@ -54,20 +61,27 @@ FOLD_CLEAR_RENDER_PC = 0x1B700
 FOLD_CLEAR_COORDS_NEXT_PC = 0x1B800
 DOCK_HIDE_FALL_PC = 0x1B900
 DOCK_HIDE_TAKE_PC = 0x1BA00
-NULL_OBJ = 0x30000
+HEAP_HIGH = 0x74
+HEAP_BASE = HEAP_HIGH << 32
+X28_HEAP = (0xA5 << 32) | HEAP_HIGH
+OBJ_MEM = HEAP_BASE + 0x14000
+NULL_OBJ = HEAP_BASE + 0x30000
 TRUE_OBJ = NULL_OBJ + 0x20   # bit 4 == 0
 FALSE_OBJ = NULL_OBJ + 0x30  # bit 4 == 1
-SENTINEL_OBJ = 0x30040
-RC_THIS = 0x40001            # tagged HeapObject (raw = 0x40000)
-CTX_OBJ = 0x41001            # tagged closure context (raw = 0x41000)
-RH_OBJ = 0x42001             # tagged RotationHelper._instance (raw = 0x42000)
-RX_OBJ = 0x43001             # tagged RxInt currentScreenRotation (raw = 0x43000)
+SENTINEL_OBJ = HEAP_BASE + 0x30040
+RC_THIS = HEAP_BASE + 0x40001  # tagged HeapObject (raw = 0x74_0004_0000)
+CTX_OBJ = HEAP_BASE + 0x41001  # tagged closure context
+RH_OBJ = HEAP_BASE + 0x42001   # tagged RotationHelper._instance
+RX_OBJ = HEAP_BASE + 0x43001   # tagged RxInt currentScreenRotation
 THREAD_MEM = 0x50000
 STATICS_MEM = 0x51000
 POOL_MEM = 0x60000
 RC_ROT_OFF = 0x103
 RH_SLOT = 0x100
 SENTINEL_OFF = 0x40
+FPCR_SENTINEL = 0x00400000
+FPSR_SENTINEL = 0x00000002
+Q_CALLEE_SAVED = {i: ((0xD000 + i) << 64) | (0x2000 + i) for i in range(8, 16)}
 
 
 def enc_b(from_pc: int, to_pc: int) -> int:
@@ -146,7 +160,10 @@ struct.pack_into("<I", code, st1 + 0x10, 0xF81D03A1)      # stur x1, [x29, #-0x3
 struct.pack_into("<I", code, st1 + 0x14, enc_b(BASE + st1 + 0x14, STORE_NEXT_PC))
 
 vm = uc.Uc(uc.UC_ARCH_ARM64, uc.UC_MODE_ARM)
-vm.mem_map(BASE, 0x70000)
+vm.mem_map(BASE, 0x20000)
+vm.mem_map(THREAD_MEM, 0x20000)
+# Map Dart heap exclusively >4 GiB so missing `x28, lsl #32` faults.
+vm.mem_map(HEAP_BASE + 0x10000, 0x40000)
 vm.mem_write(BASE, bytes(code))
 vm.mem_write(THREAD_MEM + 0x78, struct.pack("<Q", STATICS_MEM))
 vm.mem_write(POOL_MEM + SENTINEL_OFF, struct.pack("<Q", SENTINEL_OBJ))
@@ -172,14 +189,14 @@ def set_state(enabled: int, rev: int = 0, applied: int = 0):
     vm.mem_write(APPLIED_ADDR, struct.pack("<I", applied))
 
 
-def run(start_off: int, stop_pc: int, regs=None, check_nzcv=True, saved_lr=RET_PC):
+def run(start_off: int, stop_pc: int, regs=None, check_nzcv=True, check_fpsr=True, saved_lr=RET_PC):
     vm.mem_write(STACK_TOP, struct.pack("<QQ", CALLER_FP, saved_lr))
     vm.mem_write(STACK_TOP - 8, struct.pack("<Q", RC_THIS))
     vm.mem_write(STACK_TOP - 0x20, struct.pack("<Q", RC_THIS))
     base_regs = {
         0: FALSE_OBJ, 1: FALSE_OBJ, 2: OBJ_MEM, 3: FALSE_OBJ, 4: 0x5555,
         15: STACK_TOP - 0x40, 16: 0xAAAA, 17: 0xBBBB,
-        22: NULL_OBJ, 26: THREAD_MEM, 27: POOL_MEM, 28: 0,
+        22: NULL_OBJ, 26: THREAD_MEM, 27: POOL_MEM, 28: X28_HEAP,
         29: STACK_TOP, 30: saved_lr,
     }
     if regs:
@@ -188,11 +205,20 @@ def run(start_off: int, stop_pc: int, regs=None, check_nzcv=True, saved_lr=RET_P
         vm.reg_write(getattr(arm, f"UC_ARM64_REG_X{k}"), v)
     flags = 0xA0000000
     vm.reg_write(arm.UC_ARM64_REG_NZCV, flags)
+    vm.reg_write(arm.UC_ARM64_REG_FPCR, FPCR_SENTINEL)
+    vm.reg_write(arm.UC_ARM64_REG_FPSR, FPSR_SENTINEL)
+    for qi, qv in Q_CALLEE_SAVED.items():
+        vm.reg_write(getattr(arm, f"UC_ARM64_REG_Q{qi}"), qv)
     vm.emu_start(BASE + start_off, stop_pc, count=64)
     pc = vm.reg_read(arm.UC_ARM64_REG_PC)
     assert pc == stop_pc, (hex(start_off), hex(pc), hex(stop_pc))
     if check_nzcv:
         assert vm.reg_read(arm.UC_ARM64_REG_NZCV) == flags, hex(start_off)
+    assert vm.reg_read(arm.UC_ARM64_REG_FPCR) == FPCR_SENTINEL, hex(start_off)
+    if check_fpsr:
+        assert vm.reg_read(arm.UC_ARM64_REG_FPSR) == FPSR_SENTINEL, hex(start_off)
+    for qi, qv in Q_CALLEE_SAVED.items():
+        assert vm.reg_read(getattr(arm, f"UC_ARM64_REG_Q{qi}")) == qv, (hex(start_off), qi)
     for k in (22, 26, 27, 28):
         assert vm.reg_read(getattr(arm, f"UC_ARM64_REG_X{k}")) == base_regs[k]
     return {k: vm.reg_read(getattr(arm, f"UC_ARM64_REG_X{k}")) for k in (0, 1, 2, 3, 15, 29, 30)}
@@ -283,7 +309,7 @@ vm.mem_write(OBJ_MEM, b"\x00" * 64)
 vm.mem_write(OBJ_MEM + 0x18, struct.pack("<I", SENTINEL))
 vm.mem_write(STACK_TOP - 0x48, struct.pack("<d", 16.0))
 vm.reg_write(arm.UC_ARM64_REG_D0, struct.unpack("<Q", struct.pack("<d", 46.67))[0])
-run(symbols["kh_pr_mem_coords"], MEM_COORDS_NEXT_PC, {0: POS_OBJ}, check_nzcv=False)
+run(symbols["kh_pr_mem_coords"], MEM_COORDS_NEXT_PC, {0: POS_OBJ}, check_nzcv=False, check_fpsr=False)
 assert struct.unpack("<d", vm.mem_read(OBJ_MEM + 0x10, 8))[0] == 34.5
 assert struct.unpack("<d", struct.pack("<Q", vm.reg_read(arm.UC_ARM64_REG_D0)))[0] == 24.0
 
@@ -292,7 +318,7 @@ for land_rot in (1, 3):
     set_rotation(land_rot)
     vm.mem_write(STACK_TOP - 0x48, struct.pack("<d", 46.0))
     vm.reg_write(arm.UC_ARM64_REG_D0, struct.unpack("<Q", struct.pack("<d", 0.0))[0])
-    run(symbols["kh_pr_mem_coords"], MEM_COORDS_NEXT_PC, {0: POS_OBJ}, check_nzcv=False)
+    run(symbols["kh_pr_mem_coords"], MEM_COORDS_NEXT_PC, {0: POS_OBJ}, check_nzcv=False, check_fpsr=False)
     assert struct.unpack("<d", vm.mem_read(OBJ_MEM + 0x10, 8))[0] == 12.7
     assert struct.unpack("<d", struct.pack("<Q", vm.reg_read(arm.UC_ARM64_REG_D0)))[0] == 54.0
 
@@ -319,17 +345,22 @@ def run_fold_gate(stop_pc: int, w0_val: int, check_nzcv: bool = False):
     base_regs = {
         0: w0_val, 1: FALSE_OBJ, 2: OBJ_MEM, 3: FALSE_OBJ, 4: 0x5555,
         15: STACK_TOP - 0x40, 16: 0xAAAA, 17: 0xBBBB,
-        22: NULL_OBJ, 26: THREAD_MEM, 27: POOL_MEM, 28: 0,
+        22: NULL_OBJ, 26: THREAD_MEM, 27: POOL_MEM, 28: X28_HEAP,
         29: STACK_TOP, 30: RET_PC,
     }
     for k, v in base_regs.items():
         vm.reg_write(getattr(arm, f"UC_ARM64_REG_X{k}"), v)
     flags = 0xA0000000
     vm.reg_write(arm.UC_ARM64_REG_NZCV, flags)
+    vm.reg_write(arm.UC_ARM64_REG_FPCR, FPCR_SENTINEL)
+    vm.reg_write(arm.UC_ARM64_REG_FPSR, FPSR_SENTINEL)
     vm.emu_start(BASE + symbols["kh_pr_fold_clear_gate"], stop_pc, count=64)
     assert vm.reg_read(arm.UC_ARM64_REG_PC) == stop_pc
     if check_nzcv:
         assert vm.reg_read(arm.UC_ARM64_REG_NZCV) == flags
+    assert vm.reg_read(arm.UC_ARM64_REG_FPCR) == FPCR_SENTINEL
+    assert vm.reg_read(arm.UC_ARM64_REG_FPSR) == FPSR_SENTINEL
+    assert vm.reg_read(arm.UC_ARM64_REG_X28) == X28_HEAP
 
 set_state(0)
 set_rotation(0)
@@ -357,7 +388,7 @@ assert struct.unpack("<d", struct.pack("<Q", vm.reg_read(arm.UC_ARM64_REG_D0)))[
 set_state(1)
 vm.mem_write(STACK_TOP - 0x70, struct.pack("<d", 40.0))
 vm.reg_write(arm.UC_ARM64_REG_D0, struct.unpack("<Q", struct.pack("<d", 0.0))[0])
-run(symbols["kh_pr_fold_clear_coords"], FOLD_CLEAR_COORDS_NEXT_PC, {0: POS_OBJ}, check_nzcv=True)
+run(symbols["kh_pr_fold_clear_coords"], FOLD_CLEAR_COORDS_NEXT_PC, {0: POS_OBJ}, check_nzcv=True, check_fpsr=False)
 assert struct.unpack("<d", vm.mem_read(OBJ_MEM + 0x10, 8))[0] == 20.0
 assert struct.unpack("<d", struct.pack("<Q", vm.reg_read(arm.UC_ARM64_REG_D0)))[0] == 48.0
 

@@ -62,3 +62,16 @@ Full-patch dumps (`native_resolver_fingerprint_test --dump-patches` vs. MBGH `re
 - **MiuiBackGestureHook owns**: predictive back gestures, side-edge gesture handoff, Recents/status-bar follow animation (`BarFollowAnimation*`, `StatusBar1`), overview/drawer/editing state publication, contextual search long-press, and `SfAnim` return-home flight continuity.
 - **KeiHome owns**: icon pack & Monet rendering, desktop/folder/dock/search glass materials & label appearance, wallpaper/icon/keyguard dimming, gesture handle visual appearance (glass pill / Home-only hiding / Bilibili footer tint), and launcher performance/cleanup hooks (`maml_zip_release`, `maml_zip_share`, `bg_thread_priority`, `transition_blur`, `carousel_idle`, `wallpaper_reconnect`).
 - **Rule**: Never duplicate MBGH's gesture-navigation or status-bar-follow hooks in KeiHome; keep `NavigationHandle` / `NavigationBar` shared surfaces strictly additive and non-destructive.
+
+---
+
+## 4. 2026-12-29 Update: MBGH `57be66c` (PR #44) & Extended 6-Build Audit
+
+- **MBGH baseline**: `57be66c` (PR #44: Android 17 dynamic island `CLOSE_TO_ELEMENT` preview continuity; adds 2 `libapp.so` inline hooks `MiuiHomeHyosIslandStartHook` + `MiuiHomeHyosIslandSpringHook`, 0 new SystemUI Java hooks).
+- **KeiHome baseline**: `47339b7d` (expanded patch inventory including Pad Dock, Pad Recents, Drawer Background, Small Folder Scale, MAML HD Scale, and TopTaskGuard).
+- **Resolver coverage & cross-patch results** (see full study in [mbgh-pr44-island-spring-study.md](mbgh-pr44-island-spring-study.md)):
+  - MBGH `ResolveIslandSpringSite` matches **5/5** HyperOS 4.1 launchers (`1029`, `1032`, `1036`, `1052`, `1383`) and fails closed (`0/27`) on all older Phone/POCO/Pad builds (`7722`–`0344`, `poco-0330`–`poco-0346`, `pad-5490`).
+  - Across `1029`, `1032`, `1036`, `1052`, `1383`, and `0344`: **0 byte overlaps**, **0 shared 4 KiB / 16 KiB pages**, and **0 bidirectional cross-resolution regressions** on both `libapp.so` (closest pair: MBGH `island.start` vs KeiHome Pad Dock `floating.start_gest` at **`25,004 B`** / `25,032 B` on `1383`) and `libapp_launcher.so` (min distance ≥ `1.98 MiB`).
+  - SystemUI Super Island paths stay disjoint across layers (KeiHome icon/picture replacement vs MBGH BarFollow role observation vs MBGH PR #44 Dart AOT app-window spring).
+  - The sole shared low-level surface remains `libhyper_os_flutter.so:madvise` GOT (sequential chaining works in either load order; cross-module concurrent GOT patching remains a theoretical lost-update window unless upgraded to slot CAS).
+  - Follow-up hygiene: extend KeiHome's `native_resolver_fingerprint_test.cpp --dump-patches` to include the newer Pad Dock / Pad Recents / Drawer / Small Folder / MAML HD / TopTaskGuard sites so automated coexistence checks stay complete.

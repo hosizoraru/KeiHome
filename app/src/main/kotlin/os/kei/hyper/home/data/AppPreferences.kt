@@ -423,6 +423,21 @@ internal class AppPreferences private constructor(
     updateEnum(Keys.DARK_ICON_DIMMING_SCOPE, value) { copy(darkIconDimmingScope = it) }
   fun setDarkIconDimmingStyle(value: DarkIconDimmingStyle) =
     updateEnum(Keys.DARK_ICON_DIMMING_STYLE, value) { copy(darkIconDimmingStyle = it) }
+  fun setDarkIconDimmingConfig(config: DarkIconDimmingConfig) {
+    val effectiveScope = if (config.enabled) config.effectiveScope else config.scope
+    preferences.edit()
+      .putBoolean(Keys.DARK_ICON_DIMMING, config.enabled)
+      .putString(Keys.DARK_ICON_DIMMING_STYLE, config.style.name)
+      .putString(Keys.DARK_ICON_DIMMING_SCOPE, effectiveScope.name)
+      .apply()
+    state.update {
+      it.copy(
+        darkIconDimming = config.enabled,
+        darkIconDimmingStyle = config.style,
+        darkIconDimmingScope = effectiveScope,
+      )
+    }
+  }
   fun setDynamicIconIdleRate(value: Boolean) =
     updateBoolean(Keys.DYNAMIC_ICON_IDLE_RATE, value) { copy(dynamicIconIdleRate = it) }
   fun setStaticAppearanceIcons(value: Boolean) =

@@ -138,7 +138,7 @@ internal fun PerfectPackPreviewScreen(vm: HomeViewModel, onBack: () -> Unit, onO
   val style = state.options.style.takeUnless { it.isBlank() || it == "default" }
     ?: stringResource(R.string.perfect_icons_style_default)
   val pack = preview.pack?.takeIf {
-    preview.options == state.options && preview.sourceHash == state.catalog?.sourceHash
+    preview.options?.normalized() == state.options.normalized() && preview.sourceHash == state.catalog?.sourceHash
   }
   val filters = listOf(R.string.perfect_icons_preview_all, R.string.perfect_icons_preview_static,
     R.string.perfect_icons_preview_dynamic_filter)

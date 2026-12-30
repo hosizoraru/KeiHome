@@ -11,6 +11,7 @@ data class PerfectIconOptions(
   val fixedDark: Boolean = false,
 ) {
   internal val useFixedDark: Boolean get() = staticNight && fixedDark
+  internal fun normalized(): PerfectIconOptions = if (staticNight) this else copy(fixedDark = false)
 }
 
 data class PerfectIconCatalog(

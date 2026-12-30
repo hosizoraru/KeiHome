@@ -278,14 +278,15 @@ internal class PerfectPackController(
 
   fun setOptions(options: PerfectIconOptions, onSaved: () -> Unit = {}) {
     if (state.value.busy) return
-    if (options == state.value.options) { onSaved(); return }
+    val normalized = options.normalized()
+    if (normalized == state.value.options.normalized()) { onSaved(); return }
     mutableState.update { it.copy(loading = true, error = null) }
     scope.launch {
       var saved = false
       try {
-        withContext(Dispatchers.IO) { repository.setOptions(options) }
+        withContext(Dispatchers.IO) { repository.setOptions(normalized) }
         invalidateMaskPreview()
-        mutableState.update { it.copy(options = options) }
+        mutableState.update { it.copy(options = normalized) }
         saved = true
       } catch (cancelled: CancellationException) {
         throw cancelled

@@ -23,7 +23,9 @@ internal fun isPassiveSystemWorker(process: String, uid: Int): Boolean =
     "com.miui.securitycenter.cache",
     "com.miui.securitycenter.power",
     "com.miui.securitycenter.remote",
+    "com.miui.securitycenter.uniauth",
     "com.miui.securitycenter:cache",
+    "com.miui.securitycenter:remote",
     -> true
     else -> false
   }

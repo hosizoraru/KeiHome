@@ -29,9 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.ColorOsStyle
-import os.kei.hyper.home.data.DarkIconDimmingStyle
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
-import os.kei.hyper.home.ui.components.Os4InsetDivider
 import os.kei.hyper.home.ui.components.Os4Motion
 import os.kei.hyper.home.ui.components.os4ContentSize
 import top.yukonga.miuix.kmp.basic.Card
@@ -49,7 +47,7 @@ import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.squircle.squircleClip
 
 @Composable
-internal fun ColorOsSettings(model: HomeViewModel) {
+internal fun ColorOsSettings(model: HomeViewModel, onOpenDarkMode: () -> Unit = {}) {
   val preferences by model.preferences.state.collectAsStateWithLifecycle()
   val state by model.iconPacks.collectAsStateWithLifecycle()
   val framework by model.framework.collectAsStateWithLifecycle()
@@ -129,48 +127,15 @@ internal fun ColorOsSettings(model: HomeViewModel) {
           color = MiuixTheme.colorScheme.onSurfaceSecondary)
       }
     }
-    Os4AnimatedVisibility(style != ColorOsStyle.NIGHT_SHADOW) {
-      IconPackAppearancePreference(
-        appearance = preferences.iconPackAppearance,
-        onChange = model.preferences::setIconPackAppearance,
-        enabled = !busy,
-        compact = true,
-        staticAppearance = preferences.staticAppearanceIcons,
-        onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons,
-        darkIconDimming = preferences.darkIconDimmingConfig.isAdaptive,
-        darkIconDimmingScope = preferences.darkIconDimmingScope,
-        darkIconDimmingStyle = DarkIconDimmingStyle.ADAPTIVE,
-        onDarkIconDimmingChange = { enableAdaptive ->
-          if (enableAdaptive) {
-            model.preferences.setDarkIconDimmingStyle(DarkIconDimmingStyle.ADAPTIVE)
-            model.preferences.setDarkIconDimming(true)
-          } else {
-            model.preferences.setDarkIconDimming(false)
-          }
-        },
-        onDarkIconDimmingScopeChange = model.preferences::setDarkIconDimmingScope,
-        onDarkIconDimmingStyleChange = null,
-        colorOsNativeLabels = true,
-      )
-    }
-    Os4AnimatedVisibility(style == ColorOsStyle.NIGHT_SHADOW) {
-      Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
-        Column {
-          Text(
-            stringResource(R.string.icon_pack_coloros_night_shadow_note),
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onSurfaceSecondary,
-          )
-          Os4InsetDivider(start = 16.dp)
-          StaticAppearanceSwitchPreference(
-            checked = preferences.staticAppearanceIcons,
-            enabled = !busy,
-            onCheckedChange = model.preferences::setStaticAppearanceIcons,
-          )
-        }
-      }
-    }
+    IconPackDarkModeCard(
+      surface = if (style == ColorOsStyle.NIGHT_SHADOW) IconPackDarkModeSurface.COLOR_OS_NIGHT_SHADOW
+      else IconPackDarkModeSurface.COLOR_OS,
+      appearance = preferences.iconPackAppearance,
+      darkDimming = preferences.darkIconDimmingConfig,
+      staticAppearance = preferences.staticAppearanceIcons,
+      enabled = !busy,
+      onOpen = onOpenDarkMode,
+    )
     Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
       SwitchPreference(title = stringResource(R.string.pack_art_plus),
         summary = stringResource(R.string.pack_art_summary), checked = preferences.colorOsArtPlus,

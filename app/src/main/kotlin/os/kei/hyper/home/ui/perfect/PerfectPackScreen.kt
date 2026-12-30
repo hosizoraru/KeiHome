@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.text.format.DateFormat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,7 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import os.kei.hyper.home.ui.components.Os4ExplainedSwitchPreference
+import os.kei.hyper.home.ui.components.Os4InsetDivider
 import os.kei.hyper.home.ui.components.keiHomeTopBarScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -31,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Date
 import os.kei.hyper.home.R
+import os.kei.hyper.home.data.DarkIconDimmingConfig
+import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.data.SystemIconFallback
 import os.kei.hyper.home.iconpack.perfect.PerfectIconOptions
 import os.kei.hyper.home.iconpack.perfect.PerfectIconRepository
@@ -61,6 +64,9 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import os.kei.hyper.home.ui.main.HomeViewModel
 import os.kei.hyper.home.ui.main.IconPackCard
+import os.kei.hyper.home.ui.main.IconPackDarkModeEntryRow
+import os.kei.hyper.home.ui.main.IconPackDarkModeSheet
+import os.kei.hyper.home.ui.main.IconPackDarkModeSurface
 import os.kei.hyper.home.ui.main.IconPackImportFailureBanner
 import os.kei.hyper.home.ui.main.canAbandonPendingImport
 import os.kei.hyper.home.ui.main.IconPackImportReadinessBanner
@@ -87,6 +93,7 @@ internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenReso
   val actionBottom = maxOf(104.dp, with(LocalDensity.current) { actionHeight.toDp() } + 24.dp)
   val busy = state.busy || packs.preparing || packs.importing || packs.nativeImporting != null
   var localLoadRequested by rememberSaveable { mutableStateOf(false) }
+  var showDarkModeSheet by rememberSaveable { mutableStateOf(false) }
   val localLoading = state.loading || (!localLoadRequested && state.catalog == null)
   val cooling = state.retryAtMillis > System.currentTimeMillis()
   LaunchedEffect(vm) { localLoadRequested = true }
@@ -130,11 +137,12 @@ internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenReso
         modifier = Modifier.testTag("icon-packs.perfect.generate"))
     },
   ) { padding ->
-    Os4LazyColumn(state = rememberLazyListState(), modifier = Modifier.fillMaxSize()
-      .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
-      .keiHomeTopBarScroll(behavior), topAppBarScrollBehavior = behavior, contentPadding = PaddingValues(
-      top = padding.calculateTopPadding() + 8.dp,
-      bottom = padding.calculateBottomPadding() + actionBottom)) {
+    Box(Modifier.fillMaxSize()) {
+      Os4LazyColumn(state = rememberLazyListState(), modifier = Modifier.fillMaxSize()
+        .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier)
+        .keiHomeTopBarScroll(behavior), topAppBarScrollBehavior = behavior, contentPadding = PaddingValues(
+        top = padding.calculateTopPadding() + 8.dp,
+        bottom = padding.calculateBottomPadding() + actionBottom)) {
       item("status") {
         val catalog = state.catalog
         val downloadedCount = catalog?.downloadedStyles?.size ?: 0
@@ -292,22 +300,15 @@ internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenReso
           ?: state.catalog?.styles?.takeIf { it.isNotEmpty() }
           ?: listOf("default", SystemIconFallback.DEFAULT_PERFECT_STYLE)) +
           state.catalog?.downloadedStyles.orEmpty()).map { it.ifEmpty { "default" } }.distinct()
-        PerfectPackOptions(state.options, availableStyles, state.catalog?.downloadedStyles.orEmpty(),
-          !busy, vm.perfectPacks::setOptions)
-      }
-      item("dark-dimming") {
-        os.kei.hyper.home.ui.main.DarkIconDimmingCard(
-          checked = prefs.darkIconDimming,
-          scope = prefs.darkIconDimmingScope,
-          style = prefs.darkIconDimmingStyle,
+        PerfectPackOptions(
+          options = state.options,
+          catalogStyles = availableStyles,
+          downloadedStyles = state.catalog?.downloadedStyles.orEmpty(),
           enabled = !busy,
-          onCheckedChange = vm.preferences::setDarkIconDimming,
-          onScopeChange = vm.preferences::setDarkIconDimmingScope,
-          onStyleChange = vm.preferences::setDarkIconDimmingStyle,
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+          onOptionsChange = vm.perfectPacks::setOptions,
+          darkDimming = prefs.darkIconDimmingConfig,
           staticAppearance = prefs.staticAppearanceIcons,
-          onStaticAppearanceChange = vm.preferences::setStaticAppearanceIcons,
-          showStaticAppearance = state.options.staticNight && !state.options.useFixedDark,
+          onOpenDarkMode = { showDarkModeSheet = true },
         )
       }
       item("generated") {
@@ -384,7 +385,10 @@ internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenReso
                     MetadataPill(stringResource(regenerateLabel), MiuixTheme.colorScheme.primary)
                   }
                 }
-                if (state.generatedOptions != null && state.generatedOptions != state.options) {
+                val generatedOptions = state.generatedOptions
+                if (generatedOptions != null &&
+                  generatedOptions.normalized() != state.options.normalized()
+                ) {
                   Column(Modifier.fillMaxWidth().padding(top = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     MetadataPill(stringResource(R.string.perfect_icons_options_changed), MiuixTheme.colorScheme.primary)
@@ -397,12 +401,37 @@ internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenReso
         }
       }
     }
+      IconPackDarkModeSheet(
+        show = showDarkModeSheet,
+        onDismiss = { showDarkModeSheet = false },
+        surface = IconPackDarkModeSurface.PERFECT,
+        appearance = prefs.iconPackAppearance,
+        darkDimming = prefs.darkIconDimmingConfig,
+        staticAppearance = prefs.staticAppearanceIcons,
+        onAppearanceChange = vm.preferences::setIconPackAppearance,
+        onDarkDimmingChange = vm.preferences::setDarkIconDimmingConfig,
+        onStaticAppearanceChange = vm.preferences::setStaticAppearanceIcons,
+        globalEnabled = packs.nativeImporting == null && !state.generating,
+        perfectOptions = state.options,
+        perfectEnabled = !busy,
+        onPerfectOptionsChange = vm.perfectPacks::setOptions,
+        sheetTag = "perfect.options.dark-mode.sheet",
+      )
+    }
   }
 }
 
 @Composable
-internal fun PerfectPackOptions(options: PerfectIconOptions, catalogStyles: List<String>?,
-  downloadedStyles: List<String>, enabled: Boolean, onOptionsChange: (PerfectIconOptions) -> Unit) {
+internal fun PerfectPackOptions(
+  options: PerfectIconOptions,
+  catalogStyles: List<String>?,
+  downloadedStyles: List<String>,
+  enabled: Boolean,
+  onOptionsChange: (PerfectIconOptions) -> Unit,
+  darkDimming: DarkIconDimmingConfig = DarkIconDimmingConfig.OFF,
+  staticAppearance: Boolean = false,
+  onOpenDarkMode: () -> Unit = {},
+) {
   Card(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
     val styles = remember(catalogStyles, options.style, downloadedStyles) {
       PerfectIconStyles.ordered(listOf("") + catalogStyles.orEmpty() + options.style, downloadedStyles)
@@ -425,25 +454,24 @@ internal fun PerfectPackOptions(options: PerfectIconOptions, catalogStyles: List
       onSelectedIndexChange = { index -> styles.getOrNull(index)?.let {
         onOptionsChange(options.copy(style = it))
       } })
+    Os4InsetDivider(start = 16.dp)
     SwitchPreference(title = stringResource(R.string.perfect_icons_dynamic),
       summary = stringResource(R.string.perfect_icons_dynamic_summary),
       checked = options.dynamic, enabled = enabled,
       modifier = Modifier.testTag("perfect.options.dynamic"),
       onCheckedChange = { onOptionsChange(options.copy(dynamic = it)) })
-    Os4ExplainedSwitchPreference(title = stringResource(R.string.perfect_icons_static_night),
-      summary = stringResource(if (options.staticNight) R.string.perfect_icons_night_enabled else R.string.perfect_icons_night_disabled),
-      explanation = stringResource(R.string.perfect_icons_night_enabled_help) + "\n\n" +
-        stringResource(R.string.perfect_icons_night_disabled_help),
-      checked = options.staticNight, enabled = enabled,
-      tag = "perfect.options.night",
-      onCheckedChange = { onOptionsChange(options.copy(staticNight = it)) })
-    Os4ExplainedSwitchPreference(title = stringResource(R.string.perfect_icons_fixed_dark),
-      summary = stringResource(if (options.staticNight) R.string.perfect_icons_fixed_dark_summary
-        else R.string.perfect_icons_fixed_dark_requires_adaptation),
-      explanation = stringResource(R.string.perfect_icons_fixed_dark_help),
-      checked = options.useFixedDark, enabled = enabled && options.staticNight,
-      tag = "perfect.options.fixed-dark",
-      onCheckedChange = { onOptionsChange(options.copy(fixedDark = it)) })
+    Os4InsetDivider(start = 16.dp)
+    IconPackDarkModeEntryRow(
+      surface = IconPackDarkModeSurface.PERFECT,
+      appearance = IconPackAppearance.SYSTEM,
+      darkDimming = darkDimming,
+      staticAppearance = staticAppearance,
+      enabled = enabled,
+      tag = "perfect.options.dark-mode",
+      perfectOptions = options,
+      onOpen = onOpenDarkMode,
+    )
+    Os4InsetDivider(start = 16.dp)
     SwitchPreference(title = stringResource(R.string.perfect_icons_installed),
       summary = stringResource(R.string.perfect_icons_installed_summary),
       checked = options.installedOnly, enabled = enabled,

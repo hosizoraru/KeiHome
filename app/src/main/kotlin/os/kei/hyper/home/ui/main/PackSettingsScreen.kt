@@ -12,6 +12,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import os.kei.hyper.home.ui.components.Os4ExplainedSwitchPreference
@@ -45,6 +48,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal fun PackSettingsScreen(model: HomeViewModel, onBack: () -> Unit, onOpenMask: () -> Unit = {}) {
   val preferences by model.preferences.state.collectAsStateWithLifecycle()
   val maskState by model.iconMasks.state.collectAsStateWithLifecycle()
+  var showDarkModeSheet by rememberSaveable { mutableStateOf(false) }
   LaunchedEffect(model.iconMasks) { model.iconMasks.load() }
   val behavior = MiuixScrollBehavior()
   val backdrop = rememberKeiHomeBlurBackdrop()
@@ -69,9 +73,21 @@ internal fun PackSettingsScreen(model: HomeViewModel, onBack: () -> Unit, onOpen
           onManualThemeFallback = model.preferences::setManualThemeFallback,
           onOpenMask = onOpenMask,
           customMaskName = maskState.custom?.name,
+          onOpenDarkMode = { showDarkModeSheet = true },
           onOpenCurrentIconPack = model.preferences::setOpenCurrentIconPack,
           onKeepLatestGeneratedPacks = model.preferences::setKeepLatestGeneratedPacks)
       }
+      IconPackDarkModeSheet(
+        show = showDarkModeSheet,
+        onDismiss = { showDarkModeSheet = false },
+        surface = IconPackDarkModeSurface.STANDARD,
+        appearance = preferences.iconPackAppearance,
+        darkDimming = preferences.darkIconDimmingConfig,
+        staticAppearance = preferences.staticAppearanceIcons,
+        onAppearanceChange = model.preferences::setIconPackAppearance,
+        onDarkDimmingChange = model.preferences::setDarkIconDimmingConfig,
+        onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons,
+      )
     }
   }
 }
@@ -89,13 +105,24 @@ internal fun PackSettingsContent(
   showPreviews: Boolean = true,
   onOpenMask: (() -> Unit)? = null,
   customMaskName: String? = null,
+  onOpenDarkMode: (() -> Unit)? = null,
   onOpenCurrentIconPack: ((Boolean) -> Unit)? = null,
   onKeepLatestGeneratedPacks: ((Boolean) -> Unit)? = null,
   onManualThemeFallback: ((Boolean) -> Unit)? = null,
 ) {
-  if (showAutoApply || onManualThemeFallback != null || showInstalledOnly || onOpenMask != null) {
+  if (showAutoApply || onManualThemeFallback != null || showInstalledOnly || onOpenMask != null || onOpenDarkMode != null) {
     SmallTitle(stringResource(R.string.pack_settings_generation))
     Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+      if (onOpenDarkMode != null) {
+        IconPackDarkModeEntryRow(
+          surface = IconPackDarkModeSurface.STANDARD,
+          appearance = preferences.iconPackAppearance,
+          darkDimming = preferences.darkIconDimmingConfig,
+          staticAppearance = preferences.staticAppearanceIcons,
+          enabled = true,
+          onOpen = onOpenDarkMode,
+        )
+      }
       if (showAutoApply) SwitchPreference(title = stringResource(R.string.pack_auto_apply),
         summary = stringResource(R.string.pack_auto_apply_summary), checked = preferences.autoApplyIconPack,
         onCheckedChange = onAutoApply)

@@ -72,6 +72,7 @@ internal fun SettingsContent(
   onKeepLatestGeneratedPacksChange: (Boolean) -> Unit = {},
   onManualThemeFallbackChange: ((Boolean) -> Unit)? = null,
   onOpenAppTheme: (() -> Unit)? = null,
+  onOpenPackDarkMode: (() -> Unit)? = null,
   onOpenRecommendedMappings: (() -> Unit)? = null,
   onOpenAiHdIcons: (() -> Unit)? = null,
   splashDarkStyle: SplashDarkStyleUiState = SplashDarkStyleUiState(),
@@ -256,6 +257,12 @@ internal fun SettingsContent(
     R.string.splash_dark_style_title, R.string.splash_dark_style_enhanced,
     R.string.splash_dark_style_charcoal, R.string.splash_dark_style_medium,
     R.string.splash_dark_style_gentle, R.string.splash_dark_style_warm, extra = "OLED")
+  val packDarkMode = onOpenPackDarkMode != null &&
+    matches(SettingsSection.PACKS, R.string.icon_pack_dark_settings_title,
+      R.string.icon_pack_dark_settings_sheet_summary, R.string.icon_pack_dark_settings_search_keywords,
+      R.string.icon_pack_appearance_title, R.string.icon_pack_dark_dimming_title,
+      R.string.icon_pack_static_appearance, R.string.perfect_icons_static_night,
+      R.string.perfect_icons_fixed_dark, extra = "ColorOS Perfect Apple")
   val autoApply = matches(SettingsSection.PACKS, R.string.pack_action_settings, R.string.pack_auto_apply, R.string.pack_auto_apply_summary)
   val manualThemeFallback = onManualThemeFallbackChange != null &&
     matches(SettingsSection.PACKS, R.string.pack_action_settings,
@@ -283,7 +290,7 @@ internal fun SettingsContent(
   val channel = matches(SettingsSection.ABOUT, R.string.polish_settings_about,
     R.string.update_channel, R.string.update_channel_summary, extra = "Telegram TG @${UpdateChannel.USERNAME}")
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    if (showEmptySearch && listOf(appTheme, language, fallback, recommendedMappings, aiHdIcons, effects, staticScope, launcherSwitch, launcherGlass, searchGlass, searchCapsule, iconShape, smallFolderScale, drawerBackground, mamlHdScale, padRecents, labels, dockGlass, padDockContent, floatingTrigger, splashVisible, splashIconsVisible, darkIcons, wallpaperDimming, wallpaperPresets, autoApply, manualThemeFallback, installedIconsOnly, rememberMenus, keepLatestGeneratedPacks,
+    if (showEmptySearch && listOf(appTheme, language, fallback, recommendedMappings, aiHdIcons, effects, staticScope, launcherSwitch, launcherGlass, searchGlass, searchCapsule, iconShape, smallFolderScale, drawerBackground, mamlHdScale, padRecents, labels, dockGlass, padDockContent, floatingTrigger, splashVisible, splashIconsVisible, darkIcons, wallpaperDimming, wallpaperPresets, packDarkMode, autoApply, manualThemeFallback, installedIconsOnly, rememberMenus, keepLatestGeneratedPacks,
         pageScroll, pagerMode, previews, clear, about, aboutPackage, aboutApi, source, notices, hideIcon, channel).none { it }) {
       Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
         Text(stringResource(R.string.settings_search_empty), style = MiuixTheme.textStyles.body2,
@@ -401,11 +408,12 @@ internal fun SettingsContent(
         onSelect = onSplashDarkStyleChange,
       )
     }
-    if (autoApply || manualThemeFallback || installedIconsOnly || rememberMenus || keepLatestGeneratedPacks || previews) {
+    if (packDarkMode || autoApply || manualThemeFallback || installedIconsOnly || rememberMenus || keepLatestGeneratedPacks || previews) {
       PackSettingsContent(preferences, onAutoApplyChange, onInstalledIconsOnlyChange,
         onRememberMenusChange, onPreviewsChange,
         showAutoApply = autoApply, showInstalledOnly = installedIconsOnly,
         showRememberMenus = rememberMenus, showPreviews = previews,
+        onOpenDarkMode = onOpenPackDarkMode.takeIf { packDarkMode },
         onManualThemeFallback = onManualThemeFallbackChange.takeIf { manualThemeFallback },
         onKeepLatestGeneratedPacks = onKeepLatestGeneratedPacksChange.takeIf { keepLatestGeneratedPacks })
     }

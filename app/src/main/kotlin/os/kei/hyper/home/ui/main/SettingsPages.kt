@@ -171,6 +171,7 @@ internal fun SettingsSectionContent(model: HomeViewModel, section: SettingsSecti
   )
   val padDockActive = (padDock.pending ?: padDock.saved)?.enabled == true
   var cacheRefresh by rememberSaveable { mutableIntStateOf(0) }
+  var showPackDarkModeSheet by rememberSaveable { mutableStateOf(false) }
   if (section == SettingsSection.CACHE) CacheOverview(model, cacheRefreshKey + cacheRefresh,
     onOpenPerfectIcons ?: {}, onOpenLogs = { onNavigate(SettingsSection.LOG.route) })
   SettingsContent(preferences, model.preferences::setShowIconPreviews, { model.clearPreviewCache(); cacheRefresh++ }, model.preferences::setPageUserScroll,
@@ -204,6 +205,7 @@ internal fun SettingsSectionContent(model: HomeViewModel, section: SettingsSecti
     onKeepLatestGeneratedPacksChange = model.preferences::setKeepLatestGeneratedPacks,
     onManualThemeFallbackChange = model.preferences::setManualThemeFallback,
     onOpenAppTheme = { onNavigate(SettingsSection.THEME.route) },
+    onOpenPackDarkMode = { showPackDarkModeSheet = true },
     onOpenRecommendedMappings = onOpenPerfectIcons?.let { open -> { open("recommended-mappings") } },
     onOpenAiHdIcons = onOpenPerfectIcons?.let { open -> { open("ai-hd-icons") } },
     splashDarkStyle = splashDarkStyle,
@@ -218,4 +220,15 @@ internal fun SettingsSectionContent(model: HomeViewModel, section: SettingsSecti
     }) {
     onOpenPerfectIcons?.let { IconFallbackSettingsEntry(it) }
   }
+  IconPackDarkModeSheet(
+    show = showPackDarkModeSheet,
+    onDismiss = { showPackDarkModeSheet = false },
+    surface = IconPackDarkModeSurface.STANDARD,
+    appearance = preferences.iconPackAppearance,
+    darkDimming = preferences.darkIconDimmingConfig,
+    staticAppearance = preferences.staticAppearanceIcons,
+    onAppearanceChange = model.preferences::setIconPackAppearance,
+    onDarkDimmingChange = model.preferences::setDarkIconDimmingConfig,
+    onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons,
+  )
 }

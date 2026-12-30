@@ -8,6 +8,9 @@ import os.kei.hyper.home.iconpack.IconMaskPolicy
 import os.kei.hyper.home.iconpack.apple.AppleAppTarget
 import os.kei.hyper.home.ui.components.Os4ActionDialog
 import os.kei.hyper.home.ui.components.Os4DialogAction
+import os.kei.hyper.home.ui.main.HomeViewModel
+import os.kei.hyper.home.ui.main.IconPackDarkModeSheet
+import os.kei.hyper.home.ui.main.IconPackDarkModeSurface
 import os.kei.hyper.home.ui.main.PageActionIcon
 import os.kei.hyper.home.ui.main.actionIcon
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
@@ -16,6 +19,10 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 internal fun ApplePackDialogsHost(
   active: Boolean,
   enabled: Boolean,
+  model: HomeViewModel,
+  prefs: ApplePackPrefsSlice,
+  showDarkModeSheet: Boolean,
+  onDismissDarkModeSheet: () -> Unit,
   state: ApplePackUiState,
   controller: ApplePackController,
   maskPolicy: IconMaskPolicy?,
@@ -66,6 +73,18 @@ internal fun ApplePackDialogsHost(
       )
     }
   }
+  IconPackDarkModeSheet(
+    show = active && showDarkModeSheet,
+    onDismiss = onDismissDarkModeSheet,
+    surface = IconPackDarkModeSurface.STANDARD,
+    appearance = prefs.iconPackAppearance,
+    darkDimming = prefs.darkIconDimmingConfig,
+    staticAppearance = prefs.staticAppearanceIcons,
+    onAppearanceChange = model.preferences::setIconPackAppearance,
+    onDarkDimmingChange = model.preferences::setDarkIconDimmingConfig,
+    onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons,
+    globalEnabled = enabled,
+  )
   Os4ActionDialog(
     show = active && showClearDownloads,
     title = stringResource(R.string.apple_clear_downloads),

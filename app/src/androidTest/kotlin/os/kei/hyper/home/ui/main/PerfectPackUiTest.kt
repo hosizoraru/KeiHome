@@ -406,11 +406,37 @@ class PerfectPackUiTest {
 
   @Test fun importantGenerationOptionsAreEditableOnTheOverview() {
     var options by mutableStateOf(PerfectIconOptions())
+    var dimming by mutableStateOf(os.kei.hyper.home.data.DarkIconDimmingConfig.OFF)
+    var staticAppearance by mutableStateOf(false)
+    var showDarkSheet by mutableStateOf(false)
     rule.setContent {
       KeiHomeTheme {
         KeiHomeScaffold { padding ->
-          Box(Modifier.padding(padding)) {
-            PerfectPackOptions(options, listOf("default"), listOf("default"), true) { options = it }
+          Box(Modifier.fillMaxSize().padding(padding)) {
+            PerfectPackOptions(
+              options = options,
+              catalogStyles = listOf("default"),
+              downloadedStyles = listOf("default"),
+              enabled = true,
+              onOptionsChange = { options = it.normalized() },
+              darkDimming = dimming,
+              staticAppearance = staticAppearance,
+              onOpenDarkMode = { showDarkSheet = true },
+            )
+            IconPackDarkModeSheet(
+              show = showDarkSheet,
+              onDismiss = { showDarkSheet = false },
+              surface = IconPackDarkModeSurface.PERFECT,
+              appearance = os.kei.hyper.home.data.IconPackAppearance.SYSTEM,
+              darkDimming = dimming,
+              staticAppearance = staticAppearance,
+              onAppearanceChange = {},
+              onDarkDimmingChange = { dimming = it },
+              onStaticAppearanceChange = { staticAppearance = it },
+              perfectOptions = options,
+              onPerfectOptionsChange = { options = it.normalized() },
+              sheetTag = "perfect.options.dark-mode.sheet",
+            )
           }
         }
       }
@@ -418,37 +444,39 @@ class PerfectPackUiTest {
     val initial = options
     rule.onNodeWithTag("perfect.options.dynamic").performClick()
     rule.runOnIdle { assertEquals(!initial.dynamic, options.dynamic) }
-    val fixed = rule.onNodeWithTag("perfect.options.fixed-dark")
-    val night = rule.onNodeWithTag("perfect.options.night")
-    val context = ApplicationProvider.getApplicationContext<Context>()
-    fixed.assertIsDisplayed().assertIsNotEnabled()
-    rule.onNodeWithText(context.getString(R.string.perfect_icons_fixed_dark_requires_adaptation))
-      .assertIsDisplayed()
-    rule.onNodeWithTag("perfect.options.fixed-dark.help.open", useUnmergedTree = true)
-      .performTouchInput { click() }
-    val helpTag = "perfect.options.fixed-dark.help"
-    waitForDisplayed(hasTestTag(helpTag), "fixed-dark-disabled-help")
-    os.kei.hyper.home.ui.components.parseOs4ExplanationItems(
-      context.getString(R.string.perfect_icons_fixed_dark_help),
-    ).forEach { point ->
-      rule.onNodeWithText(point).assertIsDisplayed()
-    }
-    rule.onNodeWithTag(helpTag).performSemanticsAction(SemanticsActions.Dismiss)
-    waitForDismissed(helpTag)
-    rule.runOnIdle { assertEquals(initial.fixedDark, options.fixedDark) }
-    night.performSemanticsAction(SemanticsActions.OnClick)
-    fixed.assertIsEnabled()
-    fixed.performSemanticsAction(SemanticsActions.OnClick)
-    rule.runOnIdle { assertTrue(options.useFixedDark) }
-    night.performSemanticsAction(SemanticsActions.OnClick)
-    fixed.assertIsDisplayed().assertIsNotEnabled()
+    rule.onNodeWithTag("perfect.options.dark-mode").assertIsDisplayed().performClick()
+    waitForDisplayed(hasTestTag("perfect.options.dark-mode.sheet"), "perfect-dark-mode-sheet")
+    rule.onNodeWithTag("perfect.options.dark.original").assertIsSelected()
+    rule.onNodeWithTag("perfect.options.dark.auto").performClick()
     rule.runOnIdle {
-      assertTrue(options.fixedDark)
+      assertTrue(options.staticNight)
+      assertEquals(false, options.fixedDark)
       assertEquals(false, options.useFixedDark)
     }
-    night.performSemanticsAction(SemanticsActions.OnClick)
-    fixed.assertIsEnabled()
-    rule.runOnIdle { assertTrue(options.useFixedDark) }
+    rule.onNodeWithTag("perfect.options.dark.fixed-dark").performClick()
+    rule.runOnIdle {
+      assertTrue(options.staticNight)
+      assertTrue(options.fixedDark)
+      assertTrue(options.useFixedDark)
+    }
+    rule.onNodeWithTag("perfect.options.dark.original").performClick()
+    rule.runOnIdle {
+      assertEquals(false, options.staticNight)
+      assertEquals(false, options.fixedDark)
+      assertEquals(false, options.useFixedDark)
+    }
+    rule.onNodeWithTag("dark-sheet.adaptation.ADAPTIVE").performScrollTo().performClick()
+    rule.runOnIdle { assertTrue(dimming.isAdaptive) }
+    rule.onNodeWithTag("perfect.options.dark.conflict").performScrollTo().assertIsDisplayed()
+    rule.onNodeWithTag("perfect.options.dark.auto").performScrollTo().performClick()
+    rule.onNodeWithTag("dark-sheet.adaptation.DIMMING_ALL").performScrollTo().performClick()
+    rule.runOnIdle {
+      assertEquals(os.kei.hyper.home.data.DarkIconDimmingStyle.DIMMING, dimming.style)
+      assertEquals(os.kei.hyper.home.data.DarkIconDimmingScope.ALL, dimming.scope)
+    }
+    rule.onNodeWithTag("perfect.options.dark.conflict").performScrollTo().assertIsDisplayed()
+    rule.onNodeWithTag("perfect.options.dark-mode.sheet.done").performClick()
+    waitForDismissed("perfect.options.dark-mode.sheet")
   }
 
   private fun setResourceContent(state: PerfectPackState, onDownload: (Set<String>) -> Unit = {},

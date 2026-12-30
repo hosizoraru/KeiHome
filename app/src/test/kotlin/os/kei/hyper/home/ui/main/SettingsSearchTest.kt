@@ -124,4 +124,41 @@ class SettingsSearchTest {
     org.junit.Assert.assertEquals(0x387, applySegmentRange(0x3ff, 6, 3, enable = false))
     org.junit.Assert.assertEquals(0x3ff, applySegmentRange(0x387, 3, 6, enable = true))
   }
+
+  @Test fun iconPackDarkAdaptationAndPerfectModesRoundTripCleanly() {
+    for (choice in DarkAdaptationChoice.entries) {
+      org.junit.Assert.assertEquals(choice, DarkAdaptationChoice.from(choice.toConfig()))
+    }
+    val base = os.kei.hyper.home.iconpack.perfect.PerfectIconOptions(style = "HyperOS4")
+    for (mode in PerfectDarkModeChoice.entries) {
+      val updated = mode.applyTo(base)
+      org.junit.Assert.assertEquals(mode, PerfectDarkModeChoice.from(updated))
+      org.junit.Assert.assertEquals(updated, updated.normalized())
+    }
+    val legacyStale = base.copy(staticNight = false, fixedDark = true)
+    org.junit.Assert.assertEquals(base.copy(staticNight = false, fixedDark = false), legacyStale.normalized())
+    assertTrue(settingsQueryMatches("深浅色 智能重绘", "深浅色图标 深浅色 深色模式 夜间图标 调暗 智能重绘 静态双副本"))
+    assertTrue(settingsQueryMatches("light dark dimming", "Light & dark icons light dark night mode dimming adaptive redraw"))
+  }
+
+  @Test fun dialogButtonPairFitsStacksWhenEitherLabelExceedsHalfSlot() {
+    assertTrue(
+      os.kei.hyper.home.ui.components.dialogButtonPairFits(
+        containerWidthPx = 900,
+        gapPx = 36,
+        horizontalInsetPx = 96,
+        safetyPx = 12,
+        maxLabelWidthPx = 280,
+      ),
+    )
+    assertFalse(
+      os.kei.hyper.home.ui.components.dialogButtonPairFits(
+        containerWidthPx = 900,
+        gapPx = 36,
+        horizontalInsetPx = 96,
+        safetyPx = 12,
+        maxLabelWidthPx = 360,
+      ),
+    )
+  }
 }

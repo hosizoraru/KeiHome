@@ -99,6 +99,18 @@ internal fun MonetDestinationScreen(model: HomeViewModel, onBack: () -> Unit, on
     NavigationItem(label = stringResource(R.string.monet_page_install), icon = actionIcon(PageActionIcon.UPDATE)),
   )
   var help by rememberSaveable { mutableStateOf(false) }
+  var showDarkModeSheet by rememberSaveable { mutableStateOf(false) }
+  val packs by model.iconPacks.collectAsStateWithLifecycle()
+  val activeTheme = runtime.report?.iconTheme
+  val fallbackSource = model.currentFallbackSource(activeTheme, packs, preferences.colorOsComponents)
+  val monetIsNativeSource = fallbackSource?.format in setOf(
+    os.kei.hyper.home.iconpack.IconPackFormat.MIUI_MTZ,
+    os.kei.hyper.home.iconpack.IconPackFormat.MIUI_ICONS,
+  )
+  val monetIsIntrinsicallyDark = fallbackSource?.colorOsProfile?.isIntrinsicallyDark == true
+  val monochromeEnabled = monet.snapshot?.monochrome?.enabled == true
+  val monetStaticPaused = activeTheme?.staticAppearanceMode ==
+    os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.PAUSED_PRIMARY
   var actionHeight by remember { mutableIntStateOf(0) }
   val actionClearance = with(LocalDensity.current) { actionHeight.toDp() }.coerceAtLeast(76.dp) + 24.dp
   MonetPicker(snapshot = monet.snapshot, readFailed = monet.readFailed,
@@ -119,6 +131,23 @@ internal fun MonetDestinationScreen(model: HomeViewModel, onBack: () -> Unit, on
       }, overlays = {
         panels()
         MonetHelp(show = help, onDismiss = { help = false })
+        IconPackDarkModeSheet(
+          show = showDarkModeSheet,
+          onDismiss = { showDarkModeSheet = false },
+          surface = IconPackDarkModeSurface.MONET,
+          appearance = preferences.iconPackAppearance,
+          darkDimming = preferences.darkIconDimmingConfig,
+          staticAppearance = preferences.staticAppearanceIcons,
+          onAppearanceChange = model.preferences::setIconPackAppearance,
+          onDarkDimmingChange = model.preferences::setDarkIconDimmingConfig,
+          onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons,
+          globalEnabled = packs.nativeImporting == null,
+          monetInspiration = inspiration,
+          monetIsNativeSource = monetIsNativeSource,
+          monetIsIntrinsicallyDark = monetIsIntrinsicallyDark,
+          monetEnabled = monochromeEnabled,
+          monetStaticPaused = monetStaticPaused,
+        )
       },
     ) { index, backdrop, bottomInset ->
       val section = MonetTabs[index]
@@ -128,7 +157,17 @@ internal fun MonetDestinationScreen(model: HomeViewModel, onBack: () -> Unit, on
             MonetOverview(model, monet, framework, ordinary, locked, inspiration)
             renderSection(section)
           }
-          MonetSection.INSTALL -> MonetInstall(model, framework, runtime, preferences, inspiration, onOpenPacks)
+          MonetSection.INSTALL -> MonetInstall(
+            model = model,
+            framework = framework,
+            runtime = runtime,
+            preferences = preferences,
+            inspiration = inspiration,
+            monetIsNativeSource = monetIsNativeSource,
+            monetStaticPaused = monetStaticPaused,
+            onOpenDarkMode = { showDarkModeSheet = true },
+            onOpenPacks = onOpenPacks,
+          )
           else -> renderSection(section)
         }
         RefreshFeedback(model, 2)
@@ -256,8 +295,17 @@ private fun MonetOverview(model: HomeViewModel, monet: MonetUiState, framework: 
 }
 
 @Composable
-private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runtime: RuntimeStatusUiState,
-  preferences: AppPreferencesState, inspiration: Boolean, onOpenPacks: () -> Unit) {
+private fun MonetInstall(
+  model: HomeViewModel,
+  framework: FrameworkUiState,
+  runtime: RuntimeStatusUiState,
+  preferences: AppPreferencesState,
+  inspiration: Boolean,
+  monetIsNativeSource: Boolean,
+  monetStaticPaused: Boolean,
+  onOpenDarkMode: () -> Unit,
+  onOpenPacks: () -> Unit,
+) {
   val packs by model.iconPacks.collectAsStateWithLifecycle()
   val readiness = nativeIconImportReadiness(framework, runtime)
   val ready = readiness.isReady
@@ -289,47 +337,18 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
   }
   val theme = runtime.report?.iconTheme
   val source = model.currentFallbackSource(theme, packs, preferences.colorOsComponents)
-  val isNativeSource = source?.format in setOf(
-    os.kei.hyper.home.iconpack.IconPackFormat.MIUI_MTZ,
-    os.kei.hyper.home.iconpack.IconPackFormat.MIUI_ICONS,
-  )
-  val normalizedAppearance = preferences.iconPackAppearance.normalized()
-  val showStaticSwitch = isNativeSource ||
-    source?.colorOsProfile?.isIntrinsicallyDark == true ||
-    normalizedAppearance == os.kei.hyper.home.data.IconPackAppearance.SYSTEM ||
-    (normalizedAppearance != os.kei.hyper.home.data.IconPackAppearance.DARK && preferences.darkIconDimming)
   Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(0.dp)) {
-    Os4AnimatedVisibility(visible = inspiration, label = "monet-inspiration-appearance") {
-      Column {
-        IconPackAppearanceControl(
-          preferences.iconPackAppearance,
-          model.preferences::setIconPackAppearance,
-          editable,
-          compact = true,
-          colorOsNativeLabels = true,
-        )
-        os.kei.hyper.home.ui.components.Os4InsetDivider(start = 16.dp)
-      }
-    }
-    DarkIconDimmingControls(
-      checked = preferences.darkIconDimming,
-      scope = preferences.darkIconDimmingScope,
-      style = preferences.darkIconDimmingStyle,
+    IconPackDarkModeEntryRow(
+      surface = IconPackDarkModeSurface.MONET,
+      appearance = preferences.iconPackAppearance,
+      darkDimming = preferences.darkIconDimmingConfig,
+      staticAppearance = preferences.staticAppearanceIcons,
       enabled = editable,
-      onCheckedChange = model.preferences::setDarkIconDimming,
-      onScopeChange = model.preferences::setDarkIconDimmingScope,
-      onStyleChange = model.preferences::setDarkIconDimmingStyle,
+      monetInspiration = inspiration,
+      monetIsNativeSource = monetIsNativeSource,
+      monetStaticPaused = monetStaticPaused,
+      onOpen = onOpenDarkMode,
     )
-    Os4AnimatedVisibility(visible = showStaticSwitch, label = "monet-static-appearance") {
-      Column {
-        os.kei.hyper.home.ui.components.Os4InsetDivider(start = 16.dp)
-        StaticAppearanceSwitchPreference(
-          checked = preferences.staticAppearanceIcons,
-          enabled = editable,
-          onCheckedChange = model.preferences::setStaticAppearanceIcons,
-        )
-      }
-    }
     os.kei.hyper.home.ui.components.Os4InsetDivider(start = 16.dp)
     MonetArtworkPreferences(
       enabled = preferences.monetUnadaptedIcons,

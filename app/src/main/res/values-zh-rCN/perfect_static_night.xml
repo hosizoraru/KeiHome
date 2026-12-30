@@ -16,4 +16,17 @@
     <string name="perfect_icons_preview_options_scope">预览仅展示当前选项下的静态画面，不播放实时动画，也不代表已生成或桌面已应用的效果。修改后需重新生成并应用。</string>
     <string name="perfect_icons_result_dynamic_night">动态深色 · %1$d</string>
     <string name="perfect_icons_night_regenerate">深浅色适配已更新，建议重新生成</string>
+    <string name="perfect_dark_section_generation">完美图标生成外观</string>
+    <string name="perfect_dark_section_generation_hint">修改后需点「生成」重建本地 ZIP，再重新导入。</string>
+    <string name="perfect_dark_section_import_adaptation">导入时深色补全（全局）</string>
+    <string name="perfect_dark_section_import_adaptation_hint">全部图标包共用，重新导入或更新即可生效，无需重新生成 ZIP。</string>
+    <string name="perfect_dark_mode_original">原版外观</string>
+    <string name="perfect_dark_mode_original_summary">保留原始分层、动画及作者自带深色图标</string>
+    <string name="perfect_dark_mode_auto">自动补全深色</string>
+    <string name="perfect_dark_mode_auto_summary">为浅底和品牌色图标生成深色版，随系统切换并保留原有动画</string>
+    <string name="perfect_dark_mode_fixed">普通图标固定深色</string>
+    <string name="perfect_dark_mode_fixed_summary">普通图标在浅色模式下也保持深色，减轻桌面动效负担；日历和时钟仍随系统切换</string>
+    <string name="perfect_dark_conflict_original_with_global">提示：下方已开启全局深色补全，导入时会对完美图标原版静态层一并生成深色或调暗，不再完全保持原版分层。</string>
+    <string name="perfect_dark_conflict_dim_all">提示：「夜间轻度调暗（全部图标）」会对已生成的深色图标再次压暗，也会让固定深色变为日夜切换；建议改用「智能深色重绘」或「仅未适配」。</string>
+    <string name="perfect_dark_static_fixed_note">普通图标已固定为单张深色图，静态双副本仅对其余日夜切换图标生效。</string>
 </resources>

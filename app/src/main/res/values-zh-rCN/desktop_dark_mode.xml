@@ -33,9 +33,9 @@
     <string name="launcher_icon_dimming_brightness_title">图标亮度</string>
     <string name="launcher_icon_dimming_brightness_percent">%1$d%%</string>
     <string name="launcher_icon_dimming_daytime_note">当前处于浅色模式，系统切换到深色模式后会自动生效。</string>
-    <string name="launcher_icon_dimming_pack_overlap_note">检测到已开启图标包「深色模式下调暗图标」，同时开启将叠加压暗，建议按需二选一。</string>
+    <string name="launcher_icon_dimming_pack_overlap_note">检测到已开启图标包「深浅色图标 → 深色模式补全」，同时开启将叠加压暗，建议按需二选一。</string>
     <string name="launcher_icon_dimming_link_packs_title">前往图标包设置</string>
-    <string name="launcher_icon_dimming_link_packs_summary">如需“只压暗未适配深色图标的应用”且保留已有深色图标原样，可在图标包中按包生成烘焙调暗。</string>
+    <string name="launcher_icon_dimming_link_packs_summary">如需在导入图标包时做智能深色重绘或仅调暗未适配应用，可在「深浅色图标」中配置。</string>
     <string name="launcher_label_badge_dimming_title">调暗应用名称和通知角标</string>
     <string name="launcher_label_badge_dimming_summary">在深色模式下，降低亮色应用名称和通知角标的亮度。</string>
     <string name="launcher_label_badge_dimming_help">同时轻调角标数字和底色。桌面根据浅色壁纸选用的深色名称保留原色。</string>

@@ -16,4 +16,17 @@
     <string name="perfect_icons_preview_options_scope">Preview shows still images for the current options, not live animation or the last generated or applied pack. Generate and apply again after changing options.</string>
     <string name="perfect_icons_result_dynamic_night">Dynamic dark · %1$d</string>
     <string name="perfect_icons_night_regenerate">Regenerate for updated dark adaptation</string>
+    <string name="perfect_dark_section_generation">Perfect pack appearance</string>
+    <string name="perfect_dark_section_generation_hint">Tap Generate to rebuild the local ZIP after changing this, then import again.</string>
+    <string name="perfect_dark_section_import_adaptation">Dark adaptation on import (global)</string>
+    <string name="perfect_dark_section_import_adaptation_hint">Shared across all packs. Applies on re-import or update without regenerating the ZIP.</string>
+    <string name="perfect_dark_mode_original">Original artwork</string>
+    <string name="perfect_dark_mode_original_summary">Keep original layers, animations, and authored dark icons</string>
+    <string name="perfect_dark_mode_auto">Auto light &amp; dark</string>
+    <string name="perfect_dark_mode_auto_summary">Generate dark versions for light and brand icons, switching with the system while keeping animations</string>
+    <string name="perfect_dark_mode_fixed">Fixed dark (ordinary icons)</string>
+    <string name="perfect_dark_mode_fixed_summary">Ordinary icons stay dark even in light mode for lighter transitions; calendars and clocks still follow the system</string>
+    <string name="perfect_dark_conflict_original_with_global">Note: Global dark adaptation below is enabled, so importing will still adapt or dim original Perfect static layers.</string>
+    <string name="perfect_dark_conflict_dim_all">Note: Gentle night dimming (all icons) dims generated dark icons a second time and turns fixed dark into a day/night switch. Prefer Smart dark redraw or unadapted only.</string>
+    <string name="perfect_dark_static_fixed_note">Ordinary icons already use fixed dark images; static copies only affect remaining day/night icons.</string>
 </resources>

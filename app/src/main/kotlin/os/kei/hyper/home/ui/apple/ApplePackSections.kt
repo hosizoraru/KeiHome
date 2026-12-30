@@ -39,8 +39,9 @@ import os.kei.hyper.home.ui.components.Os4InsetDivider
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.OverlaySpinnerPreference
 import os.kei.hyper.home.ui.main.HomeViewModel
-import os.kei.hyper.home.ui.main.IconPackAppearancePreference
 import os.kei.hyper.home.ui.main.IconPackCard
+import os.kei.hyper.home.ui.main.IconPackDarkModeCard
+import os.kei.hyper.home.ui.main.IconPackDarkModeSurface
 import os.kei.hyper.home.ui.main.IconPackImportFailureBanner
 import os.kei.hyper.home.ui.main.canAbandonPendingImport
 import os.kei.hyper.home.ui.main.IconPackImportReadinessBanner
@@ -91,6 +92,7 @@ internal fun LazyListScope.appleMainSectionItems(
   packs: IconPacksUiState,
   prefs: ApplePackPrefsSlice,
   enabled: Boolean,
+  onOpenDarkMode: () -> Unit,
   onRequestClearDownloads: () -> Unit,
 ) {
   val generatedCard = packs.packs.firstOrNull { it.pack.id == "apple" }
@@ -188,19 +190,13 @@ internal fun LazyListScope.appleMainSectionItems(
   item("appearance") {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
       SmallTitle(stringResource(R.string.apple_section_appearance))
-      IconPackAppearancePreference(
-        prefs.iconPackAppearance,
-        model.preferences::setIconPackAppearance,
-        enabled,
-        compact = true,
+      IconPackDarkModeCard(
+        surface = IconPackDarkModeSurface.STANDARD,
+        appearance = prefs.iconPackAppearance,
+        darkDimming = prefs.darkIconDimmingConfig,
         staticAppearance = prefs.staticAppearanceIcons,
-        onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons,
-        darkIconDimming = prefs.darkIconDimming,
-        darkIconDimmingScope = prefs.darkIconDimmingScope,
-        darkIconDimmingStyle = prefs.darkIconDimmingStyle,
-        onDarkIconDimmingChange = model.preferences::setDarkIconDimming,
-        onDarkIconDimmingScopeChange = model.preferences::setDarkIconDimmingScope,
-        onDarkIconDimmingStyleChange = model.preferences::setDarkIconDimmingStyle,
+        enabled = enabled,
+        onOpen = onOpenDarkMode,
       )
     }
   }

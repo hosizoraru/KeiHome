@@ -68,6 +68,8 @@ private data class IconPacksPrefsSlice(
   val systemIconFallback: SystemIconFallback,
   val manualThemeFallback: Boolean,
   val colorOsComponents: Map<String, Boolean>,
+  val colorOsStyle: os.kei.hyper.home.data.ColorOsStyle,
+  val colorOsArtPlus: Boolean,
 ) {
   val darkIconDimmingConfig: os.kei.hyper.home.data.DarkIconDimmingConfig
     get() = os.kei.hyper.home.data.DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope, darkIconDimmingStyle)
@@ -98,6 +100,8 @@ internal fun IconPacksPage(
         systemIconFallback = it.systemIconFallback,
         manualThemeFallback = it.manualThemeFallback,
         colorOsComponents = it.colorOsComponents,
+        colorOsStyle = it.colorOsStyle,
+        colorOsArtPlus = it.colorOsArtPlus,
       )
     }.distinctUntilChanged()
   }
@@ -106,7 +110,7 @@ internal fun IconPacksPage(
     IconPacksPrefsSlice(
       cur.iconPackAppearance, cur.darkIconDimming, cur.darkIconDimmingScope, cur.darkIconDimmingStyle,
       cur.staticAppearanceIcons, cur.systemIconFallback,
-      cur.manualThemeFallback, cur.colorOsComponents,
+      cur.manualThemeFallback, cur.colorOsComponents, cur.colorOsStyle, cur.colorOsArtPlus,
     )
   }
   val preferences by prefsFlow.collectAsStateWithLifecycle(initialValue = initialPrefs)
@@ -145,6 +149,12 @@ internal fun IconPacksPage(
   val total = projection?.total ?: 0
   var removingPack by remember { mutableStateOf<IconPackDescriptor?>(null) }
   var confirmRemoval by remember { mutableStateOf(false) }
+  var showDarkModeSheet by rememberSaveable(section) { mutableStateOf(false) }
+  val hasNativePackInSection = section == "imported" && state.packs.any {
+    it.pack.source is IconPackSource.Imported &&
+      (it.pack.format == os.kei.hyper.home.iconpack.IconPackFormat.MIUI_MTZ ||
+        it.pack.format == os.kei.hyper.home.iconpack.IconPackFormat.MIUI_ICONS)
+  }
   val busy = state.importing || state.nativeImporting != null || state.removing != null
   val sectionLoading = state.isSectionLoading(section)
 
@@ -323,7 +333,7 @@ internal fun IconPacksPage(
         }
       }
       "coloros" -> {
-        item("settings") { ColorOsSettings(model) }
+        item("settings") { ColorOsSettings(model, onOpenDarkMode = { showDarkModeSheet = true }) }
       }
       else -> {
         item("search") {
@@ -370,25 +380,14 @@ internal fun IconPacksPage(
         }
         item("appearance") {
           Column(Modifier.fillMaxWidth().os4ContentSize()) {
-            val hasNativePackInSection = section == "imported" && state.packs.any {
-              it.pack.source is IconPackSource.Imported &&
-                (it.pack.format == os.kei.hyper.home.iconpack.IconPackFormat.MIUI_MTZ ||
-                  it.pack.format == os.kei.hyper.home.iconpack.IconPackFormat.MIUI_ICONS)
-            }
-            IconPackAppearancePreference(
-              preferences.iconPackAppearance,
-              model.preferences::setIconPackAppearance,
-              state.nativeImporting == null,
-              compact = true,
+            IconPackDarkModeCard(
+              surface = IconPackDarkModeSurface.STANDARD,
+              appearance = preferences.iconPackAppearance,
+              darkDimming = preferences.darkIconDimmingConfig,
               staticAppearance = preferences.staticAppearanceIcons,
-              onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons,
-              darkIconDimming = preferences.darkIconDimming,
-              darkIconDimmingScope = preferences.darkIconDimmingScope,
-              darkIconDimmingStyle = preferences.darkIconDimmingStyle,
-              onDarkIconDimmingChange = model.preferences::setDarkIconDimming,
-              onDarkIconDimmingScopeChange = model.preferences::setDarkIconDimmingScope,
-              onDarkIconDimmingStyleChange = model.preferences::setDarkIconDimmingStyle,
-              forceShowStatic = hasNativePackInSection,
+              enabled = state.nativeImporting == null,
+              hasNativePacks = hasNativePackInSection,
+              onOpen = { showDarkModeSheet = true },
             )
             Os4AnimatedVisibility(!state.importing && state.importName != null) {
               PackInfoCard(
@@ -480,6 +479,58 @@ internal fun IconPacksPage(
     item("feedback") {
       IconPackRefreshFeedback(model, section)
     }
+  }
+  if (isCatalogSection || section == "coloros") {
+    val activeColorOsStyle = preferences.colorOsStyle.takeUnless { it.usesMonet }
+      ?: os.kei.hyper.home.data.ColorOsStyle.CLASSIC
+    val colorOsCard = if (section == "coloros") {
+      state.packs.firstOrNull { it.pack.builtinKey == activeColorOsStyle.builtinKey(preferences.colorOsArtPlus) }
+    } else null
+    val darkModeSurface = when {
+      section == "coloros" && activeColorOsStyle == os.kei.hyper.home.data.ColorOsStyle.NIGHT_SHADOW ->
+        IconPackDarkModeSurface.COLOR_OS_NIGHT_SHADOW
+      section == "coloros" -> IconPackDarkModeSurface.COLOR_OS
+      else -> IconPackDarkModeSurface.STANDARD
+    }
+    IconPackDarkModeSheet(
+      show = showDarkModeSheet,
+      onDismiss = { showDarkModeSheet = false },
+      surface = darkModeSurface,
+      appearance = preferences.iconPackAppearance,
+      darkDimming = preferences.darkIconDimmingConfig,
+      staticAppearance = preferences.staticAppearanceIcons,
+      onAppearanceChange = model.preferences::setIconPackAppearance,
+      onDarkDimmingChange = model.preferences::setDarkIconDimmingConfig,
+      onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons,
+      globalEnabled = state.nativeImporting == null,
+      hasNativePacks = hasNativePackInSection,
+      previewContent = if (section == "coloros" && colorOsCard != null &&
+        activeColorOsStyle != os.kei.hyper.home.data.ColorOsStyle.NIGHT_SHADOW
+      ) {
+        {
+          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+              "ColorOS · ${stringResource(colorOsStyleLabel(activeColorOsStyle))}",
+              style = MiuixTheme.textStyles.footnote1,
+              color = MiuixTheme.colorScheme.onSurfaceSecondary,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+              colorOsCard.previewEntries.take(4).forEach { entry ->
+                PackIconPair(
+                  colorOsCard.pack,
+                  entry,
+                  model.packPreviews,
+                  preferences.iconPackAppearance,
+                  Modifier.weight(1f),
+                  compact = true,
+                  darkIconDimming = preferences.darkIconDimmingConfig,
+                )
+              }
+            }
+          }
+        }
+      } else null,
+    )
   }
   PackRemovalDialogHost(
     show = confirmRemoval,

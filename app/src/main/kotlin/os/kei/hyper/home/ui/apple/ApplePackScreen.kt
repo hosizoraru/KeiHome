@@ -191,6 +191,7 @@ internal fun ApplePackScreen(
   var exportSelectionCount by rememberSaveable { mutableIntStateOf(0) }
   var selectedExportDocument by remember { mutableStateOf<ByteArray?>(null) }
   var showClearDownloads by rememberSaveable { mutableStateOf(false) }
+  var showDarkModeSheet by rememberSaveable { mutableStateOf(false) }
   var mappingConfirmation by rememberSaveable(state.editing?.componentKey) { mutableStateOf<String?>(null) }
   var showMappingConfirmation by rememberSaveable(state.editing?.componentKey) { mutableStateOf(false) }
 
@@ -541,6 +542,7 @@ internal fun ApplePackScreen(
           when {
             main -> appleMainSectionItems(
               context, model, controller, state, packs, prefs, enabled,
+              onOpenDarkMode = { showDarkModeSheet = true },
               onRequestClearDownloads = { showClearDownloads = true },
             )
             !search -> appleBrowserSectionItems(
@@ -622,6 +624,10 @@ internal fun ApplePackScreen(
     ApplePackDialogsHost(
       active = active,
       enabled = enabled,
+      model = model,
+      prefs = prefs,
+      showDarkModeSheet = showDarkModeSheet,
+      onDismissDarkModeSheet = { showDarkModeSheet = false },
       state = state,
       controller = controller,
       maskPolicy = maskPolicy,

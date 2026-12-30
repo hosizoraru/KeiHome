@@ -16,4 +16,17 @@
     <string name="perfect_icons_preview_options_scope">プレビューは現在の設定の静止画像です。リアルタイムのアニメーションや、最後に生成または適用したパックの状態は示しません。変更後は再生成して適用してください。</string>
     <string name="perfect_icons_result_dynamic_night">動的ダーク · %1$d</string>
     <string name="perfect_icons_night_regenerate">ダーク対応が更新されました。再生成をおすすめします</string>
+    <string name="perfect_dark_section_generation">Perfect パック生成時の外観</string>
+    <string name="perfect_dark_section_generation_hint">変更後は「生成」でローカル ZIP を作り直し、再インポートしてください。</string>
+    <string name="perfect_dark_section_import_adaptation">取り込み時のダーク補完（共通）</string>
+    <string name="perfect_dark_section_import_adaptation_hint">全パック共通です。ZIP を再生成せず、再インポートまたは更新で反映されます。</string>
+    <string name="perfect_dark_mode_original">オリジナル外観</string>
+    <string name="perfect_dark_mode_original_summary">元のレイヤー・アニメーション・既存のダークアイコンを保持</string>
+    <string name="perfect_dark_mode_auto">ライト／ダーク自動対応</string>
+    <string name="perfect_dark_mode_auto_summary">明るい背景やブランド色のアイコンをダーク対応し、元の動きを保ったまま自動で切り替え</string>
+    <string name="perfect_dark_mode_fixed">通常アイコンをダークに固定</string>
+    <string name="perfect_dark_mode_fixed_summary">通常アイコンはライトモードでもダークを維持し負荷を軽減します。カレンダーと時計は自動で切り替わります</string>
+    <string name="perfect_dark_conflict_original_with_global">注意：下の共通ダーク補完がオンのため、取り込み時にオリジナルの静止レイヤーにもダーク補完や減光が適用されます。</string>
+    <string name="perfect_dark_conflict_dim_all">注意：「夜間の軽度減光（すべて）」は生成済みダークアイコンを二重に暗くし、固定ダークも昼夜切り替えへ変わります。「スマートダーク再描画」または「未対応のみ」をおすすめします。</string>
+    <string name="perfect_dark_static_fixed_note">通常アイコンは固定ダーク画像のため、静的切り替えは他の昼夜アイコンにのみ作用します。</string>
 </resources>

@@ -15,10 +15,11 @@ internal enum class DesktopSection(
   ICONS("icons", R.string.desktop_icons_title, R.string.desktop_icons_summary),
   PERFORMANCE("performance", R.string.desktop_performance_title, R.string.desktop_performance_summary),
   TOOLS("tools", R.string.desktop_tools_title, R.string.desktop_tools_summary),
-  NAVIGATION("navigation", R.string.nav_backdrop_title, R.string.nav_backdrop_summary);
+  NAVIGATION("navigation", R.string.nav_backdrop_title, R.string.nav_backdrop_summary),
+  LAUNCHER_SWITCH("launcher-switch", R.string.launcher_switch_title, R.string.launcher_switch_entry_summary);
 
   val features: List<DesktopFeature> get() = when (this) {
-    OVERVIEW, TOOLS, NAVIGATION, DARK_MODE, PERFORMANCE -> emptyList()
+    OVERVIEW, TOOLS, NAVIGATION, DARK_MODE, PERFORMANCE, LAUNCHER_SWITCH -> emptyList()
     DOCK -> listOf(DesktopFeature.DOCK_STYLE, DesktopFeature.PAD_RECENTS, DesktopFeature.DOCK_MATERIAL)
     APPEARANCE -> AppearancePage.entries.flatMap(AppearancePage::features)
     ICONS -> listOf(DesktopFeature.ICON_EFFECTS, DesktopFeature.SPLASH_ICONS)
@@ -72,7 +73,7 @@ internal enum class DarkModePage(val route: String, @param:StringRes val title: 
 }
 
 internal fun DesktopSection?.needsLauncherReport(page: DarkModePage?): Boolean = when (this) {
-  DesktopSection.ICONS -> false
+  DesktopSection.ICONS, DesktopSection.LAUNCHER_SWITCH -> false
   DesktopSection.DARK_MODE -> page == DarkModePage.ICONS
   else -> true
 }

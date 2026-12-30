@@ -102,7 +102,7 @@ internal fun ScopeAuthorizationScreen(model: HomeViewModel, onBack: () -> Unit) 
             val raw = readStaticScopeDeclaration(context)
             val pm = context.packageManager
             val states = raw.filter(SupportedLaunchers::isSupported).associateWith {
-              SupportedLaunchers.isInstalledTrustedLauncher(pm, it)
+              SupportedLaunchers.isInstalledSystemLauncher(pm, it)
             }
             val active = SupportedLaunchers.selectActive(
               runCatching { SupportedLaunchers.defaultHome(pm) }.getOrNull(),
@@ -237,7 +237,7 @@ private fun ScopeAuthorizationSummary(
             modifier = Modifier.semantics { heading() })
           FlowRow(Modifier.padding(end = 60.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (trusted && plan != null) {
+            if (trusted) {
               MetadataPill(stringResource(R.string.scope_page_granted_count,
                 plan.requiredGranted, plan.requiredEligible.size), color)
               if (plan.missing.isNotEmpty()) MetadataPill(stringResource(R.string.scope_page_missing_count,
@@ -290,7 +290,7 @@ private fun ScopeTargetRow(
   val trusted = state.connected && !state.readFailed && plan != null
   val status = when {
     !trusted -> R.string.scope_unknown
-    name in plan!!.unsupported -> R.string.scope_not_supported
+    name in plan.unsupported -> R.string.scope_not_supported
     name in plan.granted -> R.string.scope_granted
     name in plan.absent -> R.string.scope_absent
     name in plan.unconfirmed -> R.string.scope_unknown

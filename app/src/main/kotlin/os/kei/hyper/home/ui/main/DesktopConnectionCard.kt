@@ -50,6 +50,7 @@ internal enum class DesktopConnectionStatus(
   NATIVE_UNSUPPORTED(R.string.desktop_connection_native_unsupported, R.string.desktop_connection_native_unsupported_summary, StatusTone.WARNING),
   NATIVE_UNAVAILABLE(R.string.desktop_connection_native_unavailable, R.string.desktop_connection_native_unavailable_summary, StatusTone.WARNING),
   INACTIVE_USER(R.string.desktop_connection_inactive_user, R.string.desktop_connection_inactive_user_summary, StatusTone.WARNING),
+  OPEN_MIUI_HOME(R.string.desktop_connection_open_miui_home, R.string.desktop_connection_open_miui_home_summary, StatusTone.READY),
 }
 
 internal data class DesktopConnectionPresentation(
@@ -86,6 +87,18 @@ internal fun desktopConnectionPresentation(
   // The native Launcher may legitimately have no Java target. Explicit faults still matter.
   val launcher = snapshot.launcherTarget?.let { desktopTargetConnectionStatus(it, installedVersion) }
     ?.takeUnless { it == DesktopConnectionStatus.READY }
+  if (inScope && system == DesktopConnectionStatus.READY &&
+    launcher != DesktopConnectionStatus.FAILED &&
+    snapshot.openMiuiHomeActive
+  ) {
+    return DesktopConnectionPresentation(
+      primary = DesktopConnectionStatus.OPEN_MIUI_HOME,
+      framework = frameworkStatus,
+      system = system,
+      native = DesktopConnectionStatus.OPEN_MIUI_HOME,
+      launcherJava = launcher,
+    )
+  }
   val native = if (inScope) desktopNativeConnectionStatus(runtime, now, installedVersion)
     else DesktopConnectionStatus.WAITING
   val primary = when {
@@ -139,6 +152,7 @@ internal fun DesktopConnectionCard(model: HomeViewModel) {
   val launcherVersion by rememberLauncherVersionLabel(
     refreshResults[5]?.completedAt,
     framework.snapshot?.activeLauncherPackage,
+    framework.snapshot?.openMiuiHomeActive,
   )
   val checkedAt = runtime.report?.checkedAtElapsed
   val lifecycle = LocalLifecycleOwner.current.lifecycle

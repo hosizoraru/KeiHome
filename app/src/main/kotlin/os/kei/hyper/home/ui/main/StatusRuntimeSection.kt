@@ -150,7 +150,8 @@ private fun FrameworkHero(
       .substringBeforeLast('.', android.os.Build.VERSION.INCREMENTAL)
       .takeIf(String::isNotBlank),
     device.launcherVersion?.let { version ->
-      compactLauncherVersion(version) ?: stringResource(R.string.desktop_connection_version_unknown)
+      compactLauncherVersion(version, openMiuiHome = state.openMiuiHomeActive)
+        ?: stringResource(R.string.desktop_connection_version_unknown)
     },
   )
   val presentation = if (activation != InitialActivationStatus.COMPLETE)
@@ -330,13 +331,20 @@ private fun RuntimeStatusCard(
         )
         DashboardStatePill(
           stringResource(R.string.dashboard_pill_launcher),
-          stringResource(if (runtime.kind == NativeStatusKind.READY) R.string.dashboard_pill_ready else runtime.kind.label),
-          when (runtime.kind) {
-            NativeStatusKind.READY -> StatusTone.READY
-            NativeStatusKind.CHECKING -> StatusTone.CHECKING
-            NativeStatusKind.READ_FAILED, NativeStatusKind.TIMED_OUT -> StatusTone.ERROR
-            NativeStatusKind.NOT_REPORTED, NativeStatusKind.INACTIVE_USER,
-            NativeStatusKind.UNAVAILABLE -> null
+          stringResource(
+            when {
+              state.openMiuiHomeActive -> R.string.desktop_connection_open_miui_home
+              runtime.kind == NativeStatusKind.READY -> R.string.dashboard_pill_ready
+              else -> runtime.kind.label
+            },
+          ),
+          when {
+            state.openMiuiHomeActive -> StatusTone.READY
+            runtime.kind == NativeStatusKind.READY -> StatusTone.READY
+            runtime.kind == NativeStatusKind.CHECKING -> StatusTone.CHECKING
+            runtime.kind == NativeStatusKind.READ_FAILED || runtime.kind == NativeStatusKind.TIMED_OUT -> StatusTone.ERROR
+            runtime.kind == NativeStatusKind.NOT_REPORTED || runtime.kind == NativeStatusKind.INACTIVE_USER ||
+              runtime.kind == NativeStatusKind.UNAVAILABLE -> null
             else -> StatusTone.WARNING
           },
           "status.runtime.launcher$suffix",
@@ -377,6 +385,11 @@ private fun RuntimeStatusCard(
         stringResource(if (activation == InitialActivationStatus.UNKNOWN)
           R.string.activation_reboot_unknown else R.string.activation_reboot_note),
         Modifier.padding(bottom = 8.dp),
+      )
+    } else if (state.openMiuiHomeActive) {
+      DashboardFootnote(
+        text = stringResource(R.string.runtime_open_miui_home_note),
+        modifier = Modifier.padding(bottom = 8.dp),
       )
     } else if (runtime.kind == NativeStatusKind.CAPABILITY_MISSING) {
       DashboardFootnote(

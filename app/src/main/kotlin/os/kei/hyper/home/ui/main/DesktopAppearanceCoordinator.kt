@@ -278,6 +278,7 @@ internal class DesktopAppearanceCoordinator(
     homeScreenRuntime: RuntimeStatusUiState,
     appearancePage: AppearancePage? = null,
   ): Boolean = when (desktopSection) {
+    DesktopSection.LAUNCHER_SWITCH -> false
     DesktopSection.ICONS -> _themeEffects.value.readFailed || splashIcons.state.value.readFailed
     DesktopSection.DARK_MODE -> when (darkPage) {
       null -> supportsLowBrightnessContrast() && lowBrightnessContrast.state.value.readFailed

@@ -109,6 +109,7 @@ internal fun MonetDestinationScreen(model: HomeViewModel, onBack: () -> Unit, on
     iconsExpanded = preferences.monetIconColorsExpanded,
     onIconsExpandedChange = model.preferences::setMonetIconColorsExpanded,
     actionAvailable = !locked && framework.connected && !framework.readFailed &&
+      framework.snapshot?.openMiuiHomeActive != true &&
       framework.snapshot?.target?.loadedVersionCode == BuildConfig.VERSION_CODE.toLong(),
     actionStatus = monet.action, submittedChoice = monet.submittedChoice,
   ) { applyState, renderSection, panels ->
@@ -221,13 +222,25 @@ private fun MonetHelp(show: Boolean, onDismiss: () -> Unit) {
 @Composable
 private fun MonetOverview(model: HomeViewModel, monet: MonetUiState, framework: FrameworkUiState,
   ordinary: Boolean, locked: Boolean, inspiration: Boolean) {
+  val openMiuiHomeActive = framework.snapshot?.openMiuiHomeActive == true
+  val monochromeEnabled = monet.snapshot?.monochrome?.enabled == true
+  if (openMiuiHomeActive) {
+    Card(Modifier.fillMaxWidth().testTag("monet.open_miui_home.notice"), insideMargin = PaddingValues(14.dp)) {
+      Text(
+        text = stringResource(R.string.launcher_switch_monet_paused_notice),
+        style = MiuixTheme.textStyles.footnote1,
+        color = MiuixTheme.colorScheme.onSurfaceSecondary,
+      )
+    }
+  }
   Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
     top.yukonga.miuix.kmp.preference.SwitchPreference(
       title = stringResource(R.string.pack_monet_toggle),
       summary = stringResource(if (locked) R.string.pack_monet_ordinary_locked
         else if (ordinary) R.string.pack_monet_fallback_summary else R.string.pack_monet_toggle_summary),
-      checked = monet.snapshot?.monochrome?.enabled == true,
+      checked = monochromeEnabled,
       enabled = !locked && framework.connected && monet.snapshot != null &&
+        (!openMiuiHomeActive || monochromeEnabled) &&
         framework.snapshot?.target?.loadedVersionCode == BuildConfig.VERSION_CODE.toLong() &&
         monet.action != MonetActionStatus.APPLYING,
       onCheckedChange = model::setMonetEnabled)

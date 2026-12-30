@@ -79,6 +79,7 @@ internal class KeiHomeQuickNavigator(
   val openDockRoot: () -> Unit = {},
   val openPadDockContent: () -> Unit = {},
   val openFloatingDockTriggerZone: () -> Unit = {},
+  val openLauncherSwitch: () -> Unit = {},
 )
 
 internal val LocalKeiHomeQuickNav = staticCompositionLocalOf { KeiHomeQuickNavigator() }
@@ -218,6 +219,11 @@ internal fun MainNavigation(
       openFloatingDockTriggerZone = {
         focus.clearFocus(force = true)
         val route = DesktopRoute(DesktopSection.DOCK.route, DockPage.FLOATING_TRIGGER.route)
+        if (backStack.lastOrNull() != route) backStack.add(route)
+      },
+      openLauncherSwitch = {
+        focus.clearFocus(force = true)
+        val route = DesktopRoute(DesktopSection.LAUNCHER_SWITCH.route)
         if (backStack.lastOrNull() != route) backStack.add(route)
       },
     )

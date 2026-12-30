@@ -23,6 +23,7 @@
   <string name="desktop_connection_native_unsupported">Unsupported</string>
   <string name="desktop_connection_native_unavailable">Unavailable</string>
   <string name="desktop_connection_inactive_user">Inactive user</string>
+  <string name="desktop_connection_open_miui_home">OpenMiuiHome</string>
   <string name="desktop_connection_ready_summary">The Launcher connection is verified by a current native reply.</string>
   <string name="desktop_connection_disconnected_summary">The framework service is disconnected. Retained replies cannot verify the Launcher.</string>
   <string name="desktop_connection_read_failed_summary">The latest connection status could not be read. Refresh to try again.</string>
@@ -39,4 +40,5 @@
   <string name="desktop_connection_native_unsupported_summary">This Launcher reports that the required native capability is unsupported.</string>
   <string name="desktop_connection_native_unavailable_summary">The native Launcher endpoint is unavailable.</string>
   <string name="desktop_connection_inactive_user_summary">The Launcher endpoint belongs to an inactive Android user.</string>
+  <string name="desktop_connection_open_miui_home_summary">OpenMiuiHome is active. Native HyperOS launcher hooks are bypassed; icon packs, themes, and system bars continue to work.</string>
 </resources>

@@ -361,7 +361,7 @@ internal fun OnboardingDesktopScreen(
             .verticalScroll(scrollState, overscrollEffect = null)
             .padding(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
         ) {
-          DesktopPage(model, onOpenSection)
+          DesktopPage(model, onOpenSection, showLauncherSwitch = false)
         }
       }
       if (scrollable) {

@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="launcher_switch_title">OpenMiuiHome 切换</string>
+  <string name="launcher_switch_entry_summary">在 HyperOS 系统桌面与 OpenMiuiHome 之间热切</string>
+  <string name="launcher_switch_entry_ready_summary">OpenMiuiHome %1$s 已就绪 · 免重启热切</string>
+  <string name="launcher_switch_entry_active_summary">当前运行 OpenMiuiHome · 点击切回原厂桌面</string>
+  <string name="launcher_switch_entry_active_version_summary">当前运行 %1$s · 点击管理或切回原厂</string>
+  <string name="launcher_switch_entry_standalone_summary">已检测到独立共存版 · 热切需使用 system 变体</string>
+  <string name="launcher_switch_search_keywords">OpenMiuiHome 热切 双桌面 切换 桌面引擎</string>
+
+  <string name="launcher_switch_kind_stock_native">HyperOS 原厂桌面（原生）</string>
+  <string name="launcher_switch_kind_stock_java">HyperOS 原厂桌面（Java）</string>
+  <string name="launcher_switch_kind_open_data">OpenMiuiHome</string>
+  <string name="launcher_switch_kind_open_overlay">OpenMiuiHome（系统分区挂载）</string>
+  <string name="launcher_switch_kind_other">其他桌面</string>
+
+  <string name="launcher_switch_summary_stock">当前运行 HyperOS 原厂桌面。导入 OpenMiuiHome 的 system 变体 APK 后，即可免重启热切体验。</string>
+  <string name="launcher_switch_summary_stock_ready">当前运行 HyperOS 原厂桌面，OpenMiuiHome（%1$s）已就绪，点击下方即可免重启热切。</string>
+  <string name="launcher_switch_summary_open_data">当前运行 OpenMiuiHome。原生桌面增强已自动休眠，图标包、主题与系统栏功能仍正常生效。</string>
+  <string name="launcher_switch_summary_open_overlay">检测到系统分区已被挂载替换为 OpenMiuiHome，无法直接还原出厂底包；请移除挂载模块或导入原厂桌面 APK 后再切换。</string>
+  <string name="launcher_switch_summary_inactive">当前默认桌面不是 com.miui.home，无法执行系统桌面热切。</string>
+
+  <string name="launcher_switch_pill_factory">出厂底包</string>
+  <string name="launcher_switch_pill_updated">已覆装更新</string>
+  <string name="launcher_switch_pill_official_cert">官方发布签名</string>
+  <string name="launcher_switch_pill_custom_cert">自定义签名</string>
+  <string name="launcher_switch_pill_version_code">版本号 %1$d</string>
+
+  <string name="launcher_switch_reboot_notice_title">重启后已自动回到原厂桌面</string>
+  <string name="launcher_switch_reboot_notice_summary">为避免开机扫包风险，KeiHome 不修改开机系统扫描路径。若重启后系统回落至原厂桌面，解锁后点下方即可再次热切回 OpenMiuiHome。</string>
+  <string name="launcher_switch_reboot_inline_summary">重启后已回到原厂桌面，可一键切回 OpenMiuiHome（%1$s）</string>
+  <string name="launcher_switch_action_restore_open">一键切回 OpenMiuiHome</string>
+
+  <string name="launcher_switch_standalone_title">已检测到 OpenMiuiHome 独立共存版</string>
+  <string name="launcher_switch_standalone_summary">已安装 %1$s（io.github.neoruaa.openhome），该变体仅用于应用内界面预览，不包含系统特权权限，无法热切接管 com.miui.home；热切请改用 system 变体 APK。</string>
+  <string name="launcher_switch_standalone_open">打开预览版</string>
+
+  <string name="launcher_switch_console_target_open_ready">目标就绪 · OpenMiuiHome %1$s</string>
+  <string name="launcher_switch_console_target_stock_ready">切回目标 · HyperOS 原厂桌面 %1$s</string>
+  <string name="launcher_switch_console_target_upgrade">检测到新版缓存 · OpenMiuiHome %1$s（可直接热升级）</string>
+  <string name="launcher_switch_console_target_open_missing">请先导入 OpenMiuiHome 的 system 变体 APK（包名 com.miui.home）。</string>
+  <string name="launcher_switch_console_target_stock_missing">系统分区已被 OpenMiuiHome 覆盖，切回原厂需先导入原厂 APK。</string>
+
+  <string name="launcher_switch_packages_title">安装包与版本管理</string>
+  <string name="launcher_switch_packages_summary_cached">已缓存 %1$s · 查看版本、签名或更换 APK</string>
+  <string name="launcher_switch_packages_summary_empty">查看底包信息或手动导入 / 更换 APK</string>
+  <string name="launcher_switch_compact_reminder">跨签名与降级热切依赖 CorePatch；OpenMiuiHome 使用独立布局库（open_home.db），但小组件共用宿主 ID 1024，体验期间请勿删除原有桌面小组件。</string>
+
+  <string name="launcher_switch_section_slots">双槽位镜像</string>
+  <string name="launcher_switch_slot_stock_title">HyperOS 原厂桌面</string>
+  <string name="launcher_switch_slot_stock_factory_summary">出厂底包 %1$s · 切回时直接从系统分区还原，不额外占空间</string>
+  <string name="launcher_switch_slot_stock_cached_summary">已保留升级版 %1$s（%2$s）· 切回时不降级</string>
+  <string name="launcher_switch_slot_stock_auto_summary">切换前将自动保留当前原厂升级版 %1$s，切回不降级</string>
+  <string name="launcher_switch_slot_stock_overlay_missing">系统分区底包已被 OpenMiuiHome 覆盖。如需热切回原厂桌面，请先导入原厂 APK。</string>
+  <string name="launcher_switch_slot_open_title">OpenMiuiHome</string>
+  <string name="launcher_switch_slot_open_empty">尚未导入。请选择 OpenMiuiHome 的 system 变体 APK（包名 com.miui.home）。</string>
+  <string name="launcher_switch_slot_open_ready">已就绪 · %1$s（%2$s）</string>
+  <string name="launcher_switch_slot_open_current_uncached">当前正在运行 %1$s · 切回原厂前会自动保留此版本</string>
+
+  <string name="launcher_switch_action_to_open">切换到 OpenMiuiHome</string>
+  <string name="launcher_switch_action_upgrade_open">热升级至 OpenMiuiHome %1$s</string>
+  <string name="launcher_switch_action_to_stock">切换回 HyperOS 桌面</string>
+  <string name="launcher_switch_action_go_home">立即前往桌面</string>
+  <string name="launcher_switch_action_open_lsposed">打开 LSPosed 检查 CorePatch</string>
+  <string name="launcher_switch_action_import_open">导入 OpenMiuiHome APK</string>
+  <string name="launcher_switch_action_reimport_open">更换 APK</string>
+  <string name="launcher_switch_action_reimport_stock">更换 APK</string>
+  <string name="launcher_switch_action_import_stock">导入原厂 APK</string>
+  <string name="launcher_switch_action_capture_open">备份当前 OpenMiuiHome</string>
+  <string name="launcher_switch_action_clear_cache">清除缓存</string>
+  <string name="launcher_switch_action_active">当前生效</string>
+  <string name="launcher_switch_action_switching">正在切换…</string>
+  <string name="launcher_switch_action_importing">正在校验 APK…</string>
+
+  <string name="launcher_switch_phase_preparing">正在准备切换环境…</string>
+  <string name="launcher_switch_phase_backing_up">正在自动保留当前原厂升级版…</string>
+  <string name="launcher_switch_phase_streaming">正在校验并写入安装会话（%1$d%%）…</string>
+  <string name="launcher_switch_phase_committing">系统正在覆装桌面引擎…</string>
+  <string name="launcher_switch_phase_verifying">正在等待新桌面引擎就绪…</string>
+
+  <string name="launcher_switch_section_notes">使用提醒</string>
+  <string name="launcher_switch_note_corepatch">跨签名覆装与降级热切需要提前在 CorePatch 中开启签名校验与降级允许；KeiHome 自身不修改系统签名校验。</string>
+  <string name="launcher_switch_note_data">OpenMiuiHome 使用独立布局库（open_home.db），仅首次只读导入原版布局，不会覆盖原厂数据；但两侧小组件共用宿主（ID 1024），体验期间请勿删除原有小组件。</string>
+  <string name="launcher_switch_note_reboot">重启设备后是否继续保留 OpenMiuiHome 取决于出厂桌面版本号；如回落原厂，解锁后可随时一键热切回来。</string>
+
+  <string name="launcher_switch_confirm_to_open_title">切换到 OpenMiuiHome？</string>
+  <string name="launcher_switch_confirm_upgrade_open_title">热升级 OpenMiuiHome？</string>
+  <string name="launcher_switch_confirm_to_stock_title">切换回 HyperOS 原厂桌面？</string>
+  <string name="launcher_switch_confirm_body_open">即将把 OpenMiuiHome（%1$s）免重启覆装至 com.miui.home。请确认已启用 CorePatch 跨签名覆装；若原厂为升级版将自动保留。</string>
+  <string name="launcher_switch_confirm_body_upgrade_open">即将直接覆装新版 OpenMiuiHome（%1$s），保留原厂恢复槽位与当前布局数据。</string>
+  <string name="launcher_switch_confirm_body_stock">即将免重启恢复 HyperOS 原厂桌面（%1$s）。OpenMiuiHome 布局保留在独立库中，原生增强将自动重新握手恢复。</string>
+  <string name="launcher_switch_confirm_downgrade_note">目标版本号低于当前桌面，请确认 CorePatch 已开启允许降级。</string>
+  <string name="launcher_switch_confirm_multi_user_warning">检测到设备存在其他分身用户，切换 com.miui.home 会同步影响全部用户空间。</string>
+  <string name="launcher_switch_confirm_proceed_open">立即切换</string>
+  <string name="launcher_switch_confirm_proceed_upgrade">立即升级</string>
+  <string name="launcher_switch_confirm_proceed_stock">确认切回</string>
+
+  <string name="launcher_switch_result_success_open">已免重启切换至 OpenMiuiHome。</string>
+  <string name="launcher_switch_result_success_upgrade_open">已免重启热升级至新版 OpenMiuiHome。</string>
+  <string name="launcher_switch_result_success_stock">已免重启切回 HyperOS 原厂桌面。</string>
+  <string name="launcher_switch_import_success">已导入并缓存 %1$s（%2$s）。</string>
+  <string name="launcher_switch_capture_success">已备份当前桌面 APK（%1$s）。</string>
+  <string name="launcher_switch_cache_cleared">已清除缓存的 APK。</string>
+
+  <string name="launcher_switch_desktop_active_section">当前仍生效的 KeiHome 能力</string>
+  <string name="launcher_switch_desktop_open_settings_section">OpenMiuiHome 原生设置</string>
+  <string name="launcher_switch_desktop_open_setting_home">桌面设置</string>
+  <string name="launcher_switch_desktop_open_setting_home_summary">布局网格、手势、桌面模式与选项</string>
+  <string name="launcher_switch_desktop_open_setting_icons">图标样式与大小</string>
+  <string name="launcher_switch_desktop_open_setting_icons_summary">调整 OpenMiuiHome 图标缩放与标题样式</string>
+  <string name="launcher_switch_desktop_open_setting_drawer">应用抽屉设置</string>
+  <string name="launcher_switch_desktop_open_setting_drawer_summary">抽屉分类、背景与最近应用管理</string>
+  <string name="launcher_switch_desktop_open_setting_search">桌面搜索设置</string>
+  <string name="launcher_switch_desktop_open_setting_search_summary">配置桌面搜索栏样式与搜索源</string>
+  <string name="launcher_switch_desktop_paused_title">原厂桌面专属增强（已自动休眠）</string>
+  <string name="launcher_switch_desktop_paused_summary">Dock、外观与性能增强仅作用于 HyperOS 原厂桌面，切回原厂后自动恢复</string>
+  <string name="launcher_switch_desktop_section_paused_title">已为 OpenMiuiHome 自动休眠</string>
+  <string name="launcher_switch_desktop_section_paused_summary">当前运行 OpenMiuiHome，此页的原厂原生增强已暂停；你的修改仍会保存，切回 HyperOS 原厂桌面后自动生效。</string>
+  <string name="launcher_switch_monet_paused_notice">当前运行 OpenMiuiHome，KeiHome 已自动暂停莫奈图标着色以避免深色前景变黑；切回 HyperOS 原厂桌面后将自动恢复，你也可以在此直接关闭莫奈开关。</string>
+
+  <string name="launcher_switch_err_signature">系统因签名不一致拒绝安装，请确认已在 CorePatch 中开启签名校验绕过后重试。</string>
+  <string name="launcher_switch_err_downgrade">系统拒绝版本降级安装，请确认已在 CorePatch 中开启允许降级后重试。</string>
+  <string name="launcher_switch_err_user_action">安装触发了交互确认（可能被系统安装安全检查拦截），已安全中止。</string>
+  <string name="launcher_switch_err_test_only">该 APK 带有 testOnly 标记，无法直接替换系统桌面，请改用正式构建包。</string>
+  <string name="launcher_switch_err_storage">设备剩余存储空间不足，无法缓存并安装桌面 APK。</string>
+  <string name="launcher_switch_err_overlay">检测到系统分区底包本身已是 OpenMiuiHome，请先移除系统挂载模块或导入原厂 APK。</string>
+  <string name="launcher_switch_err_splits">暂不支持拆分包（Split APK）形态的桌面热切。</string>
+  <string name="launcher_switch_err_multi_user">仅允许在主用户（用户 0）处于前台时执行桌面热切。</string>
+  <string name="launcher_switch_err_busy">已有桌面切换任务正在进行，请稍候刷新状态。</string>
+  <string name="launcher_switch_err_hash">安装前 APK 完整性校验未通过，未对系统桌面做任何修改。</string>
+  <string name="launcher_switch_err_framework">系统框架 Hook 未就绪，请先在 LSPosed 中启用系统框架作用域并重试。</string>
+  <string name="launcher_switch_err_timeout">等待 PackageInstaller 回调超时，请刷新状态确认实际桌面版本。</string>
+  <string name="launcher_switch_err_unknown">切换失败（%1$s）。</string>
+
+  <string name="launcher_switch_reject_standalone">你选择的是独立共存预览版（io.github.neoruaa.openhome），无法热切为系统桌面，请选择 system 变体（包名 com.miui.home）。</string>
+  <string name="launcher_switch_reject_wrong_package">目标包名必须为 com.miui.home，当前 APK 包名不匹配。</string>
+  <string name="launcher_switch_reject_test_only">不支持带 testOnly 标记的调试构建，请选择正式 Release 包。</string>
+  <string name="launcher_switch_reject_min_sdk">该 APK 要求的最低 Android 版本高于当前设备。</string>
+  <string name="launcher_switch_reject_not_open">该 APK 未包含 OpenMiuiHome（system 变体）的核心组件特征。</string>
+  <string name="launcher_switch_reject_not_stock">该 APK 不是小米原厂签名的 HyperOS 系统桌面。</string>
+  <string name="launcher_switch_reject_too_large">所选文件超过 512 MB 大小上限。</string>
+  <string name="launcher_switch_reject_splits">暂不支持拆分包（Split APK）。</string>
+  <string name="launcher_switch_reject_storage">剩余存储空间不足，无法导入该 APK。</string>
+  <string name="launcher_switch_reject_corrupt">无法读取或解析所选 APK 文件。</string>
+</resources>

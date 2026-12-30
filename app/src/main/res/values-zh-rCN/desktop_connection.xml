@@ -23,6 +23,7 @@
   <string name="desktop_connection_native_unsupported">不支持</string>
   <string name="desktop_connection_native_unavailable">不可用</string>
   <string name="desktop_connection_inactive_user">用户未激活</string>
+  <string name="desktop_connection_open_miui_home">OpenMiuiHome</string>
   <string name="desktop_connection_ready_summary">已通过当前原生回复确认桌面连接。</string>
   <string name="desktop_connection_disconnected_summary">框架服务已断开，保留的旧回复无法确认桌面连接。</string>
   <string name="desktop_connection_read_failed_summary">无法读取最新连接状态，请刷新重试。</string>
@@ -39,4 +40,5 @@
   <string name="desktop_connection_native_unsupported_summary">此桌面报告不支持所需的原生能力。</string>
   <string name="desktop_connection_native_unavailable_summary">桌面原生连接端点不可用。</string>
   <string name="desktop_connection_inactive_user_summary">桌面连接端点属于未激活的 Android 用户。</string>
+  <string name="desktop_connection_open_miui_home_summary">当前运行 OpenMiuiHome，原生桌面增强已自动避让；图标包、主题与系统栏功能仍正常工作。</string>
 </resources>

@@ -133,6 +133,10 @@ internal fun SettingsContent(
   val staticScope = matches(SettingsSection.HOOK, R.string.scope_title, R.string.scope_search,
     R.string.scope_surfaces_note,
     extra = "scope libxposed")
+  val launcherSwitch = migratedSearch && matches(SettingsSection.HOOK,
+    R.string.navigation_desktop, R.string.launcher_switch_title, R.string.launcher_switch_entry_summary,
+    R.string.launcher_switch_search_keywords,
+    extra = "OpenMiuiHome com.miui.home CorePatch")
   val launcherGlass = migratedSearch && matches(SettingsSection.HOOK, R.string.navigation_desktop, R.string.settings_system_appearance,
     R.string.launcher_glass_title, R.string.launcher_glass_summary,
     R.string.launcher_glass_system, R.string.launcher_glass_light, R.string.launcher_glass_dark)
@@ -279,7 +283,7 @@ internal fun SettingsContent(
   val channel = matches(SettingsSection.ABOUT, R.string.polish_settings_about,
     R.string.update_channel, R.string.update_channel_summary, extra = "Telegram TG @${UpdateChannel.USERNAME}")
   Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-    if (showEmptySearch && listOf(appTheme, language, fallback, recommendedMappings, aiHdIcons, effects, staticScope, launcherGlass, searchGlass, searchCapsule, iconShape, smallFolderScale, drawerBackground, mamlHdScale, padRecents, labels, dockGlass, padDockContent, floatingTrigger, splashVisible, splashIconsVisible, darkIcons, wallpaperDimming, wallpaperPresets, autoApply, manualThemeFallback, installedIconsOnly, rememberMenus, keepLatestGeneratedPacks,
+    if (showEmptySearch && listOf(appTheme, language, fallback, recommendedMappings, aiHdIcons, effects, staticScope, launcherSwitch, launcherGlass, searchGlass, searchCapsule, iconShape, smallFolderScale, drawerBackground, mamlHdScale, padRecents, labels, dockGlass, padDockContent, floatingTrigger, splashVisible, splashIconsVisible, darkIcons, wallpaperDimming, wallpaperPresets, autoApply, manualThemeFallback, installedIconsOnly, rememberMenus, keepLatestGeneratedPacks,
         pageScroll, pagerMode, previews, clear, about, aboutPackage, aboutApi, source, notices, hideIcon, channel).none { it }) {
       Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(16.dp)) {
         Text(stringResource(R.string.settings_search_empty), style = MiuixTheme.textStyles.body2,
@@ -287,6 +291,18 @@ internal fun SettingsContent(
       }
     }
     if (staticScope) staticScopeContent()
+    if (launcherSwitch) {
+      val quickNav = LocalKeiHomeQuickNav.current
+      Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
+        BasicComponent(
+          title = stringResource(R.string.launcher_switch_title),
+          summary = stringResource(R.string.launcher_switch_entry_summary),
+          modifier = Modifier.testTag("settings.entry.launcher-switch"),
+          endActions = { Os4TrailingChevron() },
+          onClick = quickNav.openLauncherSwitch,
+        )
+      }
+    }
     if (hideIcon) {
       SmallTitle(stringResource(R.string.app_entry_settings), modifier = Modifier.semantics { heading() })
       Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) { LauncherIconSetting() }

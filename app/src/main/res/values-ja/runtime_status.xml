@@ -2,6 +2,8 @@
 <resources>
     <string name="status_open_environment">動作環境を表示</string>
     <string name="runtime_module_ready">モジュール準備完了</string>
+    <string name="runtime_open_miui_home_active">OpenMiuiHome 動作中</string>
+    <string name="runtime_open_miui_home_note">現在のシステムホームは OpenMiuiHome です。標準ホーム向けネイティブフックは自動的に無効化され、アイコンパックやテーマ・システムバー機能は引き続き利用できます。</string>
     <string name="runtime_native_ready">ホーム準備完了</string>
     <string name="runtime_ready_summary">システム：%1$s · ホーム準備完了</string>
     <string name="runtime_launcher_online">ホーム接続中</string>

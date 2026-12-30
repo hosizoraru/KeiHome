@@ -388,7 +388,7 @@ internal fun loadAboutDeviceDetails(
   context: android.content.Context,
   grantedScope: Set<String> = emptySet(),
 ): AboutDeviceDetails {
-  val launcherPackage = os.kei.hyper.home.data.SupportedLaunchers.resolveActive(context, grantedScope)
+  val launcherPackage = os.kei.hyper.home.data.SupportedLaunchers.resolveActiveSystemLauncher(context, grantedScope)
   val launcher = launcherPackage?.let {
     runCatching { context.packageManager.getPackageInfo(it, 0) }.getOrNull()
   }

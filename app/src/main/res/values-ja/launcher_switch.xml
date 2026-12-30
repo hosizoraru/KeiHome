@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="launcher_switch_title">OpenMiuiHome 切替</string>
+  <string name="launcher_switch_entry_summary">HyperOS ホームと OpenMiuiHome を再起動なしで切替</string>
+  <string name="launcher_switch_entry_ready_summary">OpenMiuiHome %1$s 準備完了 · 再起動なしで切替</string>
+  <string name="launcher_switch_entry_active_summary">OpenMiuiHome を使用中 · タップして標準ホームへ戻す</string>
+  <string name="launcher_switch_entry_active_version_summary">%1$s を使用中 · タップして管理または元に戻す</string>
+  <string name="launcher_switch_entry_standalone_summary">独立プレビュー版を検出 · 切替には system 版が必要</string>
+  <string name="launcher_switch_search_keywords">OpenMiuiHome 切替 デュアルホーム ランチャー</string>
+
+  <string name="launcher_switch_kind_stock_native">HyperOS 標準ホーム（ネイティブ）</string>
+  <string name="launcher_switch_kind_stock_java">HyperOS 標準ホーム（Java）</string>
+  <string name="launcher_switch_kind_open_data">OpenMiuiHome</string>
+  <string name="launcher_switch_kind_open_overlay">OpenMiuiHome（システム領域マウント）</string>
+  <string name="launcher_switch_kind_other">その他のホーム</string>
+
+  <string name="launcher_switch_summary_stock">HyperOS 標準ホームが動作中です。OpenMiuiHome の system 版 APK を読み込むと再起動なしで切り替えられます。</string>
+  <string name="launcher_switch_summary_stock_ready">HyperOS 標準ホームが動作中です。OpenMiuiHome（%1$s）が準備完了しており、下から再起動なしで切り替えられます。</string>
+  <string name="launcher_switch_summary_open_data">OpenMiuiHome が動作中です。標準ホーム向けネイティブ機能は自動休止され、アイコンパックやテーマ・システムバー機能は引き続き有効です。</string>
+  <string name="launcher_switch_summary_open_overlay">システム領域が OpenMiuiHome で置き換えられているため、工場出荷版への直接復元はできません。マウントモジュールを解除するか標準ホーム APK を読み込んでください。</string>
+  <string name="launcher_switch_summary_inactive">デフォルトのホームアプリが com.miui.home ではないため、ホーム切替を利用できません。</string>
+
+  <string name="launcher_switch_pill_factory">出荷版</string>
+  <string name="launcher_switch_pill_updated">更新済み</string>
+  <string name="launcher_switch_pill_official_cert">公式リリース署名</string>
+  <string name="launcher_switch_pill_custom_cert">カスタム署名</string>
+  <string name="launcher_switch_pill_version_code">コード %1$d</string>
+
+  <string name="launcher_switch_reboot_notice_title">再起動後に標準ホームへ戻りました</string>
+  <string name="launcher_switch_reboot_notice_summary">起動時の安全性のためブートスキャン書き換えは行いません。再起動で標準ホームへ戻った場合は、下からワンタップで OpenMiuiHome に戻せます。</string>
+  <string name="launcher_switch_reboot_inline_summary">再起動後に標準ホームへ戻りました · OpenMiuiHome（%1$s）へすぐ復帰できます</string>
+  <string name="launcher_switch_action_restore_open">OpenMiuiHome へ戻す</string>
+
+  <string name="launcher_switch_standalone_title">独立プレビュー版 OpenMiuiHome を検出</string>
+  <string name="launcher_switch_standalone_summary">バージョン %1$s（io.github.neoruaa.openhome）はシステム権限を持たない独立プレビュー版です。com.miui.home の切替には system 版 APK を使用してください。</string>
+  <string name="launcher_switch_standalone_open">プレビューを開く</string>
+
+  <string name="launcher_switch_console_target_open_ready">切替準備完了 · OpenMiuiHome %1$s</string>
+  <string name="launcher_switch_console_target_stock_ready">復元先 · HyperOS 標準ホーム %1$s</string>
+  <string name="launcher_switch_console_target_upgrade">新しい APK を検出 · OpenMiuiHome %1$s（そのまま更新可）</string>
+  <string name="launcher_switch_console_target_open_missing">OpenMiuiHome の system 版 APK（com.miui.home）を読み込んでください。</string>
+  <string name="launcher_switch_console_target_stock_missing">システム領域が OpenMiuiHome で上書きされています。戻すには標準ホーム APK を読み込んでください。</string>
+
+  <string name="launcher_switch_packages_title">パッケージとバージョン管理</string>
+  <string name="launcher_switch_packages_summary_cached">%1$s キャッシュ済み · バージョン・署名確認や APK 差し替え</string>
+  <string name="launcher_switch_packages_summary_empty">出荷版の確認や APK の読み込み・差し替え</string>
+  <string name="launcher_switch_compact_reminder">異なる署名での上書き・ダウングレードには CorePatch が必要です。OpenMiuiHome は独自 DB（open_home.db）を使いますが、ウィジェットはホスト ID 1024 を共有するため試用中の削除は避けてください。</string>
+
+  <string name="launcher_switch_section_slots">ホームスロット</string>
+  <string name="launcher_switch_slot_stock_title">HyperOS 標準ホーム</string>
+  <string name="launcher_switch_slot_stock_factory_summary">出荷版 %1$s · 追加キャッシュなしでシステム領域から復元</string>
+  <string name="launcher_switch_slot_stock_cached_summary">キャッシュ済み更新版 %1$s（%2$s）· 更新後の標準ホームを保持</string>
+  <string name="launcher_switch_slot_stock_auto_summary">切替前に現在の更新版 %1$s を自動バックアップします</string>
+  <string name="launcher_switch_slot_stock_overlay_missing">システム領域が OpenMiuiHome で上書きされています。戻すには標準ホーム APK を読み込んでください。</string>
+  <string name="launcher_switch_slot_open_title">OpenMiuiHome</string>
+  <string name="launcher_switch_slot_open_empty">未読み込みです。OpenMiuiHome の system 版 APK（com.miui.home）を選択してください。</string>
+  <string name="launcher_switch_slot_open_ready">準備完了 · %1$s（%2$s）</string>
+  <string name="launcher_switch_slot_open_current_uncached">現在 %1$s を実行中 · 標準ホームへ戻す前に自動バックアップされます</string>
+
+  <string name="launcher_switch_action_to_open">OpenMiuiHome へ切替</string>
+  <string name="launcher_switch_action_upgrade_open">OpenMiuiHome %1$s へ更新</string>
+  <string name="launcher_switch_action_to_stock">HyperOS ホームへ戻す</string>
+  <string name="launcher_switch_action_go_home">ホーム画面へ移動</string>
+  <string name="launcher_switch_action_open_lsposed">LSPosed で CorePatch を確認</string>
+  <string name="launcher_switch_action_import_open">OpenMiuiHome APK を読み込む</string>
+  <string name="launcher_switch_action_reimport_open">APK を差し替え</string>
+  <string name="launcher_switch_action_reimport_stock">APK を差し替え</string>
+  <string name="launcher_switch_action_import_stock">標準ホーム APK を読み込む</string>
+  <string name="launcher_switch_action_capture_open">現在の OpenMiuiHome を保存</string>
+  <string name="launcher_switch_action_clear_cache">キャッシュを削除</string>
+  <string name="launcher_switch_action_active">使用中</string>
+  <string name="launcher_switch_action_switching">切替中…</string>
+  <string name="launcher_switch_action_importing">APK を検証中…</string>
+
+  <string name="launcher_switch_phase_preparing">切替環境を準備中…</string>
+  <string name="launcher_switch_phase_backing_up">更新済み標準ホームを自動保存中…</string>
+  <string name="launcher_switch_phase_streaming">APK を検証・書き込み中（%1$d%%）…</string>
+  <string name="launcher_switch_phase_committing">ホームエンジンを適用中…</string>
+  <string name="launcher_switch_phase_verifying">新しいホームの起動を待機中…</string>
+
+  <string name="launcher_switch_section_notes">ご利用前の注意</string>
+  <string name="launcher_switch_note_corepatch">異なる署名での上書きやダウングレードには CorePatch の有効化が必要です。KeiHome 自体はシステム署名検証を変更しません。</string>
+  <string name="launcher_switch_note_data">OpenMiuiHome は独自のレイアウト DB（open_home.db）を使用し、初回のみ標準レイアウトを読み取り専用で取り込みます。ウィジェットはホスト ID 1024 を共有するため、試用中に既存ウィジェットを削除しないでください。</string>
+  <string name="launcher_switch_note_reboot">出荷版のバージョンコードによっては端末再起動後に標準ホームへ戻る場合があります。ロック解除後にいつでも再切替できます。</string>
+
+  <string name="launcher_switch_confirm_to_open_title">OpenMiuiHome に切り替えますか？</string>
+  <string name="launcher_switch_confirm_upgrade_open_title">OpenMiuiHome を直接更新しますか？</string>
+  <string name="launcher_switch_confirm_to_stock_title">HyperOS 標準ホームに戻しますか？</string>
+  <string name="launcher_switch_confirm_body_open">OpenMiuiHome（%1$s）を再起動なしで com.miui.home に適用します。CorePatch の署名検証回避が有効か確認してください。更新済み標準ホームは自動で保持されます。</string>
+  <string name="launcher_switch_confirm_body_upgrade_open">新しい OpenMiuiHome（%1$s）をそのまま上書き適用します。標準ホームのバックアップと現在のレイアウトは保持されます。</string>
+  <string name="launcher_switch_confirm_body_stock">HyperOS 標準ホーム（%1$s）を再起動なしで復元します。OpenMiuiHome のレイアウトは独立 DB に残り、ネイティブ機能は自動で再開します。</string>
+  <string name="launcher_switch_confirm_downgrade_note">対象バージョンコードが現在より低いため、CorePatch でダウングレード許可が有効か確認してください。</string>
+  <string name="launcher_switch_confirm_multi_user_warning">他のユーザープロファイルが検出されました。com.miui.home の切替は全ユーザーに反映されます。</string>
+  <string name="launcher_switch_confirm_proceed_open">今すぐ切替</string>
+  <string name="launcher_switch_confirm_proceed_upgrade">今すぐ更新</string>
+  <string name="launcher_switch_confirm_proceed_stock">元に戻す</string>
+
+  <string name="launcher_switch_result_success_open">再起動なしで OpenMiuiHome に切り替えました。</string>
+  <string name="launcher_switch_result_success_upgrade_open">再起動なしで OpenMiuiHome を更新しました。</string>
+  <string name="launcher_switch_result_success_stock">再起動なしで HyperOS 標準ホームに戻しました。</string>
+  <string name="launcher_switch_import_success">%1$s（%2$s）をキャッシュしました。</string>
+  <string name="launcher_switch_capture_success">現在の APK（%1$s）をバックアップしました。</string>
+  <string name="launcher_switch_cache_cleared">キャッシュ済み APK を削除しました。</string>
+
+  <string name="launcher_switch_desktop_active_section">現在も有効な KeiHome 機能</string>
+  <string name="launcher_switch_desktop_open_settings_section">OpenMiuiHome 設定</string>
+  <string name="launcher_switch_desktop_open_setting_home">ホーム画面設定</string>
+  <string name="launcher_switch_desktop_open_setting_home_summary">グリッド・ジェスチャー・ホームモードなど</string>
+  <string name="launcher_switch_desktop_open_setting_icons">アイコンスタイルとサイズ</string>
+  <string name="launcher_switch_desktop_open_setting_icons_summary">OpenMiuiHome のアイコン拡大率とラベルを調整</string>
+  <string name="launcher_switch_desktop_open_setting_drawer">アプリドロワー設定</string>
+  <string name="launcher_switch_desktop_open_setting_drawer_summary">カテゴリ・背景・最近のアプリ設定</string>
+  <string name="launcher_switch_desktop_open_setting_search">検索設定</string>
+  <string name="launcher_switch_desktop_open_setting_search_summary">検索バーのスタイルと検索元を設定</string>
+  <string name="launcher_switch_desktop_paused_title">HyperOS 専用拡張（自動休止中）</string>
+  <string name="launcher_switch_desktop_paused_summary">Dock・外観・パフォーマンス拡張は HyperOS 標準ホーム専用で、戻すと自動で再開します</string>
+  <string name="launcher_switch_desktop_section_paused_title">OpenMiuiHome 実行中は休止</string>
+  <string name="launcher_switch_desktop_section_paused_summary">現在 OpenMiuiHome が動作中のため、このページの標準ホーム向けネイティブ機能は休止しています。変更は保存され、標準ホームへ戻すと自動反映されます。</string>
+  <string name="launcher_switch_monet_paused_notice">OpenMiuiHome 動作中はダーク時の黒つぶれを防ぐため、KeiHome のモネ自動着色を一時停止しています。標準ホームへ戻すと自動再開され、ここでモネをオフにすることもできます。</string>
+
+  <string name="launcher_switch_err_signature">署名の不一致によりインストールが拒否されました。CorePatch の署名検証回避が有効か確認して再試行してください。</string>
+  <string name="launcher_switch_err_downgrade">ダウングレードが拒否されました。CorePatch のダウングレード許可が有効か確認して再試行してください。</string>
+  <string name="launcher_switch_err_user_action">対話確認が要求されたため（システムインストーラーの確認等）、安全に中断しました。</string>
+  <string name="launcher_switch_err_test_only">testOnly 属性の APK は com.miui.home を置き換えられません。リリースビルドを使用してください。</string>
+  <string name="launcher_switch_err_storage">APK の一時保存とインストールに必要な空き容量が不足しています。</string>
+  <string name="launcher_switch_err_overlay">システム領域自体が OpenMiuiHome に置き換わっています。マウントモジュールを外すか標準ホーム APK を読み込んでください。</string>
+  <string name="launcher_switch_err_splits">Split APK 構成のホームには対応していません。</string>
+  <string name="launcher_switch_err_multi_user">ホーム切替はプライマリユーザー（ユーザー 0）がアクティブな場合のみ実行できます。</string>
+  <string name="launcher_switch_err_busy">別の切替処理が進行中です。少し待ってから更新してください。</string>
+  <string name="launcher_switch_err_hash">インストール前の APK 整合性検証に失敗したため変更は行われませんでした。</string>
+  <string name="launcher_switch_err_framework">システムフレームワークフックが利用できません。LSPosed でシステムフレームワークを有効にして再試行してください。</string>
+  <string name="launcher_switch_err_timeout">PackageInstaller の応答がタイムアウトしました。状態を更新して切替結果を確認してください。</string>
+  <string name="launcher_switch_err_unknown">切替に失敗しました（%1$s）。</string>
+
+  <string name="launcher_switch_reject_standalone">選択されたファイルは独立プレビュー版（io.github.neoruaa.openhome）です。system 版 APK（com.miui.home）を選択してください。</string>
+  <string name="launcher_switch_reject_wrong_package">パッケージ名が com.miui.home ではありません。</string>
+  <string name="launcher_switch_reject_test_only">testOnly 付きデバッグビルドは利用できません。リリースビルドを選択してください。</string>
+  <string name="launcher_switch_reject_min_sdk">この APK は現在の端末より新しい Android バージョンが必要です。</string>
+  <string name="launcher_switch_reject_not_open">OpenMiuiHome（system 版）の主要コンポーネントが確認できませんでした。</string>
+  <string name="launcher_switch_reject_not_stock">HyperOS 標準ホームの公式署名と一致しません。</string>
+  <string name="launcher_switch_reject_too_large">選択されたファイルが 512 MB の上限を超えています。</string>
+  <string name="launcher_switch_reject_splits">Split APK パッケージには対応していません。</string>
+  <string name="launcher_switch_reject_storage">この APK を保存するための空き容量が不足しています。</string>
+  <string name="launcher_switch_reject_corrupt">選択された APK ファイルを読み込めませんでした。</string>
+</resources>

@@ -55,6 +55,10 @@ internal fun DesktopDestinationScreen(model: HomeViewModel, section: DesktopSect
     DesktopToolsScreen(model, onBack)
     return
   }
+  if (section == DesktopSection.LAUNCHER_SWITCH) {
+    LauncherSwitchScreen(model, onBack)
+    return
+  }
   if (section == DesktopSection.NAVIGATION) {
     NavigationBackdropScreen(model, onBack,
       page = NavigationBackdropPage.entries.firstOrNull { it.route == navigationPage }

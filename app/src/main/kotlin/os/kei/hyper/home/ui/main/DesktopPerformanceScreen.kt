@@ -125,6 +125,7 @@ internal fun DesktopPerformanceContent(
   val launcherVersion by rememberLauncherVersionLabel(
     refreshes[5]?.completedAt,
     framework.snapshot?.activeLauncherPackage,
+    framework.snapshot?.openMiuiHomeActive,
   )
 
   val moduleUpdatedAt = remember(context) {
@@ -264,6 +265,16 @@ internal fun DesktopPerformanceContent(
   }
 
   val group = if (page == null) options else options.filter { it.page == page }
+  if (framework.snapshot?.openMiuiHomeActive == true) {
+    StatusOverviewCard(
+      title = stringResource(R.string.launcher_switch_desktop_section_paused_title),
+      summary = stringResource(R.string.launcher_switch_desktop_section_paused_summary),
+      details = emptyList(),
+      tone = StatusTone.READY,
+      onRefresh = { model.refresh(5, DesktopSection.PERFORMANCE) },
+      modifier = Modifier.testTag("desktop.status.performance.open_miui_home"),
+    )
+  }
   if (page == null) {
     PerformanceSettingsGroup(R.string.desktop_perf_group_native) {
       Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {

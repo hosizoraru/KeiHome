@@ -2,6 +2,8 @@
 <resources>
     <string name="status_open_environment">查看运行环境</string>
     <string name="runtime_module_ready">模块已就绪</string>
+    <string name="runtime_open_miui_home_active">OpenMiuiHome 运行中</string>
+    <string name="runtime_open_miui_home_note">当前系统桌面为 OpenMiuiHome，原生 HyperOS 桌面 Hook 已自动避让；图标包、主题与系统栏功能仍可正常使用。</string>
     <string name="runtime_native_ready">桌面已就绪</string>
     <string name="runtime_ready_summary">系统：%1$s · 桌面已就绪</string>
     <string name="runtime_launcher_online">桌面在线</string>

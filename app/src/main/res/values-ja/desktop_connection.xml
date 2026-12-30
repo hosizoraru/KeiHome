@@ -23,6 +23,7 @@
   <string name="desktop_connection_native_unsupported">非対応</string>
   <string name="desktop_connection_native_unavailable">利用不可</string>
   <string name="desktop_connection_inactive_user">非アクティブ</string>
+  <string name="desktop_connection_open_miui_home">OpenMiuiHome</string>
   <string name="desktop_connection_ready_summary">最新のネイティブ応答でランチャー接続を確認しました。</string>
   <string name="desktop_connection_disconnected_summary">フレームワークサービスが未接続です。保存された応答では接続を確認できません。</string>
   <string name="desktop_connection_read_failed_summary">最新の接続状態を取得できませんでした。更新して再試行してください。</string>
@@ -39,4 +40,5 @@
   <string name="desktop_connection_native_unsupported_summary">このランチャーは必要なネイティブ機能に対応していないと報告しています。</string>
   <string name="desktop_connection_native_unavailable_summary">ランチャーのネイティブ接続先を利用できません。</string>
   <string name="desktop_connection_inactive_user_summary">ランチャーの接続先は非アクティブな Android ユーザーに属しています。</string>
+  <string name="desktop_connection_open_miui_home_summary">OpenMiuiHome が動作中です。標準ホーム向けネイティブフックは自動的に無効化され、アイコンパックやテーマ・システムバー機能は引き続き動作します。</string>
 </resources>

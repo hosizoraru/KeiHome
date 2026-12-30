@@ -748,9 +748,10 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         while (true) {
           refreshHomeScreenStatus()
           val current = homeScreenRuntime.value
-          val needsFastRetry = current.timedOut || current.readFailed ||
+          val openMiuiHomeActive = framework.value.snapshot?.openMiuiHomeActive == true
+          val needsFastRetry = !openMiuiHomeActive && (current.timedOut || current.readFailed ||
             current.report?.nativeState != os.kei.hyper.home.status.NativeRuntimeState.READY ||
-            desktopConfirmationPending()
+            desktopConfirmationPending())
           val delayMs = desktopPollDelayMs(needsFastRetry, fastPolls)
           fastPolls = if (needsFastRetry) fastPolls + 1 else 0
           val woken = withTimeoutOrNull(delayMs) { desktopStatusPollWake.first(); true } == true
@@ -955,10 +956,89 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         readFramework(force = true)
       } else {
         val current = withContext(Dispatchers.IO) {
-          os.kei.hyper.home.data.SupportedLaunchers.resolveActive(getApplication())
+          os.kei.hyper.home.data.SupportedLaunchers.resolveActiveSystemLauncher(getApplication())
         }
         if (deviceEnvironment.value != null && deviceEnvironment.value?.launcherPackage != current) {
           refreshDeviceEnvironment()
+        }
+      }
+    }
+  }
+
+  internal data class LauncherSwitchOpState(
+    val switching: Boolean = false,
+    val targetSlot: os.kei.hyper.home.data.LauncherSwitchSlot? = null,
+    val sameEngineUpgrade: Boolean = false,
+    val lastOutcome: Pair<os.kei.hyper.home.data.LauncherSwitchSlot, os.kei.hyper.home.status.LauncherSwitchOutcome>? = null,
+    val lastWasSameEngineUpgrade: Boolean = false,
+  )
+
+  val launcherSwitchOp = MutableStateFlow(LauncherSwitchOpState())
+  val launcherSwitchProgress = os.kei.hyper.home.status.LauncherSwitchInbox.progress
+  private var launcherSwitchJob: Job? = null
+
+  fun executeLauncherSwitch(targetSlot: os.kei.hyper.home.data.LauncherSwitchSlot) {
+    if (launcherSwitchOp.value.switching || launcherSwitchJob?.isActive == true) return
+    val isSameEngineUpgrade = targetSlot == os.kei.hyper.home.data.LauncherSwitchSlot.OPEN_MIUI_HOME &&
+      framework.value.snapshot?.openMiuiHomeActive == true
+    launcherSwitchOp.value = LauncherSwitchOpState(
+      switching = true,
+      targetSlot = targetSlot,
+      sameEngineUpgrade = isSameEngineUpgrade,
+      lastOutcome = null,
+      lastWasSameEngineUpgrade = false,
+    )
+    launcherSwitchJob = viewModelScope.launch {
+      try {
+        val outcome = when (targetSlot) {
+          os.kei.hyper.home.data.LauncherSwitchSlot.OPEN_MIUI_HOME ->
+            os.kei.hyper.home.status.LauncherSwitchClient.switchToOpenMiuiHome(getApplication())
+          os.kei.hyper.home.data.LauncherSwitchSlot.STOCK ->
+            os.kei.hyper.home.status.LauncherSwitchClient.switchToStock(getApplication())
+        }
+        launcherSwitchOp.value = LauncherSwitchOpState(
+          switching = false,
+          targetSlot = null,
+          sameEngineUpgrade = false,
+          lastOutcome = targetSlot to outcome,
+          lastWasSameEngineUpgrade = isSameEngineUpgrade,
+        )
+        if (outcome.ok || outcome.failure == os.kei.hyper.home.status.LauncherSwitchFailure.TIMEOUT) {
+          onLauncherEngineChanged(
+            expectStockNative = outcome.ok && targetSlot == os.kei.hyper.home.data.LauncherSwitchSlot.STOCK,
+          )
+        }
+      } catch (cancelled: CancellationException) {
+        launcherSwitchOp.value = LauncherSwitchOpState()
+        throw cancelled
+      }
+    }
+  }
+
+  fun clearLauncherSwitchOutcome() {
+    launcherSwitchOp.update { it.copy(lastOutcome = null, lastWasSameEngineUpgrade = false) }
+  }
+
+  fun onLauncherEngineChanged(expectStockNative: Boolean = false) {
+    launcherSwitchCheck?.cancel()
+    launcherSwitchCheck = viewModelScope.launch {
+      refreshDeviceEnvironment()
+      if (FrameworkConnection.service.value != null) {
+        readFramework(force = true)
+        readRuntimeStatus(includeIconTheme = true, force = true)
+        readRuntimeStatus(includeIconTheme = false, force = true)
+        if (expectStockNative) {
+          // Give the restored stock launcher a brief settle window to reconnect its native channel.
+          repeat(4) {
+            if (framework.value.snapshot?.openMiuiHomeActive == true ||
+              homeScreenRuntime.value.report?.nativeState == os.kei.hyper.home.status.NativeRuntimeState.READY
+            ) {
+              return@launch
+            }
+            delay(1_200L)
+            readFramework(force = true)
+            readRuntimeStatus(includeIconTheme = false, force = true)
+          }
         }
       }
     }
@@ -1033,20 +1113,27 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
       try {
         val (result, scopePlan) = withContext(Dispatchers.IO) {
           val app = getApplication<Application>()
-          val snapshot = service.readFrameworkSnapshot { granted ->
-            os.kei.hyper.home.data.SupportedLaunchers.resolveActive(app, granted)
+          val isOpenInstalled = os.kei.hyper.home.data.OpenMiuiHomeSupport.isInstalledOpenMiuiHome(app.packageManager)
+          val rawSnapshot = service.readFrameworkSnapshot { granted ->
+            os.kei.hyper.home.data.SupportedLaunchers.resolveActiveSystemLauncher(app, granted)
           }
+          val snapshot = rawSnapshot.copy(
+            openMiuiHomeActive = rawSnapshot.activeLauncherPackage == os.kei.hyper.home.data.MIUI_HOME_PACKAGE &&
+              isOpenInstalled,
+          )
           snapshot to client.plan(snapshot.grantedScope, snapshot.frameworkProperties, snapshot.activeLauncherPackage)
         }
         if (FrameworkConnection.service.value === service && scopeClient === client) {
           val accepted = scopeRequests.observePlan(service, scopeRead, scopePlan)
           if (accepted) {
             val previousLauncher = framework.value.snapshot?.activeLauncherPackage
+            val previousOpenHome = framework.value.snapshot?.openMiuiHomeActive == true
             framework.value = FrameworkUiState(true, result)
             initialActivation.observe(result)
             FrameworkBinderRefresher.onFrameworkSnapshot(getApplication(), service, result)
-            if (result.activeLauncherPackage != null &&
-              (previousLauncher != result.activeLauncherPackage ||
+            if (previousLauncher != result.activeLauncherPackage ||
+              previousOpenHome != result.openMiuiHomeActive ||
+              (result.activeLauncherPackage != null &&
                 deviceEnvironment.value?.launcherPackage != result.activeLauncherPackage)
             ) {
               refreshDeviceEnvironment()

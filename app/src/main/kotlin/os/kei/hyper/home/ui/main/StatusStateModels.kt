@@ -70,6 +70,7 @@ internal data class FrameworkCardState(
   val checking: Boolean = false,
   val pendingTargets: List<PendingFrameworkTarget> = emptyList(),
   val bilibiliPending: Boolean = false,
+  val openMiuiHomeActive: Boolean = false,
 )
 
 internal fun frameworkCardState(
@@ -96,6 +97,7 @@ internal fun frameworkCardState(
     checking = !readFailed && current == null && (checking || connected),
     pendingTargets = current?.pendingTargets.orEmpty(),
     bilibiliPending = current?.bilibiliPending == true,
+    openMiuiHomeActive = current?.openMiuiHomeActive == true,
   )
 }
 
@@ -164,11 +166,12 @@ internal fun moduleStatusPresentation(
     framework.systemInScope == false -> R.string.polish_status_scope_needed
     framework.systemState == HookedTarget.State.FAILED -> R.string.status_target_failed
     framework.launcherState == HookedTarget.State.FAILED -> R.string.polish_status_launcher_failed
-    runtime.kind == NativeStatusKind.READ_FAILED -> R.string.runtime_read_failed
     framework.systemState == HookedTarget.State.RELOADING -> R.string.status_target_reloading
     framework.systemState == HookedTarget.State.STALE -> R.string.polish_status_update_pending
     framework.systemInScope != true || framework.systemState != HookedTarget.State.UP_TO_DATE ->
       R.string.polish_status_waiting
+    framework.openMiuiHomeActive -> R.string.runtime_open_miui_home_active
+    runtime.kind == NativeStatusKind.READ_FAILED -> R.string.runtime_read_failed
     runtime.kind == NativeStatusKind.READY -> R.string.runtime_module_ready
     else -> runtime.kind.label
   }
@@ -181,8 +184,8 @@ internal fun moduleStatusPresentation(
   )
   val tone = when {
     framework.checking -> StatusTone.CHECKING
-    frameworkTone == StatusTone.ERROR || runtime.kind == NativeStatusKind.READ_FAILED -> StatusTone.ERROR
-    title == R.string.runtime_module_ready -> StatusTone.READY
+    frameworkTone == StatusTone.ERROR || title == R.string.runtime_read_failed -> StatusTone.ERROR
+    title == R.string.runtime_module_ready || title == R.string.runtime_open_miui_home_active -> StatusTone.READY
     title == R.string.runtime_checking -> StatusTone.CHECKING
     else -> StatusTone.WARNING
   }

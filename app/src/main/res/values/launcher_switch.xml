@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="launcher_switch_title">OpenMiuiHome Switch</string>
+  <string name="launcher_switch_entry_summary">Hot-switch between HyperOS Launcher and OpenMiuiHome</string>
+  <string name="launcher_switch_entry_ready_summary">OpenMiuiHome %1$s ready · hot-switch without reboot</string>
+  <string name="launcher_switch_entry_active_summary">OpenMiuiHome is active · tap to switch back</string>
+  <string name="launcher_switch_entry_active_version_summary">Running %1$s · tap to manage or switch back</string>
+  <string name="launcher_switch_entry_standalone_summary">Standalone preview detected · system variant required for hot switch</string>
+  <string name="launcher_switch_search_keywords">OpenMiuiHome hot switch dual launcher engine</string>
+
+  <string name="launcher_switch_kind_stock_native">HyperOS Launcher (Native)</string>
+  <string name="launcher_switch_kind_stock_java">HyperOS Launcher (Java)</string>
+  <string name="launcher_switch_kind_open_data">OpenMiuiHome</string>
+  <string name="launcher_switch_kind_open_overlay">OpenMiuiHome (System mount)</string>
+  <string name="launcher_switch_kind_other">Other launcher</string>
+
+  <string name="launcher_switch_summary_stock">HyperOS Launcher is active. Import an OpenMiuiHome system APK to hot-switch without restarting your device.</string>
+  <string name="launcher_switch_summary_stock_ready">HyperOS Launcher is active. OpenMiuiHome (%1$s) is ready for reboot-free hot switching.</string>
+  <string name="launcher_switch_summary_open_data">OpenMiuiHome is active. Native HyperOS launcher hooks are paused; icon packs, themes, and system bars remain active.</string>
+  <string name="launcher_switch_summary_open_overlay">OpenMiuiHome is mounted over the system partition. Factory restore is unavailable unless you remove the mount module or import a stock APK.</string>
+  <string name="launcher_switch_summary_inactive">com.miui.home is not the active default Home app. Set it as default Home to use launcher hot switch.</string>
+
+  <string name="launcher_switch_pill_factory">Factory image</string>
+  <string name="launcher_switch_pill_updated">System update</string>
+  <string name="launcher_switch_pill_official_cert">Official release cert</string>
+  <string name="launcher_switch_pill_custom_cert">Custom cert</string>
+  <string name="launcher_switch_pill_version_code">Code %1$d</string>
+
+  <string name="launcher_switch_reboot_notice_title">Reverted to stock after reboot</string>
+  <string name="launcher_switch_reboot_notice_summary">Android restored HyperOS Launcher on boot because boot-time package redirection is intentionally disabled for safety. Tap below to hot-switch back to OpenMiuiHome.</string>
+  <string name="launcher_switch_reboot_inline_summary">Reverted to HyperOS Launcher after reboot · ready to restore OpenMiuiHome (%1$s)</string>
+  <string name="launcher_switch_action_restore_open">Switch back to OpenMiuiHome</string>
+
+  <string name="launcher_switch_standalone_title">Standalone OpenMiuiHome detected</string>
+  <string name="launcher_switch_standalone_summary">Installed version %1$s (io.github.neoruaa.openhome) is the standalone preview build without system permissions. Hot switch requires the system variant APK (package com.miui.home).</string>
+  <string name="launcher_switch_standalone_open">Open preview</string>
+
+  <string name="launcher_switch_console_target_open_ready">Ready to switch · OpenMiuiHome %1$s</string>
+  <string name="launcher_switch_console_target_stock_ready">Restore target · HyperOS Launcher %1$s</string>
+  <string name="launcher_switch_console_target_upgrade">Newer cached build · OpenMiuiHome %1$s (direct hot upgrade)</string>
+  <string name="launcher_switch_console_target_open_missing">Import an OpenMiuiHome system variant APK (com.miui.home) to enable hot switching.</string>
+  <string name="launcher_switch_console_target_stock_missing">System partition is replaced by OpenMiuiHome; import a stock APK to switch back.</string>
+
+  <string name="launcher_switch_packages_title">Packages &amp; versions</string>
+  <string name="launcher_switch_packages_summary_cached">%1$s cached · inspect versions, signatures, or replace APKs</string>
+  <string name="launcher_switch_packages_summary_empty">Inspect factory image or import / replace APKs</string>
+  <string name="launcher_switch_compact_reminder">Cross-signature and downgrade hot switching relies on CorePatch. OpenMiuiHome keeps its own layout database (open_home.db), while widgets share host ID 1024—avoid deleting shared widgets while switching.</string>
+
+  <string name="launcher_switch_section_slots">Launcher slots</string>
+  <string name="launcher_switch_slot_stock_title">HyperOS Launcher</string>
+  <string name="launcher_switch_slot_stock_factory_summary">Factory image %1$s · restored directly without extra cache</string>
+  <string name="launcher_switch_slot_stock_cached_summary">Cached update %1$s (%2$s) · preserves your upgraded stock build</string>
+  <string name="launcher_switch_slot_stock_auto_summary">Will back up current updated build %1$s before switching</string>
+  <string name="launcher_switch_slot_stock_overlay_missing">System partition is replaced by OpenMiuiHome. Import a stock HyperOS Launcher APK to switch back.</string>
+  <string name="launcher_switch_slot_open_title">OpenMiuiHome</string>
+  <string name="launcher_switch_slot_open_empty">Not imported yet. Choose an OpenMiuiHome system variant APK (com.miui.home).</string>
+  <string name="launcher_switch_slot_open_ready">Ready · %1$s (%2$s)</string>
+  <string name="launcher_switch_slot_open_current_uncached">Currently running %1$s · will be cached automatically before switching away</string>
+
+  <string name="launcher_switch_action_to_open">Switch to OpenMiuiHome</string>
+  <string name="launcher_switch_action_upgrade_open">Hot-upgrade to OpenMiuiHome %1$s</string>
+  <string name="launcher_switch_action_to_stock">Switch to HyperOS Launcher</string>
+  <string name="launcher_switch_action_go_home">Go to Home screen</string>
+  <string name="launcher_switch_action_open_lsposed">Open LSPosed to check CorePatch</string>
+  <string name="launcher_switch_action_import_open">Import OpenMiuiHome APK</string>
+  <string name="launcher_switch_action_reimport_open">Replace APK</string>
+  <string name="launcher_switch_action_reimport_stock">Replace APK</string>
+  <string name="launcher_switch_action_import_stock">Import stock APK</string>
+  <string name="launcher_switch_action_capture_open">Cache current OpenMiuiHome</string>
+  <string name="launcher_switch_action_clear_cache">Clear cache</string>
+  <string name="launcher_switch_action_active">Active</string>
+  <string name="launcher_switch_action_switching">Switching…</string>
+  <string name="launcher_switch_action_importing">Validating APK…</string>
+
+  <string name="launcher_switch_phase_preparing">Preparing launcher switch…</string>
+  <string name="launcher_switch_phase_backing_up">Preserving upgraded HyperOS Launcher…</string>
+  <string name="launcher_switch_phase_streaming">Verifying and staging install session (%1$d%%)…</string>
+  <string name="launcher_switch_phase_committing">Installing launcher engine…</string>
+  <string name="launcher_switch_phase_verifying">Waiting for launcher engine to settle…</string>
+
+  <string name="launcher_switch_section_notes">Before you switch</string>
+  <string name="launcher_switch_note_corepatch">Cross-signature or downgrade switching requires CorePatch (signature verification and downgrade allowed). KeiHome does not modify system signature checks.</string>
+  <string name="launcher_switch_note_data">OpenMiuiHome stores its layout in a separate database (open_home.db) and imports stock layout read-only on first run. Home screen widgets share host ID 1024—avoid deleting shared widgets while trying the other launcher.</string>
+  <string name="launcher_switch_note_reboot">Rebooting may revert to HyperOS Launcher depending on factory version code; unlock and hot-switch back anytime.</string>
+
+  <string name="launcher_switch_confirm_to_open_title">Switch to OpenMiuiHome?</string>
+  <string name="launcher_switch_confirm_upgrade_open_title">Hot-upgrade OpenMiuiHome?</string>
+  <string name="launcher_switch_confirm_to_stock_title">Switch back to HyperOS Launcher?</string>
+  <string name="launcher_switch_confirm_body_open">Install OpenMiuiHome (%1$s) over com.miui.home without rebooting. Confirm CorePatch allows cross-signature updates; upgraded stock builds are preserved automatically.</string>
+  <string name="launcher_switch_confirm_body_upgrade_open">Install OpenMiuiHome (%1$s) directly over the current OpenMiuiHome build. Your stock backup and layout data stay untouched.</string>
+  <string name="launcher_switch_confirm_body_stock">Restore HyperOS Launcher (%1$s) over com.miui.home without rebooting. OpenMiuiHome layout stays in open_home.db and native KeiHome hooks resume automatically.</string>
+  <string name="launcher_switch_confirm_downgrade_note">Target version code is lower than current; confirm CorePatch allows downgrade installs.</string>
+  <string name="launcher_switch_confirm_multi_user_warning">Secondary Android users were detected. Replacing com.miui.home applies to all users on this device.</string>
+  <string name="launcher_switch_confirm_proceed_open">Switch now</string>
+  <string name="launcher_switch_confirm_proceed_upgrade">Upgrade now</string>
+  <string name="launcher_switch_confirm_proceed_stock">Switch back</string>
+
+  <string name="launcher_switch_result_success_open">Switched to OpenMiuiHome without rebooting.</string>
+  <string name="launcher_switch_result_success_upgrade_open">Upgraded OpenMiuiHome without rebooting.</string>
+  <string name="launcher_switch_result_success_stock">Restored HyperOS Launcher without rebooting.</string>
+  <string name="launcher_switch_import_success">Cached %1$s (%2$s).</string>
+  <string name="launcher_switch_capture_success">Cached current APK (%1$s).</string>
+  <string name="launcher_switch_cache_cleared">Cached APK removed.</string>
+
+  <string name="launcher_switch_desktop_active_section">Active KeiHome capabilities</string>
+  <string name="launcher_switch_desktop_open_settings_section">OpenMiuiHome settings</string>
+  <string name="launcher_switch_desktop_open_setting_home">Home screen settings</string>
+  <string name="launcher_switch_desktop_open_setting_home_summary">Grid layout, gestures, home mode, and options</string>
+  <string name="launcher_switch_desktop_open_setting_icons">Icon style &amp; size</string>
+  <string name="launcher_switch_desktop_open_setting_icons_summary">Configure OpenMiuiHome icon scale and labels</string>
+  <string name="launcher_switch_desktop_open_setting_drawer">App drawer settings</string>
+  <string name="launcher_switch_desktop_open_setting_drawer_summary">Categories, background, and recent apps</string>
+  <string name="launcher_switch_desktop_open_setting_search">Search settings</string>
+  <string name="launcher_switch_desktop_open_setting_search_summary">Configure launcher search bar and sources</string>
+  <string name="launcher_switch_desktop_paused_title">HyperOS-only enhancements (paused)</string>
+  <string name="launcher_switch_desktop_paused_summary">Dock, appearance, and performance hooks apply only to HyperOS Launcher and resume automatically when you switch back</string>
+  <string name="launcher_switch_desktop_section_paused_title">Paused for OpenMiuiHome</string>
+  <string name="launcher_switch_desktop_section_paused_summary">OpenMiuiHome is currently active. Any changes here are saved and apply automatically when you switch back to HyperOS Launcher.</string>
+  <string name="launcher_switch_monet_paused_notice">OpenMiuiHome is active. KeiHome paused automatic Monet icon tinting to prevent unreadable dark monochrome icons; it resumes automatically on HyperOS Launcher, and you can still turn Monet off here.</string>
+
+  <string name="launcher_switch_err_signature">System rejected the install due to a signature mismatch. Confirm CorePatch signature verification bypass is enabled and retry.</string>
+  <string name="launcher_switch_err_downgrade">System rejected a version downgrade. Confirm CorePatch downgrade permission is enabled and retry.</string>
+  <string name="launcher_switch_err_user_action">Install required interactive confirmation (possibly blocked by system installer checks) and was cancelled safely.</string>
+  <string name="launcher_switch_err_test_only">This APK is marked testOnly and cannot replace com.miui.home. Use a standard release build.</string>
+  <string name="launcher_switch_err_storage">Insufficient free storage to stage and install the launcher APK.</string>
+  <string name="launcher_switch_err_overlay">The system partition image itself is OpenMiuiHome. Remove the system mount module or import a stock APK first.</string>
+  <string name="launcher_switch_err_splits">Split APK launchers are not supported for hot switching.</string>
+  <string name="launcher_switch_err_multi_user">Launcher switching is only allowed while the primary user (User 0) is active.</string>
+  <string name="launcher_switch_err_busy">Another launcher switch is already in progress. Wait a moment and refresh.</string>
+  <string name="launcher_switch_err_hash">APK integrity verification failed before install; nothing was changed.</string>
+  <string name="launcher_switch_err_framework">System framework hook is unavailable. Enable System Framework in LSPosed and retry.</string>
+  <string name="launcher_switch_err_timeout">Timed out waiting for PackageInstaller. Refresh status to check whether the switch finished.</string>
+  <string name="launcher_switch_err_unknown">Switch failed (%1$s).</string>
+
+  <string name="launcher_switch_reject_standalone">This is the standalone preview build (io.github.neoruaa.openhome). Please import the system variant APK (package com.miui.home).</string>
+  <string name="launcher_switch_reject_wrong_package">Expected package com.miui.home, but this APK uses another package name.</string>
+  <string name="launcher_switch_reject_test_only">Debug testOnly APKs are not supported. Please import a release build.</string>
+  <string name="launcher_switch_reject_min_sdk">This APK requires a newer Android version than this device.</string>
+  <string name="launcher_switch_reject_not_open">This APK does not match OpenMiuiHome (system) components.</string>
+  <string name="launcher_switch_reject_not_stock">This APK is not signed as an official HyperOS Launcher build.</string>
+  <string name="launcher_switch_reject_too_large">The selected file exceeds the 512 MB APK limit.</string>
+  <string name="launcher_switch_reject_splits">Split APK packages are not supported.</string>
+  <string name="launcher_switch_reject_storage">Insufficient free storage to cache this APK.</string>
+  <string name="launcher_switch_reject_corrupt">Could not read or parse the selected APK file.</string>
+</resources>

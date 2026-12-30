@@ -1,9 +1,105 @@
 # Native launcher compatibility matrix
 
-The retained launcher inventory now spans **32 builds** (**25 MIUI Home**
+The retained launcher inventory now spans **33 builds** (**26 MIUI Home**
 `com.miui.home` Phone/unified builds + **7 POCO Launcher**
 `com.mi.android.globallauncher` builds, plus legacy `pad-5490` as a fail-closed
 negative fixture):
+
+- **Mainline `261221` update — 1675** (2026-12-30, live-verified on `hongkong`):
+  Retained pure-native (`hasCode=false`, 0 DEX, Flutter `3.38.3-mi-1.17.31-beta1`)
+  `1675` (`RELEASE-8.01.03.1675-261221-12281611-R`, `versionCode=801031675`,
+  `minSdk=35`, `targetSdk=36`, `compileSdk=36`, MIUI V3.0 signing cert
+  `c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`, APK
+  SHA-256 `50d7ae1f321ba42264e28519593bb2ff57a7ee76d9978dc8c345c5f0bdea4010`,
+  `libapp.so` SHA-256 `50e4c1a7915e58e6...`, `libapp_launcher.so` SHA-256
+  `23aaf856570cbb73...`) under `.artifacts/inputs/launchers/1675/`. See the
+  [1383 to 1675 full delta teardown](launcher-1675-delta.md) for the four root
+  causes (L10n JSON asset extraction pushing shared `PP` slots across `0x8000`,
+  live badge relay pipeline + `ShortCutCommonMixin` `+0x1c/+0x24` field shifts +
+  `StatefulWidget` `_MessageDecorationBoxState`, baked off-screen
+  `_bakeMonochromeForeground` + 7th `Should` caller, and `DeviceConfig` /
+  `RecentsViewController` `+4 B` + `PadRecentsPreShowTransform`).
+  - **All 10 affected native resolvers adapted cleanly**:
+    1. `transition_blur.drawer_idle` & `maml_icon.cover`: eliminated fixed
+       `MamlIconWidgetState.build` pool offsets across 1-word/2-word `PP` loads.
+    2. `small_folder_material`: adapted `_build1x1Background` for the trailing
+       POCO scaling branch (`small_folder_material_profile_test.cpp`).
+    3. `pad_dock`: dynamic `mount_normal_skip` in `pad_dock_profile.cpp` &
+       `pad_dock_hooks.cpp` across 1/2-word pool expansion; restored all 46
+       Pad Dock + Floating Dock + hidden-view `drawFrame` sites.
+    4. `pad_recents`: admitted `0x60` frame & `0x37200481`
+       `PadRecentsPreShowTransform` construction proof in `RecentsPageState.build`.
+    5. `dock_glass`: adapted 7 drifted roles + verified 12/12 oracle fields.
+    6. `labels` + 6 appearance gates: decoupled `wide_theme` / `shortcut_tag`,
+       masked GDT immediate, added 64 B (`0x41c`) `ShortcutIconWidget` TLAB
+       cloning in `launcher_label_bridge.S` (`test_bridge.py`: 2,976 linked
+       cases).
+    7. `icon_dimming`: adapted 5 B/C sites and added D-class
+       `_MessageDecorationBoxState._buildDecoration` (`+0x14`/`+0x98`) stateful
+       badge background + digit dimming (`fresh=0` TLAB clone, decoupled
+       `StatefulBadge`, removed magic `0x7c8` byte count; `test_dimming_bridge.py`
+       covers all 5 stores + overflow).
+    8. `monet_selection`: added optional 7th `Should` caller
+       `AppDeleteConfirmAlertWidget._buildNormalOrMonochromeIcon`
+       (`Has/Should/Update/Resource = 2/7/2/1`) and updated `audit_fixture.py`.
+    9. `monet_tint`: adapted foreground binding to `_loadIcon+0x544 ->
+       _bakeMonochromeForeground -> Paint.colorFilter=` (`PP 0x9c000`) and
+       `DemoBuild+0x1d8`, and added a single relocation-free 4 KiB near-page
+       5-site live refresh bridge (`PatchArm64InstructionsBatch(5)` with
+       invariant `notified <= emitted <= revision`):
+       - `cache_branch` (`_onSettingsChanged+0xc4`): forces
+         `enabledChanged=true` when `rev > notified` so `_refreshIcons` clears
+         `MonochromeIconCache`.
+       - `cache_clear` (`MonochromeIconCache.clear` entry): advances
+         `notified := max(notified, emitted)` on every cache clear.
+       - `cache_get` (`MonochromeIconCache.get` entry): returns `(null, null)`
+         during `rev > notified` so callbacks before `clear()` never hit stale
+         baked entries.
+       - `color_setter_branch` (`RxObjectMixin.value=+0xb8`): forces
+         `selectedColor` emission when called from `_loadCurrentSettings+0x130`
+         on `rev > emitted` (fast 9-insn barrier-free pass-through for all other
+         `Rx` callers).
+       - `ever_call` (`_MonochromeIconWidgetState.initState` `ever(selectedColor)`
+         closure `+0x88`, `BL` keeping exact Dart return PC `ever_call+4`):
+         redirects `_composeAndCache -> _loadIcon` once two-tone tint has ever
+         been enabled so mounted desktop widgets re-bake foregrounds and refresh
+         `IconCacheV2` without launcher restart.
+  - **Offline & live `hongkong` (`emulator-5584`) verification**:
+    - Offline: `native-host` ASan+UBSan (`23/23`),
+      `run_native_resolver_fingerprint.py --all-inventory --check-no-overlap --sanitize`
+      (`48/48` PASS, `1675` `27/27` `ok=1`, `0` overlaps including all 5
+      `monet_tint` sites), `native-arm64-bridges` (`10/10`),
+      `monet-tint/validate.py` (`45` resolver rejections + `89/89` Unicorn + `0`
+      relocations in `.rodata.monet_tint_cache`), `monet-selection/run_matrix.py`
+      (`gate`/`tint` byte-identical `monet_tint_variants.h`/`image`/`selection`
+      all PASS), `dock-glass` oracle (`12/12`), `icon-highlight/run.py`
+      (`1,440` patched + `1,120` disabled + `12` small-folder bridge cases),
+      linked Release `.so` `test_bridge.py` (`2,976`), `test_dimming_bridge.py`,
+      `test_bridges.py` (`89/89`), and `:app:assembleRelease` (`125001577`,
+      `lintVitalRelease`, `minifyReleaseWithR8`, `verifyReleaseBuiltinIconStore`)
+      stripped-vs-unstripped `.text` (`513,516 B`, `d4012b42...`) / `.rodata`
+      (`316,404 B`, `031418ca...`) SHA-256 parity all passed.
+    - Live on `hongkong` (`emulator-5584`, `com.miui.home` upgraded in-place
+      `801031383 -> 801031675`, `os.kei.hyper.home` Release `125001577`,
+      `--reload-native --rollback-on-failure`): API 102 `10/10` (`failed=0,
+      unknown=0`), live launcher `PID 1241`, `capabilities=0x7ffff3ff`,
+      `tombstones` `8 -> 8` (`delta=0`), `crashHits=[]`. Verified live: Pad Dock
+      layout & glass, Icon Dimming (`gallery_icon` `0.930x -> 1.000x`) + 1675
+      D-class stateful badge & label dimming (`badge_red_bg` `0.878x -> 1.000x`,
+      `badge_white_digit` `0.928x -> 1.000x`, `label_text` `0.877x -> 1.000x`,
+      0 restart), 64 B 2-line shortcut labels live refresh & restore, Pad
+      Recents 4 FPS motion (0 flicker/double-dock), and live fg-only two-tone
+      Monet re-bake on mounted Page-2 icons (`#C0C1FF -> #FFAA33 -> #C0C1FF` on
+      same `PID 1241`, unchanged `key_monochrome_color=-13750462`, 0 restart,
+      `Page2_Lib` `(177.5,180.4,246.8) -> (228.2,158.3,70.5) -> (177.6,180.5,246.9)`).
+      Observed OEM behavior boundary: on `1675` Pad Dock mode, unchanged
+      `Floating Dock` recent slots do not repaint even on stock
+      `key_monochrome_color` changes (`#2E2F42 -> #1B3B2B`) until a recent item
+      changes (stock `MonochromeController._refreshIcons` only notifies
+      `HomeController`/`AppDrawerController`/folders). `hongkong` was restored
+      cleanly to `完美图标补全计划 · HyperOS4.zip`, `night=yes`, `mono=0`,
+      `tombstones=8` (`delta=0`). Physical `pandora` and Pad AVD `yingtian`
+      were not modified.
 
 - **POCO Launcher (`com.mi.android.globallauncher`) `1383` adaptation**
   (2026-12-30, theoretical):

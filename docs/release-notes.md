@@ -136,8 +136,11 @@ deoptimize & stale worker fixes, v2 connection-scoped native policy leases,
 SystemUI dynamic-icon granularity / interactive tick gating / read-only folded
 `peek()` / configuration deduplication / idempotent targeted notification-row
 reinflation, `system_server` atomic hot-reload hook admission and background
-non-launcher `ACTION_PACKAGE_CHANGED` filtering, MIUIX `b461048b` snapshot
-migration with aligned press-feedback clipping, and verified dependency alignment.
+non-launcher `ACTION_PACKAGE_CHANGED` filtering, MIUIX `beb68883` snapshot
+migration (HWUI 64 px offscreen squircle bounds & auto-invalidation fix,
+Adreno 830 Vulkan `#563` glass blend split, Android spatial backdrop filter
+caching, symbol normalization) with aligned press-feedback clipping, and
+verified dependency alignment.
 
 The 1.24.0 entry covers full HyperOS System Launcher 1383 (plus HyperOS 4.1 Home
 1032 Phone/Pad), Themes 11.6.7.0, and SecurityCenter 14.2.2 support, dual-path

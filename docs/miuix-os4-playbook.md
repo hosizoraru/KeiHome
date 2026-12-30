@@ -47,9 +47,9 @@ Compose Android 项目规划和实施 OS4 UI 使用。重点是材质、采样�
 
 ## 2. 版本、模块与源码核对
 
-2026-12-28 的迁移使用 `0.9.5-b461048b-SNAPSHOT`、AGP / Zipflinger `9.6.0-rc01`、`androidx.core` `1.20.0`、`androidx.lifecycle` `2.12.0-rc01`、`androidx.savedstate` `1.6.0-rc01`、`kotlinx.coroutines` `1.12.0-rc01`、`MMKV` `2.5.0`、AndroidX Compose `1.13.1`、`androidx.activity` `1.13.1` 与 Kotlin `2.5.0`。
+2026-12-31 的迁移使用 `0.9.5-beb68883-SNAPSHOT`、AGP / Zipflinger `9.6.0-rc01`、`androidx.core` `1.20.0`、`androidx.lifecycle` `2.12.0-rc01`、`androidx.savedstate` `1.6.0-rc01`、`kotlinx.coroutines` `1.12.0-rc01`、`MMKV` `2.5.0`、AndroidX Compose `1.13.1`、`androidx.activity` `1.13.1` 与 Kotlin `2.5.0`。
 以[当前版本目录](../gradle/libs.versions.toml)为准。
-构件、调用链和验证范围见 [b461048b 迁移记录](miuix/snapshots/miuix-snapshot-b461048b.md)。
+构件、调用链和验证范围见 [beb68883 迁移记录](miuix/snapshots/miuix-snapshot-beb68883.md)。
 
 Glass 输入通过 `TextFieldState`
 编辑 Monet 色值、缓存预算、连接设置和日志自定义时长。共用搜索控件继续管理查询、
@@ -661,6 +661,11 @@ nested scroll 不足以禁用下拉。后台加载时还需关闭内层 spring �
 
 ## 14. 版本记录与依据
 
+- [beb68883 迁移](miuix/snapshots/miuix-snapshot-beb68883.md)记录 HWUI 64 px 离屏圆角边界与有限尺寸校验（`40b062d8`）、
+  Squircle 修饰节点关闭自动失效防重复重测重绘（`3834c4f7`）、Adreno 830 Vulkan >3 层玻璃混合双通道拆分（`41c85734` `#563`）、
+  Android 空间模糊滤镜防接缝缓存（`abf5e6d5`）、静态 `GlassBottomSheet` 静置标题上下文统一支持 `GlassIconButton`（`fafcda2e`/`ab8cf257`）、
+  浮层开屏同步与快速点击防卡死（`9584eaf5` `#562`/`ad63f881`）、聚焦弹窗才收起 IME（`14a5fe7c`）、导航栏圆形角标限位（`cc064acc`）、
+  `TabRowWithContour` 圆角裁剪（`beb68883` `#564`）与 `MiuixIcons.Symbol` 规范化迁移（`45e8c6bc`，全仓 6 处重命名共 32 个文件），以及全量稳定/RC 依赖核对与 `hongkong` 42/42 仪器测试及 Release 10/10 热重载验收。
 - [b461048b 迁移](miuix/snapshots/miuix-snapshot-b461048b.md)记录平滑圆角与边缘光效统一（`#524`）、
   `GlassActionBar` 与栏位过渡改进（`#549`）、`Checkbox` 布尔重载（`#553`，已替换全部 4 处调用）、
   导航/弹窗退出触控释放（`#556`/`#557`）、渐进模糊曲线与默认参数调优，以及全仓按压态与连续圆角裁剪治理（移除卡片内子项 `glassPress` 防直角方块、独立卡片统一原生 `PressFeedbackType.Sink` + `showIndication`、修复芯片与浮层 5 层修饰符顺序）及 Phone/Pad AVD 实机按压截帧验证。

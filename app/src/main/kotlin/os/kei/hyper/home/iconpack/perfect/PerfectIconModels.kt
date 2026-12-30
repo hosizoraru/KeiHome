@@ -67,7 +67,7 @@ internal fun PerfectIconOptions.nightContract(): String =
   if (staticNight) {
     val dynamicRevision = if (dynamic) PerfectDynamicNight.REVISION else "static"
     val ordinary = if (useFixedDark) "fixed-dark-1" else "selector-2"
-    "${PerfectStaticNightRenderer.REVISION}:$dynamicRevision:$ordinary"
+    "${PerfectStaticNightRenderer.REVISION}:${PerfectNightPixels.REVISION}:$dynamicRevision:$ordinary"
   }
   else ""
 

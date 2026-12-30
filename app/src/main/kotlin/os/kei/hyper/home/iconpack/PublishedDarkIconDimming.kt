@@ -363,6 +363,9 @@ internal object PublishedDarkIconDimming {
     val isStaticAnimating: Boolean = false,
   )
 
+  internal fun protectedByAdaptation(name: String, darkAdaptedNames: Set<String>, config: DarkIconDimmingConfig) =
+    name in darkAdaptedNames && !config.shouldDim(hasDedicatedDarkArtwork = true)
+
   private fun prepareArchiveItem(
     candidate: ArchiveCandidate,
     paths: Set<String>,
@@ -373,7 +376,7 @@ internal object PublishedDarkIconDimming {
     check: () -> Unit,
   ): PreparedArchiveItem? {
     val name = candidate.name
-    if (name in nativelyDimmedNames) return null
+    if (name in nativelyDimmedNames || protectedByAdaptation(name, darkAdaptedNames, config)) return null
     return when (candidate.kind) {
       ArchiveEntryKind.FLAT,
       ArchiveEntryKind.DAY_NIGHT_SELECTOR,

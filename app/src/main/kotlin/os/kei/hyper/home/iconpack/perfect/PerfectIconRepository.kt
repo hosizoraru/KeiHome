@@ -46,6 +46,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import os.kei.hyper.home.iconpack.PerfectNightManifest
 import os.kei.hyper.home.data.DiskCacheUsage
 import os.kei.hyper.home.data.measureDiskCache
 import os.kei.hyper.home.iconpack.NativeAdaptiveIconMask
@@ -112,6 +113,8 @@ class PerfectIconRepository internal constructor(
     ((ByteArray, List<ByteArray>, () -> Unit) -> PerfectStaticPair)? = null,
   private val computeDispatcher: CoroutineDispatcher = Dispatchers.Default,
   private val log: (String) -> Unit = {},
+  private val analyzeDynamicBackground:
+    ((ByteArray, Boolean, () -> Unit) -> PerfectNightScene.DynamicGroupPlan?)? = null,
 ) {
   constructor(context: Context) : this(
     File(context.applicationContext.filesDir, "perfect-icons"),
@@ -126,15 +129,14 @@ class PerfectIconRepository internal constructor(
       PerfectStaticNightRenderer.render(listOf(flat), mask, equivalentLayers = layers, check = check)
     },
     nativeCompositeRenderer = { layers, check ->
-      PerfectStaticNightRenderer.render(layers, null, check = check, nativeViewport = true)
+      PerfectStaticNightRenderer.render(layers, null, check = check, nativeViewport = true, weather = true)
     },
     nativeSnapshotRenderer = { flat, layers, check ->
       PerfectStaticNightRenderer.render(listOf(flat), null, equivalentLayers = layers,
         nativeNightComposition = true, check = check)
     },
-    dynamicNightRenderer = { bytes, background, check ->
-      PerfectDynamicNightRenderer.render(bytes, background, check)
-    },
+    dynamicNightRenderer = PerfectDynamicNightRenderer::render,
+    analyzeDynamicBackground = PerfectDynamicNightRenderer::analyzeGroupBackground,
     git = PerfectIconGit(File(context.applicationContext.filesDir, "perfect-icons/git"),
       networkOptions = PerfectGitNetworkPreferences(context)::read),
     log = { message ->
@@ -1477,6 +1479,7 @@ class PerfectIconRepository internal constructor(
     generated.forEach { (path, bytes) ->
       if (path.endsWith(".xml", true)) PerfectIconFormat.xml(bytes)
     }
+    val adapted = linkedSetOf<String>()
     val nightInputs = if (options.staticNight) staticNightInputs(plan) else emptyMap()
     val dynamicNight = options.staticNight && dynamicNightRenderer != null
     val expected = linkedMapOf<String, ExpectedZipEntry>()
@@ -1557,6 +1560,7 @@ class PerfectIconRepository internal constructor(
                 }.awaitAll()
               }
               for ((name, pair) in pairs) {
+                if (pair != null) adapted.add(name)
                 if (pair == null) {
                   val icon = plan.staticIcons.getValue(name)
                   val root = "res/drawable-xxhdpi/$name"
@@ -1593,10 +1597,11 @@ class PerfectIconRepository internal constructor(
                   @OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
                   previous = async(start = kotlinx.coroutines.CoroutineStart.ATOMIC) {
                     try {
+                      var preserved = false
                       val outputGroup = withContext(computeDispatcher) {
                         val worker = currentCoroutineContext()
                         try {
-                          renderDynamicGroup(group.resources, { worker.ensureActive() }, read, renderLocks)
+                          renderDynamicGroup(group.resources, { worker.ensureActive() }, read, renderLocks) { preserved = true }
                         } catch (cancelled: CancellationException) {
                           throw cancelled
                         } catch (interrupted: InterruptedException) {
@@ -1609,11 +1614,13 @@ class PerfectIconRepository internal constructor(
                       // Admission and publication follow plan order. Keep the reservation while waiting.
                       predecessor?.await()
                       val prefix = "layer_animating_icons/$name/"
+                      if (preserved) adapted.add(name)
                       when (outputGroup) {
                         DynamicGroupOutput.Original -> group.resources.forEach { (path, blob) ->
                           entry("$prefix$path", read(blob))
                         }
                         is DynamicGroupOutput.Derived -> {
+                          adapted.add(name)
                           outputGroup.live.forEach { (path, bytes) -> entry("$prefix$path", bytes) }
                           outputGroup.night.forEach { (path, bytes) -> entry("nightmode/$prefix$path", bytes) }
                           derivedDynamicCount++
@@ -1627,6 +1634,7 @@ class PerfectIconRepository internal constructor(
                 previous?.await()
               }
             }
+            if (options.staticNight) entry(PerfectNightManifest.PATH, PerfectNightManifest.encode(adapted))
             zip.finish()
             zip.flush()
             hashing.flush()
@@ -1667,8 +1675,19 @@ class PerfectIconRepository internal constructor(
     check: () -> Unit,
     read: (PerfectIconBlob) -> ByteArray,
     renderLocks: ConcurrentHashMap<String, Any>,
+    preserved: () -> Unit,
   ): DynamicGroupOutput {
     val group = PerfectDynamicNight.group(files, read, check) ?: return DynamicGroupOutput.Original
+    val analyze = analyzeDynamicBackground
+    val plans = if (analyze != null) group.bgAssets.associateWith { path ->
+      analyze(read(files.getValue(path)), group.isWeather, check)
+        ?: return DynamicGroupOutput.Original
+    } else emptyMap()
+    val shared = plans[group.background]
+    if (shared != null && plans.values.all { it.background.kind == PerfectNightScene.BgKind.ALREADY_DARK }) {
+      preserved()
+      return DynamicGroupOutput.Original
+    }
     if (group.compositeQuiet != null && staticRenderer == null) return DynamicGroupOutput.Original
     val converted = linkedMapOf<String, ByteArray>()
     var renderedBytes = 0L
@@ -1676,7 +1695,8 @@ class PerfectIconRepository internal constructor(
     for (path in group.bgAssets + group.foreground) {
       check()
       val bytes = dynamicNightTexture(group.files.getValue(path), path in group.bgAssets,
-        check, read, renderLocks) ?: break
+        files.getValue(if (path in group.bgAssets) path else group.background).sha,
+        plans[path] ?: shared, group.motionSafe, check, read, renderLocks) ?: break
       renderedBytes += bytes.size
       if (renderedBytes > DYNAMIC_NIGHT_GROUP_BYTES) break
       converted[path] = bytes
@@ -1710,12 +1730,16 @@ class PerfectIconRepository internal constructor(
   private fun dynamicNightTexture(
     blob: PerfectIconBlob,
     background: Boolean,
+    matchedBgSha: String,
+    plan: PerfectNightScene.DynamicGroupPlan?,
+    motionSafe: Boolean,
     check: () -> Unit,
     read: (PerfectIconBlob) -> ByteArray,
     renderLocks: ConcurrentHashMap<String, Any>? = null,
   ): ByteArray? {
     val render = dynamicNightRenderer ?: return null
-    val key = PerfectIconFormat.sha("${PerfectDynamicNight.REVISION}:${PerfectNightPixels.REVISION}:${blob.sha}:$background".toByteArray())
+    val role = if (background) "background" else if (motionSafe) "moving" else "foreground"
+    val key = dynamicNightKey(blob.sha, matchedBgSha, role, plan?.planDigest.orEmpty())
     val lock = renderLocks?.computeIfAbsent("dyn:$key") { Any() } ?: Any()
     return synchronized(lock) {
       val output = File(renderedDir, "$key.zip")
@@ -1748,7 +1772,8 @@ class PerfectIconRepository internal constructor(
         }
       }
       check()
-      val bytes = render(read(blob), background, check)
+      val bytes = if (plan == null) render(read(blob), background, check)
+      else PerfectDynamicNightRenderer.renderWithPlan(read(blob), background, plan, motionSafe, check)
       if (bytes != null) PerfectIconFormat.raster(bytes)
       val proof = JSONObject().put("key", key).apply {
         if (bytes == null) put("retained", true) else put("sha", PerfectIconFormat.sha(bytes))
@@ -1860,3 +1885,7 @@ class PerfectIconRepository internal constructor(
     }
   }
 }
+
+internal fun dynamicNightKey(sha: String, matchedBgSha: String, role: String, planDigest: String) =
+  PerfectIconFormat.sha(("${PerfectDynamicNight.REVISION}:${PerfectNightPixels.REVISION}:" +
+    "$sha:$matchedBgSha:$role:$planDigest").toByteArray())

@@ -57,6 +57,7 @@ import os.kei.hyper.home.iconpack.ColorOsNativeDarkPolicy
 import os.kei.hyper.home.iconpack.ExtraIcons
 import os.kei.hyper.home.iconpack.OriginalIconShape
 import os.kei.hyper.home.iconpack.effectiveDarkIconDimming
+import os.kei.hyper.home.iconpack.PerfectNightManifest
 import os.kei.hyper.home.iconpack.SystemIconFallbackManifest
 import os.kei.hyper.home.iconpack.IconBuildInventory
 import os.kei.hyper.home.iconpack.IconThemeMetadata
@@ -76,6 +77,10 @@ internal data class IconPackHandoff(
 
 internal object IconPackHandoffs {
   private val tokenPattern = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+  internal fun perfectAdaptedNames(isNative: Boolean, read: (String, Int) -> ByteArray?): Set<String> =
+    if (isNative) read(PerfectNightManifest.PATH, PerfectNightManifest.MAX_BYTES)
+      ?.let(PerfectNightManifest::decode).orEmpty() else emptySet()
 
   fun file(context: Context, token: String): File {
     require(tokenPattern.matches(token)) { "Invalid icon handoff" }
@@ -805,7 +810,10 @@ internal object IconPackHandoffs {
                 pack.colorOsProfile?.dimsUnadaptedPackIconInDark == true &&
                 sourceAppearance != IconPackAppearance.LIGHT
               ) mappingProvenance.extraApplied else emptySet()
-              val darkAdaptedNames = ((lightResult?.darkAdaptedNames.orEmpty() + darkResult?.darkAdaptedNames.orEmpty()) -
+              val perfectAdapted = perfectAdaptedNames(isNative) { path, limit ->
+                overlay.read(path, limit) { caller.ensureActive() }
+              }
+              val darkAdaptedNames = ((perfectAdapted + lightResult?.darkAdaptedNames.orEmpty() + darkResult?.darkAdaptedNames.orEmpty()) -
                 overridden) +
                 (if (extraIconStyle.isDedicatedDark) mappingProvenance.extraApplied else emptySet()) +
                 customDarkAdaptedNames

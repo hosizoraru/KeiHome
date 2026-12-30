@@ -7,7 +7,34 @@ import java.io.ByteArrayOutputStream
 
 /** Offline texture conversion. Native coordinates, alpha and animation programs stay unchanged. */
 internal object PerfectDynamicNightRenderer {
-  fun render(bytes: ByteArray, background: Boolean, check: () -> Unit): ByteArray? {
+  private val largeTexture = java.util.concurrent.Semaphore(1)
+
+  fun render(bytes: ByteArray, background: Boolean, check: () -> Unit): ByteArray? =
+    renderWithPlan(bytes, background, null, false, check)
+
+  fun analyzeGroupBackground(bgBytes: ByteArray, isWeather: Boolean,
+    check: () -> Unit): PerfectNightScene.DynamicGroupPlan? =
+    decoded(bgBytes, check) { pixels, width, height ->
+      PerfectNightEngine.analyzeDynamicGroup(pixels, width, height, isWeather, check)
+    }
+
+  fun renderWithPlan(bytes: ByteArray, background: Boolean, plan: PerfectNightScene.DynamicGroupPlan?,
+    motionSafe: Boolean, check: () -> Unit): ByteArray? =
+    decoded(bytes, check) { pixels, width, height ->
+      PerfectNightEngine.transformDynamicLayer(pixels, width, height, background, plan, motionSafe, check)
+      val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+      try {
+        output.setPixels(pixels, 0, width, 0, 0, width, height)
+        check()
+        ByteArrayOutputStream().also {
+          require(output.compress(Bitmap.CompressFormat.PNG, 100, it))
+          check()
+        }.toByteArray()
+      } finally { output.recycle() }
+    }
+
+  private fun <T> decoded(bytes: ByteArray, check: () -> Unit,
+    process: (IntArray, Int, Int) -> T): T? {
     check()
     if (bytes.isEmpty() || bytes.size > os.kei.hyper.home.xposed.LocalStaticImageValidator.IMAGE_LIMIT) return null
     if (animatedRaster(bytes, check)) return null
@@ -22,37 +49,21 @@ internal object PerfectDynamicNightRenderer {
       inPreferredConfig = Bitmap.Config.ARGB_8888
       inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
     }
-    val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+    val large = maxOf(options.outWidth, options.outHeight) > 1024
+    if (large) while (!largeTexture.tryAcquire(50, java.util.concurrent.TimeUnit.MILLISECONDS)) check()
     try {
+      check()
+      val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
       val width = source.width
       val height = source.height
       val pixels = IntArray(width * height)
-      source.getPixels(pixels, 0, width, 0, 0, width, height)
-      if (background) {
-        val plate = PerfectNightPixels.backgroundPlate(pixels, width, height, check) ?: return null
-        PerfectNightPixels.recolorPlate(pixels, width, height, plate, check)
-      } else {
-        val plate = PerfectNightPixels.bakedForegroundPlate(pixels, width, height, check)
-        if (plate != null) PerfectNightPixels.recolorPlate(pixels, width, height, plate, check)
-        else PerfectNightPixels.liftForeground(pixels, width, height, check)
-      }
-      for (y in 0 until height) {
-        check()
-        for (x in 0 until width) {
-          val offset = y * width + x
-          pixels[offset] = PerfectNightPixels.dim(pixels[offset])
-        }
-      }
-      val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
       try {
-        output.setPixels(pixels, 0, width, 0, 0, width, height)
-        check()
-        return ByteArrayOutputStream().also {
-          require(output.compress(Bitmap.CompressFormat.PNG, 100, it))
-          check()
-        }.toByteArray()
-      } finally { output.recycle() }
-    } finally { source.recycle() }
+        source.getPixels(pixels, 0, width, 0, 0, width, height)
+      } finally { source.recycle() }
+      return process(pixels, width, height)
+    } finally {
+      if (large) largeTexture.release()
+    }
   }
 
   private fun animatedRaster(bytes: ByteArray, check: () -> Unit): Boolean {

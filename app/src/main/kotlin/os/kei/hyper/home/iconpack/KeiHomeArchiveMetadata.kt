@@ -23,6 +23,7 @@ internal object KeiHomeArchiveMetadata {
   }
 
   private val entries: Map<String, Entry> = listOf(
+    Entry(PerfectNightManifest.PATH, PerfectNightManifest.MAX_BYTES, PerfectNightManifest::decode),
     Entry(IconBuildInventory.SOURCE_PATH, 4096) { IconBuildInventory.decodeSource(it) },
     Entry(IconGenerationManifest.PATH, IconGenerationManifest.MAX_BYTES) { IconGenerationManifest.decode(it) },
     Entry(IconThemeMetadata.PATH, 4096) { requireNotNull(IconThemeMetadata.decode(it)) { "Invalid theme metadata" } },

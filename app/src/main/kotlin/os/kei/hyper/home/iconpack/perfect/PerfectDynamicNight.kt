@@ -6,7 +6,7 @@ import os.kei.hyper.home.iconpack.NativeWeatherLayerProgram
 
 /** Resource roles, not package names or filenames such as "bg", determine the tint operation. */
 internal object PerfectDynamicNight {
-  const val REVISION = "perfect-dynamic-night-11"
+  const val REVISION = "perfect-dynamic-night-12"
 
   data class Group(
     val files: Map<String, PerfectIconBlob>,
@@ -17,6 +17,8 @@ internal object PerfectDynamicNight {
     val compositeQuietLayers: List<String> = emptyList(),
     val compositeQuietProofLayers: List<String> = emptyList(),
     val alphaMasks: Set<String> = emptySet(),
+    val isWeather: Boolean = false,
+    val motionSafe: Boolean = false,
   ) {
     val nightPaths: Set<String> get() = bgAssets + foreground + listOfNotNull(compositeQuiet)
   }
@@ -161,7 +163,9 @@ internal object PerfectDynamicNight {
         it.size == 2 && it.all(files::containsKey)
     }.orEmpty()
     return Group(files, backgroundQuiet.takeIf { it in bgAssets } ?: bgAssets.first(),
-      foreground, bgAssets, safeCompositeQuiet, compositeQuietLayers, proofLayers, alphaMasks)
+      foreground, bgAssets, safeCompositeQuiet, compositeQuietLayers, proofLayers, alphaMasks,
+      isWeather = weatherDirectory != null,
+      motionSafe = layers.layers.drop(1).any { it !in layers.quietOnly } || foreground.any { "/fancy/" in it })
   }
 
   /**

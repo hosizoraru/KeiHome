@@ -10,7 +10,7 @@ import os.kei.hyper.home.xposed.LocalStaticImageValidator
 internal object PerfectDynamicIconValidator {
   private val literalTextColor = Regex("#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})")
   private val generatedTextColor = Regex(
-    """argb\((0|[1-9][0-9]{0,2}),ifelse\(#__darkmode,216,(0|[1-9][0-9]?)\),ifelse\(#__darkmode,216,\2\),ifelse\(#__darkmode,216,\2\)\)""")
+    """argb\((0|[1-9][0-9]{0,2}),ifelse\(#__darkmode,((?:216|238)),(0|[1-9][0-9]?)\),ifelse\(#__darkmode,\2,\3\),ifelse\(#__darkmode,\2,\3\)\)""")
 
   /** ColorParser consumes A,R,G,B expressions; Text's separate alpha stays authored. */
   fun nightTextColor(literal: String): String? {
@@ -21,7 +21,7 @@ internal object PerfectDynamicIconValidator {
     val green = ((argb ushr 8) and 255).toInt()
     val blue = (argb and 255).toInt()
     if (red != green || red != blue || red > 32) return null
-    val channel = "ifelse(#__darkmode,216,$red)"
+    val channel = "ifelse(#__darkmode,238,$red)"
     return "argb($alpha,$channel,$channel,$channel)"
   }
 
@@ -30,7 +30,7 @@ internal object PerfectDynamicIconValidator {
     if (literalTextColor.matches(value)) return true
     if (!observesDarkMode) return false
     val match = generatedTextColor.matchEntire(value) ?: return false
-    return match.groupValues[1].toInt() <= 255 && match.groupValues[2].toInt() <= 32
+    return match.groupValues[1].toInt() <= 255 && match.groupValues[3].toInt() <= 32
   }
 
   enum class Rendering { QUIET, FANCY, OTHER_PROVIDER_BACKED_FANCY }

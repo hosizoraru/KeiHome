@@ -20,7 +20,7 @@ internal object PerfectCompositeForegroundProof {
    * Restores source-proven RGB while preserving caller alpha. A dynamic text snapshot can
    * additionally recover colored text coverage against its independent smooth plate;
    * otherwise only the explicitly separated foreground is replaced.
-   * Static fallbacks retain the normal pair renderer, including its final dim.
+   * Static fallbacks retain the normal pair renderer.
    * Rejection or cancellation before the final copy leaves [existingNightPixels512] untouched.
    */
   fun repair(
@@ -75,8 +75,9 @@ internal object PerfectCompositeForegroundProof {
       if (!hasForeground) return false
       check()
       val (pairDay, pairNight) = if (nativeNightComposition) {
+        val plan = PerfectDynamicNightRenderer.analyzeGroupBackground(bgBytes, false, check) ?: return false
         val nightBackground = decode(
-          PerfectDynamicNightRenderer.render(bgBytes, true, check) ?: return false,
+          PerfectDynamicNightRenderer.renderWithPlan(bgBytes, true, plan, true, check) ?: return false,
           owned, check) ?: return false
         if (nightBackground.width != background.width || nightBackground.height != background.height) return false
         val clean = cleanTextSnapshot(
@@ -91,7 +92,7 @@ internal object PerfectCompositeForegroundProof {
           return true
         }
         val nightForeground = decode(
-          PerfectDynamicNightRenderer.render(fgBytes, false, check) ?: return false,
+          PerfectDynamicNightRenderer.renderWithPlan(fgBytes, false, plan, true, check) ?: return false,
           owned, check) ?: return false
         if (nightBackground.width != background.width || nightBackground.height != background.height ||
           nightForeground.width != foreground.width || nightForeground.height != foreground.height) return false

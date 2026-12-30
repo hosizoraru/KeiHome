@@ -485,12 +485,25 @@ internal object SurfaceIconSnapshotRenderer {
     if (!dark) return null
     for (folder in listOf("fancy/", "quiet/")) {
       val manifest = readManifest(layerDirectory + folder + "manifest.xml") ?: continue
-      val pair = runCatching { NativeMamlPair.parse(manifest, check) }.getOrNull()
+      val pair = try {
+        NativeMamlPair.parse(manifest, check)
+      } catch (cancelled: java.util.concurrent.CancellationException) {
+        throw cancelled
+      } catch (_: Exception) { null }
       if (pair != null && pair.dark != pair.light) {
         val target = layerDirectory + folder + pair.dark
         if (hasEntry(target)) return InlineLayerDarkSource(target, dimAtRender = false)
       }
-      if (folder == "fancy/" && manifest.toString(Charsets.UTF_8).contains("keihome_night")) {
+      val text = manifest.toString(Charsets.UTF_8)
+      if (folder == "fancy/" && "keihome_night" in text) {
+        val image = Regex("""(?:^|["'])(keihome_night/[A-Za-z0-9_./-]+\.(?:png|webp|jpg))["']""")
+        for (match in image.findAll(text)) {
+          check()
+          val path = match.groupValues[1]
+          if (path.split('/').any { it == ".." || it == "." || it.isEmpty() }) continue
+          val target = layerDirectory + folder + path
+          if (hasEntry(target)) return InlineLayerDarkSource(target, dimAtRender = false)
+        }
         val quiet = "${layerDirectory}quiet/quietImage.png"
         if (hasEntry(quiet)) return InlineLayerDarkSource(quiet, dimAtRender = true)
       }

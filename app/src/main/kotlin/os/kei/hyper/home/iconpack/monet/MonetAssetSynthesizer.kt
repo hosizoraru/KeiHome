@@ -6,6 +6,8 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.ConcurrentHashMap
@@ -39,6 +41,8 @@ internal class MonetAssetSynthesizer(
     val isShieldedOriginal: Boolean,
     val officialTarget: IconPackComponent?,
     val preserveAuthoredShape: Boolean = false,
+    val foregroundLayerInput: LayerInput? = null,
+    val flattenedForegroundPng: ByteArray? = null,
   )
 
   data class SynthesizedIcon(
@@ -100,51 +104,50 @@ internal class MonetAssetSynthesizer(
     context: Context?,
   ): SynthesizedIcon? {
     check()
-    val nativeDay = item.dayLayerInput?.let { compositeLayerBytes(it.rawLayers, it.nativeViewport, wantForeground = true) }
-    val sourceDay = nativeDay?.image ?: item.sourceDay ?: return null
-    val nativeNight = item.nightLayerInput?.let { compositeLayerBytes(it.rawLayers, it.nativeViewport, wantForeground = false) }
-    val sourceNight = nativeNight?.image ?: item.sourceNight ?: sourceDay
-    val day = if (nativeDay != null) sourceDay
-    else ImportedStaticPng.normalizeNearlySquare(sourceDay, check = check) ?: return null
-    val night = if (sourceNight === sourceDay) day
-    else if (nativeNight != null) sourceNight
-    else ImportedStaticPng.normalizeNearlySquare(sourceNight, check = check) ?: return null
-    val size = if (nativeDay != null && nativeDay.daySize in 32..512) nativeDay.daySize
-    else pngSizeOrNull(day) ?: return null
-    if (night !== day && pngSizeOrNull(night) != size) return null
-
-    val pixels = if (nativeDay?.dayPixels != null && nativeDay.daySize == size) {
-      nativeDay.dayPixels
-    } else {
-      val bitmap = BitmapFactory.decodeByteArray(day, 0, day.size) ?: return null
-      try {
-        if (bitmap.width != size || bitmap.height != size) return null
-        IntArray(size * size).also { bitmap.getPixels(it, 0, size, 0, 0, size, size) }
-      } finally {
-        bitmap.recycle()
-      }
+    val clip = if (item.preserveAuthoredShape) null else shape
+    val nativeDay = item.dayLayerInput?.let {
+      compositeLayerBytes(it, clip, wantForeground = true) ?: return null
     }
+    val day = nativeDay?.image ?: ImportedStaticPng.normalizeForMonet(item.sourceDay ?: return null,
+      check = check) ?: return null
+    val size = nativeDay?.daySize ?: pngSizeOrNull(day) ?: return null
+    val night = when {
+      item.nightLayerInput != null ->
+        compositeLayerBytes(item.nightLayerInput, clip, wantForeground = false, targetSize = size)?.image ?: return null
+      item.sourceNight == null || item.sourceNight === item.sourceDay -> day
+      else -> ImportedStaticPng.normalizeMonetNight(item.sourceNight, size, check) ?: return null
+    }
+    val pixels = nativeDay?.dayPixels ?: BitmapFactory.decodeByteArray(day, 0, day.size)?.takePixels(size)
+      ?: return null
 
     val maskAlpha = if (item.preserveAuthoredShape) null else paddingCoverage(size)
     val plateBundle by lazy { buildPlate(pixels, size, maskAlpha) }
-    val officialMask = if (item.isShieldedOriginal && context != null && item.officialTarget != null) {
-      OriginalAppIcons.renderMonochromeMask(context, item.officialTarget, size, dark = false, check = check)
+    val target = item.officialTarget.takeIf { item.isShieldedOriginal }
+    val officialMask = if (context != null && target != null) {
+      OriginalAppIcons.renderMonochromeMask(context, target, size, dark = false,
+        extractMultiColor = true, composite = pixels, check = check)
     } else null
 
     val foreground: IntArray
     val actuallyInset: Boolean
     if (officialMask != null) {
-      foreground = try {
-        IntArray(size * size).also { officialMask.getPixels(it, 0, size, 0, 0, size, size) }
-      } finally {
-        officialMask.recycle()
-      }
+      foreground = officialMask.takePixels(size)
       actuallyInset = false
     } else {
       val platePixels = plateBundle.pixels
-      val extracted = nativeDay?.foreground?.let {
+      val authored = nativeDay?.foreground ?: when {
+        item.foregroundLayerInput != null -> {
+          val input = item.foregroundLayerInput
+          renderForeground(input.rawLayers.drop(1), input.nativeViewport, size, clip)
+        }
+        item.flattenedForegroundPng != null ->
+          renderForeground(listOf(item.flattenedForegroundPng), false, size, clip)
+        else -> null
+      }
+      val extracted = authored?.let {
         GenericMonetMask.layeredForeground(it, pixels, platePixels, size, check)
-      } ?: GenericMonetMask.foreground(pixels, size, platePixels, check) ?: return null
+      } ?: adaptiveMask(context, target, size, clip, pixels, platePixels)
+        ?: GenericMonetMask.foreground(pixels, size, platePixels, check) ?: return null
       foreground = if (insetFullBleed) {
         GenericMonetMask.insetFullBleed(extracted, size, maskAlpha, check)
       } else extracted
@@ -178,16 +181,10 @@ internal class MonetAssetSynthesizer(
       val dayPixels = IntArray(size * size).also { dayBitmap.getPixels(it, 0, size, 0, 0, size, size) }
       val maskAlpha = paddingCoverage(size)
       val plateBundle = buildPlate(dayPixels, size, maskAlpha)
-      val fgBitmap = OriginalAppIcons.renderAdaptiveForeground(context, target, size, dark = false, mask = shape, check = check)
-      val layered = if (fgBitmap != null) {
-        try {
-          val fgPixels = IntArray(size * size).also { fgBitmap.getPixels(it, 0, size, 0, 0, size, size) }
-          GenericMonetMask.layeredForeground(fgPixels, dayPixels, plateBundle.pixels, size, check)
-        } finally {
-          fgBitmap.recycle()
-        }
-      } else null
-      val extracted = layered ?: GenericMonetMask.foreground(dayPixels, size, plateBundle.pixels, check) ?: return null
+      val extracted = OriginalAppIcons.renderMonochromeMask(context, target, size, dark = false,
+        extractMultiColor = true, composite = dayPixels, check = check)?.takePixels(size)
+        ?: adaptiveMask(context, target, size, shape, dayPixels, plateBundle.pixels)
+        ?: GenericMonetMask.foreground(dayPixels, size, plateBundle.pixels, check) ?: return null
       val foreground = if (insetFullBleed) {
         GenericMonetMask.insetFullBleed(extracted, size, maskAlpha, check)
       } else extracted
@@ -272,53 +269,79 @@ internal class MonetAssetSynthesizer(
     return maskPlateCache.putIfAbsent(size, entry) ?: entry
   }
 
-  private fun compositeLayerBytes(
-    rawLayers: List<ByteArray>,
-    nativeViewport: Boolean,
-    wantForeground: Boolean,
-  ): CompositedPair? {
-    if (rawLayers.isEmpty()) return null
-    val layers = ArrayList<Bitmap>(rawLayers.size)
+  private fun Bitmap.takePixels(size: Int): IntArray = try {
+    IntArray(size * size).also { getPixels(it, 0, size, 0, 0, size, size) }
+  } finally { recycle() }
+
+  private fun adaptiveMask(
+    context: Context?, target: IconPackComponent?, size: Int, clip: NativeAdaptiveIconMask?,
+    pixels: IntArray, plate: IntArray,
+  ): IntArray? {
+    if (context == null || target == null) return null
+    val fg = OriginalAppIcons.renderAdaptiveForeground(context, target, size, dark = false,
+      mask = clip, check = check) ?: return null
+    return GenericMonetMask.layeredForeground(fg.takePixels(size), pixels, plate, size, check)
+  }
+
+  private fun decodeLayer(raw: ByteArray): Bitmap? {
+    val png = ImportedStaticPng.normalizeForMonet(raw, check = check) ?: return null
+    return BitmapFactory.decodeByteArray(png, 0, png.size)
+  }
+
+  private fun drawLayers(
+    canvas: Canvas, layers: List<ByteArray>, dest: Rect, paint: Paint,
+  ): Boolean {
+    for (raw in layers) {
+      val bitmap = decodeLayer(raw) ?: return false
+      try { canvas.drawBitmap(bitmap, null, dest, paint) } finally { bitmap.recycle() }
+    }
+    return true
+  }
+
+  private fun renderForeground(
+    layers: List<ByteArray>, nativeViewport: Boolean, size: Int, clip: NativeAdaptiveIconMask?,
+  ): IntArray? {
+    val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     try {
-      for (raw in rawLayers) {
-        val png = ImportedStaticPng.normalizeNearlySquare(raw, check = check) ?: return null
-        layers += BitmapFactory.decodeByteArray(png, 0, png.size) ?: return null
-      }
-      val size = layers.first().width
+      val bounds = Rect(0, 0, size, size)
+      val dest = if (nativeViewport) NativeLayerViewport.bounds(bounds) else bounds
+      if (!drawLayers(Canvas(output), layers, dest, Paint(Paint.FILTER_BITMAP_FLAG))) return null
+      return IconMaskPolicy.clip(output, clip).takePixels(size)
+    } finally { if (!output.isRecycled) output.recycle() }
+  }
+
+  private fun compositeLayerBytes(
+    input: LayerInput, clip: NativeAdaptiveIconMask?, wantForeground: Boolean, targetSize: Int? = null,
+  ): CompositedPair? {
+    val base = decodeLayer(input.rawLayers.first()) ?: return null
+    try {
+      val size = targetSize ?: base.width
       val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
       try {
         val bounds = Rect(0, 0, size, size)
         val canvas = Canvas(output)
-        val drawBounds = if (nativeViewport) NativeLayerViewport.bounds(bounds) else bounds
+        val dest = if (input.nativeViewport) NativeLayerViewport.bounds(bounds) else bounds
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        layers.forEach { check(); canvas.drawBitmap(it, null, drawBounds, paint) }
-        val clipped = IconMaskPolicy.clip(output, shape)
-        var dayPixels: IntArray? = null
-        val image = try {
-          if (wantForeground) {
-            dayPixels = IntArray(size * size).also { clipped.getPixels(it, 0, size, 0, 0, size, size) }
-          }
-          encodePng(clipped)
-        } finally {
-          if (clipped !== output) clipped.recycle()
-        }
-        val foreground = if (wantForeground && layers.size >= 2) {
-          output.eraseColor(0)
-          for (layer in layers.drop(1)) { check(); canvas.drawBitmap(layer, null, drawBounds, paint) }
-          val clippedFg = IconMaskPolicy.clip(output, shape)
+        val upper = input.rawLayers.drop(1)
+        if (!drawLayers(canvas, upper, dest, paint)) return null
+        val foreground = if (wantForeground && upper.isNotEmpty()) {
+          val clipped = IconMaskPolicy.clip(output, clip)
           try {
-            IntArray(size * size).also { clippedFg.getPixels(it, 0, size, 0, 0, size, size) }
-          } finally {
-            if (clippedFg !== output) clippedFg.recycle()
-          }
+            IntArray(size * size).also { clipped.getPixels(it, 0, size, 0, 0, size, size) }
+          } finally { if (clipped !== output) clipped.recycle() }
         } else null
-        return CompositedPair(image, foreground, dayPixels, size)
-      } finally {
-        output.recycle()
-      }
-    } finally {
-      layers.forEach(Bitmap::recycle)
-    }
+        // Place the base behind the captured foreground without decoding the upper layers twice.
+        paint.xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_OVER)
+        canvas.drawBitmap(base, null, dest, paint)
+        val clipped = IconMaskPolicy.clip(output, clip)
+        try {
+          val pixels = if (wantForeground) IntArray(size * size).also {
+            clipped.getPixels(it, 0, size, 0, 0, size, size)
+          } else null
+          return CompositedPair(encodePng(clipped), foreground, pixels, size)
+        } finally { if (clipped !== output) clipped.recycle() }
+      } finally { output.recycle() }
+    } finally { base.recycle() }
   }
 
   private fun encodePng(bitmap: Bitmap): ByteArray {

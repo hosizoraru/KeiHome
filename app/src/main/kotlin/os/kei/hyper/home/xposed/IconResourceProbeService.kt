@@ -23,6 +23,7 @@ import android.util.Log
 import android.util.TypedValue
 import org.xmlpull.v1.XmlPullParser
 import os.kei.hyper.home.iconpack.DrawableViewport
+import os.kei.hyper.home.iconpack.GenericMonetMask
 import java.util.concurrent.Executors
 import java.util.concurrent.ThreadFactory
 
@@ -333,15 +334,7 @@ internal class IconResourceInspector(private val packageManager: PackageManager)
       DrawableViewport.draw(Canvas(bitmap), drawable, Rect(0, 0, ICON_SIZE, ICON_SIZE))
       val pixels = IntArray(ICON_SIZE * ICON_SIZE)
       bitmap.getPixels(pixels, 0, ICON_SIZE, 0, 0, ICON_SIZE, ICON_SIZE)
-      if (MonochromeMaskQuality.isUnusable(pixels, ICON_SIZE, ICON_SIZE,
-          bitmap = MonochromeMaskQuality.containsBitmapDrawable(drawable))) {
-        MonochromeAssessment(
-          status = IconSupportStatus.UNKNOWN,
-          fallbackRecommended = true,
-        )
-      } else {
-        MonochromeAssessment(IconSupportStatus.DETECTED)
-      }
+      assessMonochromePixels(pixels, ICON_SIZE, MonochromeMaskQuality.containsBitmapDrawable(drawable))
     } finally {
       bitmap.recycle()
     }
@@ -352,13 +345,19 @@ internal class IconResourceInspector(private val packageManager: PackageManager)
     IconSupportStatus.UNKNOWN,
   )
 
-  private data class MonochromeAssessment(
+  internal data class MonochromeAssessment(
     val status: IconSupportStatus,
     val fallbackRecommended: Boolean = false,
   )
 
-  private companion object {
-    const val ICON_SIZE = 96
+  companion object {
+    internal fun assessMonochromePixels(pixels: IntArray, size: Int, bitmap: Boolean): MonochromeAssessment =
+      if (MonochromeMaskQuality.isUnusable(pixels, size, size, bitmap) ||
+        GenericMonetMask.isMultiColorArtwork(pixels)
+      ) MonochromeAssessment(IconSupportStatus.UNKNOWN, fallbackRecommended = true)
+      else MonochromeAssessment(IconSupportStatus.DETECTED)
+
+    private const val ICON_SIZE = 96
   }
 }
 

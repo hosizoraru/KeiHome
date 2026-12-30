@@ -6,6 +6,10 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import os.kei.hyper.home.iconpack.IconPackComponent
+import os.kei.hyper.home.iconpack.ImportedStaticPng
+import os.kei.hyper.home.iconpack.NativeIconPngFixtures
+import os.kei.hyper.home.iconpack.NativeMamlPair
+import os.kei.hyper.home.iconpack.pngBytes
 import os.kei.hyper.home.iconpack.PreservedIconResources
 
 class MonetPackPipelineTest {
@@ -126,5 +130,56 @@ class MonetPackPipelineTest {
     // Multi-activity package writes activity-specific names only (no shared bare package name).
     assertEquals(listOf("com.multi.app.First"), planned[1].namesToWrite)
     assertEquals(listOf("com.multi.app.Second"), planned[2].namesToWrite)
+  }
+
+  @Test fun staticPairKeepsItsImagesAndSelectsHighestCompleteForegroundStack() {
+    val name = "com.example.icon"
+    val files = linkedMapOf<String, ByteArray>()
+    val day = NativeIconPngFixtures.rgba(64)
+    val night = NativeIconPngFixtures.rgba(72)
+    files["fancy_icons/$name/day.png"] = day
+    files["fancy_icons/$name/night.png"] = night
+    val read = { path: String, _: Int -> files[path] }
+    for (count in 2..4) {
+      val layers = List(count) { NativeIconPngFixtures.rgba(32 + it) }
+      for ((index, layer) in layers.withIndex()) files["res/drawable-xxhdpi/$name/$index.png"] = layer
+      for (i in 0..1) {
+        files["res/drawable-xhdpi/$name/$i.png"] = day
+        files["nightmode/res/drawable-xhdpi/$name/$i.png"] = night
+        files["res/drawable-xxxhdpi/$name/$i.png"] = if (i == 0) day else byteArrayOf()
+      }
+      val plan = MonetCandidatePlanner.planArchive(files.keys, true,
+        PreservedIconResources(emptySet(), emptyList()), emptySet(), emptyList(), read)
+      assertEquals(count + 4, plan.nativeGroups.getValue(name).size)
+      fun item(pair: NativeMamlPair?) = requireNotNull(PublishedGenericMonet.readArchiveItem(
+        name, pair, emptyList(), plan, files.keys, read, false, true, false, night, {}))
+      val paired = item(NativeMamlPair("day.png", "night.png"))
+      assertTrue(paired.sourceDay === day && paired.sourceNight === night)
+      assertNull(paired.dayLayerInput)
+      val foreground = requireNotNull(paired.foregroundLayerInput)
+      assertEquals(layers, foreground.rawLayers)
+      assertTrue(foreground.nativeViewport)
+      assertTrue(paired.flattenedForegroundPng === night)
+      val native = item(null)
+      assertEquals(layers, native.dayLayerInput!!.rawLayers)
+      assertEquals(listOf(night, night), native.nightLayerInput!!.rawLayers)
+    }
+    assertTrue(MonetCandidatePlanner.nativeStacks(listOf("a/0.png", "a/2.png")).isEmpty())
+    assertTrue(MonetCandidatePlanner.nativeStacks((0..4).map { "a/$it.png" }).isEmpty())
+  }
+
+  @Test fun monetAloneAdmitsOversizedArtworkAndCapsItsOutput() {
+    val large = pngBytes(768, 768, 12, 34, 56)
+    val near = pngBytes(2048, 2046, 12, 34, 56)
+    assertEquals(2048 to 2046, ImportedStaticPng.monetSourceDimensions(near))
+    assertNull(ImportedStaticPng.monetSourceDimensions(pngBytes(2049, 2049, 12, 34, 56)))
+    assertNull(ImportedStaticPng.monetSourceDimensions(pngBytes(640, 643, 12, 34, 56)))
+    assertNull(ImportedStaticPng.sourceDimensions(large))
+    val dimensions = requireNotNull(ImportedStaticPng.monetSourceDimensions(large))
+    assertEquals(768 to 768, dimensions)
+    assertEquals(512, ImportedStaticPng.monetSize(dimensions))
+    val small = NativeIconPngFixtures.rgba(96)
+    assertTrue(small === ImportedStaticPng.normalizeForMonet(small) {})
+    assertNull(ImportedStaticPng.monetSourceDimensions(large, maxSourceSize = 767))
   }
 }

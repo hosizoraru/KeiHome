@@ -89,16 +89,6 @@ internal class MonetResourcePolicy(private val iconTheme: ActiveIconTheme) {
       .groupBy { it.componentName.packageName }
       .mapValues { (_, entries) -> entries.map { it.componentName.className }.toSet() }
     val theme = iconTheme.snapshot(byPackage.keys, components, modEnabled = true)
-    if (!theme.complete) {
-      // A replacing/unreadable theme must not inherit the previous pack's APK-Monet choices.
-      // Keep every icon on the original native source until this inventory can be read again.
-      themeSignature = theme.signature
-      cachedResult = null
-      return byPackage.keys
-    }
-    val sameTheme = theme.signature == themeSignature
-    if (!sameTheme) android.util.Log.i("KeiHomeIconTheme",
-      "Resource inventory complete=${theme.complete} themedPackages=${theme.coveredPackages.size}")
     val sources = applications.map { app ->
       val file = File(app.sourceDir)
       val paths = (listOfNotNull(app.sourceDir, app.publicSourceDir) +
@@ -111,7 +101,7 @@ internal class MonetResourcePolicy(private val iconTheme: ActiveIconTheme) {
     // Keep the original selection when profiles disagree about the source/icon.
     val unambiguous = sources.groupBy(Source::packageName).filterValues { it.size == 1 }.keys
     val representatives: List<ApplicationInfo> = byPackage
-      .filterKeys { it in unambiguous && it !in theme.coveredPackages }
+      .filterKeys { it in unambiguous }
       .values.map { it.first() }
     val sourceByPackage = sources.filter { it.packageName in unambiguous }.associateBy { it.packageName }
     val cacheKey = CacheConfiguration(userId, configuration)
@@ -127,20 +117,24 @@ internal class MonetResourcePolicy(private val iconTheme: ActiveIconTheme) {
     val unchanged = sources.groupBy(Source::packageName)
       .filter { (name, entries) -> previousByPackage[name] == entries }.keys
     val retained = previousDenied.takeIf { userId == previousUserId }.orEmpty()
-    val denied = retainedUnusableMasks(masks, retained, unchanged) + (byPackage.keys - unambiguous)
+    val decision = monetDenials(byPackage.keys, unambiguous, theme.coveredPackages, theme.complete,
+      masks, retained, unchanged)
     // An interrupted probe does not make a known bad mask usable. Retry unknown
     // resources without dropping their last result for the same installed source.
     previousSources = sources
     previousUserId = userId
-    previousDenied = denied
+    previousDenied = decision.uncovered
     themeSignature = theme.signature
     masksCache.record(cacheKey, pending.associate { it.packageName to sourceByPackage.getValue(it.packageName) },
       fresh, SystemClock.elapsedRealtime())
     // The Dart veto selects the launcher's original styled path, preserving theme day/night art.
     // A theme PNG/MAML is not an APK monochrome mask and must not inherit its verdict.
-    val result = denied + theme.coveredPackages
+    val result = decision.all
+    android.util.Log.i("KeiHomeIconTheme",
+      "Resource inventory complete=${theme.complete} themedPackages=${theme.coveredPackages.size} " +
+        "themedWithMonochrome=${theme.coveredPackages.count { it in result }} totalDenied=${result.size}")
     val latestTheme = iconTheme.describe()
-    if (latestTheme.complete && latestTheme.revision == themeDescription.revision &&
+    if (theme.complete && latestTheme.complete && latestTheme.revision == themeDescription.revision &&
       revision.get() == resourceRevision
     ) {
       cachedRevision = resourceRevision
@@ -161,3 +155,19 @@ internal fun retainedUnusableMasks(
   previousDenied.filter { name ->
     name in unchanged && (masks[name] == null || masks[name] == LauncherMaskStatus.UNKNOWN)
   }
+
+internal data class MonetDenials(val uncovered: Set<String>, val all: Set<String>)
+
+internal fun monetDenials(
+  packages: Set<String>, unambiguous: Set<String>, covered: Set<String>, complete: Boolean,
+  masks: Map<String, LauncherMaskStatus>, previousDenied: Set<String>, unchanged: Set<String>,
+): MonetDenials {
+  // Only a proven absence saves a native protocol slot. Theme vetoes never become APK verdicts.
+  val themed = if (complete) covered else packages
+  val uncovered = retainedUnusableMasks(masks, previousDenied, unchanged)
+    .filterTo(hashSetOf()) { it in unambiguous && it !in themed }
+  val all = packages.filterTo(linkedSetOf()) {
+    it !in unambiguous || it in uncovered || (it in themed && masks[it] != LauncherMaskStatus.ABSENT)
+  }
+  return MonetDenials(uncovered, all)
+}

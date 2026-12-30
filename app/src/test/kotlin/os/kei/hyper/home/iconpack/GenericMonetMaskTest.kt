@@ -242,4 +242,118 @@ class GenericMonetMaskTest {
       assertThrows(IllegalArgumentException::class.java) { IconGenerationManifest.decode(missing) }
     }
   }
+
+  @Test fun gradientPlateClearsAtBothEndsAndKeepsTinyMarks() {
+    val size = 512
+    val pixels = IntArray(size * size) { i ->
+      0xff103040.toInt() + ((i % size / 4) shl 16) + ((i / size / 5) shl 8)
+    }
+    for (y in 236..275) for (x in 236..275) pixels[y * size + x] = -1
+    val mask = requireNotNull(GenericMonetMask.foreground(pixels, size))
+    assertEquals(1600, mask.count { it ushr 24 > 200 })
+    assertEquals(1600, mask.count { it ushr 24 > 0 })
+  }
+
+  @Test fun yellowPlatesPreserveBlackStrokeAroundWhiteBody() {
+    for (gradient in listOf(false, true)) {
+      val pixels = IntArray(4096) { i ->
+        val x = i % 64
+        val y = i / 64
+        when {
+          x in 16..47 && y in 16..47 -> -1
+          x in 13..50 && y in 13..50 -> 0xff000000.toInt()
+          else -> 0xffffe000.toInt() - if (gradient) x shl 8 else 0
+        }
+      }
+      val mask = requireNotNull(GenericMonetMask.foreground(pixels, 64))
+      assertEquals(0, mask[0] ushr 24)
+      val stroke = mask[32 * 64 + 14] ushr 24
+      val body = mask[32 * 64 + 32] ushr 24
+      assertTrue("gradient=$gradient stroke=$stroke body=$body", kotlin.math.abs(stroke - body) > 180)
+    }
+  }
+
+  @Test fun splitAndTexturedBordersDoNotBecomeMasks() {
+    val split = IntArray(4096) { if (it % 64 < 32) -1 else 0xff112244.toInt() }
+    assertNull(GenericMonetMask.foreground(split, 64))
+    val random = kotlin.random.Random(42)
+    assertNull(GenericMonetMask.foreground(IntArray(4096) { random.nextInt() or 0xff000000.toInt() }, 64))
+    val curved = IntArray(4096) { i -> 0xff000000.toInt() or ((i % 64 - 32) * (i % 64 - 32) / 5) }
+    assertNull(GenericMonetMask.foreground(curved, 64))
+  }
+
+  @Test fun thinGradientRimCannotTurnAnOtherwiseSolidPlateIntoAMask() {
+    val size = 256
+    val pixels = IntArray(size * size) {
+      val x = it % size
+      val y = it / size
+      if (x == 0 || x == size - 1 || y == 0 || y == size - 1)
+        0xff000000.toInt() or (x shl 16) else 0xffffff00.toInt() or x
+    }
+    assertNull(GenericMonetMask.foreground(pixels, size))
+  }
+
+  @Test fun shadowFloorIsRemovedWithoutLosingSoftEdgesOrAdmittingSolidPlates() {
+    val fg = IntArray(4096) { 0x18000000 }
+    for (y in 16..47) for (x in 16..47) fg[y * 64 + x] = -1
+    fg[15 * 64 + 32] = 0x80000000.toInt()
+    val plate = IntArray(4096) { -1 }
+    val mask = requireNotNull(GenericMonetMask.layeredForeground(fg, plate, 64) {})
+    assertEquals(0, mask[0] ushr 24)
+    assertEquals(114, mask[15 * 64 + 32] ushr 24)
+    assertEquals(255, mask[32 * 64 + 32] ushr 24)
+    assertNull(GenericMonetMask.layeredForeground(IntArray(4096) { 0x18000000 }, plate, 64) {})
+  }
+
+  @Test fun diagonalInkSharesOneComponentWithItsContrastingTip() {
+    val fg = IntArray(4096)
+    for (i in 6..57) fg[i * 65] = if (i < 50) -1 else 0xff000000.toInt()
+    val mask = requireNotNull(GenericMonetMask.layeredForeground(fg, IntArray(4096) { -1 }, 64) {})
+    assertEquals(255, mask[18 * 65] ushr 24)
+    assertEquals(0, mask[54 * 65] ushr 24)
+  }
+
+  @Test fun floatingShapedCutoutCarvesInteriorGlyph() {
+    val size = 64
+    val pixels = IntArray(size * size) { i ->
+      val x = i % size
+      val y = i / size
+      val dx = x - 32
+      val dy = y - 32
+      when {
+        dx * dx + dy * dy > 24 * 24 -> 0
+        x in 27..37 && y in 22..42 -> -1
+        else -> 0xff2060d8.toInt()
+      }
+    }
+    val mask = requireNotNull(GenericMonetMask.foreground(pixels, size))
+    assertEquals(0, mask[0] ushr 24)
+    assertEquals(255, mask[32 * size + 16] ushr 24)
+    assertEquals(0, mask[32 * size + 32] ushr 24)
+  }
+
+  @Test fun fourCornerGradientSquircleClearsAllCornersAndKeepsCenterMark() {
+    val size = 96
+    val pixels = IntArray(size * size) { i ->
+      val x = i % size
+      val y = i / size
+      val corner = (x < 8 || x >= size - 8) && (y < 8 || y >= size - 8)
+      when {
+        corner -> 0
+        x in 36..59 && y in 36..59 -> -1
+        else -> {
+          val u = x.toFloat() / (size - 1)
+          val v = y.toFloat() / (size - 1)
+          val r = (40 + 180 * u * (1f - v) + 90 * v).toInt().coerceIn(0, 255)
+          val g = (50 + 130 * (1f - u) * v + 40 * u).toInt().coerceIn(0, 255)
+          val b = (210 - 150 * u * v).toInt().coerceIn(0, 255)
+          (0xff shl 24) or (r shl 16) or (g shl 8) or b
+        }
+      }
+    }
+    val mask = requireNotNull(GenericMonetMask.foreground(pixels, size))
+    assertEquals(0, mask[12 * size + 12] ushr 24)
+    assertEquals(0, mask[84 * size + 84] ushr 24)
+    assertTrue((mask[48 * size + 48] ushr 24) >= 220)
+  }
 }

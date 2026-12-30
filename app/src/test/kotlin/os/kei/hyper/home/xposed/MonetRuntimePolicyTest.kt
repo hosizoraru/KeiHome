@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import os.kei.hyper.home.iconpack.OriginalAppIcons
 import os.kei.hyper.home.status.NativeRuntimeDiagnostic
 
 class MonetRuntimePolicyTest {
@@ -115,5 +116,36 @@ class MonetRuntimePolicyTest {
     assertFalse(unusable(mask { x, y ->
       if (x in 22..73 && y in 22..73) 0xff000000.toInt() or ((x + y) % 16) else 0
     }))
+  }
+
+  @Test fun onlyProvenAbsencesAreOmittedFromThemeVetoes() {
+    val absent = (0..600).associate { "app.$it" to LauncherMaskStatus.ABSENT }
+    val masks = absent + mapOf("good" to LauncherMaskStatus.USABLE, "bad" to LauncherMaskStatus.UNUSABLE,
+      "unknown" to LauncherMaskStatus.UNKNOWN)
+    val packages = masks.keys + "missing" + "ambiguous"
+    val expected = setOf("good", "bad", "unknown", "missing", "ambiguous")
+    fun decide(complete: Boolean, covered: Set<String>) = monetDenials(packages, packages - "ambiguous",
+      covered, complete, masks, emptySet(), packages)
+    assertEquals(expected, decide(true, packages).all)
+    assertEquals(expected, decide(false, emptySet()).all)
+    val first = decide(true, setOf("good"))
+    assertEquals(setOf("bad"), first.uncovered)
+    val interrupted = monetDenials(packages, packages - "ambiguous", emptySet(), true,
+      emptyMap(), first.uncovered, packages)
+    assertEquals(setOf("bad", "ambiguous"), interrupted.all)
+  }
+
+  @Test fun coloredMonochromeIsVetoedForLauncherButExtractableForPublication() {
+    val pixels = IntArray(64 * 64)
+    for (y in 12..51) for (x in 12..51) pixels[y * 64 + x] =
+      if (x in 22..41 && y in 26..37) -1 else 0xff00c080.toInt()
+    val assessment = IconResourceInspector.assessMonochromePixels(pixels, 64, bitmap = false)
+    assertEquals(IconSupportStatus.UNKNOWN, assessment.status)
+    assertTrue(assessment.fallbackRecommended)
+    assertNull(OriginalAppIcons.monochromePixels(pixels, 64, bitmap = false))
+    val mask = requireNotNull(OriginalAppIcons.monochromePixels(pixels, 64, bitmap = false,
+      extractMultiColor = true, composite = pixels))
+    assertEquals(255, mask[16 * 64 + 16] ushr 24)
+    assertEquals(0, mask[32 * 64 + 32] ushr 24)
   }
 }

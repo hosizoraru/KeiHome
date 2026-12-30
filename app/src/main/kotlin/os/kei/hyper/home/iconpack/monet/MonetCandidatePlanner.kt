@@ -13,7 +13,19 @@ import os.kei.hyper.home.iconpack.validNativeIconName
  * and uncovered installed-app alias ownership from Android Bitmap rasterization.
  */
 internal object MonetCandidatePlanner {
-  private val FLAT_DRAWABLE_PATTERN = Regex("res/drawable(?:-[A-Za-z0-9]+)*/([^/]+)\\.png")
+  internal val FLAT_DRAWABLE_PATTERN = Regex("res/drawable(?:-[A-Za-z0-9]+)*/([^/]+)\\.png")
+
+  private val densities = listOf("xxxhdpi", "xxhdpi", "xhdpi")
+  private val STATIC_LAYER = Regex("""(nightmode/)?res/drawable-x{1,3}hdpi/([^/]+)/[^/]+""")
+
+  // Keep all paths in the plan for replacement, but never mix densities in one stack.
+  fun nativeStacks(paths: List<String>): List<List<String>> =
+    paths.groupBy { it.substringBeforeLast('/') }.entries
+      .sortedBy { densities.indexOf(it.key.substringAfter("drawable-").substringBefore('/')) }
+      .mapNotNull { (root, files) ->
+        if (files.size !in 2..4) return@mapNotNull null
+        files.indices.map { "$root/$it.png" }.takeIf { files.containsAll(it) }
+      }
 
   val LIVE_DYNAMIC_PREFIXES = listOf(
     "com.android.deskclock",
@@ -73,12 +85,13 @@ internal object MonetCandidatePlanner {
     val animatingGroups = paths.filter {
       it.startsWith("layer_animating_icons/") || it.startsWith("nightmode/layer_animating_icons/")
     }.groupBy { it.removePrefix("nightmode/").split('/', limit = 3)[1] }
-    val nativeGroups = paths.filter {
-      it.startsWith("res/drawable-xxhdpi/") && !it.endsWith('/') && it.count { c -> c == '/' } == 3
-    }.groupBy { it.split('/')[2] }
-    val nightGroups = paths.filter {
-      it.startsWith("nightmode/res/drawable-xxhdpi/") && !it.endsWith('/') && it.count { c -> c == '/' } == 4
-    }.groupBy { it.split('/')[3] }
+    val nativeGroups = mutableMapOf<String, MutableList<String>>()
+    val nightGroups = mutableMapOf<String, MutableList<String>>()
+    for (path in paths) {
+      val match = STATIC_LAYER.matchEntire(path) ?: continue
+      val groups = if (match.groupValues[1].isEmpty()) nativeGroups else nightGroups
+      groups.getOrPut(match.groupValues[2]) { mutableListOf() }.add(path)
+    }
 
     val protectedNames = hashSetOf<String>()
     for (path in paths) {

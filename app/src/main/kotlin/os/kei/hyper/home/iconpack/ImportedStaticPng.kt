@@ -24,8 +24,30 @@ internal object ImportedStaticPng {
   fun normalizeNearlySquare(bytes: ByteArray, maxDelta: Int = 2, check: () -> Unit): ByteArray? {
     check()
     val dimensions = sourceDimensions(bytes, maxDelta, check) ?: return null
-    val size = maxOf(dimensions.first, dimensions.second)
-    if (dimensions.first == dimensions.second) {
+    return normalizeSquare(bytes, dimensions, maxOf(dimensions.first, dimensions.second), check)
+  }
+
+  fun normalizeForMonet(
+    bytes: ByteArray, maxDelta: Int = 2, maxSourceSize: Int = 2048, targetMaxSize: Int = 512,
+    check: () -> Unit,
+  ): ByteArray? {
+    check()
+    val dimensions = monetSourceDimensions(bytes, maxDelta, maxSourceSize, check) ?: return null
+    return normalizeSquare(bytes, dimensions, monetSize(dimensions, targetMaxSize), check)
+  }
+
+  fun normalizeMonetNight(bytes: ByteArray, daySize: Int, check: () -> Unit): ByteArray? {
+    val dimensions = monetSourceDimensions(bytes, check = check) ?: return null
+    return normalizeSquare(bytes, dimensions, daySize, check)
+  }
+
+  internal fun monetSize(dimensions: Pair<Int, Int>, targetMaxSize: Int = 512): Int =
+    minOf(maxOf(dimensions.first, dimensions.second), targetMaxSize, 512)
+
+  private fun normalizeSquare(
+    bytes: ByteArray, dimensions: Pair<Int, Int>, size: Int, check: () -> Unit,
+  ): ByteArray? {
+    if (dimensions.first == size && dimensions.second == size) {
       try {
         if (GeneratedIconPng.squareSize(bytes) == size) return bytes
       } catch (_: IllegalArgumentException) { }
@@ -59,7 +81,12 @@ internal object ImportedStaticPng {
   fun sourceSize(bytes: ByteArray, check: () -> Unit = {}): Int? =
     sourceDimensions(bytes, maxDelta = 0, check = check)?.first
 
-  internal fun sourceDimensions(bytes: ByteArray, maxDelta: Int = 0, check: () -> Unit = {}): Pair<Int, Int>? {
+  internal fun sourceDimensions(bytes: ByteArray, maxDelta: Int = 0, check: () -> Unit = {}): Pair<Int, Int>? =
+    monetSourceDimensions(bytes, maxDelta, maxSourceSize = 512, check = check)
+
+  internal fun monetSourceDimensions(
+    bytes: ByteArray, maxDelta: Int = 2, maxSourceSize: Int = 2048, check: () -> Unit = {},
+  ): Pair<Int, Int>? {
     if (bytes.size !in 57..4 * 1024 * 1024) return null
     val input = DataInputStream(ByteArrayInputStream(bytes))
     try {
@@ -88,7 +115,8 @@ internal object ImportedStaticPng {
             val header = DataInputStream(ByteArrayInputStream(data))
             val width = header.readInt()
             val height = header.readInt()
-            if (width !in 32..512 || height !in 32..512 || kotlin.math.abs(width - height) > maxDelta) return null
+            if (width !in 32..maxSourceSize || height !in 32..maxSourceSize ||
+              kotlin.math.abs(width - height) > maxDelta) return null
             dimensions = width to height
           }
           "IDAT" -> pixels = true

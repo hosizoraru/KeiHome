@@ -127,6 +127,7 @@ internal object PublishedGenericMonet {
     context: Context? = null,
     dimmedAnimatingNames: Set<String> = emptySet(),
     shapedNames: Set<String> = emptySet(),
+    flattenedForegrounds: Map<String, ByteArray> = emptyMap(),
     onProgress: (Int, Int) -> Unit = { _, _ -> },
     onReplaced: (Collection<String>, Set<String>) -> Unit = { _, _ -> },
     check: () -> Unit = {},
@@ -147,36 +148,6 @@ internal object PublishedGenericMonet {
     val shape = if (hasLegacyStyle) null
     else IconMaskPolicy.fromConfig(shapeConfig)
     val synthesizer = MonetAssetSynthesizer(shape, check)
-
-    fun readLayerBytes(layerPaths: List<String>, nativeViewport: Boolean): MonetAssetSynthesizer.LayerInput? {
-      if (layerPaths.isEmpty()) return null
-      val raw = ArrayList<ByteArray>(layerPaths.size)
-      for (layerPath in layerPaths) {
-        val bytes = read(layerPath, MAX_IMAGE) ?: return null
-        if (ImportedStaticPng.sourceDimensions(bytes, maxDelta = 2, check = check) == null) return null
-        raw += bytes
-      }
-      return MonetAssetSynthesizer.LayerInput(raw, nativeViewport)
-    }
-
-    fun readNativePairInput(name: String, prefix: String): MonetAssetSynthesizer.LayerInput? =
-      readLayerBytes((0..1).map { "${prefix}res/drawable-xxhdpi/$name/$it.png" }, nativeViewport = true)
-
-    fun readAnimatingQuietInput(name: String, prefix: String): MonetAssetSynthesizer.LayerInput? {
-      val base = "${prefix}layer_animating_icons/$name/"
-      val config = read(base + "config.xml", 64 * 1024) ?: return null
-      val availableLayers = (0 until NativeLayerConfig.MAX_LAYERS)
-        .map(Int::toString).filterTo(linkedSetOf()) { layer ->
-          "$base$layer/quiet/quietImage.png" in paths || "$base$layer/fancy/manifest.xml" in paths
-        }
-      val layerConfig = try {
-        NativeLayerConfig.parse(config, IconPackLimits(maxXmlBytes = 64 * 1024), check, availableLayers)
-      } catch (_: IconPackException) { null } ?: return null
-      for (quiet in layerConfig.quietSnapshots(base) { it in paths }) {
-        readLayerBytes(quiet.paths, nativeViewport = quiet.nativeLayers)?.let { return it }
-      }
-      return null
-    }
 
     val writtenPackageRoots = hashSetOf<String>()
     val pairTemplates = linkedMapOf<TemplateKey, NativeMamlPair?>()
@@ -251,57 +222,11 @@ internal object PublishedGenericMonet {
             onProgress(++processed, candidateList.size)
             continue
           }
-          val path = variants.sorted().firstOrNull { "xxhdpi" in it } ?: variants.sorted().firstOrNull()
-          val useNativePair = pair == null && name in plan.nativeGroups &&
-            plan.nativeGroups[name]!!.toSet() == (0..1).map { "res/drawable-xxhdpi/$name/$it.png" }.toSet()
-          if (pair == null && name in plan.nativeGroups && !useNativePair) {
-            onProgress(++processed, candidateList.size)
-            continue
-          }
-          if (pair == null && plan.nightGroups[name]?.any {
-              it !in (0..1).map { index -> "nightmode/res/drawable-xxhdpi/$name/$index.png" }
-            } == true) {
-            onProgress(++processed, candidateList.size)
-            continue
-          }
-          val dayLayerInput = when {
-            useNativePair -> readNativePairInput(name, "") ?: run {
-              onProgress(++processed, candidateList.size)
-              continue
-            }
-            pair == null && name in plan.staticAnimatingNames -> readAnimatingQuietInput(name, "")
-            else -> null
-          }
-          val sourceDay = if (dayLayerInput != null) null else {
-            read(pair?.let { root + it.light } ?: path ?: run {
-              onProgress(++processed, candidateList.size)
-              continue
-            }, MAX_IMAGE) ?: run {
-              onProgress(++processed, candidateList.size)
-              continue
-            }
-          }
-          val nightPath = pair?.let { root + it.dark } ?: path?.let { "nightmode/$it" }
-          val nightLayerInput = when {
-            pair == null && name in plan.nightGroups -> readNativePairInput(name, "nightmode/")
-            pair == null && name in plan.staticAnimatingNames -> readAnimatingQuietInput(name, "nightmode/")
-              ?: if (name in dimmedAnimatingNames) dayLayerInput?.copy(
-                rawLayers = dayLayerInput.rawLayers.map { PublishedDarkIconDimming.dimPngBytes(it) },
-              ) else null
-            else -> null
-          }
-          val sourceNight = if (nightLayerInput != null) null else nightPath?.let { read(it, MAX_IMAGE) }
-          val isShieldedOriginal = name in shieldedOriginalNames
-          batchItems += MonetAssetSynthesizer.ArchiveWorkItem(
-            name = name,
-            sourceDay = sourceDay,
-            sourceNight = sourceNight,
-            dayLayerInput = dayLayerInput,
-            nightLayerInput = nightLayerInput,
-            isShieldedOriginal = isShieldedOriginal,
-            officialTarget = if (isShieldedOriginal) plan.targetByName[name] else null,
-            preserveAuthoredShape = name in shapedNames,
-          )
+          val item = readArchiveItem(name, pair, variants, plan, paths, read,
+            name in shieldedOriginalNames, name in shapedNames, name in dimmedAnimatingNames,
+            flattenedForegrounds[name], check)
+          if (item == null) onProgress(++processed, candidateList.size)
+          else batchItems += item
         }
 
         val results: List<MonetAssetSynthesizer.SynthesizedIcon?> = if (pool != null && batchItems.size > 1) {
@@ -403,6 +328,78 @@ internal object PublishedGenericMonet {
     }
     onProgress(candidateList.size, candidateList.size)
     return modified
+  }
+
+  internal fun readArchiveItem(
+    name: String, pair: NativeMamlPair?, variants: List<String>, plan: MonetCandidatePlanner.ArchivePlan,
+    paths: Set<String>, read: (String, Int) -> ByteArray?, isShieldedOriginal: Boolean,
+    preserveAuthoredShape: Boolean, dimmed: Boolean, flattenedForegroundPng: ByteArray?, check: () -> Unit,
+  ): MonetAssetSynthesizer.ArchiveWorkItem? {
+    fun readLayerBytes(layerPaths: List<String>, nativeViewport: Boolean): MonetAssetSynthesizer.LayerInput? {
+      if (layerPaths.isEmpty()) return null
+      val raw = ArrayList<ByteArray>(layerPaths.size)
+      for (layerPath in layerPaths) {
+        val bytes = read(layerPath, MAX_IMAGE) ?: return null
+        if (ImportedStaticPng.monetSourceDimensions(bytes, maxDelta = 2, check = check) == null) return null
+        raw += bytes
+      }
+      return MonetAssetSynthesizer.LayerInput(raw, nativeViewport)
+    }
+
+    fun readNativeLayers(paths: List<String>) = MonetCandidatePlanner.nativeStacks(paths)
+      .firstNotNullOfOrNull { readLayerBytes(it, nativeViewport = true) }
+
+    fun readAnimatingQuietInput(name: String, prefix: String): MonetAssetSynthesizer.LayerInput? {
+      val base = "${prefix}layer_animating_icons/$name/"
+      val config = read(base + "config.xml", 64 * 1024) ?: return null
+      val availableLayers = (0 until NativeLayerConfig.MAX_LAYERS)
+        .map(Int::toString).filterTo(linkedSetOf()) { layer ->
+          "$base$layer/quiet/quietImage.png" in paths || "$base$layer/fancy/manifest.xml" in paths
+        }
+      val layerConfig = try {
+        NativeLayerConfig.parse(config, IconPackLimits(maxXmlBytes = 64 * 1024), check, availableLayers)
+      } catch (_: IconPackException) { null } ?: return null
+      for (quiet in layerConfig.quietSnapshots(base) { it in paths }) {
+        readLayerBytes(quiet.paths, nativeViewport = quiet.nativeLayers)?.let { return it }
+      }
+      return null
+    }
+
+    val root = "fancy_icons/$name/"
+    val path = variants.sorted().firstOrNull { "xxhdpi" in it } ?: variants.minOrNull()
+    val native = plan.nativeGroups[name]?.let(::readNativeLayers)
+    if (pair == null && name in plan.nativeGroups && native == null) return null
+    val dayLayers = when {
+      pair != null -> null
+      native != null -> native
+      name in plan.staticAnimatingNames -> readAnimatingQuietInput(name, "")
+      else -> null
+    }
+    val day = if (dayLayers != null) null else
+      read(pair?.let { root + it.light } ?: path ?: return null, MAX_IMAGE) ?: return null
+    val nightLayers = when {
+      pair != null -> null
+      name in plan.nightGroups -> readNativeLayers(plan.nightGroups.getValue(name)) ?: return null
+      name in plan.staticAnimatingNames -> readAnimatingQuietInput(name, "nightmode/")
+        ?: if (dimmed) dayLayers?.copy(
+          rawLayers = dayLayers.rawLayers.map { PublishedDarkIconDimming.dimPngBytes(it) },
+        ) else null
+      else -> null
+    }
+    val night = when {
+      nightLayers != null -> null
+      pair != null -> read(root + pair.dark, MAX_IMAGE) ?: return null
+      else -> path?.let { read("nightmode/$it", MAX_IMAGE) }
+    }
+    return MonetAssetSynthesizer.ArchiveWorkItem(
+      name = name, sourceDay = day, sourceNight = night,
+      dayLayerInput = dayLayers, nightLayerInput = nightLayers,
+      foregroundLayerInput = if (pair != null) native else null,
+      flattenedForegroundPng = flattenedForegroundPng,
+      isShieldedOriginal = isShieldedOriginal,
+      officialTarget = if (isShieldedOriginal) plan.targetByName[name] else null,
+      preserveAuthoredShape = preserveAuthoredShape,
+    )
   }
 
   /**

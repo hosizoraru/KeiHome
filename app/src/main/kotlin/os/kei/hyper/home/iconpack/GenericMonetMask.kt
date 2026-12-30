@@ -89,6 +89,7 @@ internal object GenericMonetMask {
         (alpha shl 24) or 0x00ffffff
       }
     }
+    val band = size / 8 + 1
     val border = IntArray(4096)
     var borderCount = 0
     fun bucket(c: Int) = ((c ushr 20 and 15) shl 8) or
@@ -99,8 +100,7 @@ internal object GenericMonetMask {
       for (x in 0 until size) {
         val c = pixels[y * size + x]
         if (c ushr 24 < 32) transparent++
-        if ((x < size / 8 + 1 || x >= size - size / 8 - 1 ||
-            y < size / 8 + 1 || y >= size - size / 8 - 1) && c ushr 24 >= 224) {
+        if ((x < band || x >= size - band || y < band || y >= size - band) && c ushr 24 >= 224) {
           border[bucket(c)]++
           borderCount++
         }
@@ -110,33 +110,282 @@ internal object GenericMonetMask {
     val cutout = borderCount == 0 && transparent > pixels.size / 4
     val dominant = border.indices.maxBy { border[it] }
     if (!cutout && borderCount == 0) return null
+    val effectivePlate = plate ?: background(pixels, size, check)
+    if (cutout) {
+      if (pixels.none { it ushr 24 >= 32 }) return null
+      layeredForeground(pixels, composite = null, plate = IntArray(pixels.size) { -1 }, size = size, check = check)
+        ?.let { return clipToPlate(it, effectivePlate) }
+      return IntArray(pixels.size) { effectivePlate[it] or 0xffffff }
+    }
+    // Floating shaped icons (e.g. circles, padlocks, folders, shields on transparent canvas)
+    // graze the outer band slightly yet have no rectangular plate; extract internal details directly.
+    if (transparent * 5 > pixels.size && borderCount * 10 < pixels.size) {
+      layeredForeground(pixels, composite = null, plate = IntArray(pixels.size) { -1 }, size = size, check = check)
+        ?.let { return clipToPlate(it, effectivePlate) }
+    }
     val br = (dominant ushr 8 and 15) * 17
     val bg = (dominant ushr 4 and 15) * 17
     val bb = (dominant and 15) * 17
     val contrasts = IntArray(pixels.size)
     val histogram = IntArray(256)
+    var uniform = 0
     for (y in 0 until size) {
       check()
       for (x in 0 until size) {
         val i = y * size + x
         val c = pixels[i]
-        val contrast = max(abs((c ushr 16 and 255) - br),
-          max(abs((c ushr 8 and 255) - bg), abs((c and 255) - bb)))
+        val contrast = distance(c, br, bg, bb)
         contrasts[i] = contrast
         if (c ushr 24 >= 32) histogram[contrast]++
+        if (contrast <= 20 && c ushr 24 >= 224 &&
+          (x < band || x >= size - band || y < band || y >= size - band)) uniform++
       }
     }
-    var remaining = histogram.sum() / 50
+    val smooth = uniform * 100 < borderCount * 92
+    var usedSmooth = false
+    var floor = 12
+    if (smooth) {
+      val plane = smoothPlate(pixels, size, hasTransparent = transparent > 0, check = check)
+      if (plane != null) {
+        usedSmooth = true
+        floor = plane.noise
+        histogram.fill(0)
+        for (i in pixels.indices) {
+          if (i % size == 0) check()
+          contrasts[i] = plane.distance(pixels[i], i % size, i / size)
+          if (pixels[i] ushr 24 >= 32) histogram[contrasts[i]]++
+        }
+      } else if (uniform * 100 < borderCount * 65) {
+        // Reject split panels, photos, and unmodeled multi-color borders rather than producing blobs.
+        return null
+      }
+    }
+
+    // Trim outliers relative to the mark, not the entire canvas.
+    var remaining = (24..255).sumOf { histogram[it] } / 50
     var peak = 255
     while (peak > 0 && remaining >= histogram[peak]) remaining -= histogram[peak--]
-    if (!cutout && peak < 24) return null // A uniform plate has no recoverable mark.
-    val effectivePlate = plate ?: background(pixels, size, check)
-    return IntArray(pixels.size) { i ->
-      val alpha = effectivePlate[i] ushr 24
-      val mask = if (cutout) alpha else
-        (alpha * ((contrasts[i] - 12).toFloat() / (peak - 12)).coerceIn(0f, 1f)).roundToInt()
-      (mask shl 24) or 0x00ffffff
+    if (peak < 24 || peak <= floor) return null
+    val extracted = contrasts
+    for (i in pixels.indices) {
+      if (i % size == 0) check()
+      val alpha = if (pixels[i] ushr 24 == 0) 0 else
+        ((contrasts[i] - floor) * 255 / (peak - floor)).coerceIn(0, 255)
+      extracted[i] = (alpha shl 24) or (pixels[i] and 0xffffff)
     }
+    if (usedSmooth || isMultiColorArtwork(extracted)) {
+      layeredForeground(extracted, pixels, effectivePlate, size, check)?.let { return it }
+    }
+    var interior = 0
+    var solid = 0
+    var clear = 0
+    for (i in extracted.indices) {
+      val a = effectivePlate[i] ushr 24
+      val mask = (a * (extracted[i] ushr 24) + 127) / 255
+      if (a >= 224) {
+        interior++
+        if (mask >= 200) solid++
+        if (mask <= 32) clear++
+      }
+      extracted[i] = (mask shl 24) or 0xffffff
+    }
+    if (solid * 100 > interior * 92 && clear * 100 < interior * 4) return null
+    return extracted
+  }
+
+  private fun clipToPlate(mask: IntArray, plate: IntArray): IntArray =
+    IntArray(mask.size) { i ->
+      val a = minOf(mask[i] ushr 24, plate[i] ushr 24)
+      (a shl 24) or 0x00ffffff
+    }
+
+  private fun distance(pixel: Int, r: Int, g: Int, b: Int) =
+    maxOf(abs((pixel ushr 16 and 255) - r), abs((pixel ushr 8 and 255) - g), abs((pixel and 255) - b))
+
+  private fun percentile(histogram: IntArray, count: Int, percent: Int): Int {
+    var left = (count * percent + 99) / 100
+    for (i in histogram.indices) {
+      left -= histogram[i]
+      if (left <= 0) return i
+    }
+    return histogram.lastIndex
+  }
+
+  private class QuadChannel(private val c: DoubleArray) {
+    fun at(u: Double, v: Double): Int =
+      (c[0] + c[1] * u + c[2] * v + c[3] * u * u + c[4] * u * v + c[5] * v * v)
+        .roundToInt().coerceIn(0, 255)
+  }
+
+  private class SmoothPlate(
+    private val r: QuadChannel,
+    private val g: QuadChannel,
+    private val b: QuadChannel,
+    private val scale: Double,
+  ) {
+    var noise = 12
+    fun distance(pixel: Int, x: Int, y: Int): Int {
+      val u = x * scale - 1.0
+      val v = y * scale - 1.0
+      return distance(pixel, r.at(u, v), g.at(u, v), b.at(u, v))
+    }
+  }
+
+  private fun solveQuadraticChannels(
+    sample: IntArray, queue: IntArray, count: Int, side: Int, coord: IntArray, size: Int, check: () -> Unit,
+  ): SmoothPlate? {
+    val scale = 2.0 / max(1, size - 1)
+    val a = Array(6) { DoubleArray(6) }
+    val rhs = Array(6) { DoubleArray(3) }
+    val f = DoubleArray(6)
+    f[0] = 1.0
+    for (k in 0 until count) {
+      if (k % 1024 == 0) check()
+      val i = queue[k]
+      val u = coord[i % side] * scale - 1.0
+      val v = coord[i / side] * scale - 1.0
+      f[1] = u; f[2] = v; f[3] = u * u; f[4] = u * v; f[5] = v * v
+      val px = sample[i]
+      val rVal = (px ushr 16 and 255).toDouble()
+      val gVal = (px ushr 8 and 255).toDouble()
+      val bVal = (px and 255).toDouble()
+      for (row in 0 until 6) {
+        val fr = f[row]
+        for (col in row until 6) a[row][col] += fr * f[col]
+        rhs[row][0] += fr * rVal
+        rhs[row][1] += fr * gVal
+        rhs[row][2] += fr * bVal
+      }
+    }
+    for (row in 0 until 6) for (col in 0 until row) a[row][col] = a[col][row]
+    // Try full 6-term quadratic fit; fall back to 3-term linear fit if rank-deficient.
+    val coefs = solveLinearSystem(a, rhs, 6) ?: solveLinearSystem(a, rhs, 3)?.let { lin ->
+      Array(3) { ch -> DoubleArray(6) { j -> if (j < 3) lin[ch][j] else 0.0 } }
+    } ?: return null
+    return SmoothPlate(QuadChannel(coefs[0]), QuadChannel(coefs[1]), QuadChannel(coefs[2]), scale)
+  }
+
+  private fun solveLinearSystem(matrix: Array<DoubleArray>, rhs: Array<DoubleArray>, n: Int): Array<DoubleArray>? {
+    val m = Array(n) { r ->
+      DoubleArray(n + 3) { c -> if (c < n) matrix[r][c] else rhs[r][c - n] }
+    }
+    for (col in 0 until n) {
+      var pivot = col
+      var best = abs(m[col][col])
+      for (r in col + 1 until n) {
+        val cand = abs(m[r][col])
+        if (cand > best) { best = cand; pivot = r }
+      }
+      if (best < 1e-10) return null
+      if (pivot != col) {
+        val tmp = m[col]; m[col] = m[pivot]; m[pivot] = tmp
+      }
+      val div = m[col][col]
+      for (j in col until n + 3) m[col][j] /= div
+      for (r in 0 until n) {
+        if (r == col) continue
+        val factor = m[r][col]
+        if (factor == 0.0) continue
+        for (j in col until n + 3) m[r][j] -= factor * m[col][j]
+      }
+    }
+    return Array(3) { ch -> DoubleArray(n) { r -> m[r][n + ch] } }
+  }
+
+  private fun smoothPlate(pixels: IntArray, size: Int, hasTransparent: Boolean, check: () -> Unit): SmoothPlate? {
+    val side = min(size, 128)
+    val coord = IntArray(side) { it * (size - 1) / max(1, side - 1) }
+    val sample = IntArray(side * side) { pixels[coord[it / side] * size + coord[it % side]] }
+    val rimDepth = if (hasTransparent) (side / 48).coerceIn(1, 3) else 0
+    val outerDist = IntArray(sample.size) { -1 }
+    val rimQueue = IntArray(sample.size)
+    var rimTail = 0
+    for (i in sample.indices) {
+      if (sample[i] ushr 24 < 224) continue
+      val x = i % side
+      if (x == 0 || x == side - 1 || i < side || i >= sample.size - side ||
+        sample[i - 1] ushr 24 < 224 || sample[i + 1] ushr 24 < 224 ||
+        sample[i - side] ushr 24 < 224 || sample[i + side] ushr 24 < 224) {
+        outerDist[i] = 0
+        rimQueue[rimTail++] = i
+      }
+    }
+    var rHead = 0
+    while (rHead < rimTail) {
+      if (rHead % 512 == 0) check()
+      val i = rimQueue[rHead++]
+      val d = outerDist[i]
+      if (d >= rimDepth) continue
+      val x = i % side
+      fun step(j: Int) {
+        if (sample[j] ushr 24 >= 224 && outerDist[j] < 0) {
+          outerDist[j] = d + 1
+          rimQueue[rimTail++] = j
+        }
+      }
+      if (x > 0) step(i - 1)
+      if (x < side - 1) step(i + 1)
+      if (i >= side) step(i - side)
+      if (i + side < sample.size) step(i + side)
+    }
+    val ring = BooleanArray(sample.size)
+    var rim = 0
+    for (k in 0 until rimTail) {
+      val i = rimQueue[k]
+      if (outerDist[i] == rimDepth) {
+        ring[i] = true
+        rim++
+      }
+    }
+    if (rim == 0) {
+      for (k in 0 until rimTail) {
+        val i = rimQueue[k]
+        if (outerDist[i] == 0) {
+          ring[i] = true
+          rim++
+        }
+      }
+    }
+    if (rim == 0) return null
+    // A single smooth region must account for the inset rim, even on a rounded plate.
+    val seen = BooleanArray(sample.size)
+    val queue = IntArray(sample.size)
+    for (seed in sample.indices) {
+      if (!ring[seed] || seen[seed]) continue
+      var head = 0
+      var count = 1
+      var coverage = 0
+      queue[0] = seed
+      seen[seed] = true
+      while (head < count) {
+        if (head % 256 == 0) check()
+        val i = queue[head++]
+        if (ring[i]) coverage++
+        val c = sample[i]
+        fun visit(j: Int) {
+          if (seen[j] || sample[j] ushr 24 < 224 || (rimDepth > 0 && outerDist[j] in 0 until rimDepth) ||
+            distance(sample[j], c ushr 16 and 255, c ushr 8 and 255, c and 255) > 6) return
+          seen[j] = true
+          queue[count++] = j
+        }
+        if (i % side > 0) visit(i - 1)
+        if (i % side < side - 1) visit(i + 1)
+        if (i >= side) visit(i - side)
+        if (i + side < sample.size) visit(i + side)
+      }
+      if (coverage * 10 < rim * 7) continue
+
+      val plate = solveQuadraticChannels(sample, queue, count, side, coord, size, check) ?: return null
+      val residuals = IntArray(256)
+      for (k in 0 until count) {
+        val i = queue[k]
+        residuals[plate.distance(sample[i], coord[i % side], coord[i / side])]++
+      }
+      if (percentile(residuals, count, 88) > 18) return null
+      plate.noise = percentile(residuals, count, 92).coerceIn(12, 28)
+      return plate
+    }
+    return null
   }
 
   /**
@@ -163,18 +412,25 @@ internal object GenericMonetMask {
     require(size in 1..512 && foreground.size == size * size && plate.size == foreground.size &&
       (composite == null || composite.size == foreground.size))
     var interior = 0
-    var clear = 0
-    var ink = 0
+    val alphas = IntArray(256)
     for (i in foreground.indices) {
       if (i % size == 0) check()
-      val alpha = foreground[i] ushr 24
       if (plate[i] ushr 24 >= 224) {
         interior++
-        if (alpha <= 8) clear++
-        if (alpha >= 64) ink++
+        alphas[foreground[i] ushr 24]++
       }
     }
-    if (interior == 0 || clear * 10 < interior || ink * 100 < interior) return null
+    if (interior == 0 || (64..255).sumOf { alphas[it] } * 100 < interior) return null
+    val source = if ((0..8).sumOf { alphas[it] } * 10 < interior) {
+      val haze = (0..40).sumOf { alphas[it] }
+      val core = (160..255).sumOf { alphas[it] }
+      if (haze * 100 < interior * 35 || core * 100 !in interior * 5..interior * 88) return null
+      val floor = percentile(alphas, interior, 25).coerceAtMost(40)
+      IntArray(foreground.size) { i ->
+        val alpha = (((foreground[i] ushr 24) - floor) * 255 / (255 - floor)).coerceIn(0, 255)
+        (alpha shl 24) or (foreground[i] and 0xffffff)
+      }
+    } else foreground
 
     // Compute composite border contrast lazily only if a multi-color collage component needs it.
     var bgReady = false
@@ -208,7 +464,7 @@ internal object GenericMonetMask {
       var count = 0
       for (i in src.indices) {
         if (i % size == 0) check()
-        val fgAlpha = foreground[i] ushr 24
+        val fgAlpha = source[i] ushr 24
         if (fgAlpha < 16) continue
         val c = src[i]
         val d = max(abs((c ushr 16 and 255) - br),
@@ -228,7 +484,7 @@ internal object GenericMonetMask {
 
     val n = foreground.size
     val result = IntArray(n) { i ->
-      val a = minOf(foreground[i] ushr 24, plate[i] ushr 24)
+      val a = minOf(source[i] ushr 24, plate[i] ushr 24)
       if (a < 24) (a shl 24) or 0x00ffffff else 0x00ffffff
     }
     val visited = BooleanArray(n)
@@ -239,8 +495,8 @@ internal object GenericMonetMask {
 
     for (start in 0 until n) {
       if (start % size == 0) check()
-      if (visited[start] || (foreground[start] ushr 24) < 24) continue
-      // Connected component BFS (4-neighborhood) over visible foreground pixels.
+      if (visited[start] || (source[start] ushr 24) < 24) continue
+      // Connected component BFS (8-neighborhood) over visible foreground pixels.
       var head = 0
       var tail = 0
       visited[start] = true
@@ -250,37 +506,30 @@ internal object GenericMonetMask {
         if (head and 255 == 0) check()
         val cx = cur % size
         val cy = cur / size
-        if (cx > 0) {
-          val ni = cur - 1
-          if (!visited[ni] && (foreground[ni] ushr 24) >= 24) { visited[ni] = true; queue[tail++] = ni }
-        }
-        if (cx + 1 < size) {
-          val ni = cur + 1
-          if (!visited[ni] && (foreground[ni] ushr 24) >= 24) { visited[ni] = true; queue[tail++] = ni }
-        }
-        if (cy > 0) {
-          val ni = cur - size
-          if (!visited[ni] && (foreground[ni] ushr 24) >= 24) { visited[ni] = true; queue[tail++] = ni }
-        }
-        if (cy + 1 < size) {
-          val ni = cur + size
-          if (!visited[ni] && (foreground[ni] ushr 24) >= 24) { visited[ni] = true; queue[tail++] = ni }
+        for (y in max(0, cy - 1)..min(size - 1, cy + 1)) {
+          for (x in max(0, cx - 1)..min(size - 1, cx + 1)) {
+            val ni = y * size + x
+            if (!visited[ni] && source[ni] ushr 24 >= 24) {
+              visited[ni] = true
+              queue[tail++] = ni
+            }
+          }
         }
       }
 
       // Collect opaque core (fallback to >= 48 alpha for translucent glass icons like SMS).
       var coreThreshold = 192
       var coreCount = 0
-      for (k in 0 until tail) if ((foreground[queue[k]] ushr 24) >= 192) coreCount++
+      for (k in 0 until tail) if ((source[queue[k]] ushr 24) >= 192) coreCount++
       if (coreCount < max(4, tail / 4)) {
         coreThreshold = 48
         coreCount = 0
-        for (k in 0 until tail) if ((foreground[queue[k]] ushr 24) >= 48) coreCount++
+        for (k in 0 until tail) if ((source[queue[k]] ushr 24) >= 48) coreCount++
       }
       if (coreCount == 0) {
         for (k in 0 until tail) {
           val idx = queue[k]
-          result[idx] = (minOf(foreground[idx] ushr 24, plate[idx] ushr 24) shl 24) or 0x00ffffff
+          result[idx] = (minOf(source[idx] ushr 24, plate[idx] ushr 24) shl 24) or 0x00ffffff
         }
         continue
       }
@@ -290,7 +539,7 @@ internal object GenericMonetMask {
       var bestBucket = 0
       var bestBucketCount = 0
       for (k in 0 until tail) {
-        val c = foreground[queue[k]]
+        val c = source[queue[k]]
         if (c ushr 24 < coreThreshold) continue
         val b = ((c ushr 19 and 31) shl 10) or ((c ushr 11 and 31) shl 5) or (c ushr 3 and 31)
         val count = buckets[b] + 1
@@ -308,7 +557,7 @@ internal object GenericMonetMask {
       val db0 = (bestBucket and 31) * 8 + 4
       var sr = 0L; var sg = 0L; var sb = 0L; var sc = 0
       for (k in 0 until tail) {
-        val c = foreground[queue[k]]
+        val c = source[queue[k]]
         if (c ushr 24 < coreThreshold) continue
         val r = c ushr 16 and 255; val g = c ushr 8 and 255; val b = c and 255
         if (max(abs(r - dr0), max(abs(g - dg0), abs(b - db0))) <= 32) {
@@ -322,7 +571,7 @@ internal object GenericMonetMask {
       histogram.fill(0)
       var detailCount = 0
       for (k in 0 until tail) {
-        val c = foreground[queue[k]]
+        val c = source[queue[k]]
         if (c ushr 24 < coreThreshold) continue
         val dist = max(abs((c ushr 16 and 255) - dr),
           max(abs((c ushr 8 and 255) - dg), abs((c and 255) - db)))
@@ -337,7 +586,7 @@ internal object GenericMonetMask {
       if (peak < 48 || detailCount * 100 < coreCount * 3) {
         for (k in 0 until tail) {
           val idx = queue[k]
-          result[idx] = (minOf(foreground[idx] ushr 24, plate[idx] ushr 24) shl 24) or 0x00ffffff
+          result[idx] = (minOf(source[idx] ushr 24, plate[idx] ushr 24) shl 24) or 0x00ffffff
         }
         continue
       }
@@ -351,7 +600,7 @@ internal object GenericMonetMask {
         var cutBestBucket = 0
         var cutBestCount = 0
         for (k in 0 until tail) {
-          val c = foreground[queue[k]]
+          val c = source[queue[k]]
           if (c ushr 24 < coreThreshold) continue
           val r = c ushr 16 and 255; val g = c ushr 8 and 255; val b = c and 255
           if (max(abs(r - dr), max(abs(g - dg), abs(b - db))) < 48) continue
@@ -375,7 +624,7 @@ internal object GenericMonetMask {
           val kb0 = (cutBestBucket and 31) * 8 + 4
           var ksr = 0L; var ksg = 0L; var ksb = 0L; var ksc = 0
           for (k in 0 until tail) {
-            val c = foreground[queue[k]]
+            val c = source[queue[k]]
             if (c ushr 24 < coreThreshold) continue
             val r = c ushr 16 and 255; val g = c ushr 8 and 255; val b = c and 255
             if (max(abs(r - dr), max(abs(g - dg), abs(b - db))) < 48) continue
@@ -388,7 +637,7 @@ internal object GenericMonetMask {
           kb = if (ksc > 0) (ksb / ksc).toInt() else kb0
           var thirdCount = 0
           for (k in 0 until tail) {
-            val c = foreground[queue[k]]
+            val c = source[queue[k]]
             if (c ushr 24 < coreThreshold) continue
             val r = c ushr 16 and 255; val g = c ushr 8 and 255; val b = c and 255
             val dBody = max(abs(r - dr), max(abs(g - dg), abs(b - db)))
@@ -403,7 +652,7 @@ internal object GenericMonetMask {
         val denom = max(36f, (peak - 20).toFloat())
         for (k in 0 until tail) {
           val idx = queue[k]
-          val c = foreground[idx]
+          val c = source[idx]
           val a = minOf(c ushr 24, plate[idx] ushr 24)
           val r = c ushr 16 and 255; val g = c ushr 8 and 255; val b = c and 255
           val dist = max(abs(r - dr), max(abs(g - dg), abs(b - db)))
@@ -429,7 +678,7 @@ internal object GenericMonetMask {
         var bgCore = 0
         for (k in 0 until tail) {
           val idx = queue[k]
-          if ((foreground[idx] ushr 24) >= coreThreshold) {
+          if ((source[idx] ushr 24) >= coreThreshold) {
             histogram[contrasts[idx]]++
             bgCore++
           }
@@ -445,7 +694,7 @@ internal object GenericMonetMask {
             val denom = max(24f, (bgPeak - 12).toFloat())
             for (k in 0 until tail) {
               val idx = queue[k]
-              val a = minOf(foreground[idx] ushr 24, plate[idx] ushr 24)
+              val a = minOf(source[idx] ushr 24, plate[idx] ushr 24)
               val t = ((contrasts[idx] - 12f) / denom).coerceIn(0f, 1f)
               result[idx] = ((a * t).roundToInt() shl 24) or 0x00ffffff
             }
@@ -457,7 +706,7 @@ internal object GenericMonetMask {
         histogram.fill(0)
         var lumCore = 0
         for (k in 0 until tail) {
-          val c = foreground[queue[k]]
+          val c = source[queue[k]]
           if (c ushr 24 >= coreThreshold) {
             val lum = ((c ushr 16 and 255) * 77 + (c ushr 8 and 255) * 150 + (c and 255) * 29) ushr 8
             histogram[lum]++
@@ -473,7 +722,7 @@ internal object GenericMonetMask {
         val span = max(32f, (hi - lo).toFloat())
         for (k in 0 until tail) {
           val idx = queue[k]
-          val c = foreground[idx]
+          val c = source[idx]
           val a = minOf(c ushr 24, plate[idx] ushr 24)
           val lum = ((c ushr 16 and 255) * 77 + (c ushr 8 and 255) * 150 + (c and 255) * 29) ushr 8
           val t = ((lum - lo) / span).coerceIn(0f, 1f)

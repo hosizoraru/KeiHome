@@ -53,13 +53,15 @@ internal object OriginalAppIcons {
     target: IconPackComponent,
     sizePx: Int,
     dark: Boolean = false,
+    extractMultiColor: Boolean = false,
+    composite: IntArray? = null,
     check: () -> Unit = {},
   ): Bitmap? {
     require(sizePx in 1..512)
     check()
     return try {
       val drawable = loadDrawable(context, target, dark) as? AdaptiveIconDrawable ?: return null
-      rasterizeMonochromeMask(drawable.monochrome, sizePx, check)
+      rasterizeMonochromeMask(drawable.monochrome, sizePx, check, extractMultiColor, composite)
     } catch (cancelled: CancellationException) { throw cancelled
     } catch (_: PackageManager.NameNotFoundException) { null
     } catch (_: android.content.res.Resources.NotFoundException) { null }
@@ -167,6 +169,7 @@ internal object OriginalAppIcons {
     sizePx: Int,
     check: () -> Unit,
     extractMultiColor: Boolean = false,
+    composite: IntArray? = null,
   ): Bitmap? {
     if (mono == null || mono is Animatable) return null
     check()
@@ -176,33 +179,33 @@ internal object OriginalAppIcons {
       check()
       val pixels = IntArray(sizePx * sizePx)
       output.getPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
-      val isBitmap = MonochromeMaskQuality.containsBitmapDrawable(mono)
-      if (MonochromeMaskQuality.isUnusable(pixels, sizePx, sizePx, isBitmap)) {
+      val mask = monochromePixels(pixels, sizePx, MonochromeMaskQuality.containsBitmapDrawable(mono),
+        extractMultiColor, composite, check)
+      if (mask == null) {
         output.recycle()
         return null
       }
-      // Reject apps that lazily point <monochrome> at their full-color foreground drawable:
-      // blindly applying SRC_IN white would flatten their entire silhouette into a solid blob.
-      if (isMultiColorArtwork(pixels)) {
-        if (!extractMultiColor) {
-          output.recycle()
-          return null
-        }
-        val fullPlate = IntArray(pixels.size) { -1 }
-        val extracted = GenericMonetMask.layeredForeground(pixels, null, fullPlate, sizePx, check)
-        if (extracted == null) {
-          output.recycle()
-          return null
-        }
-        output.setPixels(extracted, 0, sizePx, 0, 0, sizePx, sizePx)
-        return output
-      }
-      Canvas(output).drawColor(Color.WHITE, PorterDuff.Mode.SRC_IN)
+      output.setPixels(mask, 0, sizePx, 0, 0, sizePx, sizePx)
       return output
     } catch (failure: Throwable) {
       output.recycle()
       throw failure
     }
+  }
+
+  internal fun monochromePixels(
+    pixels: IntArray, size: Int, bitmap: Boolean, extractMultiColor: Boolean = false,
+    composite: IntArray? = null, check: () -> Unit = {},
+  ): IntArray? {
+    // Dense colored bitmaps can fail the alpha-only gate yet still have recoverable detail.
+    if (isMultiColorArtwork(pixels)) {
+      if (!extractMultiColor) return null
+      return GenericMonetMask.layeredForeground(pixels, composite?.takeIf { it.size == pixels.size },
+        IntArray(pixels.size) { -1 }, size, check)
+    }
+    if (MonochromeMaskQuality.isUnusable(pixels, size, size, bitmap)) return null
+    for (i in pixels.indices) pixels[i] = pixels[i] or 0x00ffffff
+    return pixels
   }
 
   /** True when opaque pixels carry multiple high-contrast RGB colors rather than a monochrome stencil. */

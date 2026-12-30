@@ -9,13 +9,13 @@ class PerfectCompositeTextCoverageTest {
     val f = fixture()
     val result = requireNotNull(f.render())
     assertEquals("Opaque gray rim is solid glyph coverage, not an inverted gray outline",
-      gray(214), result[16 * W + 10])
-    assertEquals(gray(214), result[20 * W + 12])
+      0xffecf0f5.toInt(), result[16 * W + 10])
+    assertEquals(0xffecf0f5.toInt(), result[20 * W + 12])
     assertEquals("Date edge uses the separately supplied alpha exactly once",
-      mix(f.night[20 * W + 9], gray(214), 128), result[20 * W + 9])
-    assertEquals(0xff2c6dd6.toInt(), result[5 * W + 12])
+      mix(f.night[20 * W + 9], 0xffecf0f5.toInt(), 128), result[20 * W + 9])
+    assertEquals(0xff3482ff.toInt(), result[5 * W + 12])
     val fringe = result[5 * W + 10]
-    val expected = mix(f.night[5 * W + 10], 0xff2c6dd6.toInt(), 64)
+    val expected = mix(f.night[5 * W + 10], 0xff3482ff.toInt(), 64)
     assertTrue("Blue antialias must not retain the white matte", channels(fringe).zip(channels(expected))
       .all { (a, b) -> kotlin.math.abs(a - b) <= 1 })
     assertTrue("White fragments have no place on the blue fringe", channels(fringe)[0] <= 44)

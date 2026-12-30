@@ -29,7 +29,7 @@ class PerfectWordmarkPixelsTest {
       pixels, IntArray(pixels.size) { DKGRAY }, 512, 512,
     ) {})
     for (i in pixels.indices) {
-      assertEquals(if (before[i] == BLACK) WHITE else before[i], pixels[i])
+      assertEquals(if (before[i] == BLACK) 0xffecf0f5.toInt() else before[i], pixels[i])
     }
   }
 
@@ -48,7 +48,7 @@ class PerfectWordmarkPixelsTest {
       pixels, IntArray(pixels.size) { DKGRAY }, 512, 512,
     ) {})
     for (i in pixels.indices) {
-      val expected = if (i % 512 < 280 && before[i] == BLACK) WHITE else before[i]
+      val expected = if (i % 512 < 280 && before[i] == BLACK) 0xffecf0f5.toInt() else before[i]
       assertEquals("Mixed row at $i", expected, pixels[i])
     }
   }

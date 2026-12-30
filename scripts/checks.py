@@ -33,7 +33,8 @@ GROUPS = {
         "SystemUiThemeCompatibilityTest")),
     "perfect-night": ("jvm", "Perfect dark resource roles, wordmark lifting, selectors, caches and local date-frame admission", (
         "PerfectDynamicNightTest", "PerfectDynamicNightSwitchTest", "PerfectIconRepositoryTest",
-        "PerfectWordmarkPixelsTest",
+        "PerfectWordmarkPixelsTest", "PerfectNightEngineTest", "PerfectCompositeTextCoverageTest",
+        "PerfectModuleContractTest",
         "LocalLayerTimeVisualValidatorTest", "LocalWeatherLayerProgramTest", "LocalNativeIconValidatorTest")),
     "perfect-night-device": ("device", "Static/dynamic dark pixels and masked cross-surface snapshots", (
         "os.kei.hyper.home.iconpack.perfect.PerfectStaticNightRendererDeviceTest",

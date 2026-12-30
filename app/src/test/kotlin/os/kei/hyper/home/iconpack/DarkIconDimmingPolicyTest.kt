@@ -523,6 +523,11 @@ class DarkIconDimmingPolicyTest {
       ),
     )
 
+    val target = "${dir}fancy/keihome_night/fg.png"
+    val withImage = nightFiles + (target to byteArrayOf(2))
+    assertEquals(SurfaceIconSnapshotRenderer.InlineLayerDarkSource(target, dimAtRender = false),
+      SurfaceIconSnapshotRenderer.resolveInlineLayerDarkSource(dir, true, withImage::containsKey, withImage::get))
+
     val plainFiles = mapOf(
       "${dir}fancy/manifest.xml" to plainManifest,
       "${dir}quiet/quietImage.png" to byteArrayOf(1),

@@ -20,9 +20,7 @@ class PerfectDynamicNightRendererDeviceTest {
         assertEquals(Color.alpha(source.getPixel(x, 0)), Color.alpha(decoded.getPixel(x, 0)))
       }
       val opaque = decoded.getPixel(255, 0)
-      assertEquals(214, Color.red(opaque))
-      assertEquals(107, Color.green(opaque))
-      assertEquals(54, Color.blue(opaque))
+      assertEquals(source.getPixel(255, 0), opaque)
     } finally { source.recycle(); decoded.recycle() }
   }
 
@@ -38,8 +36,7 @@ class PerfectDynamicNightRendererDeviceTest {
       for (y in 0 until 365) for (x in 0 until 365) {
         val p = night.getPixel(x, y)
         assertEquals(Color.alpha(source.getPixel(x, y)), Color.alpha(p))
-        assertTrue("Background retained color at $x,$y", Color.red(p) == Color.green(p) &&
-          Color.green(p) == Color.blue(p) && Color.red(p) < 64)
+        assertTrue("Background retained color at $x,$y", PerfectNightColor.chroma(p) < .022f && Color.red(p) < 64)
       }
     }
   }
@@ -53,8 +50,8 @@ class PerfectDynamicNightRendererDeviceTest {
     try {
       assertEquals(0, Color.alpha(decoded.getPixel(0, 16)))
       assertEquals(0, Color.alpha(decoded.getPixel(16, 0)))
-      assertEquals(46, Color.red(decoded.getPixel(16, 1)))
-      assertEquals(18, Color.red(decoded.getPixel(16, 31)))
+      assertTrue(Color.red(decoded.getPixel(16, 1)) > Color.red(decoded.getPixel(16, 31)))
+      assertEquals(0x121316, decoded.getPixel(16, 31) and 0xffffff)
     } finally { decoded.recycle() }
   }
 
@@ -64,8 +61,8 @@ class PerfectDynamicNightRendererDeviceTest {
     }
     decoded(bytes, true) { source, night ->
       assertEquals(Color.BLACK, source.getPixel(15, 16))
-      assertEquals(Color.rgb(214, 214, 214), night.getPixel(15, 16))
-      assertEquals(Color.rgb(47, 47, 47), night.getPixel(0, 0))
+      assertTrue(PerfectNightColor.contrastRatio(night.getPixel(15, 16), 0x202124) >= 4.5f)
+      assertTrue(PerfectNightColor.luminance(night.getPixel(0, 0)) < .04f)
     }
   }
 
@@ -73,7 +70,7 @@ class PerfectDynamicNightRendererDeviceTest {
     val bytes = image(32, 32) { x, _ -> if (x in 10..20) Color.BLACK else Color.TRANSPARENT }
     decoded(bytes, false) { source, night ->
       assertEquals(Color.BLACK, source.getPixel(15, 16))
-      assertEquals(Color.rgb(214, 214, 214), night.getPixel(15, 16))
+      assertTrue(PerfectNightColor.contrastRatio(night.getPixel(15, 16), 0x202124) >= 4.5f)
       for (y in 0 until source.height) for (x in 0 until source.width)
         assertEquals(Color.alpha(source.getPixel(x, y)), Color.alpha(night.getPixel(x, y)))
     }
@@ -84,12 +81,11 @@ class PerfectDynamicNightRendererDeviceTest {
       Color.rgb(180 + x / 3 + y / 3, 40 + x / 3, 30 + y / 3)
     }
     decoded(bytes, true) { _, night ->
-      assertEquals(Color.rgb(47, 47, 47), night.getPixel(0, 0))
-      assertEquals(Color.rgb(18, 18, 18), night.getPixel(31, 31))
+      assertTrue(PerfectNightColor.luminance(night.getPixel(0, 0)) < .04f)
+      assertTrue(PerfectNightColor.luminance(night.getPixel(31, 31)) < .04f)
       for (y in 0 until night.height) for (x in 0 until night.width) {
         val p = night.getPixel(x, y)
-        assertEquals(Color.red(p), Color.green(p))
-        assertEquals(Color.red(p), Color.blue(p))
+        assertTrue(PerfectNightColor.chroma(p) < .022f)
       }
     }
   }
@@ -99,11 +95,11 @@ class PerfectDynamicNightRendererDeviceTest {
       if (x in 11..19 && y in 8..24) Color.RED else Color.WHITE
     }
     decoded(baked, false) { _, night ->
-      assertEquals(Color.rgb(47, 47, 47), night.getPixel(0, 0))
-      assertEquals(Color.rgb(214, 0, 0), night.getPixel(15, 16))
+      assertTrue(PerfectNightColor.luminance(night.getPixel(0, 0)) < .04f)
+      assertEquals(Color.RED, night.getPixel(15, 16))
     }
     decoded(image(32, 32) { _, _ -> Color.RED }, false) { _, night ->
-      assertEquals(Color.rgb(214, 0, 0), night.getPixel(0, 0))
+      assertEquals(Color.RED, night.getPixel(0, 0))
     }
   }
 
@@ -111,13 +107,11 @@ class PerfectDynamicNightRendererDeviceTest {
     val bytes = image(32, 32) { x, y ->
       Color.rgb((x * 19 + y * 13) % 256, (x * 7 + y * 31) % 256, (x * 23 + y * 11) % 256)
     }
-    assertNull(PerfectDynamicNightRenderer.render(bytes, true) {})
+    assertNotNull(PerfectDynamicNightRenderer.render(bytes, true) {})
     decoded(bytes, false) { source, night ->
       for (y in 0 until source.height) for (x in 0 until source.width) {
         val pixel = source.getPixel(x, y)
-        fun dim(value: Int) = (value * 214 + 127) / 255
-        assertEquals(Color.rgb(dim(Color.red(pixel)), dim(Color.green(pixel)), dim(Color.blue(pixel))),
-          night.getPixel(x, y))
+        assertEquals(PerfectNightColor.toneMapArtwork(pixel), night.getPixel(x, y) and 0xffffff)
       }
     }
   }
@@ -140,11 +134,10 @@ class PerfectDynamicNightRendererDeviceTest {
       val value = (x * 13 + y * 7) % 97
       Color.rgb(value, value, value)
     }
-    assertNull(PerfectDynamicNightRenderer.render(bytes, true) {})
+    assertNotNull(PerfectDynamicNightRenderer.render(bytes, true) {})
     decoded(bytes, false) { source, night ->
       for (y in 0 until source.height) for (x in 0 until source.width) {
-        val gray = (Color.red(source.getPixel(x, y)) * 214 + 127) / 255
-        assertEquals(Color.rgb(gray, gray, gray), night.getPixel(x, y))
+        assertTrue(PerfectNightColor.delta(source.getPixel(x, y), night.getPixel(x, y)) < .02f)
       }
     }
   }
@@ -163,7 +156,7 @@ class PerfectDynamicNightRendererDeviceTest {
       }
       decoded(bytes, false) { source, night ->
         assertTrue(Color.red(night.getPixel(5, 5)) < 64)
-        if (detailed) assertEquals(Color.rgb(214, 214, 214), night.getPixel(16, 16))
+        if (detailed) assertTrue(PerfectNightColor.contrastRatio(night.getPixel(16, 16), 0x202124) >= 4.5f)
         else assertEquals(Color.BLACK, night.getPixel(16, 16))
         for (y in 0 until source.height) for (x in 0 until source.width)
           assertEquals(Color.alpha(source.getPixel(x, y)), Color.alpha(night.getPixel(x, y)))
@@ -180,8 +173,8 @@ class PerfectDynamicNightRendererDeviceTest {
       }
     }
     decoded(bytes, false) { _, night ->
-      assertEquals(Color.rgb(10, 10, 10), night.getPixel(10, 10))
-      assertEquals(Color.rgb(214, 214, 214), night.getPixel(16, 16))
+      assertEquals(Color.rgb(12, 12, 12), night.getPixel(10, 10))
+      assertTrue(PerfectNightColor.contrastRatio(night.getPixel(16, 16), 0x202124) >= 4.5f)
     }
   }
 
@@ -195,8 +188,7 @@ class PerfectDynamicNightRendererDeviceTest {
     }
     decoded(bytes, false) { source, night ->
       for (y in 8..23) for (x in 8..23) {
-        val value = (Color.red(source.getPixel(x, y)) * 214 + 127) / 255
-        assertEquals(Color.rgb(value, value, value), night.getPixel(x, y))
+        assertTrue(PerfectNightColor.delta(source.getPixel(x, y), night.getPixel(x, y)) < .02f)
       }
     }
   }

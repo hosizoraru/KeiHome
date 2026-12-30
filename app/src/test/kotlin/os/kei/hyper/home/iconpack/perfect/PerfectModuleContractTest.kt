@@ -81,8 +81,8 @@ class PerfectModuleContractTest {
     }
   }
 
-  @Test fun blackUsesColorParserArgbWithExactDayAndNeutral216Night() {
-    assertEquals("argb(255,ifelse(#__darkmode,216,0),ifelse(#__darkmode,216,0),ifelse(#__darkmode,216,0))",
+  @Test fun blackUsesColorParserArgbWithExactDayAndNeutral238Night() {
+    assertEquals("argb(255,ifelse(#__darkmode,238,0),ifelse(#__darkmode,238,0),ifelse(#__darkmode,238,0))",
       PerfectDynamicIconValidator.nightTextColor("#000000"))
   }
 
@@ -93,7 +93,7 @@ class PerfectModuleContractTest {
       val literal = "#%02x%02x%02x%02x".format(alpha, gray, gray, gray)
       val expression = requireNotNull(PerfectDynamicIconValidator.nightTextColor(literal))
       val channels = requireNotNull(parser.matchEntire(expression)).groupValues.drop(1).map(String::toInt)
-      assertEquals(listOf(alpha, 216, gray, 216, gray, 216, gray), channels)
+      assertEquals(listOf(alpha, 238, gray, 238, gray, 238, gray), channels)
       assertTrue(PerfectDynamicIconValidator.validLiveTextColor(expression, true))
     }
   }
@@ -108,6 +108,8 @@ class PerfectModuleContractTest {
 
   @Test fun generatedExpressionRequiresDarkModeRegistration() {
     val expression = requireNotNull(PerfectDynamicIconValidator.nightTextColor("#181818"))
+    assertTrue(PerfectDynamicIconValidator.validLiveTextColor(expression.replace(",238,", ",216,"), true))
+    assertFalse(PerfectDynamicIconValidator.validLiveTextColor(expression.replaceFirst(",238,", ",216,"), true))
     assertFalse(PerfectDynamicIconValidator.validLiveTextColor(expression, false))
     assertTrue(PerfectDynamicIconValidator.validLiveTextColor(expression, true))
   }
@@ -118,7 +120,7 @@ class PerfectModuleContractTest {
       expression.replace("255,", "256,"),
       expression.replace("255,", "-1,"),
       expression.replace("255,", "0255,"),
-      expression.replace(",216,", ",217,"),
+      expression.replace(",238,", ",217,"),
       expression.replace(",16)", ",33)"),
       expression.replaceFirst(",16)", ",15)"),
       expression.replace("#__darkmode", "#dark"),

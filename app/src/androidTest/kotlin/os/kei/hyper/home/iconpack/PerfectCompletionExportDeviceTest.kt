@@ -1,6 +1,7 @@
 package os.kei.hyper.home.iconpack
 
 import android.content.Context
+import os.kei.hyper.home.iconpack.perfect.PerfectNightColor
 import android.content.ContextWrapper
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -372,7 +373,6 @@ class PerfectCompletionExportDeviceTest {
       assertTrue(result.preservesNativeResources)
       assertEquals((listOf(PRIMARY) + targets).toSet(), result.exportedTargets.toSet())
       f.assertManifest(result, targets.mapTo(linkedSetOf()) { it.packageName })
-      fun dim(channel: Int) = (channel * 214 + 127) / 255
       for (target in targets) {
         val path = flatPath(target)
         val day = decode(f.bytes(result, path))
@@ -390,13 +390,11 @@ class PerfectCompletionExportDeviceTest {
             assertEquals(expectedEdge, day.getPixel(8, SIZE / 2))
             val nightEdge = night.getPixel(8, SIZE / 2)
             assertEquals(255, Color.alpha(nightEdge))
-            assertEquals(Color.red(nightEdge), Color.green(nightEdge))
-            assertEquals(Color.green(nightEdge), Color.blue(nightEdge))
+            assertTrue(PerfectNightColor.chroma(nightEdge) <= .022f)
             assertTrue("Night plate must be dark for ${target.packageName}", Color.red(nightEdge) in 10..60)
             val nightCenter = night.getPixel(SIZE / 2, SIZE / 2)
             if (layered) {
-              assertEquals(Color.rgb(dim(Color.red(Color.MAGENTA)), dim(Color.green(Color.MAGENTA)),
-                dim(Color.blue(Color.MAGENTA))), nightCenter)
+              assertEquals(Color.MAGENTA, nightCenter)
             } else {
               assertEquals(nightEdge, nightCenter)
             }
@@ -592,10 +590,8 @@ class PerfectCompletionExportDeviceTest {
       val foregroundColor = bitmap.getPixel(SIZE / 2, SIZE / 2)
       val background = bitmap.getPixel(8, SIZE / 2)
       if (dark) {
-        fun dim(channel: Int) = (channel * 214 + 127) / 255
-        assertEquals(Color.rgb(dim(Color.red(color)), dim(Color.green(color)), dim(Color.blue(color))), foregroundColor)
-        assertEquals(Color.red(background), Color.green(background))
-        assertEquals(Color.green(background), Color.blue(background))
+        assertTrue(PerfectNightColor.contrastRatio(foregroundColor, background) >= 4f)
+        assertTrue(PerfectNightColor.chroma(background) <= .022f)
         assertTrue("Night plate must be dark", Color.red(background) in 10..60)
       } else {
         assertEquals("Selected OriginOS foreground must override HyperOS4", color, foregroundColor)

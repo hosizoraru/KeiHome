@@ -41,7 +41,7 @@ class PerfectStaticNightRendererDeviceTest {
     }
   }
 
-  @Test fun backgroundGradientHasExactEndpointsAndWholeForegroundIsMultiplied() {
+  @Test fun backgroundGradientPreservesVividForeground() {
     val background = image(8, 8) { _, _ -> Color.rgb(220, 70, 30) }
     val foreground = image(8, 8) { x, y ->
       if (x in 2..5 && y in 2..5) Color.rgb(255, 128, 64) else Color.TRANSPARENT
@@ -49,15 +49,14 @@ class PerfectStaticNightRendererDeviceTest {
     rendered(listOf(background, foreground)) { day, night ->
       assertEquals(Color.rgb(220, 70, 30), day.getPixel(0, 0))
       assertEquals(Color.rgb(255, 128, 64), day.getPixel(256, 256))
-      assertRgb(night.getPixel(0, 0), dim(56), dim(56), dim(56), 0)
-      assertRgb(night.getPixel(0, 511), dim(21), dim(21), dim(21), 0)
-      val middleGray = 56 - (35 * 256 + 255) / 511
-      assertRgb(night.getPixel(0, 256), dim(middleGray), dim(middleGray), dim(middleGray), 0)
-      assertRgb(night.getPixel(256, 256), 214, dim(128), dim(64), 0)
+      assertPlate(night.getPixel(0, 0))
+      assertTrue(PerfectNightColor.luminance(night.getPixel(0, 0)) >
+        PerfectNightColor.luminance(night.getPixel(0, 511)))
+      assertEquals(day.getPixel(256, 256), night.getPixel(256, 256))
     }
   }
 
-  @Test fun dayUsesDeclaredSourceOverOrderAndNightDimsFinishedComposite() {
+  @Test fun dayUsesDeclaredSourceOverOrderAndNightPreservesCoverage() {
     val background = image(1, 1) { _, _ -> Color.argb(128, 255, 0, 0) }
     val foreground = image(1, 1) { _, _ -> Color.argb(128, 0, 0, 255) }
     rendered(listOf(background, foreground)) { day, night ->
@@ -66,7 +65,7 @@ class PerfectStaticNightRendererDeviceTest {
       assertRgb(light, 85, 0, 170)
       val dark = night.getPixel(256, 0)
       assertEquals(Color.alpha(light), Color.alpha(dark))
-      assertRgb(dark, dim(56.0 / 3), dim(56.0 / 3), dim(56.0 / 3 + 170))
+      assertTrue(Color.blue(dark) > Color.red(dark))
     }
   }
 
@@ -90,12 +89,10 @@ class PerfectStaticNightRendererDeviceTest {
     rendered(listOf(flat)) { day, night ->
       for (y in listOf(0, 256, 511)) {
         assertEquals(Color.rgb(200, 100, 50), day.getPixel(0, y))
-        val gray = 56 - (35 * y + 255) / 511
-        assertRgb(night.getPixel(0, y), dim(gray), dim(gray), dim(gray), 0)
+        assertPlate(night.getPixel(0, y))
       }
       assertEquals(128, Color.alpha(night.getPixel(400, 128)))
-      val gray = 56 - (35 * 128 + 255) / 511
-      assertRgb(night.getPixel(400, 128), dim(gray), dim(gray), dim(gray))
+      assertPlate(night.getPixel(400, 128))
       assertEquals(0, Color.alpha(night.getPixel(400, 0)))
       assertAlphaEqual(day, night)
     }
@@ -109,9 +106,8 @@ class PerfectStaticNightRendererDeviceTest {
     rendered(listOf(flat)) { day, night ->
       assertEquals(Color.BLACK, day.getPixel(180, 256))
       assertEquals(Color.WHITE, day.getPixel(256, 256))
-      assertRgb(night.getPixel(180, 256), 214, 214, 214, 0)
-      val gray = dim(56 - (35 * 256 + 255) / 511)
-      assertRgb(night.getPixel(256, 256), gray, gray, gray, 0)
+      assertLegible(night.getPixel(180, 256))
+      assertPlate(night.getPixel(256, 256))
       assertAlphaEqual(day, night)
     }
   }
@@ -123,8 +119,7 @@ class PerfectStaticNightRendererDeviceTest {
       }
       rendered(listOf(flat)) { day, night ->
         assertEquals(mark, day.getPixel(256, 256))
-        assertRgb(night.getPixel(256, 256),
-          dim(Color.red(mark)), dim(Color.green(mark)), dim(Color.blue(mark)), 0)
+        assertEquals(mark, night.getPixel(256, 256))
         assertTrue(Color.red(night.getPixel(0, 0)) < 64)
       }
     }
@@ -136,25 +131,25 @@ class PerfectStaticNightRendererDeviceTest {
     }
     rendered(listOf(image(1, 1) { _, _ -> Color.BLUE }, foreground)) { day, night ->
       assertEquals(Color.WHITE, day.getPixel(0, 0))
-      assertRgb(night.getPixel(0, 0), dim(56), dim(56), dim(56), 0)
-      assertRgb(night.getPixel(256, 256), 214, 0, 0, 0)
+      assertPlate(night.getPixel(0, 0))
+      assertEquals(day.getPixel(256, 256), night.getPixel(256, 256))
     }
   }
 
-  @Test fun neutralDarkForegroundLiftsWithoutRecoloringColoredOrWhiteSprites() {
+  @Test fun solidSpriteKeepsBodyAndWhiteCardGetsGlareCap() {
     for (color in listOf(Color.BLACK, Color.WHITE, Color.RED)) {
       val foreground = image(512, 512) { x, y ->
         if (x in 96..415 && y in 96..415) color else Color.TRANSPARENT
       }
       rendered(listOf(image(1, 1) { _, _ -> Color.WHITE }, foreground)) { day, night ->
         assertEquals(color, day.getPixel(256, 256))
-        val expected = if (color == Color.RED) Color.rgb(214, 0, 0) else Color.rgb(214, 214, 214)
-        assertEquals(expected, night.getPixel(256, 256))
+        if (color == Color.WHITE) assertEquals(.89f, PerfectNightColor.lab(night.getPixel(256, 256))[0], .01f)
+        else assertEquals(color, night.getPixel(256, 256))
       }
     }
   }
 
-  @Test fun fullBleedColoredArtRemainsOriginalArtworkWithConservativeDimming() {
+  @Test fun fullBleedColoredArtGetsOneCoherentToneMap() {
     val art = image(512, 512) { x, y ->
       Color.rgb((x * 19 + y * 13) % 256, (x * 7 + y * 31) % 256, (x * 23 + y * 11) % 256)
     }
@@ -162,8 +157,7 @@ class PerfectStaticNightRendererDeviceTest {
       rendered(layers) { day, night ->
         for ((x, y) in listOf(0 to 0, 123 to 80, 250 to 300, 511 to 511)) {
           val original = day.getPixel(x, y)
-          assertRgb(night.getPixel(x, y),
-            dim(Color.red(original)), dim(Color.green(original)), dim(Color.blue(original)), 0)
+          assertEquals(PerfectNightColor.toneMapArtwork(original), night.getPixel(x, y) and 0xffffff)
         }
         assertAlphaEqual(day, night)
       }
@@ -180,12 +174,11 @@ class PerfectStaticNightRendererDeviceTest {
       }
     }
     rendered(listOf(art)) { day, night ->
-      assertTrue(Color.red(night.getPixel(0, 0)) < 64)
-      assertRgb(night.getPixel(255, 255), 214, 214, 214, 0)
+      assertEquals(PerfectNightColor.toneMapArtwork(Color.WHITE), night.getPixel(0, 0) and 0xffffff)
+      assertLegible(night.getPixel(255, 255))
       for ((x, y) in listOf(123 to 100, 200 to 300, 350 to 350)) {
         val original = day.getPixel(x, y)
-        assertRgb(night.getPixel(x, y),
-          dim(Color.red(original)), dim(Color.green(original)), dim(Color.blue(original)), 0)
+        assertEquals(PerfectNightColor.toneMapArtwork(original), night.getPixel(x, y) and 0xffffff)
       }
     }
   }
@@ -200,7 +193,7 @@ class PerfectStaticNightRendererDeviceTest {
     }
     rendered(listOf(flat)) { day, night ->
       assertEquals(Color.argb(128, 0, 0, 0), night.getPixel(0, 0))
-      assertRgb(night.getPixel(256, 256), 214, 214, 214, 0)
+      assertLegible(night.getPixel(256, 256))
       assertTrue(Color.red(night.getPixel(100, 100)) < 64)
       assertAlphaEqual(day, night)
     }
@@ -231,7 +224,7 @@ class PerfectStaticNightRendererDeviceTest {
       }
       rendered(listOf(image(1, 1) { _, _ -> Color.WHITE }, foreground)) { _, night ->
         assertTrue(Color.red(night.getPixel(100, 100)) < 64)
-        if (detailed) assertRgb(night.getPixel(256, 256), 214, 214, 214, 0)
+        if (detailed) assertLegible(night.getPixel(256, 256))
         else assertEquals(Color.BLACK, night.getPixel(256, 256))
       }
     }
@@ -246,13 +239,13 @@ class PerfectStaticNightRendererDeviceTest {
     rendered(listOf(flat)) { day, night ->
       for ((x, y) in listOf(0 to 0, 100 to 100, 400 to 100, 100 to 400, 511 to 511))
         assertTrue(Color.red(night.getPixel(x, y)) < 64 &&
-          Color.red(night.getPixel(x, y)) == Color.green(night.getPixel(x, y)))
-      assertRgb(night.getPixel(256, 256), 214, 214, 214)
+          PerfectNightColor.chroma(night.getPixel(x, y)) < .022f)
+      assertLegible(night.getPixel(256, 256))
       assertAlphaEqual(day, night)
     }
   }
 
-  @Test fun dominantLowerPlateDarkensWhileSmallerHeaderAndColoredDotsSurvive() {
+  @Test fun multiPanelHeaderAndDotsToneMapTogether() {
     val flat = image(512, 512) { x, y ->
       when {
         y < 100 -> Color.BLUE
@@ -265,9 +258,10 @@ class PerfectStaticNightRendererDeviceTest {
     }
     rendered(listOf(flat)) { day, night ->
       assertEquals(Color.BLUE, day.getPixel(256, 50))
-      assertRgb(night.getPixel(256, 50), 0, 0, 214, 0)
-      assertTrue(Color.red(night.getPixel(80, 450)) < 64)
-      assertRgb(night.getPixel(208, 208), dim(40), dim(140), dim(250), 0)
+      assertTrue(Color.blue(night.getPixel(256, 50)) > Color.red(night.getPixel(256, 50)))
+      for ((x, y) in listOf(80 to 450, 208 to 208)) {
+        assertEquals(PerfectNightColor.toneMapArtwork(day.getPixel(x, y)), night.getPixel(x, y) and 0xffffff)
+      }
       assertAlphaEqual(day, night)
     }
   }
@@ -286,8 +280,7 @@ class PerfectStaticNightRendererDeviceTest {
       rendered(listOf(art)) { day, night ->
         for ((x, y) in listOf(0 to 0, 100 to 100, 256 to 256, 450 to 450, 511 to 511)) {
           val p = day.getPixel(x, y)
-          assertRgb(night.getPixel(x, y),
-            dim(Color.red(p)), dim(Color.green(p)), dim(Color.blue(p)), 0)
+          assertEquals(PerfectNightColor.toneMapArtwork(p), night.getPixel(x, y) and 0xffffff)
         }
       }
     }
@@ -306,10 +299,9 @@ class PerfectStaticNightRendererDeviceTest {
     rendered(listOf(flat)) { day, night ->
       for (y in listOf(10, 100, 350, 450, 500)) {
         val p = night.getPixel(256, y)
-        assertTrue("Remaining colored gradient at row $y", Color.red(p) == Color.green(p) &&
-          Color.green(p) == Color.blue(p) && Color.red(p) < 64)
+        assertTrue("Remaining colored gradient at row $y", PerfectNightColor.chroma(p) < .022f && Color.red(p) < 64)
       }
-      assertRgb(night.getPixel(256, 256), 214, 214, 214, 0)
+      assertLegible(night.getPixel(256, 256))
       assertAlphaEqual(day, night)
     }
   }
@@ -333,9 +325,9 @@ class PerfectStaticNightRendererDeviceTest {
       rendered(listOf(flat)) { day, night ->
         for (y in listOf(365, 390, 420, 450))
           assertTrue("Pale projection survives at row $y", Color.red(night.getPixel(256, y)) < 64)
-        assertRgb(night.getPixel(256, 256), 214, 214, 214, 0)
-        assertRgb(night.getPixel(180, 200), 214, dim(135), 0, 0)
-        assertRgb(night.getPixel(50, 170), dim(210), dim(210), dim(210), 0)
+        assertLegible(night.getPixel(256, 256))
+        assertEquals(day.getPixel(180, 200), night.getPixel(180, 200))
+        assertEquals(day.getPixel(50, 170), night.getPixel(50, 170))
         assertAlphaEqual(day, night)
       }
     }
@@ -352,7 +344,7 @@ class PerfectStaticNightRendererDeviceTest {
     layers.indices.forEach { assertArrayEquals(originals[it], layers[it]) }
     assertArrayEquals(first.day, second.day)
     assertArrayEquals(first.night, second.night)
-    assertEquals("perfect-static-night-15", PerfectStaticNightRenderer.REVISION)
+    assertEquals("perfect-static-night-17", PerfectStaticNightRenderer.REVISION)
     for (bytes in listOf(first.day, first.night)) {
       assertArrayEquals(PNG_SIGNATURE, bytes.copyOf(8))
       val bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
@@ -408,8 +400,8 @@ class PerfectStaticNightRendererDeviceTest {
       assertEquals(Color.BLUE, day.getPixel(511, 0))
       assertEquals(Color.RED, day.getPixel(0, 511))
       assertEquals(Color.GREEN, day.getPixel(511, 511))
-      assertRgb(night.getPixel(0, 0), 0, 0, 214, 0)
-      assertRgb(night.getPixel(511, 511), 0, 214, 0, 0)
+      assertTrue(Color.blue(night.getPixel(0, 0)) > Color.red(night.getPixel(0, 0)))
+      assertEquals(PerfectNightColor.toneMapArtwork(Color.GREEN), night.getPixel(511, 511) and 0xffffff)
     }
   }
 
@@ -419,8 +411,7 @@ class PerfectStaticNightRendererDeviceTest {
       rendered(listOf(solidPng(width, height))) { day, night ->
         assertEquals(Color.rgb(200, 100, 50), day.getPixel(0, 0))
         assertEquals(Color.rgb(200, 100, 50), day.getPixel(511, 511))
-        val gray = dim(56 - (35 * 256 + 255) / 511)
-        assertRgb(night.getPixel(256, 256), gray, gray, gray, 0)
+        assertPlate(night.getPixel(256, 256))
       }
     }
     rendered(listOf(solidPng(1537, 3))) { day, _ ->
@@ -472,7 +463,7 @@ class PerfectStaticNightRendererDeviceTest {
     }
   }
 
-  @Test fun exactlyEquivalentCenteredLayersKeepDayBytesAndDimShadowThroughForegroundAlpha() {
+  @Test fun exactlyEquivalentCenteredLayersKeepDayBytesAndCompositeShadowThroughForegroundAlpha() {
     val (flat, layers) = equivalentFixture()
     val original = PerfectStaticNightRenderer.render(listOf(flat), null)
     val proved = PerfectStaticNightRenderer.render(listOf(flat), null, equivalentLayers = layers)
@@ -481,9 +472,9 @@ class PerfectStaticNightRendererDeviceTest {
     val night = requireNotNull(BitmapFactory.decodeByteArray(proved.night, 0, proved.night.size))
     val day = requireNotNull(BitmapFactory.decodeByteArray(proved.day, 0, proved.day.size))
     try {
-      assertTrue(Color.red(oldNight.getPixel(298, 384)) > 160)
+      assertAlphaEqual(day, oldNight)
       assertTrue(Color.red(night.getPixel(298, 384)) < 128)
-      assertRgb(night.getPixel(240, 210), 214, 214, 214, 0)
+      assertLegible(night.getPixel(240, 210))
       assertAlphaEqual(day, night)
     } finally { oldNight.recycle(); night.recycle(); day.recycle() }
   }
@@ -505,15 +496,15 @@ class PerfectStaticNightRendererDeviceTest {
     rendered(listOf(background, foreground)) { day, night ->
       for ((x, y) in listOf(138 to 138, 362 to 138, 138 to 352)) {
         assertRgb(day.getPixel(x, y), 48, 48, 48, 0)
-        assertRgb(night.getPixel(x, y), 214, 214, 214, 0)
+        assertLegible(night.getPixel(x, y))
       }
-      assertRgb(night.getPixel(320, 300), 214, dim(140), 0, 0)
-      assertRgb(night.getPixel(373, 336), 214, 214, 214, 0)
+      assertEquals(day.getPixel(320, 300), night.getPixel(320, 300))
+      assertLegible(night.getPixel(373, 336))
       assertAlphaEqual(day, night)
     }
   }
 
-  @Test fun componentLiftingPreservesPhotosMascotsShadowsHighlightsAndAmbiguousBridges() {
+  @Test fun componentLiftingRespectsDenseBodiesInternalHighlightsAndShadows() {
     val size = 96
     fun plus(x: Int, y: Int) = x in 16..36 && y in 24..28 ||
       x in 24..28 && y in 16..36
@@ -542,9 +533,13 @@ class PerfectStaticNightRendererDeviceTest {
         }
       }
       val original = pixels.clone()
-      assertFalse(kind, PerfectNightPixels.liftForegroundComponents(pixels,
-        IntArray(pixels.size) { Color.rgb(32, 32, 32) }, size, size) {})
-      assertArrayEquals(kind, original, pixels)
+      PerfectNightPixels.liftForegroundComponents(pixels,
+        IntArray(pixels.size) { Color.rgb(32, 32, 32) }, size, size) {}
+      for (i in pixels.indices) assertEquals(kind, Color.alpha(original[i]), Color.alpha(pixels[i]))
+      when (kind) {
+        "solidMascot", "highlight", "bridge" -> assertLegible(pixels[26 * size + if (kind == "solidMascot") 30 else 26])
+        else -> assertArrayEquals(kind, original, pixels)
+      }
     }
   }
 
@@ -569,8 +564,8 @@ class PerfectStaticNightRendererDeviceTest {
     assertArrayEquals(original, pixels)
     val dark = IntArray(pixels.size) { Color.rgb(32, 32, 32) }
     assertTrue(PerfectNightPixels.liftForegroundComponents(pixels, dark, size, size) {})
-    assertEquals(Color.WHITE, pixels[26 * size + 26])
-    assertEquals(Color.argb(96, 255, 255, 255), pixels[26 * size + 37])
+    assertLegible(pixels[26 * size + 26])
+    assertLegible(pixels[26 * size + 37])
     assertEquals(original[26 * size + 42], pixels[26 * size + 42])
     for (i in pixels.indices) assertEquals(Color.alpha(original[i]), Color.alpha(pixels[i]))
     var totalChecks = 0
@@ -605,6 +600,41 @@ class PerfectStaticNightRendererDeviceTest {
       assertArrayEquals(baseline.day, result.day)
       assertArrayEquals(baseline.night, result.night)
     }
+  }
+
+  @Test fun outerMaskedFlatMatchesOpaqueEquivalentLayersAndPreservesExactSquircleAlpha() {
+    val background = image(72, 72) { _, y -> Color.rgb(40, 180 - y / 2, 240 - y / 2) }
+    val foreground = image(72, 72) { x, y ->
+      if (x in 24..47 && y in 24..47) Color.WHITE else Color.TRANSPARENT
+    }
+    val bg = requireNotNull(BitmapFactory.decodeByteArray(background, 0, background.size))
+    val fg = requireNotNull(BitmapFactory.decodeByteArray(foreground, 0, foreground.size))
+    val maskedFlat = Bitmap.createBitmap(48, 48, Bitmap.Config.ARGB_8888)
+    try {
+      android.graphics.Canvas(maskedFlat).apply {
+        drawBitmap(bg, android.graphics.Rect(12, 12, 60, 60), android.graphics.Rect(0, 0, 48, 48), null)
+        drawBitmap(fg, android.graphics.Rect(12, 12, 60, 60), android.graphics.Rect(0, 0, 48, 48), null)
+      }
+      // Carve transparent rounded corners (pure outer mask, opaque interior).
+      for (y in 0 until 48) for (x in 0 until 48) {
+        val dx = maxOf(0, 8 - x, x - 39)
+        val dy = maxOf(0, 8 - y, y - 39)
+        if (dx * dx + dy * dy > 64) maskedFlat.setPixel(x, y, Color.TRANSPARENT)
+      }
+      val flatBytes = ByteArrayOutputStream().also {
+        assertTrue(maskedFlat.compress(Bitmap.CompressFormat.PNG, 100, it))
+      }.toByteArray()
+      val result = PerfectStaticNightRenderer.render(listOf(flatBytes), null,
+        equivalentLayers = listOf(background, foreground))
+      val day = requireNotNull(BitmapFactory.decodeByteArray(result.day, 0, result.day.size))
+      val night = requireNotNull(BitmapFactory.decodeByteArray(result.night, 0, result.night.size))
+      try {
+        assertAlphaEqual(day, night)
+        assertEquals(0, Color.alpha(night.getPixel(0, 0)))
+        assertPlate(night.getPixel(256, 32))
+        assertTrue(PerfectNightColor.chroma(night.getPixel(256, 256)) > .08f)
+      } finally { day.recycle(); night.recycle() }
+    } finally { maskedFlat.recycle(); bg.recycle(); fg.recycle() }
   }
 
   @Test fun proofRejectsAlphaMismatchMalformedLayersAndUnmatchedDimensions() {
@@ -721,12 +751,12 @@ class PerfectStaticNightRendererDeviceTest {
     rendered(listOf(background, foreground)) { day, night ->
       assertAlphaEqual(day, night)
       for ((x, y) in listOf(107 to 140, 107 to 220, 217 to 140, 280 to 222))
-        assertEquals(Color.rgb(214, 214, 214), night.getPixel(x, y))
-      assertEquals(PerfectNightPixels.dim(day.getPixel(200, 350)), night.getPixel(200, 350))
+        assertLegible(night.getPixel(x, y))
+      assertEquals(day.getPixel(200, 350), night.getPixel(200, 350))
     }
   }
 
-  @Test fun disconnectedSolidEyesAndStaggeredInkDoNotBecomeWordmarks() {
+  @Test fun disconnectedDarkInkOnBrandPlateRemainsLegible() {
     val background = image(512, 512) { _, _ -> Color.YELLOW }
     val foreground = image(512, 512) { x, y ->
       when {
@@ -740,7 +770,7 @@ class PerfectStaticNightRendererDeviceTest {
     }
     rendered(listOf(background, foreground)) { day, night ->
       for ((x, y) in listOf(140 to 190, 290 to 190, 67 to 300, 337 to 380))
-        assertEquals(PerfectNightPixels.dim(day.getPixel(x, y)), night.getPixel(x, y))
+        assertLegible(night.getPixel(x, y))
       assertAlphaEqual(day, night)
     }
   }
@@ -759,7 +789,7 @@ class PerfectStaticNightRendererDeviceTest {
     }
     rendered(listOf(background, foreground)) { day, night ->
       for ((x, y) in listOf(107 to 140, 217 to 140, 280 to 222, 250 to 200))
-        assertEquals(PerfectNightPixels.dim(day.getPixel(x, y)), night.getPixel(x, y))
+        assertEquals(day.getPixel(x, y), night.getPixel(x, y))
       assertAlphaEqual(day, night)
     }
   }
@@ -805,8 +835,13 @@ class PerfectStaticNightRendererDeviceTest {
     }
   }
 
-  private fun dim(value: Int): Int = (value * 214 + 127) / 255
-  private fun dim(value: Double): Int = (value * 214 / 255 + 0.5).toInt()
+  private fun assertPlate(pixel: Int) {
+    assertTrue(PerfectNightColor.chroma(pixel) <= .022f && PerfectNightColor.luminance(pixel) < .04f)
+  }
+
+  private fun assertLegible(pixel: Int) {
+    assertTrue(PerfectNightColor.contrastRatio(pixel, 0x202124) >= 4f)
+  }
 
   private fun assertRgb(color: Int, red: Int, green: Int, blue: Int, tolerance: Int = 2) {
     assertEquals(red.toFloat(), Color.red(color).toFloat(), tolerance.toFloat())
@@ -871,12 +906,9 @@ class PerfectStaticNightRendererDeviceTest {
     PerfectNightPixels.recolorPlate(source, width, width, requireNotNull(mask), {})
     for (i in source.indices) {
       assertEquals(before[i] ushr 24, source[i] ushr 24)
-      assertEquals(Color.red(source[i]), Color.green(source[i]))
-      assertEquals(Color.red(source[i]), Color.blue(source[i]))
-      assertTrue("Retain the full existing dark gradient", Color.red(source[i]) in 21..56)
+      assertPlate(source[i])
     }
-    assertEquals(56, Color.red(source.first()))
-    assertEquals(21, Color.red(source.last()))
+    assertTrue(PerfectNightColor.luminance(source.first()) > PerfectNightColor.luminance(source.last()))
   }
 
   @Test fun multihueTexturedAndSmallHardEdgedArtworkAreNotWholeBackgroundPlates() {

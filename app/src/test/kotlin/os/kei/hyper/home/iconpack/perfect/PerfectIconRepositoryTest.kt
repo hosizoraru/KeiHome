@@ -1,5 +1,6 @@
 package os.kei.hyper.home.iconpack.perfect
 
+import os.kei.hyper.home.iconpack.PerfectNightManifest
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -16,6 +17,12 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
 class PerfectIconRepositoryTest {
+  @Test fun adaptedManifestRejectsMalformedNamesDuplicatesAndOversizeInput() {
+    for (input in listOf("../bad", "com.ok\ncom.ok", "com.ok\n", "a".repeat(PerfectNightManifest.MAX_BYTES + 1))) {
+      assertThrows(IllegalArgumentException::class.java) { PerfectNightManifest.decode(input.encodeToByteArray()) }
+    }
+  }
+
   @get:Rule val temporary = TemporaryFolder()
 
   private class Fixture(val root: File, val limits: PerfectIconZipLimits = PerfectIconZipLimits()) {
@@ -40,11 +47,13 @@ class PerfectIconRepositoryTest {
       nativeMask: () -> String? = { null },
       staticRenderer: ((List<ByteArray>, String?, () -> Unit) -> PerfectStaticPair)? = null,
       dynamicNightRenderer: ((ByteArray, Boolean, () -> Unit) -> ByteArray?)? = null,
+      analyze: ((ByteArray, Boolean, () -> Unit) -> PerfectNightScene.DynamicGroupPlan?)? = null,
       staticEquivalentRenderer: ((ByteArray, List<ByteArray>, String?, () -> Unit) -> PerfectStaticPair)? = null,
       nativeSnapshotRenderer: ((ByteArray, List<ByteArray>, () -> Unit) -> PerfectStaticPair)? = null,
     ) = PerfectIconRepository(
       root, settings, now = { time }, limits = limits, nativeMask = nativeMask,
       staticRenderer = staticRenderer, dynamicNightRenderer = dynamicNightRenderer, git = backend,
+      analyzeDynamicBackground = analyze,
       staticEquivalentRenderer = staticEquivalentRenderer, nativeSnapshotRenderer = nativeSnapshotRenderer,
     )
 
@@ -139,6 +148,32 @@ class PerfectIconRepositoryTest {
     assertEquals(1, f.backend.fetches)
   }
 
+  @Test fun alreadyDarkGroupKeepsOriginalFilesAndSurvivesHandoffWithoutDimming() = runBlocking {
+    val f = Fixture(temporary.newFolder())
+    val name = "test.dark"
+    f.files.clear()
+    f.bitmapDynamic(name)
+    val repo = f.repository(dynamicNightRenderer = { _, _, _ -> error("No derived texture expected") },
+      analyze = { _, weather, check ->
+        PerfectNightEngine.analyzeDynamicGroup(IntArray(64) { 0xff141414.toInt() }, 8, 8, weather, check)
+      })
+    f.sync(repo)
+    val result = repo.generate(PerfectIconOptions("default", staticNight = true), setOf(name)) {}
+    assertEquals(0, result.derivedDynamicCount)
+    ZipFile(result.file).use { zip ->
+      assertFalse(zip.entries().asSequence().any { it.name.startsWith("nightmode/") || "keihome_night/" in it.name })
+      val adapted = os.kei.hyper.home.status.IconPackHandoffs.perfectAdaptedNames(true) { path, limit ->
+        zip.getInputStream(zip.getEntry(path)).use { it.readNBytes(limit + 1) }
+      }
+      assertEquals(setOf(name), adapted)
+      val unadapted = os.kei.hyper.home.data.DarkIconDimmingConfig(true,
+        os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY)
+      assertTrue(os.kei.hyper.home.iconpack.PublishedDarkIconDimming.protectedByAdaptation(name, adapted, unadapted))
+      assertFalse(os.kei.hyper.home.iconpack.PublishedDarkIconDimming.protectedByAdaptation(name, adapted,
+        unadapted.copy(scope = os.kei.hyper.home.data.DarkIconDimmingScope.ALL)))
+    }
+  }
+
   @Test fun bitmapDynamicNightKeepsAnimationOwnersAndReusesDerivedTexturesAcrossPreview() = runBlocking {
     val f = Fixture(temporary.newFolder())
     f.files.clear()
@@ -157,6 +192,13 @@ class PerfectIconRepositoryTest {
     assertEquals(1, generated.dynamicCount)
     assertEquals(1, generated.derivedDynamicCount)
     assertFalse(generated.needsContractUpdate(on))
+    assertTrue(on.nightContract().contains(PerfectNightPixels.REVISION))
+    ZipFile(generated.file).use { zip ->
+      val bytes = zip.getInputStream(zip.getEntry(PerfectNightManifest.PATH)).readBytes()
+      assertTrue(id in PerfectNightManifest.decode(bytes))
+      requireNotNull(os.kei.hyper.home.iconpack.KeiHomeArchiveMetadata.descriptor(PerfectNightManifest.PATH))
+        .validate(bytes)
+    }
     val prefix = "layer_animating_icons/$id/"
     ZipFile(generated.file).use { zip ->
       for ((path, bytes) in f.files.filterKeys { it.startsWith("themes/default/$prefix") }) {

@@ -71,6 +71,8 @@ def graph(hops=1):
     put(notifier+7, 1, "Q")
     for i, node in enumerate(parents):
         put(node+0x13, parents[i+1] if i < hops else NULL)
+        put(node+0x1b, owner)
+        put(node+0x2f, FALSE)
         put(node+0x33, handle if i == hops else NULL)
         put(node+0x3f, TRUE)
 
@@ -144,12 +146,33 @@ for addr, value in (
     (mark+0x17, NULL), (render-1, (CID+1) << 12), (render+0x6b, owner),
     (render+0x1b, NULL), (render+0x3f, FALSE), (render+0x13, NULL),
     (render+0x13, render), (parents[1]+0x33, NULL), (handle+11, NULL),
-    (layer+0x2b, owner), (parents[1]+0x3f, FALSE),
+    (layer+0x2b, owner), (parents[1]+0x1b, NULL), (parents[1]+0x1b, future),
+    (parents[1]+0x3f, FALSE),
 ):
     graph()
     put(addr, value)
     run(False, False)
     run(True, True)  # Wake has no dependency on listeners or layer attachment.
+
+# Unpainted RepaintBoundary (cold-start offscreen): LayerHandle != null, layer == null,
+# _wasRepaintBoundary == true, same PipelineOwner, _needsPaint == true.
+for depth in (0, 2, 8, 9):
+    graph(depth)
+    put(handle+11, NULL)
+    put(parents[min(depth, len(parents)-1)]+0x2f, TRUE)
+    run(False, depth <= 8)
+
+for addr, value in (
+    (parents[1]+0x2f, FALSE), (parents[1]+0x2f, NULL), (parents[1]+0x2f, LATE),
+    (parents[1]+0x33, NULL), (parents[1]+0x1b, NULL), (parents[1]+0x1b, future),
+    (parents[1]+0x3f, FALSE),
+):
+    graph()
+    put(handle+11, NULL)
+    put(parents[1]+0x2f, TRUE)
+    put(addr, value)
+    run(False, False)
+    run(True, True)
 
 graph()
 put(render+0x33, element)

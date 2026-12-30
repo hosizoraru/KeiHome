@@ -121,7 +121,7 @@ kh_mti_tick:
     ldur w16, [x10, #0x6b]
     cmp w16, w11
     b.ne .Lstock
-    field 14, x10, 0x1b, .Lstock
+    field 9, x10, 0x1b, .Lstock
     add w14, w22, #0x20
     ldur w16, [x10, #0x3f]
     cmp w16, w14
@@ -145,6 +145,9 @@ kh_mti_tick:
     ldur w12, [x12, #0xb]
     cmp w12, w22
     b.ne .Lboundary
+    ldur w16, [x10, #0x2f]       // _wasRepaintBoundary on never-painted boundary
+    cmp w16, w14
+    b.eq .Lpark
 .Lparent:
     cbz w13, .Lstock
     sub w13, w13, #1
@@ -154,6 +157,10 @@ kh_mti_tick:
     object 12, .Lstock
     ldur w16, [x12, #0x2b]
     cmp w16, w22
+    b.ne .Lstock
+.Lpark:
+    ldur w16, [x10, #0x1b]       // same PipelineOwner as RenderCustomPaint
+    cmp w16, w9
     b.ne .Lstock
     ldur w16, [x10, #0x3f]
     cmp w16, w14

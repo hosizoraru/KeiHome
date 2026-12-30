@@ -112,9 +112,11 @@ void check(const char* path) {
     assert(s.readyPoolOffset == (modern ? 0x4b350 : poco ? 0x51520 : 0x51510));
     assert(s.renderCustomPaintCid == (modern ? 0x1780 : 0x1807));
     const size_t sfc = modern ? 0x737a10 : 0x95cae0;
+    const size_t markTarget = modern ? 0x1024fac : poco ? 0x12fc1b0 : 0x12fc6b8;
     for (size_t pc : {s.tickCall, s.tickCall-4, s.tickCall+4, s.paintExit, s.paintExit-0x20,
                       s.paintExit-0x3d0, s.schedule+0x10, sfc+0x48, sfc+0x54, s.paintReturn-4,
-                      s.tickClosure+0x24, s.canvasClosure+0xc, s.markClosure+0xc}) {
+                      s.tickClosure+0x24, s.canvasClosure+0xc, s.markClosure+0xc,
+                      markTarget+0x60, markTarget+0x74}) {
         const uint32_t nop = 0xd503201f;
         auto saved = read<uint32_t>(image.bytes, pc);
         memcpy(image.bytes.data()+pc, &nop, 4);

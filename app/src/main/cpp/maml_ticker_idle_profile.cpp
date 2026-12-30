@@ -91,7 +91,10 @@ MamlTickerIdleSites ResolveMamlTickerIdle(const Arm64DartEntryIndex& im) {
                 word(target+0x50) == 0xb841b020 && word(target+0x5c) == 0x540000a1)
                 canvas.add(fn);
             if (target && word(target+0x14) == 0xb843f040 && word(target+0x30) == 0x910082c0 &&
-                word(target+0x34) == 0xb803f040 && word(target+0x78) == 0xb841b001)
+                word(target+0x34) == 0xb803f040 && word(target+0x5c) == 0xf85f83a0 &&
+                word(target+0x60) == 0xb842f001 && word(target+0x68) == 0xf9402370 &&
+                word(target+0x6c) == 0x6b10003f && word(target+0x74) == 0x37200581 &&
+                word(target+0x78) == 0xb841b001)
                 mark.add(fn);
         }
 

@@ -42,9 +42,11 @@ visibilityDetector 会重新调整状态。修复作用于资源初始化与取�
 回传 `0`/`1`（第 38 号字段缺失时占位 `-1`），第 19 号字段改用无符号十进制表示
 能力位，`4294967295` 表示全部能力，`-1` 严格保留为缺失哨兵。
 
-当刷新间隔为 1 到 33 ms、唯一重绘监听器指向同一画笔，且最近的带图层节点
-已脏、图层已分离时，跳过一次 `Ticker.scheduleTick`。向上最多走八步。
-画笔的 `_needsTick` 置为 VM 的 `true`，保证短于 100 ms 的返回也会更新。
+当刷新间隔为 1 到 33 ms、唯一重绘监听器指向同一画笔，且向上最多八步内找到
+同一 `PipelineOwner` 的脏边界节点——满足已分离图层（`layer._owner == null`）
+或冷启未曾绘制过的重绘边界（`_layerHandle != null && _layer == null &&
+_wasRepaintBoundary == true`）——时，跳过一次 `Ticker.scheduleTick`。
+画笔的 `_needsTick` 置为 VM 的 `true`，保证短于 100 ms 的返回或首次可见绘制也会更新。
 `FrameLayoutManager.hasLayerViews` 按根 ID 查询独立的计数表，没有可直接读取的
 逐根标志。仅凭重绘监听器数量无法排除独立的 LayerView 消费者。
 

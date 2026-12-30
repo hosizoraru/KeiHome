@@ -1,5 +1,6 @@
 package os.kei.hyper.home.data
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -220,6 +221,8 @@ internal object OpenMiuiHomeSupport {
     }
   }
 
+  // MATCH_FACTORY_ONLY_FLAG (0x00200000) is an Android hidden PackageManager flag.
+  @SuppressLint("WrongConstant")
   fun readFactoryPackageInfo(pm: PackageManager): PackageInfo? = try {
     val flags = MATCH_FACTORY_ONLY_FLAG.toLong() or PackageManager.GET_SIGNING_CERTIFICATES.toLong()
     pm.getPackageInfo(MIUI_HOME_PACKAGE, PackageManager.PackageInfoFlags.of(flags))

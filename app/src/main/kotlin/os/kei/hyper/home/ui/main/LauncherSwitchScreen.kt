@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -128,6 +129,7 @@ private data class SwitchFeedbackBanner(
 @Composable
 internal fun LauncherSwitchScreen(model: HomeViewModel, onBack: () -> Unit) {
   val context = LocalContext.current
+  val resources = LocalResources.current
   val scope = rememberCoroutineScope()
   val lifecycle = LocalLifecycleOwner.current.lifecycle
   val openFrameworkManager = rememberFrameworkManagerAction()
@@ -209,7 +211,7 @@ internal fun LauncherSwitchScreen(model: HomeViewModel, onBack: () -> Unit) {
         else -> R.string.launcher_switch_result_success_stock
       }
       SwitchFeedbackBanner(
-        message = context.getString(msgRes),
+        message = resources.getString(msgRes),
         tone = StatusTone.READY,
         showGoHome = true,
       )
@@ -262,7 +264,7 @@ internal fun LauncherSwitchScreen(model: HomeViewModel, onBack: () -> Unit) {
         }
         feedback = when (outcome) {
           is ApkValidationResult.Valid -> SwitchFeedbackBanner(
-            message = context.getString(
+            message = resources.getString(
               R.string.launcher_switch_import_success,
               outcome.info.versionName ?: outcome.info.versionCode.toString(),
               Formatter.formatShortFileSize(context, outcome.info.sizeBytes),
@@ -291,7 +293,7 @@ internal fun LauncherSwitchScreen(model: HomeViewModel, onBack: () -> Unit) {
     if (busyImporting || busySwitching) return
     scope.launch {
       withContext(Dispatchers.IO) { LauncherSwitchStore.clearSlot(context, slot) }
-      feedback = SwitchFeedbackBanner(context.getString(R.string.launcher_switch_cache_cleared), StatusTone.CHECKING)
+      feedback = SwitchFeedbackBanner(resources.getString(R.string.launcher_switch_cache_cleared), StatusTone.CHECKING)
       reloadState()
     }
   }

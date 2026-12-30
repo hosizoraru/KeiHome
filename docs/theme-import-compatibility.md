@@ -1,8 +1,9 @@
 # Native Themes import compatibility
 
-The matrix covers 27 APKs. All 27 CN Phone, Pad, Fold and Global fixtures have
-isolated device reflection evidence on `yingtian`; Global live runtime execution
-is theoretical. APKs are local research inputs, excluded from source control.
+The matrix covers 28 APKs. All 28 CN Phone, Pad, Fold and Global fixtures have
+isolated device reflection evidence on `hongkong` (`27` previously also verified
+on `yingtian`); `ThemesPad 91.3.2.0-HD` and Global live runtime execution are
+theoretical. APKs are local research inputs, excluded from source control.
 The version names below identify test fixtures; production does not select a
 contract by an OEM version number.
 
@@ -25,6 +26,7 @@ contract by an OEM version number.
 | 91.2.4.0-HD / 91240 | Pad | `.artifacts/inputs/themes/ThemesPad-91240.apk` | `efc80a18323b1dfe7eee6394a33f60529d4e5772862ea980766dceea262074a0` | 13 / 13 (+ AI utils, Pad bridge) |
 | 91.2.7.1-HD / 91271 | Pad | `.artifacts/inputs/themes/ThemesPad-91271.apk` | `2957c00580516be16ca702aecefa9095bc73cb1766b3e9671211d0b9f534bb60` | 13 / 13 (+ AI utils, Pad bridge) |
 | 91.3.0.0-HD / 91300 | Pad | `.artifacts/inputs/themes/ThemesPad-91300.apk` | `77e5f4ea358b1e094c654c483a787fcdebcf0ff011b80ab87069d1b3f8f58d75` | 13 / 13 (+ AI utils, Pad bridge) |
+| 91.3.2.0-HD / 91320 | Pad | `.artifacts/inputs/themes/ThemesPad-91320.apk` | `98c67fa998228e36d6c36f463d495b61eb596ea3c1507af0759fec262b67471d` | 13 / 13 (+ AI utils, Pad bridge, theoretical) |
 | 80.8.4.0 / 80840 | Fold | `.artifacts/inputs/themes/ThemesFold-80840.apk` | `1507b6bb0a775f8b34ae73f67097eb723aa33c6c90cfa6d66f343184f4bc844d` | 13 / 13 (no AI utils) |
 | 80.8.6.0 / 80860 | Fold | `.artifacts/inputs/themes/ThemesFold-80860.apk` | `413c16ab3a67fb0726fd1fe1f616954297225db0aa645f9bffb7f77931d780d1` | 13 / 13 (+ AI utils) |
 | 80.8.9.1 / 80891 | Fold | `.artifacts/inputs/themes/ThemesFold-80891.apk` | `0d8540989653e32131cc189581780dbbd2e35e43e0cb75fdc6311791320391ba` | 13 / 13 (+ AI utils) |
@@ -36,8 +38,58 @@ contract by an OEM version number.
 | 3.4.8.40-global / 3040840 | Global | `.artifacts/inputs/themes/ThemesGlobal-3040840.apk` | `5c91f31ef6aee6fdbd3d1d44e6783b9b3d4f54154b49cbcfadb203bf851d7c4a` | 21 / 21 (theoretical, no AI utils) |
 | 3.4.9.7-global / 3040907 | Global | `.artifacts/inputs/themes/ThemesGlobal-3040907.apk` | `f5930c6cd961a78fcb9e16299a237d05673c4d28c7fc79378c610ed69ce6b331` | 21 / 21 (theoretical, no AI utils) |
 
-All 27 APKs share the MIUI signing certificate with SHA-256 digest
+All 28 APKs share the MIUI signing certificate with SHA-256 digest
 `c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`.
+
+## Themes Pad 91.3.2.0-HD (91320) audit & 28-version verification (December 30)
+
+DexSQL and `aapt2` Manifest diff of `com.android.thememanager` `91.3.2.0-HD`
+(`versionCode=91320`, `minSdkVersion=34`, `targetSdkVersion=35`,
+`compileSdkVersion=36`, 6 DEX files, `72,338,775` bytes, SHA-256
+`98c67fa998228e36d6c36f463d495b61eb596ea3c1507af0759fec262b67471d`, MIUI V3.0
+signing cert `c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`,
+retained at `.artifacts/inputs/themes/ThemesPad-91320.apk`) against
+`91.3.0.0-HD` (`91300`) confirmed full zero-code-change compatibility:
+
+- **Bytecode & Manifest diff (`91300` -> `91320`)**:
+  - Across all core contract classes (`ThemeDetailActivity`,
+    `PadTransToSplitActivity`, `IconPadSettingActivity`, `ThemePCService`,
+    `IThemePCService$Stub`, `ThemeProvider`, `ThemeRuntimeDataProvider`,
+    `ResourceRightsHelper`, `ResourceApplyHelper`, `DrmService`,
+    `ApplyValidateThemeTask`, `ApplyThemeTask`, `ThemeApplyUtils`,
+    `ThemeStatus`, `ResourceContextManager`, `AppInnerContext`,
+    `ThemeController`, `ResourceDataManager`, `MemoryDataManager`,
+    `AppContextManager`, `androidx.lifecycle.*`, `Resource`/`RelatedResource`/
+    `ApplyThemeInfo`/`ResourceContext`/`ResourceResolver`, and all
+    `aiicon.*`/`iconisr.*`/`com.miui.icon.*` classes), only **3 methods**
+    changed:
+    1. `ResourceHelper.lv5` (`68 -> 69` opcodes): replaces manual `URLDecoder`
+       zip-slip check with `PathSafetyUtils.q(File, String)` canonical-path
+       containment + `SecurityTrackHelper.zy("security_zip_resource", ...)`.
+    2. `ThemeImportManager.fu4` (`9 -> 24` opcodes) and `o1t` (`70 -> 85`
+       opcodes): prepend `ThemeLogger.ld6` persistent file logging before the
+       unchanged `action_resource_import_fail` /
+       `action_resource_import_complete` broadcasts.
+  - All 7 core Manifest components (`ThemeDetailActivity` `exported=false`,
+    `PadTransToSplitActivity` `exported=true` `LAUNCH_MULTIPLE`,
+    `IconPadSettingActivity` `exported=true`, `ThemePCService`, `ThemeProvider`,
+    `ThemeRuntimeDataProvider`, `MiuiModIconService`) are semantically
+    identical (only theme style resource IDs shifted by `+1`).
+  - All 13 / 13 `ThemeImportProfile` (`theme-import-roles-v4:`) role
+    descriptors match `91300` 1:1 (including `detailReady = ThemeDetailActivity.cfr`).
+- **28-version instrumentation on `hongkong` (`emulator-5584`, `OS4.0.100.1`, SDK 37)**:
+  - All 27 non-installed APKs (including `ThemesPad-91320.apk`) were staged
+    **read-only** (`0444`) and **never installed**.
+    `ThemeImportProfileDeviceTest` passed `OK (2 tests)` in `16.888s` across
+    all **28 / 28 APKs** (`8` Phone + `5` Fold + `5` Global + `10` Pad),
+    resolving `13 / 13` roles, `HostContract`, `MiuiAiHdIconUtils`, and Pad
+    split/icons Manifest & `PadTransToSplitActivity.onCreate` checks on
+    `ThemesPad-91320.apk` (`348ms`) while rejecting an unrelated APK.
+    `ThemeProviderInputStreamDeviceTest` passed `OK (7 tests)` in `0.055s`.
+    Staged fixtures and `os.kei.hyper.home.test` were cleaned up.
+  - **Boundary note**: `91.3.2.0-HD` (`91320`) verification is **theoretical**
+    (DexSQL bytecode/Manifest diff + isolated `PathClassLoader` contract
+    reflection on `hongkong`, without installing `91320` on a Pad device).
 
 ## Global 3.4.x-global theoretical adaptation
 

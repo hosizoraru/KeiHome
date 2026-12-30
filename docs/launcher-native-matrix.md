@@ -1,9 +1,74 @@
 # Native launcher compatibility matrix
 
-The retained launcher inventory now spans **31 builds** (**25 MIUI Home**
-`com.miui.home` Phone/unified builds + **6 POCO Launcher**
+The retained launcher inventory now spans **32 builds** (**25 MIUI Home**
+`com.miui.home` Phone/unified builds + **7 POCO Launcher**
 `com.mi.android.globallauncher` builds, plus legacy `pad-5490` as a fail-closed
 negative fixture):
+
+- **POCO Launcher (`com.mi.android.globallauncher`) `1383` adaptation**
+  (2026-12-30, theoretical):
+  Retained pure-native (`hasCode=false`, 0 DEX) `poco-1383`
+  (`RELEASE-8.01.03.1383-261207-12101349-R`, `versionCode=801031383`,
+  `minSdk=35`, `targetSdk=36`, `compileSdk=36`, MIUI V3.0 signing cert
+  `c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`, APK
+  SHA-256 `c27fe45dbd3cbec863dc0bbf4b61478a7d08b459c35b6e0d7f5761d4b840b9d8`,
+  `libapp.so` SHA-256 `59a7512d2b0c4a50695a2a7aa25a5c239302609f8a993a65f4cfad8fdcf88272`,
+  `libapp_launcher.so` SHA-256 `6fe7f718ff3fc8b4...`; `libnative_widget_sdk.so`
+  `763a808a...` and `libresources_frb.so` `0b6bf8be...` are byte-identical to CN
+  `1383`; Manifest preserves `com.miui.home.launcher.Launcher`,
+  `com.miui.launcher.wallpaper.palette`, `com.miui.home.action.ICON_CUSTOMIZE`,
+  and `:safe_mode`) under `.artifacts/inputs/launchers/poco-1383/`.
+  - **Baseline & full 27-resolver oracle audit**:
+    Unmodified baseline already passed `26 / 27` resolvers (including
+    `monet_selection`, `dock_glass`, `pad_dock`, `pad_recents`, `maml_hd_scale`,
+    `wallpaper_reconnect`, and `top_task_guard`) with zero overlap, failing
+    closed solely on `small_folder_material`. Cross-checking all `198` resolved
+    patch sites against `poco-1383/debug.elf` and CN `1383` confirmed `0`
+    false-positive hooks (`1,974 / 1,974` `libapp_launcher.so` PLT relocations
+    match CN `1383`, including `setpriority@LIBC` and `pthread_create@LIBC`).
+    No changes to `monet_selection_patterns.h` or `dock_glass_patterns.inc`
+    were required (`contract_inventory.json` unchanged); also fixed the stale
+    6-caller `Should` count (`AppIconBuild` + `PairSubIcon`) in the independent
+    `scripts/tests/monet-selection/audit_fixture.py` ABI oracle.
+  - **`small_folder_material` adaptation (`small_folder_material_profile.cpp`)**:
+    In `poco-1383`, `FolderBackgroundWidget.build` (`0x17ca844`, `0x20c` B)
+    retains the sole `defaultIconLoad` (`ldur w1, [x0, #0xf3]` at `+128`) gate
+    while `_build1x1Background` (`0x17cb77c`, `0x138` = `312` B) has no direct
+    `defaultIconLoad` check, delegating at `+112` to `_getResourceName`
+    (`entry + 500`, `0x17cb970`) and branching on `isPocoDefaultTheme`
+    (`0x17cb8f8`, `0x78` B) to wrap stock POCO theme layers with
+    `scalePocoTheme1x1Layer` (`0x17cb8b4`, `0x44` B). Extended deferred
+    short-POCO discovery with `MatchesPocoScaling()` verifying the
+    `_buildThemeBackgroundWidget` / `isPocoDefaultTheme` /
+    `scalePocoTheme1x1Layer` call graph and dynamic `defaultIconLoad` register
+    correspondence without hardcoding field offsets (`p.folderField != 0`,
+    `_getResourceName` field distinct from `defaultIconLoad`, explicit dual
+    function scan of `_build1x1Background` and `_getResourceName` for absence of
+    `defaultIconLoad`), keeping the 1-site patch (`p.background = 0`,
+    `static_assert(sizeof(SmallFolderMaterial) == 24)`).
+  - **Verification & boundary**:
+    `native-host` ASan+UBSan (`23 / 23`), `run_native_resolver_fingerprint.py
+    --all-inventory --check-no-overlap` (`47 / 47` targets, `poco-1383`
+    `27 / 27` `ok=1`, `0` overlaps, `0` drift on the other 46 targets),
+    `native-arm64-bridges` (`10 / 10` Unicorn scripts), 9-build linked ARM64
+    `icon-highlight/run.py` (`0344`, `1383`, `poco-0330`–`poco-0346`,
+    `poco-1383`: `242` highlight checks/fixture, `108` linked small-folder
+    bridge cases, `16 / 16` `poco-1383` rejection mutations + positive
+    `folderField` relocation proof `0x107 -> 0x10b`), `launcher-labels/run.py`
+    (`1383` + `poco-1383`: `2,976` source + `2,976` linked ARM64 cases),
+    `dock-glass/verify_fixture_oracle.py`, `monet-selection/audit_fixture.py`,
+    `carousel_idle`/`pad_dock`/`wave3` C++ fixture suites, focused JVM suites
+    (`desktop-state`, `desktop-materials`, `coloros-dark`, `ai-hd-icon`),
+    `:app:assembleRelease` (`lintVitalRelease`, `minifyReleaseWithR8`,
+    `verifyReleaseBuiltinIconStore`) stripped-vs-unstripped
+    `libkeihome_hyos_lsp.so` `.text` (`501,404 B`, `257de902...`) / `.rodata`
+    (`299,684 B`, `87a976c9...`) SHA-256 parity, and `hongkong` (`emulator-5584`)
+    in-place Release deployment (`125001563 -> 125001564`, `10 / 10` observed
+    API 102 hot reloads, `--reload-native` PID `1727`,
+    `capabilities=0x7ffff3ff`, `newTombstones=[]`, `crashHits=[]`) all passed.
+    Live execution on a physical Global ROM device running POCO Launcher `1383`
+    was not performed (theoretical offline + CN Phone AVD regression boundary);
+    physical `pandora` remained untouched.
 
 - **POCO Launcher (`com.mi.android.globallauncher`) `0330`–`0346` adaptation**
   (2026-12-28, theoretical):

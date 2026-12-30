@@ -6,8 +6,19 @@ default; when its notes have not been authored, its card contains only a concise
 placeholder. The page has no duplicate current-version or first-public-release pills. Other cards
 remain collapsed until opened. Compact ISO dates sit to the right of each version,
 with wrapping on narrow or large-text windows. Markdown is parsed with CommonMark
-and rendered with native MIUIX text, lists and theme colors. Independent expansion and scroll state survive
-saved-state restoration.
+and rendered with native MIUIX text, lists and theme colors (including
+calibrated `0.90em` inline monospace spans, tabular numerals on version/date/index
+badges, single-AST plain-text previews for collapsed rows, progressive detail
+disclosure with expand/collapse-all controls, and a `720 dp` outer column cap so
+long-form body prose stays near the `600–640 dp` reading measure on tablets and
+foldables). Independent release-card, intro, and change-item disclosure state
+survive saved-state restoration and All/Unread tab switching. For `1.25.0`, the
+expanded card opens with a decoupled 4-slide pure Compose/Canvas highlights
+showcase (`HorizontalPager` for the fixed-height visual stage with boundary
+horizontal drag absorption so it never conflicts with `NavDisplay` swipe-back,
+plus shared caption, tappable dots, and Settings-only "Try it" deep links that
+remain hidden during the `ReleaseNotesUpgradeRoute` upgrade flow so users finish
+the native-restart reminder first).
 
 Dates are derived from each release tag's **target commit committer timestamp**,
 preserving the recorded offset. They are unrelated to annotated-tag creation
@@ -117,30 +128,33 @@ across the Icon Packs status card, Release Notes, Onboarding Guide, Open-source
 Notices, and Contributors screens. Chinese, English and Japanese use matching
 version entries and feature groupings.
 
-The 1.25.0 entry covers HyperOS System Launcher `0344` and `OS4.0.100.4` built-in
-Home `1052` adaptation (25-build Phone/unified matrix), theoretical POCO Launcher
-(`com.mi.android.globallauncher`, `0330`–`0346`, 6-build matrix, 45-target native
-matrix and linked ARM64 emulation) adaptation with dual-launcher and cross-region
-sideloaded CN Launcher handling (system-app or direct single-signer Xiaomi/platform
-certificate verification, active-launcher-scoped static scope without demanding the
-unused sibling, and active launcher package visibility in Environment & versions),
-Phone Themes `11.6.7.1`, Fold Themes (`80.8.4.0–81.0.3.0`), Pad Themes
-(`91.0.7.0-HD–91.3.0.0-HD`), and theoretical Global Themes (`3.4.1.25-global`–
-`3.4.9.7-global`, 27-APK multi-form-factor device contract matrix),
-Pad-style Dock upgrades (`0–10` recent apps on Phones and Tablets, empty-recent
-spacing fallback, phone-only portrait/landscape Floating Dock trigger-zone
-subpage via B14/B15 native gating, compacted Dock subpages/spacing sheet, and
-HotseatLayer folder-clipping fix), full dark-mode icon dimming across right-side
-Dock recent and split-pair/asset icons via `_activeTags`, AI HD icon (Taiyi)
-deoptimize & stale worker fixes, v2 connection-scoped native policy leases,
-SystemUI dynamic-icon granularity / interactive tick gating / read-only folded
-`peek()` / configuration deduplication / idempotent targeted notification-row
-reinflation, `system_server` atomic hot-reload hook admission and background
-non-launcher `ACTION_PACKAGE_CHANGED` filtering, MIUIX `beb68883` snapshot
-migration (HWUI 64 px offscreen squircle bounds & auto-invalidation fix,
-Adreno 830 Vulkan `#563` glass blend split, Android spatial backdrop filter
-caching, symbol normalization) with aligned press-feedback clipping, and
-verified dependency alignment.
+The 1.25.0 entry covers `OpenMiuiHome` rebootless dual-slot hot switching and
+engine-aware desktop controls (with automatic Dark Monet protection, targeted
+`THEME_CHANGED` refreshes, and staged progress UI), Semantic Dark v2 icon
+adaptation with live preview plus native `512`-entry Monet veto cap removal and
+custom-pack uncovered monochrome vector wrapping, Pad-style Dock upgrades
+(`0–10` recent apps on Phones and Tablets, empty-recent spacing fallback,
+phone-only portrait/landscape Floating Dock trigger-zone subpage via `B14`/`B15`
+native gating, `B16–B19` hidden Floating Dock idle guard, compacted Dock
+subpages/spacing sheet, HotseatLayer folder-clipping fix, and full dark-mode
+icon dimming across right-side Dock recent and split-pair/asset icons via
+`_activeTags`), offscreen MAML ticker idle park & wake guard restoring
+`LTPO 1 Hz` idle refresh (with unpainted dirty `RepaintBoundary` hardening and
+diagnostics), HyperOS System Launcher `1675`, `OS4.0.100.4` built-in Home
+`1052`, and `0344` adaptation, theoretical POCO Launcher
+(`com.mi.android.globallauncher`, `0330`–`0346` and `1383`) adaptation with
+dual-launcher and cross-region sideloaded CN Launcher handling, Phone Themes
+`11.6.7.1`, Fold Themes (`80.8.4.0–81.0.3.0`), Pad Themes
+(`91.0.7.0-HD–91.3.2.0-HD`), Global Themes (`3.4.x`), and Pad SecurityCenter
+`14.2.2.pad` adaptation, AI HD icon (Taiyi) deoptimize & stale worker fixes,
+Soft glass gesture handle async `xposed.log` mirroring and third-party
+coexistence guidance, v2 connection-scoped native policy leases, SystemUI and
+`system_server` runtime overhead reduction with page-batched CAS GOT patching,
+MIUIX `beb68883` snapshot migration (HWUI 64 px offscreen squircle bounds &
+auto-invalidation fix, Adreno 830 Vulkan `#563` glass blend split, Android spatial
+backdrop filter caching, symbol normalization) with aligned press-feedback
+clipping, the magazine-style Markdown release notes overhaul, and verified
+dependency alignment.
 
 The 1.24.0 entry covers full HyperOS System Launcher 1383 (plus HyperOS 4.1 Home
 1032 Phone/Pad), Themes 11.6.7.0, and SecurityCenter 14.2.2 support, dual-path

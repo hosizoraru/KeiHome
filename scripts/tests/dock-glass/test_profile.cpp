@@ -162,6 +162,10 @@ int main(int argc, char** argv) {
        !rejects(p.background+8,0x94000000u)||!rejects(p.phone+0x40,0xd503201fu)||
        !rejects(p.mode_returns[0],0xd503201fu))return 1;
 
+    if(strstr(argv[1],"/1675/") &&
+       (!rejects(p.recents_eligibility+0xe0,u32(p.recents_eligibility+0xe0)^0x4000) ||
+        !rejects(p.recents_task_radius+0x4c,u32(p.recents_task_radius+0x4c)^0x80) ||
+        !rejects(p.phone+0x360,u32(p.phone+0x360)^0x20)))return 1;
     if(!rejects(p.recents_task_radius_returns[0],0xd503201fu)||
        !rejects(p.recents_task_radius_returns[1],0xd503201fu)||
        !rejects(p.recents_flight_radius,0xd503201fu))return 1;

@@ -11,7 +11,7 @@
 namespace {
 static constexpr uint32_t kDockMasks[] = {
     0xffffffffu, 0xffc003ffu, 0xfc000000u,
-    0xffe0001fu, 0xffe01fffu, 0xff00001fu,
+    0xffe0001fu, 0xffe01fffu, 0xff00001fu, 0xffffbfffu, 0xfffe3fffu, 0xfffffbffu,
 };
 struct DockPattern {
     const uint32_t* words;
@@ -637,6 +637,14 @@ bool ResolveRecentsCorners(const IndexedArm64Image& im,DockGlassProfile& p,const
     p.recents_task_radius=task_radius;
     if(!p.recents_stacked_radius||!task_radius)
         return Fail(why,"native ordinary/stacked radius graph");
+    // In the indexed radius reader all three fields move with dockCellWidth.
+    if ((Word(im,task_radius+0x4c)&0xffe0001fu) == 0xd2800011u) {
+        const uint32_t layout = p.device_layout_field;
+        if (Word(im,p.recents_eligibility+0xe0) != (0xb8400002u | layout<<12) ||
+            Word(im,p.recents_eligibility+0x70) != (0xb8400001u | (layout+4)<<12) ||
+            Word(im,task_radius+0x4c) != (0xd2800011u | (layout+0xd4)<<5))
+            return Fail(why,"Recents DeviceConfig fields disagree with grid");
+    }
     const size_t task_call=Branch(im,task_radius+0xac)==p.recents_stacked_radius?0xac:0xbc;
     if(Branch(im,task_radius+task_call)!=p.recents_stacked_radius)
         return Fail(why,"native ordinary/stacked radius graph");
@@ -1085,6 +1093,9 @@ bool ResolveDockGlass(const IconHighlightImage& source,DockGlassProfile* out,con
     }
     p.device_slot=Slot(Word(im,deviceLoad));p.corner_field=(Word(im,corner+0x3c)>>12)&511;
     p.device_layout_field=(Word(im,layoutLoad)>>12)&511;
+    const size_t heightLayout = height + (Word(im,height+0xc) == 0xf9403f40u ? 0x48 : 0x4c);
+    if (Word(im,heightLayout) != Word(im,layoutLoad))
+        return Fail(why,"cell dimensions disagree on DeviceConfig layout");
     p.launcher_mode_slot=Slot(Word(im,elderly+0xc));
     p.launcher_mode_rx=(Word(im,elderly+0x24)>>12)&511;
     p.elderly_pp=Slot(Word(im,elderly+0x30));

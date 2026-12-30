@@ -20,6 +20,17 @@ def mask(w,role=''):
 
 def body_masks(words, role):
     result = [mask(w, role) for w in words]
+    # Narrow field changes only in the reviewed compact DeviceConfig readers.
+    # The resolver checks the shared layout field across all three consumers.
+    if (role, len(words)*4) in (('CellWidth', 0x90), ('CellHeight', 0x84)):
+        if words[19] in (0xb84eb001, 0xb84ef001):
+            result[19] = 0xffffbfff
+    if role == 'RecentsEligibility' and len(words)*4 == 0x2e0:
+        if (words[28], words[56]) in ((0xb84ef001, 0xb84eb002), (0xb84f3001, 0xb84ef002)):
+            result[28], result[56] = 0xfffe3fff, 0xffffbfff
+    if role == 'RecentsTaskRadius' and words[19] in (0xd28037f1, 0xd2803871):
+        assert words[20:22] == (0xb8716801, 0x8b1c8021)
+        result[19] = 0xffe0001f
     if role == 'Outer':
         for i in range(2, len(words)-2):
             if (words[i-2:i] == (0xf85ff004, 0xd34c7c84)
@@ -46,6 +57,8 @@ def body_masks(words, role):
                 and words[i+2] & 0xffc003ff == 0xf100009f
                 and words[i+3] & 0xff00001f == 0x54000009):
                 result[i] = 0xffe0001f
+                if role == 'GlassStatelessBuild' and words[i+2] in (0xf106809f, 0xf106849f):
+                    result[i+2] = 0xfffffbff
     if role == 'ScrollBuild':
         for offset in (0x24, 0x4c):
             assert words[offset//4] & 0xff00001f == 0x54000000
@@ -253,7 +266,7 @@ def main():
    words=struct.unpack('<'+'I'*(size//4),im.read(at,size));pattern=tuple((w&m,m) for w,m in zip(words,body_masks(words,role)))
    bucket=groups.setdefault(role,[])
    if pattern not in bucket:bucket.append(pattern)
- mask_lut = [0xffffffff, 0xffc003ff, 0xfc000000, 0xffe0001f, 0xffe01fff, 0xff00001f]
+ mask_lut = [0xffffffff, 0xffc003ff, 0xfc000000, 0xffe0001f, 0xffe01fff, 0xff00001f, 0xffffbfff, 0xfffe3fff, 0xfffffbff]
  mask_index = {value: idx for idx, value in enumerate(mask_lut)}
  lines=['// SPDX-License-Identifier: Apache-2.0','// Reviewed mapped-code contracts. Symbols and addresses are generator oracles only.']
  for role,variants in groups.items():

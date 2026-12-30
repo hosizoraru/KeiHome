@@ -49,6 +49,7 @@ extern uint32_t kh_selection_policy_disabled;
 uint32_t kh_selection_policy_disabled = 0u;
 #endif
 uint32_t kh_monet_tint_ever_enabled = 0u;
+uint64_t kh_monet_tint_revision = 0u;
 uint64_t kh_monet_selection_revision = 0u;
 uint64_t kh_monet_selection_notified = 0u;
 uint32_t kh_monet_installed = 0u;
@@ -477,6 +478,11 @@ void PublishPolicy(PolicyState* state, PolicyAllocation* next) {
             __ATOMIC_SEQ_CST);
     if (selection_disabled) __atomic_store_n(&kh_selection_policy_disabled, 1u, __ATOMIC_RELEASE);
     __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    if (old == nullptr ? next != nullptr :
+        !next || old->flags != next->policy.flags || old->foreground != next->policy.foreground ||
+        old->background != next->policy.background) {
+        __atomic_fetch_add(&kh_monet_tint_revision, uint64_t{1}, __ATOMIC_RELEASE);
+    }
     const uint32_t before = old != nullptr && old->flags == 1u ? old->count : 0u;
     const uint32_t after = next != nullptr && next->policy.flags == 1u ? next->policy.count : 0u;
     if (before != after || (before != 0u && !EntriesEqual(old, &next->policy))) {

@@ -49,10 +49,12 @@ def audit(library, debug):
             instruction(role, offset, 'ldur', f'w1, [{base}, #0xc3]')
             instruction(role, offset + 4, 'add', 'x1, x1, x28, lsl #32')
             instruction(role, offset + 8, 'bl', f'#{fixture.roles["Should"][0]:#x}')
-    if 'DeleteIcon' in code:
-        instruction('DeleteIcon', 0x38, 'ldur', 'w1, [x0, #0xc3]')
-        instruction('DeleteIcon', 0x3c, 'add', 'x1, x1, x28, lsl #32')
-        instruction('DeleteIcon', 0x40, 'bl', f'#{fixture.roles["Should"][0]:#x}')
+    for role in ('DeleteIcon', 'ConfirmIcon'):
+        if role not in code:
+            continue
+        instruction(role, 0x38, 'ldur', 'w1, [x0, #0xc3]')
+        instruction(role, 0x3c, 'add', 'x1, x1, x28, lsl #32')
+        instruction(role, 0x40, 'bl', f'#{fixture.roles["Should"][0]:#x}')
     cache_path = 'CacheQuery' in code
     if not cache_path:
         instruction('IconQueryCallback', 136, 'ldur', 'w1, [x0, #0x17]')
@@ -138,7 +140,7 @@ def audit(library, debug):
     assert len({callback, initializer, factory, typ}) == 4
     should_count = 2
     if cache_path:
-        should_count = 3 + sum(role in code for role in ('DeleteIcon', 'AppIconBuild', 'PairSubIcon'))
+        should_count = 3 + sum(role in code for role in ('DeleteIcon', 'AppIconBuild', 'PairSubIcon', 'ConfirmIcon'))
     for role in ('Has', 'Should', 'Update', 'Resource'):
         incoming = fixture.incoming[fixture.roles[role][0]]
         count = {'Has': 2, 'Should': should_count, 'Update': 2,

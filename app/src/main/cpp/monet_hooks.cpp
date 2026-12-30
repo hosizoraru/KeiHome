@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "monet_hooks.h"
 #include "lsposed_hook_backend.h"
+#include "launcher_glass_patch.h"
 #include "monet_image_recovery.h"
 #include "monet_policy_server.h"
 #include "monet_tint_profile.h"
@@ -29,8 +30,20 @@
 #include <android/log.h>
 #include <atomic>
 #include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 extern "C" {
+extern uint64_t kh_monet_tint_notified;
+extern uint64_t kh_monet_tint_emitted;
+extern const uint8_t kh_monet_cache_start[], kh_monet_cache_refresh[],
+                     kh_monet_cache_skip[], kh_monet_cache_clear_entry[],
+                     kh_monet_cache_clear_next[], kh_monet_cache_get_entry[],
+                     kh_monet_cache_get_next[], kh_monet_cache_rx_entry[],
+                     kh_monet_cache_rx_same[], kh_monet_cache_rx_emit[],
+                     kh_monet_cache_ever_entry[], kh_monet_cache_ever_stock[],
+                     kh_monet_cache_ever_reload[], kh_monet_cache_data[],
+                     kh_monet_cache_end[];
 void* kh_tint_original = nullptr;
 void* kh_filter_equals_original = nullptr;
 void* kh_monet_enabled_equals_original = nullptr;
@@ -39,6 +52,94 @@ void* kh_selection_original = nullptr;
 
 namespace {
 uint32_t g_install_state = 0;
+
+bool InstallCacheBranches(const MonetTintProfile& tint) {
+    if (!tint.cache_branch || !tint.cache_clear_entry || !tint.cache_get_entry ||
+        !tint.color_setter_branch || !tint.color_setter_caller ||
+        !tint.ever_call || !tint.ever_call_expected ||
+        !tint.ever_compose_entry || !tint.ever_load_entry) {
+        return false;
+    }
+    const long raw_page = sysconf(_SC_PAGESIZE);
+    if (raw_page < 4096 || (raw_page & (raw_page - 1)) != 0) return false;
+    const auto page = static_cast<size_t>(raw_page);
+    const uintptr_t start = reinterpret_cast<uintptr_t>(kh_monet_cache_start);
+    const size_t bytes = reinterpret_cast<uintptr_t>(kh_monet_cache_end) - start;
+    const size_t refresh = reinterpret_cast<uintptr_t>(kh_monet_cache_refresh) - start;
+    const size_t skip = reinterpret_cast<uintptr_t>(kh_monet_cache_skip) - start;
+    const size_t clear_entry = reinterpret_cast<uintptr_t>(kh_monet_cache_clear_entry) - start;
+    const size_t clear_next = reinterpret_cast<uintptr_t>(kh_monet_cache_clear_next) - start;
+    const size_t get_entry = reinterpret_cast<uintptr_t>(kh_monet_cache_get_entry) - start;
+    const size_t get_next = reinterpret_cast<uintptr_t>(kh_monet_cache_get_next) - start;
+    const size_t rx_entry = reinterpret_cast<uintptr_t>(kh_monet_cache_rx_entry) - start;
+    const size_t rx_same = reinterpret_cast<uintptr_t>(kh_monet_cache_rx_same) - start;
+    const size_t rx_emit = reinterpret_cast<uintptr_t>(kh_monet_cache_rx_emit) - start;
+    const size_t ever_entry = reinterpret_cast<uintptr_t>(kh_monet_cache_ever_entry) - start;
+    const size_t ever_stock = reinterpret_cast<uintptr_t>(kh_monet_cache_ever_stock) - start;
+    const size_t ever_reload = reinterpret_cast<uintptr_t>(kh_monet_cache_ever_reload) - start;
+    const size_t data = reinterpret_cast<uintptr_t>(kh_monet_cache_data) - start;
+    if (bytes > page || data > bytes || bytes - data != 40 ||
+        !(refresh < skip && skip < clear_entry && clear_entry < clear_next &&
+          clear_next < get_entry && get_entry < get_next && get_next < rx_entry &&
+          rx_entry < rx_same && rx_same < rx_emit && rx_emit < ever_entry &&
+          ever_entry < ever_stock && ever_stock < ever_reload && ever_reload < data)) {
+        return false;
+    }
+    const uintptr_t sites[5] = {
+        tint.cache_branch,
+        tint.cache_clear_entry,
+        tint.cache_get_entry,
+        tint.color_setter_branch,
+        tint.ever_call,
+    };
+    const uintptr_t near_anchors[7] = {
+        sites[0], sites[1], sites[2], sites[3], sites[4],
+        tint.ever_compose_entry, tint.ever_load_entry,
+    };
+    auto* code = static_cast<uint8_t*>(AllocateLauncherGlassCode(near_anchors, 7, page));
+    if (!code) return false;
+    memcpy(code, kh_monet_cache_start, bytes);
+    const uintptr_t base = reinterpret_cast<uintptr_t>(code);
+    const uint64_t tail[5] = {
+        reinterpret_cast<uintptr_t>(&kh_monet_tint_revision),
+        reinterpret_cast<uintptr_t>(&kh_monet_tint_notified),
+        reinterpret_cast<uintptr_t>(&kh_monet_tint_emitted),
+        static_cast<uint64_t>(tint.color_setter_caller),
+        reinterpret_cast<uintptr_t>(&kh_monet_tint_ever_enabled),
+    };
+    memcpy(code + data, tail, sizeof(tail));
+    uint32_t replacements[5]{};
+    const uint32_t expected[5] = {
+        0x540002e0u, 0xa9bf79fdu, 0xa9bf79fdu, 0x37200120u, tint.ever_call_expected,
+    };
+    bool linked =
+        LauncherGlassBranch(sites[0], base, &replacements[0]) &&
+        LauncherGlassBranch(sites[1], base + clear_entry, &replacements[1]) &&
+        LauncherGlassBranch(sites[2], base + get_entry, &replacements[2]) &&
+        LauncherGlassBranch(sites[3], base + rx_entry, &replacements[3]) &&
+        LauncherGlassBranch(sites[4], base + ever_entry, &replacements[4]) &&
+        LauncherGlassBranch(base + refresh, sites[0] + 4, reinterpret_cast<uint32_t*>(code + refresh)) &&
+        LauncherGlassBranch(base + skip, sites[0] + 0x5c, reinterpret_cast<uint32_t*>(code + skip)) &&
+        LauncherGlassBranch(base + clear_next, sites[1] + 4, reinterpret_cast<uint32_t*>(code + clear_next)) &&
+        LauncherGlassBranch(base + get_next, sites[2] + 4, reinterpret_cast<uint32_t*>(code + get_next)) &&
+        LauncherGlassBranch(base + rx_same, sites[3] + 4, reinterpret_cast<uint32_t*>(code + rx_same)) &&
+        LauncherGlassBranch(base + rx_emit, sites[3] + 0x24, reinterpret_cast<uint32_t*>(code + rx_emit)) &&
+        LauncherGlassBranch(base + ever_stock, tint.ever_compose_entry,
+                            reinterpret_cast<uint32_t*>(code + ever_stock)) &&
+        LauncherGlassBranch(base + ever_reload, tint.ever_load_entry,
+                            reinterpret_cast<uint32_t*>(code + ever_reload));
+    // Site 4 replaces a BL; keep link bit set so x30 = ever_call + 4 (real stack map).
+    replacements[4] |= 0x80000000u;
+    linked = linked && SealLauncherGlassCode(code, page);
+    if (!linked) {
+        munmap(code, page);
+        return false;
+    }
+    // Keep the sealed RX page mapped even if batch patching fails mid-page so
+    // any already-written site never branches into unmapped memory.
+    return PatchArm64InstructionsBatch(sites, expected, replacements, 5) == kHookSuccess;
+}
+
 bool Reject(const char* reason) {
     __atomic_store_n(&g_install_state, 3u, __ATOMIC_RELEASE);
     __android_log_print(ANDROID_LOG_WARN, "KeiHomeMonet", "Two-tone hooks inactive: %s", reason);
@@ -81,6 +182,8 @@ static bool InstallMonetFeatureForVerifiedImage(const VerifiedDartImage& image) 
             &tint, &failure)) return Reject(failure ? failure : "tint ABI");
     if (!ResolveMonetSelection({image.base, image.absolute_selection_ranges, image.count},
             &selection, &failure)) return Reject(failure ? failure : "selection ABI");
+    if (tint.cache_branch && !InstallCacheBranches(tint))
+        return Reject("tint cache branch");
     if (!PublishMonetSelectionProfile(selection, image.sha256)) return Reject("selection identity");
     PublishMonetTintCallers(tint);
     // Called only by the framework's first libapp load notification. No Dart

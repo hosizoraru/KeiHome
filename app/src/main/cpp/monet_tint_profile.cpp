@@ -33,7 +33,7 @@ struct Pattern {
 #include "monet_tint_patterns.h"
 struct Variant { Role role; Pattern pattern; };
 #include "monet_tint_variants.h"
-constexpr size_t kMaxContractWords = 320;
+constexpr size_t kMaxContractWords = kLoadIcon.count;
 
 bool Reject(const char** reason, const char* message) {
     if (reason) *reason = message;
@@ -142,19 +142,37 @@ constexpr Role kScannedRoles[] = {
 constexpr size_t kScannedRoleCount = sizeof(kScannedRoles) / sizeof(kScannedRoles[0]);
 constexpr size_t kMaxCachedHits = 64u;
 
+// Normalized BL displacements are checked separately along both baked paths.
+struct BakedRoot {
+    uintptr_t address = 0;
+    bool ambiguous = false;
+
+    void Visit(const MonetTintImageView& image, uintptr_t pc, const Pattern& pattern) {
+        if (Word(pc + 8) != pattern.prefix[2] || !MatchesPattern(image, pc, kRoleCount, pattern)) return;
+        if (address && address != pc) ambiguous = true;
+        address = pc;
+    }
+
+    uintptr_t unique() const { return ambiguous ? 0 : address; }
+};
+
 struct TintScanIndex {
+    BakedRoot load, settings, ever;
     uintptr_t hits[kScannedRoleCount][kMaxCachedHits]{};
     size_t counts[kScannedRoleCount]{};
     bool overflowed[kScannedRoleCount]{};
 };
 
 // Build a single two-word rejection prefilter over all primary + variant patterns
-// for the 10 searched roles so the executable image is streamed once instead of 10x.
+// for the searched roles so the executable image is streamed once instead of 10x.
 constexpr auto MakeTintEntryFilter() {
-    Pattern combined[kScannedRoleCount + sizeof(kTintVariants) / sizeof(kTintVariants[0])]{};
+    Pattern combined[3 + kScannedRoleCount + sizeof(kTintVariants) / sizeof(kTintVariants[0])]{};
     size_t idx = 0;
     for (size_t i = 0; i < kScannedRoleCount; ++i) combined[idx++] = kPatterns[kScannedRoles[i]];
     for (const auto& v : kTintVariants) combined[idx++] = v.pattern;
+    combined[idx++] = kLoadIcon;
+    combined[idx++] = kSettingsChanged;
+    combined[idx++] = kEverClosure;
     return MakeArm64EntryFilter(combined);
 }
 
@@ -173,6 +191,9 @@ void BuildTintScanIndex(const MonetTintImageView& image, TintScanIndex* index) {
         if (!range.executable || range.size < kMinSize) continue;
         for (uintptr_t p = range.begin; p - range.begin <= range.size - kMinSize; p += 4) {
             if (!kFilter.MayMatch(p)) continue;
+            index->load.Visit(image, p, kLoadIcon);
+            index->settings.Visit(image, p, kSettingsChanged);
+            index->ever.Visit(image, p, kEverClosure);
             const uint32_t w0 = Word(p);
             for (size_t slot = 0; slot < kScannedRoleCount; ++slot) {
                 const Role role = kScannedRoles[slot];
@@ -296,6 +317,16 @@ bool ResolveMonetTintProfile(const MonetTintImageView& image, MonetTintProfile* 
         if (filter_pool) return Reject(rejection, "ambiguous native foreground filter capture");
         filter_pool = pool;
     }
+    const bool baked = !filter_pool;
+    const uintptr_t load = baked ? scan_index.load.unique() : 0;
+    if (baked) {
+        const uintptr_t bake = load ? Call(image, load + 0x544) : 0;
+        if (!MatchesPattern(image, bake, kRoleCount, kBake) ||
+            !MatchesPattern(image, Call(image, bake + 0x200), kRoleCount, kPaintSetter) ||
+            !PoolPair(bake + 0x1f8, &filter_pool)) {
+            return Reject(rejection, "baked Paint foreground graph changed");
+        }
+    }
     if (!filter_pool || !PoolPair(background + 0x38, &type_pool)) {
         return Reject(rejection, "tint pool operands changed");
     }
@@ -342,13 +373,62 @@ bool ResolveMonetTintProfile(const MonetTintImageView& image, MonetTintProfile* 
         return Reject(rejection, "filter setter/equality graph changed");
     }
     const uintptr_t demo = FindIndexed(image, scan_index, kDemoBuild, [&](uintptr_t pc) {
-        uintptr_t pool = 0; return PoolPair(pc + 0x1d4, &pool) && pool == filter_pool;
+        uintptr_t pool = 0;
+        return (!baked || PoolPair(pc + 0x1c8, &pool)) &&
+               PoolPair(pc + (baked ? 0x1d8 : 0x1d4), &pool) && pool == filter_pool;
     });
     if (!demo) return Reject(rejection, "shared foreground constant relationship changed");
+    uintptr_t cache_branch = 0;
+    uintptr_t cache_clear_entry = 0;
+    uintptr_t cache_get_entry = 0;
+    uintptr_t color_setter_branch = 0;
+    uintptr_t color_setter_caller = 0;
+    uintptr_t ever_call = 0;
+    uint32_t ever_call_expected = 0;
+    uintptr_t ever_compose_entry = 0;
+    uintptr_t ever_load_entry = 0;
+    if (baked) {
+        const uintptr_t changed = scan_index.settings.unique();
+        const uintptr_t refresh = changed ? Call(image, changed + 0x110) : 0;
+        const uintptr_t cache_clear = refresh ? Call(image, refresh + 0xb0) : 0;
+        const uintptr_t cache_get = load ? Call(image, load + 0x6c) : 0;
+        const uintptr_t ever = scan_index.ever.unique();
+        const uintptr_t compose = load ? Call(image, load + 0x128) : 0;
+        if (!changed || Call(image, changed + 0x5c) != load_settings ||
+            Word(changed + 0xc0) != 0xeb00005fu || Word(changed + 0xc4) != 0x540002e0u ||
+            Word(changed + 0x10c) != 0xf85e83a2u ||
+            !MatchesPattern(image, refresh, kRoleCount, kRefreshIcons) ||
+            Word(refresh + 0x88) != 0x37200160u ||
+            !MatchesPattern(image, cache_clear, kRoleCount, kCacheClear) ||
+            Word(cache_clear) != 0xa9bf79fdu ||
+            !MatchesPattern(image, cache_get, kRoleCount, kCacheGet) ||
+            Word(cache_get) != 0xa9bf79fdu ||
+            !Contains(image, load_settings + 0xd8, 0x5c) ||
+            Word(load_settings + 0xd8) != 0xb841f002u ||
+            Call(image, load_settings + 0x130) != setter ||
+            Word(setter + 0xb8) != 0x37200120u ||
+            !ever || !compose || Call(image, load + 0x6f4) != compose ||
+            TableSlot(ever + 0x20) != field_slot ||
+            Call(image, ever + 0x64) != getter ||
+            Call(image, ever + 0x88) != compose) {
+            return Reject(rejection, "settings/cache refresh graph changed");
+        }
+        cache_branch = changed + 0xc4;
+        cache_clear_entry = cache_clear;
+        cache_get_entry = cache_get;
+        color_setter_branch = setter + 0xb8;
+        color_setter_caller = load_settings + 0x134;
+        ever_call = ever + 0x88;
+        ever_call_expected = Word(ever + 0x88);
+        ever_compose_entry = compose;
+        ever_load_entry = load;
+    }
     *out = {image.load_bias, reinterpret_cast<void*>(ffi),
         reinterpret_cast<void*>(Call(image, render + 0x24)), mode + 0xd4,
         render + 0x28, layer + 0x28, reinterpret_cast<void*>(identity), setter + 0xb8,
-        load_settings + 0xb0, filter_pool, field_slot, controller_cid, rx_int_cid, rx_bool_cid};
+        load_settings + 0xb0, filter_pool, field_slot, controller_cid, rx_int_cid, rx_bool_cid,
+        cache_branch, cache_clear_entry, cache_get_entry, color_setter_branch, color_setter_caller,
+        ever_call, ever_call_expected, ever_compose_entry, ever_load_entry};
     return true;
 }
 

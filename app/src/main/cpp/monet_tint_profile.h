@@ -96,6 +96,15 @@ struct MonetTintProfile {
     uint32_t controller_cid;
     uint32_t rx_int_cid;
     uint32_t rx_bool_cid;
+    uintptr_t cache_branch;  // zero for live ColorFiltered widgets
+    uintptr_t cache_clear_entry;
+    uintptr_t cache_get_entry;
+    uintptr_t color_setter_branch;
+    uintptr_t color_setter_caller;
+    uintptr_t ever_call;
+    uint32_t ever_call_expected;
+    uintptr_t ever_compose_entry;
+    uintptr_t ever_load_entry;
 };
 
 // Setup-thread functions, not functions callable from either Dart bridge.

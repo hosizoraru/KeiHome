@@ -34,7 +34,7 @@ def main():
     parser.add_argument("--output", type=Path, help="Build/report directory; defaults to a new system temporary directory")
     emulation = parser.add_mutually_exclusive_group()
     emulation.add_argument("--require-emulation", action="store_true", help="Fail if optional emulation dependencies are missing (recommended in CI)")
-    emulation.add_argument("--skip-emulation", action="store_true", help="Explicitly skip the 69 machine-code cases; still compile and test the resolver")
+    emulation.add_argument("--skip-emulation", action="store_true", help="Explicitly skip the 89 machine-code cases; still compile and test the resolver")
     args = parser.parse_args()
     if not __debug__:
         parser.error("Run Python without -O/PYTHONOPTIMIZE so test assertions stay enabled")
@@ -98,10 +98,17 @@ def main():
         oracle = oracle_module.elf.Image(library)
         [(foreground, foreground_size)] = oracle.syms['_MonochromeIconWidgetState.build']
         [(render, render_size)] = oracle.syms['_ColorFilterRenderObject.colorFilter=']
+        baked = []
+        if '_MonochromeIconWidgetState._bakeMonochromeForeground' in oracle.syms:
+            for name in ('_MonochromeIconWidgetState._loadIcon',
+                         '_MonochromeIconWidgetState._bakeMonochromeForeground',
+                         'MonochromeController._onSettingsChanged', 'MonochromeController._refreshIcons'):
+                [(address, _)] = oracle.syms[name]
+                baked.append(hex(address))
         result = run([resolver, "--library", library, "--widget-contract",
-                      hex(foreground), str(foreground_size), hex(render), str(render_size)])
+                      hex(foreground), str(foreground_size), hex(render), str(render_size), *baked])
         record["resolver"] = json.loads(result.stdout.splitlines()[-1])
-        assert record["resolver"]["resolver_rejections"] >= 26
+        assert record["resolver"]["resolver_rejections"] >= (45 if baked else 26)
 
         layout = output / "resolved-layout.json"
         layout.write_text(result.stdout.splitlines()[-1] + "\n")
@@ -116,6 +123,9 @@ def main():
         bridge_object, symbols_object = output / "bridge.o", output / "test-symbols.o"
         run([toolchain / f"aarch64-linux-android{API}-clang", "-mbranch-protection=standard",
              "-c", CPP / "monet_tint_bridge.S", "-o", bridge_object])
+        relocations = run([toolchain / "llvm-readelf", "-Wr", bridge_object]).stdout
+        assert ".rel.rodata.monet_tint_cache" not in relocations
+        assert ".rela.rodata.monet_tint_cache" not in relocations
         run([toolchain / f"aarch64-linux-android{API}-clang", "-c", TEST_DIR / "test_symbols.S", "-o", symbols_object])
         elf = output / "bridge-test.elf"
         run([toolchain / "ld.lld", "-Ttext=0x100000", "-e", "kh_monet_tint_bridge",
@@ -132,7 +142,7 @@ def main():
                 record["emulation"] = {"status": "skipped", "reason": "optional dependencies unavailable", "diagnostic": result.stderr.strip()}
             else:
                 details = json.loads(report.read_text())
-                assert details["unicorn_cases"] == 69 and details["all_passed"]
+                assert details["unicorn_cases"] == 89 and details["all_passed"]
                 record["emulation"] = {"status": "passed", "cases": details["unicorn_cases"]}
         if record["emulation"]["status"] == "skipped":
             report.write_text(json.dumps(record["emulation"], indent=2) + "\n")
@@ -142,7 +152,7 @@ def main():
             print("PARTIAL: resolver and Android compilation passed; machine-code emulation SKIPPED.", flush=True)
         else:
             record["overall"] = "passed"
-            print("PASS: dynamic resolver rejection cases and 69 AArch64 machine-code cases.", flush=True)
+            print("PASS: dynamic resolver rejection cases and 89 AArch64 machine-code cases.", flush=True)
         return 0
     except (OSError, RuntimeError, AssertionError, ValueError) as error:
         record["error"] = str(error)

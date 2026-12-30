@@ -53,12 +53,12 @@ struct Body {
     uint8_t digest[32];
     uint16_t edge_begin, edge_count;
 };
-struct Pattern { size_t role; uint32_t prefix[4]; uint16_t body; bool requires_delete = false; };
+struct Pattern { size_t role; uint32_t prefix[4]; uint16_t body; bool requires_extra_caller = false; };
 #include "monet_selection_patterns.h"
 constexpr auto kEntryFilter = MakeArm64EntryFilter(kPatterns);
 bool OptionalRole(size_t role) {
     return role == kDeleteIcon || role == kIconQueryCallback || role == kCacheQuery ||
-        role == kPreviewUpdate || role == kAppIconBuild || role == kPairSubIcon;
+        role == kPreviewUpdate || role == kAppIconBuild || role == kPairSubIcon || role == kConfirmIcon;
 }
 struct Candidate { uintptr_t address; const Pattern* pattern; };
 // Relocated bodies can have several dependency contracts at the same entry.
@@ -402,7 +402,9 @@ bool CheckIncoming(const View& view, const uintptr_t r[kPatternCount],
     const bool cache = !r[kIconQueryCallback] && r[kCacheQuery] && r[kPreviewUpdate] &&
         ((r[kAppIconBuild] != 0) == (r[kPairSubIcon] != 0));
     if (!legacy && !cache) return false;
-    if (selected[kShould]->requires_delete != (r[kDeleteIcon] != 0)) return false;
+    if (selected[kShould]->requires_extra_caller != (r[kDeleteIcon] != 0)) return false;
+    if (selected[kLoadIcon]->requires_extra_caller != (r[kConfirmIcon] != 0) ||
+        (r[kConfirmIcon] && (!cache || !r[kDeleteIcon] || !r[kPairSubIcon]))) return false;
     size_t seen[4]{};
     size_t expected_count[4]{};
     for (size_t caller = 0; caller < kPatternCount; ++caller) {
@@ -440,7 +442,8 @@ bool CheckIncoming(const View& view, const uintptr_t r[kPatternCount],
     }
     const size_t expected_should = cache
         ? (3u + (r[kDeleteIcon] != 0 ? 1u : 0u) +
-           (r[kAppIconBuild] != 0 ? 1u : 0u) + (r[kPairSubIcon] != 0 ? 1u : 0u))
+           (r[kAppIconBuild] != 0 ? 1u : 0u) + (r[kPairSubIcon] != 0 ? 1u : 0u) +
+           (r[kConfirmIcon] != 0 ? 1u : 0u))
         : 2u;
     if (expected_count[kHas] != 2 || expected_count[kUpdate] != 2 ||
         expected_count[kResource] != (cache ? 1u : 2u) ||

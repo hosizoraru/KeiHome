@@ -109,6 +109,7 @@ extern uint32_t kh_monet_readers;
 // withdrawal, expiry, disconnect or API-102 Java hot reload. Equality may use
 // stock behavior only while this remains zero. No Dart references are stored.
 extern uint32_t kh_monet_tint_ever_enabled;
+extern uint64_t kh_monet_tint_revision;
 extern uint64_t kh_monet_selection_revision;
 extern uint64_t kh_monet_selection_notified;
 // Owned here, written by the Monet installer: release-store 1 only AFTER all

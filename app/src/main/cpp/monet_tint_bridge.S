@@ -315,4 +315,156 @@ kh_monet_enabled_equals_bridge:
     br x16
     .size kh_monet_enabled_equals_bridge, .-kh_monet_enabled_equals_bridge
 
+    .section .bss.kh_monet_tint_notified,"aw",%nobits
+    .p2align 3
+    .global kh_monet_tint_notified
+    .hidden kh_monet_tint_notified
+kh_monet_tint_notified:
+    .zero 8
+    .global kh_monet_tint_emitted
+    .hidden kh_monet_tint_emitted
+kh_monet_tint_emitted:
+    .zero 8
+
+// Four relocation-free near stubs sharing one 4 KiB page and counter tail
+// (invariant: notified <= emitted <= revision).
+// 1. start: _onSettingsChanged+0xc4 forces enabledChanged=true when rev > notified
+//    so _refreshIcons clears MonochromeIconCache (cache keys omit foreground tint).
+// 2. clear_entry: MonochromeIconCache.clear advances notified := max(notified, emitted)
+//    on both stock enabledChanged=true and forced foreground-only refreshes.
+// 3. get_entry: MonochromeIconCache.get returns (null, null) during rev > notified so
+//    ever(selectedColor) callbacks running before clear() never hit stale entries.
+// 4. rx_entry: RxObjectMixin.value=+0xb8 forces selectedColor emission on rev > emitted
+//    when called from _loadCurrentSettings+0x130, refreshing mounted icon widgets.
+    .section .rodata.monet_tint_cache,"a",%progbits
+    .p2align 3
+    .macro KH_CACHE_LABEL name
+    .global kh_monet_cache_\name
+    .hidden kh_monet_cache_\name
+kh_monet_cache_\name:
+    .endm
+    KH_CACHE_LABEL start
+    KH_SAVE
+    ldr x11, .Lrevision
+    ldr x12, .Lnotified
+    ldar x9, [x11]
+    ldar x10, [x12]
+    cmp x9, x10
+    b.ls .Lunchanged
+    // Force enabledChanged=true so _refreshIcons clears MonochromeIconCache.
+    add x16, x22, #0x20
+    stur x16, [x29, #-0x18]
+    KH_RESTORE
+.Lrefresh:
+    KH_CACHE_LABEL refresh
+    brk #0
+.Lunchanged:
+    KH_RESTORE
+    b.ne .Lrefresh
+    KH_CACHE_LABEL skip
+    brk #0
+
+    KH_CACHE_LABEL clear_entry
+    KH_SAVE
+    ldr x11, .Lemitted
+    ldr x12, .Lnotified
+.Lclear_claim:
+    ldar x9, [x11]
+    ldaxr x10, [x12]
+    cmp x9, x10
+    b.ls .Lclear_done
+    stlxr w16, x9, [x12]
+    cbnz w16, .Lclear_claim
+    b .Lclear_resume
+.Lclear_done:
+    clrex
+.Lclear_resume:
+    KH_RESTORE
+    stp x29, x30, [x15, #-0x10]!
+    KH_CACHE_LABEL clear_next
+    brk #0
+
+    KH_CACHE_LABEL get_entry
+    KH_SAVE
+    ldr x11, .Lrevision
+    ldr x12, .Lnotified
+    ldar x9, [x11]
+    ldar x10, [x12]
+    cmp x9, x10
+    b.ls .Lget_stock
+    KH_RESTORE
+    mov x0, x22
+    mov x1, x22
+    ret
+.Lget_stock:
+    KH_RESTORE
+    stp x29, x30, [x15, #-0x10]!
+    KH_CACHE_LABEL get_next
+    brk #0
+
+    KH_CACHE_LABEL rx_entry
+    stp x16, x17, [x15, #-16]!
+    ldr x16, [x29, #8]
+    ldr x17, .Lcolor_caller
+    eor x16, x16, x17
+    cbnz x16, .Lrx_stock_fast
+    ldp x16, x17, [x15], #16
+    KH_SAVE
+    ldr x11, .Lrevision
+    ldr x12, .Lemitted
+.Lrx_claim:
+    ldar x9, [x11]
+    ldaxr x10, [x12]
+    cmp x9, x10
+    b.ls .Lrx_unchanged
+    stlxr w16, x9, [x12]
+    cbnz w16, .Lrx_claim
+    KH_RESTORE
+    b .Lrx_emit
+.Lrx_unchanged:
+    clrex
+    KH_RESTORE
+    b .Lrx_stock
+.Lrx_stock_fast:
+    ldp x16, x17, [x15], #16
+.Lrx_stock:
+    tbnz w0, #4, .Lrx_emit
+    KH_CACHE_LABEL rx_same
+    brk #0
+.Lrx_emit:
+    KH_CACHE_LABEL rx_emit
+    brk #0
+
+    // 5. ever_entry: _MonochromeIconWidgetState.initState ever(selectedColor)
+    //    closure +0x88 (BL). Redirects _composeAndCache -> _loadIcon once
+    //    two-tone tint has ever been enabled so mounted widgets (Page 1,
+    //    folders, Pad Dock) re-bake foregrounds instead of reusing stale bitmaps.
+    //    Preserves x30 = ever_call + 4 (real Dart CompressedStackMap return PC).
+    KH_CACHE_LABEL ever_entry
+    str x16, [x15, #-16]!
+    ldr x16, .Lever_enabled
+    ldar w16, [x16]
+    cbnz w16, .Lever_reload
+    ldr x16, [x15], #16
+    KH_CACHE_LABEL ever_stock
+    brk #0
+.Lever_reload:
+    ldr x16, [x15], #16
+    KH_CACHE_LABEL ever_reload
+    brk #0
+
+    .p2align 3
+    KH_CACHE_LABEL data
+.Lrevision:
+    .quad 0
+.Lnotified:
+    .quad 0
+.Lemitted:
+    .quad 0
+.Lcolor_caller:
+    .quad 0
+.Lever_enabled:
+    .quad 0
+    KH_CACHE_LABEL end
+
     .section .note.GNU-stack,"",%progbits

@@ -421,6 +421,26 @@ void TestBoundedRetirementStillExpires() {
     Clear(&state);
 }
 
+void TestTintRevisions() {
+    PolicyState state{};
+    const uint64_t initial = kh_monet_tint_revision;
+    assert(CommitPolicy(&state, Policy(0xff000001), 1));
+    assert(CommitPolicy(&state, Policy(0xff000001), 2));
+    assert(kh_monet_tint_revision == initial + 1);
+    auto* foreground = Policy(0xff000002);
+    foreground->policy.background = kh_monet_policy->background;
+    assert(CommitPolicy(&state, foreground, 3));
+    assert(kh_monet_tint_revision == initial + 2);
+    auto* disabled = Policy(0xff000002, 0);
+    disabled->policy.background = kh_monet_policy->background;
+    disabled->policy.flags = 0;
+    assert(CommitPolicy(&state, disabled, 4));
+    assert(kh_monet_tint_revision == initial + 3);
+    Clear(&state);
+    Clear(&state);
+    assert(kh_monet_tint_revision == initial + 4);
+}
+
 void TestSelectionNotificationRevisions() {
     PolicyState state{};
     const uint64_t initial = __atomic_load_n(&kh_monet_selection_revision, __ATOMIC_ACQUIRE);
@@ -1424,6 +1444,7 @@ int main() {
     TestBufferedSocketFrames();
     TestLeaseAndRetirement();
     TestBoundedRetirementStillExpires();
+    TestTintRevisions();
     TestSelectionNotificationRevisions();
     TestMaterialCommandAdmissionAndPolicyIsolation();
     TestMaterialLeaseRenewalAndMonetOff();

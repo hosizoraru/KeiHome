@@ -701,6 +701,13 @@ void RunDart(const char* path) {
         EmitPatch("dart", "monet_tint.entry", RelPtr(base, tint.tint_entry), 16u);
         EmitPatch("dart", "monet_tint.filter_eq", RelPtr(base, tint.filter_equals_entry), 16u);
         EmitPatch("dart", "monet_tint.enabled_eq", RelPtr(base, tint.enabled_equals_entry), 16u);
+        if (tint.cache_branch) {
+            EmitPatch("dart", "monet_tint.cache_branch", Rel(base, tint.cache_branch), 4u);
+            EmitPatch("dart", "monet_tint.cache_clear", Rel(base, tint.cache_clear_entry), 4u);
+            EmitPatch("dart", "monet_tint.cache_get", Rel(base, tint.cache_get_entry), 4u);
+            EmitPatch("dart", "monet_tint.color_setter_branch", Rel(base, tint.color_setter_branch), 4u);
+            EmitPatch("dart", "monet_tint.ever_call", Rel(base, tint.ever_call), 4u);
+        }
     }
 
     // 14. MonetSelection

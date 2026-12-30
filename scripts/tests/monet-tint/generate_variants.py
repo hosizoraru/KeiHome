@@ -44,6 +44,16 @@ def main():
     p.add_argument('--output', type=Path, required=True)
     args = p.parse_args()
     variants = set()
+    baked = {}
+    producers = {
+        'LoadIcon': '_MonochromeIconWidgetState._loadIcon',
+        'Bake': '_MonochromeIconWidgetState._bakeMonochromeForeground',
+        'PaintSetter': 'Paint.colorFilter=',
+        'SettingsChanged': 'MonochromeController._onSettingsChanged',
+        'RefreshIcons': 'MonochromeController._refreshIcons',
+        'CacheClear': 'MonochromeIconCache.clear',
+        'CacheGet': 'MonochromeIconCache.get',
+    }
     for path in args.library:
         image = elf.Image(path)
         [(foreground, size)] = image.syms['_MonochromeIconWidgetState.build']
@@ -51,13 +61,24 @@ def main():
         # Production still authenticates every normalized word of each variant.
         assert size % 4 == 0 and 16 <= size <= 320*4
         render, render_size = image.syms['_ColorFilterRenderObject.colorFilter='][0]
-        for role, start, length in [('ForegroundBuild', foreground, size),
+        contracts = [('ForegroundBuild', foreground, size),
                                     ('BackgroundClosure', foreground+size, 0x1a0),
-                                    ('RenderSetter', render, render_size)]:
+                                    ('RenderSetter', render, render_size)]
+        if producers['Bake'] in image.syms:
+            for role, symbol in dict(producers, DemoBuild='_ResIdDrawableDemoWithStateState.build').items():
+                [(start, length)] = image.syms[symbol]
+                contracts.append((role, start, length))
+            [(init_start, init_len)] = image.syms['_MonochromeIconWidgetState.initState']
+            contracts.append(('EverClosure', init_start + init_len, 0x9c))
+        for role, start, length in contracts:
             words = struct.unpack('<'+'I'*(length//4), image.read(start, length))
             canonical = normalized(words, role)
             digest = hashlib.sha256(struct.pack('<'+'I'*len(canonical), *canonical)).digest()
-            variants.add((role, len(words), tuple(canonical[:4]), digest))
+            item = (role, len(words), tuple(canonical[:4]), digest)
+            if role in producers or role == 'EverClosure':
+                assert baked.setdefault(role, item) == item
+            else:
+                variants.add(item)
     lines = ['// SPDX-License-Identifier: Apache-2.0',
              '// Reviewed instruction variants; generated from external debug-data oracles.',
              'constexpr Variant kTintVariants[] = {']
@@ -66,6 +87,10 @@ def main():
             role, role, count, ', '.join(f'0x{v:08x}u' for v in prefix),
             ', '.join(f'0x{v:02x}' for v in digest))]
     lines.append('};')
+    for role, count, prefix, digest in sorted(baked.values()):
+        lines += ['constexpr Pattern k%s = {"%s", %d, {%s},\n    {%s}};' % (
+            role, role, count, ', '.join(f'0x{v:08x}u' for v in prefix),
+            ', '.join(f'0x{v:02x}' for v in digest))]
     args.output.write_text('\n'.join(lines)+'\n')
 
 

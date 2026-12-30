@@ -147,6 +147,11 @@ int main(int argc, char** argv) {
         if((w&0xfc000000u)!=0x94000000u)continue;
         const int64_t target=int64_t(pc)+((int64_t(w&0x3ffffffu)^(1<<25))-(1<<25))*4;
         if(target!=int64_t(valid.should_entry-base))continue;
+        if (Read(bytes,pc-8)==0xb84c3001u) {
+            auto field=bytes;
+            Write(field,pc-8,0xb84c7001u);
+            reject(field,"delete and confirmation callers require the package field");
+        }
         auto bad=bytes;Write(bad,pc,w^1u);
         reject(bad,"every predicate caller remains required in its reviewed family");
     }

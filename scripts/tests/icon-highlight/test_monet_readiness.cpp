@@ -10,6 +10,55 @@
 #include "monet_hooks.cpp"
 
 extern "C" {
+uint32_t kh_monet_tint_ever_enabled = 0;
+uint64_t kh_monet_tint_revision = 0;
+uint64_t kh_monet_tint_notified = 0;
+uint64_t kh_monet_tint_emitted = 0;
+#ifdef __APPLE__
+#define KH_TEST_ASM_SYM(name) "_" #name
+#else
+#define KH_TEST_ASM_SYM(name) #name
+#endif
+asm(
+    ".globl " KH_TEST_ASM_SYM(kh_monet_cache_start) ", " KH_TEST_ASM_SYM(kh_monet_cache_refresh)
+    ", " KH_TEST_ASM_SYM(kh_monet_cache_skip) ", " KH_TEST_ASM_SYM(kh_monet_cache_clear_entry)
+    ", " KH_TEST_ASM_SYM(kh_monet_cache_clear_next) ", " KH_TEST_ASM_SYM(kh_monet_cache_get_entry)
+    ", " KH_TEST_ASM_SYM(kh_monet_cache_get_next) ", " KH_TEST_ASM_SYM(kh_monet_cache_rx_entry)
+    ", " KH_TEST_ASM_SYM(kh_monet_cache_rx_same) ", " KH_TEST_ASM_SYM(kh_monet_cache_rx_emit)
+    ", " KH_TEST_ASM_SYM(kh_monet_cache_ever_entry) ", " KH_TEST_ASM_SYM(kh_monet_cache_ever_stock)
+    ", " KH_TEST_ASM_SYM(kh_monet_cache_ever_reload) ", " KH_TEST_ASM_SYM(kh_monet_cache_data)
+    ", " KH_TEST_ASM_SYM(kh_monet_cache_end) "\n"
+    ".p2align 3\n"
+    KH_TEST_ASM_SYM(kh_monet_cache_start) ":\n"
+    ".space 8\n"
+    KH_TEST_ASM_SYM(kh_monet_cache_refresh) ":\n"
+    ".space 8\n"
+    KH_TEST_ASM_SYM(kh_monet_cache_skip) ":\n"
+    ".space 8\n"
+    KH_TEST_ASM_SYM(kh_monet_cache_clear_entry) ":\n"
+    ".space 8\n"
+    KH_TEST_ASM_SYM(kh_monet_cache_clear_next) ":\n"
+    ".space 8\n"
+    KH_TEST_ASM_SYM(kh_monet_cache_get_entry) ":\n"
+    ".space 8\n"
+    KH_TEST_ASM_SYM(kh_monet_cache_get_next) ":\n"
+    ".space 8\n"
+    KH_TEST_ASM_SYM(kh_monet_cache_rx_entry) ":\n"
+    ".space 8\n"
+    KH_TEST_ASM_SYM(kh_monet_cache_rx_same) ":\n"
+    ".space 8\n"
+    KH_TEST_ASM_SYM(kh_monet_cache_rx_emit) ":\n"
+    ".space 8\n"
+    KH_TEST_ASM_SYM(kh_monet_cache_ever_entry) ":\n"
+    ".space 8\n"
+    KH_TEST_ASM_SYM(kh_monet_cache_ever_stock) ":\n"
+    ".space 8\n"
+    KH_TEST_ASM_SYM(kh_monet_cache_ever_reload) ":\n"
+    ".space 8\n"
+    KH_TEST_ASM_SYM(kh_monet_cache_data) ":\n"
+    ".space 40\n"
+    KH_TEST_ASM_SYM(kh_monet_cache_end) ":\n");
+#undef KH_TEST_ASM_SYM
 uint32_t kh_monet_installed = 0;
 uint32_t kh_theme_materials_installed = 0;
 uint32_t kh_theme_materials_enabled = 0;
@@ -36,6 +85,8 @@ unsigned fail_hook = 0;
 bool anchors = true, hash_ok = true, tint_ok = true, selection_ok = true;
 bool publication_ok = true, highlight_ok = true, server_ok = true;
 bool tablet = false, shared_state_ok = false, last_glass_include_search = true;
+bool tint_has_cache_branch = false, cache_patch_ok = true;
+unsigned cache_patch_calls = 0;
 unsigned other_profile_calls = 0, dock_prepare_calls = 0, dock_install_calls = 0, glass_prepare_calls = 0;
 unsigned pad_dock_resolve_calls = 0, pad_recents_resolve_calls = 0;
 uint8_t fake_image[256] = {};
@@ -56,6 +107,9 @@ void Reset() {
     tablet = false;
     shared_state_ok = false;
     last_glass_include_search = true;
+    tint_has_cache_branch = false;
+    cache_patch_ok = true;
+    cache_patch_calls = 0;
     other_profile_calls = dock_prepare_calls = dock_install_calls = glass_prepare_calls = 0;
     pad_dock_resolve_calls = pad_recents_resolve_calls = 0;
 }
@@ -64,7 +118,39 @@ bool HashMonetLibrary(const char*, uint8_t hash[32]) {
     std::memset(hash, 1, 32); return hash_ok;
 }
 bool ResolveMonetTintProfile(const MonetTintImageView&, MonetTintProfile* p, const char**) {
-    *p = {}; return tint_ok;
+    *p = {};
+    if (tint_has_cache_branch) {
+        const uintptr_t base = reinterpret_cast<uintptr_t>(fake_image);
+        p->cache_branch = base;
+        p->cache_clear_entry = base + 4;
+        p->cache_get_entry = base + 8;
+        p->color_setter_branch = base + 12;
+        p->color_setter_caller = base + 16;
+        p->ever_call = base + 20;
+        p->ever_call_expected = 0x94000001u;
+        p->ever_compose_entry = base + 24;
+        p->ever_load_entry = base + 28;
+    }
+    return tint_ok;
+}
+void* AllocateLauncherGlassCode(const uintptr_t*, size_t, size_t bytes) {
+    const auto page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+    if (bytes == 0 || (bytes & (page - 1u)) != 0u) return nullptr;
+    return mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+}
+bool LauncherGlassBranch(uintptr_t, uintptr_t, uint32_t* word) {
+    *word = 0x14000000u;
+    return true;
+}
+bool SealLauncherGlassCode(void*, size_t bytes) {
+    const auto page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+    return bytes != 0 && (bytes & (page - 1u)) == 0u;
+}
+int PatchArm64InstructionsBatch(const uintptr_t*, const uint32_t*, const uint32_t* repl, size_t count) {
+    Check(count == 5, "baked cache refresh patches all 5 sites in one batch");
+    Check((repl[4] & 0xfc000000u) == 0x94000000u, "ever_call patch keeps BL link bit");
+    ++cache_patch_calls;
+    return cache_patch_ok ? kHookSuccess : kHookFailed;
 }
 bool ResolveMonetSelection(const MonetSelectionImageView&, MonetSelectionProfile* p, const char**) {
     *p = {}; return selection_ok;
@@ -261,6 +347,12 @@ int main() {
     Check(InstallMonetHooksAtLibraryLoad(handle), "idempotent retry");
     Check(kh_monet_installed == 1 && hook_calls == 4 && server_calls == 2,
           "readiness stays monotonic without duplicate hook installation");
+    Reset(); tint_has_cache_branch = true; cache_patch_ok = false;
+    Check(!InstallMonetHooksAtLibraryLoad(handle) && cache_patch_calls == 1 && !hook_calls &&
+          kh_monet_installed == 0, "cache branch failure keeps Monet inactive");
+    Reset(); tint_has_cache_branch = true; cache_patch_ok = true;
+    Check(InstallMonetHooksAtLibraryLoad(handle) && cache_patch_calls == 1 && hook_calls == 4 &&
+          kh_monet_installed == 1, "cache branch succeeds before inline hooks");
     Reset(); fail_hook = 2;
     Check(!InstallMonetHooksAtLibraryLoad(handle), "partial failure first call");
     fail_hook = 0;

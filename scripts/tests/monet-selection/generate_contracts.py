@@ -49,9 +49,10 @@ ROLES = [
     ('PreviewUpdate', 'IconCustomizePreviewGetxController._updateMonochromeState'),
     ('AppIconBuild', 'AppIcon.build'),
     ('PairSubIcon', None),
+    ('ConfirmIcon', 'AppDeleteConfirmAlertWidget._buildNormalOrMonochromeIcon'),
 ]
 ROLE_IDS = {n: i for i, (n, _) in enumerate(ROLES)}
-OPTIONAL_ROLES = {'DeleteIcon', 'IconQueryCallback', 'CacheQuery', 'PreviewUpdate', 'AppIconBuild', 'PairSubIcon'}
+OPTIONAL_ROLES = {'DeleteIcon', 'IconQueryCallback', 'CacheQuery', 'PreviewUpdate', 'AppIconBuild', 'PairSubIcon', 'ConfirmIcon'}
 
 
 def branch(pc, w):
@@ -140,7 +141,7 @@ class Fixture:
         # Cache/preview paths are accepted only when their actual bodies call
         # the same String-taking Should role. Other cache implementations are
         # dependencies, not alternative direct-caller contracts.
-        for role in ('CacheQuery', 'PreviewUpdate', 'DeleteIcon', 'AppIconBuild'):
+        for role in ('CacheQuery', 'PreviewUpdate', 'DeleteIcon', 'AppIconBuild', 'ConfirmIcon'):
             if role not in self.roles:
                 continue
             start, size = self.roles[role]
@@ -163,7 +164,7 @@ class Fixture:
             start, length = self.roles[exclude]
             excluded = [(start, length)]
             if role == 'IconQueryCallback':
-                excluded += [self.roles[r] for r in ('CacheQuery', 'PreviewUpdate', 'DeleteIcon', 'AppIconBuild') if r in self.roles]
+                excluded += [self.roles[r] for r in ('CacheQuery', 'PreviewUpdate', 'DeleteIcon', 'AppIconBuild', 'ConfirmIcon') if r in self.roles]
             callers = [pc for pc, link in self.incoming[self.roles[callee][0]] if link and
                        not any(a <= pc < a+s for a, s in excluded)]
             if role == 'IconQueryCallback' and 'AppIconBuild' in self.roles:
@@ -229,14 +230,16 @@ def emit(fixtures):
                 continue
             address, size = f.roles[role]
             body = add_body(f, address, size, size, root=True)
-            p = (ROLE_IDS[role], tuple(f.words(address, 16)), body, role == "Should" and "DeleteIcon" in f.roles)
+            p = (ROLE_IDS[role], tuple(f.words(address, 16)), body,
+                 (role == "Should" and "DeleteIcon" in f.roles) or
+                 (role == "LoadIcon" and "ConfirmIcon" in f.roles))
             if p not in patterns:
                 patterns.append(p)
             ev['roles'][role] = {'rva': address, 'size': size}
         for role in ['Has', 'Should', 'Update', 'Resource']:
             ev['incoming'][role] = f.incoming[f.roles[role][0]]
             cached = 'CacheQuery' in f.roles and 'PreviewUpdate' in f.roles
-            expected = (3 + int('DeleteIcon' in f.roles) + int('AppIconBuild' in f.roles) + int('PairSubIcon' in f.roles)) if role == 'Should' and cached else 1 if role == 'Resource' and cached else 2
+            expected = (3 + int('DeleteIcon' in f.roles) + int('AppIconBuild' in f.roles) + int('PairSubIcon' in f.roles) + int('ConfirmIcon' in f.roles)) if role == 'Should' and cached else 1 if role == 'Resource' and cached else 2
             assert len(ev['incoming'][role]) == expected and all(link for _, link in ev['incoming'][role]), role
         evidence.append(ev)
 

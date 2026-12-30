@@ -20,7 +20,7 @@ struct Section { uint32_t name, type; uint64_t flags, addr, offset, size; uint32
 struct Symbol { uint32_t name; uint8_t info, other; uint16_t index; uint64_t value, size; };
 
 int main(int argc, char** argv) {
-    if ((argc != 3 && argc != 8) || strcmp(argv[1], "--library")) return 2;
+    if ((argc != 3 && argc != 8 && argc != 12) || strcmp(argv[1], "--library")) return 2;
     uint8_t digest[32];
     assert(HashMonetLibrary(argv[2], digest));
     std::ifstream input(argv[2], std::ios::binary);
@@ -85,7 +85,39 @@ int main(int argc, char** argv) {
     mutate(good.layer_equals_caller - 4, 1);
     mutate(good.settings_setter_caller - 4, 1);
     mutate(good.enabled_equals_caller - 4, 1);
-    if (argc == 8) {
+    if (good.cache_branch) {
+        assert(good.cache_clear_entry && good.cache_get_entry &&
+               good.color_setter_branch == good.enabled_equals_caller &&
+               good.color_setter_caller == good.settings_setter_caller + 0x84 &&
+               good.ever_call && good.ever_call_expected &&
+               good.ever_compose_entry && good.ever_load_entry);
+        const uintptr_t changed = good.cache_branch - 0xc4;
+        const uintptr_t load_settings = good.color_setter_caller - 0x134;
+        for (size_t off : {size_t(0x5c), size_t(0xc0), size_t(0xc4), size_t(0x10c), size_t(0x110)}) {
+            mutate(changed + off, 1);
+        }
+        mutate(load_settings + 0xd8, 1);
+        mutate(load_settings + 0x130, 1);
+        mutate(good.cache_clear_entry, 1);
+        mutate(good.cache_get_entry, 1);
+        mutate(good.color_setter_branch, 1);
+        mutate(good.ever_call, 1);
+        mutate(good.ever_call - 0x24, 1);
+    }
+    if (argc == 12) {
+        auto symbol = [&](int i) { return base + strtoull(argv[i], nullptr, 0); };
+        assert(good.cache_branch == symbol(10) + 0xc4);
+        assert(good.ever_load_entry == symbol(8));
+        mutate(symbol(8) + 0x6c, 1);
+        mutate(symbol(8) + 0x128, 1);
+        mutate(symbol(8) + 0x544, 1);
+        mutate(symbol(9) + 0x1fc, 0x400);
+        mutate(symbol(9) + 0x200, 1);
+        mutate(symbol(11) + 0x88, 1);
+        mutate(symbol(11) + 0xb0, 1);
+    }
+    if (argc >= 8) {
+        assert((argc == 12) == bool(good.cache_branch));
         assert(!strcmp(argv[3], "--widget-contract"));
         const uintptr_t foreground = base + strtoull(argv[4], nullptr, 0);
         const size_t foreground_size = strtoull(argv[5], nullptr, 0);
@@ -122,9 +154,10 @@ int main(int argc, char** argv) {
     digest[0] ^= 1;
     assert(ResolveMonetTintProfile(image, &profile, &reason));
     printf("{\"resolver_rejections\":%u,\"dynamic_image_accepted\":true,\"outputs_cleared\":true,"
-        "\"globals_preserved\":true,\"tint_rva\":%zu,\"filter_pool\":%zu,\"controller_slot\":%zu,"
+        "\"globals_preserved\":true,\"tint_rva\":%zu,\"cache_branch\":%zu,\"filter_pool\":%zu,\"controller_slot\":%zu,"
         "\"controller_cid\":%u,\"rx_int_cid\":%u,\"rx_bool_cid\":%u}\n",
         rejects, size_t(reinterpret_cast<uintptr_t>(profile.tint_entry) - base),
+        profile.cache_branch ? size_t(profile.cache_branch - base) : 0,
         size_t(profile.filter_pool_offset), size_t(profile.controller_field_offset),
         profile.controller_cid, profile.rx_int_cid, profile.rx_bool_cid);
 }

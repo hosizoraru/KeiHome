@@ -58,6 +58,151 @@ ENABLED_LR=0x800500; SETTINGS_LR=0x800600
 X=[getattr(ar,f'UC_ARM64_REG_X{i}') for i in range(31)]
 Q=[getattr(ar,f'UC_ARM64_REG_Q{i}') for i in range(32)]
 
+COLOR_LR=0x800680
+def setup_cache_vm(revision, notified, emitted, ever_enabled=0):
+    uc = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
+    code = 0x400000
+    uc.mem_map(code, 4096)
+    uc.mem_map(STACK, 0x10000)
+    uc.mem_map(0x800000, 0x1000)
+    start = syms['kh_monet_cache_start']
+    end = syms['kh_monet_cache_end']
+    [(base, _, segment)] = [s for s in segments if s[0] <= start and end <= s[0]+len(s[2])]
+    uc.mem_write(code, segment[start-base:end-base])
+    counters = code + 0x800
+    def address(label):
+        return code + syms['kh_monet_cache_'+label] - start
+    uc.mem_write(address('data'), struct.pack('<QQQQQ', counters, counters+8, counters+16, COLOR_LR, counters+24))
+    uc.mem_write(counters, struct.pack('<QQQI', revision, notified, emitted, ever_enabled))
+    exits = {
+        'refresh': code + 0x300,
+        'skip': code + 0x358,
+        'clear_next': code + 0x360,
+        'get_next': code + 0x368,
+        'rx_same': code + 0x370,
+        'rx_emit': code + 0x390,
+        'ever_stock': code + 0x3a0,
+        'ever_reload': code + 0x3b0,
+    }
+    for label, target in exits.items():
+        pc = address(label)
+        uc.mem_write(pc, struct.pack('<I', 0x14000000 | (((target - pc) // 4) & 0x03ffffff)))
+    return uc, code, counters, address, exits
+
+def cache_case(name, flags, revision, notified, refresh, clear_cache):
+    uc, code, counters, _, exits = setup_cache_vm(revision, notified, revision)
+    frame = FP + 0x80
+    uc.mem_write(frame - 0x18, struct.pack('<Q', NULL + 0x30))
+    registers = [
+        DSP if i == 15 else NULL if i == 22 else frame if i == 29 else 0x123456780000+i
+        for i in range(31)
+    ]
+    for reg, value in zip(X, registers):
+        uc.reg_write(reg, value)
+    uc.reg_write(ar.UC_ARM64_REG_NZCV, flags)
+    stop = exits['refresh' if refresh else 'skip']
+    uc.emu_start(code, stop, count=80)
+    assert uc.reg_read(ar.UC_ARM64_REG_PC) == stop
+    assert uc.reg_read(ar.UC_ARM64_REG_NZCV) == flags
+    assert [uc.reg_read(reg) for reg in X] == registers
+    assert struct.unpack('<QQQ', uc.mem_read(counters, 24)) == (revision, notified, revision)
+    expected_flag = NULL + (0x20 if clear_cache else 0x30)
+    assert struct.unpack('<Q', uc.mem_read(frame - 0x18, 8))[0] == expected_flag
+    return {'name': name, 'passed': True, 'invocations': 1}
+
+def cache_clear_case(name, revision, notified, emitted, expected_notified):
+    uc, _, counters, address, exits = setup_cache_vm(revision, notified, emitted)
+    frame = FP + 0x80
+    registers = [
+        DSP if i == 15 else NULL if i == 22 else frame if i == 29 else 0x123456780000+i
+        for i in range(31)
+    ]
+    for reg, value in zip(X, registers):
+        uc.reg_write(reg, value)
+    flags = 0x60000000
+    uc.reg_write(ar.UC_ARM64_REG_NZCV, flags)
+    stop = exits['clear_next']
+    uc.emu_start(address('clear_entry'), stop, count=80)
+    assert uc.reg_read(ar.UC_ARM64_REG_PC) == stop
+    assert uc.reg_read(ar.UC_ARM64_REG_NZCV) == flags
+    expected_regs = list(registers)
+    expected_regs[15] = DSP - 0x10
+    assert [uc.reg_read(reg) for reg in X] == expected_regs
+    assert struct.unpack('<QQ', uc.mem_read(DSP - 0x10, 16)) == (registers[29], registers[30])
+    assert struct.unpack('<QQQ', uc.mem_read(counters, 24)) == (revision, expected_notified, emitted)
+    return {'name': name, 'passed': True, 'invocations': 1}
+
+def cache_get_case(name, revision, notified, miss):
+    uc, _, counters, address, exits = setup_cache_vm(revision, notified, revision)
+    frame = FP + 0x80
+    lr = OTHER_LR
+    registers = [
+        DSP if i == 15 else NULL if i == 22 else frame if i == 29 else lr if i == 30 else 0x123456780000+i
+        for i in range(31)
+    ]
+    for reg, value in zip(X, registers):
+        uc.reg_write(reg, value)
+    flags = 0xa0000000
+    uc.reg_write(ar.UC_ARM64_REG_NZCV, flags)
+    stop = lr if miss else exits['get_next']
+    uc.emu_start(address('get_entry'), stop, count=80)
+    assert uc.reg_read(ar.UC_ARM64_REG_PC) == stop
+    assert uc.reg_read(ar.UC_ARM64_REG_NZCV) == flags
+    expected_regs = list(registers)
+    if miss:
+        expected_regs[0] = NULL
+        expected_regs[1] = NULL
+    else:
+        expected_regs[15] = DSP - 0x10
+        assert struct.unpack('<QQ', uc.mem_read(DSP - 0x10, 16)) == (registers[29], registers[30])
+    assert [uc.reg_read(reg) for reg in X] == expected_regs
+    assert struct.unpack('<QQQ', uc.mem_read(counters, 24)) == (revision, notified, revision)
+    return {'name': name, 'passed': True, 'invocations': 1}
+
+def cache_rx_case(name, caller, result_bool, revision, emitted, expect_emit, expected_emitted, max_insns=None):
+    uc, _, counters, address, exits = setup_cache_vm(revision, 0, emitted)
+    frame = FP + 0x80
+    uc.mem_write(frame + 8, struct.pack('<Q', caller))
+    registers = [
+        result_bool if i == 0 else DSP if i == 15 else NULL if i == 22 else frame if i == 29 else 0x123456780000+i
+        for i in range(31)
+    ]
+    for reg, value in zip(X, registers):
+        uc.reg_write(reg, value)
+    flags = 0x60000000
+    uc.reg_write(ar.UC_ARM64_REG_NZCV, flags)
+    stop = exits['rx_emit' if expect_emit else 'rx_same']
+    steps = []
+    uc.hook_add(UC_HOOK_CODE, lambda u, a, n, user: steps.append(a))
+    uc.emu_start(address('rx_entry'), stop, count=80)
+    assert uc.reg_read(ar.UC_ARM64_REG_PC) == stop
+    if max_insns is not None:
+        assert len(steps) <= max_insns, (name, len(steps))
+    assert uc.reg_read(ar.UC_ARM64_REG_NZCV) == flags
+    assert [uc.reg_read(reg) for reg in X] == registers
+    assert struct.unpack('<QQQ', uc.mem_read(counters, 24)) == (revision, 0, expected_emitted)
+    return {'name': name, 'passed': True, 'invocations': 1}
+
+def cache_ever_case(name, ever_enabled, expect_reload):
+    uc, _, counters, address, exits = setup_cache_vm(0, 0, 0, ever_enabled=ever_enabled)
+    frame = FP + 0x80
+    registers = [
+        DSP if i == 15 else NULL if i == 22 else frame if i == 29 else OTHER_LR if i == 30 else 0x123456780000+i
+        for i in range(31)
+    ]
+    for reg, value in zip(X, registers):
+        uc.reg_write(reg, value)
+    flags = 0xa0000000
+    uc.reg_write(ar.UC_ARM64_REG_NZCV, flags)
+    stop = exits['ever_reload' if expect_reload else 'ever_stock']
+    uc.emu_start(address('ever_entry'), stop, count=40)
+    assert uc.reg_read(ar.UC_ARM64_REG_PC) == stop
+    assert uc.reg_read(ar.UC_ARM64_REG_NZCV) == flags
+    assert [uc.reg_read(reg) for reg in X] == registers
+    assert struct.unpack('<I', uc.mem_read(counters + 24, 4))[0] == ever_enabled
+    return {'name': name, 'passed': True, 'invocations': 1}
+
+
 def run(name,kind='tint',success=False,**opt):
     uc=Uc(UC_ARCH_ARM64,UC_MODE_ARM)
     mapped=set()
@@ -261,6 +406,28 @@ for caller_name,caller in [('render',RENDER_LR),('layer',LAYER_LR)]:
         (f'equals-{caller_name}-enabled-then-null-all-instances',dict(kind='equals',caller=caller,success=True,repeat=4,withdraw='null')),
     ]
 results=[run(n,**o) for n,o in cases]
+results += [
+    cache_case('cache-unequal-new', 0xa0000000, 8, 7, True, True),
+    cache_case('cache-unequal-current', 0xa0000000, 8, 8, True, False),
+    cache_case('cache-equal-new', 0x60000000, 1 << 32, 7, True, True),
+    cache_case('cache-equal-current', 0x60000000, 8, 8, False, False),
+    cache_case('cache-equal-stale', 0x60000000, 7, 8, False, False),
+    cache_clear_case('cache-clear-advances', 1 << 32, 7, 1 << 32, 1 << 32),
+    cache_clear_case('cache-clear-respects-emitted', 9, 7, 8, 8),
+    cache_clear_case('cache-clear-current', 8, 8, 8, 8),
+    cache_clear_case('cache-clear-stale', 8, 8, 7, 8),
+    cache_get_case('cache-get-miss-on-new', 1 << 32, 7, True),
+    cache_get_case('cache-get-stock-current', 8, 8, False),
+    cache_get_case('cache-get-stock-stale', 7, 8, False),
+    cache_rx_case('cache-rx-unrelated-same', OTHER_LR, NULL + 0x20, 9, 8, False, 8, max_insns=10),
+    cache_rx_case('cache-rx-unrelated-diff', OTHER_LR, NULL + 0x30, 9, 8, True, 8, max_insns=10),
+    cache_rx_case('cache-rx-selected-new-same', COLOR_LR, NULL + 0x20, 1 << 32, 8, True, 1 << 32),
+    cache_rx_case('cache-rx-selected-new-diff', COLOR_LR, NULL + 0x30, 9, 8, True, 9),
+    cache_rx_case('cache-rx-selected-current-same', COLOR_LR, NULL + 0x20, 8, 8, False, 8),
+    cache_rx_case('cache-rx-selected-stale-diff', COLOR_LR, NULL + 0x30, 7, 8, True, 8),
+    cache_ever_case('cache-ever-stock', 0, False),
+    cache_ever_case('cache-ever-reload', 1, True),
+]
 instructions=[]
 for address, body in bridge_bodies:
     decoded=list(Cs(CS_ARCH_ARM64,CS_MODE_ARM).disasm(body,address))
@@ -271,7 +438,7 @@ report={'unicorn_cases':len(results),'all_passed':True,'no_calls_or_syscalls':Tr
         'elf':str(args.elf.resolve()), 'elf_sha256':hashlib.sha256(args.elf.read_bytes()).hexdigest(),
         'scoped_equality':'Stock until first enabled publication; process-lifetime invalidation thereafter for every instance, including withdrawal; no policy reads or reader-counter writes',
         'registers_checked':'All X except intended result and dead x16 tail scratch; all Q; x15, native SP, x28, FP, LR, NZCV',
-        'memory_writes_allowed':'64-byte temporary Dart stack; atomic reader counter; primitive selection notification generation',
+        'memory_writes_allowed':'64-byte temporary Dart stack; atomic reader counter; primitive selection and tint notification generations',
         'limits':'Instruction emulation, not VM/Flutter/device validation or an ARM weak-memory concurrency proof',
         'cases':results}
 args.report.parent.mkdir(parents=True, exist_ok=True)

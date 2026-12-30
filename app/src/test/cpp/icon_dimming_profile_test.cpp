@@ -67,9 +67,10 @@ struct Fixture {
         put(0x1b28, 0xb8477041);
         bl(0x1b68, 0x1100); bl(0x1b74, 0x1200);
         emit(0x1c00, kFolderDisableSlice);
+        words(0x1c54, {0xaa0003e1, 0xf85f83a0});
         bl(0x1c00, 0x1110); bl(0x1c34, 0x1100); bl(0x1c48, 0x1200);
         emit(0x1d00, kBuildLayoutHead);
-        put(0x1d08, 0xd100e1ef); put(0x1d44, 0xb84ab061);
+        put(0x1d08, 0xd100e1ef); put(0x1d44, 0xb84a7061);
         words(0x1d4c, {0x37200321, 0xb841b001, 0x8b1c8021, 0x36200261, 0xaa0303e1});
         words(0x1e18, {0x91400760, 0xf9400000, 0xb8017003, 0xf85d83a1, 0xb8007001});
 
@@ -97,6 +98,7 @@ struct Fixture {
         bl(0x506c, 0x5200); bl(0x5264, 0x5300); bl(0x514c, 0x5600);
         emit(0x54b0, kSetFields); emit(0x5780, kTombstone);
         emit(0x6000, kPair); emit(0x6800, kStacked); emit(0x7800, kAsset);
+        put(0x6824, 0x54005769);
         for (size_t pc : {0x6100, 0x6900, 0x7900})
             words(pc-8, {0xf85f03a1, 0xb800b001, 0xaa1d03ef, 0xa8c179fd, 0xd65f03c0});
     }
@@ -153,8 +155,18 @@ void synthetic() {
     assert(!f.resolve().pair_return_at);
     memcpy(f.data.data()+0x8200, f.data.data()+0x5000, 0x70);
     assert(!f.resolve().active_tags_ft);
-    f.data[0x1988] ^= 1;
-    assert(!ResolveIconDimming(f.image, &p));
+    auto reject = [&](size_t at, uint32_t mask) {
+        const uint32_t original = Word(f.image, at);
+        f.put(at, original ^ mask);
+        assert(!ResolveIconDimming(f.image, &p));
+        f.put(at, original);
+    };
+    reject(0x1934, 0x80);
+    reject(0x1958, 0x80);
+    reject(0x1b28, 0xc000);
+    reject(0x1d44, 0xc000);
+    reject(0x1c58, 1);
+    reject(0x1988, 1);
 }
 
 // Use the existing host-only ELF mapper and .gnu_debugdata reader. Pass the
@@ -192,6 +204,7 @@ if "DeviceConfig._refreshIconsAfterFontScaleChanged" in im.syms:
         send(im.syms[name][0][0] + ret*4)
 else:
     send(*([0]*15))
+send(im.syms.get("_MessageDecorationBoxState._buildDecoration", [(0, 0)])[0][0])
 out.write(im.mapped)
 PY
 )", "r");
@@ -205,14 +218,16 @@ PY
     std::vector<uint8_t> bytes(read());
     std::vector<IconHighlightRange> ranges(read());
     for (auto& r : ranges) r = {read(), read(), bool(read())};
-    size_t oracle[15];
+    size_t oracle[16];
     for (auto& v : oracle) v = read();
     const size_t got_bytes = fread(bytes.data(), 1, bytes.size(), pipe);
     const int rc_close = pclose(pipe);
     assert(got_bytes == bytes.size() && rc_close == 0);
     IconHighlightImage im{bytes.data(), bytes.size(), ranges.data(), ranges.size()};
     IconDimmingProfile p{};
-    const bool ok = ResolveIconDimming(im, &p);
+    const char* reason = nullptr;
+    const bool ok = ResolveIconDimming(im, &p, &reason);
+    if (!ok && oracle[0]) fprintf(stderr, "%s: %s\n", path, reason);
     const size_t fn = oracle[0];
     if (!fn) {
         assert(!ok && !p.active_tags_ft && !p.pair_return_at && !p.refresh_phase1_done_at);
@@ -226,6 +241,18 @@ PY
            Word(im, oracle[8]+0x34) == Word(im, oracle[10]+0x14));
     assert(p.pair_return_at == oracle[12] && p.stacked_return_at == oracle[13] &&
            p.asset_return_at == oracle[14]);
+    if (const size_t badge = oracle[15]) {
+        assert(p.stateful_badge && p.label_color_store && p.badge_text_store == badge + 0x98 &&
+               p.badge_background_store == badge + 0x14 && p.icon_id_pp);
+        for (size_t off : {0x14, 0x7c, 0x84, 0x90, 0x98, 0x270, 0x294, 0x2d0, 0x2d4, 0x28, 0x20c}) {
+            const uint32_t original = Word(im, badge + off);
+            const uint32_t changed = off == 0x28 ? 0x54000380u :
+                                     off == 0x20c ? 0xf81f03a8u : original ^ 1u;
+            memcpy(bytes.data() + badge + off, &changed, 4);
+            assert(ResolveIconDimming(im, &p) && !p.badge_text_store && !p.badge_background_store);
+            memcpy(bytes.data() + badge + off, &original, 4);
+        }
+    }
 }
 } // namespace
 

@@ -337,7 +337,8 @@ kh_icon_dim_refresh_loop_back:
     b.lt 2f
     .endif
     ldp x10, x16, [x26, #0x60]
-    add x10, x10, #48
+    adds x10, x10, #48
+    b.cs 2f
     cmp x16, x10
     b.ls 2f
     str x10, [x26, #0x60]
@@ -362,7 +363,11 @@ kh_icon_dim_refresh_loop_back:
     ldp x9, x10, [x15], #16
     .endif
 3:
+    .if \slot
     stur \color, [x29, #\slot]
+    .else
+    stur w0, [x1, #0xb]
+    .endif
     ldr x16, [x17, #\resume]
     br x16
     .endm
@@ -370,6 +375,9 @@ kh_icon_dim_refresh_loop_back:
     KH_DIM_FOREGROUND kh_dim_label_color, x1, -40, 176, 1, 0
     KH_DIM_FOREGROUND kh_dim_badge_text, x0, -48, 184, 0, 1
     KH_DIM_FOREGROUND kh_dim_badge_background, x0, -32, 192, 0, 0
+
+    KH_DIM_FOREGROUND kh_dim_badge_text_stateful, x0, 0, 184, 0, 0
+    KH_DIM_FOREGROUND kh_dim_badge_background_stateful, x2, -16, 192, 0, 0
 
     .p2align 3
 kh_icon_dim_config:

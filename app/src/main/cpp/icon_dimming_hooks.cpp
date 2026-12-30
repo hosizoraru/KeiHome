@@ -17,6 +17,8 @@ extern "C" const uint8_t kh_icon_dim_template[], kh_icon_dim_shortcut[],
 
 extern "C" const uint8_t kh_dim_label_color[], kh_dim_badge_text[], kh_dim_badge_background[];
 
+extern "C" const uint8_t kh_dim_badge_text_stateful[], kh_dim_badge_background_stateful[];
+
 namespace {
 uint32_t g_install_state = 0;
 
@@ -141,7 +143,8 @@ bool InstallIconDimmingForVerifiedImage(const VerifiedDartImage& loaded,
     }
     const size_t bytes = size_t(end_addr - tpl_addr);
     const size_t config_offset = size_t(cfg_addr - tpl_addr);
-    if (bytes > size_t(page) || config_offset + sizeof(IconDimmingBridgeConfig) != bytes) {
+    if (bytes > 4096u || bytes > size_t(page) ||
+            config_offset + sizeof(IconDimmingBridgeConfig) != bytes) {
         return Reject("icon dimming bridge ABI");
     }
 
@@ -152,8 +155,10 @@ bool InstallIconDimmingForVerifiedImage(const VerifiedDartImage& loaded,
         {p.refresh_loop1_at, p.refresh_loop_expected, kh_icon_dim_refresh_loop1},
         {p.refresh_loop2_at, p.refresh_loop_expected, kh_icon_dim_refresh_loop2},
         {p.label_color_store, 0xf81d83a1, kh_dim_label_color},
-        {p.badge_text_store, 0xf81d03a0, kh_dim_badge_text},
-        {p.badge_background_store, 0xf81e03a0, kh_dim_badge_background},
+        {p.badge_text_store, p.stateful_badge ? 0xb800b020u : 0xf81d03a0u,
+         p.stateful_badge ? kh_dim_badge_text_stateful : kh_dim_badge_text},
+        {p.badge_background_store, p.stateful_badge ? 0xf81f03a2u : 0xf81e03a0u,
+         p.stateful_badge ? kh_dim_badge_background_stateful : kh_dim_badge_background},
         // Install back edge before phase1_done so a cross-page failure never enters Phase 2.
         {p.refresh_loop_back_at, 0x17ffff2c, kh_icon_dim_refresh_loop_back},
         {p.refresh_phase1_done_at, 0x5400188a, kh_icon_dim_refresh_phase1_done},
@@ -236,7 +241,8 @@ bool InstallIconDimmingForVerifiedImage(const VerifiedDartImage& loaded,
     };
     if (!install(0, 5)) return Reject("core patch transaction");
     __atomic_store_n(&kh_icon_dimming_installed, 1u, __ATOMIC_RELEASE);
-    const bool colors_ok = p.label_color_store == again.label_color_store &&
+    const bool colors_ok = p.stateful_badge == again.stateful_badge &&
+            p.label_color_store == again.label_color_store &&
             p.badge_text_store == again.badge_text_store &&
             p.badge_background_store == again.badge_background_store;
     const bool colors = colors_ok && install(5, 3);

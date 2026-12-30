@@ -43,6 +43,7 @@ struct IconDimmingProfile {
     size_t refresh_loop_back_at;
     size_t refresh_phase1_done_at;
     uint32_t active_tags_ft;
+    bool stateful_badge;
 };
 
 // Symbols/debugdata are test oracles only. Resolution reads executable code,

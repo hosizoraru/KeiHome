@@ -29,9 +29,10 @@ int main(int argc, char** argv) {
         const bool is_1032 = path.find("/1032/") != std::string::npos;
         const bool is_1036 = path.find("/1036/") != std::string::npos;
         const bool is_1052 = path.find("/1052/") != std::string::npos;
+        const bool is_1675 = path.find("/1675/") != std::string::npos;
         const bool poco_1383 = path.find("/poco-1383/") != std::string::npos;
         const bool is_1383 = path.find("/1383/") != std::string::npos || poco_1383;
-        if (!is_1029 && !is_1032 && !is_1036 && !is_1052 && !is_1383) {
+        if (!is_1029 && !is_1032 && !is_1036 && !is_1052 && !is_1383 && !is_1675) {
             if (path.find("/7722/") != std::string::npos || path.find("/pad-5490/") != std::string::npos) {
                 assert(!s);
                 continue;
@@ -83,8 +84,11 @@ int main(int argc, char** argv) {
             }
             continue;
         }
-        if (is_1383) {
-            if (poco_1383) {
+        if (is_1383 || is_1675) {
+            if (is_1675) {
+                assert(s.prepare == 0x13fe574 && s.eager == 0x1404178);
+                assert(s.visible == 0x183b76c && s.drag == 0xab4d78);
+            } else if (poco_1383) {
                 assert(s.prepare == 0x16be180 && s.eager == 0x16c3d84);
                 assert(s.visible == 0x1a984e4 && s.drag == 0xc772ec);
             } else {

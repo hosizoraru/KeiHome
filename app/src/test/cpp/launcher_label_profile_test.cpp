@@ -25,6 +25,22 @@ int main(int argc, char** argv) {
     const IconHighlightImage image{bytes.data(), bytes.size(), ranges.data(), ranges.size()};
     LauncherLabelProfile p{}; const char* why = nullptr;
     if (!ResolveLauncherLabels(image, &p, &why)) { fprintf(stderr, "Rejected: %s\n", why); return 1; }
+    if (strstr(argv[1], "/1675/")) {
+        if (!p.title_color_gate || !p.adaptive_mask_gate || !p.big_clip_gate ||
+            !p.folder_color_gate || !p.app_shadow_gate || !p.folder_shadow_gate ||
+            p.shortcut_cid != (p.shortcut_tag >> 12) || (p.shortcut_tag & 0xfff) != 0x41c) return 1;
+        for (size_t at : {p.builder + 0x44, p.builder + 0x68c, p.prefix_helper + 0x30,
+                          p.factory_post[1] - 0x4c}) {
+            bytes[at + 1] ^= 1;
+            LauncherLabelProfile bad{};
+            if (ResolveLauncherLabels(image, &bad, &why)) return 1;
+            bytes[at + 1] ^= 1;
+        }
+        bytes[p.prefix_helper + 0x44 + 3] ^= 1;
+        LauncherLabelProfile bad_gdt{};
+        if (ResolveLauncherLabels(image, &bad_gdt, &why)) return 1;
+        bytes[p.prefix_helper + 0x44 + 3] ^= 1;
+    }
     if (p.title_color_gate) {
         for (size_t site : {p.title_color_gate, p.big_clip_gate, p.adaptive_mask_gate}) {
             const uint32_t old = u32(site);

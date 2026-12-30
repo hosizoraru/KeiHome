@@ -150,6 +150,16 @@ static constexpr LabelWord kLabelFadeWrap[] = {
     {0x94000000u, 0xfc000000u},
     {0xd4200000u, 0xffffffffu},
 };
+static constexpr LabelWord kLabelPrefixDispatch[] = {
+    {0xd2802ff1u, 0xffffffffu},
+    {0xb8716801u, 0xffffffffu},
+    {0x8b1c8021u, 0xffffffffu},
+    {0xf85ff020u, 0xffffffffu},
+    {0xd34c7c00u, 0xffffffffu},
+    {0xd100001eu, 0xffc003ffu},
+    {0xf87e7abeu, 0xffffffffu},
+    {0xd63f03c0u, 0xffffffffu},
+};
 static constexpr LabelWord kLabelPrefix[] = {
     {0xa9bf79fdu, 0xffffffffu},
     {0xaa0f03fdu, 0xffffffffu},
@@ -231,6 +241,10 @@ static constexpr LabelWord kLabelGridVisibilityTail[] = {
     {0xaa1d03efu, 0xffffffffu},
     {0xa8c179fdu, 0xffffffffu},
     {0xd65f03c0u, 0xffffffffu},
+};
+static constexpr LabelWord kLabelPoolX1[] = {
+    {0x91400361u, 0xffc003ffu},
+    {0xf9400021u, 0xffc003ffu},
 };
 static constexpr LabelWord kLabelCellListInit[] = {
     {0xaa0003e2u, 0xffffffffu},

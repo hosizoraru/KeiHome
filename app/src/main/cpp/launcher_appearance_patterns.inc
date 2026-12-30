@@ -18,7 +18,7 @@ static constexpr LabelWord kTitleColor[] = {
     {0xf9400042u, 0xffc003ffu},
     {0x94000000u, 0xfc000000u},
     {0xf85f83a1u, 0xffffffffu},
-    {0xb8483022u, 0xffffffffu},
+    {0xb8400022u, 0xffe00fffu},  // paired with the prefix field in the resolver
     {0x8b1c8042u, 0xffffffffu},
     {0x362001c2u, 0xffffffffu},
     {0xb8407001u, 0xffffffffu},

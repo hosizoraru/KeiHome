@@ -411,9 +411,13 @@ def execute_cache(template, entries, p, high, mode, editing, pressure=False,
     def word(at,v): uc.mem_write(at,struct.pack('<I',v&0xffffffff))
     def u32(at): return struct.unpack('<I',uc.mem_read(at,4))[0]
     null, entry, child, controller, sentinel, shortcut = [heap+0x100001+0x100*i for i in range(6)]
+    shortcut_size = ((p['shortcutTag'] >> 8) & 0xf) * 16
+    assert shortcut_size in (48, 64), hex(p['shortcutTag'])
+    alloc_size = 112 + shortcut_size
     put(entry-1,(999<<12)|0x31c)
     uc.mem_write(child-1,struct.pack('<Q',null)*10)
-    put(child-1,p['dragTag']); put(shortcut-1,((p['shortcutCid'] if ordinary else 997)<<12)|0x31c)
+    uc.mem_write(shortcut-1,bytes((0x41 + i) & 0xff for i in range(shortcut_size)))
+    put(child-1,p['dragTag']); put(shortcut-1,((p['shortcutCid'] if ordinary else 997)<<12)|(p['shortcutTag']&0xfff))
     word(child+19,shortcut)
     word(entry+11,child); word(child+7,null)
     root_slot = p['factoryRoot'] if factory else p['cacheRoot']
@@ -425,7 +429,7 @@ def execute_cache(template, entries, p, high, mode, editing, pressure=False,
     put(FIELDS+p['editingSlot'], {'ready':controller,'null':null,'sentinel':sentinel}[controller_state])
     word(POLICY,mode)
     top=heap+0x110000; wrapper=top+1; expected_entry=entry; expected_child=child
-    put(THREAD+0x60,top); put(THREAD+0x68,top+(160 if pressure else 4096))
+    put(THREAD+0x60,top); put(THREAD+0x68,top+(alloc_size if pressure else 4096))
     config=[0]*47
     config[0]=POLICY; config[24]=p['tickerTag']
     config[36:46]=[CODE+p['editing'],p['editingSlot'],CODE+p['cache'],p['cacheRoot'],p['shortcutCid'],p['dragTag'],CODE+p['factoryOne'],CODE+p['factoryTwo'],p['factoryRoot'],p['shortcutTag']]
@@ -452,13 +456,13 @@ def execute_cache(template, entries, p, high, mode, editing, pressure=False,
             if relocate:
                 old_wrapper=wrapper; wrapper+=0x1000
                 expected_entry=entry+0x2000; expected_child=child+0x2000
-                uc.mem_write(wrapper-1,bytes(uc.mem_read(old_wrapper-1,160)))
+                uc.mem_write(wrapper-1,bytes(uc.mem_read(old_wrapper-1,alloc_size)))
                 uc.mem_write(expected_entry-1,bytes(uc.mem_read(entry-1,48)))
                 uc.mem_write(expected_child-1,bytes(uc.mem_read(child-1,80)))
                 word(wrapper+7,expected_child if factory else expected_entry);word(wrapper+11,wrapper+32);word(wrapper+15,wrapper+112);word(wrapper+32+19,wrapper+112)
                 word(expected_entry+11,expected_child)
                 put(STACK+root_slot,wrapper)
-                for old,n in [(old_wrapper,160),(entry,48),(child,80)]: uc.mem_write(old-1,b'\xcc'*n)
+                for old,n in [(old_wrapper,alloc_size),(entry,48),(child,80)]: uc.mem_write(old-1,b'\xcc'*n)
             if change is not None: word(POLICY,change)
             cpu.reg_write(X[0],null+(0x20 if editing else 0x30))
             cpu.reg_write(ar.UC_ARM64_REG_PC,return_pc)
@@ -476,9 +480,9 @@ def execute_cache(template, entries, p, high, mode, editing, pressure=False,
         assert u32(wrapper+15)==(wrapper+112)&0xffffffff
         assert u32(wrapper+32+19)==(wrapper+112)&0xffffffff
         assert get(wrapper+112-1)==p['shortcutTag']
-        assert bytes(uc.mem_read(wrapper+112-1+8,40))==bytes(uc.mem_read(shortcut-1+8,40))
+        assert bytes(uc.mem_read(wrapper+112-1+8,shortcut_size-8))==bytes(uc.mem_read(shortcut-1+8,shortcut_size-8))
         assert bytes(uc.mem_read(wrapper+32-1+24,56))==bytes(uc.mem_read(expected_child-1+24,56))
-        assert get(THREAD+0x60)==top+160
+        assert get(THREAD+0x60)==top+alloc_size
     else: assert get(THREAD+0x60)==top
     assert u32(expected_entry+11)==expected_child&0xffffffff
     for i,v in [(15,STACK),(21,0x21000000),(22,null),(26,THREAD),(27,POOL),(28,high),(29,STACK)]:

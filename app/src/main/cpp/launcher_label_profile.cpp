@@ -31,7 +31,9 @@ size_t FindWhere(const IndexedArm64Image& im, const LabelWord (&p)[N], Predicate
     size_t found = 0; bool ambiguous = false;
     if (im.Covers(p, N)) {
         im.VisitEntries([&](size_t pc, uint32_t third) {
-            if (N >= 3 && (third & p[2].mask) != p[2].word) return true;
+            if constexpr (N >= 3) {
+                if ((third & p[2].mask) != p[2].word) return true;
+            }
             if (Matches(im, pc, p) && accepts(pc)) {
                 if (found) { ambiguous = true; return false; }
                 found = pc;
@@ -253,7 +255,11 @@ bool ResolveLauncherLabels(const IconHighlightImage& source, LauncherLabelProfil
     }
     if (!cell || (!direct_grid && !indexed_grid) || !ticker_effective || !ticker_type ||
             !p.cell_visibility || !visibility_tail ||
-            !Matches(im, cell + 0xbc, kLabelCellListInit) ||
+            !(Matches(im, cell + 0xbc, kLabelCellListInit) ||
+              (kh::arm64::MatchWords(im, cell + 0xbc, kLabelCellListInit, 8) &&
+               Matches(im, cell + 0xdc, kLabelPoolX1) &&
+               kh::arm64::MatchWords(im, cell + 0xe4, kLabelCellListInit + 9,
+                                     sizeof(kLabelCellListInit) / sizeof(LabelWord) - 9))) ||
             !Matches(im, grid_factory, kLabelCellGridFactory))
         return Reject(why, "ambiguous page visibility graph");
     // Wrap the complete page Stack, including the icon-list Obx. The earlier
@@ -308,10 +314,18 @@ bool ResolveLauncherLabels(const IconHighlightImage& source, LauncherLabelProfil
     // only the title publishes TickerMode. Other native child classes pass through.
     const size_t cache = Find(im, kLabelCacheGet);
     const size_t factory = Find(im, kLabelShortcutFactory);
-    const size_t drag_factory = FindWhere(im, kLabelDragFactory, [&](size_t pc) {
+    // Anchor both pool encodings on the final load before the allocator.
+    const auto drag_contract = [&](size_t pc) {
         return (AllocationTag(im, Call(im, pc + 4)) & 0xfff) == 0x51c &&
                 Matches(im, Call(im, pc + 0x44) + 0x34c, kLabelDragChild);
+    };
+    const size_t direct = FindWhere(im, kLabelDragFactory, drag_contract);
+    const size_t expanded = FindWhere(im, kLabelPoolX1, [&](size_t pc) {
+        return kh::arm64::MatchWords(im, pc + 8, kLabelDragFactory + 1,
+                                     sizeof(kLabelDragFactory) / sizeof(LabelWord) - 1) &&
+               drag_contract(pc + 4);
     });
+    const size_t drag_factory = Either(direct, expanded ? expanded + 4 : 0);
     const size_t drag_ctor = Call(im, drag_factory + 0x44);
     size_t factory_count = 0;
     if (drag_factory) for (size_t pc = drag_factory - 0x90; pc <= drag_factory + 0x48; pc += 4) {
@@ -334,7 +348,8 @@ bool ResolveLauncherLabels(const IconHighlightImage& source, LauncherLabelProfil
     if (!cache || !factory) return Reject(why, "missing cached shortcut graph");
     p.shortcut_tag = AllocationTag(im, Call(im, factory + 0x18));
     p.shortcut_cid = p.shortcut_tag >> 12;
-    if (!p.shortcut_cid || (p.shortcut_tag & 0xfff) != 0x31c || !Call(im, factory + 0x3c))
+    const uint32_t shortcut_size = p.shortcut_tag & 0xfffu;
+    if (!p.shortcut_cid || (shortcut_size != 0x31cu && shortcut_size != 0x41cu) || !Call(im, factory + 0x3c))
         return Reject(why, "missing shortcut allocator/constructor");
     for (size_t pc = cache + 0x100; pc < cache + 0x200; pc += 4) {
         if ((Word(im, pc) & 0xffe00fffu) != 0xf84003a1u ||
@@ -477,7 +492,17 @@ bool ResolveLauncherLabels(const IconHighlightImage& source, LauncherLabelProfil
         if (title) { title = 0; break; }
         title = target;
     }
-    if (title) {
+    // Both uses of the expanded theme field must load through the same index.
+    const auto theme_load = [&](size_t at) {
+        return (Word(im, at) & 0xffe0001fu) == 0xd2800011u &&
+               Word(im, at + 4) == 0xb8716801u && Word(im, at + 8) == 0x8b1c8021u;
+    };
+    const bool wide_theme = theme_load(p.builder + 0x44);
+    if (wide_theme && (!theme_load(p.builder + 0x68c) ||
+                       Word(im, p.builder + 0x44) != Word(im, p.builder + 0x68c)))
+        return Reject(why, "inconsistent shortcut theme reads");
+    const uint32_t title_field = title ? Word(im, title + 0x44) : 0u;
+    if (title && (wide_theme ? title_field == 0xb849f022u : title_field == 0xb8483022u)) {
         const auto adaptive = Find(im, kAdaptiveMask);
         const auto big = FindWhere(im, kBigStyle, [&](size_t start) {
             const uint32_t d1 = Word(im, start + 0x60);
@@ -515,6 +540,14 @@ bool ResolveLauncherLabels(const IconHighlightImage& source, LauncherLabelProfil
             }
             if (app_gate) {
                 const size_t folder = FindWhere(im, kFolderTextClosure, [&](size_t start) {
+                    // The adjacent text closure reads the same expanded field.
+                    if (wide_theme) {
+                        if (start < 0xf4) return false;
+                        const size_t sibling = start - 0xf4;
+                        if (Word(im, sibling) != 0xa9bf79fd || Word(im, sibling + 4) != 0xaa0f03fd ||
+                            !Call(im, sibling + 0x30) || !theme_load(sibling + 0x34) ||
+                            Word(im, sibling + 0x34) != Word(im, p.builder + 0x44)) return false;
+                    }
                     const size_t gate = start + 0x68;
                     return Matches(im, gate - 8, kFolderThemeChoice) &&
                         Call(im, gate - 4) == p.value &&
@@ -540,8 +573,10 @@ bool ResolveLauncherLabels(const IconHighlightImage& source, LauncherLabelProfil
     p.after_text_init = max_lines;
     for (size_t at = p.builder + 0x300; at < p.builder + 0x600; at += 4) {
         const size_t target = Call(im, at);
-        if (!target || !(Matches(im, target, kLabelPrefix) ||
-                (Word(im, target + 24) == 0xb8473001u &&
+        if (!target || !((!wide_theme && Matches(im, target, kLabelPrefix)) ||
+                ((wide_theme ? Word(im, target + 24) == 0xb848f001u &&
+                               Matches(im, target + 0x30, kLabelPrefixDispatch)
+                             : Word(im, target + 24) == 0xb8473001u) &&
                  kh::arm64::MatchWords(im, target, kLabelPrefix, 6) &&
                  kh::arm64::MatchWords(im, target + 28, kLabelPrefix + 7,
                                        sizeof(kLabelPrefix) / sizeof(LabelWord) - 7)))) continue;

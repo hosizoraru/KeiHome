@@ -487,7 +487,12 @@ kh_label_cache_post:
     cmp w1, w16
     b.eq .Lcache_resume
     ldr x11, [x26, #0x60]
-    add x12, x11, #160
+    ldr x13, [x17, #360]
+    ubfx x12, x13, #8, #4
+    lsl x12, x12, #4
+    add x12, x12, #112
+    adds x12, x11, x12
+    b.cs .Lcache_resume
     ldr x13, [x26, #0x68]
     cmp x12, x13
     b.hs .Lcache_resume
@@ -521,6 +526,12 @@ kh_label_cache_post:
     stp x0, x13, [x5, #16]
     ldp x0, x13, [x6, #32]
     stp x0, x13, [x5, #32]
+    ldr x13, [x17, #360]
+    tst x13, #0x400
+    b.eq .Lshortcut_cloned
+    ldp x0, x13, [x6, #48]
+    stp x0, x13, [x5, #48]
+.Lshortcut_cloned:
     add x5, x5, #1
     stur w5, [x12, #20]      // raw drag clone + 20 is child at tagged +19
     ldr x13, [x17, #192]

@@ -7,6 +7,7 @@
 // miuix-ui: window/WindowDialog.kt and layout/DialogContentLayout.kt
 package os.kei.hyper.home.ui.components
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -14,6 +15,9 @@ import androidx.compose.ui.semantics.dialog
 import androidx.compose.ui.semantics.dismiss
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
@@ -21,6 +25,12 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+internal val Os4DialogButtonHorizontalPadding = 16.dp
+internal val Os4DialogButtonInsideMargin = PaddingValues(
+  horizontal = Os4DialogButtonHorizontalPadding,
+  vertical = 10.dp,
+)
 
 @Composable
 internal fun Os4Dialog(
@@ -61,7 +71,18 @@ internal fun Os4DialogButton(
   role: GlassDialogButtonRole = GlassDialogButtonRole.Normal,
 ) {
   // The native action has no backdrop dependency, including on opaque dialog surfaces.
-  GlassDialogButton(onClick = onClick, modifier = modifier, enabled = enabled, role = role) {
-    Text(text, style = MiuixTheme.textStyles.button, color = LocalContentColor.current)
+  GlassDialogButton(
+    onClick = onClick,
+    modifier = modifier,
+    enabled = enabled,
+    role = role,
+    insideMargin = Os4DialogButtonInsideMargin,
+  ) {
+    Text(
+      text = text,
+      style = MiuixTheme.textStyles.button.copy(lineBreak = LineBreak.Heading),
+      color = LocalContentColor.current,
+      textAlign = TextAlign.Center,
+    )
   }
 }

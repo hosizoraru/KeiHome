@@ -64,6 +64,7 @@ import os.kei.hyper.home.ui.components.Os4ActionDialog
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4DetailsSheet
 import os.kei.hyper.home.ui.components.Os4DialogAction
+import os.kei.hyper.home.ui.components.Os4DialogActionGrid
 import os.kei.hyper.home.ui.components.Os4DialogActions
 import os.kei.hyper.home.ui.components.Os4DialogButton
 import os.kei.hyper.home.ui.components.Os4RefreshIconButton
@@ -314,39 +315,45 @@ internal fun PerfectResourceContent(state: PerfectPackState, busy: Boolean,
               }
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          Os4DialogButton(
-            text = stringResource(if (isDownloaded) R.string.action_label_update else R.string.action_label_download),
-            onClick = { styleDialog.dismiss(session.id, PerfectResourceStyleDialogState.Action.DOWNLOAD) },
-            enabled = session.show && !busy && !cooling,
-            role = GlassDialogButtonRole.Primary,
-            modifier = Modifier.weight(1f).testTag("perfect.resources.style-download"),
+        val downloadAction = Os4DialogAction(
+          text = stringResource(if (isDownloaded) R.string.action_label_update else R.string.action_label_download),
+          onClick = { styleDialog.dismiss(session.id, PerfectResourceStyleDialogState.Action.DOWNLOAD) },
+          enabled = session.show && !busy && !cooling,
+          role = GlassDialogButtonRole.Primary,
+          tag = "perfect.resources.style-download",
+        )
+        val closeAction = Os4DialogAction(
+          text = stringResource(if (isDownloaded) R.string.perfect_resource_close else R.string.logs_cancel),
+          onClick = { styleDialog.dismiss(session.id) },
+          enabled = session.show,
+          tag = "perfect.resources.style-close",
+        )
+        if (isDownloaded) {
+          Os4DialogActionGrid(
+            rows = listOf(
+              listOf(
+                downloadAction,
+                Os4DialogAction(
+                  text = stringResource(R.string.perfect_resource_preview),
+                  onClick = { styleDialog.dismiss(session.id, PerfectResourceStyleDialogState.Action.PREVIEW) },
+                  enabled = session.show && !busy,
+                  tag = "perfect.resources.style-preview",
+                ),
+              ),
+              listOf(
+                Os4DialogAction(
+                  text = stringResource(R.string.perfect_resource_remove_short),
+                  onClick = { styleDialog.dismiss(session.id, PerfectResourceStyleDialogState.Action.REMOVE) },
+                  enabled = session.show && !busy,
+                  role = GlassDialogButtonRole.Destructive,
+                  tag = "perfect.resources.style-remove",
+                ),
+                closeAction,
+              ),
+            ),
           )
-          if (isDownloaded) {
-            Os4DialogButton(
-              text = stringResource(R.string.perfect_resource_preview),
-              onClick = { styleDialog.dismiss(session.id, PerfectResourceStyleDialogState.Action.PREVIEW) },
-              enabled = session.show && !busy,
-              modifier = Modifier.weight(1f).testTag("perfect.resources.style-preview"),
-            )
-          }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          if (isDownloaded) {
-            Os4DialogButton(
-              text = stringResource(R.string.perfect_resource_remove_short),
-              onClick = { styleDialog.dismiss(session.id, PerfectResourceStyleDialogState.Action.REMOVE) },
-              enabled = session.show && !busy,
-              role = GlassDialogButtonRole.Destructive,
-              modifier = Modifier.weight(1f).testTag("perfect.resources.style-remove"),
-            )
-          }
-          Os4DialogButton(
-            text = stringResource(if (isDownloaded) R.string.perfect_resource_close else R.string.logs_cancel),
-            onClick = { styleDialog.dismiss(session.id) },
-            enabled = session.show,
-            modifier = Modifier.weight(1f).testTag("perfect.resources.style-close"),
-          )
+        } else {
+          Os4DialogActions(listOf(closeAction, downloadAction))
         }
       }
     }

@@ -52,6 +52,8 @@ import os.kei.hyper.home.ui.components.KeiHomeScaffold as Scaffold
 import os.kei.hyper.home.ui.components.KeiHomeTopAppBar as TopAppBar
 import os.kei.hyper.home.ui.components.Os4BadgePalette
 import os.kei.hyper.home.ui.components.Os4DetailsSheet
+import os.kei.hyper.home.ui.components.Os4DialogAction
+import os.kei.hyper.home.ui.components.Os4DialogActions
 import os.kei.hyper.home.ui.components.Os4InsetDivider
 import os.kei.hyper.home.ui.components.Os4LazyColumn
 import os.kei.hyper.home.ui.components.Os4RefreshIconButton
@@ -68,6 +70,7 @@ import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.Rocket
@@ -527,29 +530,30 @@ private fun AiHdAppDetailContent(
     val canGenerate = generationReady && !operating &&
       (item.status == AiHdIconAppStatus.ELIGIBLE ||
         (item.status == AiHdIconAppStatus.GENERATED && item.canRegenerate))
-    Row(
-      Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    val actions = buildList {
       if (item.status == AiHdIconAppStatus.GENERATED) {
-        TextButton(
-          text = stringResource(R.string.ai_hd_icon_detail_delete),
-          onClick = onDelete,
-          enabled = !operating,
-          modifier = Modifier.weight(1f),
+        add(
+          Os4DialogAction(
+            text = stringResource(R.string.ai_hd_icon_detail_delete),
+            onClick = onDelete,
+            enabled = !operating,
+            role = GlassDialogButtonRole.Destructive,
+          ),
         )
       }
-      TextButton(
-        text = stringResource(
-          if (item.status == AiHdIconAppStatus.GENERATED) R.string.ai_hd_icon_detail_regenerate
-          else R.string.ai_hd_icon_detail_generate,
+      add(
+        Os4DialogAction(
+          text = stringResource(
+            if (item.status == AiHdIconAppStatus.GENERATED) R.string.ai_hd_icon_detail_regenerate
+            else R.string.ai_hd_icon_detail_generate,
+          ),
+          onClick = onGenerate,
+          enabled = canGenerate,
+          role = GlassDialogButtonRole.Primary,
         ),
-        onClick = onGenerate,
-        enabled = canGenerate,
-        colors = ButtonDefaults.textButtonColorsPrimary(),
-        modifier = Modifier.weight(1f),
       )
     }
+    Os4DialogActions(actions = actions, preserveOrder = true)
   }
 }
 

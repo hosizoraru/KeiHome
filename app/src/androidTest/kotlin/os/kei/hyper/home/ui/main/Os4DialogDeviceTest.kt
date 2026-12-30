@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,6 +25,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -37,6 +39,8 @@ import org.junit.Rule
 import org.junit.Test
 import os.kei.hyper.home.ui.components.KeiHomeScaffold
 import os.kei.hyper.home.ui.components.Os4Dialog
+import os.kei.hyper.home.ui.components.Os4DialogAction
+import os.kei.hyper.home.ui.components.Os4DialogActions
 import os.kei.hyper.home.ui.components.Os4DialogButton
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.Text
@@ -61,6 +65,40 @@ class Os4DialogDeviceTest {
 
   @Test fun nullBackdropDialogHandlesPhysicalActionsBackAndAccessibleDismissInBothThemes() {
     exerciseDialog(glass = false)
+  }
+
+  @Test fun dialogActionsStackVerticallyWhenLongLabelsWouldTruncate() {
+    rule.setContent {
+      MiuixTheme {
+        Column(Modifier.width(330.dp).padding(16.dp)) {
+          Os4DialogActions(
+            actions = listOf(
+              Os4DialogAction("Icon resource repository", {}, tag = "long.first"),
+              Os4DialogAction("Reference packer repository", {}, tag = "long.second"),
+            ),
+          )
+          Os4DialogActions(
+            actions = listOf(
+              Os4DialogAction("Cancel", {}, tag = "short.first"),
+              Os4DialogAction("Delete", {}, role = GlassDialogButtonRole.Destructive, tag = "short.second"),
+            ),
+          )
+        }
+      }
+    }
+    val longFirst = rule.onNodeWithTag("long.first").getUnclippedBoundsInRoot()
+    val longSecond = rule.onNodeWithTag("long.second").getUnclippedBoundsInRoot()
+    org.junit.Assert.assertTrue(
+      "Expected long labels to stack vertically: $longFirst vs $longSecond",
+      longSecond.top > longFirst.top,
+    )
+    val shortFirst = rule.onNodeWithTag("short.first").getUnclippedBoundsInRoot()
+    val shortSecond = rule.onNodeWithTag("short.second").getUnclippedBoundsInRoot()
+    org.junit.Assert.assertEquals(shortFirst.top.value, shortSecond.top.value, 2f)
+    org.junit.Assert.assertTrue(
+      "Expected short labels to stay side-by-side: $shortFirst vs $shortSecond",
+      shortSecond.left > shortFirst.right,
+    )
   }
 
   private fun exerciseDialog(glass: Boolean) {

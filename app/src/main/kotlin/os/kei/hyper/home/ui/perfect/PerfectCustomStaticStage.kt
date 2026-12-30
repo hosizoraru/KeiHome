@@ -345,13 +345,19 @@ internal fun StaticLayerCard(
     ) {
       Row(
         Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.Start),
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        Text(title, style = MiuixTheme.textStyles.body2, fontWeight = FontWeight.SemiBold, maxLines = 1,
-          overflow = TextOverflow.Ellipsis)
+        Text(
+          title,
+          modifier = Modifier.weight(1f),
+          style = MiuixTheme.textStyles.body2,
+          fontWeight = FontWeight.SemiBold,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-          Text(file, style = MiuixTheme.textStyles.footnote2, color = accent, fontWeight = FontWeight.Medium)
+          Text(file, style = MiuixTheme.textStyles.footnote2, color = accent, fontWeight = FontWeight.Medium, maxLines = 1)
           if (loaded) Icon(rememberSymbolPainter(MiuixIcons.Symbol.Ok, defaultSize = 28.dp), contentDescription = null, modifier = Modifier.size(13.dp), tint = accent)
         }
       }

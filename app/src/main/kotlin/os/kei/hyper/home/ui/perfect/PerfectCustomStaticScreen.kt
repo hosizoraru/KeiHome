@@ -7,6 +7,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
@@ -223,40 +224,51 @@ internal fun PerfectCustomStaticScreen(
       } else {
         item(key = "studio-summary") {
           Card(Modifier.fillMaxWidth().os4ContentSize(), insideMargin = PaddingValues(16.dp)) {
-            Row(
-              Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-              Box(
-                Modifier.size(44.dp).squircleBackground(MiuixTheme.colorScheme.primary.copy(alpha = 0.14f), 14.dp),
-                contentAlignment = Alignment.Center,
-              ) {
-                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Layers, defaultSize = 28.dp), contentDescription = null,
-                  modifier = Modifier.size(22.dp), tint = MiuixTheme.colorScheme.primary)
-              }
-              Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                  stringResource(R.string.perfect_custom_count, state.customStaticIds.size),
-                  style = MiuixTheme.textStyles.body1,
-                  fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                  stringResource(R.string.perfect_custom_only_help),
-                  style = MiuixTheme.textStyles.footnote1,
-                  color = MiuixTheme.colorScheme.onSurfaceSecondary,
+            val density = LocalDensity.current
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+              val stackButton = maxWidth < 320.dp || density.fontScale > 1.25f
+              val generateButton: @Composable (Modifier) -> Unit = { buttonModifier ->
+                TextButton(
+                  text = stringResource(R.string.action_label_generate),
+                  onClick = onGenerate,
+                  enabled = !state.busy,
+                  minHeight = 40.dp,
+                  cornerRadius = 20.dp,
+                  insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                  colors = ButtonDefaults.textButtonColorsPrimary(),
+                  textStyle = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
+                  modifier = buttonModifier,
                 )
               }
-              TextButton(
-                text = stringResource(R.string.action_label_generate),
-                onClick = onGenerate,
-                enabled = !state.busy,
-                minHeight = 36.dp,
-                cornerRadius = 18.dp,
-                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                textStyle = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
-              )
+              Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                  Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                  Box(
+                    Modifier.size(44.dp).squircleBackground(MiuixTheme.colorScheme.primary.copy(alpha = 0.14f), 14.dp),
+                    contentAlignment = Alignment.Center,
+                  ) {
+                    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Layers, defaultSize = 28.dp), contentDescription = null,
+                      modifier = Modifier.size(22.dp), tint = MiuixTheme.colorScheme.primary)
+                  }
+                  Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                      stringResource(R.string.perfect_custom_count, state.customStaticIds.size),
+                      style = MiuixTheme.textStyles.body1,
+                      fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                      stringResource(R.string.perfect_custom_only_help),
+                      style = MiuixTheme.textStyles.footnote1,
+                      color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                    )
+                  }
+                  if (!stackButton) generateButton(Modifier)
+                }
+                if (stackButton) generateButton(Modifier.fillMaxWidth())
+              }
             }
           }
         }

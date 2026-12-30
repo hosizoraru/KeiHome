@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import os.kei.hyper.home.LocalKeiHomeQuickNav
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.DarkIconDimmingScope
+import os.kei.hyper.home.data.DarkIconDimmingStyle
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4ExplainedSwitchPreference
@@ -36,8 +37,10 @@ internal fun IconPackAppearancePreference(
   onStaticAppearanceChange: ((Boolean) -> Unit)? = null,
   darkIconDimming: Boolean = false,
   darkIconDimmingScope: DarkIconDimmingScope = DarkIconDimmingScope.UNADAPTED_ONLY,
+  darkIconDimmingStyle: DarkIconDimmingStyle = DarkIconDimmingStyle.DIMMING,
   onDarkIconDimmingChange: ((Boolean) -> Unit)? = null,
   onDarkIconDimmingScopeChange: ((DarkIconDimmingScope) -> Unit)? = null,
+  onDarkIconDimmingStyleChange: ((DarkIconDimmingStyle) -> Unit)? = null,
   colorOsNativeLabels: Boolean = false,
   forceShowStatic: Boolean = false,
 ) {
@@ -56,9 +59,11 @@ internal fun IconPackAppearancePreference(
         DarkIconDimmingControls(
           checked = darkIconDimming,
           scope = darkIconDimmingScope,
+          style = darkIconDimmingStyle,
           enabled = enabled,
           onCheckedChange = onDarkIconDimmingChange,
           onScopeChange = onDarkIconDimmingScopeChange,
+          onStyleChange = onDarkIconDimmingStyleChange,
         )
       }
       val normalized = appearance.normalized()
@@ -95,6 +100,8 @@ internal fun DarkIconDimmingCard(
   onCheckedChange: (Boolean) -> Unit,
   onScopeChange: (DarkIconDimmingScope) -> Unit,
   modifier: Modifier = Modifier,
+  style: DarkIconDimmingStyle = DarkIconDimmingStyle.DIMMING,
+  onStyleChange: ((DarkIconDimmingStyle) -> Unit)? = null,
   staticAppearance: Boolean = false,
   onStaticAppearanceChange: ((Boolean) -> Unit)? = null,
   showStaticAppearance: Boolean = false,
@@ -104,9 +111,11 @@ internal fun DarkIconDimmingCard(
       DarkIconDimmingControls(
         checked = checked,
         scope = scope,
+        style = style,
         enabled = enabled,
         onCheckedChange = onCheckedChange,
         onScopeChange = onScopeChange,
+        onStyleChange = onStyleChange,
       )
       Os4AnimatedVisibility((showStaticAppearance || checked) && onStaticAppearanceChange != null) {
         onStaticAppearanceChange?.let { onChangeStatic ->
@@ -148,7 +157,14 @@ internal fun DarkIconDimmingControls(
   enabled: Boolean,
   onCheckedChange: (Boolean) -> Unit,
   onScopeChange: (DarkIconDimmingScope) -> Unit,
+  style: DarkIconDimmingStyle = DarkIconDimmingStyle.DIMMING,
+  onStyleChange: ((DarkIconDimmingStyle) -> Unit)? = null,
 ) {
+  val dimmingLabel = stringResource(R.string.icon_pack_dark_dimming_style_dimming)
+  val adaptiveLabel = stringResource(R.string.icon_pack_dark_dimming_style_adaptive)
+  val styleItems = remember(dimmingLabel, adaptiveLabel) {
+    listOf(dimmingLabel, adaptiveLabel).map { DropdownItem(text = it) }
+  }
   val unadaptedLabel = stringResource(R.string.icon_pack_dark_dimming_scope_unadapted)
   val allLabel = stringResource(R.string.icon_pack_dark_dimming_scope_all)
   val scopeItems = remember(unadaptedLabel, allLabel) {
@@ -177,7 +193,31 @@ internal fun DarkIconDimmingControls(
     onCheckedChange = onCheckedChange,
     links = links,
   )
-  Os4AnimatedVisibility(checked, label = "icon-pack-dark-dimming-scope") {
+  Os4AnimatedVisibility(checked && onStyleChange != null, label = "icon-pack-dark-dimming-style") {
+    onStyleChange?.let { updateStyle ->
+      Column {
+        Os4InsetDivider(start = 16.dp)
+        OverlaySpinnerPreference(
+          title = stringResource(R.string.icon_pack_dark_dimming_style_title),
+          summary = stringResource(
+            when (style) {
+              DarkIconDimmingStyle.DIMMING -> R.string.icon_pack_dark_dimming_style_dimming_summary
+              DarkIconDimmingStyle.ADAPTIVE -> R.string.icon_pack_dark_dimming_style_adaptive_summary
+            },
+          ),
+          items = styleItems,
+          selectedIndex = style.ordinal,
+          onSelectedIndexChange = { updateStyle(DarkIconDimmingStyle.entries[it]) },
+          enabled = enabled,
+          modifier = Modifier.testTag("icon-packs.dark-dimming-style"),
+        )
+      }
+    }
+  }
+  Os4AnimatedVisibility(
+    checked && style == DarkIconDimmingStyle.DIMMING,
+    label = "icon-pack-dark-dimming-scope",
+  ) {
     Column {
       Os4InsetDivider(start = 16.dp)
       OverlaySpinnerPreference(

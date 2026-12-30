@@ -63,13 +63,14 @@ private data class IconPacksPrefsSlice(
   val iconPackAppearance: IconPackAppearance,
   val darkIconDimming: Boolean,
   val darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope,
+  val darkIconDimmingStyle: os.kei.hyper.home.data.DarkIconDimmingStyle,
   val staticAppearanceIcons: Boolean,
   val systemIconFallback: SystemIconFallback,
   val manualThemeFallback: Boolean,
   val colorOsComponents: Map<String, Boolean>,
 ) {
   val darkIconDimmingConfig: os.kei.hyper.home.data.DarkIconDimmingConfig
-    get() = os.kei.hyper.home.data.DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope)
+    get() = os.kei.hyper.home.data.DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope, darkIconDimmingStyle)
 }
 
 @Composable
@@ -92,6 +93,7 @@ internal fun IconPacksPage(
         iconPackAppearance = it.iconPackAppearance,
         darkIconDimming = it.darkIconDimming,
         darkIconDimmingScope = it.darkIconDimmingScope,
+        darkIconDimmingStyle = it.darkIconDimmingStyle,
         staticAppearanceIcons = it.staticAppearanceIcons,
         systemIconFallback = it.systemIconFallback,
         manualThemeFallback = it.manualThemeFallback,
@@ -102,7 +104,7 @@ internal fun IconPacksPage(
   val initialPrefs = remember(model.preferences) {
     val cur = model.preferences.state.value
     IconPacksPrefsSlice(
-      cur.iconPackAppearance, cur.darkIconDimming, cur.darkIconDimmingScope,
+      cur.iconPackAppearance, cur.darkIconDimming, cur.darkIconDimmingScope, cur.darkIconDimmingStyle,
       cur.staticAppearanceIcons, cur.systemIconFallback,
       cur.manualThemeFallback, cur.colorOsComponents,
     )
@@ -382,8 +384,10 @@ internal fun IconPacksPage(
               onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons,
               darkIconDimming = preferences.darkIconDimming,
               darkIconDimmingScope = preferences.darkIconDimmingScope,
+              darkIconDimmingStyle = preferences.darkIconDimmingStyle,
               onDarkIconDimmingChange = model.preferences::setDarkIconDimming,
               onDarkIconDimmingScopeChange = model.preferences::setDarkIconDimmingScope,
+              onDarkIconDimmingStyleChange = model.preferences::setDarkIconDimmingStyle,
               forceShowStatic = hasNativePackInSection,
             )
             Os4AnimatedVisibility(!state.importing && state.importName != null) {

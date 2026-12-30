@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.ColorOsStyle
-import os.kei.hyper.home.data.DarkIconDimmingConfig
+import os.kei.hyper.home.data.DarkIconDimmingStyle
 import os.kei.hyper.home.ui.components.Os4AnimatedVisibility
 import os.kei.hyper.home.ui.components.Os4InsetDivider
 import os.kei.hyper.home.ui.components.Os4Motion
@@ -100,7 +100,7 @@ internal fun ColorOsSettings(model: HomeViewModel) {
             (preview?.pack?.entries?.firstOrNull { it.component?.packageName == "com.android.camera" }
               ?: preview?.previewEntries?.firstOrNull())?.let {
               PackStyleThumbnail(preview!!.pack, it, model.packPreviews, preferences.iconPackAppearance,
-                DarkIconDimmingConfig.OFF)
+                preferences.darkIconDimmingConfig)
             }
             Text(stringResource(colorOsStyleLabel(option)), style = MiuixTheme.textStyles.footnote2,
               color = labelColor)
@@ -116,7 +116,7 @@ internal fun ColorOsSettings(model: HomeViewModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
               previewCard.previewEntries.forEach { entry ->
                 PackIconPair(previewCard.pack, entry, model.packPreviews, preferences.iconPackAppearance, Modifier.weight(1f), compact = true,
-                  darkIconDimming = DarkIconDimmingConfig.OFF)
+                  darkIconDimming = preferences.darkIconDimmingConfig)
               }
             }
           }
@@ -137,6 +137,19 @@ internal fun ColorOsSettings(model: HomeViewModel) {
         compact = true,
         staticAppearance = preferences.staticAppearanceIcons,
         onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons,
+        darkIconDimming = preferences.darkIconDimmingConfig.isAdaptive,
+        darkIconDimmingScope = preferences.darkIconDimmingScope,
+        darkIconDimmingStyle = DarkIconDimmingStyle.ADAPTIVE,
+        onDarkIconDimmingChange = { enableAdaptive ->
+          if (enableAdaptive) {
+            model.preferences.setDarkIconDimmingStyle(DarkIconDimmingStyle.ADAPTIVE)
+            model.preferences.setDarkIconDimming(true)
+          } else {
+            model.preferences.setDarkIconDimming(false)
+          }
+        },
+        onDarkIconDimmingScopeChange = model.preferences::setDarkIconDimmingScope,
+        onDarkIconDimmingStyleChange = null,
         colorOsNativeLabels = true,
       )
     }

@@ -299,9 +299,11 @@ internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenReso
         os.kei.hyper.home.ui.main.DarkIconDimmingCard(
           checked = prefs.darkIconDimming,
           scope = prefs.darkIconDimmingScope,
+          style = prefs.darkIconDimmingStyle,
           enabled = !busy,
           onCheckedChange = vm.preferences::setDarkIconDimming,
           onScopeChange = vm.preferences::setDarkIconDimmingScope,
+          onStyleChange = vm.preferences::setDarkIconDimmingStyle,
           modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
           staticAppearance = prefs.staticAppearanceIcons,
           onStaticAppearanceChange = vm.preferences::setStaticAppearanceIcons,

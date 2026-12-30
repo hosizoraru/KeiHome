@@ -132,6 +132,7 @@ internal fun ApplePackScreen(
         iconPackAppearance = it.iconPackAppearance,
         darkIconDimming = it.darkIconDimming,
         darkIconDimmingScope = it.darkIconDimmingScope,
+        darkIconDimmingStyle = it.darkIconDimmingStyle,
         staticAppearanceIcons = it.staticAppearanceIcons,
         systemIconFallback = it.systemIconFallback,
         manualThemeFallback = it.manualThemeFallback,
@@ -141,7 +142,7 @@ internal fun ApplePackScreen(
   val initialPrefs = remember(model.preferences) {
     val cur = model.preferences.state.value
     ApplePackPrefsSlice(
-      cur.iconPackAppearance, cur.darkIconDimming, cur.darkIconDimmingScope,
+      cur.iconPackAppearance, cur.darkIconDimming, cur.darkIconDimmingScope, cur.darkIconDimmingStyle,
       cur.staticAppearanceIcons, cur.systemIconFallback, cur.manualThemeFallback,
     )
   }

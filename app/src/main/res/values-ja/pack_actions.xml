@@ -29,7 +29,7 @@
   <string name="pack_update_setting_extra_icons">追加ダークアイコン</string>
   <string name="pack_update_setting_extra_icon_style">追加アイコンスタイル</string>
   <string name="pack_update_setting_recommended_mappings">推奨マッピング</string>
-  <string name="pack_update_setting_dark_dimming">ダーク調光</string>
+  <string name="pack_update_setting_dark_dimming">ダーク最適化</string>
   <string name="pack_update_setting_monet_fallback">Monet 補完</string>
   <string name="pack_update_setting_monet_padding">Monet 余白</string>
   <string name="pack_update_setting_dynamic_idle_rate">動的アイコンのフレームレート</string>

@@ -29,7 +29,7 @@
   <string name="pack_update_setting_extra_icons">额外深色图标</string>
   <string name="pack_update_setting_extra_icon_style">额外图标样式</string>
   <string name="pack_update_setting_recommended_mappings">推荐映射</string>
-  <string name="pack_update_setting_dark_dimming">深色调暗</string>
+  <string name="pack_update_setting_dark_dimming">深色图标适配</string>
   <string name="pack_update_setting_monet_fallback">Monet 补全</string>
   <string name="pack_update_setting_monet_padding">Monet 边距</string>
   <string name="pack_update_setting_dynamic_idle_rate">动态图标帧率</string>

@@ -1,6 +1,12 @@
 package os.kei.hyper.home.ui.main
 
+import android.graphics.Bitmap
 import android.text.format.Formatter
+import android.util.LruCache
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -45,6 +51,7 @@ import os.kei.hyper.home.iconpack.IconPackPreviewRepository
 import os.kei.hyper.home.iconpack.IconPackPreviews
 import os.kei.hyper.home.iconpack.IconPackSource
 import os.kei.hyper.home.iconpack.effectiveDarkIconDimming
+import os.kei.hyper.home.iconpack.perfect.PerfectNightEngine
 import os.kei.hyper.home.status.NativeIconImportReport
 import os.kei.hyper.home.status.openNativeThemeDetail
 import os.kei.hyper.home.ui.components.KeiHomeIconButton
@@ -202,8 +209,10 @@ internal fun IconPackCard(
           val count = ((maxWidth.value + 6f) / 38f).toInt().coerceIn(0, 6)
           Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             card.previewEntries.take(count).forEach { entry ->
-              PackIconPair(pack, entry, previews, previewAppearance, Modifier.width(32.dp), compact = true,
-                darkIconDimming = darkIconDimming)
+              key(entry.key) {
+                PackIconPair(pack, entry, previews, previewAppearance, Modifier.width(32.dp), compact = true,
+                  darkIconDimming = darkIconDimming)
+              }
             }
           }
         }
@@ -347,15 +356,21 @@ internal fun PackIconPair(
   }
   val lightArtwork = if (appearance.sourceDarkMode(false)) preview?.dark else preview?.light
   val darkArtwork = if (appearance.sourceDarkMode(true)) preview?.dark else preview?.light
-  val light = remember(lightArtwork) { lightArtwork?.asImageBitmap() }
-  val dark = remember(darkArtwork) { darkArtwork?.asImageBitmap() }
   val effectiveDim = effectiveDarkIconDimming(pack, appearance, darkIconDimming)
-  val hasDedicatedDark = preview?.hasDedicatedDark ?: (
-    appearance.normalized() != IconPackAppearance.LIGHT &&
-      (entry.hasDedicatedNightArtwork() || pack.colorOsProfile?.isIntrinsicallyDark == true)
+  val hasDedicatedDark = appearance.normalized() != IconPackAppearance.LIGHT && (
+    preview?.hasDedicatedDark ?: (
+      entry.hasDedicatedNightArtwork() || pack.colorOsProfile?.isIntrinsicallyDark == true
     )
+  )
   val darkNativelyDimmed = preview?.darkNativelyDimmed == true
-  val applyExtraDimFilter = if (appearance.sourceDarkMode(true) && darkNativelyDimmed) {
+  val useSemanticDark = effectiveDim.isAdaptive && !hasDedicatedDark && preview?.light != null
+  val semanticDarkBitmap by produceState<ImageBitmap?>(null, preview?.light, useSemanticDark) {
+    value = null
+    if (useSemanticDark) value = renderSemanticDarkPreview(preview?.light)
+  }
+  val light = remember(lightArtwork) { lightArtwork?.asImageBitmap() }
+  val dark = (if (useSemanticDark) semanticDarkBitmap else null) ?: remember(darkArtwork) { darkArtwork?.asImageBitmap() }
+  val applyExtraDimFilter = if (useSemanticDark || (appearance.sourceDarkMode(true) && darkNativelyDimmed)) {
     false
   } else {
     appearance == IconPackAppearance.DIM_AT_NIGHT || effectiveDim.shouldDim(hasDedicatedDark)
@@ -370,7 +385,7 @@ internal fun PackIconPair(
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    val appearances = if (distinctOnly && !hasDedicatedDark && !darkNativelyDimmed && !applyExtraDimFilter) {
+    val appearances = if (distinctOnly && !hasDedicatedDark && !darkNativelyDimmed && !applyExtraDimFilter && !useSemanticDark) {
       listOf(light to false)
     } else listOf(light to false, dark to true)
     val appDark = LocalKeiHomeDarkTheme.current
@@ -425,19 +440,26 @@ internal fun PackStyleThumbnail(
     produceState<IconPackPreviews?>(null) { value = repository.load(pack, entry, 144) }
   }
   val effectiveDim = effectiveDarkIconDimming(pack, appearance, darkIconDimming)
-  val hasDedicatedDark = preview?.hasDedicatedDark ?: (
-    appearance.normalized() != IconPackAppearance.LIGHT &&
-      (entry.hasDedicatedNightArtwork() || pack.colorOsProfile?.isIntrinsicallyDark == true)
+  val hasDedicatedDark = appearance.normalized() != IconPackAppearance.LIGHT && (
+    preview?.hasDedicatedDark ?: (
+      entry.hasDedicatedNightArtwork() || pack.colorOsProfile?.isIntrinsicallyDark == true
     )
+  )
   val darkNativelyDimmed = preview?.darkNativelyDimmed == true
-  val dimFilter = remember(appDark, appearance, effectiveDim, hasDedicatedDark, darkNativelyDimmed) {
+  val useSemanticDark = appDark && effectiveDim.isAdaptive && !hasDedicatedDark && preview?.light != null
+  val semanticDarkBitmap by produceState<ImageBitmap?>(null, preview?.light, useSemanticDark) {
+    value = null
+    if (useSemanticDark) value = renderSemanticDarkPreview(preview?.light)
+  }
+  val dimFilter = remember(appDark, appearance, effectiveDim, hasDedicatedDark, darkNativelyDimmed, useSemanticDark) {
     val alreadyDimmed = dark && darkNativelyDimmed
-    if (appDark && !alreadyDimmed && (appearance == IconPackAppearance.DIM_AT_NIGHT || effectiveDim.shouldDim(hasDedicatedDark))) {
+    if (appDark && !useSemanticDark && !alreadyDimmed &&
+      (appearance == IconPackAppearance.DIM_AT_NIGHT || effectiveDim.shouldDim(hasDedicatedDark))) {
       ColorFilter.lighting(Color(IconPackAppearance.DIM_COLOR_MULTIPLY).copy(alpha = 1f), Color.Black)
     } else null
   }
   val artwork = if (dark) preview?.dark else preview?.light
-  val bitmap = remember(artwork) { artwork?.asImageBitmap() }
+  val bitmap = (if (useSemanticDark) semanticDarkBitmap else null) ?: remember(artwork) { artwork?.asImageBitmap() }
   Crossfade(
     targetState = bitmap to (preview == null),
     modifier = Modifier.size(54.dp),
@@ -455,6 +477,29 @@ internal fun PackStyleThumbnail(
         colorFilter = dimFilter,
       )
       else if (loading) Os4ShimmerPlaceholder(Modifier.size(46.dp), cornerRadius = 12.dp)
+    }
+  }
+}
+
+private val semanticDarkPreviewCache = LruCache<Long, ImageBitmap>(64)
+
+private suspend fun renderSemanticDarkPreview(source: Bitmap?): ImageBitmap? {
+  if (source == null || source.isRecycled || source.width !in 1..512 || source.height !in 1..512) return null
+  val key = (System.identityHashCode(source).toLong() shl 32) or
+    ((source.generationId.toLong() and 0xffffffffL))
+  semanticDarkPreviewCache.get(key)?.let { return it }
+  return withContext(Dispatchers.Default) {
+    val w = source.width
+    val h = source.height
+    val pixels = IntArray(w * h)
+    try {
+      source.getPixels(pixels, 0, w, 0, 0, w, h)
+    } catch (_: IllegalStateException) {
+      return@withContext null
+    }
+    PerfectNightEngine.transformFlat(pixels, w, h, { coroutineContext.ensureActive() })
+    Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888).asImageBitmap().also {
+      semanticDarkPreviewCache.put(key, it)
     }
   }
 }

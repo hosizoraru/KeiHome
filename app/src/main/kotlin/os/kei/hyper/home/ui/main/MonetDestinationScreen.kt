@@ -314,9 +314,11 @@ private fun MonetInstall(model: HomeViewModel, framework: FrameworkUiState, runt
     DarkIconDimmingControls(
       checked = preferences.darkIconDimming,
       scope = preferences.darkIconDimmingScope,
+      style = preferences.darkIconDimmingStyle,
       enabled = editable,
       onCheckedChange = model.preferences::setDarkIconDimming,
       onScopeChange = model.preferences::setDarkIconDimmingScope,
+      onStyleChange = model.preferences::setDarkIconDimmingStyle,
     )
     Os4AnimatedVisibility(visible = showStaticSwitch, label = "monet-static-appearance") {
       Column {

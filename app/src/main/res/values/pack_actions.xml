@@ -29,7 +29,7 @@
   <string name="pack_update_setting_extra_icons">extra dark icons</string>
   <string name="pack_update_setting_extra_icon_style">extra icon style</string>
   <string name="pack_update_setting_recommended_mappings">recommended mappings</string>
-  <string name="pack_update_setting_dark_dimming">dark dimming</string>
+  <string name="pack_update_setting_dark_dimming">dark adaptation</string>
   <string name="pack_update_setting_monet_fallback">Monet completion</string>
   <string name="pack_update_setting_monet_padding">Monet padding</string>
   <string name="pack_update_setting_dynamic_idle_rate">dynamic icon frame rate</string>

@@ -74,12 +74,13 @@ internal data class ApplePackPrefsSlice(
   val iconPackAppearance: IconPackAppearance,
   val darkIconDimming: Boolean,
   val darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope,
+  val darkIconDimmingStyle: os.kei.hyper.home.data.DarkIconDimmingStyle,
   val staticAppearanceIcons: Boolean,
   val systemIconFallback: SystemIconFallback,
   val manualThemeFallback: Boolean,
 ) {
   val darkIconDimmingConfig: os.kei.hyper.home.data.DarkIconDimmingConfig
-    get() = os.kei.hyper.home.data.DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope)
+    get() = os.kei.hyper.home.data.DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope, darkIconDimmingStyle)
 }
 
 internal fun LazyListScope.appleMainSectionItems(
@@ -196,8 +197,10 @@ internal fun LazyListScope.appleMainSectionItems(
         onStaticAppearanceChange = model.preferences::setStaticAppearanceIcons,
         darkIconDimming = prefs.darkIconDimming,
         darkIconDimmingScope = prefs.darkIconDimmingScope,
+        darkIconDimmingStyle = prefs.darkIconDimmingStyle,
         onDarkIconDimmingChange = model.preferences::setDarkIconDimming,
         onDarkIconDimmingScopeChange = model.preferences::setDarkIconDimmingScope,
+        onDarkIconDimmingStyleChange = model.preferences::setDarkIconDimmingStyle,
       )
     }
   }

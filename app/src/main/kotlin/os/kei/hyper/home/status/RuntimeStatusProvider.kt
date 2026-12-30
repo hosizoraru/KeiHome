@@ -157,6 +157,8 @@ class RuntimeStatusProvider : ContentProvider() {
         IconPackImportProtocol.REPORT_METHOD -> IconPackImportProtocol.accept(requireNotNull(context), extras)
         AiHdIconProtocol.PROVIDER_PROGRESS_METHOD -> AiHdIconInbox.acceptProgress(extras)
         AiHdIconProtocol.PROVIDER_DONE_METHOD -> AiHdIconInbox.acceptDone(extras)
+        LauncherSwitchProtocol.PROVIDER_PROGRESS_METHOD -> LauncherSwitchInbox.acceptProgress(extras)
+        LauncherSwitchProtocol.PROVIDER_DONE_METHOD -> LauncherSwitchInbox.acceptDone(context, extras)
         else -> false
       })
     }
@@ -188,6 +190,10 @@ class RuntimeStatusProvider : ContentProvider() {
         file,
         ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE,
       )
+    }
+    if (mode == "r" && path.size == 2 && path[0] == LauncherSwitchProtocol.PATH_APK) {
+      val file = os.kei.hyper.home.data.LauncherSwitchHandoffs.resolveFile(requireNotNull(context), path[1])
+      return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }
     require(mode == "r" && path.size == 2 && path[0] == "icon-import")
     return ParcelFileDescriptor.open(IconPackHandoffs.file(requireNotNull(context), path[1]),

@@ -56,6 +56,9 @@ internal object SupportedLaunchers {
     return isTrustedSingleSigner(listOf(digest), platform)
   }
 
+  internal fun verifyArchiveSigner(pm: PackageManager, info: android.content.pm.PackageInfo): Boolean? =
+    verifySigningInfo(pm, info)
+
   fun hasTrustedSignature(pm: PackageManager, name: String, matchUninstalled: Boolean = false): Boolean? {
     if (!isSupported(name)) return false
     return try {
@@ -102,6 +105,37 @@ internal object SupportedLaunchers {
       LookupResult.NotTrusted -> false
       is LookupResult.Transient -> null
     }
+
+  /**
+   * Non-native-auth lookup for UI, scope visibility, launcher restart, and icon-refresh listeners.
+   * Preserves strict Xiaomi/platform signing on [lookupTrusted] while recognizing positively
+   * identified OpenMiuiHome installed as `com.miui.home` (`FLAG_SYSTEM != 0`).
+   */
+  fun lookupInstalledSystemLauncher(pm: PackageManager, name: String): LookupResult {
+    val trusted = lookupTrusted(pm, name)
+    if (trusted !is LookupResult.NotTrusted || name != MIUI_HOME_PACKAGE) return trusted
+    val openHome = OpenMiuiHomeSupport.lookupInstalledOpenMiuiHome(pm)
+    return if (openHome != null) LookupResult.Trusted(openHome) else LookupResult.NotTrusted
+  }
+
+  fun installedSystemLauncherInfo(pm: PackageManager, name: String): ApplicationInfo? =
+    (lookupInstalledSystemLauncher(pm, name) as? LookupResult.Trusted)?.info
+
+  fun isInstalledSystemLauncher(packageManager: PackageManager, packageName: String): Boolean? =
+    when (lookupInstalledSystemLauncher(packageManager, packageName)) {
+      is LookupResult.Trusted -> true
+      LookupResult.NotTrusted -> false
+      is LookupResult.Transient -> null
+    }
+
+  fun resolveActiveSystemLauncher(context: Context, grantedScope: Set<String> = emptySet()): String? {
+    val pm = context.packageManager
+    return selectActive(
+      runCatching { defaultHome(pm) }.getOrNull(),
+      { isInstalledSystemLauncher(pm, it) },
+      grantedScope,
+    )
+  }
 
   fun defaultHome(pm: PackageManager): String? =
     pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),

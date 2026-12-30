@@ -86,6 +86,7 @@ internal data class FrameworkSnapshot(
   val pendingTargets: List<PendingFrameworkTarget> = emptyList(),
   val bilibiliPending: Boolean = false,
   val activeLauncherPackage: String? = null,
+  val openMiuiHomeActive: Boolean = false,
 ) {
   val launcherInScope: Boolean get() = systemInScope && when (val active = activeLauncherPackage) {
     null -> SUPPORTED_LAUNCHER_PACKAGES.any { it in grantedScope }
@@ -151,10 +152,16 @@ internal fun isBilibiliTargetPending(
   return effective != HookedTarget.State.UP_TO_DATE
 }
 
-internal fun XposedService.readFrameworkSnapshot(activeLauncherPackage: String? = null): FrameworkSnapshot =
-  readFrameworkSnapshot { activeLauncherPackage }
+internal fun XposedService.readFrameworkSnapshot(
+  activeLauncherPackage: String? = null,
+  openMiuiHomeActive: Boolean = false,
+): FrameworkSnapshot =
+  readFrameworkSnapshot(openMiuiHomeActive = openMiuiHomeActive) { activeLauncherPackage }
 
-internal fun XposedService.readFrameworkSnapshot(resolveActiveLauncher: (Set<String>) -> String?): FrameworkSnapshot {
+internal fun XposedService.readFrameworkSnapshot(
+  openMiuiHomeActive: Boolean = false,
+  resolveActiveLauncher: (Set<String>) -> String?,
+): FrameworkSnapshot {
   val currentScope = scope.toSet()
   val activeLauncher = resolveActiveLauncher(currentScope)
   val targets = runningTargets
@@ -218,5 +225,6 @@ internal fun XposedService.readFrameworkSnapshot(resolveActiveLauncher: (Set<Str
     frameworkProperties = frameworkProperties,
     pendingTargets = pendingTargets,
     bilibiliPending = bilibiliPending,
+    openMiuiHomeActive = openMiuiHomeActive,
   )
 }

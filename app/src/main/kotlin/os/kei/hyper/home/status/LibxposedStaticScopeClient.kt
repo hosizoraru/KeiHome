@@ -16,7 +16,7 @@ internal class LibxposedStaticScopeClient(
 
   fun plan(granted: Set<String>, properties: Long, activeLauncher: String? = null): StaticScopePlan {
     val launchers = declared.filter(SupportedLaunchers::isSupported).associateWith {
-      SupportedLaunchers.isInstalledTrustedLauncher(context.packageManager, it)
+      SupportedLaunchers.isInstalledSystemLauncher(context.packageManager, it)
     }
     val resolvedActive = activeLauncher?.takeIf { launchers[it] == true } ?: SupportedLaunchers.selectActive(
       runCatching { SupportedLaunchers.defaultHome(context.packageManager) }.getOrNull(), launchers::get, granted,

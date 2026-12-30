@@ -27,6 +27,9 @@ namespace {
 
 constexpr char kLogTag[] = "KeiHomeMonet";
 constexpr char kHyosSpawnerPath[] = "/system_ext/bin/hyos_spawner";
+constexpr char kAppProcess64Path[] = "/system/bin/app_process64";
+constexpr char kAppProcess32Path[] = "/system/bin/app_process32";
+constexpr char kAppProcessPath[] = "/system/bin/app_process";
 constexpr char kDartLibraryName[] = "libapp.so";
 constexpr char kHyperRuntimeName[] = "libhyper_os_flutter.so";
 using NativeOnModuleLoaded = void (*)(const char*, void*);
@@ -48,6 +51,19 @@ bool IsHyosSpawnerProcess() {
     }
     executable[length] = '\0';
     return StringsEqual(executable, kHyosSpawnerPath);
+}
+
+bool IsAppProcessExecutable() {
+    char executable[128] = {};
+    const ssize_t length =
+        readlink("/proc/self/exe", executable, sizeof(executable) - 1u);
+    if (length <= 0 || static_cast<size_t>(length) >= sizeof(executable)) {
+        return false;
+    }
+    executable[length] = '\0';
+    return StringsEqual(executable, kAppProcess64Path) ||
+           StringsEqual(executable, kAppProcess32Path) ||
+           StringsEqual(executable, kAppProcessPath);
 }
 
 bool TryInstallMonochromeGatePatch(void* handle) {
@@ -198,6 +214,13 @@ NativeOnModuleLoaded native_init(const NativeAPIEntries* entries) {
         __android_log_print(
             ANDROID_LOG_WARN, kLogTag,
             "native_init rejected non-launcher HYOS process");
+        return nullptr;
+    }
+    if (!spawner_process && IsAppProcessExecutable() && !IsDartLibraryMapped()) {
+        __android_log_print(
+            ANDROID_LOG_INFO, kLogTag,
+            "native_init skipped ART app_process launcher (%s)",
+            launcher_process ? launcher_process : "unknown");
         return nullptr;
     }
     __android_log_print(

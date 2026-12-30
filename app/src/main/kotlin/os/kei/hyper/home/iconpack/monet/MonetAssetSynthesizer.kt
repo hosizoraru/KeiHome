@@ -173,13 +173,11 @@ internal class MonetAssetSynthesizer(
     size: Int,
     insetFullBleed: Boolean,
   ): UncoveredSynthesis? {
-    // Skip uncovered apps that already ship a usable official Android <monochrome> layer:
-    // they adapt to Monet natively without redundant PNG rasterization, MAML wrapping, or inset.
-    val officialMonochrome = OriginalAppIcons.renderMonochromeMask(context, target, 128, dark = false, check = check)
-    if (officialMonochrome != null) {
-      officialMonochrome.recycle()
-      return null
-    }
+    // Under any custom icon pack (ThemeProvider.isDefaultIcon == false), HyperOS Launcher's
+    // ShortcutIconGetxController.shouldUseMonochrome returns false for all uncovered apps,
+    // even those shipping an official Android <monochrome> layer. Preserve verified official
+    // monochrome vectors verbatim (no heuristic extraction or full-bleed insetting) inside
+    // NativePaletteIcon so they still receive Monet coloring alongside pack icons.
     val dayBitmap = OriginalAppIcons.render(context, target, size, dark = false, check = check, mask = shape)
       ?: return null
     val nightBitmap = OriginalAppIcons.render(context, target, size, dark = true, check = check, mask = shape)
@@ -187,15 +185,25 @@ internal class MonetAssetSynthesizer(
       val dayPixels = IntArray(size * size).also { dayBitmap.getPixels(it, 0, size, 0, 0, size, size) }
       val maskAlpha = paddingCoverage(size)
       val plateBundle = buildPlate(dayPixels, size, maskAlpha)
-      val extracted = OriginalAppIcons.renderMonochromeMask(context, target, size, dark = false,
-        extractMultiColor = true, composite = dayPixels, check = check)
-        ?.let { clipAlphaToPlate(it.takePixels(size), plateBundle.pixels) }
-        ?: adaptiveMask(context, target, size, shape, dayPixels, plateBundle.pixels)
-        ?: GenericMonetMask.foreground(dayPixels, size, plateBundle.pixels, check) ?: return null
-      val foreground = if (insetFullBleed) {
-        GenericMonetMask.insetFullBleed(extracted, size, maskAlpha, check)
-      } else extracted
-      val actuallyInset = insetFullBleed && foreground !== extracted
+      val strictOfficial = OriginalAppIcons.renderMonochromeMask(context, target, size, dark = false,
+        extractMultiColor = false, check = check)
+      val foreground: IntArray
+      val actuallyInset: Boolean
+      if (strictOfficial != null) {
+        foreground = clipAlphaToPlate(strictOfficial.takePixels(size), plateBundle.pixels)
+        actuallyInset = false
+      } else {
+        val extracted = OriginalAppIcons.renderMonochromeMask(context, target, size, dark = false,
+          extractMultiColor = true, composite = dayPixels, check = check)
+          ?.let { clipAlphaToPlate(it.takePixels(size), plateBundle.pixels) }
+          ?: adaptiveMask(context, target, size, shape, dayPixels, plateBundle.pixels)
+          ?: GenericMonetMask.foreground(dayPixels, size, plateBundle.pixels, check) ?: return null
+        foreground = if (insetFullBleed) {
+          GenericMonetMask.insetFullBleed(extracted, size, maskAlpha, check)
+        } else extracted
+        actuallyInset = insetFullBleed && foreground !== extracted
+      }
+      if (!GeneratedIconPng.hasAlphaMaskPixels(foreground)) return null
       val dayBytes = encodePng(dayBitmap)
       val nightBytes = if (nightBitmap != null && !nightBitmap.sameAs(dayBitmap)) encodePng(nightBitmap) else dayBytes
       val maskBytes = encodeMaskPng(foreground, size)

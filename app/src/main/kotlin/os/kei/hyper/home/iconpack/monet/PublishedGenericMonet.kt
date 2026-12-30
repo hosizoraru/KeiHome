@@ -410,8 +410,10 @@ internal object PublishedGenericMonet {
   }
 
   /**
-   * Generates native palette fallbacks ONLY for installed launcher apps that are neither covered
-   * by the theme archive NOR already providing a usable native Android `<monochrome>` layer.
+   * Generates native palette fallbacks for installed launcher apps uncovered by the theme archive.
+   * Apps with a usable official Android `<monochrome>` layer reuse that vector verbatim (without
+   * heuristic extraction or full-bleed insetting) so HyperOS Launcher still colors them when a
+   * custom icon pack sets `DeviceConfig.isDefaultIcon = false`.
    */
   internal fun applyUncoveredInstalled(
     context: Context,

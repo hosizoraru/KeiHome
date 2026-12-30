@@ -107,4 +107,18 @@ class ReleaseNotesMarkdownTest {
     assertTrue((blocks[1] as ReleaseNotesBlock.Paragraph).content.all { it.url == null })
     assertTrue(parseReleaseNotesMarkdown("").isEmpty())
   }
+
+  @Test fun previewProjectionFlattensMarkdownBulletsAndStripsRawMarkup() {
+    val blocks = parseReleaseNotesMarkdown(
+      """
+      - **Dual-slot switch**: Swap `OpenMiuiHome` and [stock](https://example.com) cleanly.
+      - **LTPO 1 Hz**: Parks *offscreen* MAML tickers.
+      """.trimIndent(),
+    )
+    assertTrue(blocks.single() is ReleaseNotesBlock.ListBlock)
+    assertEquals(
+      "Dual-slot switch: Swap OpenMiuiHome and stock cleanly. · LTPO 1 Hz: Parks offscreen MAML tickers.",
+      releaseNotesPreviewText(blocks),
+    )
+  }
 }

@@ -432,4 +432,48 @@ class ReleaseNotesNavigationTest {
     assertEquals(2, checks)
     rule.onNodeWithTag("release-notes.update-github").assertIsDisplayed()
   }
+
+  @Test fun release1250ShowcaseSupportsSlideSelectionGatedCtaAndRestoredDetailDisclosure() {
+    var openedAction: ReleaseNoteHighlightAction? = null
+    val restore = StateRestorationTester(rule)
+    restore.setContent {
+      KeiHomeTheme {
+        ReleaseNotesScreen(
+          onBack = {},
+          currentVersion = "1.25.0",
+          onOpenHighlight = { openedAction = it },
+        )
+      }
+    }
+    rule.onNodeWithTag("release-notes.showcase.1.25.0").assertIsDisplayed()
+    rule.onNodeWithTag("release-notes.showcase.cta.launcher-switch").performScrollTo().performClick()
+    rule.runOnIdle { assertEquals(ReleaseNoteHighlightAction.LAUNCHER_SWITCH, openedAction) }
+    rule.onNodeWithTag("release-notes.showcase.dot.3").performScrollTo().performClick()
+    rule.waitUntil(5_000) {
+      rule.onAllNodesWithTag("release-notes.showcase.cta.ltpo-guard").fetchSemanticsNodes().isNotEmpty()
+    }
+    rule.onNodeWithTag("release-notes.showcase.cta.ltpo-guard").performScrollTo().performClick()
+    rule.runOnIdle { assertEquals(ReleaseNoteHighlightAction.LTPO_MAML_GUARD, openedAction) }
+
+    rule.onNodeWithTag("release-notes.toggle-all.1.25.0").performScrollTo().performClick()
+    rule.onNodeWithTag("release-notes.item.1.25.0.0").assertExists()
+    restore.emulateSavedInstanceStateRestore()
+    rule.onNodeWithTag("release-notes.toggle-all.1.25.0").performScrollTo()
+      .assertTextContains(context.getString(R.string.release_notes_ui_collapse_details))
+  }
+
+  @Test fun upgradeFlowHidesHighlightTryItActionToPreserveRestartPath() {
+    rule.setContent {
+      KeiHomeTheme {
+        ReleaseNotesScreen(
+          onBack = {},
+          currentVersion = "1.25.0",
+          onContinue = {},
+          onOpenHighlight = { fail("Upgrade flow must not expose highlight jump CTA") },
+        )
+      }
+    }
+    rule.onNodeWithTag("release-notes.showcase.1.25.0").assertIsDisplayed()
+    rule.onNodeWithTag("release-notes.showcase.cta.launcher-switch").assertDoesNotExist()
+  }
 }

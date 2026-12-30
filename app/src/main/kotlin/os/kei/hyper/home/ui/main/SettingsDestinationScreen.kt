@@ -81,6 +81,8 @@ internal fun SettingsDestinationScreen(model: HomeViewModel, route: String, onBa
   if (route == SettingsSection.RELEASE_NOTES.route) {
     val state = releaseNotesPreferences?.state?.collectAsStateWithLifecycle()?.value
     val updateState by model.appUpdate.collectAsStateWithLifecycle()
+    val quickNav = os.kei.hyper.home.LocalKeiHomeQuickNav.current
+    val isTabletDevice = remember { isTabletLauncherDevice() }
     val currentVersion = state?.observedVersion?.takeIf { it.isNotEmpty() }
       ?: os.kei.hyper.home.BuildConfig.VERSION_NAME.substringBefore('+')
     ReleaseNotesScreen(
@@ -90,6 +92,16 @@ internal fun SettingsDestinationScreen(model: HomeViewModel, route: String, onBa
       onReadVersions = { releaseNotesPreferences?.markRead(it) },
       onViewedVersionsChanged = onReleaseNotesViewed,
       onOpenGuide = { onNavigate("setup") },
+      onOpenHighlight = { action ->
+        when (action) {
+          ReleaseNoteHighlightAction.LAUNCHER_SWITCH -> quickNav.openLauncherSwitch()
+          ReleaseNoteHighlightAction.DARK_ICONS_MONET -> quickNav.openIconPacks()
+          ReleaseNoteHighlightAction.PAD_DOCK -> {
+            if (isTabletDevice) quickNav.openDockRoot() else quickNav.openFloatingDockTriggerZone()
+          }
+          ReleaseNoteHighlightAction.LTPO_MAML_GUARD -> quickNav.openDesktopPerformanceVisibility()
+        }
+      },
       updateState = updateState,
       onCheckUpdates = { model.checkAppUpdates(currentVersion) },
     )

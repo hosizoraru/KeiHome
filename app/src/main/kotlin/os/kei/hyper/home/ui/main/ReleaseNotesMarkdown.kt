@@ -43,6 +43,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import os.kei.hyper.home.data.ReleaseNotesBlock
@@ -61,7 +62,16 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun ReleaseNotesMarkdown(markdown: String, muted: Boolean = false) {
   val blocks = remember(markdown) { parseReleaseNotesMarkdown(markdown) }
-  MarkdownBlocks(blocks, quoted = muted)
+  ReleaseNotesMarkdownBlocks(blocks, muted = muted)
+}
+
+@Composable
+internal fun ReleaseNotesMarkdownBlocks(
+  blocks: List<ReleaseNotesBlock>,
+  modifier: Modifier = Modifier,
+  muted: Boolean = false,
+) {
+  MarkdownBlocks(blocks, modifier = modifier, quoted = muted)
 }
 
 @Composable
@@ -123,8 +133,14 @@ private fun MarkdownBlocks(
         is ReleaseNotesBlock.Paragraph -> {
           val isLead = hasLeadHeading && index == 0
           val isLeadBody = hasLeadHeading && index > 0
+          val strongInk = if (quoted || isLeadBody) colors.onSurface else Color.Unspecified
           Text(
-            text = markdownText(block.content, accent = accent, stripOuterStrong = isLead),
+            text = markdownText(
+              block.content,
+              accent = accent,
+              strongColor = strongInk,
+              stripOuterStrong = isLead,
+            ),
             style = if (isLead) leadTitleStyle else bodyStyle,
             color = when {
               isLead -> colors.onSurface
@@ -182,7 +198,10 @@ private fun MarkdownBlocks(
           }
           val measurer = rememberTextMeasurer()
           val density = LocalDensity.current
-          val badgeTextStyle = styles.footnote2.copy(fontWeight = FontWeight.SemiBold)
+          val badgeTextStyle = styles.footnote2.copy(
+            fontWeight = FontWeight.SemiBold,
+            fontFeatureSettings = "tnum",
+          )
           val maxIndexLabel = if (ordered) {
             "${block.start.toLong() + (block.items.size - 1).coerceAtLeast(0)}"
           } else null
@@ -269,17 +288,25 @@ private fun ReleaseNotesBlock.Paragraph.isStrongLead(): Boolean =
 private fun markdownText(
   content: List<ReleaseNotesInline>,
   accent: Color,
+  strongColor: Color = Color.Unspecified,
   stripOuterStrong: Boolean = false,
 ): AnnotatedString {
   val codeBackground = os4InsetSurfaceColor()
-  return remember(content, codeBackground, accent, stripOuterStrong) {
+  return remember(content, codeBackground, accent, strongColor, stripOuterStrong) {
     buildAnnotatedString {
       content.forEach { inline ->
+        val boldActive = inline.strong && !stripOuterStrong
         withStyle(
           SpanStyle(
-            fontWeight = if (inline.strong && !stripOuterStrong) FontWeight.Bold else null,
+            color = if (boldActive && strongColor != Color.Unspecified && inline.url == null) {
+              strongColor
+            } else {
+              Color.Unspecified
+            },
+            fontWeight = if (boldActive) FontWeight.SemiBold else null,
             fontStyle = if (inline.emphasis) FontStyle.Italic else null,
             fontFamily = if (inline.code) FontFamily.Monospace else null,
+            fontSize = if (inline.code) 0.90.em else androidx.compose.ui.unit.TextUnit.Unspecified,
             background = if (inline.code) codeBackground else Color.Unspecified,
           ),
         ) {

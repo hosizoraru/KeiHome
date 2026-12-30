@@ -50,6 +50,7 @@ import os.kei.hyper.home.ui.main.IconPackStep
 import os.kei.hyper.home.ui.main.MainScreen
 import os.kei.hyper.home.ui.main.MainShortcut
 import os.kei.hyper.home.ui.main.MainTab
+import os.kei.hyper.home.ui.main.PerformancePage
 import os.kei.hyper.home.ui.main.TabPagerNavigation
 import os.kei.hyper.home.ui.main.PackNavigationBadge
 import os.kei.hyper.home.ui.main.actionIcon
@@ -80,6 +81,7 @@ internal class KeiHomeQuickNavigator(
   val openPadDockContent: () -> Unit = {},
   val openFloatingDockTriggerZone: () -> Unit = {},
   val openLauncherSwitch: () -> Unit = {},
+  val openDesktopPerformanceVisibility: () -> Unit = {},
 )
 
 internal val LocalKeiHomeQuickNav = staticCompositionLocalOf { KeiHomeQuickNavigator() }
@@ -224,6 +226,11 @@ internal fun MainNavigation(
       openLauncherSwitch = {
         focus.clearFocus(force = true)
         val route = DesktopRoute(DesktopSection.LAUNCHER_SWITCH.route)
+        if (backStack.lastOrNull() != route) backStack.add(route)
+      },
+      openDesktopPerformanceVisibility = {
+        focus.clearFocus(force = true)
+        val route = DesktopRoute(DesktopSection.PERFORMANCE.route, PerformancePage.VISIBILITY.route)
         if (backStack.lastOrNull() != route) backStack.add(route)
       },
     )

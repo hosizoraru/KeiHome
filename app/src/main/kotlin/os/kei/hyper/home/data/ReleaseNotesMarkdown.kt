@@ -33,6 +33,45 @@ private val markdownParser: Parser = Parser.builder().build()
 internal fun parseReleaseNotesMarkdown(markdown: String): List<ReleaseNotesBlock> =
   markdownBlocks(markdownParser.parse(markdown))
 
+/**
+ * Single-AST plain-text projection for collapsed 2-line previews and version card summaries.
+ * Strips raw Markdown syntax (`**`, `` ` ``, `- `, `[url]`) and omits clickable link annotations
+ * so collapsed summary rows remain scannable and tapping them expands the item instead of
+ * hijacking clicks into an external browser.
+ */
+internal fun releaseNotesPreviewText(blocks: List<ReleaseNotesBlock>): String {
+  val parts = mutableListOf<String>()
+  fun collect(list: List<ReleaseNotesBlock>) {
+    list.forEach { block ->
+      when (block) {
+        is ReleaseNotesBlock.Paragraph -> {
+          val text = block.content.joinToString("") { it.text }.normalizePreviewWhitespace()
+          if (text.isNotEmpty()) parts += text
+        }
+        is ReleaseNotesBlock.Heading -> {
+          val text = block.content.joinToString("") { it.text }.normalizePreviewWhitespace()
+          if (text.isNotEmpty()) parts += text
+        }
+        is ReleaseNotesBlock.CodeBlock -> {
+          val text = block.text.normalizePreviewWhitespace()
+          if (text.isNotEmpty()) parts += text
+        }
+        is ReleaseNotesBlock.Quote -> collect(block.blocks)
+        is ReleaseNotesBlock.ListBlock -> block.items.forEach { itemBlocks ->
+          val itemSummary = releaseNotesPreviewText(itemBlocks)
+          if (itemSummary.isNotEmpty()) parts += itemSummary
+        }
+        ReleaseNotesBlock.Rule -> Unit
+      }
+    }
+  }
+  collect(blocks)
+  return parts.joinToString(" · ")
+}
+
+private fun String.normalizePreviewWhitespace(): String =
+  trim().replace(Regex("\\s+"), " ")
+
 private fun Node.children(): Sequence<Node> =
   generateSequence(firstChild) { it.next }
 

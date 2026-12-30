@@ -2,12 +2,14 @@ package os.kei.hyper.home.ui.main
 
 import android.widget.Toast
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,6 +17,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,19 +50,24 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -68,8 +76,11 @@ import os.kei.hyper.home.R
 import os.kei.hyper.home.data.AppUpdateAvailability
 import os.kei.hyper.home.data.AppUpdateCheckOutcome
 import os.kei.hyper.home.data.ReleaseNote
+import os.kei.hyper.home.data.ReleaseNotesBlock
 import os.kei.hyper.home.data.ReleaseNotesCatalog
 import os.kei.hyper.home.data.ReleaseVersion
+import os.kei.hyper.home.data.parseReleaseNotesMarkdown
+import os.kei.hyper.home.data.releaseNotesPreviewText
 import os.kei.hyper.home.ui.components.BlurredBar
 import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
 import os.kei.hyper.home.ui.components.KeiHomeScaffold as Scaffold
@@ -83,6 +94,7 @@ import os.kei.hyper.home.ui.components.Os4Motion
 import os.kei.hyper.home.ui.components.Os4TrailingChevron
 import os.kei.hyper.home.ui.components.Os4ViewTabs
 import os.kei.hyper.home.ui.components.keiHomeTopBarScroll
+import os.kei.hyper.home.ui.components.os4ContentSize
 import os.kei.hyper.home.ui.components.os4InsetSurfaceColor
 import os.kei.hyper.home.ui.components.os4ReadableAccent
 import os.kei.hyper.home.ui.components.os4SubtleBorderColor
@@ -110,6 +122,7 @@ import top.yukonga.miuix.kmp.icon.symbol.HelpFill
 import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -126,6 +139,7 @@ internal fun ReleaseNotesScreen(
   onReadVersions: (Set<String>) -> Unit = {},
   onViewedVersionsChanged: (Set<String>) -> Unit = {},
   onOpenGuide: (() -> Unit)? = null,
+  onOpenHighlight: ((ReleaseNoteHighlightAction) -> Unit)? = null,
   updateState: AppUpdateUiState = AppUpdateUiState(),
   onCheckUpdates: (() -> Unit)? = null,
 ) {
@@ -144,8 +158,20 @@ internal fun ReleaseNotesScreen(
   var viewedVersions by rememberSaveable(currentVersion, isUpgrade, stateSaver = StringListSaver) {
     mutableStateOf(openedVersions)
   }
+  var expandedChangeKeys by rememberSaveable(currentVersion, stateSaver = StringListSaver) {
+    mutableStateOf(emptyList())
+  }
+  var expandedIntroVersions by rememberSaveable(currentVersion, stateSaver = StringListSaver) {
+    mutableStateOf(emptyList())
+  }
   var unreadOnly by rememberSaveable { mutableStateOf(false) }
   val leave = { onReadVersions(viewedVersions.toSet()); onBack() }
+  val openHighlight: ((ReleaseNoteHighlightAction) -> Unit)? = if (!isUpgrade && onOpenHighlight != null) {
+    { action ->
+      onReadVersions(viewedVersions.toSet())
+      onOpenHighlight(action)
+    }
+  } else null
   LaunchedEffect(viewedVersions) { onViewedVersionsChanged(viewedVersions.toSet()) }
   val unreadCount = remember(releases, unreadVersions) {
     releases.count { (release, _) -> release.version in unreadVersions }
@@ -296,7 +322,7 @@ internal fun ReleaseNotesScreen(
           val viewBehavior = if (onlyUnread) unreadBehavior else allBehavior
           Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(
-              Modifier.widthIn(max = 840.dp).fillMaxSize()
+              Modifier.widthIn(max = 720.dp).fillMaxSize()
                 .testTag("release-notes.content")
                 .keiHomeTopBarScroll(viewBehavior)
                 .verticalScroll(viewScroll, overscrollEffect = null)
@@ -331,11 +357,36 @@ internal fun ReleaseNotesScreen(
                 key(release.version) {
                   val expanded = release.version in openedVersions
                   val highlighted = release.version in unreadVersions
+                  val expandedChangeSet = remember(expandedChangeKeys) { expandedChangeKeys.toSet() }
                   ReleaseNotesCard(
                     release = release,
                     current = isCurrent,
                     expanded = expanded,
                     highlighted = highlighted,
+                    introExpanded = release.version in expandedIntroVersions,
+                    expandedChangeKeys = expandedChangeSet,
+                    onToggleIntro = {
+                      expandedIntroVersions = if (release.version in expandedIntroVersions) {
+                        expandedIntroVersions - release.version
+                      } else {
+                        expandedIntroVersions + release.version
+                      }
+                    },
+                    onToggleChangeItem = { itemKey ->
+                      expandedChangeKeys = if (itemKey in expandedChangeKeys) {
+                        expandedChangeKeys - itemKey
+                      } else {
+                        expandedChangeKeys + itemKey
+                      }
+                    },
+                    onSetChangeItems = { itemKeys, expandAll ->
+                      expandedChangeKeys = if (expandAll) {
+                        (expandedChangeKeys + itemKeys).distinct()
+                      } else {
+                        expandedChangeKeys - itemKeys.toSet()
+                      }
+                    },
+                    onOpenHighlight = openHighlight,
                     onRead = { onReadVersions(setOf(release.version)) },
                     onToggle = {
                       openedVersions = if (release.version in openedVersions) {
@@ -454,6 +505,12 @@ private fun ReleaseNotesCard(
   current: Boolean,
   expanded: Boolean,
   highlighted: Boolean,
+  introExpanded: Boolean,
+  expandedChangeKeys: Set<String>,
+  onToggleIntro: () -> Unit,
+  onToggleChangeItem: (String) -> Unit,
+  onSetChangeItems: (List<String>, Boolean) -> Unit,
+  onOpenHighlight: ((ReleaseNoteHighlightAction) -> Unit)?,
   onToggle: () -> Unit,
   onRead: () -> Unit,
 ) {
@@ -471,7 +528,11 @@ private fun ReleaseNotesCard(
   val fallbackPreview = if (intro.isBlank() && release.changes != 0) {
     stringArrayResource(release.changes).firstOrNull()?.substringBefore('\n').orEmpty()
   } else ""
-  val collapsedPreview = intro.ifBlank { fallbackPreview }
+  val rawPreview = intro.ifBlank { fallbackPreview }
+  val collapsedPreview = remember(rawPreview) {
+    if (rawPreview.isBlank()) ""
+    else releaseNotesPreviewText(parseReleaseNotesMarkdown(rawPreview)).ifBlank { rawPreview }
+  }
   val emphasizedCard = highlighted || current
   Card(
     modifier = Modifier
@@ -510,7 +571,7 @@ private fun ReleaseNotesCard(
           ) {
             Text(
               release.version,
-              style = MiuixTheme.textStyles.headline1,
+              style = MiuixTheme.textStyles.headline1.copy(fontFeatureSettings = "tnum"),
               fontWeight = FontWeight.SemiBold,
               modifier = Modifier.testTag("release-notes.version.${release.version}"),
             )
@@ -541,7 +602,7 @@ private fun ReleaseNotesCard(
           Os4AnimatedVisibility(!expanded && collapsedPreview.isNotBlank()) {
             Text(
               text = collapsedPreview,
-              style = MiuixTheme.textStyles.body2,
+              style = MiuixTheme.textStyles.body2.copy(lineBreak = LineBreak.Paragraph),
               color = MiuixTheme.colorScheme.onSurfaceSecondary,
               maxLines = 2,
               overflow = TextOverflow.Ellipsis,
@@ -556,7 +617,17 @@ private fun ReleaseNotesCard(
         Modifier.padding(horizontal = 16.dp),
         color = os4SubtleBorderColor(alphaLight = 0.09f, alphaDark = 0.10f),
       )
-      ReleaseNotesBody(release = release, intro = intro, hasFooterAction = highlighted)
+      ReleaseNotesBody(
+        release = release,
+        intro = intro,
+        introExpanded = introExpanded,
+        expandedChangeKeys = expandedChangeKeys,
+        onToggleIntro = onToggleIntro,
+        onToggleChangeItem = onToggleChangeItem,
+        onSetChangeItems = onSetChangeItems,
+        onOpenHighlight = onOpenHighlight,
+        hasFooterAction = highlighted,
+      )
       Os4AnimatedVisibility(highlighted) {
         Row(
           Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
@@ -573,58 +644,291 @@ private fun ReleaseNotesCard(
   }
 }
 
+private const val COLLAPSIBLE_DETAIL_MIN_CHARS = 72
+private const val COLLAPSIBLE_INTRO_MIN_CHARS = 90
+
+private data class ParsedReleaseChangeItem(
+  val key: String,
+  val index: Int,
+  val title: String,
+  val bodyBlocks: List<ReleaseNotesBlock>,
+  val previewText: String,
+  val collapsible: Boolean,
+)
+
 @Composable
 private fun ReleaseNotesBody(
   release: ReleaseNote,
   intro: String,
+  introExpanded: Boolean,
+  expandedChangeKeys: Set<String>,
+  onToggleIntro: () -> Unit,
+  onToggleChangeItem: (String) -> Unit,
+  onSetChangeItems: (List<String>, Boolean) -> Unit,
+  onOpenHighlight: ((ReleaseNoteHighlightAction) -> Unit)?,
   hasFooterAction: Boolean,
 ) {
   val changes = if (release.changes == 0) emptyList() else stringArrayResource(release.changes).toList()
   val footnote = if (release.footnote == 0) "" else stringResource(release.footnote)
-  val changesMarkdown = remember(changes) {
-    buildString {
-      changes.forEachIndexed { index, change ->
-        val title = change.substringBefore('\n')
-        val body = change.substringAfter('\n', "")
-        val item = if (body.isBlank()) change else "**$title**\n\n$body"
-        append("${index + 1}. ").append(item.replace("\n", "\n    ")).append("\n\n")
-      }
-    }.trim()
+  val hasShowcase = hasReleaseNotesShowcase(release.version)
+  val introBlocks = remember(intro) {
+    if (intro.isBlank()) emptyList() else parseReleaseNotesMarkdown(intro)
   }
+  val introPreview = remember(introBlocks) { releaseNotesPreviewText(introBlocks) }
+  val collapsibleIntro = hasShowcase && introPreview.length >= COLLAPSIBLE_INTRO_MIN_CHARS
+  val parsedItems = remember(release.version, changes) {
+    changes.mapIndexed { index, raw ->
+      val rawTitle = raw.substringBefore('\n').trim()
+      val rawBody = raw.substringAfter('\n', "").trim()
+      val titlePlain = releaseNotesPreviewText(parseReleaseNotesMarkdown(rawTitle)).ifBlank { rawTitle }
+      val bodyBlocks = if (rawBody.isEmpty()) emptyList() else parseReleaseNotesMarkdown(rawBody)
+      val preview = releaseNotesPreviewText(bodyBlocks)
+      val collapsible = bodyBlocks.size > 1 ||
+        bodyBlocks.any { it is ReleaseNotesBlock.ListBlock || it is ReleaseNotesBlock.CodeBlock } ||
+        preview.length >= COLLAPSIBLE_DETAIL_MIN_CHARS
+      ParsedReleaseChangeItem(
+        key = "${release.version}:$index",
+        index = index,
+        title = titlePlain,
+        bodyBlocks = bodyBlocks,
+        previewText = preview,
+        collapsible = collapsible,
+      )
+    }
+  }
+  val dark = LocalKeiHomeDarkTheme.current
+  val accent = os4ReadableAccent(MiuixTheme.colorScheme.primary, dark)
+  val expandedDesc = stringResource(R.string.release_notes_ui_expanded)
+  val collapsedDesc = stringResource(R.string.release_notes_ui_collapsed)
+
   Column(
     Modifier.fillMaxWidth()
       .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = if (hasFooterAction) 10.dp else 16.dp)
       .testTag("release-notes.body.${release.version}"),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    if (intro.isNotBlank()) {
-      ReleaseNotesMarkdown(intro)
+    if (hasShowcase) {
+      ReleaseNotesMediaShowcase(
+        version = release.version,
+        onOpenHighlight = onOpenHighlight,
+      )
     }
-    if (changes.isNotEmpty()) {
-      if (intro.isNotBlank()) {
-        Row(
-          Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+    if (intro.isNotBlank()) {
+      if (collapsibleIntro) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .squircleClip(10.dp)
+            .clickable(role = Role.Button, onClick = onToggleIntro)
+            .semantics {
+              stateDescription = if (introExpanded) expandedDesc else collapsedDesc
+            }
+            .padding(vertical = 2.dp)
+            .os4ContentSize()
+            .testTag("release-notes.intro.${release.version}"),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          MetadataPill(
-            label = stringResource(R.string.release_notes_ui_change_count, changes.size),
-            color = MiuixTheme.colorScheme.onSurfaceSecondary,
-            compact = true,
-          )
-          HorizontalDivider(
-            Modifier.weight(1f),
-            color = os4SubtleBorderColor(alphaLight = 0.08f, alphaDark = 0.09f),
-          )
+          if (introExpanded) {
+            ReleaseNotesMarkdownBlocks(introBlocks)
+          } else {
+            Text(
+              text = introPreview,
+              style = MiuixTheme.textStyles.body2.copy(
+                lineHeight = 21.sp,
+                lineBreak = LineBreak.Paragraph,
+              ),
+              color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+              maxLines = 3,
+              overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+              text = stringResource(R.string.release_notes_ui_expand_summary),
+              style = MiuixTheme.textStyles.footnote1,
+              fontWeight = FontWeight.Medium,
+              color = accent,
+            )
+          }
         }
+      } else {
+        ReleaseNotesMarkdownBlocks(introBlocks)
       }
-      ReleaseNotesMarkdown(changesMarkdown)
+    }
+    if (parsedItems.isNotEmpty()) {
+      ReleaseNotesCollapsibleDetailList(
+        version = release.version,
+        items = parsedItems,
+        expandedKeys = expandedChangeKeys,
+        accent = accent,
+        dark = dark,
+        expandedDesc = expandedDesc,
+        collapsedDesc = collapsedDesc,
+        onToggleItem = onToggleChangeItem,
+        onSetAll = onSetChangeItems,
+      )
     }
     if (footnote.isNotBlank()) {
       ReleaseNotesFootnoteCallout(
         footnote = footnote,
         recommendSystemRestart = release.recommendSystemRestart,
       )
+    }
+  }
+}
+
+@Composable
+private fun ReleaseNotesCollapsibleDetailList(
+  version: String,
+  items: List<ParsedReleaseChangeItem>,
+  expandedKeys: Set<String>,
+  accent: Color,
+  dark: Boolean,
+  expandedDesc: String,
+  collapsedDesc: String,
+  onToggleItem: (String) -> Unit,
+  onSetAll: (List<String>, Boolean) -> Unit,
+) {
+  val collapsibleKeys = remember(items) { items.filter { it.collapsible }.map { it.key } }
+  val allExpanded = collapsibleKeys.isNotEmpty() && collapsibleKeys.all { it in expandedKeys }
+  val colors = MiuixTheme.colorScheme
+  val styles = MiuixTheme.textStyles
+  val badgeMinWidth = if (items.size >= 10) 24.dp else 21.dp
+
+  Column(
+    modifier = Modifier.fillMaxWidth(),
+    verticalArrangement = Arrangement.spacedBy(8.dp),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+      MetadataPill(
+        label = stringResource(R.string.release_notes_ui_change_count, items.size),
+        color = colors.onSurfaceSecondary,
+        compact = true,
+      )
+      if (collapsibleKeys.isNotEmpty()) {
+        Box(
+          modifier = Modifier
+            .defaultMinSize(minHeight = 40.dp)
+            .squircleClip(10.dp)
+            .clickable(role = Role.Button) { onSetAll(collapsibleKeys, !allExpanded) }
+            .padding(horizontal = 8.dp)
+            .testTag("release-notes.toggle-all.$version"),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = stringResource(
+              if (allExpanded) R.string.release_notes_ui_collapse_details
+              else R.string.release_notes_ui_expand_details,
+            ),
+            style = styles.footnote1,
+            fontWeight = FontWeight.Medium,
+            color = accent,
+          )
+        }
+      }
+    }
+
+    items.forEach { item ->
+      val isExpanded = !item.collapsible || item.key in expandedKeys
+      val chevronRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 270f else 90f,
+        animationSpec = Os4Motion.stateSpring(),
+        label = "release-notes-item-chevron-${item.key}",
+      )
+      val rowModifier = if (item.collapsible) {
+        Modifier
+          .fillMaxWidth()
+          .defaultMinSize(minHeight = 48.dp)
+          .squircleClip(12.dp)
+          .clickable(role = Role.Button) { onToggleItem(item.key) }
+          .semantics {
+            stateDescription = if (isExpanded) expandedDesc else collapsedDesc
+          }
+          .padding(vertical = 6.dp)
+          .testTag("release-notes.item.$version.${item.index}")
+      } else {
+        Modifier
+          .fillMaxWidth()
+          .padding(vertical = 4.dp)
+          .testTag("release-notes.item.$version.${item.index}")
+      }
+
+      Row(
+        modifier = rowModifier,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+      ) {
+        Box(
+          modifier = Modifier
+            .padding(top = 2.dp)
+            .defaultMinSize(minWidth = badgeMinWidth, minHeight = 21.dp)
+            .clip(CircleShape)
+            .background(accent.copy(alpha = if (dark) 0.18f else 0.11f))
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            text = "${item.index + 1}",
+            style = styles.footnote2.copy(
+              fontWeight = FontWeight.SemiBold,
+              fontFeatureSettings = "tnum",
+            ),
+            color = accent,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+          )
+        }
+        Column(
+          modifier = Modifier.weight(1f).os4ContentSize(),
+          verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+          Text(
+            text = item.title,
+            style = styles.body1.copy(
+              fontSize = 15.sp,
+              fontWeight = FontWeight.SemiBold,
+              lineHeight = 21.sp,
+              lineBreak = LineBreak.Heading,
+            ),
+            color = colors.onSurface,
+          )
+          if (item.bodyBlocks.isNotEmpty()) {
+            if (isExpanded) {
+              ReleaseNotesMarkdownBlocks(
+                blocks = item.bodyBlocks,
+                muted = true,
+                modifier = Modifier.fillMaxWidth(),
+              )
+            } else {
+              Text(
+                text = item.previewText,
+                style = styles.footnote1.copy(
+                  fontSize = 13.5.sp,
+                  lineHeight = 20.sp,
+                  lineBreak = LineBreak.Paragraph,
+                ),
+                color = colors.onSurfaceSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+        }
+        if (item.collapsible) {
+          Icon(
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
+            contentDescription = null,
+            tint = colors.onSurfaceVariantActions,
+            modifier = Modifier
+              .padding(top = 5.dp)
+              .size(12.dp)
+              .graphicsLayer { rotationZ = chevronRotation },
+          )
+        }
+      }
     }
   }
 }

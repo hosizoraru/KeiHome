@@ -1244,6 +1244,12 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     uint32_t non_gest_word = 0u;
     size_t vel_enabled = 0u, vel_enabled_skip = 0u, vel_enabled_hits = 0u;
     uint32_t vel_enabled_word = 0u;
+    // Optional atomic Phase B idle-guard subgroup (B16..B19), folded into existing passes.
+    size_t bsa_fn = 0u, bsa_hits = 0u;
+    size_t close_win_hidden = 0u, close_win_hits = 0u;
+    size_t draw_frame_hidden = 0u, draw_frame_composite = 0u, draw_frame_skip = 0u;
+    uint32_t draw_frame_word = 0u, draw_fv_field_word = 0u;
+    size_t draw_frame_hits = 0u;
 
     index.VisitEntries([&](size_t va, uint32_t w8) {
         // B2. GlobalHotseatWindowManager.createHotseatWindow (caller of _buildDockLayout).
@@ -1385,6 +1391,85 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
                 ++vel_enabled_hits;
             }
         }
+
+        // B18 anchor: BaseOverlayView.setAlpha (0x120, unboxed viewId > 0 and alpha in [0.0, 1.0]).
+        if (w8 == 0xd10101efu &&
+            Word(im, va + 0x24u) == 0xf8407003u &&  // ldur x3, [x0, #7] (viewId)
+            Word(im, va + 0x2cu) == 0xf100007fu &&  // cmp x3, #0
+            Word(im, va + 0x30u) == 0x5400010du &&  // b.le early_return
+            Word(im, va + 0x38u) == 0x6e211c21u &&  // eor v1.16b, v1.16b, v1.16b
+            Word(im, va + 0x3cu) == 0x1e602020u &&  // fcmp d1, d0
+            Word(im, va + 0x40u) == 0x5400008cu &&  // b.gt early_return
+            Word(im, va + 0x44u) == 0x1e6e1001u &&  // fmov d1, #1.0
+            Word(im, va + 0x48u) == 0x1e612000u &&  // fcmp d0, d1
+            Word(im, va + 0x4cu) == 0x5400006du) {  // b.le apply
+            bsa_fn = va;
+            ++bsa_hits;
+        }
+
+        // B17: GlobalHotseatWindowManager.closeHotseatWindow unconditional post-remove join point.
+        if (w8 == 0xd10021efu) {
+            for (size_t at = va + 0x20u; at <= va + 0xa8u; at += 4u) {
+                if (Word(im, at) == kPrologue0 && Word(im, at + 4u) == kPrologue1) break;
+                if (Call(im, at) != rx_value_fn) continue;
+                if (Word(im, at - 0x08u) == 0xb840b001u &&  // ldur w1, [x0, #0xb]
+                    Word(im, at - 0x04u) == 0x8b1c8021u &&  // add x1, x1, x28, lsl #32
+                    Word(im, at + 0x04u) == 0x6b16001fu &&  // cmp w0, w22
+                    Word(im, at + 0x08u) == 0x54000060u &&  // b.eq +0xc (lands on at + 0x14)
+                    Word(im, at + 0x0cu) == 0xaa0003e1u &&  // mov x1, x0
+                    Call(im, at + 0x10u) != 0u &&           // bl OverlayViewLight.remove
+                    Word(im, at + 0x14u) == 0xf85f83a0u &&  // ldur x0, [x29, #-0x8] (join)
+                    Word(im, at + 0x48u) == 0xb801f036u &&  // stur w22, [x1, #0x1f]
+                    Word(im, at + 0x4cu) == 0x9100c2c2u &&  // add x2, x22, #0x30 (false)
+                    Word(im, at + 0x50u) == 0xb8023022u &&  // stur w2, [x1, #0x23]
+                    Word(im, at + 0x54u) == 0xb8027022u &&  // stur w2, [x1, #0x27]
+                    Word(im, at + 0x58u) == 0xb802b022u &&  // stur w2, [x1, #0x2b]
+                    Word(im, at + 0x5cu) == 0xb8033036u) {  // stur w22, [x1, #0x33]
+                    close_win_hidden = at + 0x14u;
+                    ++close_win_hits;
+                    break;
+                }
+            }
+        }
+
+        // B19: RendererBinding.drawFrame + 0x314 (empty _dirtyViewIds fallback loop).
+        if (Word(im, va + 0x310u) == 0xcb000041u &&  // sub x1, x2, x0 (_dirtyViewIds.length)
+            Word(im, va + 0x318u) == 0xf85803a4u &&  // ldur x4, [x29, #-0x80] (renderView)
+            Word(im, va + 0x320u) == 0x8b1c8000u &&  // add x0, x0, x28, lsl #32
+            Word(im, va + 0x324u) == 0xf8407002u) {  // ldur x2, [x0, #7] (viewId)
+            const uint32_t w_cbz = Word(im, va + 0x314u);
+            const uint32_t w_fv1 = Word(im, va + 0x31cu);
+            if ((w_cbz & 0xff00001fu) == 0xb4000001u && IsLdurW(w_fv1, 4u, 0u)) {
+                const int32_t fv_off = kh::arm64::DecodeSignedImm9(w_fv1);
+                const size_t comp_va = kh::arm64::DecodeRelative(im, va + 0x314u, 19u, 5u);
+                if (ValidBoolField(fv_off) && comp_va > va + 0x328u && comp_va < va + 0x3a0u) {
+                    const uint32_t w_beq = Word(im, comp_va - 4u);
+                    const size_t skip_va = ((w_beq & 0xff00001fu) == 0x54000000u)
+                        ? kh::arm64::DecodeRelative(im, comp_va - 4u, 19u, 5u)
+                        : 0u;
+                    const uint32_t w_fv2 = Word(im, comp_va + 4u);
+                    const size_t loop_back = skip_va
+                        ? kh::arm64::DecodeBranch26(im, skip_va + 8u, false)
+                        : 0u;
+                    if (skip_va > comp_va + 0x40u && skip_va < comp_va + 0xc0u &&
+                        Word(im, comp_va) == 0xf85803a1u &&
+                        IsLdurW(w_fv2, 1u, 0u) &&
+                        kh::arm64::DecodeSignedImm9(w_fv2) == fv_off &&
+                        Word(im, comp_va + 8u) == 0x8b1c8000u &&
+                        Word(im, comp_va + 0x0cu) == 0xf8407002u &&
+                        Word(im, skip_va) == 0xf85883a0u &&
+                        Word(im, skip_va + 4u) == 0xf85903a2u &&
+                        loop_back >= va + 0x280u && loop_back < va + 0x300u) {
+                        draw_frame_hidden = va + 0x314u;
+                        draw_frame_composite = comp_va;
+                        draw_frame_skip = skip_va;
+                        draw_frame_word = w_cbz;
+                        draw_fv_field_word = TriggerField(w_fv1);
+                        ++draw_frame_hits;
+                    }
+                }
+            }
+        }
         return true;
     });
 
@@ -1393,6 +1478,8 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     size_t has_floating = 0u, has_floating_fallback = 0u, has_floating_hits = 0u;
     uint32_t has_floating_word = 0u;
     size_t track_anim = 0u, track_anim_hits = 0u;
+    size_t set_alpha_hidden = 0u, set_alpha_hits = 0u;
+    uint32_t set_alpha_word = 0u;
 
     if (b2_hits == 1u && dock_exists_hits == 1u && safe_area_hits == 1u) {
         index.VisitEntries([&](size_t va, uint32_t w8) {
@@ -1462,6 +1549,33 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
                            Word(im, va + 0xd0u) == kRet) {
                     track_anim = va + 0x50u;
                     ++track_anim_hits;
+                }
+            }
+
+            // B18: GlobalHotseatWindowManager.setWindowAlpha pre-BaseOverlayView.setAlpha load.
+            if (bsa_hits == 1u && (w8 & 0xffc003ffu) == 0xd10001efu) {
+                for (size_t at = va + 0x20u; at <= va + 0x48u; at += 4u) {
+                    if (Word(im, at) == kPrologue0 && Word(im, at + 4u) == kPrologue1) break;
+                    if (Call(im, at) != bsa_fn) continue;
+                    const uint32_t w_ld = Word(im, at - 0x04u);
+                    const bool modern_rx =
+                        Word(im, at - 0x20u) == 0xb840b020u &&
+                        Word(im, at - 0x1cu) == 0x8b1c8000u &&
+                        Word(im, at - 0x18u) == 0xaa0003e1u;
+                    const bool legacy_rx =
+                        Word(im, at - 0x1cu) == 0xb840b001u &&
+                        Word(im, at - 0x18u) == 0x8b1c8021u;
+                    if ((modern_rx || legacy_rx) &&
+                        Call(im, at - 0x14u) == rx_value_fn &&
+                        Word(im, at - 0x10u) == 0x6b16001fu &&  // cmp w0, w22
+                        Word(im, at - 0x0cu) == 0x54000080u &&  // b.eq +0x10 (skip setAlpha)
+                        Word(im, at - 0x08u) == 0xaa0003e1u &&  // mov x1, x0
+                        (w_ld & 0xffe00fffu) == 0xfc4003a0u) {  // ldur d0, [x29, #simm9]
+                        set_alpha_hidden = at - 0x04u;
+                        set_alpha_word = w_ld;
+                        ++set_alpha_hits;
+                        break;
+                    }
                 }
             }
             return true;
@@ -1545,6 +1659,64 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
         out.floating.dock_gest = dock_gest;
         out.floating.gmsm_slot_word = gmsm_slot_word;
         out.floating.gmsm_field_word = gmsm_field_word;
+
+        // B16: resolve createHotseatWindow isLaptopMode check and pre-RxObjectMixin.value= mov x2, x0.
+        uint32_t lmc_slot_word = 0u, laptop_field_word = 0u;
+        size_t laptop_hits = 0u;
+        for (size_t p = b2_fn + 0x0b0u; p <= b2_fn + 0x180u; p += 4u) {
+            if (Word(im, p) == kPrologue0 && Word(im, p + 4u) == kPrologue1) break;
+            if (Word(im, p) != 0xf9403f40u) continue;
+            const uint32_t w_slot = Word(im, p + 0x04u);
+            const uint32_t w_fld = Word(im, p + 0x1cu);
+            if (LdrUimm64Off(w_slot, 0u, 0u) > 0 &&
+                Word(im, p + 0x08u) == 0xf9402370u &&
+                Word(im, p + 0x0cu) == 0x6b10001fu &&
+                Word(im, p + 0x10u) == 0x54000061u &&
+                IsLdurW(w_fld, 0u, 1u) &&
+                ValidBoolField(kh::arm64::DecodeSignedImm9(w_fld)) &&
+                Word(im, p + 0x20u) == 0x8b1c8021u &&
+                Call(im, p + 0x24u) == rx_value_fn) {
+                lmc_slot_word = w_slot | 0x210u;
+                laptop_field_word = TriggerField(w_fld);
+                ++laptop_hits;
+            }
+        }
+        size_t create_win_hidden = 0u, create_win_hits = 0u;
+        for (size_t p = b2_fn + 0x1e0u; p <= b2_fn + 0x440u; p += 4u) {
+            if (Word(im, p) == kPrologue0 && Word(im, p + 4u) == kPrologue1) break;
+            if (Call(im, p) != build_layout_fn) continue;
+            for (size_t d = 0x14u; d <= 0x40u; d += 4u) {
+                const size_t q = p + d;
+                if (Word(im, q) == 0xaa0003e2u &&                 // mov x2, x0 (OverlayViewLight)
+                    (Word(im, q + 0x04u) & 0xffe00fffu) == 0xf80003a0u &&  // stur x0, [x29, #slot]
+                    Call(im, q + 0x08u) != 0u &&                  // bl RxObjectMixin.value=
+                    Word(im, q + 0x0cu) == 0xf85883a2u &&         // ldur x2, [x29, #-0x78]
+                    Word(im, q + 0x10u) == 0xb840b041u &&         // ldur w1, [x2, #0xb]
+                    Word(im, q + 0x14u) == 0x8b1c8021u &&         // add x1, x1, x28, lsl #32
+                    Call(im, q + 0x18u) == rx_value_fn &&         // bl RxObjectMixin.value
+                    Word(im, q + 0x1cu) == 0xf81803a0u &&         // stur x0, [x29, #-0x80]
+                    Word(im, q + 0x20u) == 0x6b16001fu) {         // cmp w0, w22
+                    create_win_hidden = q;
+                    ++create_win_hits;
+                    break;
+                }
+            }
+        }
+        // Atomic optional idle-guard subgroup: commit all 4 sites only when every site is strictly unique.
+        if (laptop_hits == 1u && create_win_hits == 1u && close_win_hits == 1u &&
+            bsa_hits == 1u && set_alpha_hits == 1u && draw_frame_hits == 1u) {
+            out.floating.create_win_hidden = create_win_hidden;
+            out.floating.close_win_hidden = close_win_hidden;
+            out.floating.set_alpha_hidden = set_alpha_hidden;
+            out.floating.set_alpha_word = set_alpha_word;
+            out.floating.draw_frame_hidden = draw_frame_hidden;
+            out.floating.draw_frame_composite = draw_frame_composite;
+            out.floating.draw_frame_skip = draw_frame_skip;
+            out.floating.draw_frame_word = draw_frame_word;
+            out.floating.lmc_slot_word = lmc_slot_word;
+            out.floating.laptop_field_word = laptop_field_word;
+            out.floating.draw_fv_field_word = draw_fv_field_word;
+        }
     }
 
     return out;

@@ -66,9 +66,18 @@ extern const uint8_t kh_pad_b11_non_gest[], kh_pad_b11_non_gest_fall[], kh_pad_b
 extern const uint8_t kh_pad_b12_vel_enabled[], kh_pad_b12_vel_enabled_fall[], kh_pad_b12_vel_enabled_skip[];
 extern const uint8_t kh_pad_b13_dock_gest[], kh_pad_b13_gmsm_slot[], kh_pad_b13_gmsm_field[];
 extern const uint8_t kh_pad_b13_dock_gest_fall[], kh_pad_b13_dock_gest_false[];
+extern const uint8_t kh_pad_hidden_view_ptr[];
+extern const uint8_t kh_pad_b16_create_win[], kh_pad_b16_lmc_slot[], kh_pad_b16_laptop_field[];
+extern const uint8_t kh_pad_b16_rx_val[], kh_pad_b16_create_resume[];
+extern const uint8_t kh_pad_b17_close_win[], kh_pad_b17_close_resume[];
+extern const uint8_t kh_pad_b18_set_alpha[], kh_pad_b18_set_alpha_orig[], kh_pad_b18_set_alpha_resume[];
+extern const uint8_t kh_pad_b19_draw_frame[], kh_pad_b19_fv_field[];
+extern const uint8_t kh_pad_b19_composite[], kh_pad_b19_nonempty[], kh_pad_b19_skip[];
 }
 
 namespace {
+alignas(8) uint64_t g_pad_dock_hidden_view_id = 0u;
+
 size_t Offset(const uint8_t* label) {
     return uintptr_t(label) - uintptr_t(kh_pad_start);
 }
@@ -141,7 +150,7 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
 
     const auto base = uintptr_t(image.base);
     constexpr size_t kMaxPhaseASites = 33u;
-    constexpr size_t kMaxPhaseBSites = 15u;
+    constexpr size_t kMaxPhaseBSites = 19u;
     constexpr size_t kMaxSites = kMaxPhaseASites + kMaxPhaseBSites;
     const bool has_hit_test = s.hit_test != 0u;
 
@@ -211,37 +220,70 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     bool has_floating = static_cast<bool>(s.floating);
     const bool has_non_gest = has_floating && s.floating.non_gest != 0u;
     const bool has_vel_enabled = has_floating && s.floating.vel_enabled != 0u;
+    bool has_idle_guard = has_floating && s.floating.HasIdleGuard();
     const size_t fb = phase_a_count;
     size_t phase_b_count = 0u;
     if (has_floating) {
         size_t bn = fb;
-        push(bn, base + s.floating.addon_init, s.floating.addon_init_word, kh_pad_b1_addon_init);
-        push(bn, base + s.floating.create_window, 0x36200101u, kh_pad_b2_create_win);
-        push(bn, base + s.floating.safe_area, 0x37200280u, kh_pad_b3_safe_area);
-        push(bn, base + s.floating.skip_pre_start, s.floating.skip_pre_start_word, kh_pad_b4_skip_pre);
-        push(bn, base + s.floating.start_app_mode, s.floating.start_app_mode_word, kh_pad_b5_start_mode);
-        push(bn, base + s.floating.dock_exists, 0x37200061u, kh_pad_b6_dock_exists);
-        push(bn, base + s.floating.has_floating, s.floating.has_floating_word, kh_pad_b7_has_floating);
-        push(bn, base + s.floating.track_anim, 0x372003a1u, kh_pad_b8_track_anim);
-        push(bn, base + s.floating.qs_horiz, s.floating.qs_horiz_word, kh_pad_b9_qs_horiz);
-        push(bn, base + s.floating.qs_set, s.floating.qs_set_word, kh_pad_b10_qs_set);
-        push(bn, base + s.floating.dock_gest, 0x37200440u, kh_pad_b13_dock_gest);
-        push(bn, base + s.floating.tap_down, 0xfc407000u, kh_pad_b14_tap_down);
-        push(bn, base + s.floating.start_gest, 0x37200080u, kh_pad_b15_start_gest);
+        bool push_b_ok = true;
+        auto push_b = [&](uintptr_t site, uint32_t word, const uint8_t* entry) {
+            if (bn >= kMaxSites) {
+                push_b_ok = false;
+                return;
+            }
+            sites[bn] = site;
+            expected[bn] = word;
+            entries[bn] = entry;
+            ++bn;
+        };
+        push_b(base + s.floating.addon_init, s.floating.addon_init_word, kh_pad_b1_addon_init);
+        push_b(base + s.floating.create_window, 0x36200101u, kh_pad_b2_create_win);
+        push_b(base + s.floating.safe_area, 0x37200280u, kh_pad_b3_safe_area);
+        push_b(base + s.floating.skip_pre_start, s.floating.skip_pre_start_word, kh_pad_b4_skip_pre);
+        push_b(base + s.floating.start_app_mode, s.floating.start_app_mode_word, kh_pad_b5_start_mode);
+        push_b(base + s.floating.dock_exists, 0x37200061u, kh_pad_b6_dock_exists);
+        push_b(base + s.floating.has_floating, s.floating.has_floating_word, kh_pad_b7_has_floating);
+        push_b(base + s.floating.track_anim, 0x372003a1u, kh_pad_b8_track_anim);
+        push_b(base + s.floating.qs_horiz, s.floating.qs_horiz_word, kh_pad_b9_qs_horiz);
+        push_b(base + s.floating.qs_set, s.floating.qs_set_word, kh_pad_b10_qs_set);
+        push_b(base + s.floating.dock_gest, 0x37200440u, kh_pad_b13_dock_gest);
+        push_b(base + s.floating.tap_down, 0xfc407000u, kh_pad_b14_tap_down);
+        push_b(base + s.floating.start_gest, 0x37200080u, kh_pad_b15_start_gest);
         if (has_non_gest) {
-            push(bn, base + s.floating.non_gest, s.floating.non_gest_word, kh_pad_b11_non_gest);
+            push_b(base + s.floating.non_gest, s.floating.non_gest_word, kh_pad_b11_non_gest);
         }
         if (has_vel_enabled) {
-            push(bn, base + s.floating.vel_enabled, s.floating.vel_enabled_word, kh_pad_b12_vel_enabled);
+            push_b(base + s.floating.vel_enabled, s.floating.vel_enabled_word, kh_pad_b12_vel_enabled);
         }
-        if (!push_ok) return false;
-        phase_b_count = bn - fb;
-        for (size_t i = fb; i < fb + phase_b_count; ++i) {
-            if (kh::arm64::ReadWord(image, sites[i] - base) != expected[i]) {
-                has_floating = false;
-                phase_b_count = 0u;
-                break;
+        const size_t core_b_end = bn;
+        if (has_idle_guard) {
+            push_b(base + s.floating.create_win_hidden, 0xaa0003e2u, kh_pad_b16_create_win);
+            push_b(base + s.floating.close_win_hidden, 0xf85f83a0u, kh_pad_b17_close_win);
+            push_b(base + s.floating.set_alpha_hidden, s.floating.set_alpha_word, kh_pad_b18_set_alpha);
+            push_b(base + s.floating.draw_frame_hidden, s.floating.draw_frame_word, kh_pad_b19_draw_frame);
+        }
+        if (!push_b_ok) {
+            has_floating = false;
+            has_idle_guard = false;
+            phase_b_count = 0u;
+        } else {
+            for (size_t i = fb; i < core_b_end; ++i) {
+                if (kh::arm64::ReadWord(image, sites[i] - base) != expected[i]) {
+                    has_floating = false;
+                    has_idle_guard = false;
+                    break;
+                }
             }
+            if (has_floating && has_idle_guard) {
+                for (size_t i = core_b_end; i < bn; ++i) {
+                    if (kh::arm64::ReadWord(image, sites[i] - base) != expected[i]) {
+                        has_idle_guard = false;
+                        bn = core_b_end;
+                        break;
+                    }
+                }
+            }
+            phase_b_count = has_floating ? (bn - fb) : 0u;
         }
     }
     const uint32_t boot_active = (bootstrap_options & kNativePadDockEnabledBit) != 0u ? 1u : 0u;
@@ -268,17 +310,26 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
         return true;
     }
 
-    const size_t active_b_count = !has_floating ? 0u : (floating_boot_active != 0u ? phase_b_count : 1u);
+    size_t active_b_count = !has_floating ? 0u : (floating_boot_active != 0u ? phase_b_count : 1u);
     const size_t total_count = phase_a_count + active_b_count;
 
     const long page = sysconf(_SC_PAGESIZE);
     if (page <= 0 || Offset(kh_pad_end) > size_t(page)) return false;
 
     auto* code = static_cast<uint8_t*>(AllocateLauncherGlassCode(sites, total_count, page));
+    if (!code && has_floating && floating_boot_active != 0u && has_idle_guard) {
+        // Retry Phase B without optional idle-guard subgroup before falling back to Phase A alone.
+        has_idle_guard = false;
+        phase_b_count -= 4u;
+        active_b_count = phase_b_count;
+        code = static_cast<uint8_t*>(AllocateLauncherGlassCode(sites, phase_a_count + active_b_count, page));
+    }
     if (!code && has_floating) {
         // Retry Phase A alone if combined near-mmap span couldn't fit.
         has_floating = false;
+        has_idle_guard = false;
         phase_b_count = 0u;
+        active_b_count = 0u;
         code = static_cast<uint8_t*>(AllocateLauncherGlassCode(sites, phase_a_count, page));
     }
     if (!code) return false;
@@ -291,10 +342,12 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     };
     const uintptr_t floating = uintptr_t(&kh_pad_dock_floating_boot_active);
     memcpy(code + Offset(kh_pad_floating_boot_ptr), &floating, sizeof(floating));
+    const uintptr_t hidden_view = uintptr_t(&g_pad_dock_hidden_view_id);
+    memcpy(code + Offset(kh_pad_hidden_view_ptr), &hidden_view, sizeof(hidden_view));
     put_word(kh_pad_start_app_true, 0x910082c0u | (s.start_app_word & 0x1fu));
     put_word(kh_pad_start_app_orig, s.start_app_word);
     put_word(kh_pad_start_app_pre_orig, s.start_app_pre_word);
-    if (has_floating) {
+    if (has_floating && floating_boot_active != 0u) {
         const uintptr_t zone = uintptr_t(&kh_pad_dock_floating_trigger_zone);
         const uintptr_t density_ret = base + s.floating.apply_density_ret;
         memcpy(code + Offset(kh_pad_zone_ptr), &zone, sizeof(zone));
@@ -307,6 +360,13 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
         put_word(kh_pad_b14_dims_field, s.floating.dims_field_word);
         put_word(kh_pad_b13_gmsm_slot, s.floating.gmsm_slot_word);
         put_word(kh_pad_b13_gmsm_field, s.floating.gmsm_field_word);
+        if (has_idle_guard) {
+            put_word(kh_pad_b16_lmc_slot, s.floating.lmc_slot_word);
+            put_word(kh_pad_b16_laptop_field, s.floating.laptop_field_word);
+            put_word(kh_pad_b16_rx_val, s.floating.rx_val_word);
+            put_word(kh_pad_b18_set_alpha_orig, s.floating.set_alpha_word);
+            put_word(kh_pad_b19_fv_field, s.floating.draw_fv_field_word);
+        }
     }
 
     const auto link = [&](const uint8_t* label, uintptr_t target) {
@@ -320,10 +380,12 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
         }
     }
     if (has_floating) {
-        for (size_t i = fb; i < fb + phase_b_count; ++i) {
+        for (size_t i = fb; i < fb + active_b_count; ++i) {
             if (!LauncherGlassBranch(sites[i], uintptr_t(code) + Offset(entries[i]), &branches[i])) {
                 has_floating = false;
+                has_idle_guard = false;
                 phase_b_count = 0u;
+                active_b_count = 0u;
                 break;
             }
         }
@@ -385,43 +447,63 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     if (has_floating) {
         bool linked_b =
             link(kh_pad_b1_addon_init_fall, sites[fb + 0u] + 4u) &&
-            link(kh_pad_b1_addon_init_proceed, base + s.floating.addon_init_proceed) &&
-            link(kh_pad_b2_create_win_fall, sites[fb + 1u] + 4u) &&
-            link(kh_pad_b2_create_win_proceed, sites[fb + 1u] + 0x20u) &&
-            link(kh_pad_b3_safe_area_fall, sites[fb + 2u] + 4u) &&
-            link(kh_pad_b3_safe_area_skip, sites[fb + 2u] + 0x50u) &&
-            link(kh_pad_b4_skip_pre_fall, sites[fb + 3u] + 4u) &&
-            link(kh_pad_b4_skip_pre_check, base + s.floating.skip_pre_start_check) &&
-            link(kh_pad_b5_start_mode_fall, sites[fb + 4u] + 4u) &&
-            link(kh_pad_b5_start_mode_defer, base + s.floating.start_app_mode_defer) &&
-            link(kh_pad_b6_dock_exists_fall, sites[fb + 5u] + 4u) &&
-            link(kh_pad_b6_dock_exists_skip, sites[fb + 5u] + 0x0cu) &&
-            link(kh_pad_b7_has_floating_fall, sites[fb + 6u] + 4u) &&
-            link(kh_pad_b7_has_floating_fallback, base + s.floating.has_floating_fallback) &&
-            link(kh_pad_b8_track_anim_fall, sites[fb + 7u] + 4u) &&
-            link(kh_pad_b8_track_anim_skip, sites[fb + 7u] + 0x74u) &&
-            link(kh_pad_b9_qs_horiz_fall, sites[fb + 8u] + 4u) &&
-            link(kh_pad_b9_qs_horiz_proceed, base + s.floating.qs_horiz_proceed) &&
-            link(kh_pad_b10_qs_set_fall, sites[fb + 9u] + 4u) &&
-            link(kh_pad_b10_qs_set_skip, base + s.floating.qs_set_skip) &&
-            link(kh_pad_b13_dock_gest_fall, sites[fb + 10u] + 4u) &&
-            link(kh_pad_b13_dock_gest_false, sites[fb + 10u] + 0x88u) &&
-            link(kh_pad_b14_resume, sites[fb + 11u] + 4u) &&
-            link(kh_pad_b15_fall, sites[fb + 12u] + 4u) &&
-            link(kh_pad_b15_normal, sites[fb + 12u] + 0x10u);
-        size_t opt_idx = fb + 13u;
-        if (linked_b && has_non_gest) {
-            linked_b = link(kh_pad_b11_non_gest_fall, sites[opt_idx] + 4u) &&
-                       link(kh_pad_b11_non_gest_skip, base + s.floating.non_gest_skip);
-            ++opt_idx;
-        }
-        if (linked_b && has_vel_enabled) {
-            linked_b = link(kh_pad_b12_vel_enabled_fall, sites[opt_idx] + 4u) &&
-                       link(kh_pad_b12_vel_enabled_skip, base + s.floating.vel_enabled_skip);
+            link(kh_pad_b1_addon_init_proceed, base + s.floating.addon_init_proceed);
+        if (linked_b && floating_boot_active != 0u) {
+            linked_b =
+                link(kh_pad_b2_create_win_fall, sites[fb + 1u] + 4u) &&
+                link(kh_pad_b2_create_win_proceed, sites[fb + 1u] + 0x20u) &&
+                link(kh_pad_b3_safe_area_fall, sites[fb + 2u] + 4u) &&
+                link(kh_pad_b3_safe_area_skip, sites[fb + 2u] + 0x50u) &&
+                link(kh_pad_b4_skip_pre_fall, sites[fb + 3u] + 4u) &&
+                link(kh_pad_b4_skip_pre_check, base + s.floating.skip_pre_start_check) &&
+                link(kh_pad_b5_start_mode_fall, sites[fb + 4u] + 4u) &&
+                link(kh_pad_b5_start_mode_defer, base + s.floating.start_app_mode_defer) &&
+                link(kh_pad_b6_dock_exists_fall, sites[fb + 5u] + 4u) &&
+                link(kh_pad_b6_dock_exists_skip, sites[fb + 5u] + 0x0cu) &&
+                link(kh_pad_b7_has_floating_fall, sites[fb + 6u] + 4u) &&
+                link(kh_pad_b7_has_floating_fallback, base + s.floating.has_floating_fallback) &&
+                link(kh_pad_b8_track_anim_fall, sites[fb + 7u] + 4u) &&
+                link(kh_pad_b8_track_anim_skip, sites[fb + 7u] + 0x74u) &&
+                link(kh_pad_b9_qs_horiz_fall, sites[fb + 8u] + 4u) &&
+                link(kh_pad_b9_qs_horiz_proceed, base + s.floating.qs_horiz_proceed) &&
+                link(kh_pad_b10_qs_set_fall, sites[fb + 9u] + 4u) &&
+                link(kh_pad_b10_qs_set_skip, base + s.floating.qs_set_skip) &&
+                link(kh_pad_b13_dock_gest_fall, sites[fb + 10u] + 4u) &&
+                link(kh_pad_b13_dock_gest_false, sites[fb + 10u] + 0x88u) &&
+                link(kh_pad_b14_resume, sites[fb + 11u] + 4u) &&
+                link(kh_pad_b15_fall, sites[fb + 12u] + 4u) &&
+                link(kh_pad_b15_normal, sites[fb + 12u] + 0x10u);
+            size_t opt_idx = fb + 13u;
+            if (linked_b && has_non_gest) {
+                linked_b = link(kh_pad_b11_non_gest_fall, sites[opt_idx] + 4u) &&
+                           link(kh_pad_b11_non_gest_skip, base + s.floating.non_gest_skip);
+                ++opt_idx;
+            }
+            if (linked_b && has_vel_enabled) {
+                linked_b = link(kh_pad_b12_vel_enabled_fall, sites[opt_idx] + 4u) &&
+                           link(kh_pad_b12_vel_enabled_skip, base + s.floating.vel_enabled_skip);
+                ++opt_idx;
+            }
+            if (linked_b && has_idle_guard) {
+                const bool linked_idle =
+                    link(kh_pad_b16_create_resume, sites[opt_idx + 0u] + 4u) &&
+                    link(kh_pad_b17_close_resume, sites[opt_idx + 1u] + 4u) &&
+                    link(kh_pad_b18_set_alpha_resume, sites[opt_idx + 2u] + 4u) &&
+                    link(kh_pad_b19_nonempty, sites[opt_idx + 3u] + 4u) &&
+                    link(kh_pad_b19_composite, base + s.floating.draw_frame_composite) &&
+                    link(kh_pad_b19_skip, base + s.floating.draw_frame_skip);
+                if (!linked_idle) {
+                    has_idle_guard = false;
+                    phase_b_count -= 4u;
+                    active_b_count -= 4u;
+                }
+            }
         }
         if (!linked_b) {
             has_floating = false;
+            has_idle_guard = false;
             phase_b_count = 0u;
+            active_b_count = 0u;
         }
     }
 
@@ -431,6 +513,7 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     }
 
     // Keep boot_active flags zero while patching so any partial failure replays original paths cleanly.
+    __atomic_store_n(&g_pad_dock_hidden_view_id, 0u, __ATOMIC_RELEASE);
     __atomic_store_n(&kh_pad_dock_options, bootstrap_options, __ATOMIC_RELEASE);
     __atomic_store_n(&kh_pad_dock_boot_active, 0u, __ATOMIC_RELEASE);
     __atomic_store_n(&kh_pad_dock_floating_boot_active, 0u, __ATOMIC_RELEASE);
@@ -446,18 +529,19 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     size_t floating_installed_sites = 0u;
     if (has_floating) {
         // Phase A only requires B1 (addon_init) so DockStateManager initializes;
-        // B2..B15 gesture hooks are patched only when Floating Dock is active at boot.
-        const size_t patch_b_count = floating_boot_active != 0u ? phase_b_count : 1u;
-        if (PatchArm64InstructionsBatch(sites + fb, expected + fb, branches + fb, patch_b_count) == kHookSuccess) {
-            floating_installed_sites = patch_b_count;
+        // B2..B19 floating-window hooks are patched only when Floating Dock is active at boot.
+        if (PatchArm64InstructionsBatch(sites + fb, expected + fb, branches + fb, active_b_count) == kHookSuccess) {
+            floating_installed_sites = active_b_count;
             __atomic_store_n(&kh_pad_dock_floating_boot_active, floating_boot_active, __ATOMIC_RELEASE);
             __atomic_store_n(&kh_pad_dock_floating_installed, 1u, __ATOMIC_RELEASE);
         }
     }
 
     __android_log_print(ANDROID_LOG_INFO, "KeiHomeDock",
-            "Pad Dock bridge installed: sites=%zu floating_sites=%zu/%zu boot_active=%u floating_boot_active=%u options=0x%x",
-            phase_a_count, floating_installed_sites, phase_b_count, boot_active,
+            "Pad Dock bridge installed: sites=%zu floating_sites=%zu/%zu idle_guard=%u boot_active=%u floating_boot_active=%u options=0x%x",
+            phase_a_count, floating_installed_sites, phase_b_count,
+            (floating_installed_sites == phase_b_count && floating_boot_active != 0u && has_idle_guard) ? 1u : 0u,
+            boot_active,
             __atomic_load_n(&kh_pad_dock_floating_boot_active, __ATOMIC_ACQUIRE),
             bootstrap_options);
     return true;

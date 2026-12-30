@@ -45,12 +45,36 @@ struct PadDockFloatingSites {
     uint32_t dims_field_word = 0;
     uint32_t gmsm_slot_word = 0;     // Encoded: ldr x16, [x16, #GestureModeStateManager._instance]
     uint32_t gmsm_field_word = 0;    // Encoded: ldur w16, [x16, #shouldShowGestureModeAppWidget]
+    // Optional atomic Phase B idle-guard subgroup (B16..B19): suppresses empty-_dirtyViewIds
+    // compositing of the hidden (alpha == 0.0) Floating Dock overlay view.
+    size_t create_win_hidden = 0;    // B16: createHotseatWindow mov x2, x0 before RxObjectMixin.value=
+    size_t close_win_hidden = 0;     // B17: closeHotseatWindow unconditional join ldur x0, [x29, #-0x8]
+    size_t set_alpha_hidden = 0;     // B18: setWindowAlpha ldur d0, [x29, #simm9] before BaseOverlayView.setAlpha
+    uint32_t set_alpha_word = 0;     // Exact original ldur d0, [x29, #simm9] at B18
+    size_t draw_frame_hidden = 0;    // B19: RendererBinding.drawFrame + 0x314 cbz x1, composite
+    size_t draw_frame_composite = 0; // Decoded cbz x1 target (+0x364)
+    size_t draw_frame_skip = 0;      // Decoded b.eq skip target (+0x3dc)
+    uint32_t draw_frame_word = 0;    // Exact original cbz x1 word at B19
+    uint32_t lmc_slot_word = 0;      // Encoded: ldr x16, [x16, #LauncherModeController._instance]
+    uint32_t laptop_field_word = 0;  // Encoded: ldur w16, [x16, #isLaptopModeRx]
+    uint32_t draw_fv_field_word = 0; // Encoded: ldur w16, [x16, #RenderView.flutterView] (0x5f or 0x6b)
+
+    bool HasIdleGuard() const {
+        return create_win_hidden && close_win_hidden && set_alpha_hidden && set_alpha_word &&
+               draw_frame_hidden && draw_frame_composite && draw_frame_skip && draw_frame_word &&
+               lmc_slot_word && laptop_field_word && draw_fv_field_word;
+    }
 
     explicit operator bool() const {
         const bool non_gest_ok =
             non_gest == 0u || (non_gest_skip != 0u && non_gest_word != 0u);
         const bool vel_ok =
             vel_enabled == 0u || (vel_enabled_skip != 0u && vel_enabled_word != 0u);
+        const bool idle_any =
+            create_win_hidden || close_win_hidden || set_alpha_hidden || set_alpha_word ||
+            draw_frame_hidden || draw_frame_composite || draw_frame_skip || draw_frame_word ||
+            lmc_slot_word || laptop_field_word || draw_fv_field_word;
+        const bool idle_ok = !idle_any || HasIdleGuard();
         return addon_init && addon_init_proceed && addon_init_word &&
                create_window && safe_area &&
                skip_pre_start && skip_pre_start_check && skip_pre_start_word &&
@@ -62,7 +86,7 @@ struct PadDockFloatingSites {
                dock_gest && gmsm_slot_word && gmsm_field_word &&
                apply_density_ret && tap_down && start_gest && dc_slot_word && hr_field_word &&
                rx_val_word && rot_field_word && tracker_field_word && dims_field_word &&
-               non_gest_ok && vel_ok;
+               non_gest_ok && vel_ok && idle_ok;
     }
 };
 

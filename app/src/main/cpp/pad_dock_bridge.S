@@ -61,6 +61,13 @@
 .global kh_pad_b12_vel_enabled, kh_pad_b12_vel_enabled_fall, kh_pad_b12_vel_enabled_skip
 .global kh_pad_b13_dock_gest, kh_pad_b13_gmsm_slot, kh_pad_b13_gmsm_field
 .global kh_pad_b13_dock_gest_fall, kh_pad_b13_dock_gest_false
+.global kh_pad_hidden_view_ptr
+.global kh_pad_b16_create_win, kh_pad_b16_lmc_slot, kh_pad_b16_laptop_field
+.global kh_pad_b16_rx_val, kh_pad_b16_create_resume
+.global kh_pad_b17_close_win, kh_pad_b17_close_resume
+.global kh_pad_b18_set_alpha, kh_pad_b18_set_alpha_orig, kh_pad_b18_set_alpha_resume
+.global kh_pad_b19_draw_frame, kh_pad_b19_fv_field
+.global kh_pad_b19_composite, kh_pad_b19_nonempty, kh_pad_b19_skip
 
 kh_pad_start:
 
@@ -1023,6 +1030,142 @@ kh_pad_b15_normal:
 .Lb15_normal:
     nop
 
+// B16. GlobalHotseatWindowManager.createHotseatWindow: mov x2, x0 before RxObjectMixin.value=.
+// Seeds g_pad_dock_hidden_view_id with the new OverlayViewLight.viewId (> 0) only when
+// LauncherModeController.isLaptopMode == false (initial alpha == 0.0); clears to 0 otherwise.
+// Running before RxObjectMixin.value= guarantees synchronous GetX listeners calling setWindowAlpha win.
+kh_pad_b16_create_win:
+    mov x2, x0
+    ldr x16, .Lfloating_boot_ptr
+    ldr w16, [x16]
+    cbz w16, .Lb16_create_resume
+    ldr x17, [x27, #0x40]
+    ldr x16, [x26, #0x78]
+    cbz x16, .Lb16_create_clear
+kh_pad_b16_lmc_slot:
+    nop
+    cmp w16, w22
+    b.eq .Lb16_create_clear
+    cmp w16, w17
+    b.eq .Lb16_create_clear
+    tbz x16, #0, .Lb16_create_clear
+kh_pad_b16_laptop_field:
+    nop
+    cmp w16, w22
+    b.eq .Lb16_create_clear
+    cmp w16, w17
+    b.eq .Lb16_create_clear
+    tbz x16, #0, .Lb16_create_clear
+    add x16, x16, x28, lsl #32
+kh_pad_b16_rx_val:
+    nop
+    cmp w16, w22
+    b.eq .Lb16_create_clear
+    cmp w16, w17
+    b.eq .Lb16_create_clear
+    tbz x16, #0, .Lb16_create_clear
+    tbz w16, #4, .Lb16_create_clear
+    cmp w0, w22
+    b.eq .Lb16_create_clear
+    cmp w0, w17
+    b.eq .Lb16_create_clear
+    tbz x0, #0, .Lb16_create_clear
+    ldur x16, [x0, #7]
+    cmp x16, #0
+    csel x17, x16, xzr, gt
+    b .Lb16_create_store
+.Lb16_create_clear:
+    mov x17, #0
+.Lb16_create_store:
+    ldr x16, .Lhidden_view_ptr
+    stlr x17, [x16]
+kh_pad_b16_create_resume:
+.Lb16_create_resume:
+    nop
+
+// B17. GlobalHotseatWindowManager.closeHotseatWindow: unconditional join ldur x0, [x29, #-0x8].
+// Always clears g_pad_dock_hidden_view_id to prevent stale viewId reuse by other overlays.
+kh_pad_b17_close_win:
+    ldur x0, [x29, #-0x8]
+    ldr x16, .Lfloating_boot_ptr
+    ldr w16, [x16]
+    cbz w16, .Lb17_close_resume
+    ldr x16, .Lhidden_view_ptr
+    stlr xzr, [x16]
+kh_pad_b17_close_resume:
+.Lb17_close_resume:
+    nop
+
+// B18. GlobalHotseatWindowManager.setWindowAlpha: ldur d0, [x29, #simm9] before BaseOverlayView.setAlpha.
+// Records viewId (> 0) only when alpha == 0.0 (exact match with BaseOverlayView.setAlpha's [0.0, 1.0] gate);
+// any >0, <0, or NaN alpha clears to 0 (fail-open).
+kh_pad_b18_set_alpha:
+kh_pad_b18_set_alpha_orig:
+    nop
+    ldr x16, .Lfloating_boot_ptr
+    ldr w16, [x16]
+    cbz w16, .Lb18_set_alpha_resume
+    mov x17, #0
+    fcmp d0, #0.0
+    b.ne .Lb18_set_alpha_store
+    ldr x16, [x27, #0x40]
+    cmp w1, w22
+    b.eq .Lb18_set_alpha_store
+    cmp w1, w16
+    b.eq .Lb18_set_alpha_store
+    tbz x1, #0, .Lb18_set_alpha_store
+    ldur x16, [x1, #7]
+    cmp x16, #0
+    csel x17, x16, xzr, gt
+.Lb18_set_alpha_store:
+    ldr x16, .Lhidden_view_ptr
+    stlr x17, [x16]
+kh_pad_b18_set_alpha_resume:
+.Lb18_set_alpha_resume:
+    nop
+
+// B19. RendererBinding.drawFrame + 0x314: cbz x1, composite.
+// Hot path (_dirtyViewIds non-empty) exits in 1 instruction with zero memory loads or NZCV writes.
+// On empty _dirtyViewIds, skips compositeFrame only for the hidden Floating Dock overlay viewId (> 0).
+kh_pad_b19_draw_frame:
+    cbnz x1, .Lb19_nonempty
+    ldr x16, .Lfloating_boot_ptr
+    ldr w16, [x16]
+    cbz w16, .Lb19_composite
+    ldr x16, .Lhidden_view_ptr
+    ldar x16, [x16]
+    cbz x16, .Lb19_composite
+    ldr x17, [x27, #0x40]
+    ldur x16, [x29, #-0x80]
+    cmp w16, w22
+    b.eq .Lb19_composite
+    cmp w16, w17
+    b.eq .Lb19_composite
+    tbz x16, #0, .Lb19_composite
+kh_pad_b19_fv_field:
+    nop
+    cmp w16, w22
+    b.eq .Lb19_composite
+    cmp w16, w17
+    b.eq .Lb19_composite
+    tbz x16, #0, .Lb19_composite
+    add x16, x16, x28, lsl #32
+    ldur x16, [x16, #7]
+    ldr x17, .Lhidden_view_ptr
+    ldar x17, [x17]
+    cbz x17, .Lb19_composite
+    cmp x16, x17
+    b.eq .Lb19_skip
+kh_pad_b19_composite:
+.Lb19_composite:
+    nop
+kh_pad_b19_nonempty:
+.Lb19_nonempty:
+    nop
+kh_pad_b19_skip:
+.Lb19_skip:
+    nop
+
 
 // 27. GridController.hotSeatsMarginBottom tail: mov v0.16b, v2.16b (0x4ea21c40).
 // Adds live dp offset from options bits 9..11 (0=0, 1=-8, 2=-4, 3=+4, 4=+8, 5=+12, 6=+16, 7=+20),
@@ -1079,5 +1222,8 @@ kh_pad_zone_ptr:
     .quad 0
 kh_pad_density_ret:
 .Ldensity_ret:
+    .quad 0
+kh_pad_hidden_view_ptr:
+.Lhidden_view_ptr:
     .quad 0
 kh_pad_end:

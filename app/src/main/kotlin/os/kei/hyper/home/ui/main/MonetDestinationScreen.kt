@@ -66,7 +66,7 @@ import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.Info
-import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
+import top.yukonga.miuix.kmp.icon.symbol.HelpFill
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val MonetTabs = listOf(MonetSection.OVERVIEW, MonetSection.COLORS, MonetSection.DETAILS, MonetSection.INSTALL)
@@ -156,7 +156,7 @@ private fun MonetTabPage(model: HomeViewModel, section: MonetSection, backdrop: 
           } },
           actions = {
             IconButton(onClick = onHelp, modifier = Modifier.testTag("monet.help.open")) {
-              Icon(rememberSymbolPainter(MiuixIcons.Symbol.UsageHelp, defaultSize = 28.dp), stringResource(R.string.pack_guidance_title))
+              Icon(rememberSymbolPainter(MiuixIcons.Symbol.HelpFill, defaultSize = 28.dp), stringResource(R.string.pack_guidance_title))
             }
             RefreshAction(model, 2, Modifier.testTag("monet.page.refresh"))
           },

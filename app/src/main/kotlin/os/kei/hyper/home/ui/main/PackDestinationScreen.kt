@@ -57,9 +57,9 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.icon.symbol.DisplayBrightness
+import top.yukonga.miuix.kmp.icon.symbol.SunFill
 import top.yukonga.miuix.kmp.icon.symbol.Layers
-import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
+import top.yukonga.miuix.kmp.icon.symbol.HelpFill
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import os.kei.hyper.home.ui.apple.ApplePackDestination
 import os.kei.hyper.home.ui.apple.ApplePackSearchDestination
@@ -194,7 +194,7 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
                   stringResource(R.string.system_fallback_update_note),
                 presentation = os.kei.hyper.home.ui.components.Os4InfoPresentation.Sheet,
                 modifier = Modifier.testTag("icon-fallback.help"),
-                icon = MiuixIcons.Symbol.UsageHelp.toCachedImageVector())
+                icon = MiuixIcons.Symbol.HelpFill.toCachedImageVector())
               "coloros" -> PackHelpAction(colorOsPackGuidance(prefs.autoApplyIconPack), PackGuidancePage.COLOROS)
             }
             if (section == "installed" || section == "imported") {
@@ -392,7 +392,7 @@ internal fun PackDestinationScreen(model: HomeViewModel, section: String,
             Os4NavigationRow(
               title = stringResource(R.string.extra_icons_title),
               summary = stringResource(R.string.extra_icons_entry),
-              icon = MiuixIcons.Symbol.DisplayBrightness.toCachedImageVector(),
+              icon = MiuixIcons.Symbol.SunFill.toCachedImageVector(),
               tint = Os4BadgePalette.Orange,
               badgeText = extraCount.takeIf { it > 0 }?.toString(),
               modifier = Modifier.testTag("icon-packs.open-extra-icons"),

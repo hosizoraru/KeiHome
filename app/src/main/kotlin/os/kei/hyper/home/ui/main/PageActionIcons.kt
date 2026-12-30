@@ -6,7 +6,7 @@ import androidx.compose.ui.res.vectorResource
 import com.composables.icons.lucide.R as LucideR
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import os.kei.hyper.home.ui.components.toCachedImageVector
-import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
+import top.yukonga.miuix.kmp.icon.symbol.HomeFill
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Download
@@ -43,7 +43,7 @@ internal fun actionIcon(action: PageActionIcon): ImageVector = when (action) {
   PageActionIcon.OPEN_EXTERNAL -> ImageVector.vectorResource(LucideR.drawable.lucide_ic_square_arrow_out_up_right)
   PageActionIcon.STATUS -> ImageVector.vectorResource(LucideR.drawable.lucide_ic_activity)
   PageActionIcon.PACKS -> MiuixIcons.Symbol.Item.toCachedImageVector()
-  PageActionIcon.DESKTOP -> MiuixIcons.Symbol.HomeScreen.toCachedImageVector()
+  PageActionIcon.DESKTOP -> MiuixIcons.Symbol.HomeFill.toCachedImageVector()
   PageActionIcon.HISTORY -> ImageVector.vectorResource(LucideR.drawable.lucide_ic_history)
   PageActionIcon.MONET -> ImageVector.vectorResource(LucideR.drawable.lucide_ic_palette)
   PageActionIcon.TOOLS -> ImageVector.vectorResource(LucideR.drawable.lucide_ic_wrench)

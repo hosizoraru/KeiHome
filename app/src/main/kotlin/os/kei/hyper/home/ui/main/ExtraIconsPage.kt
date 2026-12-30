@@ -108,10 +108,10 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.icon.symbol.DisplayBrightness
+import top.yukonga.miuix.kmp.icon.symbol.SunFill
 import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.More
-import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.Sort
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.clickable
@@ -730,7 +730,7 @@ private fun ExtraIconsSortMenu(
     modifier = Modifier.testTag("extra-icons.sort"),
   ) {
     Icon(
-      rememberSymbolPainter(MiuixIcons.Symbol.Sort1, defaultSize = 28.dp),
+      rememberSymbolPainter(MiuixIcons.Symbol.Sort, defaultSize = 28.dp),
       contentDescription = stringResource(R.string.extra_icons_sort_desc, currentLabel),
       tint = if (sort != ExtraIconsSort.DEFAULT || reverse) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground,
     )
@@ -833,7 +833,7 @@ private fun ExtraIconsEmptyCard(
       verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
       Os4IconBadge(
-        icon = MiuixIcons.Symbol.DisplayBrightness.toCachedImageVector(),
+        icon = MiuixIcons.Symbol.SunFill.toCachedImageVector(),
         tint = Os4BadgePalette.Orange,
         size = 52.dp,
         cornerRadius = 16.dp,

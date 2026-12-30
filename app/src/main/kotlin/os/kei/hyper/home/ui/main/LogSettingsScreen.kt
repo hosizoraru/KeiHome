@@ -86,7 +86,7 @@ import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.Link
-import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
+import top.yukonga.miuix.kmp.icon.symbol.HelpFill
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
@@ -160,7 +160,7 @@ internal fun LogSettingsScreen(onBack: () -> Unit) {
             Os4InfoPopup(
               title = stringResource(R.string.logs_app_title),
               summary = stringResource(R.string.logs_app_note),
-              icon = MiuixIcons.Symbol.UsageHelp.toCachedImageVector(),
+              icon = MiuixIcons.Symbol.HelpFill.toCachedImageVector(),
             )
             Os4RefreshIconButton(
               busy = loadingStats,

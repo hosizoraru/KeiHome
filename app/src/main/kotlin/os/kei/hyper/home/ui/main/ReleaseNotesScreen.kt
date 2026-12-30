@@ -106,7 +106,7 @@ import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.SelectAll
-import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
+import top.yukonga.miuix.kmp.icon.symbol.HelpFill
 import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
@@ -403,7 +403,7 @@ private fun ReleaseNotesGuideCard(onOpenGuide: () -> Unit) {
       insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
       startAction = {
         Os4IconBadge(
-          icon = MiuixIcons.Symbol.UsageHelp.toCachedImageVector(),
+          icon = MiuixIcons.Symbol.HelpFill.toCachedImageVector(),
           tint = Os4BadgePalette.Blue,
           size = 30.dp,
           cornerRadius = 9.dp,

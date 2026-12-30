@@ -69,13 +69,13 @@ import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.icon.symbol.DisplayBrightness
+import top.yukonga.miuix.kmp.icon.symbol.SunFill
 import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.MyDevice
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Rocket
-import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
+import top.yukonga.miuix.kmp.icon.symbol.HelpFill
 import top.yukonga.miuix.kmp.interfaces.ExperimentalScrollBarApi
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import os.kei.hyper.home.ui.components.toCachedImageVector
@@ -136,7 +136,7 @@ internal fun AiHdIconScreen(
               summary = stringResource(R.string.ai_hd_icon_help_body),
               presentation = Os4InfoPresentation.Sheet,
               modifier = Modifier.testTag("ai-hd-icons.help"),
-              icon = MiuixIcons.Symbol.UsageHelp.toCachedImageVector(),
+              icon = MiuixIcons.Symbol.HelpFill.toCachedImageVector(),
             )
             Os4RefreshIconButton(
               busy = ui.loading || ui.operating,
@@ -371,7 +371,7 @@ private fun AiHdIconOverviewCard(
             icon = when (snapshot?.supportState) {
               AiHdIconSupportState.NATIVE_ENABLED,
               AiHdIconSupportState.UNLOCKED_BY_KEIHOME,
-              -> MiuixIcons.Symbol.DisplayBrightness.toCachedImageVector()
+              -> MiuixIcons.Symbol.SunFill.toCachedImageVector()
               AiHdIconSupportState.UNLOCKABLE -> MiuixIcons.Symbol.Rocket.toCachedImageVector()
               else -> MiuixIcons.Symbol.Info.toCachedImageVector()
             },

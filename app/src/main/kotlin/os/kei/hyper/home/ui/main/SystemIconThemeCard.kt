@@ -59,7 +59,7 @@ import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.DisplayBrightness
+import top.yukonga.miuix.kmp.icon.symbol.SunFill
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.Ok
@@ -309,7 +309,7 @@ internal fun SystemIconThemeCard(
               leadingIcon = if (staticPaused) {
                 MiuixIcons.Symbol.Info.toCachedImageVector()
               } else {
-                MiuixIcons.Symbol.DisplayBrightness.toCachedImageVector()
+                MiuixIcons.Symbol.SunFill.toCachedImageVector()
               },
             )
           }

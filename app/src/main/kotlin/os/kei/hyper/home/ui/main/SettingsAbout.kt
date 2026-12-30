@@ -87,7 +87,7 @@ import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Link
-import top.yukonga.miuix.kmp.icon.symbol.Log1
+import top.yukonga.miuix.kmp.icon.symbol.Log
 import top.yukonga.miuix.kmp.icon.symbol.MyDevice
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.squircle.squircleBackground
@@ -314,7 +314,7 @@ internal fun AboutLinks(showSource: Boolean, showNotices: Boolean, onOpenNotices
         insideMargin = linkMargin,
         onClick = onOpenNotices,
         modifier = Modifier.testTag("about.notices"),
-        startAction = { Os4IconBadge(MiuixIcons.Symbol.Log1.toCachedImageVector(), Os4BadgePalette.Teal, size = 32.dp, cornerRadius = 9.dp, iconSize = 17.dp) },
+        startAction = { Os4IconBadge(MiuixIcons.Symbol.Log.toCachedImageVector(), Os4BadgePalette.Teal, size = 32.dp, cornerRadius = 9.dp, iconSize = 17.dp) },
         endActions = { Os4TrailingChevron() },
       )
       hasPrevious = true

@@ -72,7 +72,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import os.kei.hyper.home.ui.components.toCachedImageVector
-import top.yukonga.miuix.kmp.icon.symbol.DisplayBrightness
+import top.yukonga.miuix.kmp.icon.symbol.SunFill
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Iphone
 import top.yukonga.miuix.kmp.icon.symbol.Layers
@@ -254,7 +254,7 @@ internal fun CacheStorageContent(
       StorageManageRow(
         title = stringResource(R.string.storage_manage_ai_hd),
         summary = stringResource(R.string.storage_manage_ai_hd_summary),
-        icon = MiuixIcons.Symbol.DisplayBrightness.toCachedImageVector(),
+        icon = MiuixIcons.Symbol.SunFill.toCachedImageVector(),
         accent = storageColors[3],
         sizeText = sample?.let { size(it.aiHd) } ?: "\u2014",
         tag = "cache.storage.manage.ai-hd",

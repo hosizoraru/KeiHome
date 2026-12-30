@@ -37,7 +37,7 @@ import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
+import top.yukonga.miuix.kmp.icon.symbol.HelpFill
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** Informational notes only; errors, progress and actionable warnings stay in the page. */
@@ -94,7 +94,7 @@ internal fun PackHelpAction(
   }
   val title = stringResource(R.string.pack_guidance_title)
   IconButton(onClick = { onOpen(); showing = true }, modifier = Modifier.testTag("pack-guidance.help.${page.storageKey}")) {
-    Icon(rememberSymbolPainter(MiuixIcons.Symbol.UsageHelp, defaultSize = 28.dp), title)
+    Icon(rememberSymbolPainter(MiuixIcons.Symbol.HelpFill, defaultSize = 28.dp), title)
   }
   // Keep the native sheet composed through its drag/back exit animation.
   Os4DetailsSheet(

@@ -86,7 +86,7 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
+import top.yukonga.miuix.kmp.icon.symbol.HomeFill
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Rocket
@@ -675,7 +675,7 @@ private fun EngineControlConsoleCard(
     environment.activeKind == LauncherEngineKind.STOCK_JAVA
 
   val targetIcon = when {
-    environment.isOpenMiuiHomeActive && !canUpgradeOpen -> MiuixIcons.Symbol.HomeScreen.toCachedImageVector()
+    environment.isOpenMiuiHomeActive && !canUpgradeOpen -> MiuixIcons.Symbol.HomeFill.toCachedImageVector()
     else -> MiuixIcons.Symbol.Rocket.toCachedImageVector()
   }
   val targetTint = when {
@@ -960,7 +960,7 @@ private fun PackageManagementDisclosureCard(
       )
       Os4InsetDivider(start = 16.dp)
       SlotDetailRow(
-        icon = MiuixIcons.Symbol.HomeScreen.toCachedImageVector(),
+        icon = MiuixIcons.Symbol.HomeFill.toCachedImageVector(),
         tint = Os4BadgePalette.Blue,
         title = stringResource(R.string.launcher_switch_slot_stock_title),
         summary = stockSummary,

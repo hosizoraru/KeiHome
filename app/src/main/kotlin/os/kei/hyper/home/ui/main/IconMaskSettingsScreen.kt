@@ -121,7 +121,7 @@ import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
+import top.yukonga.miuix.kmp.icon.symbol.HelpFill
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -184,7 +184,7 @@ internal fun IconMaskSettingsScreen(model: HomeViewModel, onBack: () -> Unit) {
           os.kei.hyper.home.ui.components.Os4InfoPopup(
             title = stringResource(R.string.icon_mask_rules),
             summary = maskHelp,
-            icon = MiuixIcons.Symbol.UsageHelp.toCachedImageVector(),
+            icon = MiuixIcons.Symbol.HelpFill.toCachedImageVector(),
             presentation = os.kei.hyper.home.ui.components.Os4InfoPresentation.Auto,
           )
         })

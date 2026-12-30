@@ -40,7 +40,7 @@ import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import os.kei.hyper.home.ui.components.toCachedImageVector
-import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
+import top.yukonga.miuix.kmp.icon.symbol.HomeFill
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import os.kei.hyper.home.data.SupportedLaunchers
@@ -108,7 +108,7 @@ internal fun UpgradeRestartReminder(
               color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.10f),
             )
             RestartReasonSection(
-              icon = MiuixIcons.Symbol.HomeScreen.toCachedImageVector(),
+              icon = MiuixIcons.Symbol.HomeFill.toCachedImageVector(),
               title = stringResource(R.string.upgrade_restart_steps_title),
               body = stringResource(R.string.upgrade_restart_steps_body),
             )

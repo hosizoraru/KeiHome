@@ -64,7 +64,7 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.icon.symbol.Filter
-import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.Sort
 import os.kei.hyper.home.ui.components.OverlayIconCascadingDropdownMenu
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -394,7 +394,7 @@ private fun AppsSortMenu(model: HomeViewModel, onOrderChange: () -> Unit) {
       }),
   ))
   OverlayIconCascadingDropdownMenu(entries = listOf(entry, direction)) {
-    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Sort1, defaultSize = 28.dp), stringResource(R.string.browser_sort),
+    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Sort, defaultSize = 28.dp), stringResource(R.string.browser_sort),
       tint = if (options.reverse) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground)
   }
 }

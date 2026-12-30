@@ -50,10 +50,10 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import os.kei.hyper.home.ui.components.toCachedImageVector
-import top.yukonga.miuix.kmp.icon.symbol.DisplayBrightness
+import top.yukonga.miuix.kmp.icon.symbol.SunFill
 import top.yukonga.miuix.kmp.icon.symbol.FullScreen
 import top.yukonga.miuix.kmp.icon.symbol.GridView
-import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
+import top.yukonga.miuix.kmp.icon.symbol.HomeFill
 import top.yukonga.miuix.kmp.icon.symbol.Item
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Rocket
@@ -129,9 +129,9 @@ internal fun DesktopPage(
   @Composable
   fun desktopSectionRow(section: DesktopSection) {
     val (icon, tint) = when (section) {
-      DesktopSection.DOCK -> MiuixIcons.Symbol.HomeScreen.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Blue
+      DesktopSection.DOCK -> MiuixIcons.Symbol.HomeFill.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Blue
       DesktopSection.APPEARANCE -> MiuixIcons.Symbol.Wallpaper.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Purple
-      DesktopSection.DARK_MODE -> MiuixIcons.Symbol.DisplayBrightness.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Indigo
+      DesktopSection.DARK_MODE -> MiuixIcons.Symbol.SunFill.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Indigo
       DesktopSection.ICONS -> MiuixIcons.Symbol.Item.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Pink
       DesktopSection.PERFORMANCE -> MiuixIcons.Symbol.Rocket.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Orange
       DesktopSection.NAVIGATION -> MiuixIcons.Symbol.FullScreen.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Teal
@@ -235,7 +235,7 @@ internal fun DesktopPage(
               "home" -> Quadruple(
                 R.string.launcher_switch_desktop_open_setting_home,
                 R.string.launcher_switch_desktop_open_setting_home_summary,
-                MiuixIcons.Symbol.HomeScreen.toCachedImageVector(),
+                MiuixIcons.Symbol.HomeFill.toCachedImageVector(),
                 os.kei.hyper.home.ui.components.Os4BadgePalette.Green,
               )
               "icons" -> Quadruple(

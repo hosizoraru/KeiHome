@@ -47,7 +47,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import os.kei.hyper.home.ui.components.toCachedImageVector
-import top.yukonga.miuix.kmp.icon.symbol.DisplayBrightness
+import top.yukonga.miuix.kmp.icon.symbol.SunFill
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.Iphone
@@ -260,7 +260,7 @@ internal fun IconPacksPage(
             PackNavigationRow(
               stringResource(R.string.ai_hd_icon_title),
               stringResource(R.string.ai_hd_icon_entry_summary),
-              MiuixIcons.Symbol.DisplayBrightness.toCachedImageVector(),
+              MiuixIcons.Symbol.SunFill.toCachedImageVector(),
               Os4BadgePalette.Indigo,
             ) { onNavigate("ai-hd-icons") }
             Os4InsetDivider()

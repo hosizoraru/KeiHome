@@ -75,20 +75,20 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.AppData
-import top.yukonga.miuix.kmp.icon.symbol.DisplayBrightness
+import top.yukonga.miuix.kmp.icon.symbol.SunFill
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.FullScreen
 import top.yukonga.miuix.kmp.icon.symbol.GridView
-import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
+import top.yukonga.miuix.kmp.icon.symbol.HomeFill
 import top.yukonga.miuix.kmp.icon.symbol.Image as SymbolImage
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Iphone
 import top.yukonga.miuix.kmp.icon.symbol.Item
 import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.Link
-import top.yukonga.miuix.kmp.icon.symbol.Log1
+import top.yukonga.miuix.kmp.icon.symbol.Log
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Rocket
 import top.yukonga.miuix.kmp.icon.symbol.Settings
@@ -206,10 +206,10 @@ internal fun OnboardingHero(page: Int) {
 
 @Composable
 private fun setupHeroStyle(page: Int): Pair<ImageVector, Color> = when (page) {
-  0 -> MiuixIcons.Symbol.HomeScreen.toCachedImageVector() to MiuixTheme.colorScheme.primary
+  0 -> MiuixIcons.Symbol.HomeFill.toCachedImageVector() to MiuixTheme.colorScheme.primary
   1 -> MiuixIcons.Symbol.Link.toCachedImageVector() to Os4BadgePalette.Blue
   2 -> MiuixIcons.Symbol.Theme.toCachedImageVector() to Os4BadgePalette.Pink
-  3 -> MiuixIcons.Symbol.HomeScreen.toCachedImageVector() to Os4BadgePalette.Indigo
+  3 -> MiuixIcons.Symbol.HomeFill.toCachedImageVector() to Os4BadgePalette.Indigo
   else -> MiuixIcons.Symbol.Ok.toCachedImageVector() to Os4BadgePalette.Green
 }
 
@@ -347,7 +347,7 @@ internal fun OnboardingStepContent(
           SetupLink(
             R.string.setup_os4_desktop_dock,
             DesktopSection.DOCK.summary,
-            MiuixIcons.Symbol.HomeScreen.toCachedImageVector(),
+            MiuixIcons.Symbol.HomeFill.toCachedImageVector(),
             Os4BadgePalette.Blue,
           ) { onOpenDesktopSection(DesktopSection.DOCK.route) }
           Os4InsetDivider()
@@ -368,7 +368,7 @@ internal fun OnboardingStepContent(
           SetupLink(
             DesktopSection.DARK_MODE.title,
             DesktopSection.DARK_MODE.summary,
-            MiuixIcons.Symbol.DisplayBrightness.toCachedImageVector(),
+            MiuixIcons.Symbol.SunFill.toCachedImageVector(),
             Os4BadgePalette.Indigo,
           ) { onOpenDesktopSection(DesktopSection.DARK_MODE.route) }
           Os4InsetDivider()
@@ -411,7 +411,7 @@ internal fun OnboardingStepContent(
           SetupLink(
             R.string.settings_log_section,
             R.string.settings_log_summary,
-            MiuixIcons.Symbol.Log1.toCachedImageVector(),
+            MiuixIcons.Symbol.Log.toCachedImageVector(),
             Os4BadgePalette.Purple,
           ) { onOpenSettings("log") }
           Os4InsetDivider()
@@ -437,7 +437,7 @@ private fun SetupFeaturePillars() {
   val stacked = LocalDensity.current.fontScale > 1.35f
   val items = listOf(
     Triple(R.string.setup_os4_feature_icons, MiuixIcons.Symbol.Theme.toCachedImageVector(), Os4BadgePalette.Pink),
-    Triple(R.string.setup_os4_feature_desktop, MiuixIcons.Symbol.HomeScreen.toCachedImageVector(), Os4BadgePalette.Blue),
+    Triple(R.string.setup_os4_feature_desktop, MiuixIcons.Symbol.HomeFill.toCachedImageVector(), Os4BadgePalette.Blue),
     Triple(R.string.setup_os4_feature_control, MiuixIcons.Symbol.Settings.toCachedImageVector(), Os4BadgePalette.Teal),
   )
   if (stacked) {

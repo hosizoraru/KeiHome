@@ -81,7 +81,7 @@ import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.Search
-import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.Sort
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.foundation.selection.toggleable
@@ -508,7 +508,7 @@ private fun NavigationBackdropAppMenus(origin: AppOrigin, sort: AppSort, reverse
   val direction = DropdownEntry(items = listOf(DropdownItem(text = stringResource(R.string.browser_sort_reverse),
     selected = reverse, onClick = onReverse)))
   OverlayIconCascadingDropdownMenu(entries = listOf(orders, direction), modifier = Modifier.testTag("nav-backdrop.sort")) {
-    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Sort1, defaultSize = 28.dp), stringResource(R.string.preserved_icons_sort, stringResource(sort.title)),
+    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Sort, defaultSize = 28.dp), stringResource(R.string.preserved_icons_sort, stringResource(sort.title)),
       tint = if (sort == AppSort.NAME && !reverse) MiuixTheme.colorScheme.onBackground else MiuixTheme.colorScheme.primary)
   }
 }

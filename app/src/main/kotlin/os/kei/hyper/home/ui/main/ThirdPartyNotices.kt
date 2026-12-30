@@ -106,7 +106,7 @@ import top.yukonga.miuix.kmp.icon.symbol.AppData
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.Link
-import top.yukonga.miuix.kmp.icon.symbol.Log1
+import top.yukonga.miuix.kmp.icon.symbol.Log
 import top.yukonga.miuix.kmp.icon.symbol.More
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Rocket
@@ -403,7 +403,7 @@ internal fun ThirdPartyNotices(
         Os4NavigationRow(
           title = projectLicenseTitle,
           summary = "Apache License 2.0",
-          icon = MiuixIcons.Symbol.Log1.toCachedImageVector(),
+          icon = MiuixIcons.Symbol.Log.toCachedImageVector(),
           tint = Os4BadgePalette.Blue,
           modifier = Modifier.testTag("notices.project-license"),
           onClick = { onNavigate("license/keihome") },
@@ -683,7 +683,7 @@ internal fun ThirdPartyComponentDetails(component: ThirdPartyComponent, onNaviga
             val license = bundledLicensesByKey.getValue(key)
             Os4NavigationRow(
               title = if (key == "dexkit-source") stringResource(R.string.notices_source_offer) else license.title,
-              icon = MiuixIcons.Symbol.Log1.toCachedImageVector(),
+              icon = MiuixIcons.Symbol.Log.toCachedImageVector(),
               tint = Os4BadgePalette.Teal,
               modifier = Modifier.testTag("notices.license.$key"),
               onClick = { onNavigate("license/$key") },
@@ -764,7 +764,7 @@ private fun ProjectLicenseSummary() {
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Os4IconBadge(
-          icon = MiuixIcons.Symbol.Log1.toCachedImageVector(),
+          icon = MiuixIcons.Symbol.Log.toCachedImageVector(),
           tint = Os4BadgePalette.Blue,
           size = 40.dp,
           cornerRadius = 12.dp,
@@ -823,7 +823,7 @@ private fun LicenseDocument(
             verticalAlignment = Alignment.CenterVertically,
           ) {
             Icon(
-              MiuixIcons.Symbol.Log1.toCachedImageVector(),
+              MiuixIcons.Symbol.Log.toCachedImageVector(),
               contentDescription = null,
               modifier = Modifier.size(15.dp),
               tint = MiuixTheme.colorScheme.onSurfaceSecondary,

@@ -33,7 +33,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -106,7 +106,7 @@ internal fun DockGeometrySheet(
     startAction = {
       IconButton(onClick = onDismiss) {
         Icon(
-          rememberSymbolPainter(MiuixIcons.Symbol.Close1, defaultSize = 24.dp),
+          rememberSymbolPainter(MiuixIcons.Symbol.Close, defaultSize = 24.dp),
           contentDescription = stringResource(R.string.dock_geometry_close),
         )
       }

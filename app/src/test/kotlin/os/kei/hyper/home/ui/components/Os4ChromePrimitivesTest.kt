@@ -10,7 +10,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.HomeScreen
+import top.yukonga.miuix.kmp.icon.symbol.HomeFill
 import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.nav.runtime.NavChange
 import top.yukonga.miuix.kmp.nav.transition.NavRole
@@ -19,17 +19,17 @@ import top.yukonga.miuix.kmp.symbol.SymbolWeights
 class Os4ChromePrimitivesTest {
   @Test
   fun cachedImageVectorReusesInstanceForSameSymbolAndParameters() {
-    val first = MiuixIcons.Symbol.HomeScreen.toCachedImageVector()
-    val second = MiuixIcons.Symbol.HomeScreen.toCachedImageVector()
+    val first = MiuixIcons.Symbol.HomeFill.toCachedImageVector()
+    val second = MiuixIcons.Symbol.HomeFill.toCachedImageVector()
     assertSame(first, second)
   }
 
   @Test
   fun cachedImageVectorSeparatesDistinctSymbolsWeightsAndSizes() {
-    val homeDefault = MiuixIcons.Symbol.HomeScreen.toCachedImageVector()
+    val homeDefault = MiuixIcons.Symbol.HomeFill.toCachedImageVector()
     val settingsDefault = MiuixIcons.Symbol.Settings.toCachedImageVector()
-    val homeLight = MiuixIcons.Symbol.HomeScreen.toCachedImageVector(weight = SymbolWeights.Light)
-    val homeSmall = MiuixIcons.Symbol.HomeScreen.toCachedImageVector(defaultSize = 20.dp)
+    val homeLight = MiuixIcons.Symbol.HomeFill.toCachedImageVector(weight = SymbolWeights.Light)
+    val homeSmall = MiuixIcons.Symbol.HomeFill.toCachedImageVector(defaultSize = 20.dp)
 
     assertNotSame(homeDefault, settingsDefault)
     assertNotSame(homeDefault, homeLight)

@@ -64,7 +64,7 @@ import top.yukonga.miuix.kmp.glass.GlassTextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.icon.symbol.Link
-import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
+import top.yukonga.miuix.kmp.icon.symbol.HelpFill
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.squircle.squircleClip
 
@@ -169,7 +169,7 @@ internal fun PerfectConnectionSettings(enabled: Boolean = true, onSaved: () -> U
             Os4InfoPopup(
               title = stringResource(R.string.perfect_connection_acceleration),
               summary = stringResource(R.string.perfect_connection_acceleration_help),
-              icon = MiuixIcons.Symbol.UsageHelp.toCachedImageVector(),
+              icon = MiuixIcons.Symbol.HelpFill.toCachedImageVector(),
             )
           }
           GlassTextField(
@@ -213,7 +213,7 @@ internal fun PerfectConnectionSettings(enabled: Boolean = true, onSaved: () -> U
             Os4InfoPopup(
               title = stringResource(R.string.perfect_connection_proxy),
               summary = stringResource(R.string.perfect_connection_proxy_help),
-              icon = MiuixIcons.Symbol.UsageHelp.toCachedImageVector(),
+              icon = MiuixIcons.Symbol.HelpFill.toCachedImageVector(),
             )
           }
           Os4DropdownPreference(

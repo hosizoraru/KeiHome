@@ -82,7 +82,7 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.Sort
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.util.Locale
 import os.kei.hyper.home.ui.main.HomeViewModel
@@ -372,7 +372,7 @@ internal fun PerfectListSortMenu(labels: List<Int>, selected: Int, reverse: Bool
   ))
   val selectedLabel = labels.getOrNull(selected)?.let { stringResource(it) }.orEmpty()
   OverlayIconCascadingDropdownMenu(entries = listOf(choices, direction) + filterEntries, modifier = modifier) {
-    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Sort1, defaultSize = 28.dp), "${stringResource(R.string.browser_sort)}: $selectedLabel",
+    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Sort, defaultSize = 28.dp), "${stringResource(R.string.browser_sort)}: $selectedLabel",
       tint = if (selected != 0 || reverse || filtersActive)
         MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground)
   }

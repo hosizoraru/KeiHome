@@ -49,7 +49,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.icon.symbol.Search
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -159,7 +159,7 @@ internal fun LocalizedInputField(
               modifier = clearBounds.clip(CircleShape)
                 .os4Clickable(enabled = false, role = Role.Button, onClickLabel = clear) {}
                 .padding(12.dp),
-              imageVector = MiuixIcons.Symbol.Close1.toCachedImageVector(),
+              imageVector = MiuixIcons.Symbol.Close.toCachedImageVector(),
               tint = MiuixTheme.colorScheme.onSurfaceContainerHighest,
               contentDescription = clear,
             )

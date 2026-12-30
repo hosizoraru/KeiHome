@@ -36,7 +36,7 @@ import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.icon.symbol.AppData
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Link
-import top.yukonga.miuix.kmp.icon.symbol.Log1
+import top.yukonga.miuix.kmp.icon.symbol.Log
 import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -77,7 +77,7 @@ internal fun SettingsRootPage(model: HomeViewModel, onNavigate: (String) -> Unit
                   SettingsSection.PACKS -> actionIcon(PageActionIcon.PACKS) to os.kei.hyper.home.ui.components.Os4BadgePalette.Purple
                   SettingsSection.HOOK -> MiuixIcons.Symbol.Link.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Green
                   SettingsSection.CACHE -> MiuixIcons.Symbol.AppData.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Gold
-                  SettingsSection.LOG -> MiuixIcons.Symbol.Log1.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Teal
+                  SettingsSection.LOG -> MiuixIcons.Symbol.Log.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Teal
                   SettingsSection.RELEASE_NOTES -> actionIcon(PageActionIcon.HISTORY) to os.kei.hyper.home.ui.components.Os4BadgePalette.Indigo
                   SettingsSection.ABOUT -> MiuixIcons.Symbol.Info.toCachedImageVector() to os.kei.hyper.home.ui.components.Os4BadgePalette.Blue
                 }

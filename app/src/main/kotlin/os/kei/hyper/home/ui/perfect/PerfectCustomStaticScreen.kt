@@ -83,7 +83,7 @@ import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.Layers
-import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
+import top.yukonga.miuix.kmp.icon.symbol.HelpFill
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -166,7 +166,7 @@ internal fun PerfectCustomStaticScreen(
               title = stringResource(R.string.perfect_custom_static),
               summary = stringResource(R.string.perfect_custom_pair_help) + "\n" +
                 stringResource(R.string.perfect_custom_id_help),
-              icon = MiuixIcons.Symbol.UsageHelp.toCachedImageVector(),
+              icon = MiuixIcons.Symbol.HelpFill.toCachedImageVector(),
             )
           },
         )

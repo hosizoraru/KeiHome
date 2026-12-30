@@ -80,7 +80,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -186,7 +186,7 @@ internal fun PerfectStaticEditorSheet(
         style = top.yukonga.miuix.kmp.material.GlassDefaults.style(dark),
       ) {
         Icon(
-          if (pickingApp) MiuixIcons.Symbol.ChevronBackward.toCachedImageVector() else MiuixIcons.Symbol.Close1.toCachedImageVector(),
+          if (pickingApp) MiuixIcons.Symbol.ChevronBackward.toCachedImageVector() else MiuixIcons.Symbol.Close.toCachedImageVector(),
           contentDescription = stringResource(if (pickingApp) R.string.pack_back else android.R.string.cancel),
         )
       }

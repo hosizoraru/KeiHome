@@ -89,8 +89,8 @@ import os.kei.hyper.home.ui.components.toCachedImageVector
 import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.GridView
-import top.yukonga.miuix.kmp.icon.symbol.Sort1
-import top.yukonga.miuix.kmp.icon.symbol.UsageHelp
+import top.yukonga.miuix.kmp.icon.symbol.Sort
+import top.yukonga.miuix.kmp.icon.symbol.HelpFill
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
 import os.kei.hyper.home.ui.components.KeiHomeScaffold as Scaffold
@@ -309,7 +309,7 @@ internal fun PreservedIconsPage(
           os.kei.hyper.home.ui.components.Os4InfoPopup(
             title = stringResource(R.string.preserved_icons_title),
             summary = stringResource(R.string.preserved_icons_explanation),
-            icon = top.yukonga.miuix.kmp.icon.MiuixIcons.Symbol.UsageHelp.toCachedImageVector(),
+            icon = top.yukonga.miuix.kmp.icon.MiuixIcons.Symbol.HelpFill.toCachedImageVector(),
           )
           PreservedIconsFilter(origin, showHidden, onOriginChange = { origin = it },
             onShowHiddenChange = onShowHiddenChange,
@@ -468,7 +468,7 @@ private fun PreservedIconsSort(sort: Int, reverse: Boolean, onSortChange: (Int) 
   ))
   OverlayIconCascadingDropdownMenu(entries = listOf(choices, direction),
     modifier = Modifier.testTag("preserved-icons.sort")) {
-    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Sort1, defaultSize = 28.dp),
+    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Sort, defaultSize = 28.dp),
       contentDescription = stringResource(R.string.preserved_icons_sort, stringResource(labels[sort.coerceIn(labels.indices)])),
       tint = if (sort != 0 || reverse) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground)
   }

@@ -69,7 +69,7 @@ import top.yukonga.miuix.kmp.glass.GlassBottomSheetDefaults
 import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Close1
+import top.yukonga.miuix.kmp.icon.symbol.Close
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Ok
@@ -331,7 +331,7 @@ internal fun AppUpdateSheet(
         modifier = Modifier.testTag("app-update.sheet.close"),
       ) {
         Icon(
-          painter = rememberSymbolPainter(MiuixIcons.Symbol.Close1, defaultSize = 24.dp),
+          painter = rememberSymbolPainter(MiuixIcons.Symbol.Close, defaultSize = 24.dp),
           contentDescription = stringResource(R.string.app_update_close),
         )
       }

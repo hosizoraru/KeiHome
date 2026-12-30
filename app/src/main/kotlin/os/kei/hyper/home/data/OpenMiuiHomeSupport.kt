@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.UserManager
 import java.io.File
 import java.security.MessageDigest
+import java.util.zip.ZipFile
 
 internal const val OPEN_MIUI_HOME_STANDALONE_PACKAGE = "io.github.neoruaa.openhome"
 internal const val OPEN_MIUI_HOME_APPLICATION_CLASS = "com.miui.home.HomeApplication"
@@ -53,6 +54,7 @@ internal data class LauncherSwitchEnvironment(
   val hasSecondaryFullUsers: Boolean = false,
   val currentApkSizeBytes: Long? = null,
   val currentLastUpdateTimeMs: Long? = null,
+  val currentVcsRevision: String? = null,
 ) {
   val isOpenMiuiHomeActive: Boolean
     get() = activeKind == LauncherEngineKind.OPEN_MIUI_HOME_DATA_UPDATE ||
@@ -72,6 +74,9 @@ internal data class LauncherSwitchEnvironment(
   ): Boolean {
     if (!isComMiuiHomeDefault || !isOpenMiuiHomeActive || currentHasSplits || openSlot == null) return false
     if (currentVersionCode != openSlot.versionCode) return true
+    if (currentVcsRevision != null && openSlot.vcsRevision != null && currentVcsRevision != openSlot.vcsRevision) {
+      return true
+    }
     if (currentApkSizeBytes != null && currentApkSizeBytes != openSlot.sizeBytes) return true
     if (installedOpenSha256 != null && installedOpenSha256 != openSlot.sha256) return true
     return false
@@ -103,6 +108,7 @@ internal data class ValidatedApkInfo(
   val sizeBytes: Long,
   val certSha256: String?,
   val isOfficialOpenMiuiHomeCert: Boolean,
+  val vcsRevision: String? = null,
 )
 
 internal sealed interface ApkValidationResult {
@@ -120,6 +126,7 @@ internal data class ParsedArchiveMetadata(
   val serviceNames: Set<String>,
   val certSha256: String?,
   val isTrustedStockSigner: Boolean,
+  val vcsRevision: String? = null,
 )
 
 internal object OpenMiuiHomeSupport {
@@ -258,6 +265,38 @@ internal object OpenMiuiHomeSupport {
     .setPackage(MIUI_HOME_PACKAGE)
     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+  private const val VCS_INFO_ENTRY = "META-INF/version-control-info.textproto"
+  private const val MAX_VCS_INFO_BYTES = 4096
+  private val vcsRevisionRegex = Regex("""revision:\s*"([0-9a-fA-F]{7,40})"""")
+
+  fun parseVcsRevisionTextproto(text: String): String? {
+    if (text.length > MAX_VCS_INFO_BYTES) return null
+    val match = vcsRevisionRegex.findAll(text).singleOrNull() ?: return null
+    return match.groupValues[1].lowercase().take(7)
+  }
+
+  fun readVcsRevisionFromZip(zip: ZipFile): String? = runCatching {
+    val entry = zip.getEntry(VCS_INFO_ENTRY) ?: return null
+    if (entry.size !in 1L..MAX_VCS_INFO_BYTES.toLong()) return null
+    val bytes = zip.getInputStream(entry).use { it.readNBytes(MAX_VCS_INFO_BYTES + 1) }
+    if (bytes.size.toLong() != entry.size) return null
+    parseVcsRevisionTextproto(bytes.decodeToString(throwOnInvalidSequence = true))
+  }.getOrNull()
+
+  fun readApkVcsRevision(path: String): String? = runCatching {
+    ZipFile(path).use(::readVcsRevisionFromZip)
+  }.getOrNull()
+
+  fun formatOpenMiuiHomeBuildLabel(
+    versionName: String?,
+    versionCode: Long,
+    vcsRevision: String? = null,
+  ): String {
+    val base = versionName?.trim()?.takeIf(String::isNotEmpty) ?: versionCode.toString()
+    val rev = vcsRevision?.trim()?.lowercase()?.takeIf { it.matches(Regex("[0-9a-f]{7,40}")) }?.take(7)
+    return if (rev != null && !base.contains(rev, ignoreCase = true)) "$base ($rev)" else base
+  }
+
   fun resolveOpenMiuiHomeSettings(pm: PackageManager): List<OpenMiuiHomeSettingsTarget> {
     val candidates = listOf(
       OpenMiuiHomeSettingsTarget("home", "$MIUI_HOME_PACKAGE.Setting"),
@@ -267,9 +306,10 @@ internal object OpenMiuiHomeSupport {
     )
     return candidates.filter { target ->
       val intent = Intent(target.action).setPackage(MIUI_HOME_PACKAGE)
-      runCatching {
+      val activityInfo = runCatching {
         pm.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
-      }.getOrNull()?.activityInfo?.exported == true
+      }.getOrNull()?.activityInfo
+      activityInfo?.exported == true && activityInfo.permission.isNullOrEmpty()
     }
   }
 
@@ -322,6 +362,11 @@ internal object OpenMiuiHomeSupport {
       factoryIsOpenMiuiHome = factoryIsOpen,
     )
     val currentApkSizeBytes = currentApp?.sourceDir?.let(::File)?.takeIf(File::isFile)?.length()?.takeIf { it > 0L }
+    val currentVcsRevision = if (activeKind == LauncherEngineKind.OPEN_MIUI_HOME_DATA_UPDATE ||
+      activeKind == LauncherEngineKind.OPEN_MIUI_HOME_SYSTEM_OVERLAY
+    ) {
+      currentApp?.sourceDir?.let(::readApkVcsRevision)
+    } else null
     return LauncherSwitchEnvironment(
       activeKind = activeKind,
       defaultHomePackage = defaultHome,
@@ -339,6 +384,7 @@ internal object OpenMiuiHomeSupport {
       hasSecondaryFullUsers = hasSecondaryFullUsersOverride ?: hasSecondaryFullUsers(context),
       currentApkSizeBytes = currentApkSizeBytes,
       currentLastUpdateTimeMs = currentPkg?.lastUpdateTime?.takeIf { it > 0L },
+      currentVcsRevision = currentVcsRevision,
     )
   }
 
@@ -386,6 +432,7 @@ internal object OpenMiuiHomeSupport {
               sizeBytes = sizeBytes,
               certSha256 = cert,
               isOfficialOpenMiuiHomeCert = cert == OPEN_MIUI_HOME_OFFICIAL_CERT_SHA256,
+              vcsRevision = metadata.vcsRevision,
             ),
           )
         }
@@ -404,6 +451,7 @@ internal object OpenMiuiHomeSupport {
               sizeBytes = sizeBytes,
               certSha256 = cert,
               isOfficialOpenMiuiHomeCert = false,
+              vcsRevision = null,
             ),
           )
         }
@@ -432,6 +480,9 @@ internal object OpenMiuiHomeSupport {
       ?: return ApkValidationResult.Rejected(ApkArchiveRejectReason.UNREADABLE_OR_CORRUPT)
     val certHex = extractSingleSignerHex(pkgInfo)
     val trustedStock = SupportedLaunchers.verifyArchiveSigner(pm, pkgInfo) == true
+    val vcsRevision = if (targetSlot == LauncherSwitchSlot.OPEN_MIUI_HOME) {
+      readApkVcsRevision(file.absolutePath)
+    } else null
     val metadata = ParsedArchiveMetadata(
       packageName = pkgInfo.packageName.orEmpty(),
       versionName = pkgInfo.versionName?.trim()?.takeIf(String::isNotEmpty),
@@ -442,6 +493,7 @@ internal object OpenMiuiHomeSupport {
       serviceNames = pkgInfo.services.orEmpty().mapNotNull { it.name }.toSet(),
       certSha256 = certHex,
       isTrustedStockSigner = trustedStock,
+      vcsRevision = vcsRevision,
     )
     return validateParsedArchive(metadata, targetSlot, sha256, sizeBytes, currentSdk)
   }

@@ -163,4 +163,32 @@ class LauncherSwitchStoreTest {
     // Unknown legacy boot count -> conservatively surface reminder.
     assertTrue(LauncherSwitchStore.isRevertedAfterReboot(withSlot.copy(lastSwitchedBootCount = null), stockEnv, currentBootCount = 13))
   }
+
+  @Test
+  fun slotMetadataRoundTripsOptionalVcsRevisionWithBackwardCompatibility() {
+    val withRev = CachedLauncherSlot(
+      slot = LauncherSwitchSlot.OPEN_MIUI_HOME,
+      versionName = "8.01.03.1675-open",
+      versionCode = 801031675L,
+      sha256 = "c".repeat(64),
+      sizeBytes = 14_532_432L,
+      certSha256 = OPEN_MIUI_HOME_OFFICIAL_CERT_SHA256,
+      isOfficialOpenMiuiHomeCert = true,
+      source = SlotSource.IMPORTED,
+      updatedAtMs = 2_000L,
+      vcsRevision = "e27f89f",
+    )
+    val decoded = LauncherSwitchStore.decodeSlotMeta(
+      LauncherSwitchStore.encodeSlotMeta(withRev),
+      LauncherSwitchSlot.OPEN_MIUI_HOME,
+    )
+    assertEquals(withRev, decoded)
+
+    val withoutRev = withRev.copy(vcsRevision = null)
+    val decodedLegacy = LauncherSwitchStore.decodeSlotMeta(
+      LauncherSwitchStore.encodeSlotMeta(withoutRev),
+      LauncherSwitchSlot.OPEN_MIUI_HOME,
+    )
+    assertEquals(withoutRev, decodedLegacy)
+  }
 }

@@ -1,8 +1,12 @@
 package os.kei.hyper.home.data
 
 import android.content.pm.ApplicationInfo
+import java.io.File
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -204,5 +208,79 @@ class OpenMiuiHomeSupportTest {
     assertTrue(openEnv.canHotUpgradeOpenMiuiHome(sameSlot.copy(sizeBytes = 7_100_000L)))
     assertTrue(openEnv.canHotUpgradeOpenMiuiHome(sameSlot.copy(versionCode = 801031384L)))
     assertFalse(openEnv.copy(activeKind = LauncherEngineKind.STOCK_NATIVE).canHotUpgradeOpenMiuiHome(sameSlot.copy(versionCode = 801031384L)))
+  }
+
+  @Test
+  fun vcsRevisionParserAndSameVersionBuildDetectionDistinguish1675Releases() {
+    val rc1Textproto = """
+      repositories {
+        system: GIT
+        local_root_path: "${'$'}PROJECT_DIR"
+        revision: "a37d8bfa703afe21de1e1d2c8ba4144d0caa750f"
+      }
+    """.trimIndent()
+    val pre23Textproto = """
+      repositories {
+        system: GIT
+        local_root_path: "${'$'}PROJECT_DIR"
+        revision: "e27f89fdb357985adeb0685531e052d7d478e3f2"
+      }
+    """.trimIndent()
+    assertEquals("a37d8bf", OpenMiuiHomeSupport.parseVcsRevisionTextproto(rc1Textproto))
+    assertEquals("e27f89f", OpenMiuiHomeSupport.parseVcsRevisionTextproto(pre23Textproto))
+    assertNull(OpenMiuiHomeSupport.parseVcsRevisionTextproto("revision: \"not-hex\""))
+    assertNull(OpenMiuiHomeSupport.parseVcsRevisionTextproto("$rc1Textproto\n$pre23Textproto"))
+
+    val apk = File.createTempFile("open-miui-home", ".apk")
+    try {
+      ZipOutputStream(apk.outputStream()).use { zip ->
+        zip.putNextEntry(ZipEntry("META-INF/version-control-info.textproto"))
+        zip.write(pre23Textproto.toByteArray())
+        zip.closeEntry()
+      }
+      assertEquals("e27f89f", OpenMiuiHomeSupport.readApkVcsRevision(apk.path))
+    } finally {
+      apk.delete()
+    }
+
+    assertEquals(
+      "8.01.03.1675-open (e27f89f)",
+      OpenMiuiHomeSupport.formatOpenMiuiHomeBuildLabel("8.01.03.1675-open", 801031675L, "e27f89f"),
+    )
+    assertEquals(
+      "8.01.03.1675-open",
+      OpenMiuiHomeSupport.formatOpenMiuiHomeBuildLabel("8.01.03.1675-open", 801031675L, null),
+    )
+
+    val rc1Running = LauncherSwitchEnvironment(
+      activeKind = LauncherEngineKind.OPEN_MIUI_HOME_DATA_UPDATE,
+      defaultHomePackage = MIUI_HOME_PACKAGE,
+      currentVersionName = "8.01.03.1675-open",
+      currentVersionCode = 801031675L,
+      currentIsUpdatedSystemApp = true,
+      currentHasSplits = false,
+      factoryVersionName = "RELEASE-8.01.03.1032",
+      factoryVersionCode = 801031032L,
+      factoryIsOpenMiuiHome = false,
+      factoryHasSplits = false,
+      standalone = null,
+      currentApkSizeBytes = 11_742_537L,
+      currentVcsRevision = "a37d8bf",
+    )
+    val sameRevSlot = CachedLauncherSlot(
+      slot = LauncherSwitchSlot.OPEN_MIUI_HOME,
+      versionName = "8.01.03.1675-open",
+      versionCode = 801031675L,
+      sha256 = "1".repeat(64),
+      sizeBytes = 11_742_537L,
+      certSha256 = OPEN_MIUI_HOME_OFFICIAL_CERT_SHA256,
+      isOfficialOpenMiuiHomeCert = true,
+      source = SlotSource.IMPORTED,
+      updatedAtMs = 1_000L,
+      vcsRevision = "a37d8bf",
+    )
+    assertFalse(rc1Running.canHotUpgradeOpenMiuiHome(sameRevSlot, installedOpenSha256 = "1".repeat(64)))
+    // Even if APK sizes happened to collide, differing VCS revisions trigger hot update immediately.
+    assertTrue(rc1Running.canHotUpgradeOpenMiuiHome(sameRevSlot.copy(vcsRevision = "e27f89f")))
   }
 }

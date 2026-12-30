@@ -44,6 +44,7 @@ internal data class CachedLauncherSlot(
   val isOfficialOpenMiuiHomeCert: Boolean,
   val source: SlotSource,
   val updatedAtMs: Long,
+  val vcsRevision: String? = null,
 )
 
 internal data class PendingSwitchJournal(
@@ -298,6 +299,7 @@ internal object LauncherSwitchStore {
           sizeBytes = existing.sizeBytes,
           certSha256 = existing.certSha256,
           isOfficialOpenMiuiHomeCert = existing.isOfficialOpenMiuiHomeCert,
+          vcsRevision = existing.vcsRevision,
         ),
       )
     }
@@ -316,6 +318,7 @@ internal object LauncherSwitchStore {
             sizeBytes = existing.sizeBytes,
             certSha256 = existing.certSha256,
             isOfficialOpenMiuiHomeCert = existing.isOfficialOpenMiuiHomeCert,
+            vcsRevision = existing.vcsRevision,
           ),
         )
       }
@@ -394,6 +397,7 @@ internal object LauncherSwitchStore {
         isOfficialOpenMiuiHomeCert = result.info.isOfficialOpenMiuiHomeCert,
         source = source,
         updatedAtMs = nowWallMs,
+        vcsRevision = result.info.vcsRevision,
       )
       synchronized(storeLock) {
         if (preserveImported && readSlot(root, slot)?.source == SlotSource.IMPORTED) {
@@ -408,6 +412,7 @@ internal object LauncherSwitchStore {
               sizeBytes = kept.sizeBytes,
               certSha256 = kept.certSha256,
               isOfficialOpenMiuiHomeCert = kept.isOfficialOpenMiuiHomeCert,
+              vcsRevision = kept.vcsRevision,
             ),
           )
         }
@@ -473,6 +478,7 @@ internal object LauncherSwitchStore {
     put("isOfficialOpenMiuiHomeCert", meta.isOfficialOpenMiuiHomeCert)
     put("source", meta.source.wire)
     put("updatedAtMs", meta.updatedAtMs)
+    if (meta.vcsRevision != null) put("vcsRevision", meta.vcsRevision)
   }.toString()
 
   internal fun decodeSlotMeta(raw: String, expectedSlot: LauncherSwitchSlot): CachedLauncherSlot? {
@@ -493,6 +499,7 @@ internal object LauncherSwitchStore {
       isOfficialOpenMiuiHomeCert = obj.optBoolean("isOfficialOpenMiuiHomeCert", false),
       source = source,
       updatedAtMs = obj.optLong("updatedAtMs", 0L),
+      vcsRevision = obj.optString("vcsRevision").takeIf { it.isNotEmpty() && it != "null" },
     )
   }
 

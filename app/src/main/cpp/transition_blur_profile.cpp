@@ -22,12 +22,15 @@ TransitionBlurSites ResolveTransitionBlur(const Arm64DartEntryIndex& im) {
         if (w(e+8) == 0xd10141ef && (layoutA || layoutB) &&
             w(e+0x5c) == 0xb840b002 && w(e+0xb0) == 0xf81f03a4 &&
             w(e+0xb8) == 0x8b1c8021 &&
-            w(e+0xbc) == 0x6b16003f && w(e+0xc0) == 0x54000241 &&
-            w(e+0x484) == 0x540000a1 && w(e+0x488) == 0xb8423041 &&
-            w(e+0x48c) == 0x8b1c8021 && w(e+0x490) == 0xaa0103e9 &&
-            w(e+0x494) == 0x14000002 && w(e+0x498) == 0xaa0103e9) {
-            tagLayout = layoutB ? 2u : 1u;
-            ++tagReaders;
+            w(e+0xbc) == 0x6b16003f && w(e+0xc0) == 0x54000241) {
+            // The preceding pool load may occupy one or two instructions.
+            for (size_t at = e+0x484; at <= e+0x488; at += 4) {
+                if (w(at) != 0x540000a1 || w(at+4) != 0xb8423041 ||
+                    w(at+8) != 0x8b1c8021 || w(at+12) != 0xaa0103e9 ||
+                    w(at+16) != 0x14000002 || w(at+20) != 0xaa0103e9) continue;
+                tagLayout = layoutB ? 2u : 1u;
+                ++tagReaders;
+            }
         }
         const uint32_t cbField = w(e+0x64);
         if (w(e+8) == 0xd100a1ef && w(e+12) == 0xf9400fa0 &&

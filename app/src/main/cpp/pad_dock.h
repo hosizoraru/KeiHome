@@ -108,6 +108,8 @@ struct PadDockSites {
     size_t show_search = 0;       // DockFunctionIconAdapter.shouldShowSearch + 0x08 (sub x15, x15, #0x10)
     size_t show_xiaoai = 0;       // DockFunctionIconAdapter.shouldShowXiaoai + 0x08 (sub x15, x15, #0x8)
     size_t mount_closing = 0;     // HomePageState._realBuild.<closure> isPad tbnz before _hotseatLayerSlot(true)
+    uint32_t mount_normal_word = 0;
+    size_t mount_normal_skip = 0;
     size_t mount_normal = 0;      // HomePageState._realBuild.<closure> isPad tbnz before _hotseatLayerSlot(false)
     // Interaction, Hero animation, context-menu, uninstall-cancel & layout-polish sites.
     size_t handle_down = 0;       // _IconGestureWrapperState._handleDown tbnz after isInFoldDeviceLargeScreenMode
@@ -147,7 +149,7 @@ struct PadDockSites {
         return ctrl_to && compute_show && show_normal && dispatch_tbnz && dispatch_phone &&
                dispatch_word && hs_is_pad && dc_is_pad && is_pad_hotseat && large_dock_item &&
                item_spacing && recommend_max && show_search && show_xiaoai &&
-               mount_closing && mount_normal &&
+               mount_closing && mount_normal && mount_normal_word && mount_normal_skip &&
                handle_down && handle_down_skip && handle_down_word && hit_test_ok &&
                build_tag && start_app && start_app_word && start_app_pre && start_app_pre_word &&
                cell_width_fold && cell_width_pad && cancel_uninstall &&

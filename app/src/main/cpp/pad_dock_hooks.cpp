@@ -184,7 +184,7 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
     push(n, base + s.show_search, 0xd10041efu, kh_pad_show_search);
     push(n, base + s.show_xiaoai, 0xd10021efu, kh_pad_show_xiaoai);
     push(n, base + s.mount_closing, 0x37200501u, kh_pad_mount_closing);
-    push(n, base + s.mount_normal, 0x37200361u, kh_pad_mount_normal);
+    push(n, base + s.mount_normal, s.mount_normal_word, kh_pad_mount_normal);
     push(n, base + s.handle_down, s.handle_down_word, kh_pad_handle_down);
     push(n, base + s.build_tag, 0x37200260u, kh_pad_build_tag);
     push(n, base + s.start_app, s.start_app_word, kh_pad_start_app);
@@ -413,7 +413,7 @@ bool InstallPadDock(const IconHighlightImage& image, const PadDockSites& s,
         link(kh_pad_mount_closing_mount, base + s.mount_closing + 4u) &&
         link(kh_pad_mount_closing_skip, base + s.mount_closing + 0xa0u) &&
         link(kh_pad_mount_normal_mount, base + s.mount_normal + 4u) &&
-        link(kh_pad_mount_normal_skip, base + s.mount_normal + 0x6cu) &&
+        link(kh_pad_mount_normal_skip, base + s.mount_normal_skip) &&
         link(kh_pad_handle_down_fall, base + s.handle_down + 4u) &&
         link(kh_pad_handle_down_skip, base + s.handle_down_skip) &&
         link(kh_pad_build_tag_fall, base + s.build_tag + 4u) &&

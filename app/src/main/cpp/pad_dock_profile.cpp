@@ -539,7 +539,7 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
 
         // 13-14. HomePageState._realBuild.<closure> isFold gates mounting _hotseatLayerSlot(true/false).
         // Anchor structurally on: sub x15, #0x38 + three calls to the exact same 0x64-byte _hotseatLayerSlot,
-        // gated by ldur w1, [x0, #off_is_fold] + tbnz w1, #4, +0xa0 (true / false) and off_is_pad + tbnz +0x6c.
+        // gated by ldur w1, [x0, #off_is_fold] + tbnz w1, #4, +0xa0 (true / false) and off_is_pad + tbnz +0x6c/+0x70.
         if (w8 == 0xd100e1efu) {
             for (size_t off = 0x80u; off <= 0x240u; off += 4u) {
                 if (Word(im, va + off) != 0x37200501u) continue;
@@ -554,13 +554,15 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
                 }
                 const size_t c2_tbnz = c1_tbnz + 0x20cu;
                 const size_t c3_tbnz = c2_tbnz + 0x1b8u;
+                const size_t skip = DecodeTbz14(im, c3_tbnz, 0x37000000u, 1u, 4u);
                 if (Word(im, c2_tbnz) == 0x37200501u &&
                     Word(im, c2_tbnz + 0x14u) == 0x9100c2c2u &&  // add x2, x22, #0x30 (false)
                     Call(im, c2_tbnz + 0x18u) == slot_fn &&
                     Call(im, c2_tbnz - 0x0cu) == inst_find_fn &&
                     IsLdurW(Word(im, c2_tbnz - 0x08u), 0u, 1u) &&
                     kh::arm64::DecodeSignedImm9(Word(im, c2_tbnz - 0x08u)) == off_is_fold &&
-                    Word(im, c3_tbnz) == 0x37200361u &&
+                    (skip == c3_tbnz + 0x6cu || skip == c3_tbnz + 0x70u) &&
+                    Call(im, skip - 4u) && Word(im, skip) == 0xf85e83a1u &&
                     Word(im, c3_tbnz + 0x10u) == 0x9100c2c2u &&  // add x2, x22, #0x30 (false)
                     Call(im, c3_tbnz + 0x14u) == slot_fn &&
                     Call(im, c3_tbnz - 0x0cu) == inst_find_fn &&
@@ -1202,6 +1204,8 @@ PadDockSites ResolvePadDock(const Arm64DartEntryIndex& index, const char** why,
     out.show_xiaoai = xiaoai_fn + 0x08u;
     out.mount_closing = mount_closing_site;
     out.mount_normal = mount_normal_site;
+    out.mount_normal_word = Word(im, mount_normal_site);
+    out.mount_normal_skip = DecodeTbz14(im, mount_normal_site, 0x37000000u, 1u, 4u);
     out.handle_down = handle_down;
     out.handle_down_skip = handle_down_skip;
     out.handle_down_word = handle_down_word;

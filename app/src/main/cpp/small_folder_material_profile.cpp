@@ -5,6 +5,16 @@
 using kh::arm64::DecodeBranch26;
 using kh::arm64::ReadWord;
 
+static bool MatchesScaleHelper(const Arm64DartEntryIndex& image, size_t scale,
+                               size_t allocate, size_t transform) {
+    return scale && allocate && transform && ReadWord(image, scale) == 0xa9bf79fd &&
+           ReadWord(image, scale + 12) == 0xaa0103e2 &&
+           DecodeBranch26(image, scale + 20) == allocate &&
+           (ReadWord(image, scale + 36) & 0xffc003ff) == 0xfd400220 &&
+           DecodeBranch26(image, scale + 48) == transform &&
+           ReadWord(image, scale + 64) == 0xd65f03c0;
+}
+
 // POCO 1383 wraps only stock theme layers. Both arms call the same widget
 // builder, and the scale helper repeats the allocation and transform calls.
 static bool MatchesPocoScaling(const Arm64DartEntryIndex& image, size_t entry,
@@ -22,11 +32,7 @@ static bool MatchesPocoScaling(const Arm64DartEntryIndex& image, size_t entry,
            word(poco + 84) == ((p.defaultIconLoad & ~0x3ffu) | 0x22u) &&
            word(poco + 88) == 0x8b1c8042 && word(poco + 92) == 0x37200062 &&
            word(poco + 116) == 0xd65f03c0 &&
-           word(scale) == 0xa9bf79fd && word(scale + 12) == 0xaa0103e2 &&
-           call(scale + 20) && call(scale + 20) == call(entry + 240) &&
-           (word(scale + 36) & 0xffc003ff) == 0xfd400220 &&  // ldr d0, [x17, #scale]
-           call(scale + 48) && call(scale + 48) == call(entry + 268) &&
-           word(scale + 64) == 0xd65f03c0;
+           MatchesScaleHelper(image, scale, call(entry + 240), call(entry + 268));
 }
 
 bool ResolveSmallFolderMaterial(const Arm64DartEntryIndex& image, SmallFolderMaterial* out) {
@@ -75,7 +81,16 @@ bool ResolveSmallFolderMaterial(const Arm64DartEntryIndex& image, SmallFolderMat
                 word(120) == 0x37200281 &&
                 call(128) && call(128) == call(272) && call(184) && call(184) == call(328) &&
                 word(196) == 0xd65f03c0 && call(208) && call(260) &&
-                call(392) == call(100) && call(412) && word(424) == 0xd65f03c0;
+                call(392) == call(100) &&
+                ((call(412) && word(424) == 0xd65f03c0) ||
+                 // Inline POCO scaling: both arms build the same theme widget.
+                 (word(396) == 0x14000002 && word(400) == 0xaa0103e0 &&
+                  (word(404) & 0xffe0001f) == 0xd2800011 && word(408) == 0xb8716801 &&
+                  word(412) == 0x8b1c8021 && word(416) == 0x36200121 &&
+                  call(436) && word(448) == 0xd65f03c0 &&
+                  call(500) == call(436) && word(504) == 0xaa0003e1 &&
+                  word(520) == 0xd65f03c0 &&
+                  MatchesScaleHelper(image, call(508), call(452), call(480))));
         // Check short POCO delegates against build's DeviceConfig lookup after the scan.
         const bool shortPoco =
                 word(12) == 0xaa0303e0 && word(40) == 0xf81e03a5 &&

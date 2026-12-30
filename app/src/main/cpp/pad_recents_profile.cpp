@@ -138,6 +138,26 @@ bool PrecededByDeviceConfigLookup(const IconHighlightImage& im, size_t fn, size_
     return false;
 }
 
+// The longer isPad arm allocates a transform and returns it after initializing
+// its child, callback and configuration fields. The branch skips this return.
+bool PreShowTransform(const IconHighlightImage& im, const PadRecentsBranchSite& gate, size_t end) {
+    const size_t p = gate.site;
+    if (gate.word != 0x37200481u || gate.target >= end) return false;
+    const size_t alloc = Call(im, p + 0x58);
+    // MOVZ x2 carries the 32-byte instance tag below the relocatable class ID.
+    return alloc && (Word(im, alloc) & 0xffe1ffff) == (0xd2800002 | (0x21c << 5)) &&
+           (Word(im, alloc + 4) & 0xffe0001f) == 0xf2a00002 &&
+           kh::arm64::DecodeBranch26(im, alloc + 8, false) &&
+           Word(im, p + 0x5c) == 0xaa0003e1 &&
+           Word(im, p + 0x60) == 0xf85d83a0 && Word(im, p + 0x64) == 0xb800b020 &&
+           Word(im, p + 0x68) == 0xf85f83a0 && Word(im, p + 0x6c) == 0xb800f020 &&
+           Word(im, p + 0x70) == 0xfc5a83a0 && Word(im, p + 0x74) == 0xfc013020 &&
+           Word(im, p + 0x78) == 0xf85f03a0 && Word(im, p + 0x7c) == 0xb801b020 &&
+           Word(im, p + 0x80) == 0xaa0103e0 && Word(im, p + 0x84) == kMovX15X29 &&
+           Word(im, p + 0x88) == kEpilogueLdp && Word(im, p + 0x8c) == kRet &&
+           Word(im, gate.target) == 0xf85b83a0;
+}
+
 // Finds a verified DeviceConfig.isPad branch (tbz/tbnz w<rt>, #4) starting from `start` up to `end`.
 bool FindIsPadBranch(const IconHighlightImage& im, size_t fn, size_t start, size_t end,
                      int32_t off_is_pad, int32_t dc_slot, size_t inst_find_fn,
@@ -882,8 +902,8 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
         }
 
         // RecentsPageState.build (site 1: fneg d1, d0 + fmov d0, #6.0; site 2: tbz w1, #4, +0x10;
-        // site 3: tbnz w1, #4, +0x34 wrapping Listener in HitTestPassthrough(_isDockArea, nonDockClip)).
-        if (w8 == 0xd10141efu || w8 == 0xd10161efu) {
+        // site 3: tbnz w1, #4 around the Listener or the longer pre-show transform).
+        if (w8 == 0xd10141efu || w8 == 0xd10161efu || w8 == 0xd10181efu) {
             const size_t end = FunctionEnd(im, va, 0x9c0u);
             size_t fneg_at = 0u;
             if (BodyHasWord(im, va, end, 0x1e614001u, &fneg_at) &&  // fneg d1, d0
@@ -897,7 +917,7 @@ PadRecentsSites ResolvePadRecents(const Arm64DartEntryIndex& index, const char**
                     s2.word == 0x36200081u &&
                     FindIsPadBranch(im, va, s2.site + 0x200u, end, off_is_pad, dc_slot,
                                     inst_find_fn, kTbnzOp, false, &s3) &&
-                    s3.word == 0x372001a1u) {
+                    (w8 == 0xd10181efu ? PreShowTransform(im, s3, end) : s3.word == 0x372001a1u)) {
                     recents_page_s1 = s1;
                     recents_page_s2 = s2;
                     recents_page_s3 = s3;

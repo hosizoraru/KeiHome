@@ -124,7 +124,7 @@ int main(int argc, char** argv) {
         assert((recent.check_tasks_changed != 0u) == has_hash);
         const bool x3 = strstr(path, "/1029/") || strstr(path, "/1032/") ||
                         strstr(path, "/1036/") || strstr(path, "/1383/") || strstr(path, "/poco-1383/") ||
-                        strstr(path, "/1052/");
+                        strstr(path, "/1052/") || strstr(path, "/1675/");
         assert(recent.check_tasks_word == (has_hash ? (x3 ? 0xaa0003e3u : 0xaa0003e2u) : 0u));
         for (size_t probe : {recent.recommend_max, recent.check_tasks_changed}) {
             if (!probe) continue;
@@ -150,6 +150,13 @@ int main(int argc, char** argv) {
                         floating_why ? floating_why : "unknown");
                 return 1;
             }
+            const bool expanded = strstr(path, "/1675/");
+            assert(sites.mount_normal_word == (expanded ? 0x37200381u : 0x37200361u));
+            assert(sites.mount_normal_skip == sites.mount_normal + (expanded ? 0x70u : 0x6cu));
+            // Swap the two legal encodings: the destination must still be a valid join.
+            mem[sites.mount_normal] ^= 0xe0;
+            assert(!ResolvePadDock(Arm64DartEntryIndex(im), &why, &floating_why));
+            mem[sites.mount_normal] ^= 0xe0;
             const auto& b = sites.floating;
             assert((b.dc_slot_word & 0xffc003ffu) == 0xf9400210u);
             assert(b.hr_field_word == 0xb84d7210u || b.hr_field_word == 0xb84d3210u);

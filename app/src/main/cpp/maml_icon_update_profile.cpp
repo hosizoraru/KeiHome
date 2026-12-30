@@ -89,7 +89,6 @@ bool usesReplacement(const IconHighlightImage& image, size_t e) {
 
 bool snapshotGetter(const IconHighlightImage& image, size_t get) {
     // Find MamlIconSnapshotCache.get via its lookup and null-miss tail.
-    if (get < 0x248 + 0x5c) return false;
     const auto key = DecodeBranch26(image, get + 0x1c);
     if (!key || ReadWord(image, key+0x18) != 0x6b16007f ||
         ReadWord(image, key+0x1c) != 0x54000240 || ReadWord(image, key+0x20) != 0xb8407061 ||
@@ -106,7 +105,7 @@ bool snapshotGetter(const IconHighlightImage& image, size_t get) {
         DecodeBranch26(image, get+0x3c);
 }
 
-bool coverSite(const IconHighlightImage& image, size_t read) {
+bool coverSite(const IconHighlightImage& image, size_t read, size_t get) {
     // Keep the lazy cache initialization and all widget checks. Skip only the
     // pure lookup and the unmounted RawImage, never the live child.
     const auto w = [&](size_t at) { return ReadWord(image, read + at); };
@@ -115,26 +114,28 @@ bool coverSite(const IconHighlightImage& image, size_t read) {
         ReadWord(image, read - 0x58) != 0x8b1c8063 ||
         ReadWord(image, read - 0x54) != 0xf81f03a3 ||
         ReadWord(image, read - 8) != 0xaa0303e2 || ReadWord(image, read - 4) != 0xaa0403e3 ||
-        DecodeBranch26(image, read) != read+0x248 ||
+        DecodeBranch26(image, read) != get ||
         !DecodeBranch26(image, read+0x30) || !DecodeBranch26(image, read+0x104) ||
         (w(0x118) & 0xffc003ff) != 0xf9400360) return false;
     if (!DecodePoolPair(image, read+0xac) || !DecodePoolPair(image, read+0xb8) ||
         !DecodePoolPair(image, read+0xc4) || !DecodePoolPair(image, read+0xdc)) return false;
+    // All three forward branches cross the same pool expansion as the getter.
+    const uint32_t shift = get - read == 0x24c ? 0x20 : 0;
     // RawImage construction, stored child, replacement, visibility,
     // and all six false maintain flags.
     return w(4) == 0xaa0003e1 && w(8) == 0xf85f83a0 && w(12) == 0xf81e03a1 &&
         w(0x10) == 0xb840b002 && w(0x14) == 0x8b1c8042 && w(0x18) == 0x6b16005f &&
-        w(0x1c) == 0x54000fc0 && w(0x20) == 0xfc40b040 && w(0x24) == 0xfc1b83a0 &&
+        w(0x1c) == 0x54000fc0 + shift && w(0x20) == 0xfc40b040 && w(0x24) == 0xfc1b83a0 &&
         w(0x28) == 0xfc413041 && w(0x2c) == 0xfc1c03a1 && w(0x34) == 0xaa0003e1 &&
         w(0x38) == 0xf85e03a0 && w(0x3c) == 0xf81f83a1 && w(0x40) == 0xb800b020 &&
         // The only work between the lookup and wrapper allocation is
         // boxing two dimensions and assigning the RawImage properties.
         w(0x44) == 0xfc5b83a0 && w(0x48) == 0xa9460b40 && w(0x4c) == 0x91004000 &&
-        w(0x50) == 0xeb00005f && w(0x54) == 0x54000e29 && w(0x58) == 0xf9003340 &&
+        w(0x50) == 0xeb00005f && w(0x54) == 0x54000e29 + shift && w(0x58) == 0xf9003340 &&
         w(0x5c) == 0xd1003c00 && w(0x60) == 0xd29c2b82 && w(0x64) == 0xf2a00062 &&
         w(0x68) == 0xf81ff002 && w(0x6c) == 0xfc007000 && w(0x70) == 0xb8013020 &&
         w(0x74) == 0xfc5c03a0 && w(0x78) == 0xa9460b40 && w(0x7c) == 0x91004000 &&
-        w(0x80) == 0xeb00005f && w(0x84) == 0x54000d69 && w(0x88) == 0xf9003340 &&
+        w(0x80) == 0xeb00005f && w(0x84) == 0x54000d69 + shift && w(0x88) == 0xf9003340 &&
         w(0x8c) == 0xd1003c00 && w(0x90) == 0xd29c2b82 && w(0x94) == 0xf2a00062 &&
         w(0x98) == 0xf81ff002 && w(0x9c) == 0xfc007000 && w(0xa0) == 0xb8017020 &&
         w(0xa4) == 0x1e6e1000 && w(0xa8) == 0xfc01b020 && w(0xb4) == 0xb805b020 &&
@@ -159,10 +160,12 @@ MamlIconUpdate ResolveMamlIconUpdate(const Arm64DartEntryIndex& image) {
         if (first != 0xa9bf79fd || ReadWord(image, e+4) != 0xaa0f03fd) return true;
         const auto w = [&](size_t at) { return ReadWord(image, e + at); };
         if (w(8) == 0xd100c1ef && usesReplacement(image, e)) ++visibility;
-        if (w(8) == 0xd10041ef && w(12) == 0xaa0103e5 && snapshotGetter(image, e) &&
-            coverSite(image, e-0x248)) {
-            ++getters;
-            cover = e-0x248;
+        if (w(8) == 0xd10041ef && w(12) == 0xaa0103e5 && snapshotGetter(image, e)) {
+            for (size_t delta = 0x248; delta <= 0x24c; delta += 4) {
+                if (e < delta + 0x5c || !coverSite(image, e-delta, e)) continue;
+                ++getters;
+                cover = e-delta;
+            }
         }
         if (w(8) != 0xd10041ef || w(0x14) != 0xaa0203e3 || w(0x58) != 0xf85f83a3 ||
             w(0x70) != 0x54000120 || w(0x90) != 0xd63f0120 ||

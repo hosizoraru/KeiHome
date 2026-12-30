@@ -48,6 +48,14 @@ int main(int argc, char** argv) {
         }
         assert(s && !s.copiesWidgetFields);
         assert(bool(s.cover) == (path.find("/7722/") == std::string::npos));
+        if (path.find("/1675/") != std::string::npos) {
+            for (size_t delta : {0, 0x1c, 0x54, 0x84, 0x140}) {
+                bytes[s.cover + 8 + delta] ^= 0x20;
+                const auto changed = resolve(bytes);
+                assert(changed && !changed.cover);
+                bytes[s.cover + 8 + delta] ^= 0x20;
+            }
+        }
         if (path.find("/7722/") != std::string::npos) {
             assert(s.proxyCall == 0x1352ee4 && s.timerLoad == 0xb843b030);
             older = true;

@@ -24,6 +24,21 @@ int main(int argc, char** argv) {
         const auto fallback = resolve(b, false);
         assert(s.folder == fallback.folder && s.drawer == fallback.drawer && s.drawerIdle == fallback.drawerIdle);
         printf("%s folder=%zx drawer=%zx\n", argv[i], s.folder, s.drawer);
+        if (strstr(argv[i], "/1675/")) {
+            const uint32_t anchor[] = {0x540000a1, 0xb8423041, 0x8b1c8021,
+                                       0xaa0103e9, 0x14000002, 0xaa0103e9};
+            size_t hits = 0;
+            for (size_t pc = 0x488; pc + sizeof(anchor) <= b.size(); pc += 4) {
+                if (memcmp(b.data() + pc, anchor, sizeof(anchor))) continue;
+                b[pc + 5] ^= 0x40;
+                const auto changed = resolve(b, true);
+                b[pc + 5] ^= 0x40;
+                if (changed.drawerIdle) continue;
+                assert(changed.folder == s.folder && changed.drawer == s.drawer);
+                ++hits;
+            }
+            assert(hits == 1);
+        }
         if (strstr(argv[i], "/1029/")) {
             // The tag and optional cache key are distinct fields.
             constexpr size_t tagLoad = 0x13e3b84 + 0x488;
@@ -34,7 +49,7 @@ int main(int argc, char** argv) {
             b[tagLoad + 1] ^= 0x40;
         }
         if (strstr(argv[i], "/1029/") || strstr(argv[i], "/1036/") || strstr(argv[i], "/0343/") ||
-            strstr(argv[i], "/0344/") || strstr(argv[i], "/1052/")) {
+            strstr(argv[i], "/0344/") || strstr(argv[i], "/1052/") || strstr(argv[i], "/1675/")) {
             assert(s.folder && s.drawer && s.drawerIdle);
             for (size_t delta : {0, 4, 8}) {
                 b[s.drawerIdle + delta] ^= 1;

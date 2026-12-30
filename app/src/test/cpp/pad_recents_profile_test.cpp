@@ -3,6 +3,7 @@
 // overlap checks against ResolvePadDock, and fail-closed negative inputs.
 #include "pad_dock.h"
 #include "pad_recents.h"
+#include "arm64_aot_analyzer.h"
 
 #include <assert.h>
 #include <stdint.h>
@@ -130,6 +131,21 @@ int main(int argc, char** argv) {
             continue;
         }
 
+        if (strstr(path, "/1675/")) {
+            assert(sites.branch_count == 59 && sites.store_count == 3);
+            const auto& gate = sites.branches[7];
+            assert(gate.word == 0x37200481 && gate.target == gate.site + 0x90);
+            const size_t allocator = kh::arm64::DecodeBranch26(im, gate.site + 0x58);
+            assert(allocator);
+            mem[allocator + 1] ^= 0x20;
+            assert(!ResolvePadRecents(Arm64DartEntryIndex(im), &why));
+            mem[allocator + 1] ^= 0x20;
+            for (size_t delta : {0x58, 0x64, 0x74, 0x80, 0x8c, 0x90}) {
+                mem[gate.site + delta] ^= 1;
+                assert(!ResolvePadRecents(Arm64DartEntryIndex(im), &why));
+                mem[gate.site + delta] ^= 1;
+            }
+        }
         // Collect all patched instruction addresses and ensure zero duplicates.
         std::unordered_set<size_t> pr_sites;
         auto add_unique = [&](size_t addr, const char* label) {

@@ -44,6 +44,11 @@ def audit(library, debug):
     instruction('WidgetPackageGetter', 36, 'ldur', 'w2, [x1, #0xc3]')
     instruction('IconBuild', 68, 'bl', f'#{fixture.roles["PackageGetter"][0]:#x}')
     instruction('IconBuild', 76, 'stur', 'w0, [x2, #0x17]')
+    if 'AppIconBuild' in code:
+        for role, offset, base in [('AppIconBuild', 0xf0, 'x2'), ('PairSubIcon', 0x24, 'x0')]:
+            instruction(role, offset, 'ldur', f'w1, [{base}, #0xc3]')
+            instruction(role, offset + 4, 'add', 'x1, x1, x28, lsl #32')
+            instruction(role, offset + 8, 'bl', f'#{fixture.roles["Should"][0]:#x}')
     if 'DeleteIcon' in code:
         instruction('DeleteIcon', 0x38, 'ldur', 'w1, [x0, #0xc3]')
         instruction('DeleteIcon', 0x3c, 'add', 'x1, x1, x28, lsl #32')
@@ -131,9 +136,12 @@ def audit(library, debug):
     typ = pool_pair('Should', 44)
     assert pool_pair('Update', 44) == pool_pair('Init', 76) == typ
     assert len({callback, initializer, factory, typ}) == 4
+    should_count = 2
+    if cache_path:
+        should_count = 3 + sum(role in code for role in ('DeleteIcon', 'AppIconBuild', 'PairSubIcon'))
     for role in ('Has', 'Should', 'Update', 'Resource'):
         incoming = fixture.incoming[fixture.roles[role][0]]
-        count = {'Has': 2, 'Should': 3 + int('DeleteIcon' in code) if cache_path else 2, 'Update': 2,
+        count = {'Has': 2, 'Should': should_count, 'Update': 2,
                  'Resource': 1 if cache_path else 2}[role]
         assert len(incoming) == count and all(link for _, link in incoming)
         observed = {op.address for body in code.values() for op in body

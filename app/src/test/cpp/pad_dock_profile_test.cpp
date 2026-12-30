@@ -123,7 +123,7 @@ int main(int argc, char** argv) {
         const bool has_hash = !strstr(path, "/7722/") && !strstr(path, "/pad-5490/");
         assert((recent.check_tasks_changed != 0u) == has_hash);
         const bool x3 = strstr(path, "/1029/") || strstr(path, "/1032/") ||
-                        strstr(path, "/1036/") || strstr(path, "/1383/") ||
+                        strstr(path, "/1036/") || strstr(path, "/1383/") || strstr(path, "/poco-1383/") ||
                         strstr(path, "/1052/");
         assert(recent.check_tasks_word == (has_hash ? (x3 ? 0xaa0003e3u : 0xaa0003e2u) : 0u));
         for (size_t probe : {recent.recommend_max, recent.check_tasks_changed}) {

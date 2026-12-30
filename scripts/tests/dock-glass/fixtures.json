@@ -100,6 +100,12 @@
     "outer": "0x138cbc0",
     "phone_size": "0x3a0"
   },
+  "poco-1383": {
+    "theme_child": true,
+    "inner": "0x14416d8",
+    "outer": "0x1440e8c",
+    "phone_size": "0x48c"
+  },
   "1052": {
     "theme_child": true,
     "inner": "0x13d43ec",

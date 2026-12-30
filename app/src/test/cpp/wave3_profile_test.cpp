@@ -80,7 +80,7 @@ void CheckOptions() {
 }
 
 void VerifyFixture(const char* path) {
-    const bool expect_maml = strstr(path, "/1383/") != nullptr;
+    const bool expect_maml = strstr(path, "/1383/") || strstr(path, "/poco-1383/");
     LoadedElf elf = LoadElf(path);
     const Arm64DartEntryIndex idx(elf.View());
 

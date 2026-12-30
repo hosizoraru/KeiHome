@@ -21,7 +21,7 @@ def check_folder(resolve, image, range_type, path, payload):
     admitted = matches()
     # This is the fixture oracle, independent of the production resolver.
     short = path.parent.name in {
-        "poco-0330", "poco-0338", "poco-0339", "poco-0343", "poco-0344", "poco-0346",
+        "poco-0330", "poco-0338", "poco-0339", "poco-0343", "poco-0344", "poco-0346", "poco-1383",
     }
     assert admitted == (short or path.parent.name in {
         "9209", "9226", "9239", "9248", "9258", "9259", "9261", "9263", "0308", "0311", "0330", "0338", "0339", "0343", "1029", "1032", "1036", "1383", "0344", "1052",
@@ -33,26 +33,39 @@ def check_folder(resolve, image, range_type, path, payload):
     background = bg_entry + 112
     assert profile.build == build
     assert profile.background == (0 if short else background)
-    # On short POCO 03xx builds, +112 is the delegate call to adjacent _getResourceName (entry + 264),
-    # and +264+76 is _getResourceName's mov x17, #folderField load. Tampering any of them must reject.
-    tamper_sites = (build, background, bg_entry + 264 + 76) if short else (build, background)
-    for site in tamper_sites:
+    mutations = {build: 0xd503201f, background: 0xd503201f}
+    if short:
+        resource = image.syms["FolderBackgroundWidget._getResourceName"][0][0]
+        mutations[resource + 76] = 0xd503201f
+        mutations[resource + 120] = profile.default_load
+        if path.parent.name == "poco-1383":
+            assert profile.folder_field == 0x107 and profile.default_load == 0xb84f3001
+            poco = image.syms["FolderBackgroundWidget.isPocoDefaultTheme"][0][0]
+            scale = image.syms["FolderBackgroundWidget.scalePocoTheme1x1Layer"][0][0]
+            theme = image.syms["FolderBackgroundWidget._buildThemeBackgroundWidget"][0][0]
+            getter = image.syms["DeviceConfig.isUseDefaultFolderIcon"][0][0]
+            for site in (resource, resource + 72, poco + 84, scale + 36, scale + 48, theme + 76,
+                         bg_entry + 204, bg_entry + 288, bg_entry + 296):
+                mutations[site] = 0xd503201f
+            mutations[getter + 28] = 0xd2800011  # zero policy field must reject
+            mutations[resource + 76] = 0xd2800011 | (((profile.default_load >> 12) & 0x1ff) << 5)
+            mutations[bg_entry + 252] = profile.default_load
+            mutations[resource + 256] = profile.default_load
+            # Positive field relocation proof: shifting policy field updates profile dynamically.
+            saved_field = image.mapped[getter + 28:getter + 32]
+            struct.pack_into("<I", image.mapped, getter + 28, 0xd2800011 | (0x10b << 5))
+            try:
+                assert matches() and profile.folder_field == 0x10b
+            finally:
+                image.mapped[getter + 28:getter + 32] = saved_field
+            assert matches() and profile.folder_field == 0x107
+    for site, replacement in mutations.items():
         saved = image.mapped[site:site + 4]
-        struct.pack_into("<I", image.mapped, site, 0xd503201f)
+        struct.pack_into("<I", image.mapped, site, replacement)
         try:
-            assert not matches()
+            assert not matches() and not any(bytes(profile)), hex(site)
         finally:
             image.mapped[site:site + 4] = saved
-        assert matches()
-    if short:
-        # Injecting defaultIconLoad into the POCO delegate must also fail closed.
-        probe = bg_entry + 264 + 120
-        saved = image.mapped[probe:probe + 4]
-        struct.pack_into("<I", image.mapped, probe, profile.default_load)
-        try:
-            assert not matches()
-        finally:
-            image.mapped[probe:probe + 4] = saved
         assert matches()
     if payload:
         execute_bridge(profile, payload)

@@ -28,7 +28,7 @@
     <string name="desktop_perf_background">バックグラウンド処理</string>
     <string name="desktop_perf_background_summary">テーマのデータを共有し、アニメーション中の処理負荷を軽減します</string>
     <string name="desktop_perf_visibility">表示時に更新</string>
-    <string name="desktop_perf_visibility_summary">ドロワーのアイコンとカルーセルカードを表示中だけ更新します</string>
+    <string name="desktop_perf_visibility_summary">画面外の動的ビュー、ドロワーアイコン、カルーセルカードを表示中だけ更新します</string>
     <string name="desktop_perf_transitions">切り替え効果の簡略化</string>
     <string name="desktop_perf_transitions_summary">ぼかしの処理を減らします。フォルダーやドロワーのぼかしが段階的に変化します</string>
     <string name="desktop_perf_group_status">現在の状態</string>
@@ -61,8 +61,8 @@
 
     <string name="desktop_perf_entry_bottlenecks_title">ホーム画面の課題とスイッチ対応表</string>
     <string name="desktop_perf_entry_bottlenecks_summary">各設定の対象と表示への影響を確認</string>
-    <string name="desktop_perf_entry_builtin_title">内蔵ホットパス最適化と既定オフ方針</string>
-    <string name="desktop_perf_entry_builtin_summary">C++ / Xposed 最適化は自動有効、この画面のスイッチは既定オフ</string>
+    <string name="desktop_perf_entry_builtin_title">内蔵ホットパス最適化と既定方針</string>
+    <string name="desktop_perf_entry_builtin_summary">コア最適化は自動有効、画面外の動的ビュー更新停止のみ既定オン</string>
 
     <string name="desktop_perf_sheet_title">パフォーマンス診断</string>
     <string name="desktop_perf_sheet_tab_issues">課題とスイッチ</string>
@@ -72,7 +72,7 @@
     <string name="desktop_perf_sheet_builtin_heading">KeiHome 内蔵ホットパス最適化</string>
     <string name="desktop_perf_sheet_builtin_lead">以下の最適化は設定不要で常時自動有効です：</string>
     <string name="desktop_perf_sheet_builtin_points">madvise 保護ページの O(1) 高速除外とログ間引き。\nMonet 無効時のゼロアトミック早期終了と Object.== バリア削減。\nfstat のみの MAML キャッシュヒットとスレッドローカル UI 判定。\nSystemUI アイコン O(1) バインド、インラインガード、ジェスチャーバー判定・lstat SHA-256 キャッシュ。</string>
-    <string name="desktop_perf_sheet_default_policy">互換性重視のため、この画面の任意スイッチはすべて既定でオフです。必要に応じて個別に有効化できます。</string>
+    <string name="desktop_perf_sheet_default_policy">互換性を重視し、「画面外の動的ビュー更新を一時停止」（既定でオン、いつでもオフ可能）を除き、この画面の任意スイッチは既定でオフです。</string>
 
     <string name="desktop_perf_sheet_runtime_heading">現在のランチャー状態</string>
     <string name="desktop_perf_sheet_launcher_version">ランチャー版: %1$s</string>
@@ -131,4 +131,15 @@
     <string name="desktop_perf_carousel_idle_help">おすすめウィジェットで非表示のカードの再描画を減らします。初回読み込みを確認するにはホームを再起動してください。ウィジェットを移動すると、ホームがカードを再構築するまでシステム標準の動作に戻ります。</string>
     <string name="desktop_perf_carousel_idle_unavailable">このホームはページの表示状態に応じたカードの更新に対応していません。</string>
     <string name="desktop_perf_sheet_cap_carousel_idle">カルーセルカード · %1$s</string>
+    <string name="desktop_perf_pill_maml_ticker_idle">画面外リフレッシュ</string>
+    <string name="desktop_perf_maml_ticker_idle_title">画面外の動的ビュー更新を一時停止</string>
+    <string name="desktop_perf_maml_ticker_idle_summary">既定でオン。画面外の動的ビューによる空フレーム要求を止め、静止時の 60 Hz 固定を防ぎます。</string>
+    <string name="desktop_perf_maml_ticker_idle_help">別ページなど画面外にある動的ビューは、再描画レイヤーが切り離された後も毎フレーム更新を要求し続け、ホーム画面の空回りと静止時のリフレッシュレート低下阻害を引き起こすことがあります。\n\n有効にすると、画面外かつ未接続と確認できたビューのみ次回フレーム予約を一時停止し、再び表示されて初回描画された瞬間に標準フレームレートへ復帰します。表示中のアニメーションや時計・切り替え効果には影響しません。オフにしても即座に標準動作へ戻り、一時停止中だったビューも表示時に自動復帰します。</string>
+    <string name="desktop_perf_maml_ticker_idle_restart">ホーム画面を再起動して新版モジュールを読み込んでください</string>
+    <string name="desktop_perf_maml_ticker_idle_unavailable">このホームバージョンは画面外の動的ビュー更新制御に対応していません。</string>
+    <string name="desktop_perf_sheet_cap_maml_ticker_idle">画面外リフレッシュ · %1$s</string>
+    <string name="desktop_perf_issue_maml_ticker_idle_title">画面外の動的ビューによる静止時 60 Hz 固定</string>
+    <string name="desktop_perf_issue_maml_ticker_idle_problem">課題: 画面外にある MAML 動的ビューがレイヤー分離後も毎フレーム更新を予約し続け、空描画と静止時の低リフレッシュレート移行阻害を招きます。</string>
+    <string name="desktop_perf_issue_maml_ticker_idle_toggle">対応スイッチ: 画面外の動的ビュー更新を一時停止（既定でオン）</string>
+    <string name="desktop_perf_issue_maml_ticker_idle_effect">有効化後の効果: 画面外かつ未接続と確認できたビューのみ次回予約を止め、再表示時の初回描画で即座に復帰します。</string>
 </resources>

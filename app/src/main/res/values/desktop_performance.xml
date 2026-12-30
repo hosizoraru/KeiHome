@@ -28,7 +28,7 @@
     <string name="desktop_perf_background">Background tasks</string>
     <string name="desktop_perf_background_summary">Share theme data and reduce contention during animations</string>
     <string name="desktop_perf_visibility">Refresh on demand</string>
-    <string name="desktop_perf_visibility_summary">Update drawer icons and carousel cards only when visible</string>
+    <string name="desktop_perf_visibility_summary">Update offscreen MAML views, drawer icons, and carousel cards only when visible</string>
     <string name="desktop_perf_transitions">Simpler transitions</string>
     <string name="desktop_perf_transitions_summary">Reduce blur processing at the cost of less gradual folder and drawer transitions</string>
     <string name="desktop_perf_group_status">Current status</string>
@@ -61,8 +61,8 @@
 
     <string name="desktop_perf_entry_bottlenecks_title">Launcher bottlenecks &amp; toggle guide</string>
     <string name="desktop_perf_entry_bottlenecks_summary">Review performance options and their visual trade-offs</string>
-    <string name="desktop_perf_entry_builtin_title">Built-in hot paths &amp; default-off policy</string>
-    <string name="desktop_perf_entry_builtin_summary">C++ &amp; Xposed optimizations stay active; page toggles default off</string>
+    <string name="desktop_perf_entry_builtin_title">Built-in hot paths &amp; default policy</string>
+    <string name="desktop_perf_entry_builtin_summary">Core optimizations stay active; optional toggles default off except offscreen MAML refresh</string>
 
     <string name="desktop_perf_sheet_title">Performance diagnostics</string>
     <string name="desktop_perf_sheet_tab_issues">Bottlenecks</string>
@@ -72,7 +72,7 @@
     <string name="desktop_perf_sheet_builtin_heading">Built-in KeiHome hot-path optimizations</string>
     <string name="desktop_perf_sheet_builtin_lead">Active automatically with no extra toggle required:</string>
     <string name="desktop_perf_sheet_builtin_points">O(1) madvise hook-page bounding-box fast-reject and throttled logging.\nZero-atomic Monet disabled fast-exit and reduced Object.== acquire barriers.\nfstat-only MAML cache hits and thread-local launcher UI checks.\nO(1) SystemUI icon bindings, inline hook guards, cached gesture-handle glass checks, and lstat SHA-256 theme caching.</string>
-    <string name="desktop_perf_sheet_default_policy">All toggles on this page default to off for conservative compatibility across launcher builds and can be enabled individually.</string>
+    <string name="desktop_perf_sheet_default_policy">For conservative compatibility across launcher builds, optional toggles on this page default to off—except Pause offscreen MAML refresh, which defaults to on and can be turned off at any time.</string>
 
     <string name="desktop_perf_sheet_runtime_heading">Current launcher runtime</string>
     <string name="desktop_perf_sheet_launcher_version">Launcher build: %1$s</string>
@@ -131,4 +131,15 @@
     <string name="desktop_perf_carousel_idle_unavailable">This launcher does not support page-aware carousel updates.</string>
     <string name="desktop_perf_sheet_cap_drawer_idle">Drawer icons · %1$s</string>
     <string name="desktop_perf_sheet_cap_carousel_idle">Carousel cards · %1$s</string>
+    <string name="desktop_perf_pill_maml_ticker_idle">Offscreen refresh</string>
+    <string name="desktop_perf_maml_ticker_idle_title">Pause offscreen MAML refresh</string>
+    <string name="desktop_perf_maml_ticker_idle_summary">On by default. Stops offscreen MAML views from requesting empty frames and locking idle screens at 60 Hz.</string>
+    <string name="desktop_perf_maml_ticker_idle_help">Some offscreen MAML views (such as cards on other home pages) keep scheduling display-rate ticks even after their repaint layer detaches, keeping the launcher compositing and preventing idle refresh-rate drop.\n\nWhen enabled, KeiHome pauses the next recurring tick only while the view is proven offscreen and detached, and wakes it immediately on its first visible paint without affecting visible animations, clocks, or transitions. Turning it off takes effect immediately and still wakes any previously paused view once visible.</string>
+    <string name="desktop_perf_maml_ticker_idle_restart">Restart Home screen to load the updated native module</string>
+    <string name="desktop_perf_maml_ticker_idle_unavailable">This launcher build does not support offscreen MAML tick pausing.</string>
+    <string name="desktop_perf_sheet_cap_maml_ticker_idle">Offscreen refresh · %1$s</string>
+    <string name="desktop_perf_issue_maml_ticker_idle_title">Offscreen MAML views locking idle screens at 60 Hz</string>
+    <string name="desktop_perf_issue_maml_ticker_idle_problem">Problem: Offscreen MAML views keep requesting display-rate ticks after their repaint layer detaches, driving empty launcher frames and preventing idle refresh-rate drop.</string>
+    <string name="desktop_perf_issue_maml_ticker_idle_toggle">Matching toggle: Pause offscreen MAML refresh (On by default)</string>
+    <string name="desktop_perf_issue_maml_ticker_idle_effect">After enabling: Pauses recurring ticks only for proven detached offscreen views and wakes them immediately on first visible paint.</string>
 </resources>

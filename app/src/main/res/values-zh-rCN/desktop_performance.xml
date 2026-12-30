@@ -28,7 +28,7 @@
     <string name="desktop_perf_background">后台处理</string>
     <string name="desktop_perf_background_summary">共享主题资源，减少后台任务对桌面动画的干扰</string>
     <string name="desktop_perf_visibility">按需刷新</string>
-    <string name="desktop_perf_visibility_summary">仅在可见时刷新抽屉图标和轮播卡片</string>
+    <string name="desktop_perf_visibility_summary">按可见状态控制离屏动态组件、抽屉图标和轮播卡片刷新</string>
     <string name="desktop_perf_transitions">简化过渡</string>
     <string name="desktop_perf_transitions_summary">减少模糊计算，文件夹和抽屉的模糊变化可能不够连贯</string>
     <string name="desktop_perf_group_status">当前状态</string>
@@ -61,8 +61,8 @@
 
     <string name="desktop_perf_entry_bottlenecks_title">桌面瓶颈与开关对照</string>
     <string name="desktop_perf_entry_bottlenecks_summary">查看各项开销、适用场景和视觉取舍</string>
-    <string name="desktop_perf_entry_builtin_title">内置热路径与默认关闭说明</string>
-    <string name="desktop_perf_entry_builtin_summary">C++ 与 Xposed 核心优化已自动生效，本页开关默认关闭</string>
+    <string name="desktop_perf_entry_builtin_title">内置热路径与开关默认策略</string>
+    <string name="desktop_perf_entry_builtin_summary">核心优化自动生效，除离屏动态组件刷新外其余开关默认关闭</string>
 
     <string name="desktop_perf_sheet_title">桌面性能诊断</string>
     <string name="desktop_perf_sheet_tab_issues">瓶颈与开关</string>
@@ -72,7 +72,7 @@
     <string name="desktop_perf_sheet_builtin_heading">KeiHome 内置热路径优化</string>
     <string name="desktop_perf_sheet_builtin_lead">以下优化始终自动生效，无需手动开关：</string>
     <string name="desktop_perf_sheet_builtin_points">madvise 保护页 O(1) 包围盒快拒与限频日志。\nMonet 关闭态零原子快退，降低 Object.== 全局内存屏障。\nMAML 缓存命中免 readlink（仅 fstat）与线程本地 UI 判定。\nSystemUI 图标 O(1) 弱引用绑定、内联防重入守卫、手势条玻璃能力缓存及 lstat 主题 SHA-256 缓存。</string>
-    <string name="desktop_perf_sheet_default_policy">本页可选优化开关均默认关闭，以保持跨桌面版本的保守兼容，可按需逐项开启。</string>
+    <string name="desktop_perf_sheet_default_policy">为兼顾跨桌面版本兼容，除「暂停离屏动态组件刷新」默认开启（可随时关闭）外，本页其余可选开关均默认关闭，可按需逐项开启。</string>
 
     <string name="desktop_perf_sheet_runtime_heading">当前桌面运行状态</string>
     <string name="desktop_perf_sheet_launcher_version">系统桌面版本：%1$s</string>
@@ -131,4 +131,15 @@
     <string name="desktop_perf_carousel_idle_unavailable">当前桌面不支持按页面暂停轮播卡片。</string>
     <string name="desktop_perf_sheet_cap_drawer_idle">抽屉图标 · %1$s</string>
     <string name="desktop_perf_sheet_cap_carousel_idle">轮播卡片 · %1$s</string>
+    <string name="desktop_perf_pill_maml_ticker_idle">离屏刷新</string>
+    <string name="desktop_perf_maml_ticker_idle_title">暂停离屏动态组件刷新</string>
+    <string name="desktop_perf_maml_ticker_idle_summary">默认开启。离屏动态组件不再持续触发空帧，避免静止锁 60 Hz。</string>
+    <string name="desktop_perf_maml_ticker_idle_help">部分不在当前屏幕的动态组件（如其他桌面页中的卡片）在图层已脱离后仍会每帧请求刷新，导致桌面持续空转并阻止屏幕静止降频。\n\n开启后，仅当组件已离屏且图层脱离时暂停其下一帧调度；一旦划回可见并完成首次绘制，立即恢复原生帧率，不影响时钟、可见动效和切换过渡。关闭后即时恢复系统调度，且此前已暂停的组件在再次可见时仍会自动唤醒。</string>
+    <string name="desktop_perf_maml_ticker_idle_restart">重启系统桌面以加载新版模块</string>
+    <string name="desktop_perf_maml_ticker_idle_unavailable">当前系统桌面暂不支持离屏动态组件调度拦截。</string>
+    <string name="desktop_perf_sheet_cap_maml_ticker_idle">离屏刷新 · %1$s</string>
+    <string name="desktop_perf_issue_maml_ticker_idle_title">离屏动态组件持续触发 60 Hz 空帧</string>
+    <string name="desktop_perf_issue_maml_ticker_idle_problem">桌面问题：不在当前页的 MAML 动态组件在图层脱离后仍持续每帧预约刷新，导致主桌面与导航栏模糊持续空转，静止时无法降至低刷新率。</string>
+    <string name="desktop_perf_issue_maml_ticker_idle_toggle">对应开关：暂停离屏动态组件刷新（默认开启）</string>
+    <string name="desktop_perf_issue_maml_ticker_idle_effect">开启后优化：仅对已离屏且图层脱离的动态组件暂停续约下一帧，再次进入视野绘制时即刻唤醒，降低静止功耗并恢复低帧率降频。</string>
 </resources>

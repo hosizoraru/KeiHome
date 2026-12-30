@@ -301,6 +301,10 @@ class RuntimeStatusDashboardTest {
         0xFF or os.kei.hyper.home.status.LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING,
       ),
     )
+    assertEquals(
+      listOf(R.string.desktop_perf_pill_maml_ticker_idle),
+      launcherCapabilityLabelResIds(os.kei.hyper.home.status.LauncherRuntimeCapabilities.MAML_TICKER_IDLE),
+    )
   }
 
   @Test

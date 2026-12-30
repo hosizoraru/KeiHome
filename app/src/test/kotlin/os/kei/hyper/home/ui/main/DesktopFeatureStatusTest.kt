@@ -312,7 +312,8 @@ class DesktopFeatureStatusTest {
       report.copy(launcherCapabilities = null),
       report.copy(launcherPid = null, launcherStartTicks = null),
       report.copy(launcherCapabilities = 0, launcherPid = null, launcherStartTicks = null),
-      report.copy(launcherCapabilities = -2), report.copy(launcherCapabilities = 64),
+      report.copy(launcherCapabilities = LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE),
+      report.copy(launcherCapabilities = 64),
     )) {
       val state = runtime.copy(report = observation.copy(launcherLabelMode = null,
         dockGlassEnabled = null, launcherGlassAvailable = false, launcherGlassStyle = null))
@@ -1053,6 +1054,66 @@ class DesktopFeatureStatusTest {
     assertEquals(
       AppearanceGroupStatus.READY,
       appearanceGroupStatus(listOf(DesktopFeatureStatus.ACCEPTED, DesktopFeatureStatus.UNAVAILABLE)),
+    )
+  }
+
+  @Test fun mamlTickerIdleStatusFollowsCapabilityAckAndRestart() {
+    val defaultSaved = LauncherPerformanceUiState(
+      saved = os.kei.hyper.home.data.LauncherPerformanceChoice(),
+    )
+    val supportedReport = report.copy(
+      launcherCapabilities = LauncherRuntimeCapabilities.KNOWN,
+      launcherMamlTickerIdleEnabled = true,
+    )
+    assertEquals(
+      DesktopFeatureStatus.ACCEPTED,
+      desktopMamlTickerIdleStatus(defaultSaved, runtime.copy(report = supportedReport), inScope = true, now, version),
+    )
+    assertEquals(
+      DesktopFeatureStatus.PENDING,
+      desktopMamlTickerIdleStatus(
+        defaultSaved,
+        runtime.copy(report = supportedReport.copy(launcherMamlTickerIdleEnabled = false)),
+        inScope = true,
+        now,
+        version,
+      ),
+    )
+    val disabledSaved = LauncherPerformanceUiState(
+      saved = os.kei.hyper.home.data.LauncherPerformanceChoice(mamlTickerIdle = false),
+    )
+    assertEquals(
+      DesktopFeatureStatus.ACCEPTED,
+      desktopMamlTickerIdleStatus(
+        disabledSaved,
+        runtime.copy(report = supportedReport.copy(launcherMamlTickerIdleEnabled = false)),
+        inScope = true,
+        now,
+        version,
+      ),
+    )
+    val unsupportedCaps = LauncherRuntimeCapabilities.KNOWN and LauncherRuntimeCapabilities.MAML_TICKER_IDLE.inv()
+    assertEquals(
+      DesktopFeatureStatus.UNAVAILABLE,
+      desktopMamlTickerIdleStatus(
+        defaultSaved,
+        runtime.copy(report = supportedReport.copy(launcherCapabilities = unsupportedCaps, launcherMamlTickerIdleEnabled = null)),
+        inScope = true,
+        now,
+        version,
+        launcherNeedsRestart = false,
+      ),
+    )
+    assertEquals(
+      DesktopFeatureStatus.RESTART_REQUIRED,
+      desktopMamlTickerIdleStatus(
+        defaultSaved,
+        runtime.copy(report = supportedReport.copy(launcherCapabilities = unsupportedCaps, launcherMamlTickerIdleEnabled = null)),
+        inScope = true,
+        now,
+        version,
+        launcherNeedsRestart = true,
+      ),
     )
   }
 }

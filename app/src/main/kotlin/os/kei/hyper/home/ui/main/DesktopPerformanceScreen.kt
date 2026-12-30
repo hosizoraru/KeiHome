@@ -147,6 +147,7 @@ internal fun DesktopPerformanceContent(
   val drawerBlurSupported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.DRAWER_BLUR)
   val drawerIdleSupported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.DRAWER_IDLE)
   val carouselIdleSupported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.CAROUSEL_IDLE)
+  val mamlTickerIdleSupported = desktopCapability(runtime, now, version, LauncherRuntimeCapabilities.MAML_TICKER_IDLE)
   val launcherNeedsRestart = launcherNeedsRestartAfterUpdate(
     launcherStartTicks = report?.launcherStartTicks,
     ticksPerSecond = ticksPerSecond,
@@ -198,6 +199,12 @@ internal fun DesktopPerformanceContent(
     effectiveChoice.carouselIdle,
     refreshes[5],
   )
+  val mamlTickerIdleStatus = rememberDesktopOperationStatus(
+    if (framework.readFailed) DesktopFeatureStatus.READ_FAILED
+    else desktopMamlTickerIdleStatus(state, runtime, inScope, now, version, scopeChecking, launcherNeedsRestart),
+    effectiveChoice.mamlTickerIdle,
+    refreshes[5],
+  )
   val options = listOf(
     PerformanceOption(
       PerformancePage.BACKGROUND, "maml-share", R.string.desktop_perf_pill_share,
@@ -226,6 +233,15 @@ internal fun DesktopPerformanceContent(
       R.string.desktop_perf_issue_bg_prio_title, R.string.desktop_perf_issue_bg_prio_problem,
       R.string.desktop_perf_issue_bg_prio_toggle, R.string.desktop_perf_issue_bg_prio_effect,
     ) { effectiveChoice.copy(bgThreadPriority = it) },
+    PerformanceOption(
+      PerformancePage.VISIBILITY, "maml-ticker-idle", R.string.desktop_perf_pill_maml_ticker_idle,
+      R.string.desktop_perf_maml_ticker_idle_title, R.string.desktop_perf_maml_ticker_idle_summary,
+      R.string.desktop_perf_maml_ticker_idle_help, R.string.desktop_perf_maml_ticker_idle_restart,
+      R.string.desktop_perf_maml_ticker_idle_unavailable, mamlTickerIdleSupported, mamlTickerIdleStatus,
+      effectiveChoice.mamlTickerIdle, R.string.desktop_perf_sheet_cap_maml_ticker_idle,
+      R.string.desktop_perf_issue_maml_ticker_idle_title, R.string.desktop_perf_issue_maml_ticker_idle_problem,
+      R.string.desktop_perf_issue_maml_ticker_idle_toggle, R.string.desktop_perf_issue_maml_ticker_idle_effect,
+    ) { effectiveChoice.copy(mamlTickerIdle = it) },
     PerformanceOption(
       PerformancePage.VISIBILITY, "drawer-idle", R.string.desktop_perf_pill_drawer_idle,
       R.string.desktop_perf_drawer_idle_title, R.string.desktop_perf_drawer_idle_summary,
@@ -897,7 +913,15 @@ private fun nativeIssuePillText(status: DesktopFeatureStatus, enabled: Boolean):
     DesktopFeatureStatus.UNAVAILABLE -> R.string.desktop_status_unavailable
     DesktopFeatureStatus.ACCEPTED -> if (enabled) R.string.desktop_perf_pill_on else R.string.desktop_perf_pill_off
     DesktopFeatureStatus.PENDING, DesktopFeatureStatus.SAVING -> R.string.launcher_glass_pending
-    else -> if (enabled) R.string.desktop_perf_pill_on else R.string.desktop_perf_pill_off
+    DesktopFeatureStatus.OUT_OF_SCOPE -> R.string.desktop_status_not_ready
+    DesktopFeatureStatus.LOADING -> R.string.theme_effects_loading
+    DesktopFeatureStatus.CHECKING -> R.string.desktop_status_checking
+    DesktopFeatureStatus.ERROR -> R.string.desktop_status_error
+    DesktopFeatureStatus.READ_FAILED -> R.string.desktop_status_read_failed
+    DesktopFeatureStatus.TIMED_OUT -> R.string.desktop_status_timeout
+    DesktopFeatureStatus.UNKNOWN,
+    DesktopFeatureStatus.LAYOUT_UNAVAILABLE,
+    DesktopFeatureStatus.HORIZONTAL_PADDING_UNAVAILABLE -> R.string.desktop_status_unknown
   },
 )
 

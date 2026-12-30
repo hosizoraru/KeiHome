@@ -155,6 +155,12 @@ int main(int argc, char** argv) {
             assert(b.hr_field_word == 0xb84d7210u || b.hr_field_word == 0xb84d3210u);
             assert(b.rx_val_word == 0xb8413210u && b.rot_field_word == 0xb8447210u);
             assert(b.tracker_field_word == 0xb8417210u && b.dims_field_word == 0xb8427210u);
+            assert(b.HasIdleGuard());
+            assert((b.lmc_slot_word & 0xffc003ffu) == 0xf9400210u);
+            assert(b.laptop_field_word == 0xb847b210u || b.laptop_field_word == 0xb8477210u ||
+                   b.laptop_field_word == 0xb8473210u || b.laptop_field_word == 0xb846f210u);
+            assert(b.draw_fv_field_word == 0xb846b210u || b.draw_fv_field_word == 0xb845f210u);
+            assert(b.set_alpha_word == 0xfc5f83a0u || b.set_alpha_word == 0xfc5d03a0u);
             // Verify zero patch-site overlap among all resolved Phase A + Phase B sites.
             std::vector<size_t> all = {
                 sites.ctrl_to, sites.compute_show, sites.show_normal, sites.dispatch_tbnz,
@@ -172,9 +178,11 @@ int main(int argc, char** argv) {
                 sites.floating.dock_exists, sites.floating.has_floating, sites.floating.track_anim,
                 sites.floating.qs_horiz, sites.floating.qs_set, sites.floating.dock_gest,
                 sites.floating.tap_down, sites.floating.start_gest,
+                sites.floating.create_win_hidden, sites.floating.close_win_hidden,
+                sites.floating.set_alpha_hidden, sites.floating.draw_frame_hidden,
             };
             size_t phase_a_n = 31u;
-            size_t phase_b_n = 13u;
+            size_t phase_b_n = 17u;
             assert(sites.recommend_max == recent.recommend_max);
             assert(sites.check_tasks_changed == recent.check_tasks_changed);
             assert(sites.check_tasks_word == recent.check_tasks_word);
@@ -236,6 +244,31 @@ int main(int argc, char** argv) {
                 assert(partial);
                 assert(!partial.floating);
                 assert(bad_fwhy != nullptr);
+                memcpy(mem.data() + probe, &saved, 4);
+            }
+            // Corrupting any optional B16..B19 idle-guard site must atomically fail-close ONLY
+            // the idle-guard subgroup while keeping both Phase A and Phase B (B1..B15) valid.
+            for (size_t probe : {sites.floating.create_win_hidden,
+                                 sites.floating.close_win_hidden,
+                                 sites.floating.set_alpha_hidden,
+                                 sites.floating.draw_frame_hidden,
+                                 sites.floating.draw_frame_hidden + 8u,
+                                 sites.floating.draw_frame_composite + 4u}) {
+                uint32_t saved = 0;
+                memcpy(&saved, mem.data() + probe, 4);
+                uint32_t zero = 0u;
+                memcpy(mem.data() + probe, &zero, 4);
+                Arm64DartEntryIndex idx_bad(im);
+                const char* bad_why = nullptr;
+                const char* bad_fwhy = nullptr;
+                const PadDockSites partial = ResolvePadDock(idx_bad, &bad_why, &bad_fwhy);
+                assert(partial);
+                assert(partial.floating);
+                assert(!partial.floating.HasIdleGuard());
+                assert(partial.floating.create_win_hidden == 0u &&
+                       partial.floating.close_win_hidden == 0u &&
+                       partial.floating.set_alpha_hidden == 0u &&
+                       partial.floating.draw_frame_hidden == 0u);
                 memcpy(mem.data() + probe, &saved, 4);
             }
             // Identical GestureSource pool loads at B15 must also fail-close Phase B.

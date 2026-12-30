@@ -61,9 +61,11 @@ struct.pack_into("<Q", code, symbols["kh_pad_boot_ptr"], BOOT_ADDR)
 struct.pack_into("<Q", code, symbols["kh_pad_opts_ptr"], OPTS_ADDR)
 struct.pack_into("<Q", code, symbols["kh_pad_floating_boot_ptr"], FLOATING_BOOT_ADDR)
 ZONE_ADDR, DENSITY_RET = DATA + 0x20, 0x18400
+HIDDEN_VIEW_ADDR = DATA + 0x28
 BLOCKED_BIT = 1 << 20
 struct.pack_into("<Q", code, symbols["kh_pad_zone_ptr"], ZONE_ADDR)
 struct.pack_into("<Q", code, symbols["kh_pad_density_ret"], DENSITY_RET)
+struct.pack_into("<Q", code, symbols["kh_pad_hidden_view_ptr"], HIDDEN_VIEW_ADDR)
 assert len(code) <= 4096, f"pad_dock_bridge exceeds 4 KiB page: {len(code)}"
 
 vm = uc.Uc(uc.UC_ARCH_ARM64, uc.UC_MODE_ARM)
@@ -72,6 +74,7 @@ vm.mem_map(BASE, 0x20000)
 vm.mem_map(HEAP_BASE + 0x30000, 0x50000)
 vm.mem_write(BASE, bytes(code))
 vm.mem_write(ZONE_ADDR, struct.pack("<I", 0))
+vm.mem_write(HIDDEN_VIEW_ADDR, struct.pack("<Q", 0))
 
 # Saved caller frame at STACK_TOP: [x29_caller, x30_caller=RET_PC]
 CALLER_FP = 0x22400
@@ -604,6 +607,197 @@ for concurrent_zone in (0, 0x001):
     assert injected[0]
     assert struct.unpack("<I", vm.mem_read(ZONE_ADDR, 4))[0] == concurrent_zone
 vm.mem_write(ZONE_ADDR, struct.pack("<I", 0))
+
+# --- B16..B19: Phase B hidden Floating Dock idle-guard bridges ---
+LMC_SLOT = FIELD_TABLE + 0x2DC0
+LMC_OBJ = HEAP_BASE + 0x70001
+LAPTOP_RX = HEAP_BASE + 0x71001
+OVERLAY_VIEW = HEAP_BASE + 0x72001
+RENDER_VIEW = HEAP_BASE + 0x73001
+FLUTTER_VIEW = HEAP_BASE + 0x74001
+
+
+def set_hidden_view(val: int):
+    vm.mem_write(HIDDEN_VIEW_ADDR, struct.pack("<Q", val))
+
+
+def get_hidden_view() -> int:
+    return struct.unpack("<Q", vm.mem_read(HIDDEN_VIEW_ADDR, 8))[0]
+
+
+vm.mem_write(BASE + symbols["kh_pad_b16_lmc_slot"], struct.pack("<I", 0xF9400210 | ((0x2DC0 >> 3) << 10)))
+vm.mem_write(BASE + symbols["kh_pad_b16_rx_val"], struct.pack("<I", 0xB8400210 | (0x13 << 12)))
+
+# B16. createHotseatWindow (mov x2, x0 before RxObjectMixin.value=):
+for lap_off in (0x6F, 0x73, 0x77, 0x7B):
+    vm.mem_write(BASE + symbols["kh_pad_b16_laptop_field"], struct.pack("<I", 0xB8400210 | (lap_off << 12)))
+    vm.ctl_flush_tb()
+    vm.mem_write(LMC_SLOT, struct.pack("<Q", LMC_OBJ))
+    vm.mem_write(LMC_OBJ + lap_off, struct.pack("<I", LAPTOP_RX & 0xFFFFFFFF))
+    vm.mem_write(LAPTOP_RX + 0x13, struct.pack("<I", (FALSE_OBJ | 1) & 0xFFFFFFFF))
+    vm.mem_write(OVERLAY_VIEW + 7, struct.pack("<q", 1))
+
+    # Inert (floating_boot_active == 0): preserves hidden_view, NZCV, FPSR, replays mov x2, x0.
+    set_state(1, 0x1FF, 0)
+    set_hidden_view(99)
+    out = run_to_label("b16_create_win", "b16_create_resume",
+                       {0: OVERLAY_VIEW, 2: 0xDEAD, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=True, check_fpsr=True)
+    assert out[2] == OVERLAY_VIEW and get_hidden_view() == 99
+
+    # Active + isLaptopMode == false + viewId == 1 -> seeds 1.
+    set_state(1, 0x1FF, 1)
+    set_hidden_view(0)
+    out = run_to_label("b16_create_win", "b16_create_resume",
+                       {0: OVERLAY_VIEW, 2: 0xDEAD, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False, check_fpsr=True)
+    assert out[2] == OVERLAY_VIEW and get_hidden_view() == 1
+
+    # Active + isLaptopMode == true (alpha=1.0) or untagged Smi -> clears to 0 (fail-open).
+    for laptop_val in ((TRUE_OBJ | 1), FALSE_OBJ & ~1, NULL_OBJ, SENTINEL_OBJ):
+        set_hidden_view(7)
+        vm.mem_write(LAPTOP_RX + 0x13, struct.pack("<I", laptop_val & 0xFFFFFFFF))
+        out = run_to_label("b16_create_win", "b16_create_resume",
+                           {0: OVERLAY_VIEW, 2: 0xDEAD, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False, check_fpsr=True)
+        assert out[2] == OVERLAY_VIEW and get_hidden_view() == 0, hex(laptop_val)
+    vm.mem_write(LAPTOP_RX + 0x13, struct.pack("<I", (FALSE_OBJ | 1) & 0xFFFFFFFF))
+
+    # Active + signed viewId <= 0 (0 or -1) -> clears to 0 (never suppresses V:0 or stores negative).
+    for bad_vid in (0, -1, -42):
+        set_hidden_view(7)
+        vm.mem_write(OVERLAY_VIEW + 7, struct.pack("<q", bad_vid))
+        run_to_label("b16_create_win", "b16_create_resume",
+                     {0: OVERLAY_VIEW, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False, check_fpsr=True)
+        assert get_hidden_view() == 0, bad_vid
+    vm.mem_write(OVERLAY_VIEW + 7, struct.pack("<q", 1))
+
+    # Active + null/sentinel/untagged OverlayViewLight or LMC chain -> fail-open clears to 0.
+    for bad_obj in (NULL_OBJ, SENTINEL_OBJ, OVERLAY_VIEW & ~1):
+        set_hidden_view(7)
+        run_to_label("b16_create_win", "b16_create_resume",
+                     {0: bad_obj, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False, check_fpsr=True)
+        assert get_hidden_view() == 0
+    for bad_obj in (NULL_OBJ, SENTINEL_OBJ, LMC_OBJ & ~1):
+        set_hidden_view(7)
+        vm.mem_write(LMC_SLOT, struct.pack("<Q", bad_obj))
+        run_to_label("b16_create_win", "b16_create_resume",
+                     {0: OVERLAY_VIEW, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False, check_fpsr=True)
+        assert get_hidden_view() == 0
+    vm.mem_write(LMC_SLOT, struct.pack("<Q", LMC_OBJ))
+    for bad_obj in (NULL_OBJ, SENTINEL_OBJ, LAPTOP_RX & ~1):
+        set_hidden_view(7)
+        vm.mem_write(LMC_OBJ + lap_off, struct.pack("<I", bad_obj & 0xFFFFFFFF))
+        run_to_label("b16_create_win", "b16_create_resume",
+                     {0: OVERLAY_VIEW, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False, check_fpsr=True)
+        assert get_hidden_view() == 0
+    vm.mem_write(LMC_OBJ + lap_off, struct.pack("<I", LAPTOP_RX & 0xFFFFFFFF))
+    vm.mem_write(THREAD_PTR + 0x78, struct.pack("<Q", 0))
+    set_hidden_view(7)
+    run_to_label("b16_create_win", "b16_create_resume",
+                 {0: OVERLAY_VIEW, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False, check_fpsr=True)
+    assert get_hidden_view() == 0
+    vm.mem_write(THREAD_PTR + 0x78, struct.pack("<Q", FIELD_TABLE))
+
+# B17. closeHotseatWindow (unconditional post-remove join ldur x0, [x29, #-0x8]):
+vm.mem_write(STACK_TOP - 0x08, struct.pack("<Q", 0xCAFEBABE))
+set_state(1, 0x1FF, 0)
+set_hidden_view(5)
+out = run_to_label("b17_close_win", "b17_close_resume", {0: 0}, check_nzcv=True, check_fpsr=True)
+assert out[0] == 0xCAFEBABE and get_hidden_view() == 5
+set_state(1, 0x1FF, 1)
+out = run_to_label("b17_close_win", "b17_close_resume", {0: 0}, check_nzcv=True, check_fpsr=True)
+assert out[0] == 0xCAFEBABE and get_hidden_view() == 0
+
+# B18. setWindowAlpha (both -0x8 modern and -0x30 legacy stack slots):
+for ldur_word, slot_off in ((0xFC5F83A0, -0x08), (0xFC5D03A0, -0x30)):
+    vm.mem_write(BASE + symbols["kh_pad_b18_set_alpha_orig"], struct.pack("<I", ldur_word))
+    vm.ctl_flush_tb()
+    vm.mem_write(OVERLAY_VIEW + 7, struct.pack("<q", 3))
+    vm.mem_write(STACK_TOP + slot_off, struct.pack("<d", 0.0))
+
+    # Inert leaves hidden_view untouched, loads d0, preserves NZCV and FPSR.
+    set_state(1, 0x1FF, 0)
+    set_hidden_view(99)
+    vm.reg_write(arm.UC_ARM64_REG_D0, d2u(0.5))
+    run_to_label("b18_set_alpha", "b18_set_alpha_resume",
+                 {1: OVERLAY_VIEW, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=True, check_fpsr=True)
+    assert math.isclose(u2d(vm.reg_read(arm.UC_ARM64_REG_D0)), 0.0) and get_hidden_view() == 99
+
+    # Active: +0.0 and -0.0 hide (store viewId=3); >0, <0, NaN, Inf all clear to 0 (fail-open).
+    set_state(1, 0x1FF, 1)
+    for alpha, want in (
+        (0.0, 3), (-0.0, 3), (1.0, 0), (0.0001, 0), (-0.1, 0), (1.5, 0),
+        (float("nan"), 0), (float("inf"), 0), (float("-inf"), 0),
+    ):
+        set_hidden_view(0 if want else 3)
+        vm.mem_write(STACK_TOP + slot_off, struct.pack("<d", alpha))
+        run_to_label("b18_set_alpha", "b18_set_alpha_resume",
+                     {1: OVERLAY_VIEW, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False)
+        assert get_hidden_view() == want, (slot_off, alpha, get_hidden_view(), want)
+
+    # Active + alpha=0.0 + bad viewId (0, -1) or bad x1 (null/sentinel/untagged) -> clears to 0.
+    vm.mem_write(STACK_TOP + slot_off, struct.pack("<d", 0.0))
+    for bad_vid in (0, -1):
+        set_hidden_view(3)
+        vm.mem_write(OVERLAY_VIEW + 7, struct.pack("<q", bad_vid))
+        run_to_label("b18_set_alpha", "b18_set_alpha_resume",
+                     {1: OVERLAY_VIEW, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False)
+        assert get_hidden_view() == 0
+    vm.mem_write(OVERLAY_VIEW + 7, struct.pack("<q", 3))
+    for bad_obj in (NULL_OBJ, SENTINEL_OBJ, OVERLAY_VIEW & ~1):
+        set_hidden_view(3)
+        run_to_label("b18_set_alpha", "b18_set_alpha_resume",
+                     {1: bad_obj, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False)
+        assert get_hidden_view() == 0
+
+# B19. RendererBinding.drawFrame + 0x314 (both 0x5f legacy and 0x6b modern RenderView.flutterView):
+for fv_off in (0x5F, 0x6B):
+    vm.mem_write(BASE + symbols["kh_pad_b19_fv_field"], struct.pack("<I", 0xB8400210 | (fv_off << 12)))
+    vm.ctl_flush_tb()
+    vm.mem_write(STACK_TOP - 0x80, struct.pack("<Q", RENDER_VIEW))
+    vm.mem_write(RENDER_VIEW + fv_off, struct.pack("<I", FLUTTER_VIEW & 0xFFFFFFFF))
+    vm.mem_write(FLUTTER_VIEW + 7, struct.pack("<q", 1))
+
+    # 1) Hot path (_dirtyViewIds non-empty, x1 != 0): immediate jump to nonempty, preserves NZCV/x16/x17/FPSR.
+    set_state(1, 0x1FF, 1)
+    set_hidden_view(1)
+    out = run_to_label("b19_draw_frame", "b19_nonempty",
+                       {1: 1, 16: 0x1234, 17: 0x5678, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=True, check_fpsr=True)
+    assert out[16] == 0x1234 and out[17] == 0x5678
+
+    # 2) Inert (floating_boot_active == 0, x1 == 0): composite, preserves NZCV/FPSR.
+    set_state(1, 0x1FF, 0)
+    run_to_label("b19_draw_frame", "b19_composite",
+                 {1: 0, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=True, check_fpsr=True)
+
+    # 3) Active + hidden_view == 0 (visible Floating Dock, x1 == 0): fast-path composite, preserves NZCV/FPSR.
+    set_state(1, 0x1FF, 1)
+    set_hidden_view(0)
+    run_to_label("b19_draw_frame", "b19_composite",
+                 {1: 0, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=True, check_fpsr=True)
+
+    # 4) Active + hidden_view == 1 + viewId == 1: SKIP compositeFrame!
+    set_hidden_view(1)
+    run_to_label("b19_draw_frame", "b19_skip",
+                 {1: 0, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False, check_fpsr=True)
+
+    # 5) Active + hidden_view == 1 + viewId == 0 (Launcher) or 2 (other overlay): composite normally!
+    for other_vid in (0, 2, -1):
+        vm.mem_write(FLUTTER_VIEW + 7, struct.pack("<q", other_vid))
+        run_to_label("b19_draw_frame", "b19_composite",
+                     {1: 0, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False, check_fpsr=True)
+    vm.mem_write(FLUTTER_VIEW + 7, struct.pack("<q", 1))
+
+    # 6) Corrupt renderView or flutterView (null/sentinel/untagged): fail-safe composite!
+    for bad_rv in (NULL_OBJ, SENTINEL_OBJ, RENDER_VIEW & ~1):
+        vm.mem_write(STACK_TOP - 0x80, struct.pack("<Q", bad_rv))
+        run_to_label("b19_draw_frame", "b19_composite",
+                     {1: 0, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False, check_fpsr=True)
+    vm.mem_write(STACK_TOP - 0x80, struct.pack("<Q", RENDER_VIEW))
+    for bad_fv in (NULL_OBJ, SENTINEL_OBJ, FLUTTER_VIEW & ~1):
+        vm.mem_write(RENDER_VIEW + fv_off, struct.pack("<I", bad_fv & 0xFFFFFFFF))
+        run_to_label("b19_draw_frame", "b19_composite",
+                     {1: 0, 26: THREAD_PTR, 27: POOL_PTR}, check_nzcv=False, check_fpsr=True)
+    vm.mem_write(RENDER_VIEW + fv_off, struct.pack("<I", FLUTTER_VIEW & 0xFFFFFFFF))
+set_hidden_view(0)
 print(f"pad_dock_bridge size={len(template)} bytes (limit 4096)")
 
 # --- 29-31 + bit-14 emptyRecentFallback bridges (calc_pre, calc_widen, calc_height, calc_hpad, calc_icon_clamp) ---

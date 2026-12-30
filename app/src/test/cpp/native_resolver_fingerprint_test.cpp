@@ -317,7 +317,10 @@ struct FieldHasher {
                s.non_gest_skip, s.non_gest_word, s.vel_enabled, s.vel_enabled_skip, s.vel_enabled_word,
                s.dock_gest, s.apply_density_ret, s.tap_down, s.start_gest, s.dc_slot_word,
                s.hr_field_word, s.rx_val_word, s.rot_field_word, s.tracker_field_word,
-               s.dims_field_word, s.gmsm_slot_word, s.gmsm_field_word);
+               s.dims_field_word, s.gmsm_slot_word, s.gmsm_field_word,
+               s.create_win_hidden, s.close_win_hidden, s.set_alpha_hidden, s.set_alpha_word,
+               s.draw_frame_hidden, s.draw_frame_composite, s.draw_frame_skip, s.draw_frame_word,
+               s.lmc_slot_word, s.laptop_field_word, s.draw_fv_field_word);
     }
 
     void Add(const PadDockSites& s) {
@@ -790,6 +793,12 @@ void RunDart(const char* path) {
         EmitPatch("dart", "pad_dock.floating.start_gest", pad_dock.floating.start_gest, 4u);
         EmitPatch("dart", "pad_dock.floating.non_gest", pad_dock.floating.non_gest, 4u);
         EmitPatch("dart", "pad_dock.floating.vel_enabled", pad_dock.floating.vel_enabled, 4u);
+        if (pad_dock.floating.HasIdleGuard()) {
+            EmitPatch("dart", "pad_dock.floating.create_win_hidden", pad_dock.floating.create_win_hidden, 4u);
+            EmitPatch("dart", "pad_dock.floating.close_win_hidden", pad_dock.floating.close_win_hidden, 4u);
+            EmitPatch("dart", "pad_dock.floating.set_alpha_hidden", pad_dock.floating.set_alpha_hidden, 4u);
+            EmitPatch("dart", "pad_dock.floating.draw_frame_hidden", pad_dock.floating.draw_frame_hidden, 4u);
+        }
     }
 
     t = std::chrono::steady_clock::now();

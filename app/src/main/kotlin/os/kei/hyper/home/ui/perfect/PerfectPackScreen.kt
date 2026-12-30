@@ -33,6 +33,7 @@ import java.util.Date
 import os.kei.hyper.home.R
 import os.kei.hyper.home.data.SystemIconFallback
 import os.kei.hyper.home.iconpack.perfect.PerfectIconOptions
+import os.kei.hyper.home.iconpack.perfect.PerfectIconRepository
 import os.kei.hyper.home.iconpack.perfect.PerfectIconStyles
 import os.kei.hyper.home.ui.components.BlurredBar
 import os.kei.hyper.home.ui.components.KeiHomeIconButton as IconButton
@@ -371,8 +372,15 @@ internal fun PerfectPackScreen(vm: HomeViewModel, onBack: () -> Unit, onOpenReso
                   if (result.derivedDynamicCount > 0) MetadataPill(
                     stringResource(R.string.perfect_icons_result_dynamic_night, result.derivedDynamicCount),
                     MiuixTheme.colorScheme.onSurfaceSecondary)
-                  if (result.needsContractUpdate(state.generatedOptions ?: state.options))
-                    MetadataPill(stringResource(R.string.perfect_icons_layer_regenerate), MiuixTheme.colorScheme.primary)
+                  val effectiveOptions = state.generatedOptions ?: state.options
+                  if (result.needsContractUpdate(effectiveOptions)) {
+                    val regenerateLabel = if (result.contract != PerfectIconRepository.LAYER_CONTRACT) {
+                      R.string.perfect_icons_layer_regenerate
+                    } else {
+                      R.string.perfect_icons_night_regenerate
+                    }
+                    MetadataPill(stringResource(regenerateLabel), MiuixTheme.colorScheme.primary)
+                  }
                 }
                 if (state.generatedOptions != null && state.generatedOptions != state.options) {
                   Column(Modifier.fillMaxWidth().padding(top = 6.dp),

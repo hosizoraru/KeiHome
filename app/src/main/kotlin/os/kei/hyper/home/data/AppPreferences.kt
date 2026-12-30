@@ -38,12 +38,19 @@ internal enum class DarkIconDimmingScope {
   ALL,
 }
 
+internal enum class DarkIconDimmingStyle { DIMMING, ADAPTIVE }
+
 internal data class DarkIconDimmingConfig(
   val enabled: Boolean = false,
   val scope: DarkIconDimmingScope = DarkIconDimmingScope.UNADAPTED_ONLY,
+  val style: DarkIconDimmingStyle = DarkIconDimmingStyle.DIMMING,
 ) {
+  val isAdaptive: Boolean get() = enabled && style == DarkIconDimmingStyle.ADAPTIVE
+  val effectiveScope: DarkIconDimmingScope
+    get() = if (style == DarkIconDimmingStyle.ADAPTIVE) DarkIconDimmingScope.UNADAPTED_ONLY else scope
+
   fun shouldDim(hasDedicatedDarkArtwork: Boolean): Boolean =
-    enabled && (scope == DarkIconDimmingScope.ALL || !hasDedicatedDarkArtwork)
+    enabled && (effectiveScope == DarkIconDimmingScope.ALL || !hasDedicatedDarkArtwork)
 
   companion object {
     val OFF = DarkIconDimmingConfig(enabled = false)
@@ -96,6 +103,7 @@ internal data class AppPreferencesState(
   val iconPackAppearance: IconPackAppearance = IconPackAppearance.SYSTEM,
   val darkIconDimming: Boolean = false,
   val darkIconDimmingScope: DarkIconDimmingScope = DarkIconDimmingScope.UNADAPTED_ONLY,
+  val darkIconDimmingStyle: DarkIconDimmingStyle = DarkIconDimmingStyle.DIMMING,
   val dynamicIconIdleRate: Boolean = false,
   /** Follow the system with fixed light/dark copies instead of per-icon MAML selectors. */
   val staticAppearanceIcons: Boolean = false,
@@ -130,14 +138,16 @@ internal data class AppPreferencesState(
       mtManagerCanary = mtManagerCanaryMapping)
 
   val darkIconDimmingConfig: DarkIconDimmingConfig
-    get() = DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope)
+    get() = DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope, darkIconDimmingStyle)
 
   val completeSystemIconConfig: Boolean
     get() = iconMaskMode != IconMaskMode.OFF
 
   fun effectiveMonetAppearance(): IconPackAppearance {
     val base = iconPackAppearance.normalized()
-    return if (base == IconPackAppearance.LIGHT && darkIconDimming) IconPackAppearance.DIM_AT_NIGHT else base
+    return if (base == IconPackAppearance.LIGHT && darkIconDimming && darkIconDimmingStyle == DarkIconDimmingStyle.DIMMING) {
+      IconPackAppearance.DIM_AT_NIGHT
+    } else base
   }
 }
 
@@ -233,6 +243,7 @@ internal class AppPreferences private constructor(
     showIconPreviews = preferences.getBoolean(Keys.ICON_PREVIEWS, true),
     iconPackAppearance = storedAppearance.normalized(),
     darkIconDimming = if (legacyDimMigration) true else preferences.getBoolean(Keys.DARK_ICON_DIMMING, false),
+    darkIconDimmingStyle = readEnum(Keys.DARK_ICON_DIMMING_STYLE, DarkIconDimmingStyle.DIMMING),
     darkIconDimmingScope = if (legacyDimMigration) DarkIconDimmingScope.ALL
       else readEnum(Keys.DARK_ICON_DIMMING_SCOPE, DarkIconDimmingScope.UNADAPTED_ONLY),
     dynamicIconIdleRate = preferences.getBoolean(Keys.DYNAMIC_ICON_IDLE_RATE, false),
@@ -391,6 +402,7 @@ internal class AppPreferences private constructor(
       preferences.edit()
         .putString(Keys.ICON_PACK_APPEARANCE, IconPackAppearance.LIGHT.name)
         .putBoolean(Keys.DARK_ICON_DIMMING, true)
+        .putString(Keys.DARK_ICON_DIMMING_STYLE, DarkIconDimmingStyle.DIMMING.name)
         .putString(Keys.DARK_ICON_DIMMING_SCOPE, DarkIconDimmingScope.ALL.name)
         .apply()
       state.update {
@@ -398,6 +410,7 @@ internal class AppPreferences private constructor(
           iconPackAppearance = IconPackAppearance.LIGHT,
           darkIconDimming = true,
           darkIconDimmingScope = DarkIconDimmingScope.ALL,
+          darkIconDimmingStyle = DarkIconDimmingStyle.DIMMING,
         )
       }
       return
@@ -408,6 +421,8 @@ internal class AppPreferences private constructor(
     updateBoolean(Keys.DARK_ICON_DIMMING, value) { copy(darkIconDimming = it) }
   fun setDarkIconDimmingScope(value: DarkIconDimmingScope) =
     updateEnum(Keys.DARK_ICON_DIMMING_SCOPE, value) { copy(darkIconDimmingScope = it) }
+  fun setDarkIconDimmingStyle(value: DarkIconDimmingStyle) =
+    updateEnum(Keys.DARK_ICON_DIMMING_STYLE, value) { copy(darkIconDimmingStyle = it) }
   fun setDynamicIconIdleRate(value: Boolean) =
     updateBoolean(Keys.DYNAMIC_ICON_IDLE_RATE, value) { copy(dynamicIconIdleRate = it) }
   fun setStaticAppearanceIcons(value: Boolean) =
@@ -502,6 +517,7 @@ internal class AppPreferences private constructor(
     const val ICON_PREVIEWS = "icon_previews"
     const val ICON_PACK_APPEARANCE = "icon_pack_appearance"
     const val DARK_ICON_DIMMING = "dark_icon_dimming"
+    const val DARK_ICON_DIMMING_STYLE = "dark_icon_dimming_style"
     const val DARK_ICON_DIMMING_SCOPE = "dark_icon_dimming_scope"
     const val DYNAMIC_ICON_IDLE_RATE = "dynamic_icon_idle_rate"
     const val ICON_PACK_STATIC_APPEARANCE = "icon_pack_static_appearance"

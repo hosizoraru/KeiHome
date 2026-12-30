@@ -9,50 +9,37 @@ import android.graphics.LightingColorFilter
 import android.graphics.Paint
 import android.graphics.Rect
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import os.kei.hyper.home.data.DarkIconDimmingConfig
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.iconpack.monet.MonetCandidatePlanner
 import os.kei.hyper.home.iconpack.perfect.PerfectDynamicNight
+import os.kei.hyper.home.iconpack.perfect.PerfectDynamicNightRenderer
 import os.kei.hyper.home.iconpack.perfect.PerfectDynamicNightSwitch
 import os.kei.hyper.home.iconpack.perfect.PerfectIconBlob
 import os.kei.hyper.home.iconpack.perfect.PerfectIconFormat
+import os.kei.hyper.home.iconpack.perfect.PerfectNightEngine
+import os.kei.hyper.home.iconpack.perfect.PerfectNightScene
+import os.kei.hyper.home.iconpack.perfect.PerfectStaticNightRenderer
 
-/**
- * Unified archive-level dark-mode icon dimming stage shared by ALL icon pack formats
- * (ColorOS, Apple, installed APK, classic ZIP, native MTZ, icons ZIP, and Perfect Icons).
- *
- * Operates over the unified [os.kei.hyper.home.status.HandoffArchiveOverlay] after custom icons,
- * extra dark icons, foreign-class shielding, and composite shape masking, and before generic Monet:
- *
- * 1. **Covered archive icons**:
- *    - Flat PNGs (`res/drawable-xxhdpi/<name>.png` + optional `nightmode/`),
- *    - Generated `NativeDayNightIcon` & `NativePaletteIcon` selectors (preserving live Monet masks),
- *    - Native 2-layer static pairs (`res/drawable-xxhdpi/<name>/[01].png` + optional `nightmode/`),
- *    - Non-live `layer_animating_icons/<name>/` (dimmed in place via `PerfectDynamicNightSwitch`
- *      when lacking dark adaptation, preserving HyperOS 4 layer animations).
- *    Live clocks/calendars/weather (`NativeColorOsDynamicIcon`, `NativeAppleDynamicIcon`, and live
- *    MAML programs), `animating_icons/`, `nightmode/fancy_icons/`, and preserved packages are
- *    protected.
- * 2. **Uncovered installed launcher apps**:
- *    - Discovers every installed app not covered by the pack (skipping preserved & live dynamic
- *      packages), renders original day/night icons clipped to the pack's active shape mask, and
- *    - Emits `NativeDayNightIcon` entries whose daytime icon stays authentic and whose dark-mode
- *      icon is dimmed to 214/255 whenever [DarkIconDimmingConfig.shouldDim] permits.
- */
+/** Publishes archive and uncovered launcher night artwork before Monet. */
 internal object PublishedDarkIconDimming {
   private const val MAX_IMAGE_BYTES = 4 * 1024 * 1024
   private const val MAX_MANIFEST_BYTES = 64 * 1024
   private const val COMPOSITE_SIZE = 192
-  private val FLAT_DAY_PATTERN = Regex("res/drawable-xxhdpi/([^/]+)\\.png")
 
   internal data class Result(
     val modified: Boolean,
     val dimmedArchiveNames: Set<String>,
     val dimmedUncoveredNames: Set<String>,
     val dimmedAnimatingNames: Set<String> = emptySet(),
+    val flattenedForegrounds: Map<String, ByteArray> = emptyMap(),
   )
 
   internal enum class ArchiveEntryKind {
@@ -112,9 +99,12 @@ internal object PublishedDarkIconDimming {
     val nativeDayPairs = paths.filter {
       it.startsWith("res/drawable-xxhdpi/") && !it.endsWith('/') && it.count { c -> c == '/' } == 3
     }.groupBy { it.split('/')[2] }
-    val flatDayNames = paths.mapNotNullTo(linkedSetOf()) { path ->
-      FLAT_DAY_PATTERN.matchEntire(path)?.groupValues?.get(1)
-    }
+    val flatPaths = paths.mapNotNull { path ->
+      MonetCandidatePlanner.FLAT_DRAWABLE_PATTERN.matchEntire(path)?.let { it.groupValues[1] to path }
+    }.groupBy({ it.first }, { it.second })
+
+    fun variants(name: String) = flatPaths[name].orEmpty()
+      .sortedWith(compareBy({ !it.startsWith("res/drawable-xxhdpi/") }, { it }))
 
     val protectedNames = hashSetOf<String>()
     for (path in paths) {
@@ -128,7 +118,7 @@ internal object PublishedDarkIconDimming {
 
     val allNames = linkedSetOf<String>()
     allNames.addAll(fancyGroups.keys)
-    allNames.addAll(flatDayNames)
+    allNames.addAll(flatPaths.keys)
     allNames.addAll(nativeDayPairs.keys)
     allNames.addAll(animatingGroups.keys)
 
@@ -150,14 +140,14 @@ internal object PublishedDarkIconDimming {
         if (hasMask) {
           val allowed = setOf(root + "manifest.xml", root + "day.png", root + "night.png", root + "mask.png", root + "bg.png")
           if (fancy.all { it in allowed } && NativePaletteIcon.isKnownManifest(manifest)) {
-            planned += ArchiveCandidate(name, ArchiveEntryKind.PALETTE_SELECTOR, fancy)
+            planned += ArchiveCandidate(name, ArchiveEntryKind.PALETTE_SELECTOR, fancy + variants(name))
           }
           continue
         }
         val allowedPair = setOf(root + "manifest.xml", root + "day.png", root + "night.png")
         if (fancy.all { it in allowedPair } &&
           runCatching { NativeMamlPair.parse(manifest, check) }.getOrNull() != null) {
-          planned += ArchiveCandidate(name, ArchiveEntryKind.DAY_NIGHT_SELECTOR, fancy)
+          planned += ArchiveCandidate(name, ArchiveEntryKind.DAY_NIGHT_SELECTOR, fancy + variants(name))
         }
         continue
       }
@@ -170,8 +160,8 @@ internal object PublishedDarkIconDimming {
         continue
       }
 
-      if (name in flatDayNames) {
-        planned += ArchiveCandidate(name, ArchiveEntryKind.FLAT)
+      if (name in flatPaths.keys) {
+        planned += ArchiveCandidate(name, ArchiveEntryKind.FLAT, variants(name))
         continue
       }
 
@@ -194,6 +184,8 @@ internal object PublishedDarkIconDimming {
     darkAdaptedNames: Set<String> = emptySet(),
     nativelyDimmedNames: Set<String> = emptySet(),
     hasLegacyShapeStyle: Boolean = false,
+    allowNightmodeAnimatingMirror: Boolean = true,
+    collectFlattenedForegrounds: Boolean = true,
     onReplaced: (Collection<String>, Set<String>) -> Unit = { _, _ -> },
     onProgress: (Int, Int) -> Unit = { _, _ -> },
     check: () -> Unit = {},
@@ -210,6 +202,8 @@ internal object PublishedDarkIconDimming {
 
     var done = 0
     onProgress(0, totalWork)
+    val flattenedForegrounds = mutableMapOf<String, ByteArray>()
+    val cache = if (config.isAdaptive) context.cacheDir?.resolve("semantic-dark-icons") else null
     val dimmedArchiveNames = linkedSetOf<String>()
     val dimmedUncoveredNames = linkedSetOf<String>()
     val dimmedAnimatingNames = linkedSetOf<String>()
@@ -239,7 +233,8 @@ internal object PublishedDarkIconDimming {
           val futures = inputs.map { item ->
             pool.submit(Callable {
               check()
-              processArchiveItem(item, archiveShape, check)
+              processArchiveItem(item, archiveShape, config.isAdaptive, allowNightmodeAnimatingMirror,
+                collectFlattenedForegrounds, cache, check)
             })
           }
           try {
@@ -254,7 +249,8 @@ internal object PublishedDarkIconDimming {
         } else {
           inputs.map { item ->
             check()
-            processArchiveItem(item, archiveShape, check)
+            processArchiveItem(item, archiveShape, config.isAdaptive, allowNightmodeAnimatingMirror,
+              collectFlattenedForegrounds, cache, check)
           }
         }
         for (output in results) {
@@ -264,6 +260,7 @@ internal object PublishedDarkIconDimming {
               onReplaced(output.replacedPaths, output.entries.keys)
             }
             writeEntries(output.entries)
+            output.collectForeground(flattenedForegrounds)
             dimmedArchiveNames += output.name
             if (output.isStaticAnimating) dimmedAnimatingNames += output.name
           }
@@ -310,6 +307,10 @@ internal object PublishedDarkIconDimming {
       }
     } finally {
       pool?.shutdownNow()
+      try { pool?.awaitTermination(500, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+      }
+      cache?.let(::trimCache)
     }
     onProgress(totalWork, totalWork)
     return Result(
@@ -317,6 +318,7 @@ internal object PublishedDarkIconDimming {
       dimmedArchiveNames = dimmedArchiveNames,
       dimmedUncoveredNames = dimmedUncoveredNames,
       dimmedAnimatingNames = dimmedAnimatingNames,
+      flattenedForegrounds = flattenedForegrounds,
     )
   }
 
@@ -356,12 +358,21 @@ internal object PublishedDarkIconDimming {
     ) : PreparedArchiveItem(name, replacedPaths)
   }
 
-  private class ProcessedArchiveItem(
+  internal class ProcessedArchiveItem(
     val name: String,
     val entries: Map<String, ByteArray>,
     val replacedPaths: List<String>,
     val isStaticAnimating: Boolean = false,
-  )
+    private val foreground: ByteArray? = null,
+  ) {
+    fun collectForeground(destination: MutableMap<String, ByteArray>) {
+      foreground?.let { destination[name] = it }
+    }
+  }
+
+  internal fun flattenedPair(
+    name: String, day: ByteArray, night: ByteArray, foreground: ByteArray?, replacedPaths: List<String>,
+  ) = ProcessedArchiveItem(name, NativeDayNightIcon.entries(name, day, night), replacedPaths, foreground = foreground)
 
   internal fun protectedByAdaptation(name: String, darkAdaptedNames: Set<String>, config: DarkIconDimmingConfig) =
     name in darkAdaptedNames && !config.shouldDim(hasDedicatedDarkArtwork = true)
@@ -383,18 +394,13 @@ internal object PublishedDarkIconDimming {
       ArchiveEntryKind.PALETTE_SELECTOR -> {
         val root = "fancy_icons/$name/"
         val hasSelector = candidate.kind != ArchiveEntryKind.FLAT
-        val dayBytes = if (hasSelector) {
-          read(root + "day.png", MAX_IMAGE_BYTES) ?: read("res/drawable-xxhdpi/$name.png", MAX_IMAGE_BYTES)
-        } else {
-          read("res/drawable-xxhdpi/$name.png", MAX_IMAGE_BYTES) ?: read(root + "day.png", MAX_IMAGE_BYTES)
-        } ?: return null
-        val nightBytes = if (hasSelector) {
-          read(root + "night.png", MAX_IMAGE_BYTES) ?: read("nightmode/res/drawable-xxhdpi/$name.png", MAX_IMAGE_BYTES)
-        } else {
-          read("nightmode/res/drawable-xxhdpi/$name.png", MAX_IMAGE_BYTES) ?: read(root + "night.png", MAX_IMAGE_BYTES)
-        } ?: dayBytes
-        val hasDedicatedDark = name in darkAdaptedNames || !dayBytes.contentEquals(nightBytes)
-        if (!config.shouldDim(hasDedicatedDark)) return null
+        val variants = candidate.groupPaths.filter { MonetCandidatePlanner.FLAT_DRAWABLE_PATTERN.matches(it) }
+        val dayBytes = read(root + "day.png", MAX_IMAGE_BYTES)
+          ?: variants.firstNotNullOfOrNull { read(it, MAX_IMAGE_BYTES) } ?: return null
+        val nightPath = (root + "night.png").takeIf { it in paths }
+          ?: variants.firstNotNullOfOrNull { path -> "nightmode/$path".takeIf { it in paths } }
+        val nightBytes = if (nightPath == null) dayBytes else read(nightPath, MAX_IMAGE_BYTES) ?: return null
+        if (!config.shouldDim(pixelsDiffer(dayBytes, nightBytes))) return null
         val maskBytes = if (candidate.kind == ArchiveEntryKind.PALETTE_SELECTOR) {
           read(root + "mask.png", MAX_IMAGE_BYTES) ?: return null
         } else null
@@ -403,7 +409,8 @@ internal object PublishedDarkIconDimming {
         } else null
         val nightQuietPath = "nightmode/layer_animating_icons/$name/0/quiet/quietImage.png"
           .takeIf { candidate.kind == ArchiveEntryKind.DAY_NIGHT_SELECTOR && it in paths }
-        val nightQuietBytes = nightQuietPath?.let { read(it, MAX_IMAGE_BYTES) }
+        val nightQuietBytes = nightQuietPath?.let { read(it, MAX_IMAGE_BYTES) ?: return null }
+        if (config.isAdaptive && nightQuietBytes != null && pixelsDiffer(dayBytes, nightQuietBytes)) return null
         PreparedArchiveItem.FlatOrSelector(
           name = name,
           dayBytes = dayBytes,
@@ -424,11 +431,12 @@ internal object PublishedDarkIconDimming {
         val night1Path = "nightmode/res/drawable-xxhdpi/$name/1.png"
         val day0 = read(day0Path, MAX_IMAGE_BYTES) ?: return null
         val day1 = read(day1Path, MAX_IMAGE_BYTES) ?: return null
+        if (config.isAdaptive && ((night0Path in paths) != (night1Path in paths))) return null
         val hasNightPair = night0Path in paths && night1Path in paths
-        val night0 = if (hasNightPair) read(night0Path, MAX_IMAGE_BYTES) else null
-        val night1 = if (hasNightPair) read(night1Path, MAX_IMAGE_BYTES) else null
+        val night0 = if (hasNightPair) read(night0Path, MAX_IMAGE_BYTES) ?: return null else null
+        val night1 = if (hasNightPair) read(night1Path, MAX_IMAGE_BYTES) ?: return null else null
         val hasDedicatedDark = (night0 != null && night1 != null) &&
-          (!day0.contentEquals(night0) || !day1.contentEquals(night1))
+          (pixelsDiffer(day0, night0) || pixelsDiffer(day1, night1))
         if (!config.shouldDim(hasDedicatedDark)) return null
         val replaced = listOfNotNull(
           day0Path,
@@ -444,7 +452,7 @@ internal object PublishedDarkIconDimming {
         val hasNightFolder = candidate.groupPaths.any { it.startsWith("nightmode/") }
         val dayPaths = candidate.groupPaths.filterNot { it.startsWith("nightmode/") }
         val originals = linkedMapOf<String, ByteArray>()
-        var hasInlineDarkMode = false
+        var hasInlineDarkMode = dayPaths.any { "/keihome_night/" in it }
         for (path in dayPaths) {
           check()
           val rel = path.removePrefix(prefix)
@@ -489,15 +497,20 @@ internal object PublishedDarkIconDimming {
   private fun processArchiveItem(
     item: PreparedArchiveItem,
     shape: NativeAdaptiveIconMask?,
+    adaptive: Boolean,
+    allowNightmodeAnimatingMirror: Boolean,
+    collectFlattenedForegrounds: Boolean,
+    cache: File?,
     check: () -> Unit,
   ): ProcessedArchiveItem? {
-    val paint = nightDimmingPaint()
     return when (item) {
       is PreparedArchiveItem.FlatOrSelector -> {
         val day = ImportedStaticPng.normalizeNearlySquare(item.dayBytes, check = check) ?: return null
-        val nightSource = if (item.nightBytes === item.dayBytes) day
-        else ImportedStaticPng.normalizeNearlySquare(item.nightBytes, check = check) ?: return null
-        val dimmedNight = runCatching { dimPngBytes(nightSource, paint) }.getOrNull() ?: return null
+        val dimmedNight = if (adaptive) semanticFlat(day, cache, check) ?: return null else {
+          val source = if (item.nightBytes === item.dayBytes) day
+          else ImportedStaticPng.normalizeNearlySquare(item.nightBytes, check = check) ?: return null
+          dimPngBytes(source)
+        }
         if (!item.hadSelector && dimmedNight.contentEquals(day)) return null
         val baseEntries = runCatching {
           if (item.maskBytes != null && item.bgBytes != null) {
@@ -506,8 +519,8 @@ internal object PublishedDarkIconDimming {
             NativeDayNightIcon.entries(item.name, day, dimmedNight)
           }
         }.getOrNull() ?: return null
-        val quietDimmed = if (item.nightQuietPath != null && item.nightQuietBytes != null) {
-          runCatching { dimPngBytes(item.nightQuietBytes, paint) }.getOrNull()
+        val quietDimmed = if (allowNightmodeAnimatingMirror && item.nightQuietPath != null && item.nightQuietBytes != null) {
+          if (adaptive) dimmedNight else runCatching { dimPngBytes(item.nightQuietBytes) }.getOrNull()
         } else null
         val entries = if (item.nightQuietPath != null && quietDimmed != null) {
           baseEntries + (item.nightQuietPath to quietDimmed)
@@ -516,34 +529,43 @@ internal object PublishedDarkIconDimming {
       }
 
       is PreparedArchiveItem.NativeStaticPair -> {
-        val day = compositeNativePair(item.day0, item.day1, shape, check) ?: return null
-        val nightBase = if (item.night0 != null && item.night1 != null) {
-          compositeNativePair(item.night0, item.night1, shape, check) ?: day
-        } else day
-        val dimmedNight = runCatching { dimPngBytes(nightBase, paint) }.getOrNull() ?: return null
-        val entries = runCatching {
-          NativeDayNightIcon.entries(item.name, day, dimmedNight)
-        }.getOrNull() ?: return null
-        ProcessedArchiveItem(item.name, entries, item.replacedPaths)
+        val layers = nativeLayers(item.day0, item.day1, check) ?: return null
+        try {
+          val day = composite(layers, shape)
+          val foreground = if (collectFlattenedForegrounds) clippedPng(layers.second, shape) else null
+          val night = when {
+            adaptive -> semanticPair(layers, shape, check) ?: return null
+            item.night0 != null && item.night1 != null -> {
+              val dark = nativeLayers(item.night0, item.night1, check) ?: return null
+              try { dimPngBytes(composite(dark, shape)) } finally { dark.recycleLayers() }
+            }
+            else -> dimPngBytes(day)
+          }
+          flattenedPair(item.name, day, night, foreground, item.replacedPaths)
+        } finally { layers.recycleLayers() }
       }
 
       is PreparedArchiveItem.StaticAnimating -> {
+        val group = item.group
+        val plan = if (adaptive) {
+          PerfectDynamicNightRenderer.analyzeGroupBackground(
+            item.originals.getValue(group.background), group.isWeather, check,
+          ) ?: return null
+        } else null
+        if (plan?.background?.kind == PerfectNightScene.BgKind.ALREADY_DARK) return null
         val nightRasters = linkedMapOf<String, ByteArray>()
         for (rel in item.group.nightPaths) {
           check()
           val raw = item.originals[rel] ?: return null
-          nightRasters[rel] = runCatching { dimPngBytes(raw, paint) }.getOrNull() ?: return null
+          nightRasters[rel] = when {
+            plan == null -> runCatching { dimPngBytes(raw) }.getOrNull() ?: return null
+            rel == group.compositeQuiet -> semanticFlat(raw, cache, check) ?: raw
+            else -> PerfectDynamicNightRenderer.renderWithPlan(raw, rel in group.bgAssets, plan, group.motionSafe, check)
+              ?: return null
+          }
         }
         val rewritten = PerfectDynamicNightSwitch.systemFiles(item.group, item.originals, nightRasters) ?: return null
-        val prefix = "layer_animating_icons/${item.name}/"
-        val nightPrefix = "nightmode/layer_animating_icons/${item.name}/"
-        val entries = linkedMapOf<String, ByteArray>()
-        for ((rel, bytes) in rewritten) {
-          entries[prefix + rel] = bytes
-        }
-        for ((rel, bytes) in item.originals) {
-          entries[nightPrefix + rel] = nightRasters[rel] ?: bytes
-        }
+        val entries = animatingEntries(item.name, rewritten, item.originals, nightRasters, allowNightmodeAnimatingMirror)
         ProcessedArchiveItem(item.name, entries, item.replacedPaths, isStaticAnimating = true)
       }
 
@@ -551,7 +573,8 @@ internal object PublishedDarkIconDimming {
         val entries = linkedMapOf<String, ByteArray>()
         for ((path, raw) in item.darkPngs) {
           check()
-          entries[path] = runCatching { dimPngBytes(raw, paint) }.getOrNull() ?: return null
+          if (!allowNightmodeAnimatingMirror && path.startsWith("nightmode/")) continue
+          entries[path] = runCatching { dimPngBytes(raw) }.getOrNull() ?: return null
         }
         ProcessedArchiveItem(item.name, entries, item.replacedPaths, isStaticAnimating = true)
       }
@@ -564,7 +587,7 @@ internal object PublishedDarkIconDimming {
     shape: NativeAdaptiveIconMask?,
     config: DarkIconDimmingConfig,
     check: () -> Unit,
-  ): Pair<List<String>, Map<String, ByteArray>>? {
+  ): Pair<List<String>, Map<String, ByteArray>>? = try {
     val dayBitmap = OriginalAppIcons.render(context, item.target, COMPOSITE_SIZE, dark = false, mask = shape, check = check)
       ?: return null
     val dayBytes = try {
@@ -581,9 +604,17 @@ internal object PublishedDarkIconDimming {
       }
     } else dayBytes
 
-    val hasDedicatedDark = !dayBytes.contentEquals(nightBytes)
+    val hasDedicatedDark = pixelsDiffer(dayBytes, nightBytes)
     if (!config.shouldDim(hasDedicatedDark)) return null
-    val dimmedNight = runCatching { dimPngBytes(nightBytes, nightDimmingPaint()) }.getOrNull() ?: return null
+    val dimmedNight = if (config.isAdaptive) {
+      val layers = OriginalAppIcons.renderAdaptiveLayers(context, item.target, COMPOSITE_SIZE, check = check)
+      if (layers != null) {
+        try { semanticPair(layers, shape, check) ?: return null } finally { layers.recycleLayers() }
+      } else {
+        val flat = OriginalAppIcons.renderUnclipped(context, item.target, COMPOSITE_SIZE, check = check) ?: return null
+        try { transformFlat(flat, shape, check) ?: return null } finally { flat.recycle() }
+      }
+    } else dimPngBytes(nightBytes)
     val entries = linkedMapOf<String, ByteArray>()
     val written = ArrayList<String>(item.namesToWrite.size)
     for (name in item.namesToWrite) {
@@ -593,38 +624,153 @@ internal object PublishedDarkIconDimming {
       entries.putAll(generated)
       written += name
     }
-    return if (entries.isEmpty()) null else written to entries
+    if (entries.isEmpty()) null else written to entries
+  } catch (cancelled: CancellationException) {
+    throw cancelled
+  } catch (interrupted: InterruptedException) {
+    throw interrupted
+  } catch (_: Throwable) {
+    // One malformed third-party APK drawable must never abort the entire icon pack build.
+    null
   }
 
-  private fun compositeNativePair(
-    bgBytes: ByteArray,
-    fgBytes: ByteArray,
-    shape: NativeAdaptiveIconMask?,
-    check: () -> Unit,
-  ): ByteArray? {
-    check()
-    val bg = BitmapFactory.decodeByteArray(bgBytes, 0, bgBytes.size) ?: return null
-    val fg = BitmapFactory.decodeByteArray(fgBytes, 0, fgBytes.size) ?: run {
-      bg.recycle()
-      return null
+  internal fun animatingEntries(
+    name: String, switched: Map<String, ByteArray>, originals: Map<String, ByteArray>,
+    night: Map<String, ByteArray>, allowNightmodeAnimatingMirror: Boolean,
+  ): Map<String, ByteArray> = buildMap {
+    val prefix = "layer_animating_icons/$name/"
+    for ((rel, bytes) in switched) put(prefix + rel, bytes)
+    if (allowNightmodeAnimatingMirror) {
+      for ((rel, bytes) in originals) put("nightmode/$prefix$rel", night[rel] ?: bytes)
     }
-    val composed = Bitmap.createBitmap(COMPOSITE_SIZE, COMPOSITE_SIZE, Bitmap.Config.ARGB_8888)
-    return try {
-      val canvas = Canvas(composed)
-      val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-      val layerBounds = NativeLayerViewport.bounds(Rect(0, 0, COMPOSITE_SIZE, COMPOSITE_SIZE))
-      canvas.drawBitmap(bg, null, layerBounds, paint)
-      canvas.drawBitmap(fg, null, layerBounds, paint)
-      val clipped = IconMaskPolicy.clipIfExceeds(composed, shape, check)
+  }
+
+  private fun Bitmap.argb() = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
+
+  private fun pixelsDiffer(a: ByteArray, b: ByteArray): Boolean {
+    if (a.contentEquals(b)) return false
+    val dimensions = GeneratedIconPng.peekPngDimensions(a) ?: return true
+    if (dimensions != GeneratedIconPng.peekPngDimensions(b) ||
+      dimensions.first > 2048 || dimensions.second > 2048) return true
+    val first = BitmapFactory.decodeByteArray(a, 0, a.size) ?: return true
+    try {
+      val second = BitmapFactory.decodeByteArray(b, 0, b.size) ?: return true
       try {
-        encodePng(clipped)
-      } finally {
-        if (clipped !== composed) clipped.recycle()
+        if (first.width != second.width || first.height != second.height) return true
+        return argbDiffer(first.argb(), second.argb())
+      } finally { second.recycle() }
+    } finally { first.recycle() }
+  }
+
+  internal fun argbDiffer(left: IntArray, right: IntArray): Boolean =
+    left.size != right.size || left.indices.any { i ->
+      (0..24 step 8).any { shift ->
+        kotlin.math.abs((left[i] ushr shift and 255) - (right[i] ushr shift and 255)) > 2
       }
-    } finally {
-      bg.recycle()
-      fg.recycle()
-      composed.recycle()
+    }
+
+  private fun nativeLayers(bg: ByteArray, fg: ByteArray, check: () -> Unit): Pair<Bitmap, Bitmap>? {
+    val bounds = NativeLayerViewport.bounds(Rect(0, 0, COMPOSITE_SIZE, COMPOSITE_SIZE))
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    fun layer(bytes: ByteArray): Bitmap? {
+      check()
+      val source = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+      return try {
+        Bitmap.createBitmap(COMPOSITE_SIZE, COMPOSITE_SIZE, Bitmap.Config.ARGB_8888).also {
+          Canvas(it).drawBitmap(source, null, bounds, paint)
+        }
+      } finally { source.recycle() }
+    }
+    val background = layer(bg) ?: return null
+    return try {
+      val foreground = layer(fg)
+      if (foreground == null) background.recycle()
+      foreground?.let { background to it }
+    } catch (failure: Throwable) {
+      background.recycle()
+      throw failure
+    }
+  }
+
+  private fun Pair<Bitmap, Bitmap>.recycleLayers() {
+    first.recycle()
+    second.recycle()
+  }
+
+  private fun clippedPng(bitmap: Bitmap, shape: NativeAdaptiveIconMask?): ByteArray {
+    val clipped = IconMaskPolicy.clip(bitmap, shape)
+    return try { encodePng(clipped) } finally { if (clipped !== bitmap) clipped.recycle() }
+  }
+
+  private fun composite(layers: Pair<Bitmap, Bitmap>, shape: NativeAdaptiveIconMask?): ByteArray {
+    val output = layers.first.copy(Bitmap.Config.ARGB_8888, true)
+    return try {
+      Canvas(output).drawBitmap(layers.second, 0f, 0f, null)
+      clippedPng(output, shape)
+    } finally { output.recycle() }
+  }
+
+  private fun semanticPair(
+    layers: Pair<Bitmap, Bitmap>, shape: NativeAdaptiveIconMask?, check: () -> Unit,
+  ): ByteArray? {
+    val bg = layers.first.argb()
+    val fg = layers.second.argb()
+    if (PerfectNightEngine.transformPair(bg, fg, COMPOSITE_SIZE, COMPOSITE_SIZE, check) ==
+      PerfectNightScene.NightMode.PRESERVE) return null
+    layers.first.setPixels(bg, 0, COMPOSITE_SIZE, 0, 0, COMPOSITE_SIZE, COMPOSITE_SIZE)
+    layers.second.setPixels(fg, 0, COMPOSITE_SIZE, 0, 0, COMPOSITE_SIZE, COMPOSITE_SIZE)
+    return composite(layers, shape)
+  }
+
+  private fun transformFlat(day: Bitmap, shape: NativeAdaptiveIconMask?, check: () -> Unit): ByteArray? {
+    val pixels = day.argb()
+    if (PerfectNightEngine.transformFlat(pixels, day.width, day.height, check) ==
+      PerfectNightScene.NightMode.PRESERVE) return null
+    val night = Bitmap.createBitmap(pixels, day.width, day.height, Bitmap.Config.ARGB_8888)
+    return try { clippedPng(night, shape) } finally { night.recycle() }
+  }
+
+  private fun semanticFlat(day: ByteArray, cache: File?, check: () -> Unit): ByteArray? {
+    val size = ImportedStaticPng.sourceSize(day, check) ?: return null
+    val file = cache?.resolve("${PerfectStaticNightRenderer.REVISION}-${PerfectIconFormat.sha(day)}.png")
+    if (file != null && file.length() in 1..MAX_IMAGE_BYTES.toLong()) {
+      try {
+        val bytes = file.readBytes()
+        if (ImportedStaticPng.sourceSize(bytes, check) == size) {
+          file.setLastModified(System.currentTimeMillis())
+          return bytes
+        }
+      } catch (_: IOException) { /* Recompute a missing cache entry. */ }
+    }
+    val bitmap = BitmapFactory.decodeByteArray(day, 0, day.size) ?: return null
+    val night = try { transformFlat(bitmap, null, check) ?: return null } finally { bitmap.recycle() }
+    if (file != null) try {
+      cache.mkdirs()
+      val temp = File.createTempFile("night-", ".tmp", cache)
+      try {
+        temp.writeBytes(night)
+        temp.renameTo(file)
+      } finally { temp.delete() }
+    } catch (_: IOException) { /* Publication does not depend on disk caching. */ }
+    return night
+  }
+
+  private fun trimCache(cache: File) {
+    val now = System.currentTimeMillis()
+    cache.listFiles { file -> file.extension == "tmp" && now - file.lastModified() > 5 * 60_000L }
+      ?.forEach { it.delete() }
+    val files = cache.listFiles { file -> file.extension == "png" } ?: return
+    var bytes = files.sumOf { it.length() }
+    var count = files.size
+    fun withinBudget() = bytes <= 48L * 1024 * 1024 && count <= 4096
+    if (withinBudget()) return
+    for (file in files.sortedBy { it.lastModified() }) {
+      val length = file.length()
+      if (file.delete()) {
+        bytes -= length
+        count--
+      }
+      if (withinBudget()) break
     }
   }
 

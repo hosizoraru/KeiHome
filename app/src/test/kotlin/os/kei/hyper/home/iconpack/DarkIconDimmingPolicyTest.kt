@@ -6,6 +6,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import os.kei.hyper.home.data.DarkIconDimmingStyle
 import os.kei.hyper.home.xposed.SurfaceIconSnapshotRenderer
 import os.kei.hyper.home.data.AppPreferencesState
 import os.kei.hyper.home.data.DarkIconDimmingConfig
@@ -18,6 +19,36 @@ import os.kei.hyper.home.ui.main.computeIconPackBuildFingerprint
 import os.kei.hyper.home.ui.main.iconPackNeedsUpdate
 
 class DarkIconDimmingPolicyTest {
+  @Test fun visualComparisonToleratesTwoLevelsInEveryChannelIncludingAlpha() {
+    val pixel = intArrayOf(0x20304050)
+    assertFalse(PublishedDarkIconDimming.argbDiffer(pixel, intArrayOf(0x22323e52)))
+    for (shift in 0..24 step 8) {
+      assertTrue(PublishedDarkIconDimming.argbDiffer(pixel, intArrayOf(pixel[0] + (3 shl shift))))
+    }
+  }
+
+  @Test fun adaptiveProtectsDedicatedArtAndPrefersXxhdpiAcrossFlatVariants() {
+    val config = DarkIconDimmingConfig(true, DarkIconDimmingScope.ALL, DarkIconDimmingStyle.ADAPTIVE)
+    assertTrue(PublishedDarkIconDimming.protectedByAdaptation("os.app", setOf("os.app"), config))
+    assertTrue(config.shouldDim(false))
+    val paths = setOf("res/drawable-hdpi/os.only.png", "res/drawable-xxxhdpi/os.app.png",
+      "res/drawable-xxhdpi/os.app.png")
+    val planned = PublishedDarkIconDimming.planArchiveCandidates(paths, PreservedIconResources(emptySet(), emptyList()),
+      { _, _ -> null }).associateBy { it.name }
+    assertEquals("res/drawable-hdpi/os.only.png", planned.getValue("os.only").groupPaths.single())
+    assertEquals("res/drawable-xxhdpi/os.app.png", planned.getValue("os.app").groupPaths.first())
+  }
+
+  @Test fun convertedAnimationKeepsInlineNightWithoutNativeMirror() {
+    val original = mapOf("0/layer.png" to byteArrayOf(1))
+    val night = mapOf("0/layer.png" to byteArrayOf(2))
+    val switched = original + ("0/keihome_night/layer.png" to night.values.single())
+    fun files(native: Boolean) = PublishedDarkIconDimming.animatingEntries("os.app", switched, original, night, native)
+    val path = "layer_animating_icons/os.app/"
+    assertEquals(switched.keys.map { path + it }.toSet(), files(false).keys)
+    assertEquals(night.values.single(), files(true)["nightmode/${path}0/layer.png"])
+  }
+
   @Test fun scopePredicateMatchesOffUnadaptedAndAllContracts() {
     val off = DarkIconDimmingConfig.OFF
     assertFalse(off.shouldDim(hasDedicatedDarkArtwork = false))
@@ -136,7 +167,7 @@ class DarkIconDimmingPolicyTest {
   }
 
   @Test fun buildFingerprintAndUpdateNoticeTrackDimmingToggleScopeAndUncoveredApps() {
-    fun fp(dim: Boolean, scope: DarkIconDimmingScope) = computeIconPackBuildFingerprint(
+    fun fp(dim: Boolean, scope: DarkIconDimmingScope, style: DarkIconDimmingStyle = DarkIconDimmingStyle.DIMMING) = computeIconPackBuildFingerprint(
       baseSourceId = "installed:sample.pack",
       appearance = IconPackAppearance.SYSTEM,
       fallback = SystemIconFallback.DEFAULT,
@@ -155,11 +186,15 @@ class DarkIconDimmingPolicyTest {
       staticAppearanceIcons = false,
       darkIconDimming = dim,
       darkIconDimmingScope = scope,
+      darkIconDimmingStyle = style,
     )
 
     val fpOff = fp(false, DarkIconDimmingScope.UNADAPTED_ONLY)
     val fpUnadapted = fp(true, DarkIconDimmingScope.UNADAPTED_ONLY)
     val fpAll = fp(true, DarkIconDimmingScope.ALL)
+    val adaptive = fp(true, DarkIconDimmingScope.ALL, DarkIconDimmingStyle.ADAPTIVE)
+    assertNotEquals(fpUnadapted, adaptive)
+    assertEquals(adaptive, fp(true, DarkIconDimmingScope.UNADAPTED_ONLY, DarkIconDimmingStyle.ADAPTIVE))
     assertNotEquals(fpOff, fpUnadapted)
     assertNotEquals(fpUnadapted, fpAll)
     assertEquals(fpOff, fp(false, DarkIconDimmingScope.ALL))
@@ -274,6 +309,15 @@ class DarkIconDimmingPolicyTest {
       entries = emptyList(),
       colorOsProfile = ColorOsPackProfile(null, "mask.png", emptyMap(), style = style),
     )
+    val adaptive = DarkIconDimmingConfig(true, DarkIconDimmingScope.ALL, DarkIconDimmingStyle.ADAPTIVE)
+    for (style in listOf("classic", "material", "pebble", "daylight")) {
+      val light = colorOsPack(style)
+      assertEquals(adaptive.copy(scope = DarkIconDimmingScope.UNADAPTED_ONLY),
+        effectiveDarkIconDimming(light, IconPackAppearance.SYSTEM, adaptive))
+      assertEquals(DarkIconDimmingConfig.OFF, effectiveDarkIconDimming(light, IconPackAppearance.DARK, adaptive))
+    }
+    assertEquals(DarkIconDimmingConfig.OFF,
+      effectiveDarkIconDimming(colorOsPack("nightshadow"), IconPackAppearance.SYSTEM, adaptive, includePalette = true))
     val materialPack = colorOsPack("material")
     val nightShadowPack = colorOsPack("nightshadow")
     val apkPack = IconPackDescriptor(
@@ -362,6 +406,15 @@ class DarkIconDimmingPolicyTest {
         darkIconDimming = false,
       ),
     )
+    val adaptive = DarkIconDimmingConfig(true, DarkIconDimmingScope.ALL, DarkIconDimmingStyle.ADAPTIVE)
+    for (style in listOf("classic", "material", "pebble", "daylight")) {
+      val light = colorOsPack(style)
+      assertEquals(adaptive.copy(scope = DarkIconDimmingScope.UNADAPTED_ONLY),
+        effectiveDarkIconDimming(light, IconPackAppearance.SYSTEM, adaptive))
+      assertEquals(DarkIconDimmingConfig.OFF, effectiveDarkIconDimming(light, IconPackAppearance.DARK, adaptive))
+    }
+    assertEquals(DarkIconDimmingConfig.OFF,
+      effectiveDarkIconDimming(colorOsPack("nightshadow"), IconPackAppearance.SYSTEM, adaptive, includePalette = true))
     val materialPack = colorOsPack("material")
     val materialCurrent = sourceAt(materialPack, IconGenerationManifest.CURRENT_SCHEMA)
     // Global darkIconDimming = true never triggers an update loop on non-Monet ColorOS packs.

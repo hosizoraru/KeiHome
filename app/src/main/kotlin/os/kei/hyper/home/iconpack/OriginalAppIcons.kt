@@ -20,6 +20,47 @@ import os.kei.hyper.home.xposed.MonochromeMaskQuality
 
 /** Load installed resources directly, without querying the currently applied theme. */
 internal object OriginalAppIcons {
+  private fun loadStaticDrawable(
+    context: Context, target: IconPackComponent, dark: Boolean, check: () -> Unit,
+  ): Drawable? {
+    check()
+    return try {
+      loadDrawable(context, target, dark)?.takeIf { it !is Animatable }
+    } catch (_: PackageManager.NameNotFoundException) { null
+    } catch (_: android.content.res.Resources.NotFoundException) { null }
+  }
+
+  fun renderAdaptiveLayers(
+    context: Context, target: IconPackComponent, sizePx: Int, dark: Boolean = false, check: () -> Unit = {},
+  ): Pair<Bitmap, Bitmap>? {
+    require(sizePx in 1..512)
+    val icon = loadStaticDrawable(context, target, dark, check) as? AdaptiveIconDrawable ?: return null
+    val background = icon.background ?: return null
+    val foreground = icon.foreground ?: return null
+    if (background is Animatable || foreground is Animatable) return null
+    val bounds = NativeLayerViewport.bounds(Rect(0, 0, sizePx, sizePx))
+    fun layer(drawable: Drawable): Bitmap {
+      check()
+      val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+      return try {
+        DrawableViewport.draw(Canvas(bitmap), drawable, bounds, fitAspectRatio = false)
+        bitmap
+      } catch (failure: Throwable) {
+        bitmap.recycle()
+        throw failure
+      }
+    }
+    val bg = layer(background)
+    return try { bg to layer(foreground) } catch (failure: Throwable) {
+      bg.recycle()
+      throw failure
+    }
+  }
+
+  fun renderUnclipped(
+    context: Context, target: IconPackComponent, sizePx: Int, dark: Boolean = false, check: () -> Unit = {},
+  ): Bitmap? = loadStaticDrawable(context, target, dark, check)?.let { rasterize(it, sizePx) }
+
   fun render(context: Context, target: IconPackComponent, sizePx: Int, dark: Boolean,
     check: () -> Unit = {}): Bitmap? =
     render(context, target, sizePx, dark, OriginalIconShape.mask, check)
@@ -27,21 +68,15 @@ internal object OriginalAppIcons {
   fun render(context: Context, target: IconPackComponent, sizePx: Int, dark: Boolean,
     mask: NativeAdaptiveIconMask?, check: () -> Unit = {}): Bitmap? {
     require(sizePx in 1..512)
+    val drawable = loadStaticDrawable(context, target, dark, check) ?: return null
     check()
+    val bitmap = rasterize(drawable, sizePx)
     return try {
-      val drawable = loadDrawable(context, target, dark) ?: return null
-      if (drawable is Animatable) return null
-      check()
-      val bitmap = rasterize(drawable, sizePx)
-      try {
-        IconMaskPolicy.clipIfExceeds(bitmap, mask, check)
-      } catch (failure: Throwable) {
-        bitmap.recycle()
-        throw failure
-      }
-    } catch (cancelled: CancellationException) { throw cancelled
-    } catch (_: PackageManager.NameNotFoundException) { null
-    } catch (_: android.content.res.Resources.NotFoundException) { null }
+      IconMaskPolicy.clipIfExceeds(bitmap, mask, check)
+    } catch (failure: Throwable) {
+      bitmap.recycle()
+      throw failure
+    }
   }
 
   /**

@@ -1,6 +1,7 @@
 package os.kei.hyper.home.iconpack
 
 import os.kei.hyper.home.data.DarkIconDimmingScope
+import os.kei.hyper.home.data.DarkIconDimmingStyle
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.data.RecommendedIconMappings
 
@@ -29,6 +30,7 @@ internal data class IconGenerationManifest(
     if (schemaVersion >= EXTRA_ICON_STYLE_SCHEMA) ExtraIconStyle.DEFAULT else ExtraIconStyle.CLASSIC_ADAPTIVE,
   val darkIconDimming: Boolean = false,
   val darkIconDimmingScope: DarkIconDimmingScope = DarkIconDimmingScope.UNADAPTED_ONLY,
+  val darkIconDimmingStyle: DarkIconDimmingStyle = DarkIconDimmingStyle.DIMMING,
   val dynamicIconIdleRate: Boolean = false,
   val sourceAppearance: IconPackAppearance? = null,
   val flattenableSelectors: Boolean? = null,
@@ -63,6 +65,10 @@ internal data class IconGenerationManifest(
     require(sourceAppearance == null || sourceAppearance in VALID_SOURCE_APPEARANCES)
     val darkDimToken = when {
       !darkIconDimming -> "off"
+      darkIconDimmingStyle == DarkIconDimmingStyle.ADAPTIVE -> {
+        require(schemaVersion >= SEMANTIC_DARK_ICON_SCHEMA)
+        "adaptive"
+      }
       darkIconDimmingScope == DarkIconDimmingScope.ALL -> "all"
       else -> "unadapted"
     }
@@ -93,7 +99,8 @@ internal data class IconGenerationManifest(
   }
 
   companion object {
-    const val CURRENT_SCHEMA = 35
+    const val CURRENT_SCHEMA = 36
+    const val SEMANTIC_DARK_ICON_SCHEMA = 36
     const val UPDATE_CONTRACT_SCHEMA = 35
     const val COLOR_OS_TINTED_FALLBACK_SCHEMA = 34
     const val UNIFIED_MASK_POLICY_SCHEMA = 33
@@ -150,6 +157,7 @@ internal data class IconGenerationManifest(
         "KeiHomeIconGeneration33" -> 33
         "KeiHomeIconGeneration34" -> 34
         "KeiHomeIconGeneration35" -> 35
+        "KeiHomeIconGeneration36" -> 36
         else -> error("Unknown generation schema")
       }
       require(lines.last().isEmpty() && lines.size <= maxLines(schema))
@@ -164,6 +172,7 @@ internal data class IconGenerationManifest(
       var custom: String? = null
       var monetFallback: Boolean? = null
       var monetInset: Boolean? = null
+      var dimStyle = DarkIconDimmingStyle.DIMMING
       var darkDim: Pair<Boolean, DarkIconDimmingScope>? = null
       var extraStyle: ExtraIconStyle? = null
       var idleRate: Boolean? = null
@@ -207,6 +216,11 @@ internal data class IconGenerationManifest(
             darkDim = when (row[1]) {
               "off" -> false to DarkIconDimmingScope.UNADAPTED_ONLY
               "unadapted" -> true to DarkIconDimmingScope.UNADAPTED_ONLY
+              "adaptive" -> {
+                require(schema >= SEMANTIC_DARK_ICON_SCHEMA)
+                dimStyle = DarkIconDimmingStyle.ADAPTIVE
+                true to DarkIconDimmingScope.UNADAPTED_ONLY
+              }
               "all" -> true to DarkIconDimmingScope.ALL
               else -> error("Unknown dark-dim value")
             }
@@ -285,6 +299,7 @@ internal data class IconGenerationManifest(
         monetFullBleedIconPadding = monetInset == true,
         extraIconPackages = extra,
         extraIconStyle = extraStyle ?: ExtraIconStyle.CLASSIC_ADAPTIVE,
+        darkIconDimmingStyle = dimStyle,
         darkIconDimming = darkDim?.first == true,
         darkIconDimmingScope = darkDim?.second ?: DarkIconDimmingScope.UNADAPTED_ONLY,
         dynamicIconIdleRate = idleRate == true,

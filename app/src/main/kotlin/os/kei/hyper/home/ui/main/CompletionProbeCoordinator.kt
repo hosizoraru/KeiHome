@@ -64,6 +64,7 @@ internal data class CompletionProbePrefs(
   val darkIconDimming: Boolean = false,
   val darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope =
     os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
+  val darkIconDimmingStyle: os.kei.hyper.home.data.DarkIconDimmingStyle = os.kei.hyper.home.data.DarkIconDimmingStyle.DIMMING,
   val extraIconStyle: os.kei.hyper.home.iconpack.ExtraIconStyle =
     os.kei.hyper.home.iconpack.ExtraIconStyle.DEFAULT,
   val dynamicIconIdleRate: Boolean = false,
@@ -88,6 +89,7 @@ internal data class CompletionProbePrefs(
       colorOsComponents = state.colorOsComponents,
       darkIconDimming = state.darkIconDimming,
       darkIconDimmingScope = state.darkIconDimmingScope,
+      darkIconDimmingStyle = state.darkIconDimmingStyle,
       extraIconStyle = state.extraIconStyle,
       dynamicIconIdleRate = state.dynamicIconIdleRate,
       aiHdIconUseForFallback = state.aiHdIconUseForFallback,
@@ -128,6 +130,7 @@ internal data class BuildFingerprintBase(
   val darkIconDimming: Boolean = false,
   val darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope =
     os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
+  val darkIconDimmingStyle: os.kei.hyper.home.data.DarkIconDimmingStyle = os.kei.hyper.home.data.DarkIconDimmingStyle.DIMMING,
   val extraIconStyle: os.kei.hyper.home.iconpack.ExtraIconStyle =
     os.kei.hyper.home.iconpack.ExtraIconStyle.DEFAULT,
   val dynamicIconIdleRate: Boolean = false,
@@ -140,7 +143,7 @@ internal data class BuildFingerprintBase(
   fun fingerprintFor(appearance: AppearanceFingerprintPrefs): String {
     val resolvedAppearance = resolvedPackAppearance(baseSourceId, appearance.iconPackAppearance)
     val policyPack = packForPolicy
-    val rawDimConfig = DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope)
+    val rawDimConfig = DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope, darkIconDimmingStyle)
     val effectiveDim = if (policyPack != null) {
       effectiveDarkIconDimming(policyPack, resolvedAppearance, rawDimConfig, includePalette)
     } else rawDimConfig
@@ -167,7 +170,8 @@ internal data class BuildFingerprintBase(
       monetFullBleedIconPadding = monetFullBleedIconPadding,
       staticAppearanceIcons = effectiveStatic,
       darkIconDimming = effectiveDim.enabled,
-      darkIconDimmingScope = effectiveDim.scope,
+      darkIconDimmingScope = effectiveDim.effectiveScope,
+      darkIconDimmingStyle = effectiveDim.style,
       extraIconStyle = extraIconStyle,
       dynamicIconIdleRate = dynamicIconIdleRate,
       aiHdIconUseForFallback = aiHdIconUseForFallback,
@@ -547,6 +551,7 @@ internal class CompletionProbeCoordinator(
     extraIconStyle = world.prefs.extraIconStyle,
     darkIconDimming = world.prefs.darkIconDimming,
     darkIconDimmingScope = world.prefs.darkIconDimmingScope,
+    darkIconDimmingStyle = world.prefs.darkIconDimmingStyle,
     dynamicIconIdleRate = world.prefs.dynamicIconIdleRate,
     colorOsFallback = world.colorOsFallback,
     appearance = appearance.iconPackAppearance,
@@ -604,6 +609,7 @@ internal class CompletionProbeCoordinator(
         monetFullBleedIconPadding = prefs.monetFullBleedIconPadding,
         darkIconDimming = prefs.darkIconDimming,
         darkIconDimmingScope = prefs.darkIconDimmingScope,
+        darkIconDimmingStyle = prefs.darkIconDimmingStyle,
         extraIconStyle = prefs.extraIconStyle,
         dynamicIconIdleRate = prefs.dynamicIconIdleRate,
         aiHdIconUseForFallback = prefs.aiHdIconUseForFallback,
@@ -648,6 +654,7 @@ internal class CompletionProbeCoordinator(
             extraIconStyle = prefs.extraIconStyle,
             darkIconDimming = prefs.darkIconDimming,
             darkIconDimmingScope = prefs.darkIconDimmingScope,
+            darkIconDimmingStyle = prefs.darkIconDimmingStyle,
             dynamicIconIdleRate = prefs.dynamicIconIdleRate,
             colorOsFallback = colorOsFallback,
             appearance = probeAppearance,
@@ -726,7 +733,8 @@ internal class CompletionProbeCoordinator(
       monetFullBleedIconPadding = selected.monetFullBleedIconPadding,
       staticAppearanceIcons = effectiveStatic,
       darkIconDimming = effectiveDim.enabled,
-      darkIconDimmingScope = effectiveDim.scope,
+      darkIconDimmingScope = effectiveDim.effectiveScope,
+      darkIconDimmingStyle = effectiveDim.style,
       extraIconStyle = selected.extraIconStyle,
       dynamicIconIdleRate = selected.dynamicIconIdleRate,
       aiHdIconUseForFallback = selected.aiHdIconUseForFallback,

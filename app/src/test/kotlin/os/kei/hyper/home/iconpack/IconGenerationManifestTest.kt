@@ -2,9 +2,24 @@ package os.kei.hyper.home.iconpack
 
 import org.junit.Assert.*
 import org.junit.Test
+import os.kei.hyper.home.data.DarkIconDimmingStyle
 import os.kei.hyper.home.data.RecommendedIconMappings
 
 class IconGenerationManifestTest {
+  @Test fun semanticDarkTokenRequiresSchema36AndOldDimmingStillRoundTrips() {
+    val value = IconGenerationManifest(considered = emptySet(), schemaVersion = 36,
+      darkIconDimming = true, darkIconDimmingStyle = DarkIconDimmingStyle.ADAPTIVE)
+    val text = value.encode().decodeToString()
+    assertTrue("dark-dim\tadaptive" in text.lines())
+    assertEquals(value, IconGenerationManifest.decode(value.encode()))
+    assertThrows(IllegalArgumentException::class.java) { value.copy(schemaVersion = 35).encode() }
+    assertThrows(IllegalArgumentException::class.java) {
+      IconGenerationManifest.decode(text.replace("Generation36", "Generation35").toByteArray())
+    }
+    val legacy = value.copy(schemaVersion = 35, darkIconDimmingStyle = DarkIconDimmingStyle.DIMMING)
+    assertEquals(legacy, IconGenerationManifest.decode(legacy.encode()))
+  }
+
   @Test fun schema34RoundTripsWithTheSameDecisionRowsAsSchema33() {
     val current = IconGenerationManifest(schemaVersion = 34,
       monetUnadaptedIcons = true, dynamicIconIdleRate = true)
@@ -17,13 +32,13 @@ class IconGenerationManifestTest {
   }
 
   @Test fun schema35RoundTripsSourceAppearanceFlattenableAndLayerProgramsAndRejectsInSchema34() {
-    assertEquals(35, IconGenerationManifest.CURRENT_SCHEMA)
+    assertEquals(36, IconGenerationManifest.CURRENT_SCHEMA)
     for (appearance in listOf(null, os.kei.hyper.home.data.IconPackAppearance.SYSTEM,
       os.kei.hyper.home.data.IconPackAppearance.LIGHT, os.kei.hyper.home.data.IconPackAppearance.DARK)) {
       for (flattenable in listOf(null, false, true)) {
         for (layerPrograms in listOf(null, false, true)) {
           val manifest = IconGenerationManifest(
-            schemaVersion = IconGenerationManifest.CURRENT_SCHEMA,
+            schemaVersion = 35,
             sourceAppearance = appearance,
             flattenableSelectors = flattenable,
             hasDynamicLayerPrograms = layerPrograms,

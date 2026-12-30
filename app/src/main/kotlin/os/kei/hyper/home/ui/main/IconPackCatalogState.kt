@@ -114,6 +114,7 @@ internal fun computeIconPackBuildFingerprint(
   darkIconDimming: Boolean = false,
   darkIconDimmingScope: os.kei.hyper.home.data.DarkIconDimmingScope =
     os.kei.hyper.home.data.DarkIconDimmingScope.UNADAPTED_ONLY,
+  darkIconDimmingStyle: os.kei.hyper.home.data.DarkIconDimmingStyle = os.kei.hyper.home.data.DarkIconDimmingStyle.DIMMING,
   extraIconStyle: os.kei.hyper.home.iconpack.ExtraIconStyle =
     os.kei.hyper.home.iconpack.ExtraIconStyle.DEFAULT,
   dynamicIconIdleRate: Boolean = false,
@@ -147,7 +148,9 @@ internal fun computeIconPackBuildFingerprint(
     append("monetInset=").append(monetFullBleedIconPadding).append('\n')
     append("static=").append(staticAppearanceIcons)
     if (darkIconDimming) {
-      append('\n').append("darkDim=").append(darkIconDimmingScope.name)
+      val config = os.kei.hyper.home.data.DarkIconDimmingConfig(true, darkIconDimmingScope, darkIconDimmingStyle)
+      append('\n').append("darkDim=").append(config.effectiveScope.name)
+      if (config.isAdaptive) append(":ADAPTIVE")
     }
     if (dynamicIconIdleRate) {
       append('\n').append("idleRate=").append(os.kei.hyper.home.iconpack.LayerProgramIdleRate.REVISION)

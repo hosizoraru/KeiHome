@@ -449,7 +449,8 @@ internal class NativePackImportCoordinator(
       try {
         if (pack.builtinKey != null) preferences.prepareColorOsComponent(pack.id, includePalette)
         val caller = currentCoroutineContext()
-        val effectiveDim = effectiveDarkIconDimming(pack, appearance, selected.darkIconDimmingConfig, includePalette)
+        val dimming = selected.darkIconDimmingConfig
+        val effectiveDim = effectiveDarkIconDimming(pack, appearance, dimming, includePalette)
         val progressPlan = IconPackGenerationProgressPlan(
           nativeArchive = pack.format == IconPackFormat.MIUI_MTZ || pack.format == IconPackFormat.MIUI_ICONS,
           monet = selected.monetUnadaptedIcons || selected.monetFullBleedIconPadding,
@@ -470,7 +471,7 @@ internal class NativePackImportCoordinator(
           selected.completeSystemIconConfig, selected.iconMaskMode, selected.recommendedIconMappings,
           monetUnadaptedIcons = selected.monetUnadaptedIcons,
           monetFullBleedIconPadding = selected.monetFullBleedIconPadding,
-          darkIconDimming = selected.darkIconDimmingConfig,
+          darkIconDimming = dimming,
           dynamicIconIdleRate = selected.dynamicIconIdleRate,
           aiHdIconUseForFallback = selected.aiHdIconUseForFallback,
           aiHdIconEnhanceThirdPartyPack = selected.aiHdIconEnhanceThirdPartyPack,

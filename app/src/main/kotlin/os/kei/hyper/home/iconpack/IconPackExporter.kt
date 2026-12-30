@@ -187,6 +187,7 @@ internal class IconPackExporter(private val context: Context, private val limits
     val nativeAdaptationTargets: Set<IconPackComponent>,
     val fallbackPaletteNames: Set<String>,
     val mappedRules: Map<String, IconMappingRule>,
+    val darkAdaptedNames: Set<String> = emptySet(),
     val nativelyDimmedNames: Set<String> = emptySet(),
   )
 
@@ -324,11 +325,22 @@ internal class IconPackExporter(private val context: Context, private val limits
     verifyOutput: Boolean = true,
     allowRuntimeOverride: Boolean = true,
     allowGenericColorOsFallback: Boolean = pack.colorOsProfile != null,
+    skipNativeDarkDimming: Boolean = false,
     onProgress: ((Int, Int, String) -> Unit)? = null,
     onNativeProgress: ((ColorOsGenerationProgress) -> Unit)? = null, check: () -> Unit,
   ): IconPackExportResult {
     require(sizePx in 1..512)
-    val pack = BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores)
+    // Supply the light layer explicitly so the renderer can resolve it with native dimming disabled.
+    fun IconPackDescriptor.forNightExport(): IconPackDescriptor {
+      val profile = colorOsProfile ?: return this
+      if (!darkMode || !skipNativeDarkDimming || !profile.dimsUnadaptedPackIconInDark) return this
+      return copy(
+        colorOsProfile = profile.copy(skipNativeDarkDimming = true),
+        entries = entries.map { if (it.dark == null && it.light != null) it.copy(dark = it.light) else it },
+      )
+    }
+    val pack = BuiltinColorOsMappings.selected(pack, recommendedMappings.colorOsThemeStores).forNightExport()
+    val colorOsFallback = colorOsFallback?.forNightExport()
     // Explicit local supplemental artwork can also cover future installs.
     systemFallback?.let { SystemIconFallbackRenderer(context, it, clipOutput = false,
       perfectOpener = perfectSources) }.use { systemRenderer ->
@@ -340,7 +352,8 @@ internal class IconPackExporter(private val context: Context, private val limits
       )
       if (pack.format == IconPackFormat.MIUI_MTZ || pack.format == IconPackFormat.MIUI_ICONS) {
         val result = exportNativeModule(pack, normalized, darkMode, sizePx, systemFallback, colorOsFallback, installedOnly,
-          maskPolicy, preservedPackages, recommendedMappings, packageMappingExclusions, verifyOutput, check, onNativeProgress)
+          maskPolicy, preservedPackages, recommendedMappings, packageMappingExclusions, verifyOutput, check,
+          onNativeProgress, skipNativeDarkDimming)
         try {
           systemRenderer?.validateCompletionSource()
           return result
@@ -474,10 +487,12 @@ internal class IconPackExporter(private val context: Context, private val limits
                     else if (missingMode && (systemFallback?.isPerfect == true || systemRenderer?.isSystem(target) == true)) {
                       systemRenderer?.render(target, sizePx, darkMode, check)?.also { usedSystemFallback = true }
                         ?: fallback?.also { nativeAdaptationTargets += target; usedColorOsFallback = true }
-                          ?.render(target, darkMode, sizePx, mask = colorOsFallbackMask, check = check)
+                          ?.render(target, darkMode, sizePx, mask = colorOsFallbackMask,
+                            dimAtNight = !skipNativeDarkDimming, check = check)
                     } else if (missingMode) {
                       fallback?.also { nativeAdaptationTargets += target; usedColorOsFallback = true }
-                        ?.render(target, darkMode, sizePx, mask = colorOsFallbackMask, check = check)
+                        ?.render(target, darkMode, sizePx, mask = colorOsFallbackMask,
+                          dimAtNight = !skipNativeDarkDimming, check = check)
                     } else null
                   bitmap?.let { encodePng(renderer.maskOutput(it)) }
                 } catch (cancelled: CancellationException) { throw cancelled
@@ -489,11 +504,14 @@ internal class IconPackExporter(private val context: Context, private val limits
                   skipped += IconPackExportSkip(target, "No static artwork for this mode")
                   continue
                 }
-                val fallbackDimmed = usedColorOsFallback && darkMode && colorOs != null &&
+                val fallbackDimmed = !skipNativeDarkDimming && usedColorOsFallback && darkMode && colorOs != null &&
                   ColorOsNativeDarkPolicy.dimsFallbackInDark(colorOs.style)
-                val nativelyDimmed = darkMode && (outcome?.usedNativeColorOsDimming == true || fallbackDimmed)
+                val fallbackNativeDark = skipNativeDarkDimming && usedColorOsFallback && darkMode &&
+                  fallback?.hasNativeDayNight(target, check) == true
+                val nativelyDimmed = darkMode && !skipNativeDarkDimming &&
+                  (outcome?.usedNativeColorOsDimming == true || fallbackDimmed)
                 val hasDistinctDarkSource = darkMode && (
-                  outcome?.hasDistinctDarkSource == true || usedSystemFallback || fallbackDimmed
+                  outcome?.hasDistinctDarkSource == true || usedSystemFallback || fallbackDimmed || fallbackNativeDark
                 )
                 val resolvedRule = (outcome?.resolvedRule ?: resolutions[target]?.rule)
                   ?.takeIf {
@@ -627,6 +645,7 @@ internal class IconPackExporter(private val context: Context, private val limits
     preservedExclusions: PreservedIconResources? = null,
     preopenedSystemRenderer: SystemIconFallbackRenderer? = null,
     manifestFallback: SystemIconFallback? = systemFallback,
+    skipNativeDarkDimming: Boolean = false,
     check: () -> Unit,
     onNativeProgress: ((ColorOsGenerationProgress) -> Unit)? = null,
   ): NativeOverlayResult {
@@ -671,7 +690,7 @@ internal class IconPackExporter(private val context: Context, private val limits
         systemFallback, manifestFallback ?: SystemIconFallback.DEFAULT, size, maskPolicy,
         preservedPackages, recommendedMappings,
         packageMappingExclusions + RecommendedPackageIcons(pack.entries, RecommendedIconMappings.NONE).authoredTargets,
-        check,
+        check, skipNativeDarkDimming,
       )
     } else {
       if (systemFallback != null) {
@@ -708,6 +727,7 @@ internal class IconPackExporter(private val context: Context, private val limits
       nativeAdaptationTargets = extra?.nativeAdaptationTargets.orEmpty(),
       fallbackPaletteNames = combinedPaletteNames,
       mappedRules = combinedRules,
+      darkAdaptedNames = extra?.darkAdaptedNames.orEmpty(),
       nativelyDimmedNames = extra?.nativelyDimmedNames.orEmpty(),
     )
   }
@@ -721,6 +741,7 @@ internal class IconPackExporter(private val context: Context, private val limits
     recommendedMappings: RecommendedIconMappings, packageMappingExclusions: Set<String>,
     verifyOutput: Boolean, check: () -> Unit,
     onNativeProgress: ((ColorOsGenerationProgress) -> Unit)?,
+    skipNativeDarkDimming: Boolean,
   ): IconPackExportResult {
     val sourceFile = nativeSourceFile(pack)
     val directory = File(context.cacheDir, "icon-pack-exports")
@@ -746,6 +767,7 @@ internal class IconPackExporter(private val context: Context, private val limits
             preservedPackages = preservedPackages,
             recommendedMappings = recommendedMappings,
             packageMappingExclusions = packageMappingExclusions,
+            skipNativeDarkDimming = skipNativeDarkDimming,
             check = check,
             onNativeProgress = onNativeProgress,
           )
@@ -786,6 +808,7 @@ internal class IconPackExporter(private val context: Context, private val limits
         nativeAdaptationTargets = overlayResult.nativeAdaptationTargets,
         fallbackPaletteNames = overlayResult.fallbackPaletteNames,
         mappedRules = overlayResult.mappedRules,
+        darkAdaptedNames = overlayResult.darkAdaptedNames,
         nativelyDimmedNames = overlayResult.nativelyDimmedNames,
       )
     } finally {
@@ -912,6 +935,7 @@ internal class IconPackExporter(private val context: Context, private val limits
     val nativeAdaptationTargets: Set<IconPackComponent>,
     val paletteNames: Set<String>,
     val mappedRules: Map<String, IconMappingRule> = emptyMap(),
+    val darkAdaptedNames: Set<String> = emptySet(),
     val nativelyDimmedNames: Set<String> = emptySet(),
   )
 
@@ -923,6 +947,7 @@ internal class IconPackExporter(private val context: Context, private val limits
     maskPolicy: IconMaskPolicy?, preservedPackages: Set<String>, recommendedMappings: RecommendedIconMappings,
     packageMappingExclusions: Set<String>,
     check: () -> Unit,
+    skipNativeDarkDimming: Boolean,
   ): ColorOsFallbackAdditions {
     require(fallback.colorOsProfile != null && fallback.format == IconPackFormat.CLASSIC_ZIP)
     val protected = covered + nativeFallbackProtectedNames(overlay.paths().asSequence())
@@ -970,7 +995,8 @@ internal class IconPackExporter(private val context: Context, private val limits
       night = export(fallback, missing, true, size, style, installedOnly = true,
         maskPolicy = fallbackPolicy, preservedPackages = preservedPackages, recommendedMappings = recommendedMappings,
         packageMappingExclusions = packageMappingExclusions, allowEmpty = true,
-        includeMonochrome = false, verifyOutput = false, allowGenericColorOsFallback = false, check = check)
+        includeMonochrome = false, verifyOutput = false, allowGenericColorOsFallback = false,
+        skipNativeDarkDimming = skipNativeDarkDimming, check = check)
       val addedNames = linkedSetOf<String>()
       val addedPaletteNames = linkedSetOf<String>()
       val candidateSystemNames = linkedSetOf<String>()
@@ -1033,6 +1059,7 @@ internal class IconPackExporter(private val context: Context, private val limits
         },
         paletteNames = addedPaletteNames,
         mappedRules = (night.mappedRules + day.mappedRules).filterKeys { it in addedNames },
+        darkAdaptedNames = night.darkAdaptedNames.intersect(addedNames),
         nativelyDimmedNames = night.nativelyDimmedNames.filterTo(linkedSetOf()) { it in addedNames },
       )
     } finally { day.archive.delete(); night?.archive?.delete() }

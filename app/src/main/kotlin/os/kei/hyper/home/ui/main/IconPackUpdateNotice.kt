@@ -2,6 +2,7 @@ package os.kei.hyper.home.ui.main
 
 import os.kei.hyper.home.data.DarkIconDimmingConfig
 import os.kei.hyper.home.data.DarkIconDimmingScope
+import os.kei.hyper.home.data.DarkIconDimmingStyle
 import os.kei.hyper.home.data.IconPackAppearance
 import os.kei.hyper.home.data.RecommendedIconMappings
 import os.kei.hyper.home.data.SystemIconFallback
@@ -175,6 +176,7 @@ internal fun assessIconPackUpdate(
   extraIconStyle: ExtraIconStyle = ExtraIconStyle.DEFAULT,
   darkIconDimming: Boolean = false,
   darkIconDimmingScope: DarkIconDimmingScope = DarkIconDimmingScope.UNADAPTED_ONLY,
+  darkIconDimmingStyle: DarkIconDimmingStyle = DarkIconDimmingStyle.DIMMING,
   dynamicIconIdleRate: Boolean = false,
   colorOsFallback: IconPackDescriptor? = null,
   appearance: IconPackAppearance = IconPackAppearance.SYSTEM,
@@ -189,7 +191,7 @@ internal fun assessIconPackUpdate(
     rawAppearance = appearance,
     includePalette = includePalette,
     fallback = fallback,
-    darkIconDimming = DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope),
+    darkIconDimming = DarkIconDimmingConfig(darkIconDimming, darkIconDimmingScope, darkIconDimmingStyle),
     staticAppearanceIcons = staticAppearanceIcons,
     systemAppNameMatching = nameMatching,
     colorOsForOtherPacks = colorOsForOtherPacks,
@@ -266,8 +268,10 @@ internal fun assessIconPackUpdate(
   ) {
     changedSettings += IconPackUpdateSetting.EXTRA_ICON_STYLE
   }
-  if ((generation?.darkIconDimming ?: false) != policy.effectiveDimming.enabled ||
-    (policy.effectiveDimming.enabled && generation?.darkIconDimmingScope != policy.effectiveDimming.scope)
+  val dimming = policy.effectiveDimming
+  if ((generation?.darkIconDimming ?: false) != dimming.enabled ||
+    (dimming.enabled && (generation?.darkIconDimmingStyle != dimming.style ||
+      generation.darkIconDimmingScope != dimming.effectiveScope))
   ) {
     changedSettings += IconPackUpdateSetting.DARK_ICON_DIMMING
   }
@@ -474,6 +478,7 @@ internal fun iconPackNeedsUpdate(
   extraIconStyle: ExtraIconStyle = ExtraIconStyle.DEFAULT,
   darkIconDimming: Boolean = false,
   darkIconDimmingScope: DarkIconDimmingScope = DarkIconDimmingScope.UNADAPTED_ONLY,
+  darkIconDimmingStyle: DarkIconDimmingStyle = DarkIconDimmingStyle.DIMMING,
   dynamicIconIdleRate: Boolean = false,
   colorOsFallback: IconPackDescriptor? = null,
   appearance: IconPackAppearance = IconPackAppearance.SYSTEM,
@@ -504,6 +509,7 @@ internal fun iconPackNeedsUpdate(
   extraIconStyle = extraIconStyle,
   darkIconDimming = darkIconDimming,
   darkIconDimmingScope = darkIconDimmingScope,
+  darkIconDimmingStyle = darkIconDimmingStyle,
   dynamicIconIdleRate = dynamicIconIdleRate,
   colorOsFallback = colorOsFallback,
   appearance = appearance,

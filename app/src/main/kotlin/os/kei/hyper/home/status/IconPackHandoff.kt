@@ -173,7 +173,7 @@ internal object IconPackHandoffs {
     var merged: File? = null
     var dynamicPortedOwners: Set<String> = emptySet()
     val preMaskedPaths = hashSetOf<String>()
-    val colorOsFallback = if (isNative && colorOsForOtherPacks && pack.colorOsProfile == null) {
+    val colorOsFallback = if (colorOsForOtherPacks && pack.colorOsProfile == null) {
       repository.runtimeFallback()
     } else null
     try {
@@ -196,18 +196,20 @@ internal object IconPackHandoffs {
         onProgress(ColorOsGenerationProgress(ColorOsGenerationStage.DARK))
         val dark = when (sourceAppearance) {
           IconPackAppearance.SYSTEM ->
-            repository.exportNativeIcons(
-              pack, exportTargets, darkMode = true, systemFallback = effectiveFallback,
-              systemAppNameMatching = systemAppNameMatching, colorOsForOtherPacks = colorOsForOtherPacks,
-              installedOnly = installedOnly, maskPolicy = iconMask, preservedPackages = preserved, recommendedMappings = mappings,
-              packageMappingExclusions = custom.packages,
-              colorOsSources = sources, allowEmpty = allowEmptyBase,
-              includeMonochrome = false,
-              verifyOutput = false,
-              allowRuntimeOverride = allowRuntimeOverride,
-              onProgress = progress(ColorOsGenerationStage.DARK),
-            )
-              .also { darkResult = it }
+            withContext(Dispatchers.IO) {
+              val caller = currentCoroutineContext()
+              repository.createExporter().export(
+                pack, exportTargets, darkMode = true, sizePx = 192, systemFallback = effectiveFallback,
+                systemAppNameMatching = systemAppNameMatching, colorOsFallback = colorOsFallback,
+                installedOnly = installedOnly, maskPolicy = iconMask, preservedPackages = preserved,
+                recommendedMappings = mappings, packageMappingExclusions = custom.packages,
+                colorOsSources = sources, allowEmpty = allowEmptyBase, includeMonochrome = false,
+                verifyOutput = false, allowRuntimeOverride = allowRuntimeOverride,
+                skipNativeDarkDimming = effectiveDimming.isAdaptive,
+                onProgress = progress(ColorOsGenerationStage.DARK),
+                check = { caller.ensureActive() },
+              )
+            }.also { darkResult = it }
               .archive.also { darkFile = it }
           else -> light.archive
         }
@@ -434,7 +436,7 @@ internal object IconPackHandoffs {
               }
               val key = AdaptivePublication.fingerprint(
                 installed, systemAppNameMatching.toString(),
-                "adaptive-v4", installedOnly.toString(), effectiveDimming.toString(),
+                "adaptive-v5", installedOnly.toString(), effectiveDimming.toString(),
                 extraIcons.sorted().joinToString("\n"), effectiveFallback.toString(), pack.displayName, os.kei.hyper.home.BuildConfig.VERSION_CODE.toString(),
                 IconBuildInventory.sourceIdentity(pack), sha256(baseIconsFile) { caller.ensureActive() },
                 targets.joinToString("\n") { it.flattened },
@@ -463,6 +465,7 @@ internal object IconPackHandoffs {
               val allExportedAndSkipped: Set<IconPackComponent>
               val nativeAdaptationTargets: Set<IconPackComponent>
               val generatedPaletteNames: Set<String>
+              var nativeOverlayDarkAdapted: Set<String> = emptySet()
               var nativeOverlayNativelyDimmed: Set<String> = emptySet()
 
               if (isNative) {
@@ -494,6 +497,7 @@ internal object IconPackHandoffs {
                     preservedExclusions = preservedExclusions,
                     preopenedSystemRenderer = preparedNative.renderer,
                     manifestFallback = systemFallback,
+                    skipNativeDarkDimming = effectiveDimming.isAdaptive,
                     check = { caller.ensureActive() },
                     onNativeProgress = onProgress,
                   ).also { preparedNative.validate() }
@@ -503,6 +507,7 @@ internal object IconPackHandoffs {
                 colorOsPackages = nativeOverlay.colorOsPackages
                 allExportedAndSkipped = (targets + preparedNative.targets).toCollection(linkedSetOf())
                 nativeAdaptationTargets = nativeOverlay.nativeAdaptationTargets
+                nativeOverlayDarkAdapted = nativeOverlay.darkAdaptedNames
                 nativeOverlayNativelyDimmed = nativeOverlay.nativelyDimmedNames
                 nativeOverlay.mappedRules.forEach(mappingProvenance::recordRule)
                 generatedPaletteNames = if (monetFullBleedIconPadding) {
@@ -550,7 +555,8 @@ internal object IconPackHandoffs {
                 monetUnadaptedIcons = monetUnadaptedIcons,
                 monetFullBleedIconPadding = monetFullBleedIconPadding,
                 darkIconDimming = effectiveDimming.enabled,
-                darkIconDimmingScope = effectiveDimming.scope,
+                darkIconDimmingScope = effectiveDimming.effectiveScope,
+                darkIconDimmingStyle = effectiveDimming.style,
                 dynamicIconIdleRate = dynamicIconIdleRate,
                 sourceAppearance = sourceAppearance,
               )
@@ -675,8 +681,8 @@ internal object IconPackHandoffs {
                     colorOsStyle = extraColorOsProfile?.style ?: "classic",
                     colorOsMask = extraColorOsMask,
                     useStyleGeometry = useColorOsFallbackGeometry,
-                    dimLightTonedNight = extraColorOsProfile?.dimsUnadaptedPackIconInDark == true &&
-                      sourceAppearance != IconPackAppearance.LIGHT,
+                    dimLightTonedNight = !effectiveDimming.isAdaptive &&
+                      extraColorOsProfile?.dimsUnadaptedPackIconInDark == true && sourceAppearance != IconPackAppearance.LIGHT,
                     onReplaced = { replaced, written -> overlay.excludeReplaced(replaced, written) },
                   )
                 } finally {
@@ -806,15 +812,15 @@ internal object IconPackHandoffs {
                   darkResult?.nativelyDimmedNames.orEmpty() +
                   nativeOverlayNativelyDimmed
                 ) - overridden + if (
-                extraIconStyle.isLightToned &&
+                !effectiveDimming.isAdaptive && extraIconStyle.isLightToned &&
                 pack.colorOsProfile?.dimsUnadaptedPackIconInDark == true &&
                 sourceAppearance != IconPackAppearance.LIGHT
               ) mappingProvenance.extraApplied else emptySet()
               val perfectAdapted = perfectAdaptedNames(isNative) { path, limit ->
                 overlay.read(path, limit) { caller.ensureActive() }
               }
-              val darkAdaptedNames = ((perfectAdapted + lightResult?.darkAdaptedNames.orEmpty() + darkResult?.darkAdaptedNames.orEmpty()) -
-                overridden) +
+              val darkAdaptedNames = ((perfectAdapted + nativeOverlayDarkAdapted +
+                lightResult?.darkAdaptedNames.orEmpty() + darkResult?.darkAdaptedNames.orEmpty()) - overridden) +
                 (if (extraIconStyle.isDedicatedDark) mappingProvenance.extraApplied else emptySet()) +
                 customDarkAdaptedNames
               val dimResult = if (effectiveDimming.enabled) {
@@ -822,6 +828,8 @@ internal object IconPackHandoffs {
                 os.kei.hyper.home.iconpack.PublishedDarkIconDimming.apply(
                   context = context,
                   config = effectiveDimming,
+                  allowNightmodeAnimatingMirror = isNative,
+                  collectFlattenedForegrounds = runMonet,
                   paths = overlay.paths(),
                   read = { path, limit -> overlay.read(path, limit) { caller.ensureActive() } },
                   writeEntries = { entries -> overlay.putSpooled(entries) { caller.ensureActive() } },
@@ -866,6 +874,8 @@ internal object IconPackHandoffs {
                   shieldedOriginalNames = mappingProvenance.shieldedOriginal + dimResult.dimmedUncoveredNames,
                   context = context,
                   dimmedAnimatingNames = dimResult.dimmedAnimatingNames,
+                  flattenedForegrounds = dimResult.flattenedForegrounds,
+                  skipDimmingAnimatingFallback = effectiveDimming.isAdaptive,
                   shapedNames = shapedOwners,
                   onProgress = { done, total -> monetProgress(done, total, "") },
                   onReplaced = { replaced, written -> overlay.excludeReplaced(replaced, written) },
@@ -1009,10 +1019,26 @@ internal object IconPackHandoffs {
                 pack.colorOsProfile?.isIntrinsicallyDark == true
               )
             val coverAlreadyDimmed = sourceAppearance.sourceDarkMode(true) && artwork?.darkNativelyDimmed == true
-            val nightPaint = if (!coverAlreadyDimmed && effectiveDimming.shouldDim(coverHasDark)) {
-              nightDimmingPaint()
-            } else null
-            darkArtwork?.let { canvas.drawBitmap(it, 228f, 358f, nightPaint) }
+            val coverSemantic = effectiveDimming.isAdaptive && !coverHasDark && lightArtwork != null
+            if (coverSemantic && lightArtwork != null) {
+              val w = lightArtwork.width
+              val h = lightArtwork.height
+              val pixels = IntArray(w * h).also { lightArtwork.getPixels(it, 0, w, 0, 0, w, h) }
+              os.kei.hyper.home.iconpack.perfect.PerfectNightEngine.transformFlat(
+                pixels, w, h, { caller.ensureActive() },
+              )
+              val semanticBitmap = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+              try {
+                canvas.drawBitmap(semanticBitmap, 228f, 358f, null)
+              } finally {
+                semanticBitmap.recycle()
+              }
+            } else {
+              val nightPaint = if (!coverAlreadyDimmed && effectiveDimming.shouldDim(coverHasDark)) {
+                nightDimmingPaint()
+              } else null
+              darkArtwork?.let { canvas.drawBitmap(it, 228f, 358f, nightPaint) }
+            }
             java.io.ByteArrayOutputStream().use { buffer ->
               check(cover.compress(Bitmap.CompressFormat.PNG, 100, buffer))
               buffer.toByteArray()

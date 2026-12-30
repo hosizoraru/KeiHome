@@ -128,6 +128,7 @@ internal object PublishedGenericMonet {
     dimmedAnimatingNames: Set<String> = emptySet(),
     shapedNames: Set<String> = emptySet(),
     flattenedForegrounds: Map<String, ByteArray> = emptyMap(),
+    skipDimmingAnimatingFallback: Boolean = false,
     onProgress: (Int, Int) -> Unit = { _, _ -> },
     onReplaced: (Collection<String>, Set<String>) -> Unit = { _, _ -> },
     check: () -> Unit = {},
@@ -224,7 +225,7 @@ internal object PublishedGenericMonet {
           }
           val item = readArchiveItem(name, pair, variants, plan, paths, read,
             name in shieldedOriginalNames, name in shapedNames, name in dimmedAnimatingNames,
-            flattenedForegrounds[name], check)
+            flattenedForegrounds[name], check, skipDimmingAnimatingFallback)
           if (item == null) onProgress(++processed, candidateList.size)
           else batchItems += item
         }
@@ -334,6 +335,7 @@ internal object PublishedGenericMonet {
     name: String, pair: NativeMamlPair?, variants: List<String>, plan: MonetCandidatePlanner.ArchivePlan,
     paths: Set<String>, read: (String, Int) -> ByteArray?, isShieldedOriginal: Boolean,
     preserveAuthoredShape: Boolean, dimmed: Boolean, flattenedForegroundPng: ByteArray?, check: () -> Unit,
+    skipDimmingAnimatingFallback: Boolean = false,
   ): MonetAssetSynthesizer.ArchiveWorkItem? {
     fun readLayerBytes(layerPaths: List<String>, nativeViewport: Boolean): MonetAssetSynthesizer.LayerInput? {
       if (layerPaths.isEmpty()) return null
@@ -381,11 +383,16 @@ internal object PublishedGenericMonet {
       pair != null -> null
       name in plan.nightGroups -> readNativeLayers(plan.nightGroups.getValue(name)) ?: return null
       name in plan.staticAnimatingNames -> readAnimatingQuietInput(name, "nightmode/")
-        ?: if (dimmed) dayLayers?.copy(
+        ?: if (dimmed && !skipDimmingAnimatingFallback) dayLayers?.copy(
           rawLayers = dayLayers.rawLayers.map { PublishedDarkIconDimming.dimPngBytes(it) },
         ) else null
       else -> null
     }
+    // Converted animations only have inline selectors. Flattening them with the day snapshot
+    // would discard the semantic night program when no native night mirror exists.
+    if (skipDimmingAnimatingFallback && name in plan.staticAnimatingNames && nightLayers == null &&
+      (dimmed || plan.animatingGroups[name].orEmpty().any { "/keihome_night/" in it })
+    ) return null
     val night = when {
       nightLayers != null -> null
       pair != null -> read(root + pair.dark, MAX_IMAGE) ?: return null

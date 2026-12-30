@@ -11,8 +11,51 @@ import os.kei.hyper.home.iconpack.NativeIconPngFixtures
 import os.kei.hyper.home.iconpack.NativeMamlPair
 import os.kei.hyper.home.iconpack.pngBytes
 import os.kei.hyper.home.iconpack.PreservedIconResources
+import os.kei.hyper.home.iconpack.PublishedDarkIconDimming
 
 class MonetPackPipelineTest {
+  @Test fun semanticAnimationWithoutMirrorRetainsItsInlineProgram() {
+    val name = "com.animation.app"
+    val base = "layer_animating_icons/$name/"
+    val config = "<Config><Variables><Variable name='layer0' value='0'/></Variables></Config>".toByteArray()
+    val day = pngBytes(64, 64, 245, 245, 245)
+    val dark = pngBytes(64, 64, 20, 20, 20)
+    val files = mutableMapOf(base + "config.xml" to config, base + "0/quiet/quietImage.png" to day,
+      base + "0/fancy/keihome_night/layer.png" to dark)
+    fun readItem(): MonetAssetSynthesizer.ArchiveWorkItem? {
+      val read = { path: String, _: Int -> files[path] }
+      val plan = MonetCandidatePlanner.planArchive(files.keys, true, PreservedIconResources(emptySet(), emptyList()),
+        emptySet(), emptyList(), read)
+      return PublishedGenericMonet.readArchiveItem(name, null, emptyList(), plan, files.keys, read,
+        false, false, true, null, {}, skipDimmingAnimatingFallback = true)
+    }
+    assertNull(readItem())
+    files["nightmode/${base}config.xml"] = config
+    files["nightmode/${base}0/quiet/quietImage.png"] = dark
+    assertTrue(dark.contentEquals(readItem()?.nightLayerInput?.rawLayers?.single()))
+  }
+
+  @Test fun flattenedPairSuppliesAuthoredForegroundAlongsideDayAndNightToMonet() {
+    val name = "com.layers.app"
+    val day = pngBytes(192, 192, 250, 250, 250)
+    val night = pngBytes(192, 192, 20, 20, 20)
+    val foreground = pngBytes(192, 192, 100, 0, 0, alpha = 120)
+    val output = PublishedDarkIconDimming.flattenedPair(name, day, night, foreground, emptyList())
+    val foregrounds = mutableMapOf<String, ByteArray>()
+    output.collectForeground(foregrounds)
+    val paths = output.entries.keys
+    val read = { path: String, _: Int -> output.entries[path] }
+    val plan = MonetCandidatePlanner.planArchive(paths, true, PreservedIconResources(emptySet(), emptyList()),
+      emptySet(), emptyList(), read)
+    val pair = NativeMamlPair.parse(output.entries.getValue("fancy_icons/$name/manifest.xml"))
+    val item = requireNotNull(PublishedGenericMonet.readArchiveItem(name, pair, emptyList(), plan, paths,
+      read, false, false, false, foregrounds[name], {}))
+    assertTrue(day.contentEquals(item.sourceDay))
+    assertTrue(night.contentEquals(item.sourceNight))
+    assertTrue(foreground.contentEquals(item.flattenedForegroundPng))
+    assertFalse(output.entries.keys.any { "foreground" in it })
+  }
+
   @Test
   fun provenanceRoundTripsSortedDistinctValidNamesAndRejectsInvalidHeaders() {
     val input = MonetProvenanceCodec.MonetProvenance(

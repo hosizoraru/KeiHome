@@ -2,12 +2,26 @@ package os.kei.hyper.home.ui.main
 
 import org.junit.Assert.*
 import org.junit.Test
+import os.kei.hyper.home.data.DarkIconDimmingStyle
 import os.kei.hyper.home.data.RecommendedIconMappings
 import os.kei.hyper.home.data.SystemIconFallback
 import os.kei.hyper.home.data.effectiveFor
 import os.kei.hyper.home.iconpack.*
 
 class IconPackUpdateNoticeTest {
+  @Test fun switchingDimmingStyleRequiresRebuildInEitherDirection() {
+    for (before in DarkIconDimmingStyle.entries) {
+      val built = source.copy(generation = IconGenerationManifest(
+        schemaVersion = IconGenerationManifest.CURRENT_SCHEMA, considered = setOf(target.flattened),
+        darkIconDimming = true, darkIconDimmingStyle = before))
+      for (after in DarkIconDimmingStyle.entries) {
+        val assessment = assessIconPackUpdate(pack, built, listOf(target), SystemIconFallback.DEFAULT,
+          emptySet(), darkIconDimming = true, darkIconDimmingStyle = after)
+        assertEquals(before != after, IconPackUpdateSetting.DARK_ICON_DIMMING in assessment.settingsChanged)
+      }
+    }
+  }
+
   @Test fun nativeRevisionInvalidatesOnlyTheGeneratedComponent() {
     val id = "a".repeat(64)
     val record = StoredIconPack(id, "sample.mtz", 1, IconPackFormat.MIUI_MTZ,

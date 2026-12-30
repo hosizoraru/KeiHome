@@ -31,19 +31,15 @@ internal object ColorOsNativeDarkPolicy {
   fun dimsDynamicIconInSystemDark(style: String): Boolean = style == "classic"
 }
 
-/**
- * Resolves the effective archive dark-mode dimming configuration.
- *
- * Non-Monet ColorOS packs use [ColorOsNativeDarkPolicy] directly and never stack generic dimming;
- * `DARK` ("始终深色") mode suppresses generic dimming on converted packs to keep day/night unified.
- */
+/** Semantic adaptation owns light-only artwork even for non-palette ColorOS packs. */
 internal fun effectiveDarkIconDimming(
   pack: IconPackDescriptor,
   appearance: IconPackAppearance,
   config: DarkIconDimmingConfig,
   includePalette: Boolean = false,
 ): DarkIconDimmingConfig {
-  if (pack.colorOsProfile != null && !includePalette) {
+  if (config.isAdaptive && pack.colorOsProfile?.isIntrinsicallyDark == true) return DarkIconDimmingConfig.OFF
+  if (!config.isAdaptive && pack.colorOsProfile != null && !includePalette) {
     return DarkIconDimmingConfig.OFF
   }
   if (appearance == IconPackAppearance.DIM_AT_NIGHT && !config.enabled) {
@@ -53,7 +49,7 @@ internal fun effectiveDarkIconDimming(
   if (!isNative && appearance.normalized() == IconPackAppearance.DARK) {
     return DarkIconDimmingConfig.OFF
   }
-  return config
+  return config.copy(scope = config.effectiveScope)
 }
 
 /** Parses baked ColorOS appearance from `coloros:<style>:<appearance>:<id>` when present. */
@@ -91,9 +87,11 @@ internal data class ColorOsPackProfile(
   val builtin: BuiltinIconPack? = null,
   val artPlus: Boolean? = null,
   val unmaskedPaths: Set<String> = emptySet(),
+  val skipNativeDarkDimming: Boolean = false,
 ) {
   val dimsFallbackInDark: Boolean get() = ColorOsNativeDarkPolicy.dimsFallbackInDark(style)
-  val dimsUnadaptedPackIconInDark: Boolean get() = ColorOsNativeDarkPolicy.dimsUnadaptedPackIconInDark(style)
+  val dimsUnadaptedPackIconInDark: Boolean
+    get() = !skipNativeDarkDimming && ColorOsNativeDarkPolicy.dimsUnadaptedPackIconInDark(style)
   val isIntrinsicallyDark: Boolean get() = ColorOsNativeDarkPolicy.isIntrinsicallyDark(style)
   fun source(target: IconPackComponent): ColorOsIconSource? =
     icons[target] ?: icons[IconPackComponent(target.packageName)]

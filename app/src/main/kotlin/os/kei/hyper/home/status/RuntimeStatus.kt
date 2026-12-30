@@ -45,7 +45,8 @@ internal object LauncherRuntimeCapabilities {
   const val DRAWER_BACKGROUND = 1 shl 28
   const val MAML_HD_SCALE = 1 shl 29
   const val SEARCH_CAPSULE = 1 shl 30
-  const val KNOWN = Int.MAX_VALUE
+  const val MAML_TICKER_IDLE = 1 shl 31
+  const val KNOWN = -1
 
   fun validAppearance(options: Int): Boolean =
     options in 0..255 && options and 3 != 3 && options and 48 != 48
@@ -56,7 +57,7 @@ internal object LauncherRuntimeCapabilities {
     else -> 0
   }
 
-  fun isValid(bits: Int): Boolean = bits in 0..KNOWN &&
+  fun isValid(bits: Int): Boolean =
     (bits and PAD_DOCK_ACTIVE == 0 || bits and PAD_DOCK != 0) &&
     (bits and PAD_DOCK_FLOATING == 0 || bits and PAD_DOCK != 0) &&
     (bits and PAD_DOCK_FLOATING_ACTIVE == 0 ||
@@ -121,6 +122,7 @@ internal data class RuntimeStatusReport(
   val launcherMamlHdScaleMode: Int? = null,
   val launcherSearchCapsuleEnabled: Boolean? = null,
   val launcherPadDockTriggerZone: Int? = null,
+  val launcherMamlTickerIdleEnabled: Boolean? = null,
   // Sent alongside the versioned report so older apps can still decode the core status.
   val retirement: RetirementSnapshot? = null,
 ) {
@@ -186,6 +188,11 @@ internal data class RuntimeStatusReport(
     enabled != null &&
       supportsLauncherCapability(LauncherRuntimeCapabilities.CAROUSEL_IDLE) == true &&
       launcherCarouselIdleEnabled == enabled
+
+  fun acknowledgesMamlTickerIdle(enabled: Boolean?): Boolean =
+    enabled != null &&
+      supportsLauncherCapability(LauncherRuntimeCapabilities.MAML_TICKER_IDLE) == true &&
+      launcherMamlTickerIdleEnabled == enabled
 
   private fun expectedPadDockOptions(saved: os.kei.hyper.home.data.PadDockChoice): Int =
     if (supportsLauncherCapability(LauncherRuntimeCapabilities.PAD_DOCK_FLOATING) == true) {
@@ -263,6 +270,7 @@ internal data class RuntimeStatusReport(
   // Append only the fields supported by this launcher. A carousel receipt
   // can be present without a drawer receipt, represented by -1 in field 30.
   private val schema get() = when {
+    launcherMamlTickerIdleEnabled != null -> 24
     launcherPadDockTriggerZone != null -> 23
     launcherSearchCapsuleEnabled != null -> 22
     launcherMamlHdScaleMode != null -> 21
@@ -287,7 +295,8 @@ internal data class RuntimeStatusReport(
     dockGlassEnabled?.let { if (it) 1 else 0 } ?: -1,
     dockGlassPid ?: 0, dockGlassStartTicks ?: 0, dockGlassCornerStyle ?: -1,
     if (launcherGlassAvailable) 1 else 0, launcherGlassStyle ?: -1,
-    launcherCapabilities ?: -1,
+    // Reserve the literal -1 for absence, including when every capability is set.
+    launcherCapabilities?.toUInt()?.toString() ?: "-1",
     launcherSearchGlassStyle ?: -1,
     launcherIconDimmingActive?.let { if (it) 1 else 0 } ?: -1,
     launcherIconDimmingBrightness ?: -1,
@@ -309,7 +318,8 @@ internal data class RuntimeStatusReport(
     if (schema >= 20) append('|').append(launcherDrawerBgOptions ?: -1)
     if (schema >= 21) append('|').append(launcherMamlHdScaleMode ?: -1)
     if (schema >= 22) append('|').append(launcherSearchCapsuleEnabled?.compareTo(false) ?: -1)
-    if (schema >= 23) append('|').append(launcherPadDockTriggerZone)
+    if (schema >= 23) append('|').append(launcherPadDockTriggerZone ?: -1)
+    if (schema >= 24) append('|').append(launcherMamlTickerIdleEnabled?.compareTo(false))
   }
 
   companion object {
@@ -349,7 +359,10 @@ internal data class RuntimeStatusReport(
               MamlHdScaleOptions.isValid(fields[36].toInt())) ||
             (((fields.size == 38 && fields[0] == "22" && fields[37].toInt() in 0..1) ||
               (fields.size == 39 && fields[0] == "23" && fields[37].toInt() in -1..1 &&
-                PadDockOptions.isValidTriggerZone(fields[38].toInt()))) &&
+                PadDockOptions.isValidTriggerZone(fields[38].toInt())) ||
+              (fields.size == 40 && fields[0] == "24" && fields[37].toInt() in -1..1 &&
+                (fields[38] == "-1" || PadDockOptions.isValidTriggerZone(fields[38].toInt())) &&
+                fields[39].toInt() in 0..1)) &&
               fields[30].toInt() in -1..1 && fields[31].toInt() in -1..1 &&
               (fields[32].toInt() == -1 || PadDockOptions.isValid(fields[32].toInt())) &&
               fields[33].toInt() in -1..1 &&
@@ -380,7 +393,8 @@ internal data class RuntimeStatusReport(
           launcherSmallFolderScalePct = fields.getOrNull(34)?.toInt()?.takeIf(SmallFolderScaleOptions::isValid),
           launcherDrawerBgOptions = fields.getOrNull(35)?.toInt()?.takeIf(DrawerBackgroundOptions::isValid),
           launcherMamlHdScaleMode = fields.getOrNull(36)?.toInt()?.takeIf(MamlHdScaleOptions::isValid),
-          launcherPadDockTriggerZone = fields.getOrNull(38)?.toInt(),
+          launcherPadDockTriggerZone = fields.getOrNull(38)?.toInt()?.takeUnless { it == -1 },
+          launcherMamlTickerIdleEnabled = fields.getOrNull(39)?.toInt()?.let { it == 1 },
           launcherSearchCapsuleEnabled = fields.getOrNull(37)?.toInt()?.takeIf { it >= 0 }?.let { it == 1 },
           launcherLabelMode = fields.getOrNull(12)?.toInt()?.takeIf { it in 0..2 },
           dockGlassEnabled = fields.getOrNull(13)?.toInt()?.takeIf { it in 0..1 }?.let { it == 1 },
@@ -391,7 +405,9 @@ internal data class RuntimeStatusReport(
             else fields.getOrNull(16)?.toInt()?.takeIf(DockGlassOptions::isValid),
           launcherGlassAvailable = fields.getOrNull(17) == "1",
           launcherGlassStyle = fields.getOrNull(18)?.toInt()?.takeIf { it in 0..2 },
-          launcherCapabilities = fields.getOrNull(19)?.toInt()?.takeUnless { it == -1 },
+          launcherCapabilities = fields.getOrNull(19)?.takeUnless { it == "-1" }?.let { value ->
+            value.toLongOrNull()?.takeIf { it in 0L..0xFFFF_FFFFL }?.toInt() ?: return null
+          },
           launcherSearchGlassStyle = fields.getOrNull(20)?.toInt()?.takeIf { it in 0..2 },
           launcherIconDimmingActive = fields.getOrNull(21)?.toInt()?.takeIf { it in 0..1 }?.let { it == 1 },
           launcherIconDimmingBrightness = fields.getOrNull(22)?.toInt()?.takeIf { it in 128..255 },

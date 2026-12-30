@@ -46,6 +46,48 @@ class RuntimeStatusReportTest {
     assertNull(RuntimeStatusReport.decode(report.encode().substringBeforeLast('|')))
   }
 
+  @Test fun unsignedCapabilityWordNeverAliasesMissingAndRejectsOverflow() {
+    for ((bits, wire) in listOf(
+      null to "-1", 0 to "0", Int.MAX_VALUE to "2147483647",
+      Int.MIN_VALUE to "2147483648", -2 to "4294967294", -1 to "4294967295",
+    )) {
+      val report = ready.copy(launcherCapabilities = bits)
+      assertEquals(wire, report.encode().split('|')[19])
+      assertEquals(report, RuntimeStatusReport.decode(report.encode()))
+    }
+    for (invalid in listOf("", "-2", "-2147483648", "4294967296", "18446744073709551615", "x")) {
+      val fields = ready.encode().split('|').toMutableList()
+      fields[19] = invalid
+      assertNull(RuntimeStatusReport.decode(fields.joinToString("|")))
+    }
+    assertTrue(formatStatusLogLine(ready.copy(launcherCapabilities = -1)).contains("capabilities=0xffffffff"))
+    assertTrue(formatStatusLogLine(ready.copy(launcherCapabilities = Int.MIN_VALUE)).contains("capabilities=0x80000000"))
+  }
+
+  @Test fun schema24RequiresTickerReceiptAndAllowsAbsentPadZone() {
+    for (enabled in listOf(false, true)) {
+      val report = ready.copy(launcherCapabilities = Int.MIN_VALUE, launcherMamlTickerIdleEnabled = enabled)
+      val wire = report.encode()
+      val fields = wire.split('|')
+      assertEquals(40, fields.size)
+      assertEquals("24", fields.first())
+      assertEquals("-1", fields[38])
+      assertEquals(if (enabled) "1" else "0", fields[39])
+      assertEquals(report, RuntimeStatusReport.decode(wire))
+      assertTrue(report.acknowledgesMamlTickerIdle(enabled))
+      assertFalse(report.acknowledgesMamlTickerIdle(!enabled))
+      assertFalse(report.acknowledgesMamlTickerIdle(null))
+      assertFalse(report.copy(launcherCapabilities = Int.MAX_VALUE).acknowledgesMamlTickerIdle(enabled))
+      val withDock = report.copy(launcherCapabilities = -1, launcherPadDockTriggerZone = 0)
+      assertEquals(withDock, RuntimeStatusReport.decode(withDock.encode()))
+      assertNull(RuntimeStatusReport.decode(wire.substringBeforeLast('|')))
+      assertNull(RuntimeStatusReport.decode(wire.replaceFirst("24|", "23|").substringBeforeLast('|')))
+      for ((index, value) in listOf(39 to "-1", 39 to "2", 38 to "-2", 38 to "1048576", 37 to "2")) {
+        assertNull(RuntimeStatusReport.decode(fields.toMutableList().apply { set(index, value) }.joinToString("|")))
+      }
+    }
+  }
+
   @Test fun padDockReceiptAndBootActiveCapabilityAreStrictAndSchema17Safe() {
     val choice = os.kei.hyper.home.data.PadDockChoice(
       enabled = true, recentCount = 10, compactSpacing = false, showSearchIcon = true, showXiaoaiIcon = false,
@@ -350,7 +392,8 @@ class RuntimeStatusReportTest {
     assertEquals(1 shl 28, LauncherRuntimeCapabilities.DRAWER_BACKGROUND)
     assertEquals(1 shl 29, LauncherRuntimeCapabilities.MAML_HD_SCALE)
     assertEquals(1 shl 30, LauncherRuntimeCapabilities.SEARCH_CAPSULE)
-    assertEquals(Int.MAX_VALUE, LauncherRuntimeCapabilities.KNOWN)
+    assertEquals(Int.MIN_VALUE, LauncherRuntimeCapabilities.MAML_TICKER_IDLE)
+    assertEquals(-1, LauncherRuntimeCapabilities.KNOWN)
     val constrainedBits = intArrayOf(
       LauncherRuntimeCapabilities.LABELS,
       LauncherRuntimeCapabilities.DOCK,
@@ -390,7 +433,7 @@ class RuntimeStatusReportTest {
     val sampled = buildSet {
       add(0)
       add(LauncherRuntimeCapabilities.KNOWN)
-      for (bit in 0..30) {
+      for (bit in 0..31) {
         add(1 shl bit)
         add(LauncherRuntimeCapabilities.KNOWN and (1 shl bit).inv())
       }
@@ -407,7 +450,7 @@ class RuntimeStatusReportTest {
         assertEquals(report, RuntimeStatusReport.decode(report.encode()))
       else assertNull("Extension capability needs its base capabilities: $bits", RuntimeStatusReport.decode(report.encode()))
     }
-    for (bits in listOf(-2, Int.MIN_VALUE, Int.MIN_VALUE or 1, 64, 65, 128, 65536,
+    for (bits in listOf(Int.MIN_VALUE or 64, 64, 65, 128, 65536,
       LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE,
       LauncherRuntimeCapabilities.PAD_DOCK_FLOATING, LauncherRuntimeCapabilities.PAD_DOCK_FLOATING_ACTIVE))
       assertNull(RuntimeStatusReport.decode(ready.copy(launcherCapabilities = bits).encode()))

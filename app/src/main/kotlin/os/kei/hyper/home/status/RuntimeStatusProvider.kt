@@ -117,7 +117,7 @@ internal fun formatStatusLogLine(report: RuntimeStatusReport, nativeStale: Boole
   append("Launcher runtime ${report.nativeState} user=${report.userId} module=${report.moduleVersion}")
   report.launcherPid?.let { append(" pid=$it") }
   report.launcherStartTicks?.let { append(" start=$it") }
-  report.launcherCapabilities?.let { append(" capabilities=0x${it.toString(16)}") }
+  report.launcherCapabilities?.let { append(" capabilities=0x${it.toUInt().toString(16)}") }
   if (nativeStale == true) append(" nativeStale=true")
   report.detail?.take(256)
     ?.map { if (it.isISOControl() || it == '\u2028' || it == '\u2029') ' ' else it }

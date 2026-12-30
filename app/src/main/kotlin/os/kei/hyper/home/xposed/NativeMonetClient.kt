@@ -56,6 +56,7 @@ internal enum class BridgeChannel {
   DRAWER_BLUR,
   DRAWER_IDLE,
   CAROUSEL_IDLE,
+  MAML_TICKER_IDLE,
   PAD_DOCK,
   PAD_RECENTS,
   SMALL_FOLDER_SCALE,
@@ -197,6 +198,13 @@ internal sealed class LauncherBridgeCommand(
   ) {
     override fun encodeWireRequest(): ByteArray =
       NativeMonetProtocol.carouselIdleRequest(enabled)
+  }
+  data class SetMamlTickerIdle(val enabled: Boolean) : LauncherBridgeCommand(
+    channel = BridgeChannel.MAML_TICKER_IDLE,
+    readinessCapability = NativeMonetProtocol.MAML_TICKER_IDLE_CAPABILITY,
+  ) {
+    override fun encodeWireRequest(): ByteArray =
+      NativeMonetProtocol.mamlTickerIdleRequest(enabled)
   }
   data class SetPadDock(val options: Int, val triggerZone: Int = 0) : LauncherBridgeCommand(
     channel = BridgeChannel.PAD_DOCK,
@@ -819,6 +827,7 @@ internal object NativeMonetProtocol {
   const val DRAWER_BLUR_CAPABILITY = LauncherRuntimeCapabilities.DRAWER_BLUR
   const val DRAWER_IDLE_CAPABILITY = LauncherRuntimeCapabilities.DRAWER_IDLE
   const val CAROUSEL_IDLE_CAPABILITY = LauncherRuntimeCapabilities.CAROUSEL_IDLE
+  const val MAML_TICKER_IDLE_CAPABILITY = LauncherRuntimeCapabilities.MAML_TICKER_IDLE
   const val PAD_DOCK_CAPABILITY = LauncherRuntimeCapabilities.PAD_DOCK
   const val PAD_DOCK_ACTIVE_CAPABILITY = LauncherRuntimeCapabilities.PAD_DOCK_ACTIVE
   const val PAD_DOCK_FLOATING_CAPABILITY = LauncherRuntimeCapabilities.PAD_DOCK_FLOATING
@@ -849,6 +858,7 @@ internal object NativeMonetProtocol {
   private const val DRAWER_BACKGROUND = 22
   private const val MAML_HD_SCALE = 23
   private const val SEARCH_CAPSULE = 24
+  private const val MAML_TICKER_IDLE = 25
   private const val MAX_ENTRIES = 512
   private const val MAX_ENTRY_BYTES = 255
 
@@ -922,6 +932,8 @@ internal object NativeMonetProtocol {
     header(flags = DRAWER_IDLE, foreground = if (enabled) 1 else 0, background = 0, count = 0).array()
   fun carouselIdleRequest(enabled: Boolean): ByteArray =
     header(flags = CAROUSEL_IDLE, foreground = if (enabled) 1 else 0, background = 0, count = 0).array()
+  fun mamlTickerIdleRequest(enabled: Boolean): ByteArray =
+    header(flags = MAML_TICKER_IDLE, foreground = if (enabled) 1 else 0, background = 0, count = 0).array()
   const val LEGACY_STRIP_TRIGGER_ZONE = 1 shl 15
 
   fun padDockRequest(options: Int, triggerZone: Int = 0): ByteArray {
@@ -1021,7 +1033,8 @@ internal object NativeMonetProtocol {
       readinessCapability != DRAWER_IDLE_CAPABILITY && readinessCapability != CAROUSEL_IDLE_CAPABILITY &&
       readinessCapability != PAD_DOCK_CAPABILITY && readinessCapability != PAD_RECENTS_CAPABILITY &&
       readinessCapability != SMALL_FOLDER_SCALE_CAPABILITY && readinessCapability != DRAWER_BACKGROUND_CAPABILITY &&
-      readinessCapability != MAML_HD_SCALE_CAPABILITY && readinessCapability != SEARCH_CAPSULE_CAPABILITY)
+      readinessCapability != MAML_HD_SCALE_CAPABILITY && readinessCapability != SEARCH_CAPSULE_CAPABILITY &&
+      readinessCapability != MAML_TICKER_IDLE_CAPABILITY)
       return reject("native readiness capability unsupported")
     var padOptions: PadDockWireState? = null
     var outgoing = request
@@ -1078,6 +1091,7 @@ internal object NativeMonetProtocol {
         DRAWER_BLUR -> DRAWER_BLUR_CAPABILITY
         DRAWER_IDLE -> DRAWER_IDLE_CAPABILITY
         CAROUSEL_IDLE -> CAROUSEL_IDLE_CAPABILITY
+        MAML_TICKER_IDLE -> MAML_TICKER_IDLE_CAPABILITY
         PAD_DOCK -> {
           val header = ByteBuffer.wrap(request).order(ByteOrder.LITTLE_ENDIAN)
           val options = header.getInt(12)
@@ -1133,6 +1147,7 @@ internal object NativeMonetProtocol {
       else if (requiredCapability == DRAWER_BLUR_CAPABILITY) "native drawer blur capability unavailable"
       else if (requiredCapability == DRAWER_IDLE_CAPABILITY) "native drawer idle capability unavailable"
       else if (requiredCapability == CAROUSEL_IDLE_CAPABILITY) "native carousel idle capability unavailable"
+      else if (requiredCapability == MAML_TICKER_IDLE_CAPABILITY) "native MAML ticker idle capability unavailable"
       else if (requiredCapability == PAD_DOCK_CAPABILITY) "native Pad Dock capability unavailable"
       else if (requiredCapability == PAD_RECENTS_CAPABILITY) "native Pad Recents capability unavailable"
       else if (requiredCapability == SMALL_FOLDER_SCALE_CAPABILITY) "native small folder scale capability unavailable"

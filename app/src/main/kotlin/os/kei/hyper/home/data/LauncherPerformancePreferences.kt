@@ -5,7 +5,7 @@ import io.github.libxposed.service.XposedService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Opt-in native HyperOS 4 launcher performance toggles. Every toggle defaults to off. */
+/** Native HyperOS 4 launcher performance toggles. Only detached MAML ticker parking defaults on. */
 internal data class LauncherPerformanceChoice(
   val mamlZipShare: Boolean = false,
   val mamlZipRelease: Boolean = false,
@@ -14,6 +14,7 @@ internal data class LauncherPerformanceChoice(
   val drawerBlur: Boolean = false,
   val drawerIdle: Boolean = false,
   val carouselIdle: Boolean = false,
+  val mamlTickerIdle: Boolean = true,
 )
 
 internal object LauncherPerformancePreferences {
@@ -25,11 +26,12 @@ internal object LauncherPerformancePreferences {
   const val KEY_DRAWER_BLUR = "launcher_perf_drawer_blur"
   const val KEY_DRAWER_IDLE = "launcher_perf_drawer_idle"
   const val KEY_CAROUSEL_IDLE = "launcher_perf_carousel_idle"
+  const val KEY_MAML_TICKER_IDLE = "launcher_perf_maml_ticker_idle"
 
   fun affects(key: String?): Boolean =
     key == null || key == KEY_MAML_ZIP_SHARE || key == KEY_MAML_ZIP_RELEASE ||
       key == KEY_BG_THREAD_PRIORITY || key == KEY_FOLDER_BLUR || key == KEY_DRAWER_BLUR ||
-      key == KEY_DRAWER_IDLE || key == KEY_CAROUSEL_IDLE
+      key == KEY_DRAWER_IDLE || key == KEY_CAROUSEL_IDLE || key == KEY_MAML_TICKER_IDLE
 
   fun readChoice(preferences: SharedPreferences?): LauncherPerformanceChoice = LauncherPerformanceChoice(
     mamlZipShare = preferences?.getBoolean(KEY_MAML_ZIP_SHARE, false) ?: false,
@@ -39,6 +41,7 @@ internal object LauncherPerformancePreferences {
     drawerBlur = preferences?.getBoolean(KEY_DRAWER_BLUR, false) ?: false,
     drawerIdle = preferences?.getBoolean(KEY_DRAWER_IDLE, false) ?: false,
     carouselIdle = preferences?.getBoolean(KEY_CAROUSEL_IDLE, false) ?: false,
+    mamlTickerIdle = preferences?.getBoolean(KEY_MAML_TICKER_IDLE, true) ?: true,
   )
 
   suspend fun read(service: XposedService): LauncherPerformanceChoice = withContext(Dispatchers.IO) {
@@ -55,6 +58,7 @@ internal object LauncherPerformancePreferences {
         .putBoolean(KEY_DRAWER_BLUR, choice.drawerBlur)
         .putBoolean(KEY_DRAWER_IDLE, choice.drawerIdle)
         .putBoolean(KEY_CAROUSEL_IDLE, choice.carouselIdle)
+        .putBoolean(KEY_MAML_TICKER_IDLE, choice.mamlTickerIdle)
         .commit(),
     ) { "Remote save is unconfirmed" }
   }

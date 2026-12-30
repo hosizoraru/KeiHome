@@ -32,13 +32,23 @@ import os.kei.hyper.home.xposed.SystemUiHookGuard
 class LauncherPerformancePreferencesTest {
 
   @Test
-  fun defaultsAreAllOff() {
+  fun onlyDetachedMamlTickerIdleDefaultsOn() {
     val choice = LauncherPerformancePreferences.readChoice(null)
     assertFalse(choice.mamlZipShare)
     assertFalse(choice.mamlZipRelease)
     assertFalse(choice.bgThreadPriority)
     assertFalse(choice.drawerIdle)
     assertFalse(choice.carouselIdle)
+    assertEquals(LauncherPerformanceChoice(mamlTickerIdle = true), choice)
+    assertTrue(LauncherPerformanceChoice().mamlTickerIdle)
+    val key = LauncherPerformancePreferences.KEY_MAML_TICKER_IDLE
+    assertEquals("launcher_perf_maml_ticker_idle", key)
+    assertTrue(LauncherPerformancePreferences.affects(key))
+    val stored = FakeSharedPreferences()
+    assertTrue(LauncherPerformancePreferences.readChoice(stored.preferences).mamlTickerIdle)
+    stored.values[key] = false
+    assertEquals(choice.copy(mamlTickerIdle = false), LauncherPerformancePreferences.readChoice(stored.preferences))
+    assertEquals(0, stored.writes)
     assertTrue(LauncherPerformancePreferences.affects(LauncherPerformancePreferences.KEY_CAROUSEL_IDLE))
     assertFalse(AppPreferencesState().dynamicIconIdleRate)
   }

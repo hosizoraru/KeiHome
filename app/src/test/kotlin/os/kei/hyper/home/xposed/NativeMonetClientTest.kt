@@ -43,6 +43,27 @@ class NativeMonetClientTest {
     }
   }
 
+  @Test fun mamlTickerIdleUsesOnlyBit31AndCommand25() {
+    assertEquals(Int.MIN_VALUE, NativeMonetProtocol.MAML_TICKER_IDLE_CAPABILITY)
+    assertEquals(setOf(LauncherMaterialChannel.MAML_TICKER_IDLE), materialsForCapabilities(Int.MIN_VALUE))
+    for (enabled in listOf(false, true)) {
+      val command = LauncherBridgeCommand.SetMamlTickerIdle(enabled)
+      assertEquals(BridgeChannel.MAML_TICKER_IDLE, command.channel)
+      assertEquals(Int.MIN_VALUE, command.readinessCapability)
+      val request = command.encodeWireRequest()
+      assertArrayEquals(words(magic, 1, 25, if (enabled) 1 else 0, 0, 0), request)
+      for (bits in listOf(Int.MIN_VALUE, -1, Int.MAX_VALUE, 0)) {
+        val expected = bits and Int.MIN_VALUE != 0
+        val output = ByteArrayOutputStream()
+        assertEquals(expected, NativeMonetProtocol.exchange(
+          ByteArrayInputStream(greeting(bits) + ack()), output, targetUid, targetUid,
+          request, readinessCapability = command.readinessCapability,
+        ))
+        assertArrayEquals(if (expected) request else byteArrayOf(), output.toByteArray())
+      }
+    }
+  }
+
   @Test fun carouselIdleCommandHasAnIndependentCapability() {
     for (enabled in listOf(false, true)) {
       val request = NativeMonetProtocol.carouselIdleRequest(enabled)
@@ -758,13 +779,13 @@ class NativeMonetClientTest {
   }
 
   @Test
-  fun emptyAndUnknownCapabilityBitsRejectEveryCommandBeforeWriting() {
+  fun missingCapabilityPrerequisitesRejectEveryCommandBeforeWriting() {
     val requests = listOf(null, request(), NativeMonetProtocol.disableRequest(),
       NativeMonetProtocol.themeMaterialsRequest(false), NativeMonetProtocol.themeMaterialsRequest(true),
       NativeMonetProtocol.launcherLabelsRequest(0), NativeMonetProtocol.launcherLabelsRequest(1),
       NativeMonetProtocol.dockGlassRequest(false), NativeMonetProtocol.dockGlassRequest(true),
       NativeMonetProtocol.launcherGlassRequest(0), NativeMonetProtocol.launcherGlassRequest(2))
-    for (capabilities in listOf(64, 65, 128, Int.MIN_VALUE, -1)) {
+    for (capabilities in listOf(64, 65, 128, Int.MIN_VALUE or 64, Int.MIN_VALUE or 128)) {
       for (request in requests) {
         val output = ByteArrayOutputStream()
         var failure: String? = null
@@ -1369,7 +1390,7 @@ class NativeMonetClientTest {
   fun launcherHandshakeDiagnosticReportsRecentsWhiteBackingBitCleanly() {
     val process = NativeMonetProcessIdentity(pid = 1234, startTicks = 5678L)
     assertEquals(
-      "launcher state=READY pid=1234 start=5678 caps=0x7fffffff recentsWb=true",
+      "launcher state=READY pid=1234 start=5678 caps=0xffffffff recentsWb=true",
       formatLauncherHandshakeDiagnostic(
         os.kei.hyper.home.status.NativeRuntimeState.READY,
         process,
@@ -1377,7 +1398,7 @@ class NativeMonetClientTest {
       ),
     )
     assertEquals(
-      "launcher state=READY pid=1234 start=5678 caps=0x7fffbfff recentsWb=false",
+      "launcher state=READY pid=1234 start=5678 caps=0xffffbfff recentsWb=false",
       formatLauncherHandshakeDiagnostic(
         os.kei.hyper.home.status.NativeRuntimeState.READY,
         process,

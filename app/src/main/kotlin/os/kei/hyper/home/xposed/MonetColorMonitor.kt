@@ -45,7 +45,7 @@ internal fun needsMonetRetry(result: MonetColorSynchronizer.SynchronizationResul
     result is MonetColorSynchronizer.SynchronizationResult.SelectionChanged
 
 internal enum class LauncherMaterialChannel {
-  BG_PRIORITY, FOLDER_BLUR, DRAWER_BLUR, DRAWER_IDLE, CAROUSEL_IDLE, ZIP_SHARE, ZIP_RELEASE,
+  BG_PRIORITY, FOLDER_BLUR, DRAWER_BLUR, DRAWER_IDLE, CAROUSEL_IDLE, MAML_TICKER_IDLE, ZIP_SHARE, ZIP_RELEASE,
   MAML_HD_SCALE, GLASS, DOCK, PAD_DOCK, PAD_RECENTS, SMALL_FOLDER_SCALE, DRAWER_BACKGROUND,
   SEARCH_CAPSULE, LABELS, DIMMING, THEME,
 }
@@ -59,6 +59,7 @@ internal fun materialsForCapabilities(capabilities: Int): Set<LauncherMaterialCh
   if (capabilities and caps.DRAWER_BLUR != 0) result.add(LauncherMaterialChannel.DRAWER_BLUR)
   if (capabilities and caps.DRAWER_IDLE != 0) result.add(LauncherMaterialChannel.DRAWER_IDLE)
   if (capabilities and caps.CAROUSEL_IDLE != 0) result.add(LauncherMaterialChannel.CAROUSEL_IDLE)
+  if (capabilities and caps.MAML_TICKER_IDLE != 0) result.add(LauncherMaterialChannel.MAML_TICKER_IDLE)
   if (capabilities and caps.MAML_ZIP_SHARE != 0) result.add(LauncherMaterialChannel.ZIP_SHARE)
   if (capabilities and caps.MAML_ZIP_RELEASE != 0) result.add(LauncherMaterialChannel.ZIP_RELEASE)
   if (capabilities and caps.MAML_HD_SCALE != 0) result.add(LauncherMaterialChannel.MAML_HD_SCALE)
@@ -211,6 +212,7 @@ internal class MonetColorMonitor(
         key == LauncherPerformancePreferences.KEY_DRAWER_BLUR -> Material.DRAWER_BLUR
         key == LauncherPerformancePreferences.KEY_DRAWER_IDLE -> Material.DRAWER_IDLE
         key == LauncherPerformancePreferences.KEY_CAROUSEL_IDLE -> Material.CAROUSEL_IDLE
+        key == LauncherPerformancePreferences.KEY_MAML_TICKER_IDLE -> Material.MAML_TICKER_IDLE
         key == LauncherPerformancePreferences.KEY_MAML_ZIP_SHARE -> Material.ZIP_SHARE
         key == LauncherPerformancePreferences.KEY_MAML_ZIP_RELEASE -> Material.ZIP_RELEASE
         key == LauncherLabelPreferences.KEY || key == LauncherLabelPreferences.APPEARANCE -> Material.LABELS
@@ -370,6 +372,7 @@ internal class MonetColorMonitor(
             Material.DRAWER_BLUR -> synchronizer.synchronizeDrawerBlur(context, materialPreferences) { !closed }
             Material.DRAWER_IDLE -> synchronizer.synchronizeDrawerIdle(context, materialPreferences) { !closed }
             Material.CAROUSEL_IDLE -> synchronizer.synchronizeCarouselIdle(context, materialPreferences) { !closed }
+            Material.MAML_TICKER_IDLE -> synchronizer.synchronizeMamlTickerIdle(context, materialPreferences) { !closed }
             Material.ZIP_SHARE -> synchronizer.synchronizeMamlZipShare(context, materialPreferences) { !closed }
             Material.ZIP_RELEASE -> synchronizer.synchronizeMamlZipRelease(context, materialPreferences) { !closed }
             Material.MAML_HD_SCALE -> synchronizer.synchronizeMamlHdScale(context, materialPreferences) { !closed }
@@ -404,7 +407,8 @@ internal class MonetColorMonitor(
             Material.LABELS -> onLauncherLabelsChanged()
             Material.DIMMING -> onLauncherIconDimmingChanged()
             Material.THEME -> onThemeMaterialsChanged()
-            Material.BG_PRIORITY, Material.FOLDER_BLUR, Material.DRAWER_BLUR, Material.DRAWER_IDLE, Material.CAROUSEL_IDLE, Material.ZIP_SHARE, Material.ZIP_RELEASE -> Unit
+            Material.BG_PRIORITY, Material.FOLDER_BLUR, Material.DRAWER_BLUR, Material.DRAWER_IDLE,
+            Material.CAROUSEL_IDLE, Material.MAML_TICKER_IDLE, Material.ZIP_SHARE, Material.ZIP_RELEASE -> Unit
           }
         } catch (failure: Exception) {
           if (!closed) onFailure(failure)

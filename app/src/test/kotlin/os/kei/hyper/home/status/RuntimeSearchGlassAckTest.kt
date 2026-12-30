@@ -53,7 +53,7 @@ class RuntimeSearchGlassAckTest {
   }
 
   @Test fun aForgedSearchAckWithoutBothCapabilitiesCannotDecodeOrAcknowledge() {
-    for (caps in listOf(null, 0, 1, 16, 31, 63, 64, 65, 128, -2)) {
+    for (caps in listOf(null, 0, 1, 16, 31, 63, 64, 65, 128, Int.MIN_VALUE, Int.MIN_VALUE or 64)) {
       val forged = ready.copy(launcherCapabilities = caps, launcherGlassStyle = 1, launcherSearchGlassStyle = 1)
       assertFalse("caps=$caps", forged.acknowledgesSearchGlass(LauncherGlassChoice(LauncherGlassStyle.LIGHT)))
       assertNull("caps=$caps", RuntimeStatusReport.decode(forged.encode()))

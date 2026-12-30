@@ -150,10 +150,11 @@ internal class MonetColorSynchronizer(
   private val drawerBlur = LauncherPerformanceToggleLease()
   private val drawerIdle = LauncherPerformanceToggleLease()
   private val carouselIdle = LauncherPerformanceToggleLease()
+  private val mamlTickerIdle = LauncherPerformanceToggleLease()
   private val leases = listOf<PolicyLease>(
     themeMaterials, launcherLabels, dockGlass, padDock, padRecents, smallFolderScale,
     drawerBackground, mamlHdScale, searchCapsule, launcherGlass, iconDimming, mamlZipShare,
-    mamlZipRelease, bgThreadPriority, folderBlur, drawerBlur, drawerIdle, carouselIdle,
+    mamlZipRelease, bgThreadPriority, folderBlur, drawerBlur, drawerIdle, carouselIdle, mamlTickerIdle,
   )
   private var lastInvalidatedEpoch = -1L
   private val expires = { native.lastExchangeUsesV1Expiry }
@@ -432,6 +433,19 @@ internal class MonetColorSynchronizer(
       native.executeForProcess(context, LauncherBridgeCommand.SetCarouselIdle(enabled), attempted)
     }
   }
+  fun synchronizeMamlTickerIdle(baseContext: Context, preferences: SharedPreferences?, mayWrite: () -> Boolean): Boolean {
+    if (preferences == null || !mayWrite() || Thread.currentThread().isInterrupted) return false
+    val user = currentUserId() ?: return false
+    val context = contextForUser(baseContext, user) ?: return false
+    val enabled = os.kei.hyper.home.data.LauncherPerformancePreferences.readChoice(preferences).mamlTickerIdle
+    val current = {
+      mayWrite() && !Thread.currentThread().isInterrupted && currentUserId() == user &&
+        os.kei.hyper.home.data.LauncherPerformancePreferences.readChoice(preferences).mamlTickerIdle == enabled
+    }
+    return mamlTickerIdle.synchronize(enabled, user, SystemClock::elapsedRealtime, current, expires) { attempted ->
+      native.executeForProcess(context, LauncherBridgeCommand.SetMamlTickerIdle(enabled), attempted)
+    }
+  }
   private val materialIdentityGeneration = AtomicLong()
   private var defaultMaterialIdentityGeneration = -1L
   private var defaultMaterialIdentityUser = -1
@@ -601,6 +615,8 @@ internal class MonetColorSynchronizer(
       greeting.capabilities and NativeMonetProtocol.DRAWER_IDLE_CAPABILITY != 0
     val carouselIdleAvailable = greeting != null &&
       greeting.capabilities and NativeMonetProtocol.CAROUSEL_IDLE_CAPABILITY != 0
+    val mamlTickerIdleAvailable = greeting != null &&
+      greeting.capabilities and NativeMonetProtocol.MAML_TICKER_IDLE_CAPABILITY != 0
     val padDockAvailable = greeting != null &&
       greeting.capabilities and NativeMonetProtocol.PAD_DOCK_CAPABILITY != 0
     val padRecentsAvailable = greeting != null &&
@@ -662,6 +678,9 @@ internal class MonetColorSynchronizer(
       ),
       launcherCarouselIdleEnabled = carouselIdle.acknowledgedEnabled(
         acknowledgementProcess.takeIf { carouselIdleAvailable }, request.userId, perfCheckedAt,
+      ),
+      launcherMamlTickerIdleEnabled = mamlTickerIdle.acknowledgedEnabled(
+        acknowledgementProcess.takeIf { mamlTickerIdleAvailable }, request.userId, perfCheckedAt,
       ),
       launcherPadDockOptions = padAck?.options,
       launcherPadDockTriggerZone = padAck?.triggerZone,
@@ -1310,7 +1329,7 @@ internal fun formatLauncherHandshakeDiagnostic(
   capabilities: Int?,
 ): String =
   "launcher state=$state pid=${process?.pid ?: 0} start=${process?.startTicks ?: 0} " +
-    "caps=${capabilities?.let { "0x${it.toString(16)}" } ?: "none"} " +
+    "caps=${capabilities?.let { "0x${it.toUInt().toString(16)}" } ?: "none"} " +
     "recentsWb=${capabilities?.let { (it and LauncherRuntimeCapabilities.RECENTS_WHITE_BACKING) != 0 } ?: "unknown"}"
 
 internal fun composeUnavailableDiagnostic(

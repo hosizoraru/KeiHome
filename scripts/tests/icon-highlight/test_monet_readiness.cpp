@@ -66,6 +66,7 @@ uint32_t kh_folder_blur_installed = 0;
 uint32_t kh_drawer_blur_installed = 0;
 uint32_t kh_drawer_idle_installed = 0;
 uint32_t kh_carousel_idle_installed = 0;
+uint32_t kh_maml_ticker_idle_installed = 0;
 uint32_t kh_pad_dock_installed = 0;
 uint32_t kh_pad_recents_installed = 0;
 uint32_t kh_small_folder_scale_installed = 0;
@@ -86,6 +87,7 @@ bool anchors = true, hash_ok = true, tint_ok = true, selection_ok = true;
 bool publication_ok = true, highlight_ok = true, server_ok = true;
 bool tablet = false, shared_state_ok = false, last_glass_include_search = true;
 bool tint_has_cache_branch = false, cache_patch_ok = true;
+bool ticker_pair = false;
 unsigned cache_patch_calls = 0;
 unsigned other_profile_calls = 0, dock_prepare_calls = 0, dock_install_calls = 0, glass_prepare_calls = 0;
 unsigned pad_dock_resolve_calls = 0, pad_recents_resolve_calls = 0;
@@ -101,6 +103,8 @@ void Reset() {
     kh_pad_dock_installed = kh_pad_recents_installed = 0;
     kh_small_folder_scale_installed = kh_drawer_bg_installed = 0;
     kh_maml_hd_scale_installed = kh_search_capsule_installed = 0;
+    kh_maml_ticker_idle_installed = 0;
+    ticker_pair = false;
     hook_calls = server_calls = last_capabilities = fail_hook = 0;
     anchors = hash_ok = tint_ok = selection_ok = publication_ok = true;
     highlight_ok = server_ok = true;
@@ -193,6 +197,13 @@ MamlIconUpdate ResolveMamlIconUpdate(const Arm64DartEntryIndex&) { return {}; }
 void InstallMamlIconUpdate(const IconHighlightImage&, MamlIconUpdate) {}
 CarouselIdleSites ResolveCarouselIdle(const Arm64DartEntryIndex&) { return {}; }
 void InstallCarouselIdle(const IconHighlightImage&, CarouselIdleSites) {}
+MamlTickerIdleSites ResolveMamlTickerIdle(const Arm64DartEntryIndex&) {
+    Check(hook_calls == 0 && cache_patch_calls == 0, "ticker discovery sees stock image");
+    return ticker_pair ? MamlTickerIdleSites{4, 8, 12, 16, 20, 24, 28, 32, 1} : MamlTickerIdleSites{};
+}
+void InstallMamlTickerIdle(const IconHighlightImage&, MamlTickerIdleSites sites) {
+    if (sites) kh_maml_ticker_idle_installed = 1u;
+}
 SmallFolderScaleSites ResolveSmallFolderScale(const Arm64DartEntryIndex&, const char**) { return {}; }
 bool InstallSmallFolderScale(const IconHighlightImage&, const SmallFolderScaleSites&) { return false; }
 DrawerBackgroundSites ResolveDrawerBackground(const Arm64DartEntryIndex&, const char**) { return {}; }
@@ -291,7 +302,8 @@ bool InstallRecentsWhiteBackingForVerifiedImage(const VerifiedDartImage&,
 bool StartNativeMonetPolicyServer() {
     ++server_calls;
     last_capabilities = (kh_monet_installed == 1 ? 1u : 0u) |
-                        (kh_theme_materials_installed == 1 ? 2u : 0u);
+                        (kh_theme_materials_installed == 1 ? 2u : 0u) |
+                        (kh_maml_ticker_idle_installed == 1 ? kNativeMamlTickerIdleCapability : 0u);
     return server_ok;
 }
 void InstallMonetImageRecoveryAtLibraryLoad(const MonetSelectionImageView&) {}
@@ -335,6 +347,10 @@ int main() {
         Check(!hook_calls && kh_monet_installed == 0 && last_capabilities == 2,
               "resolver failure preserves independent highlight-only endpoint");
     }
+    Reset(); tint_ok = false; highlight_ok = false; ticker_pair = true;
+    Check(!InstallMonetHooksAtLibraryLoad(handle) && server_calls == 1 &&
+          last_capabilities == kNativeMamlTickerIdleCapability,
+          "paired ticker readiness is independent of Monet and visible in the first greeting");
     Reset(); anchors = false; highlight_ok = false;
     Check(!InstallMonetHooksAtLibraryLoad(handle), "unsupported image stays unsupported");
     Check(server_calls == 1 && last_capabilities == 0 && !hook_calls,

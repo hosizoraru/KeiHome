@@ -7,7 +7,9 @@ namespace kh::arm64 {
 
 // Resolve one exact InstructionsTable entry. All offsets are image-relative,
 // except map offsets (relative to the table or global payload respectively).
-template <size_t N>
+// Tail calls reuse the caller's complete frame. ExactFrame also excludes
+// register spills outside the declared frame at these return PCs.
+template <bool ExactFrame = false, size_t N>
 bool DartSpillLayout(const IconHighlightImage& im, size_t fn, const size_t (&pcs)[N],
                      size_t minimum, uint32_t roots, uint32_t raw,
                      const uint32_t* extra_raw = nullptr) {
@@ -98,6 +100,7 @@ bool DartSpillLayout(const IconHighlightImage& im, size_t fn, const size_t (&pcs
         size_t at = global + index, spills, saved;
         if (!ReadUleb128(im, at, global_end, spills) || spills < minimum || spills > 512 ||
             !ReadUleb128(im, at, global_end, saved) || saved > 512 ||
+            (ExactFrame && (spills != minimum || saved != 0)) ||
             (spills + saved + 7) / 8 > global_end - at || global_end - at < 4) return false;
         const uint32_t mask = roots | raw | (extra_raw ? extra_raw[next] : 0u);
         if ((u32(at) & mask) != roots) return false;

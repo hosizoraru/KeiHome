@@ -23,6 +23,7 @@ BRIDGE_SCRIPTS: tuple[str, ...] = (
     "test-drawer-idle-arm64.py",
     "test-carousel-idle-arm64.py",
     "test-maml-icon-update-arm64.py",
+    "test-maml-ticker-idle-arm64.py",
     "test-pad-dock-arm64.py",
     "test-pad-recents-arm64.py",
     "test-top-task-guard-arm64.py",
@@ -30,7 +31,7 @@ BRIDGE_SCRIPTS: tuple[str, ...] = (
     "test-wave3-arm64.py",
 )
 
-# All 14 relocation-free .rodata.* bridge templates compiled into libkeihome_hyos_lsp.so.
+# All 15 relocation-free .rodata.* bridge templates compiled into libkeihome_hyos_lsp.so.
 # (The remaining 3 .rodata.* templates — dock_glass_payload.S, launcher_glass_material_bridge.S,
 # and launcher_label_bridge.S — contain linker-resolved internal relocations and are verified
 # against linked .so outputs by their dedicated suites under scripts/tests/{dock-glass,launcher-glass,launcher-labels}/.)
@@ -40,6 +41,7 @@ RODATA_TEMPLATES: tuple[tuple[str, str], ...] = (
     ("icon_highlight_bridge.S", ".rodata.icon_highlight_bridge"),
     ("maml_hd_scale.S", ".rodata.maml_hd_scale"),
     ("maml_icon_update.S", ".rodata.maml_icon_update"),
+    ("maml_ticker_idle.S", ".rodata.maml_ticker_idle"),
     ("pad_dock_bridge.S", ".rodata.pad_dock"),
     ("pad_recents_bridge.S", ".rodata.pad_recents"),
     ("recents_white_backing_bridge.S", ".rodata.recents_white_backing_bridge"),
@@ -70,8 +72,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--list", action="store_true", help="list registered bridge tests")
     parser.add_argument("--filter", help="run only scripts whose name contains this substring")
-    parser.add_argument("--apk", type=Path, help="verify all 14 relocation-free .rodata.* templates in APK")
-    parser.add_argument("--so", type=Path, help="verify all 14 relocation-free .rodata.* templates in .so")
+    parser.add_argument("--apk", type=Path, help="verify all 15 relocation-free .rodata.* templates in APK")
+    parser.add_argument("--so", type=Path, help="verify all 15 relocation-free .rodata.* templates in .so")
     parser.add_argument("--parity-only", action="store_true", help="skip Unicorn scripts, run parity only")
     args = parser.parse_args()
 

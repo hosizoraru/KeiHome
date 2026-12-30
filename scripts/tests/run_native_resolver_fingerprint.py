@@ -37,6 +37,7 @@ RESOLVER_SOURCES = [
     "launcher_label_profile.cpp",
     "maml_hd_scale_profile.cpp",
     "maml_icon_update_profile.cpp",
+    "maml_ticker_idle_profile.cpp",
     "maml_zip_release_profile.cpp",
     "maml_zip_share_profile.cpp",
     "monet_image_identity.cpp",

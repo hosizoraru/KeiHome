@@ -39,6 +39,7 @@ constexpr uint32_t kNativeSmallFolderScaleCapability = 1u << 27u;
 constexpr uint32_t kNativeDrawerBackgroundCapability = 1u << 28u;
 constexpr uint32_t kNativeMamlHdScaleCapability = 1u << 29u;
 constexpr uint32_t kNativeSearchCapsuleCapability = 1u << 30u;
+constexpr uint32_t kNativeMamlTickerIdleCapability = 1u << 31u;
 constexpr uint32_t kNativePersistentChannelCapability = 8192u;
 constexpr uint32_t kNativeRecentsWhiteBackingCapability = 16384u;
 constexpr uint32_t kNativeMonetMaxPackages = 512u;
@@ -66,6 +67,7 @@ constexpr uint32_t kNativeSmallFolderScaleCommand = 21u;
 constexpr uint32_t kNativeDrawerBackgroundCommand = 22u;
 constexpr uint32_t kNativeMamlHdScaleCommand = 23u;
 constexpr uint32_t kNativeSearchCapsuleCommand = 24u;
+constexpr uint32_t kNativeMamlTickerIdleCommand = 25u;
 constexpr uint32_t kNativeIconDimmingMinBrightness = 128u;
 constexpr uint32_t kNativeIconDimmingMaxBrightness = 255u;
 // Command 8 word 4: logical dp * 256; zero selects the native fallback.
@@ -154,11 +156,13 @@ extern uint32_t kh_folder_blur_installed;
 extern uint32_t kh_drawer_blur_installed;
 extern uint32_t kh_drawer_idle_installed;
 extern uint32_t kh_carousel_idle_installed;
+extern uint32_t kh_maml_ticker_idle_installed;
 extern uint32_t kh_bg_thread_priority_enabled;
 extern uint32_t kh_folder_blur_enabled;
 extern uint32_t kh_drawer_blur_enabled;
 extern uint32_t kh_drawer_idle_enabled;
 extern uint32_t kh_carousel_idle_enabled;
+extern uint32_t kh_maml_ticker_idle_enabled;
 extern uint32_t kh_pad_dock_installed;
 extern uint32_t kh_pad_dock_boot_active;
 extern uint32_t kh_pad_dock_floating_installed;
@@ -227,7 +231,8 @@ bool FetchPadDockBootstrapConfig(uint32_t* out_options, uint32_t* out_trigger_zo
 //   greeting: magic, protocolVersion, getuid(), capabilities
 //             bits: 1=Monet, 2=highlight, 4=labels, 8=Dock, 16=glass style,
 //                   32=Dock layout, 64=independent Dock/search glass
-//             0 is unavailable; unknown bits are rejected by the client
+//             0 is unavailable; all 32 capability bits are assigned and
+//             prerequisite bit constraints are validated by the client
 //   request:  magic, protocolVersion, flags, fgARGB, bgARGB, count
 //             then count repetitions of length + ASCII package bytes
 //   ACK:      magic, protocolVersion, status (0 committed, 1 rejected)

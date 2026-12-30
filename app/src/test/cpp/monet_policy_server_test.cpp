@@ -1787,6 +1787,29 @@ int main() {
         __atomic_store_n(&kh_drawer_bg_installed, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_maml_hd_scale_installed, 0u, __ATOMIC_RELEASE);
         __atomic_store_n(&kh_search_capsule_installed, 0u, __ATOMIC_RELEASE);
+
+        static_assert(kNativeMamlTickerIdleCapability == 0x80000000u);
+        static_assert(kNativeMamlTickerIdleCommand == 25u);
+        const auto park = Request(kNativeMamlTickerIdleCommand, 1u, 0u, {});
+        assert(!kh_maml_ticker_idle_enabled && !ApplyRequest(&w_state, park, 50u));
+        __atomic_store_n(&kh_maml_ticker_idle_installed, 1u, __ATOMIC_RELEASE);
+        assert(InstalledCapabilities() == kNativeMamlTickerIdleCapability);
+        assert(!ApplyRequest(&w_state, Request(25u, 2u, 0u, {}), 51u));
+        assert(!ApplyRequest(&w_state, Request(25u, 1u, 1u, {}), 51u));
+        assert(!ApplyRequest(&w_state, Request(25u, 1u, 0u, {"one"}), 51u));
+        assert(ApplyRequest(&w_state, park, 52u));
+        const auto expiry = w_state.maml_ticker_idle_expires_at;
+        MaintainPolicy(&w_state, expiry - 1);
+        assert(kh_maml_ticker_idle_enabled && !kh_carousel_idle_enabled);
+        MaintainPolicy(&w_state, expiry);
+        assert(!kh_maml_ticker_idle_enabled);
+        assert(ApplyRequest(&w_state, park, expiry + 1));
+        assert(ApplyRequest(&w_state, Request(25u, 0u, 0u, {}), expiry + 2));
+        assert(!kh_maml_ticker_idle_enabled && !w_state.maml_ticker_idle_expires_at);
+        assert(ApplyRequest(&w_state, park, expiry + 3));
+        RevokeAll(&w_state);
+        assert(!kh_maml_ticker_idle_enabled && !w_state.maml_ticker_idle_expires_at);
+        __atomic_store_n(&kh_maml_ticker_idle_installed, 0u, __ATOMIC_RELEASE);
     }
     TestConcurrentReaders();
     TestConnectionScopedLeases();

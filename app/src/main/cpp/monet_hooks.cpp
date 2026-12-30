@@ -10,6 +10,7 @@
 #include "small_folder_material.h"
 #include "transition_blur.h"
 #include "carousel_idle.h"
+#include "maml_ticker_idle.h"
 #include "maml_icon_update.h"
 #include "icon_dimming_hooks.h"
 #include "recents_white_backing_hooks.h"
@@ -227,6 +228,7 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
     SmallFolderMaterial folder{};
     TransitionBlurSites blur{};
     CarouselIdleSites carousel{};
+    MamlTickerIdleSites mamlTickerIdle{};
     MamlIconUpdate iconUpdate{};
     PadDockSites pad_dock{};
     PadDockRecentMaxSites tablet_recent{};
@@ -243,6 +245,7 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
         ResolveSmallFolderMaterial(index, &folder);
         blur = ResolveTransitionBlur(index);
         carousel = ResolveCarouselIdle(index);
+        mamlTickerIdle = ResolveMamlTickerIdle(index);
         iconUpdate = ResolveMamlIconUpdate(index);
         small_folder_scale = ResolveSmallFolderScale(index);
         drawer_bg = ResolveDrawerBackground(index);
@@ -319,6 +322,7 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
     if (first_discovery) {
         InstallTransitionBlur(verified.HighlightView(), blur);
         InstallCarouselIdle(verified.HighlightView(), carousel);
+        InstallMamlTickerIdle(verified.HighlightView(), mamlTickerIdle);
         InstallMamlIconUpdate(verified.HighlightView(), iconUpdate);
         if (small_folder_scale && !InstallSmallFolderScale(verified.HighlightView(), small_folder_scale)) {
             __android_log_print(ANDROID_LOG_WARN, "KeiHomeMaterial",
@@ -377,6 +381,7 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
     const bool drawer_blur = __atomic_load_n(&kh_drawer_blur_installed, __ATOMIC_ACQUIRE) != 0u;
     const bool drawer_idle = __atomic_load_n(&kh_drawer_idle_installed, __ATOMIC_ACQUIRE) != 0u;
     const bool carousel_idle = __atomic_load_n(&kh_carousel_idle_installed, __ATOMIC_ACQUIRE) != 0u;
+    const bool maml_ticker_idle = __atomic_load_n(&kh_maml_ticker_idle_installed, __ATOMIC_ACQUIRE) != 0u;
     const bool pad_dock_installed = __atomic_load_n(&kh_pad_dock_installed, __ATOMIC_ACQUIRE) != 0u ||
             __atomic_load_n(&kh_pad_dock_tablet_installed, __ATOMIC_ACQUIRE) != 0u;
     const bool pad_recents_installed = __atomic_load_n(&kh_pad_recents_installed, __ATOMIC_ACQUIRE) != 0u;
@@ -385,8 +390,9 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
     const bool mhd_installed = __atomic_load_n(&kh_maml_hd_scale_installed, __ATOMIC_ACQUIRE) != 0u;
     const bool sc_installed = __atomic_load_n(&kh_search_capsule_installed, __ATOMIC_ACQUIRE) != 0u;
     if (!(monet || highlight || labels || dock || glass || icon_dimming || recents_wb_installed ||
-            folder_blur || drawer_blur || drawer_idle || carousel_idle || pad_dock_installed ||
-            pad_recents_installed || sfs_installed || dbg_installed || mhd_installed || sc_installed)) {
+            folder_blur || drawer_blur || drawer_idle || carousel_idle || maml_ticker_idle ||
+            pad_dock_installed || pad_recents_installed || sfs_installed || dbg_installed ||
+            mhd_installed || sc_installed)) {
         __android_log_print(ANDROID_LOG_INFO, "KeiHomeMonet",
                 "No native feature contract admitted; status-only transport requested");
     }
@@ -394,12 +400,12 @@ bool InstallMonetHooksAtLibraryLoad(void* handle) {
         __android_log_print(ANDROID_LOG_WARN, "KeiHomeMonet",
                 "Authenticated status transport unavailable "
                 "(Monet=%u highlight=%u labels=%u dock=%u glass=%u iconDimming=%u recentsWb=%u "
-                "folderBlur=%u drawerBlur=%u drawerIdle=%u carouselIdle=%u padDock=%u padRecents=%u)",
+                "folderBlur=%u drawerBlur=%u drawerIdle=%u carouselIdle=%u mamlTickerIdle=%u padDock=%u padRecents=%u)",
                 monet ? 1u : 0u, highlight ? 1u : 0u, labels ? 1u : 0u,
                 dock ? 1u : 0u, glass ? 1u : 0u, icon_dimming ? 1u : 0u,
                 recents_wb_installed ? 1u : 0u, folder_blur ? 1u : 0u, drawer_blur ? 1u : 0u,
-                drawer_idle ? 1u : 0u, carousel_idle ? 1u : 0u, pad_dock_installed ? 1u : 0u,
-                pad_recents_installed ? 1u : 0u);
+                drawer_idle ? 1u : 0u, carousel_idle ? 1u : 0u, maml_ticker_idle ? 1u : 0u,
+                pad_dock_installed ? 1u : 0u, pad_recents_installed ? 1u : 0u);
     }
     return monet;
 }

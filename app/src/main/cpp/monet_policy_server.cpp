@@ -82,11 +82,13 @@ uint32_t kh_folder_blur_installed = 0u;
 uint32_t kh_drawer_blur_installed = 0u;
 uint32_t kh_drawer_idle_installed = 0u;
 uint32_t kh_carousel_idle_installed = 0u;
+uint32_t kh_maml_ticker_idle_installed = 0u;
 uint32_t kh_bg_thread_priority_enabled = 0u;
 uint32_t kh_folder_blur_enabled = 0u;
 uint32_t kh_drawer_blur_enabled = 0u;
 uint32_t kh_drawer_idle_enabled = 0u;
 uint32_t kh_carousel_idle_enabled = 0u;
+uint32_t kh_maml_ticker_idle_enabled = 0u;
 uint32_t kh_pad_dock_installed = 0u;
 uint32_t kh_pad_dock_boot_active = 0u;
 uint32_t kh_pad_dock_floating_installed = 0u;
@@ -183,6 +185,7 @@ struct PolicyState {
     uint64_t drawer_blur_expires_at;
     uint64_t drawer_idle_expires_at;
     uint64_t carousel_idle_expires_at;
+    uint64_t maml_ticker_idle_expires_at;
     uint64_t pad_recents_expires_at;
     uint64_t small_folder_scale_expires_at;
     uint64_t drawer_bg_expires_at;
@@ -247,6 +250,9 @@ uint32_t InstalledCapabilities() {
     const uint32_t carousel_idle =
         __atomic_load_n(&kh_carousel_idle_installed, __ATOMIC_ACQUIRE) == 1u
             ? kNativeCarouselIdleCapability : 0u;
+    const uint32_t maml_ticker_idle =
+        __atomic_load_n(&kh_maml_ticker_idle_installed, __ATOMIC_ACQUIRE) == 1u
+            ? kNativeMamlTickerIdleCapability : 0u;
     const bool pad_dock_installed =
         __atomic_load_n(&kh_pad_dock_installed, __ATOMIC_ACQUIRE) == 1u;
     const bool pad_dock_boot_active =
@@ -288,7 +294,7 @@ uint32_t InstalledCapabilities() {
     return appearance | label_badge_dimming | monet | materials | labels | dock | glass | wallpaper_reconnect |
             icon_dimming | maml_zip_share | maml_zip_release | bg_thread_priority | folder_blur | drawer_blur | drawer_idle | carousel_idle |
             pad_dock | pad_recents | recents_white_backing | small_folder_scale | drawer_bg |
-            maml_hd_scale | search_capsule;
+            maml_hd_scale | search_capsule | maml_ticker_idle;
 }
 
 uint32_t GreetingCapabilities() {
@@ -592,6 +598,9 @@ void DisableDrawerIdle() {
 void DisableCarouselIdle() {
     __atomic_store_n(&kh_carousel_idle_enabled, uint32_t{0}, __ATOMIC_RELEASE);
 }
+void DisableMamlTickerIdle() {
+    __atomic_store_n(&kh_maml_ticker_idle_enabled, uint32_t{0}, __ATOMIC_RELEASE);
+}
 void SetPadRecentsEnabled(uint32_t enabled) {
     const uint32_t next = enabled != 0u ? 1u : 0u;
     if (__atomic_exchange_n(&kh_pad_recents_enabled, next, __ATOMIC_ACQ_REL) != next) {
@@ -643,6 +652,7 @@ constexpr PolicyFeatureSlot kPolicyFeatureSlots[] = {
     {&PolicyState::drawer_blur_expires_at, &kh_drawer_blur_installed, DisableDrawerBlur},
     {&PolicyState::drawer_idle_expires_at, &kh_drawer_idle_installed, DisableDrawerIdle},
     {&PolicyState::carousel_idle_expires_at, &kh_carousel_idle_installed, DisableCarouselIdle},
+    {&PolicyState::maml_ticker_idle_expires_at, &kh_maml_ticker_idle_installed, DisableMamlTickerIdle},
     {&PolicyState::pad_recents_expires_at, &kh_pad_recents_installed, DisablePadRecents},
     {&PolicyState::small_folder_scale_expires_at, &kh_small_folder_scale_installed, DisableSmallFolderScale},
     {&PolicyState::drawer_bg_expires_at, &kh_drawer_bg_installed, DisableDrawerBackground},
@@ -855,6 +865,11 @@ bool CommitCarouselIdleCommand(PolicyState* state, const RequestHeader& header, 
     __atomic_store_n(&kh_carousel_idle_enabled, header.foreground, __ATOMIC_RELEASE);
     return true;
 }
+bool CommitMamlTickerIdleCommand(PolicyState* state, const RequestHeader& header, uint64_t now) {
+    SetFeatureLease(state, &PolicyState::maml_ticker_idle_expires_at, header.foreground, now);
+    __atomic_store_n(&kh_maml_ticker_idle_enabled, header.foreground, __ATOMIC_RELEASE);
+    return true;
+}
 bool CommitPadDockCommand(PolicyState*, const RequestHeader& header, uint64_t) {
     if (header.background != 0u &&
         __atomic_load_n(&kh_pad_dock_floating_installed, __ATOMIC_ACQUIRE) != 1u) return false;
@@ -977,6 +992,8 @@ constexpr CommandSpec kCommandSpecs[] = {
      CommitMamlHdScaleCommand},
     {kNativeSearchCapsuleCommand, kNativeSearchCapsuleCapability, ValidateThemeMaterials,
      CommitSearchCapsuleCommand},
+    {kNativeMamlTickerIdleCommand, kNativeMamlTickerIdleCapability, ValidateThemeMaterials,
+     CommitMamlTickerIdleCommand},
 
 };
 

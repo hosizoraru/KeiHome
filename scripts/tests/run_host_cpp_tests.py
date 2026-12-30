@@ -77,6 +77,10 @@ TESTS: tuple[HostCppTest, ...] = (
         sources=(TEST_CPP / "launcher_label_branch_test.cpp", CPP / "icon_highlight_profile.cpp"),
     ),
     HostCppTest(
+        name="maml_ticker_idle_profile",
+        sources=(TEST_CPP / "maml_ticker_idle_profile_test.cpp", CPP / "maml_ticker_idle_profile.cpp"),
+    ),
+    HostCppTest(
         name="maml_zip_share",
         sources=(TEST_CPP / "maml_zip_share_test.cpp", CPP / "maml_zip_share.cpp"),
         pthread=True,

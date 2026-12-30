@@ -13,6 +13,7 @@
 
 #include "arm64_dart_entry_index.h"
 #include "carousel_idle.h"
+#include "maml_ticker_idle.h"
 #include "dock_glass_profile.h"
 #include "dock_glass_refresh.h"
 #include "drawer_background.h"
@@ -466,6 +467,24 @@ void RunDart(const char* path) {
         EmitPatch("dart", "carousel_idle.eager", carousel.eager, 4u);
         EmitPatch("dart", "carousel_idle.visible", carousel.visible, 4u);
         EmitPatch("dart", "carousel_idle.drag", carousel.drag, 4u);
+    }
+
+    t = std::chrono::steady_clock::now();
+    const auto ticker = ResolveMamlTickerIdle(index);
+    dt = ElapsedMs(t); total_ms += dt; PrintTiming("maml_ticker_idle", dt);
+    printf("dart.maml_ticker_idle.ok=%d\n", ticker ? 1 : 0);
+    PrintHex("dart.maml_ticker_idle.tick", ticker.tickCall);
+    PrintHex("dart.maml_ticker_idle.paint", ticker.paintExit);
+    PrintHex("dart.maml_ticker_idle.schedule", ticker.schedule);
+    PrintHex("dart.maml_ticker_idle.return", ticker.paintReturn);
+    PrintHex("dart.maml_ticker_idle.root", ticker.tickClosure);
+    PrintHex("dart.maml_ticker_idle.origin", ticker.canvasClosure);
+    PrintHex("dart.maml_ticker_idle.mark", ticker.markClosure);
+    PrintHex("dart.maml_ticker_idle.ready_pp", ticker.readyPoolOffset);
+    PrintHex("dart.maml_ticker_idle.rcp_cid", ticker.renderCustomPaintCid);
+    if (ticker) {
+        EmitPatch("dart", "maml_ticker_idle.tick", ticker.tickCall, 4u);
+        EmitPatch("dart", "maml_ticker_idle.paint", ticker.paintExit, 4u);
     }
 
     // 4. MamlIconUpdate

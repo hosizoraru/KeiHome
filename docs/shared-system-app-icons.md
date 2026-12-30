@@ -292,6 +292,41 @@ against `14.2.1-261211.0.1` (`40001421`, SHA-256 `fc17ccabb2c1c9cdc90788271838fb
   alongside `HyperOsSidebarProfileDeviceTest` (`OK (7 tests)` in `1.298s`). Live visual
   acceptance on an installed `14.2.2` host remains outside this theoretical-adaptation pass.
 
+## Pad SecurityCenter 14.2.2-261216.0.1.pad audit (2026-12-30)
+
+DexSQL and `aapt2` Manifest comparison of Pad `com.miui.securitycenter`
+`14.2.2-261216.0.1.pad` (`versionCode=40011422`, `targetSdk=36`, `compileSdk=36`,
+4 DEX files, `68,661,159` bytes, SHA-256
+`771e5ccc4f8696793f6a4e0950257b3ef3789ead258305683d881371f50056ad`, MIUI V3.0 signer
+`c9009d01ebf9f5d0302bc71b2fe9aa9a47a432bba17308a3111b75d7b2149025`, retained at
+`.artifacts/inputs/securitycenter/平板管家_14.2.2-261216.0.1.pad-771e5ccc4f86/securitycenter.apk`)
+against Phone `14.2.2-261216.0.1` (`40001422`, `2944513c6d0c`):
+
+- **Sidebar profile & MAML entry**: Preserves the core sidebar profile graph
+  (`Lv7/a;->H`, `Lv7/m;->v`, `Lz7/c;->e`), `id/icon_view` (`0x7f0b05f4`), and
+  the `AppIconsHelper.getIconDrawable(..., long)` timed MAML dispatch overload.
+- **Pad & shared passive UID 1000 workers**: Manifest inspection identified
+  Pad-only `android:process=":remote"` (`com.miui.securitycenter:remote`, hosting
+  `miuix.appcompat.app.floatingactivity.multiapp.FloatingService`) and shared
+  `com.miui.securitycenter.uniauth` (`UniAuthActivity`), both running under
+  `android.uid.system` without owning KeiHome hooks. Added both to
+  `isPassiveSystemWorker` in `ReloadProcess.kt` with regression coverage in
+  `ModuleGenerationTest.kt`.
+- **Verification & boundary**:
+  - Focused JVM suites (`ModuleGenerationTest`, `HostAppIconPolicyTest`, and
+    `hook-lifecycle`) passed.
+  - **5-version isolated device matrix on `hongkong` (`emulator-5584`, no
+    installation)**: `HyperOsSidebarMatrixDeviceTest` passed `OK (1 test)` in
+    `8.782s` across all 5 read-only staged APKs (`13.8.0`, `13.8.1`, installed
+    `14.2.1`, Phone `14.2.2-261216.0.1`, and Pad `14.2.2-261216.0.1.pad`),
+    alongside `HyperOsSidebarAndShareDeviceTest` (`OK (13 tests)` in `2.727s`);
+    staged fixtures and `os.kei.hyper.home.test` were cleaned up.
+  - Clean minified Release (`:app:assembleRelease`) deployed in place to
+    `hongkong` (`125001571 -> 125001572`, `10 / 10` observed API 102 hot reloads,
+    critical process identities unchanged, zero new tombstones). Live runtime
+    execution on a Pad device running installed `14.2.2-261216.0.1.pad` remains
+    theoretical.
+
 ### Weather notification ownership on HyperOS 4
 
 On pandora OS4.0.10.0, SystemUI's IconManager can use NotifSmallIcon

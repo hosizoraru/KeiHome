@@ -16,7 +16,7 @@ internal data class PerfectStaticPair(val day: ByteArray, val night: ByteArray)
 
 /** Optional static conversion only; callers own caching and decide when to use this fallback. */
 internal object PerfectStaticNightRenderer {
-  const val REVISION = "perfect-static-night-15"
+  const val REVISION = "perfect-static-night-17"
   const val EQUIVALENT_LAYER_POLICY = "centered-native-pixel-proof-4"
   private const val SIZE = 512
   private const val MAX_BYTES = 8 * 1024 * 1024
@@ -38,6 +38,7 @@ internal object PerfectStaticNightRenderer {
     equivalentLayers: List<ByteArray>? = null,
     nativeViewport: Boolean = false,
     nativeNightComposition: Boolean = false,
+    weather: Boolean = false,
     check: () -> Unit = {},
   ): PerfectStaticPair {
     check()
@@ -58,79 +59,62 @@ internal object PerfectStaticNightRenderer {
         val nightCanvas = Canvas(night)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         val pixels = IntArray(SIZE * SIZE)
+        val bg = if (layers.size == 2) IntArray(pixels.size) else null
+        var source: PerfectNightScene.Background? = null
+        var preserve = false
         for ((index, bytes) in layers.withIndex()) {
           check()
           val layer = decodeBoundedRaster(bytes, check = check)
           try {
             dayCanvas.drawBitmap(layer, null, layerBounds, paint)
-            if (index == 0 && layers.size == 2) {
-              day.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
-              PerfectNightPixels.backgroundPlate(pixels, SIZE, SIZE, check)?.let {
-                PerfectNightPixels.recolorPlate(pixels, SIZE, SIZE, it, check)
+            if (index == 0 && bg != null) {
+              day.getPixels(bg, 0, SIZE, 0, 0, SIZE, SIZE)
+              if (nativeViewport || layer.width < SIZE || layer.height < SIZE) {
+                val full = IntArray(layer.width * layer.height)
+                layer.getPixels(full, 0, layer.width, 0, 0, layer.width, layer.height)
+                source = PerfectNightScene.background(full, layer.width, layer.height, false, check)
               }
-              night.setPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
-            } else if (index == 1) {
+            } else if (bg != null) {
               val foreground = newBitmap()
               try {
                 Canvas(foreground).drawBitmap(layer, null, layerBounds, paint)
                 foreground.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
-                val underlay = IntArray(SIZE * SIZE)
-                night.getPixels(underlay, 0, SIZE, 0, 0, SIZE, SIZE)
-                // Native foregrounds may themselves contain an opaque baked plate.
-                if (!PerfectNightPixels.recolorFlatPlate(pixels, SIZE, check)) {
-                  val plate = PerfectNightPixels.bakedForegroundPlate(pixels, SIZE, SIZE, check)
-                  if (plate != null) PerfectNightPixels.recolorPlate(pixels, SIZE, SIZE, plate, check)
-                  else if (!PerfectNightPixels.liftForeground(pixels, underlay, SIZE, SIZE, check) &&
-                    !PerfectNightPixels.liftForegroundComponents(pixels, underlay, SIZE, SIZE, check))
-                    PerfectWordmarkPixels.lift(pixels, underlay, SIZE, SIZE, check)
-                }
+                val sourceMark = if (nativeViewport) {
+                  val full = IntArray(layer.width * layer.height)
+                  layer.getPixels(full, 0, layer.width, 0, 0, layer.width, layer.height)
+                  val mark = PerfectNightScene.mark(full, layer.width, layer.height, check)
+                  val bounds = PerfectNightScene.mark(pixels, SIZE, SIZE, check).bounds
+                  mark.copy(bounds = bounds)
+                } else null
+                preserve = PerfectNightEngine.transformPair(bg, pixels, SIZE, SIZE, check, source, sourceMark, weather) ==
+                  PerfectNightScene.NightMode.PRESERVE
+                night.setPixels(bg, 0, SIZE, 0, 0, SIZE, SIZE)
                 foreground.setPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
                 nightCanvas.drawBitmap(foreground, 0f, 0f, paint)
-              } finally {
-                foreground.recycle()
-              }
-            } else {
-              nightCanvas.drawBitmap(layer, null, layerBounds, paint)
+              } finally { foreground.recycle() }
             }
-          } finally {
-            layer.recycle()
-          }
+          } finally { layer.recycle() }
         }
-        check()
-        night.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
-        var wholeEquivalent = false
-        if (layers.size == 1) {
-          val proved = equivalentLayers?.let { equivalentNight(layers.single(), it, check) }
+        if (bg == null) {
+          day.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
+          val proved = equivalentLayers?.let { equivalentNight(layers.single(), it, nativeNightComposition, check) }
           if (proved != null) {
-            wholeEquivalent = true
-            // Day follows the original flat path, including its exact interpolated coverage.
-            day.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
-            for (y in 0 until SIZE) {
-              check()
-              for (x in 0 until SIZE) {
-                val i = y * SIZE + x
-                pixels[i] = (pixels[i] and -0x1000000) or (proved[i] and 0xffffff)
-              }
+            for (i in pixels.indices) {
+              if (i % SIZE == 0) check()
+              pixels[i] = (pixels[i] and -0x1000000) or (proved[i] and 0xffffff)
             }
-          } else if (!PerfectNightPixels.recolorFlatPlate(pixels, SIZE, check)) {
-            PerfectNightPixels.plate(pixels, SIZE, SIZE, check)?.let {
-              PerfectNightPixels.recolorPlate(pixels, SIZE, SIZE, it, check)
+          } else {
+            val mode = PerfectNightEngine.transformFlat(pixels, SIZE, SIZE, check)
+            preserve = mode == PerfectNightScene.NightMode.PRESERVE
+            if (equivalentLayers?.size == 2 && !preserve &&
+              (mode != PerfectNightScene.NightMode.ARTWORK_TONEMAP || nativeNightComposition)) {
+              PerfectCompositeForegroundProof.repair(
+                layers.single(), equivalentLayers[0], equivalentLayers[1], pixels, check,
+                nativeNightComposition = nativeNightComposition)
             }
           }
+          night.setPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
         }
-        for (y in 0 until SIZE) {
-          check()
-          for (x in 0 until SIZE) {
-            val offset = y * SIZE + x
-            pixels[offset] = PerfectNightPixels.dim(pixels[offset])
-          }
-        }
-        if (layers.size == 1 && !wholeEquivalent && equivalentLayers?.size == 2) {
-          PerfectCompositeForegroundProof.repair(
-            layers.single(), equivalentLayers[0], equivalentLayers[1], pixels, check,
-            nativeNightComposition = nativeNightComposition)
-        }
-        night.setPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
         if (nativeViewport && layers.size == 1) {
           check()
           applyNativeViewport(day)
@@ -154,6 +138,21 @@ internal object PerfectStaticNightRenderer {
           }
         }
         val dayPng = encode(day, check)
+        if (preserve) return PerfectStaticPair(dayPng, dayPng)
+        // Filtered layer resampling and source-over can round alpha differently by one byte.
+        val reference = IntArray(SIZE)
+        val row = IntArray(SIZE)
+        for (y in 0 until SIZE) {
+          check()
+          day.getPixels(reference, 0, SIZE, 0, y, SIZE, 1)
+          night.getPixels(row, 0, SIZE, 0, y, SIZE, 1)
+          var changed = false
+          for (x in row.indices) if ((reference[x] xor row[x]) ushr 24 != 0) {
+            row[x] = (row[x] and 0xffffff) or (reference[x] and -0x1000000)
+            changed = true
+          }
+          if (changed) night.setPixels(row, 0, SIZE, 0, y, SIZE, 1)
+        }
         val nightPng = encode(night, check)
         check()
         return PerfectStaticPair(dayPng, nightPng)
@@ -170,7 +169,7 @@ internal object PerfectStaticNightRenderer {
    * source-over crop before using the separated alpha for night. Never prove sampled images.
    */
   private fun equivalentNight(
-    flat: ByteArray, layers: List<ByteArray>, check: () -> Unit,
+    flat: ByteArray, layers: List<ByteArray>, motionSafe: Boolean, check: () -> Unit,
   ): IntArray? {
     if (layers.size != 2 || (listOf(flat) + layers).any { it.size !in 1..MAX_BYTES }) return null
     val decoded = ArrayList<Bitmap>(3)
@@ -199,19 +198,72 @@ internal object PerfectStaticNightRenderer {
         val canvas = Canvas(proof)
         canvas.drawBitmap(background, crop, destination, paint)
         canvas.drawBitmap(foreground, crop, destination, paint)
-        val expected = IntArray(original.width)
-        val actual = IntArray(original.width)
-        for (y in 0 until original.height) {
+        val ow = original.width
+        val oh = original.height
+        val expected = IntArray(ow)
+        val actual = IntArray(ow)
+        var exactAlpha = true
+        var allProofOpaque = true
+        var opaqueExpected = 0
+        val maskedEdge = BooleanArray(ow * oh)
+        for (y in 0 until oh) {
           check()
-          original.getPixels(expected, 0, original.width, 0, y, original.width, 1)
-          proof.getPixels(actual, 0, original.width, 0, y, original.width, 1)
+          original.getPixels(expected, 0, ow, 0, y, ow, 1)
+          proof.getPixels(actual, 0, ow, 0, y, ow, 1)
           for (x in expected.indices) {
-            // PNG premultiplication and Skia src-over can differ by one alpha code.
-            // Output coverage still comes from the authoritative flat image.
-            if (kotlin.math.abs((expected[x] ushr 24) - (actual[x] ushr 24)) > 1) return null
-            for (shift in 0..2) if (kotlin.math.abs(
-                (expected[x] ushr (shift * 8) and 255) -
-                  (actual[x] ushr (shift * 8) and 255)) > 2) return null
+            val eA = expected[x] ushr 24
+            val aA = actual[x] ushr 24
+            if (aA < 253) allProofOpaque = false
+            if (kotlin.math.abs(eA - aA) > 1) exactAlpha = false
+            if (eA < 254) maskedEdge[y * ow + x] = true
+            if (eA >= 240) opaqueExpected++
+            if (eA > 0) {
+              val exactRgbOk = (0..2).all { shift ->
+                kotlin.math.abs((expected[x] ushr (shift * 8) and 255) -
+                  (actual[x] ushr (shift * 8) and 255)) <= 2
+              }
+              if (!exactRgbOk) {
+                exactAlpha = false
+                if (eA >= 240) return null
+                // Outer squircle AA pixels undergo Skia premult/unpremult rounding.
+                val maskTol = 255 / (2 * eA) + 3
+                for (shift in 0..2) if (kotlin.math.abs(
+                    (expected[x] ushr (shift * 8) and 255) -
+                      (actual[x] ushr (shift * 8) and 255)) > maskTol) return null
+              }
+            }
+          }
+        }
+        if (!exactAlpha) {
+          // Accept outer-masked opaque composites (e.g. HyperOS squircle-masked flat icons
+          // proven pixel-for-pixel against their unmasked 2-layer 0.png + 1.png source).
+          val cornersMasked = maskedEdge[0] && maskedEdge[ow - 1] &&
+            maskedEdge[(oh - 1) * ow] && maskedEdge[oh * ow - 1]
+          if (!allProofOpaque || !cornersMasked || opaqueExpected * 2 < ow * oh) return null
+          val visited = BooleanArray(ow * oh)
+          val bfs = IntArray(ow * oh)
+          var head = 0
+          var tail = 0
+          fun enqueue(idx: Int) {
+            if (maskedEdge[idx] && !visited[idx]) {
+              visited[idx] = true
+              bfs[tail++] = idx
+            }
+          }
+          for (x in 0 until ow) { enqueue(x); enqueue((oh - 1) * ow + x) }
+          for (y in 1 until oh - 1) { enqueue(y * ow); enqueue(y * ow + ow - 1) }
+          while (head < tail) {
+            if (head % 1024 == 0) check()
+            val cur = bfs[head++]
+            val cx = cur % ow
+            if (cx > 0) enqueue(cur - 1)
+            if (cx + 1 < ow) enqueue(cur + 1)
+            if (cur >= ow) enqueue(cur - ow)
+            if (cur + ow < visited.size) enqueue(cur + ow)
+          }
+          for (idx in maskedEdge.indices) {
+            if (idx % ow == 0) check()
+            if (maskedEdge[idx] && !visited[idx]) return null
           }
         }
       } finally { proof.recycle() }
@@ -223,24 +275,13 @@ internal object PerfectStaticNightRenderer {
         canvas.drawBitmap(background, crop, target, paint)
         val pixels = IntArray(SIZE * SIZE)
         night.getPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
-        val plate = PerfectNightPixels.backgroundPlate(pixels, SIZE, SIZE, check) ?: return null
-        // An exact artwork match alone does not authorize partial recoloring or photo conversion.
-        for (y in 0 until SIZE) {
-          check()
-          for (x in 0 until SIZE) {
-            val i = y * SIZE + x
-            if (pixels[i] ushr 24 >= 32 && !plate[i]) return null
-          }
-        }
-        PerfectNightPixels.recolorPlate(pixels, SIZE, SIZE, plate, check)
-        night.setPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
-        // Keep the original alpha/art; only isolated neutral stencil components may brighten.
         val overlay = newBitmap()
         try {
           Canvas(overlay).drawBitmap(foreground, crop, target, paint)
           val foregroundPixels = IntArray(SIZE * SIZE)
           overlay.getPixels(foregroundPixels, 0, SIZE, 0, 0, SIZE, SIZE)
-          PerfectNightPixels.liftForegroundComponents(foregroundPixels, pixels, SIZE, SIZE, check)
+          PerfectNightEngine.transformPair(pixels, foregroundPixels, SIZE, SIZE, check, motionSafe = motionSafe)
+          night.setPixels(pixels, 0, SIZE, 0, 0, SIZE, SIZE)
           overlay.setPixels(foregroundPixels, 0, SIZE, 0, 0, SIZE, SIZE)
           canvas.drawBitmap(overlay, 0f, 0f, paint)
         } finally { overlay.recycle() }

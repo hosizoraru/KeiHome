@@ -176,7 +176,7 @@ internal object PerfectWordmarkPixels {
     for (i in pixels.indices) {
       if (i % 1024 == 0) check()
       if (valid[labels[i]]) {
-        pixels[i] = (pixels[i] and -0x1000000) or 0xffffff
+        pixels[i] = (pixels[i] and -0x1000000) or 0xecf0f5
         changed = true
       }
     }

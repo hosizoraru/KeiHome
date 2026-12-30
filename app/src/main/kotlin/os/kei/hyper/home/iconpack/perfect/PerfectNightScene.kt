@@ -1,0 +1,424 @@
+package os.kei.hyper.home.iconpack.perfect
+
+import kotlin.math.*
+import os.kei.hyper.home.iconpack.perfect.PerfectNightColor as Color
+
+internal object PerfectNightScene {
+  enum class BgKind { ALREADY_DARK, LIGHT_NEUTRAL, PALE_TINTED, BRAND_COLORED, COMPLEX_SCENE }
+  enum class NightMode { PRESERVE, BRAND_TRANSFER, NEUTRAL_PLATE, BRAND_DARK_PLATE, ARTWORK_TONEMAP }
+
+  sealed interface BackgroundField {
+    fun sample(u: Float, v: Float): Int
+  }
+
+  class RawLayerField(val pixels: IntArray, val width: Int, val height: Int) : BackgroundField {
+    override fun sample(u: Float, v: Float) =
+      pixels[(v * (height - 1)).roundToInt() * width + (u * (width - 1)).roundToInt()] and 0xffffff
+  }
+
+  class Solid(val color: Int) : BackgroundField {
+    override fun sample(u: Float, v: Float) = color
+  }
+
+  open class Bilinear(private val nodes: IntArray, private val size: Int = 2) : BackgroundField {
+    override fun sample(u: Float, v: Float): Int {
+      val x = u * (size - 1)
+      val y = v * (size - 1)
+      val left = min(x.toInt(), size - 2)
+      val top = min(y.toInt(), size - 2)
+      val i = top * size + left
+      return Color.mix(Color.mix(nodes[i], nodes[i + 1], x - left),
+        Color.mix(nodes[i + size], nodes[i + size + 1], x - left), y - top)
+    }
+  }
+
+  class Grid16(nodes: IntArray) : Bilinear(nodes, 16)
+
+  data class Bounds(val left: Int, val top: Int, val right: Int, val bottom: Int) {
+    val width get() = right - left + 1
+    val height get() = bottom - top + 1
+  }
+
+  data class Background(val kind: BgKind, val field: BackgroundField, val median: Int,
+    val tintA: Float, val tintB: Float, val multiHue: Boolean, val bounds: Bounds)
+
+  data class Mark(val bounds: Bounds, val mono: Boolean, val lightness: Float,
+    val thin: Boolean, val card: Boolean, val baked: Boolean)
+
+  data class ScenePlan(val background: Background, val mark: Mark, val mode: NightMode)
+  data class DynamicGroupPlan(val background: Background, val isWeather: Boolean) {
+    val planDigest = "${background.kind}:${background.median}:$isWeather"
+  }
+
+  fun plan(bg: Background, mark: Mark, weather: Boolean = false): ScenePlan {
+    val mode = when (bg.kind) {
+      BgKind.ALREADY_DARK -> NightMode.PRESERVE
+      BgKind.BRAND_COLORED -> if (mark.mono && !weather) NightMode.BRAND_TRANSFER else NightMode.BRAND_DARK_PLATE
+      BgKind.LIGHT_NEUTRAL, BgKind.PALE_TINTED -> NightMode.NEUTRAL_PLATE
+      BgKind.COMPLEX_SCENE -> NightMode.ARTWORK_TONEMAP
+    }
+    return ScenePlan(bg, mark, mode)
+  }
+
+  private fun proxy(pixels: IntArray, w: Int, h: Int, check: () -> Unit): RawLayerField {
+    val width = min(128, w)
+    val height = min(128, h)
+    val data = IntArray(width * height)
+    for (y in 0 until height) {
+      check()
+      for (x in 0 until width) {
+        data[y * width + x] = pixels[y * (h - 1) / max(1, height - 1) * w + x * (w - 1) / max(1, width - 1)]
+      }
+    }
+    return RawLayerField(data, width, height)
+  }
+
+  fun mark(pixels: IntArray, w: Int, h: Int, check: () -> Unit, bg: Background? = null): Mark {
+    val p = proxy(pixels, w, h, check)
+    var left = p.width
+    var right = 0
+    var top = p.height
+    var bottom = 0
+    var count = 0
+    var white = 0
+    var light = 0
+    var frosted = 0
+    var dark = 0
+    var total = 0f
+    var edge = 0
+    var edgeColor = -1
+    var varies = false
+    val bgBrand = bg != null && bg.kind == BgKind.BRAND_COLORED
+    val bgLab = if (bgBrand) {
+      val v = Color.lab(bg.median)
+      floatArrayOf(v[0], v[1], v[2])
+    } else null
+    val bgChroma = if (bgLab != null) hypot(bgLab[1], bgLab[2]) else 0f
+    for (i in p.pixels.indices) {
+      val x = i % p.width
+      val y = i / p.width
+      if (x == 0) check()
+      val pixel = p.pixels[i]
+      if (pixel ushr 24 < 128) continue
+      if (x == 0 || y == 0 || x == p.width - 1 || y == p.height - 1) edge++
+      if (edgeColor < 0) edgeColor = pixel and 0xffffff
+      if (!varies && Color.delta(pixel, edgeColor) > .08f) varies = true
+      left = min(left, x)
+      right = max(right, x)
+      top = min(top, y)
+      bottom = max(bottom, y)
+      val (l, a, b) = Color.lab(pixel)
+      val c = hypot(a, b)
+      total += l
+      count++
+      if (c <= .065f) {
+        if (l >= .72f) light++
+        if (l <= .38f) dark++
+        if (l > .94f) white++
+      } else if (bgLab != null && bgChroma > .04f && l >= max(.55f, bgLab[0] - .06f)) {
+        // Translucent frosted white and brand-tinted monochrome overlays inherit the plate's hue.
+        val cosHue = (a * bgLab[1] + b * bgLab[2]) / max(.0001f, c * bgChroma)
+        if (cosHue >= .72f && c <= bgChroma * 1.05f) frosted++
+      }
+    }
+    val effectiveLight = if (light * 2 >= count) light + frosted else light
+    val area = count.toFloat() / p.pixels.size
+    val bounds = Bounds(left * (w - 1) / max(1, p.width - 1), top * (h - 1) / max(1, p.height - 1),
+      right * (w - 1) / max(1, p.width - 1), bottom * (h - 1) / max(1, p.height - 1))
+    val monoRatio = if (bgBrand) .90f else .95f
+    val bboxArea = (right - left + 1) * (bottom - top + 1)
+    return Mark(bounds, area in .01f..0.62f && max(effectiveLight, dark) >= monoRatio * count,
+      total / max(1, count), area < .03f || count < .35f * bboxArea,
+      white > count * .35f && white > p.pixels.size * .08f,
+      varies && area > .7f && edge > (p.width + p.height) * .55f)
+  }
+
+  fun background(pixels: IntArray, width: Int, height: Int, flat: Boolean,
+    check: () -> Unit, keepRaw: Boolean = true): Background {
+    val proxy = proxy(pixels, width, height, check)
+    val data = proxy.pixels
+    val w = proxy.width
+    val h = proxy.height
+    val queue = IntArray(data.size)
+    val seen = BooleanArray(data.size)
+    var n = 0
+    var visible = 0
+    var hard = 0
+    var left = w
+    var top = h
+    var right = 0
+    var bottom = 0
+    val threshold = if (flat && data.count { it ushr 24 >= 224 } > data.size * .55f) 224 else 128
+    fun admit(i: Int) {
+      if (!seen[i] && data[i] ushr 24 >= threshold) {
+        seen[i] = true
+        queue[n++] = i
+      }
+    }
+    val outerDist = IntArray(data.size) { -1 }
+    val rimQueue = IntArray(data.size)
+    var rimTail = 0
+    for (i in data.indices) {
+      val x = i % w
+      val y = i / w
+      if (x == 0) check()
+      if (data[i] ushr 24 < threshold) continue
+      visible++
+      left = min(left, x)
+      top = min(top, y)
+      right = max(right, x)
+      bottom = max(bottom, y)
+      val onBoundary = x == 0 || y == 0 || x == w - 1 || y == h - 1 ||
+        data[i - 1] ushr 24 < threshold || data[i + 1] ushr 24 < threshold ||
+        data[i - w] ushr 24 < threshold || data[i + w] ushr 24 < threshold
+      if (!flat) {
+        admit(i)
+      } else if (onBoundary) {
+        outerDist[i] = 0
+        rimQueue[rimTail++] = i
+      }
+      val hardStep = if (flat) .09f else .135f
+      if (x > 0 && data[i - 1] ushr 24 >= 128 && Color.delta(data[i], data[i - 1]) > hardStep) hard++
+      if (y > 0 && data[i - w] ushr 24 >= 128 && Color.delta(data[i], data[i - w]) > hardStep) hard++
+    }
+    if (flat) {
+      // Inset slightly past any 1-3px squircle glass/bevel rim without stepping into wide glyphs.
+      val rimDepth = (min(w, h) / 48).coerceIn(1, 3)
+      var rHead = 0
+      while (rHead < rimTail) {
+        if (rHead % 1024 == 0) check()
+        val i = rimQueue[rHead++]
+        val d = outerDist[i]
+        if (d >= rimDepth) continue
+        val x = i % w
+        fun step(j: Int) {
+          if (data[j] ushr 24 >= threshold && outerDist[j] < 0) {
+            outerDist[j] = d + 1
+            rimQueue[rimTail++] = j
+          }
+        }
+        if (x > 0) step(i - 1)
+        if (x < w - 1) step(i + 1)
+        if (i >= w) step(i - w)
+        if (i + w < data.size) step(i + w)
+      }
+      // Partition the inset ring into smooth connected arcs so 1D/2D smooth gradients stay one
+      // component while multi-panel headers, 50/50 splits, and edge-touching marks break apart.
+      val ring = IntArray(rimTail)
+      val ringIdx = IntArray(data.size) { -1 }
+      var ringCount = 0
+      for (k in 0 until rimTail) {
+        val i = rimQueue[k]
+        if (outerDist[i] == rimDepth) {
+          ringIdx[i] = ringCount
+          ring[ringCount++] = i
+        }
+      }
+      if (ringCount == 0) for (k in 0 until rimTail) {
+        val i = rimQueue[k]
+        if (outerDist[i] == 0) {
+          ringIdx[i] = ringCount
+          ring[ringCount++] = i
+        }
+      }
+      if (ringCount > 0) {
+        val ringComp = IntArray(ringCount) { -1 }
+        val rQueue = IntArray(ringCount)
+        var bestComp = -1
+        var bestSize = 0
+        var compId = 0
+        for (start in 0 until ringCount) {
+          if (ringComp[start] >= 0) continue
+          var rH = 0
+          var rT = 1
+          rQueue[0] = start
+          ringComp[start] = compId
+          while (rH < rT) {
+            if (rH % 256 == 0) check()
+            val cur = ring[rQueue[rH++]]
+            val cx = cur % w
+            val cy = cur / w
+            for (dy in -2..2) {
+              val ny = cy + dy
+              if (ny !in 0 until h) continue
+              for (dx in -2..2) {
+                val nx = cx + dx
+                if (nx !in 0 until w || (dx == 0 && dy == 0)) continue
+                val nIdx = ringIdx[ny * w + nx]
+                if (nIdx >= 0 && ringComp[nIdx] < 0 && Color.delta(data[cur], data[ny * w + nx]) <= .055f) {
+                  ringComp[nIdx] = compId
+                  rQueue[rT++] = nIdx
+                }
+              }
+            }
+          }
+          if (rT > bestSize) {
+            bestSize = rT
+            bestComp = compId
+          }
+          compId++
+        }
+        // Reject split multi-panel icons (50/50 split or full-width colored header bars).
+        if (bestSize * 100 < ringCount * 72) {
+          return Background(BgKind.COMPLEX_SCENE, if (keepRaw) RawLayerField(pixels, width, height) else proxy,
+            0, 0f, 0f, false, Bounds(0, 0, width - 1, height - 1))
+        }
+        for (k in 0 until ringCount) {
+          if (ringComp[k] == bestComp) admit(ring[k])
+        }
+      }
+      var head = 0
+      while (head < n) {
+        if (head % 1024 == 0) check()
+        val i = queue[head++]
+        fun visit(j: Int) {
+          if (!seen[j] && Color.delta(data[j], data[i]) <= .024f) admit(j)
+        }
+        if (i % w > 0) visit(i - 1)
+        if (i % w < w - 1) visit(i + 1)
+        if (i >= w) visit(i - w)
+        if (i + w < data.size) visit(i + w)
+      }
+    }
+    val bounds = Bounds(left * (width - 1) / max(1, w - 1), top * (height - 1) / max(1, h - 1),
+      right * (width - 1) / max(1, w - 1), bottom * (height - 1) / max(1, h - 1))
+    val raw = if (keepRaw) RawLayerField(pixels, width, height) else proxy
+    fun complex() = Background(BgKind.COMPLEX_SCENE, raw, 0, 0f, 0f, false, bounds)
+    if (n == 0 || n < visible * .18f || visible < data.size * .45f ||
+      hard > (if (flat) max(12, visible / 6) else 0)) return complex()
+    if (flat && n > visible * .85f && hard > min(w, h) / 3) {
+      // A full-length hard seam indicates adjacent panels, even when each panel is smooth.
+      var seam = 0
+      for (y in 1 until h) {
+        check()
+        for (x in 1 until w) {
+          val i = y * w + x
+          if (seen[i] && (seen[i - 1] && Color.delta(data[i], data[i - 1]) > .09f ||
+            seen[i - w] && Color.delta(data[i], data[i - w]) > .09f)) seam++
+        }
+      }
+      if (seam > min(w, h) / 3) return complex()
+    }
+    val lights = FloatArray(n)
+    val chromas = FloatArray(n)
+    var sumA = 0f
+    var sumB = 0f
+    var sumC = 0f
+    for (k in 0 until n) {
+      if (k % 1024 == 0) check()
+      val (l, a, b) = Color.lab(data[queue[k]])
+      lights[k] = l
+      chromas[k] = hypot(a, b)
+      sumA += a
+      sumB += b
+      sumC += chromas[k]
+    }
+    lights.sort()
+    chromas.sort()
+    if (flat && lights[n * 9 / 10] - lights[n / 10] > .42f) return complex()
+    val l = lights[n / 2]
+    val c = chromas[n * 3 / 4]
+    val kind = when {
+      l <= .36f && lights[n * 9 / 10] <= .48f -> BgKind.ALREADY_DARK
+      l >= .8f && chromas[n * 9 / 10] <= .045f -> BgKind.LIGHT_NEUTRAL
+      c >= .085f && (l <= .88f || c >= .12f) -> BgKind.BRAND_COLORED
+      l >= .48f && chromas[n * 9 / 10] <= .045f && lights[n * 9 / 10] - lights[n / 10] <= .25f -> BgKind.PALE_TINTED
+      l >= .76f && c < .12f -> BgKind.PALE_TINTED
+      else -> return complex()
+    }
+    val multi = sumC > n * .025f && hypot(sumA, sumB) < sumC * .86f
+    val tint = if (kind == BgKind.BRAND_COLORED && !multi) .012f / max(.001f, hypot(sumA, sumB)) else 0f
+    // Use an authored color near median lightness. Averaging opposing hues creates gray ink.
+    var median = data[queue[0]] and 0xffffff
+    var closest = Float.MAX_VALUE
+    for (k in 0 until n) {
+      if (k % 1024 == 0) check()
+      val candidate = data[queue[k]]
+      val (light, a, b) = Color.lab(candidate)
+      val score = abs(light - l) + .3f * abs(hypot(a, b) - chromas[n / 2])
+      if (score < closest) {
+        closest = score
+        median = candidate and 0xffffff
+      }
+    }
+    val field = if (flat) fit(proxy, queue, n, median, check) ?: return complex() else raw
+    return Background(kind, field, median, sumA * tint, sumB * tint, multi, bounds)
+  }
+
+  private fun fit(p: RawLayerField, queue: IntArray, count: Int, median: Int,
+    check: () -> Unit): BackgroundField? {
+    val w = p.width
+    val h = p.height
+    fun valid(field: BackgroundField, tolerance: Float = .04f): Boolean {
+      var errors = 0
+      for (k in 0 until count) {
+        if (k % 1024 == 0) check()
+        val i = queue[k]
+        val predicted = field.sample((i % w).toFloat() / max(1, w - 1), (i / w).toFloat() / max(1, h - 1))
+        if (Color.delta(predicted, p.pixels[i]) > tolerance && ++errors * 10 > count) return false
+      }
+      return true
+    }
+    val solid = Solid(median)
+    // An extended soft shadow may occupy more than a tenth of the connected plate.
+    // Fit the unshadowed perimeter only if the interior differs by neutral attenuation.
+    if (Color.chroma(median) < .04f && Color.luminance(median) > .55f) {
+      var fails = 0
+      var rim = 0
+      for (k in 0 until count) {
+        if (k % 1024 == 0) check()
+        val i = queue[k]
+        if (i % w == 0 || i % w == w - 1 || i < w || i >= p.pixels.size - w) {
+          rim++
+          if (Color.delta(median, p.pixels[i]) > .016f) fails++
+        }
+      }
+      if (rim > 0 && fails * 20 <= rim) {
+        var validShadow = true
+        for (k in 0 until count) {
+          if (k % 1024 == 0) check()
+          val pixel = p.pixels[queue[k]]
+          if (Color.chroma(pixel) > .045f || Color.delta(pixel, median) > .3f ||
+            Color.luminance(pixel) > Color.luminance(median) + .045f) {
+            validShadow = false
+            break
+          }
+        }
+        if (validShadow) return solid
+      }
+    }
+    if (valid(solid, .016f)) return solid
+    val corners = intArrayOf(0, w - 1, w * (h - 1), w * h - 1)
+    if (corners.all { p.pixels[it] ushr 24 >= 128 }) {
+      val bilinear = Bilinear(IntArray(4) { p.pixels[corners[it]] })
+      if (valid(bilinear)) return bilinear
+    }
+    val nodes = IntArray(256) { median }
+    val distance = FloatArray(256) { Float.MAX_VALUE }
+    for (k in 0 until count) {
+      if (k % 1024 == 0) check()
+      val i = queue[k]
+      val x = i % w * 15f / max(1, w - 1)
+      val y = i / w * 15f / max(1, h - 1)
+      val j = y.roundToInt() * 16 + x.roundToInt()
+      val d = abs(x - x.roundToInt()) + abs(y - y.roundToInt())
+      if (d < distance[j]) {
+        nodes[j] = p.pixels[i] and 0xffffff
+        distance[j] = d
+      }
+    }
+    repeat(48) {
+      check()
+      for (j in nodes.indices) if (distance[j] == Float.MAX_VALUE) {
+        val horizontal = Color.mix(nodes[max(j - j % 16, j - 1)], nodes[min(j - j % 16 + 15, j + 1)], .5f)
+        val vertical = Color.mix(nodes[max(j % 16, j - 16)], nodes[min(240 + j % 16, j + 16)], .5f)
+        nodes[j] = Color.mix(horizontal, vertical, .5f)
+      }
+    }
+    for (j in nodes.indices) {
+      if (j % 16 != 0 && Color.delta(nodes[j], nodes[j - 1]) > .16f ||
+        j >= 16 && Color.delta(nodes[j], nodes[j - 16]) > .16f) return null
+    }
+    return Grid16(nodes).takeIf { valid(it) }
+  }
+}

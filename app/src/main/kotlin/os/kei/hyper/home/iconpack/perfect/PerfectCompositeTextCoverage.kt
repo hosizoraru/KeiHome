@@ -64,8 +64,7 @@ internal object PerfectCompositeTextCoverage {
       difference(flat[i], ink) == 0
     }
     val result = nightBackground.clone()
-    val nightInk = PerfectNightPixels.dim(ink)
-    val white = PerfectNightPixels.dim(-1)
+    val white = 0xffecf0f5.toInt()
     for (i in 0 until count) {
       if (i % width == 0) check()
       val alpha = foreground[i] ushr 24
@@ -75,7 +74,7 @@ internal object PerfectCompositeTextCoverage {
         // Colored text must be one solid ink with at most two pixels of antialias fringe.
         if (coreDistance[i] !in 1..3) return null
         val coverage = coverage(flat[i], background[i], ink) ?: return null
-        result[i] = blend(nightBackground[i], nightInk, coverage)
+        result[i] = blend(nightBackground[i], ink, coverage)
       }
     }
     return result

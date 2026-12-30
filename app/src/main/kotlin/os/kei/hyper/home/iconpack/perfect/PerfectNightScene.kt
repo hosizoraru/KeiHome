@@ -20,6 +20,26 @@ internal object PerfectNightScene {
     override fun sample(u: Float, v: Float) = color
   }
 
+  class AffinePlane(private val red: FloatArray, private val green: FloatArray,
+    private val blue: FloatArray) : BackgroundField {
+    override fun sample(u: Float, v: Float): Int {
+      fun channel(c: FloatArray) = (c[0] + c[1] * u + c[2] * v).roundToInt().coerceIn(0, 255)
+      return (channel(red) shl 16) or (channel(green) shl 8) or channel(blue)
+    }
+  }
+
+  class QuadraticPlane(private val red: FloatArray, private val green: FloatArray,
+    private val blue: FloatArray) : BackgroundField {
+    override fun sample(u: Float, v: Float): Int {
+      val su = u * 2f - 1f
+      val sv = v * 2f - 1f
+      fun channel(c: FloatArray) =
+        (c[0] + c[1] * su + c[2] * sv + c[3] * su * su + c[4] * su * sv + c[5] * sv * sv)
+          .roundToInt().coerceIn(0, 255)
+      return (channel(red) shl 16) or (channel(green) shl 8) or channel(blue)
+    }
+  }
+
   open class Bilinear(private val nodes: IntArray, private val size: Int = 2) : BackgroundField {
     override fun sample(u: Float, v: Float): Int {
       val x = u * (size - 1)
@@ -155,7 +175,17 @@ internal object PerfectNightScene {
         queue[n++] = i
       }
     }
-    val outerDist = IntArray(data.size) { -1 }
+    val outerDist = IntArray(if (flat) data.size else 0) { -1 }
+    val hardPixels = BooleanArray(if (flat) 0 else data.size)
+    val hardStep = if (flat) .09f else .135f
+    fun edge(i: Int, j: Int) {
+      if (data[j] ushr 24 < 128 || Color.delta(data[i], data[j]) <= hardStep) return
+      hard++
+      if (!flat) {
+        hardPixels[i] = true
+        hardPixels[j] = true
+      }
+    }
     val rimQueue = IntArray(data.size)
     var rimTail = 0
     for (i in data.indices) {
@@ -177,9 +207,8 @@ internal object PerfectNightScene {
         outerDist[i] = 0
         rimQueue[rimTail++] = i
       }
-      val hardStep = if (flat) .09f else .135f
-      if (x > 0 && data[i - 1] ushr 24 >= 128 && Color.delta(data[i], data[i - 1]) > hardStep) hard++
-      if (y > 0 && data[i - w] ushr 24 >= 128 && Color.delta(data[i], data[i - w]) > hardStep) hard++
+      if (x > 0) edge(i, i - 1)
+      if (y > 0) edge(i, i - w)
     }
     if (flat) {
       // Inset slightly past any 1-3px squircle glass/bevel rim without stepping into wide glyphs.
@@ -285,7 +314,9 @@ internal object PerfectNightScene {
     val raw = if (keepRaw) RawLayerField(pixels, width, height) else proxy
     fun complex() = Background(BgKind.COMPLEX_SCENE, raw, 0, 0f, 0f, false, bounds)
     if (n == 0 || n < visible * .18f || visible < data.size * .45f ||
-      hard > (if (flat) max(12, visible / 6) else 0)) return complex()
+      hard > (if (flat) max(12, visible / 6) else max(4, visible / 200))) return complex()
+    val speckled = !flat && hard > 0
+    if (speckled && hasLongEdge(hardPixels, w, h, rimQueue)) return complex()
     if (flat && n > visible * .85f && hard > min(w, h) / 3) {
       // A full-length hard seam indicates adjacent panels, even when each panel is smooth.
       var seam = 0
@@ -315,15 +346,18 @@ internal object PerfectNightScene {
     }
     lights.sort()
     chromas.sort()
-    if (flat && lights[n * 9 / 10] - lights[n / 10] > .42f) return complex()
+    val spread = lights[n * 9 / 10] - lights[n / 10]
+    if ((flat || speckled) && spread > .42f) return complex()
     val l = lights[n / 2]
     val c = chromas[n * 3 / 4]
     val kind = when {
       l <= .36f && lights[n * 9 / 10] <= .48f -> BgKind.ALREADY_DARK
       l >= .8f && chromas[n * 9 / 10] <= .045f -> BgKind.LIGHT_NEUTRAL
       c >= .085f && (l <= .88f || c >= .12f) -> BgKind.BRAND_COLORED
-      l >= .48f && chromas[n * 9 / 10] <= .045f && lights[n * 9 / 10] - lights[n / 10] <= .25f -> BgKind.PALE_TINTED
+      l >= .48f && chromas[n * 9 / 10] <= .045f && spread <= .25f -> BgKind.PALE_TINTED
       l >= .76f && c < .12f -> BgKind.PALE_TINTED
+      l >= .68f && c < .085f && spread <= .25f -> BgKind.PALE_TINTED
+      l in 0.52f..0.88f && c >= .060f && spread <= .25f -> BgKind.BRAND_COLORED
       else -> return complex()
     }
     val multi = sumC > n * .025f && hypot(sumA, sumB) < sumC * .86f
@@ -341,12 +375,42 @@ internal object PerfectNightScene {
         median = candidate and 0xffffff
       }
     }
-    val field = if (flat) fit(proxy, queue, n, median, check) ?: return complex() else raw
+    val field = if (flat || speckled) {
+      val fitted = fit(proxy, queue, n, median, check, allowShadow = flat) ?: return complex()
+      if (flat) fitted else raw
+    } else raw
     return Background(kind, field, median, sumA * tint, sumB * tint, multi, bounds)
   }
 
+  private fun hasLongEdge(edges: BooleanArray, w: Int, h: Int, queue: IntArray): Boolean {
+    val limit = min(w, h) / 10
+    for (start in edges.indices) {
+      if (!edges[start]) continue
+      var head = 0
+      var tail = 1
+      edges[start] = false
+      queue[0] = start
+      while (head < tail) {
+        if (tail > limit) return true
+        val i = queue[head++]
+        val x = i % w
+        val y = i / w
+        for (ny in max(0, y - 1)..min(h - 1, y + 1)) {
+          for (nx in max(0, x - 1)..min(w - 1, x + 1)) {
+            val j = ny * w + nx
+            if (edges[j]) {
+              edges[j] = false
+              queue[tail++] = j
+            }
+          }
+        }
+      }
+    }
+    return false
+  }
+
   private fun fit(p: RawLayerField, queue: IntArray, count: Int, median: Int,
-    check: () -> Unit): BackgroundField? {
+    check: () -> Unit, allowShadow: Boolean): BackgroundField? {
     val w = p.width
     val h = p.height
     fun valid(field: BackgroundField, tolerance: Float = .04f): Boolean {
@@ -362,7 +426,7 @@ internal object PerfectNightScene {
     val solid = Solid(median)
     // An extended soft shadow may occupy more than a tenth of the connected plate.
     // Fit the unshadowed perimeter only if the interior differs by neutral attenuation.
-    if (Color.chroma(median) < .04f && Color.luminance(median) > .55f) {
+    if (allowShadow && Color.chroma(median) < .04f && Color.luminance(median) > .55f) {
       var fails = 0
       var rim = 0
       for (k in 0 until count) {
@@ -388,6 +452,10 @@ internal object PerfectNightScene {
       }
     }
     if (valid(solid, .016f)) return solid
+    val plane = affinePlane(p, queue, count, check)
+    if (plane != null && valid(plane, .04f)) return plane
+    val quad = quadraticPlane(p, queue, count, check)
+    if (quad != null && valid(quad, .04f)) return quad
     val corners = intArrayOf(0, w - 1, w * (h - 1), w * h - 1)
     if (corners.all { p.pixels[it] ushr 24 >= 128 }) {
       val bilinear = Bilinear(IntArray(4) { p.pixels[corners[it]] })
@@ -420,5 +488,104 @@ internal object PerfectNightScene {
         j >= 16 && Color.delta(nodes[j], nodes[j - 16]) > .16f) return null
     }
     return Grid16(nodes).takeIf { valid(it) }
+  }
+
+  private fun affinePlane(p: RawLayerField, queue: IntArray, count: Int, check: () -> Unit): AffinePlane? {
+    // Normal matrix for [1, u, v] is shared by the three channel right-hand sides.
+    val n = count.toDouble()
+    var u = 0.0
+    var v = 0.0
+    var uu = 0.0
+    var uv = 0.0
+    var vv = 0.0
+    val rhs = Array(3) { DoubleArray(3) }
+    for (k in 0 until count) {
+      if (k % 1024 == 0) check()
+      val i = queue[k]
+      val x = (i % p.width).toDouble() / max(1, p.width - 1)
+      val y = (i / p.width).toDouble() / max(1, p.height - 1)
+      u += x
+      v += y
+      uu += x * x
+      uv += x * y
+      vv += y * y
+      for (channel in 0..2) {
+        val value = (p.pixels[i] ushr (16 - 8 * channel) and 255).toDouble()
+        rhs[channel][0] += value
+        rhs[channel][1] += value * x
+        rhs[channel][2] += value * y
+      }
+    }
+    val a = uu * vv - uv * uv
+    val b = v * uv - u * vv
+    val c = u * uv - v * uu
+    val det = n * a + u * b + v * c
+    if (abs(det) < 1e-9) return null
+    val d = n * vv - v * v
+    val e = u * v - n * uv
+    val f = n * uu - u * u
+    fun solve(values: DoubleArray): FloatArray {
+      val (sum, x, y) = values
+      return floatArrayOf(
+        ((a * sum + b * x + c * y) / det).toFloat(),
+        ((b * sum + d * x + e * y) / det).toFloat(),
+        ((c * sum + e * x + f * y) / det).toFloat(),
+      )
+    }
+    return AffinePlane(solve(rhs[0]), solve(rhs[1]), solve(rhs[2]))
+  }
+
+  private fun quadraticPlane(p: RawLayerField, queue: IntArray, count: Int, check: () -> Unit): QuadraticPlane? {
+    val a = Array(6) { DoubleArray(6) }
+    val rhs = Array(6) { DoubleArray(3) }
+    val f = DoubleArray(6)
+    f[0] = 1.0
+    val invW = 2.0 / max(1, p.width - 1)
+    val invH = 2.0 / max(1, p.height - 1)
+    for (k in 0 until count) {
+      if (k % 1024 == 0) check()
+      val i = queue[k]
+      val u = (i % p.width) * invW - 1.0
+      val v = (i / p.width) * invH - 1.0
+      f[1] = u; f[2] = v; f[3] = u * u; f[4] = u * v; f[5] = v * v
+      val px = p.pixels[i]
+      val rVal = (px ushr 16 and 255).toDouble()
+      val gVal = (px ushr 8 and 255).toDouble()
+      val bVal = (px and 255).toDouble()
+      for (row in 0 until 6) {
+        val fr = f[row]
+        for (col in row until 6) a[row][col] += fr * f[col]
+        rhs[row][0] += fr * rVal
+        rhs[row][1] += fr * gVal
+        rhs[row][2] += fr * bVal
+      }
+    }
+    for (row in 0 until 6) for (col in 0 until row) a[row][col] = a[col][row]
+    val m = Array(6) { r -> DoubleArray(9) { c -> if (c < 6) a[r][c] else rhs[r][c - 6] } }
+    for (col in 0 until 6) {
+      var pivot = col
+      var best = abs(m[col][col])
+      for (r in col + 1 until 6) {
+        val cand = abs(m[r][col])
+        if (cand > best) { best = cand; pivot = r }
+      }
+      if (best < 1e-10) return null
+      if (pivot != col) {
+        val tmp = m[col]; m[col] = m[pivot]; m[pivot] = tmp
+      }
+      val div = m[col][col]
+      for (j in col until 9) m[col][j] /= div
+      for (r in 0 until 6) {
+        if (r == col) continue
+        val factor = m[r][col]
+        if (factor == 0.0) continue
+        for (j in col until 9) m[r][j] -= factor * m[col][j]
+      }
+    }
+    return QuadraticPlane(
+      FloatArray(6) { m[it][6].toFloat() },
+      FloatArray(6) { m[it][7].toFloat() },
+      FloatArray(6) { m[it][8].toFloat() },
+    )
   }
 }

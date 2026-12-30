@@ -6,6 +6,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import os.kei.hyper.home.iconpack.perfect.PerfectNightColor as Color
 import os.kei.hyper.home.iconpack.perfect.PerfectNightEngine as Engine
+import os.kei.hyper.home.iconpack.perfect.PerfectNightScene.BgKind.*
 import os.kei.hyper.home.iconpack.perfect.PerfectNightScene.NightMode.*
 
 class PerfectNightEngineTest {
@@ -203,6 +204,71 @@ class PerfectNightEngineTest {
     assertTrue(Color.delta(Color.mix(logo[index(0, 21)], logo[index(23, 21)], .35f, true),
       logo[index(19, 21)]) < .02f)
     assertTrue(Color.luminance(logo[index(28, 51)]) < Color.luminance(logo[index(0, 51)]))
+  }
+
+  @Test fun isolatedPlateSpecklesPassButConnectedEdgesAndPanelsStayArtwork() {
+    fun plate(ink: (Int, Int) -> Boolean): PerfectNightScene.Background {
+      val pixels = IntArray(128 * 128) { opaque(if (ink(it % 128, it / 128)) 0xff5500 else 0x1588ef) }
+      return PerfectNightScene.background(pixels, 128, 128, false, {})
+    }
+    val speckled = plate { x, y -> x == y && (x == 12 || x == 43) }
+    assertEquals(BRAND_COLORED, speckled.kind)
+    assertTrue(speckled.field is PerfectNightScene.RawLayerField)
+    // Only 20 jumps, below the count cap. Their endpoints form one diagonal component.
+    assertEquals(COMPLEX_SCENE, plate { x, y -> x == y && x in 20..24 }.kind)
+    assertEquals(COMPLEX_SCENE, plate { x, _ -> x < 64 }.kind)
+    assertEquals(COMPLEX_SCENE, plate { _, y -> y < 5 }.kind)
+  }
+
+  @Test fun roundedGradientFitsOnlyConnectedPlateAndExtrapolatesBehindGlyph() {
+    val pixels = image { x, y ->
+      val dx = x - 32
+      val dy = y - 32
+      when {
+        dx * dx + dy * dy > 31 * 31 -> 0
+        x in 19..45 && y in 19..45 -> -1
+        else -> opaque(((x + y - 16) shl 16) or ((180 - x) shl 8) or (180 + y))
+      }
+    }
+    val bg = PerfectNightScene.background(pixels, size, size, true, {})
+    assertTrue(bg.field is PerfectNightScene.AffinePlane)
+    assertEquals(0x3094d4, bg.field.sample(32 / 63f, 32 / 63f))
+    assertEquals(0x00b4b4, bg.field.sample(0f, 0f))
+  }
+
+  @Test fun roundedCurvedGradientFallsBackToQuadraticPlane() {
+    val pixels = image { x, y ->
+      val dx = x - 32
+      val dy = y - 32
+      when {
+        dx * dx + dy * dy > 31 * 31 -> 0
+        x in 22..42 && y in 22..42 -> -1
+        else -> {
+          val u = x / 31.5f - 1f
+          val v = y / 31.5f - 1f
+          val r = (180 - 60 * u * u + 40 * u * v).toInt().coerceIn(0, 255)
+          val g = (80 + 50 * u - 35 * v * v).toInt().coerceIn(0, 255)
+          val b = (210 - 50 * v - 40 * u * u).toInt().coerceIn(0, 255)
+          opaque((r shl 16) or (g shl 8) or b)
+        }
+      }
+    }
+    val bg = PerfectNightScene.background(pixels, size, size, true, {})
+    assertEquals(BRAND_COLORED, bg.kind)
+    assertTrue(bg.field is PerfectNightScene.QuadraticPlane)
+  }
+
+  @Test fun mutedPlatesRecoverWithoutReclassifyingGraphiteOrMetallicShading() {
+    fun kind(pixels: IntArray) = PerfectNightScene.background(pixels, size, size, false, {}).kind
+    assertEquals(PALE_TINTED, kind(solid(Color.rgb(.72f, .065f, 0f))))
+    assertEquals(BRAND_COLORED, kind(solid(Color.rgb(.61f, -.02f, -.066f))))
+    assertEquals(BRAND_COLORED, kind(solid(Color.rgb(.64f, -.06f, .035f))))
+    assertEquals(COMPLEX_SCENE, kind(solid(Color.rgb(.42f, 0f, 0f))))
+    val metallic = image { _, y -> opaque(Color.rgb(.52f + .4f * y / 63, 0f, 0f)) }
+    assertEquals(COMPLEX_SCENE, kind(metallic))
+    assertEquals(ARTWORK_TONEMAP, pair(metallic, glyph(0xffffff)))
+    val vividBrandGradient = image { _, y -> opaque(Color.rgb(.52f + .34f * y / 63, -.03f, -.14f)) }
+    assertEquals(BRAND_COLORED, kind(vividBrandGradient))
   }
 
   @Test fun adjacentPanelsAreNotOnePlateAndNeutralShadingIsMonotone() {

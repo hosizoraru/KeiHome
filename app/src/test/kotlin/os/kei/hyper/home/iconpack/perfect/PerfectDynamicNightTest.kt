@@ -9,6 +9,7 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import os.kei.hyper.home.iconpack.pngBytes
 
 class PerfectDynamicNightTest {
   @Test fun slotOrderMapsToDirectoriesInsteadOfSortingDirectoryNumbers() {
@@ -146,15 +147,29 @@ class PerfectDynamicNightTest {
     assertNull(five.classify())
   }
 
-  @Test fun existingBackgroundIsAPlainImageSceneWithOnlyMappedBackgroundRasters() {
+  @Test fun onlyOneLiteralBackgroundImageIsMappedWithOrWithoutAGroup() {
     val fixture = fixture()
       .with("0/fancy/manifest.xml", manifest("<Image src='plate/bg.png'/>"))
       .with("0/fancy/plate/bg.png", raster)
     assertEquals(setOf("0/quiet/quietImage.png", "0/fancy/plate/bg.png"), admitted(fixture).bgAssets)
     assertNotNull(fixture.without("0/quiet/quietImage.png").classify())
-    assertNull(fixture.with("0/fancy/other.png", raster).classify())
+    val wrapped = fixture.with("0/fancy/manifest.xml", manifest("<Group><Image src='plate/bg.png'/></Group>"))
+    val orphan = "0/fancy/other.png"
+    val original = pngBytes(8, 8, 180, 90, 50)
+    val withOrphan = wrapped.with(orphan, original)
+    val group = admitted(withOrphan)
+    assertEquals(admitted(fixture).nightPaths, group.nightPaths)
+    assertTrue(orphan in group.files && orphan !in group.nightPaths)
+    val day = withOrphan.bytes + group.nightPaths.associateWith { pngBytes(8, 8, 200, 200, 200) }
+    val night = group.nightPaths.associateWith { pngBytes(8, 8, 20, 20, 20) }
+    val output = requireNotNull(PerfectDynamicNightSwitch.systemFiles(group, day, night))
+    assertArrayEquals(original, output.getValue(orphan))
+    assertNull(wrapped.with("other.png", raster).classify())
     for (body in listOf("<Image src='plate/bg.png'/><Image src='plate/bg.png'/>",
-      "<Group><Image src='plate/bg.png'/></Group>",
+      "<Group/><Image src='plate/bg.png'/>",
+      "<Group layered='true'><Image src='plate/bg.png'/></Group>",
+      "<Group xfermode='src_over'><Image src='plate/bg.png'/></Group>",
+      "<Group><Image src='plate/bg.png' srcExp='#path'/></Group>",
       "<Image src='plate/bg.png' srcid='#date'/>",
       "<Image src='plate/bg.png'/><Function name='animate'/>")) {
       assertNull(body, fixture.with("0/fancy/manifest.xml", manifest(body)).classify())

@@ -6,7 +6,7 @@ import os.kei.hyper.home.iconpack.NativeWeatherLayerProgram
 
 /** Resource roles, not package names or filenames such as "bg", determine the tint operation. */
 internal object PerfectDynamicNight {
-  const val REVISION = "perfect-dynamic-night-12"
+  const val REVISION = "perfect-dynamic-night-13"
 
   data class Group(
     val files: Map<String, PerfectIconBlob>,
@@ -97,10 +97,22 @@ internal object PerfectDynamicNight {
         backgroundXml = xml
         // Only the semantic background slot may supply background textures. Its existing
         // single-image scene is preserved, rather than treating a foreground "bg.png" as a plate.
-        if (xml.elements.map { it.name } != listOf("Icon", "Image")) return null
-        val image = xml.elements.last().attributes
-        if (listOf("srcExp", "srcid", "srcidExp").any { it in image }) return null
-        val source = image["src"] ?: return null
+        val elements = xml.elements
+        when (elements.map { it.name }) {
+          listOf("Icon", "Image") -> Unit
+          listOf("Icon", "Group", "Image") -> {
+            val group = elements[1]
+            if (elements.last().depth != group.depth + 1 ||
+              "layered" in group.attributes || "xfermode" in group.attributes) return null
+          }
+          else -> return null
+        }
+        for (element in elements) {
+          val attrs = element.attributes
+          if ("srcExp" in attrs || "srcid" in attrs || "srcidExp" in attrs ||
+            element.name != "Image" && "src" in attrs) return null
+        }
+        val source = elements.last().attributes["src"] ?: return null
         if (!source.matches(Regex("[A-Za-z0-9_./-]+"))) return null
         PerfectIconFormat.safePath(source)
         val asset = "$directory/fancy/$source"
@@ -126,7 +138,11 @@ internal object PerfectDynamicNight {
     }
     // The root quiet image is the entire scene and needs static composition policy,
     // never the background-only recoloring operation.
-    if (rasters != bgAssets + foreground + alphaMasks + listOfNotNull(compositeQuiet)) return null
+    // The single literal source proves other background fancy PNGs are unused.
+    val mapped = bgAssets + foreground + alphaMasks + listOfNotNull(compositeQuiet)
+    if (rasters.any { it !in mapped && (backgroundXml == null || !it.startsWith("$backgroundDirectory/fancy/")) }) {
+      return null
+    }
     // This exact program places its artwork on the authored 351px canvas. Its
     // flat preview has baked sky/cloud gradients that cannot be segmented safely.
     val quietLayers = layers.layers.map { "$it/quiet/quietImage.png" }

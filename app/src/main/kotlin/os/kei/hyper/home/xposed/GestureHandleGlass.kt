@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.util.Log
 import android.view.View
 import android.view.ViewTreeObserver
 import android.view.WindowManager
@@ -33,7 +34,13 @@ internal class GestureHandleGlass(
   private val context: Context,
   handleClass: Class<*>,
   private val onStateChanged: () -> Unit,
+  logMirror: ((priority: Int, tag: String, message: String) -> Unit)? = null,
 ) {
+  @Volatile private var logMirror: ((Int, String, String) -> Unit)? = logMirror
+  private var capabilitiesReported = false
+  private var nativeAttachReported = false
+  private var nativeAttachFailureReported = false
+  private var lastReportedModeKey: String? = null
   private val main = Handler(Looper.getMainLooper())
   private val windowManager = context.getSystemService(WindowManager::class.java)
   private val isEmulator = Build.HARDWARE == "ranchu"
@@ -81,8 +88,7 @@ internal class GestureHandleGlass(
 
   private val settingsObserver = object : ContentObserver(main) {
     override fun onChange(selfChange: Boolean) {
-      if (!closed) {
-        refreshSystemSettings()
+      if (!closed && refreshSystemSettings()) {
         onStateChanged()
       }
     }
@@ -107,9 +113,11 @@ internal class GestureHandleGlass(
     if (next) {
       startWatching()
       refreshSystemSettings()
+      reportCapabilitiesOnce()
     } else {
       stopWatching()
       releaseAll()
+      lastReportedModeKey = null
     }
     onStateChanged()
   }
@@ -121,6 +129,7 @@ internal class GestureHandleGlass(
   fun bind(view: View) {
     if (!isEnabled || !view.isAttachedToWindow) return
     val mode = currentMode(hardwareAccelerated = view.isHardwareAccelerated)
+    reportActiveModeIfChanged(mode)
     if (mode == GestureGlassRenderMode.STOCK) {
       release(view)
       return
@@ -158,6 +167,7 @@ internal class GestureHandleGlass(
       return false
     }
     val mode = currentMode(hardwareAccelerated = canvas.isHardwareAccelerated)
+    reportActiveModeIfChanged(mode)
     if (mode == GestureGlassRenderMode.STOCK) {
       release(view)
       return false
@@ -199,12 +209,44 @@ internal class GestureHandleGlass(
 
   fun close(): Boolean {
     closed = true
+    logMirror = null
     enabled = false
     hidden = false
+    lastReportedModeKey = null
     main.removeCallbacksAndMessages(null)
     val unwatched = stopWatching()
     releaseAll()
     return unwatched
+  }
+
+  private fun mirrorLog(priority: Int, message: String) {
+    if (!closed) {
+      logMirror?.invoke(priority, TAG, message)
+    }
+  }
+
+  private fun reportCapabilitiesOnce() {
+    if (capabilitiesReported) return
+    capabilitiesReported = true
+    val msg = "Gesture glass capabilities: vendorApi=${vendorApi != null}, " +
+      "nativeSupported=${vendorApi?.isSupported == true}, " +
+      "fallbackBlur=${fallbackBlurApi != null}, emulator=$isEmulator, " +
+      "crossWindowBlur=$crossWindowBlurEnabled, softMaterial=$softMaterialStyleEnabled, " +
+      "highTextContrast=$highTextContrastEnabled"
+    Log.i(TAG, msg)
+    mirrorLog(Log.INFO, msg)
+  }
+
+  private fun reportActiveModeIfChanged(mode: GestureGlassRenderMode) {
+    if (!isEnabled || hidden) return
+    val key = "${mode.name}:$crossWindowBlurEnabled:$softMaterialStyleEnabled:$highTextContrastEnabled"
+    if (lastReportedModeKey == key) return
+    lastReportedModeKey = key
+    val msg = "Gesture glass render mode -> ${mode.name} " +
+      "(crossWindowBlur=$crossWindowBlurEnabled, softMaterial=$softMaterialStyleEnabled, " +
+      "highTextContrast=$highTextContrastEnabled, nativeSupported=${vendorApi?.isSupported == true})"
+    Log.i(TAG, msg)
+    mirrorLog(Log.INFO, msg)
   }
 
   private fun currentMode(hardwareAccelerated: Boolean): GestureGlassRenderMode =
@@ -268,15 +310,22 @@ internal class GestureHandleGlass(
     return clean
   }
 
-  private fun refreshSystemSettings() {
+  private fun refreshSystemSettings(): Boolean {
     val resolver = context.contentResolver
-    softMaterialStyleEnabled = runCatching {
+    val nextSoftMaterial = runCatching {
       Settings.Secure.getInt(resolver, SETTING_MATERIAL_STYLE, -1) == 1
     }.getOrDefault(false)
-    highTextContrastEnabled = runCatching {
+    val nextHighContrast = runCatching {
       Settings.Secure.getInt(resolver, SETTING_HIGH_TEXT_CONTRAST, 0) != 0
     }.getOrDefault(false)
-    crossWindowBlurEnabled = windowManager?.isCrossWindowBlurEnabled == true
+    val nextCrossWindowBlur = windowManager?.isCrossWindowBlurEnabled == true
+    val changed = softMaterialStyleEnabled != nextSoftMaterial ||
+      highTextContrastEnabled != nextHighContrast ||
+      crossWindowBlurEnabled != nextCrossWindowBlur
+    softMaterialStyleEnabled = nextSoftMaterial
+    highTextContrastEnabled = nextHighContrast
+    crossWindowBlurEnabled = nextCrossWindowBlur
+    return changed
   }
 
   private fun readGeometry(view: View, fallbackColor: Int?, geometry: PillGeometry): Boolean {
@@ -385,6 +434,7 @@ internal class GestureHandleGlass(
         return true
       }
       val mode = currentMode(hardwareAccelerated = host.isHardwareAccelerated)
+      reportActiveModeIfChanged(mode)
       when (mode) {
         GestureGlassRenderMode.HYPEROS_GLASS -> {
           releaseFallback()
@@ -409,9 +459,25 @@ internal class GestureHandleGlass(
       attachRequested = false
       if (!host.isAttachedToWindow) return
       val valid = readGeometry(host, fallbackColor = null, geometry = geometry)
-      val current = surface ?: vendorApi?.create(host.context)?.takeIf { it.attach(host) }?.also {
-        surface = it
-      } ?: return
+      val current = surface ?: run {
+        val created = vendorApi?.create(host.context) ?: return
+        if (created.attach(host)) {
+          surface = created
+          if (!nativeAttachReported) {
+            nativeAttachReported = true
+            val msg = "Attached HyperOS soft-light glass overlay on NavigationHandle (${host.width}x${host.height})"
+            Log.i(TAG, msg)
+            mirrorLog(Log.INFO, msg)
+          }
+          created
+        } else {
+          if (!nativeAttachFailureReported) {
+            nativeAttachFailureReported = true
+            mirrorLog(Log.WARN, "Failed to attach HyperOS soft-light glass overlay on NavigationHandle")
+          }
+          return
+        }
+      }
       if (!valid) {
         current.sync(host, EMPTY_RECT, 0f, 0f)
       } else {
@@ -485,6 +551,7 @@ internal class GestureHandleGlass(
   }
 
   private companion object {
+    const val TAG = "KeiHomeGestureGlass"
     const val SETTING_MATERIAL_STYLE = "material_style"
     const val SETTING_HIGH_TEXT_CONTRAST = "high_text_contrast_enabled"
     val EMPTY_RECT = RectF()

@@ -62,6 +62,8 @@
   <string name="nav_backdrop_artwork_solid">Tab color matched</string>
   <string name="nav_backdrop_glass">Soft glass gesture handle</string>
   <string name="nav_backdrop_glass_summary">Let the background show through the handle. Its soft highlights follow the gesture and adapt to light and dark backgrounds.</string>
+  <string name="nav_backdrop_glass_help">On HyperOS 4 devices with soft-light material and cross-window blur enabled, KeiHome applies dedicated optical glass parameters (setMiGlass) to the SystemUI gesture handle, and falls back cleanly to rounded blur or the stock handle otherwise.\n\nModule coexistence: If another module scoped to SystemUI (com.android.systemui) globally overrides soft-light glass parameters—such as HyperLight’s global soft-glass advanced settings, especially negative saturation or extreme brightness/darkening values—those global overrides can overwrite the handle’s optics and cause inverted or abnormal colors. Disable global soft-glass overrides in that module or turn off Soft glass gesture handle here.</string>
+  <string name="nav_backdrop_glass_coexistence_limit">Soft glass gesture handle relies on native SystemUI soft-light glass parameters. Third-party modules that globally override soft-glass parameters in SystemUI (such as HyperLight) can cause abnormal or inverted handle colors; disable one of them if this occurs.</string>
   <string name="nav_backdrop_hide_launcher">Hide gesture handle on Home screen</string>
   <string name="nav_backdrop_hide_launcher_summary">Hide the bottom gesture handle only on the system launcher without affecting gestures. It reappears automatically in apps.</string>
 </resources>

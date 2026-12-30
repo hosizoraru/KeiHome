@@ -210,4 +210,32 @@ class SystemUiThemeCompatibilityTest {
     lifecycle.leave()
     assertTrue(lifecycle.retire {})
   }
+
+  @Test(timeout = 10_000) fun workerPoolQueueLogDeliversAsynchronouslyAndDropsAfterRetire() {
+    val lifecycle = ThemeCompatibilityLifecycle(isMainThread = { false })
+    val delivered = java.util.concurrent.CopyOnWriteArrayList<Triple<Int, String, String>>()
+    val received = CountDownLatch(1)
+    val pool = SystemUiWorkerPool(
+      lifecycle = lifecycle,
+      deliverDiagnostic = { _, _ -> },
+      deliverLog = { priority, tag, message ->
+        delivered.add(Triple(priority, tag, message))
+        received.countDown()
+      },
+      setBackgroundPriority = {},
+      logLocalWarning = { _, _ -> },
+    )
+    try {
+      pool.queueLog(4, "KeiHomeGestureGlass", "mode -> HYPEROS_GLASS")
+      assertTrue(received.await(5, TimeUnit.SECONDS))
+      assertEquals(listOf(Triple(4, "KeiHomeGestureGlass", "mode -> HYPEROS_GLASS")), delivered)
+      assertTrue(lifecycle.retire(workersStopped = pool::isIdle) {
+        assertTrue(pool.shutdownAndAwait(System.nanoTime() + TimeUnit.SECONDS.toNanos(5)))
+      })
+      pool.queueLog(4, "KeiHomeGestureGlass", "dropped-after-retire")
+      assertEquals(1, delivered.size)
+    } finally {
+      pool.shutdown()
+    }
+  }
 }

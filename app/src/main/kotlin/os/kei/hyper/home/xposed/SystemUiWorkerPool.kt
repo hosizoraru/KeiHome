@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger
 internal class SystemUiWorkerPool(
   private val lifecycle: ThemeCompatibilityLifecycle,
   private val deliverDiagnostic: (message: String, failure: Throwable) -> Unit,
+  private val deliverLog: (priority: Int, tag: String, message: String) -> Unit = { _, _, _ -> },
   private val setBackgroundPriority: () -> Unit = {
     Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
   },
@@ -25,11 +26,14 @@ internal class SystemUiWorkerPool(
     if (failure != null) Log.w(TAG, message, failure) else Log.w(TAG, message)
   },
 ) {
-  private data class Diagnostic(val message: String, val failure: Throwable)
+  private sealed interface QueuedEntry {
+    data class Diagnostic(val message: String, val failure: Throwable) : QueuedEntry
+    data class Event(val priority: Int, val tag: String, val message: String) : QueuedEntry
+  }
 
   private val threadIds = AtomicInteger(1)
   private val activeWorkers = AtomicInteger(0)
-  private val diagnosticQueue = ArrayBlockingQueue<Diagnostic>(8)
+  private val diagnosticQueue = ArrayBlockingQueue<QueuedEntry>(16)
   private val diagnosticsScheduled = AtomicBoolean()
   private val poolLock = Any()
   private val ownedThreads = ConcurrentHashMap.newKeySet<Thread>()
@@ -139,7 +143,16 @@ internal class SystemUiWorkerPool(
   fun queueDiagnostic(message: String, failure: Throwable) {
     // This can run under a framework listener lock. Only local logging/enqueueing here.
     logLocalWarning(message, failure)
-    if (diagnosticQueue.offer(Diagnostic(message, failure))) flushDiagnostics()
+    if (diagnosticQueue.offer(QueuedEntry.Diagnostic(message, failure))) flushDiagnostics()
+  }
+
+  /**
+   * Non-blocking, bounded framework log mirror for low-frequency SystemUI state transitions.
+   * Safe to invoke from the SystemUI main thread without risking Binder IPC stalls or API 102
+   * hot-reload lock inversions; silently drops when the pool is retiring or saturated.
+   */
+  fun queueLog(priority: Int, tag: String, message: String) {
+    if (diagnosticQueue.offer(QueuedEntry.Event(priority, tag, message))) flushDiagnostics()
   }
 
   private fun flushDiagnostics() {
@@ -148,9 +161,12 @@ internal class SystemUiWorkerPool(
       val accepted = launch(diagnostic = true) {
         try {
           while (true) {
-            val (message, failure) = diagnosticQueue.poll() ?: break
+            val entry = diagnosticQueue.poll() ?: break
             try {
-              deliverDiagnostic(message, failure)
+              when (entry) {
+                is QueuedEntry.Diagnostic -> deliverDiagnostic(entry.message, entry.failure)
+                is QueuedEntry.Event -> deliverLog(entry.priority, entry.tag, entry.message)
+              }
             } catch (reportFailure: Throwable) {
               recoverableSystemUiFailure(reportFailure)
               logLocalWarning("Framework diagnostic delivery unavailable", reportFailure)

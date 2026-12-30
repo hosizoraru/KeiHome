@@ -228,8 +228,11 @@ class NavigationBackdropScreenTest {
   @Test fun glassHandleCanBeEnabledWithoutSelectingApps() {
     var glass = false
     show(backend = null, onGlassHandle = { glass = it })
-    rule.onNodeWithTag("nav-backdrop.glass").assertIsEnabled().performClick()
+    rule.onNodeWithTag("nav-backdrop.glass").assertIsEnabled()
+      .performSemanticsAction(SemanticsActions.OnClick)
     rule.runOnIdle { assertEquals(true, glass) }
+    rule.onNodeWithTag("nav-backdrop.glass.help.open").assertIsEnabled().performClick()
+    rule.onNodeWithText("HyperLight", substring = true).assertIsDisplayed()
   }
 
   @Test fun hideHandleOnLauncherCanBeEnabledWithoutSelectingApps() {

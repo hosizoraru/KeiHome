@@ -30,6 +30,7 @@ internal class SystemUiThemeCompatibilityRuntime(
   private val workerPool = SystemUiWorkerPool(
     lifecycle = lifecycle,
     deliverDiagnostic = { message, failure -> xposed.log(Log.WARN, TAG, message, failure) },
+    deliverLog = { priority, tag, message -> xposed.log(priority, tag, message) },
   )
   private val hookRegistry = SystemUiHookRegistry(xposed)
 
@@ -147,7 +148,7 @@ internal class SystemUiThemeCompatibilityRuntime(
     hostInitialization.run("gesture handle tint") {
       val app = currentApplication() ?: return@run false
       val prefs = xposed.getRemotePreferences(NavigationBackdropPreferences.GROUP)
-      val runtime = SystemUiGestureHandleController(app, prefs)
+      val runtime = SystemUiGestureHandleController(app, prefs, logMirror = workerPool::queueLog)
       try {
         runtime.install(classLoader, hookRegistry::replace)
       } catch (failure: Throwable) {

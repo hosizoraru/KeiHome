@@ -62,6 +62,8 @@
   <string name="nav_backdrop_artwork_solid">已匹配底栏颜色</string>
   <string name="nav_backdrop_glass">柔光玻璃手势条</string>
   <string name="nav_backdrop_glass_summary">让底色透过手势条，柔和的高光随手势伸展，并适应背景明暗。</string>
+  <string name="nav_backdrop_glass_help">支持 HyperOS 4 柔光玻璃且开启窗口模糊时，为系统界面手势条写入专用光学参数（setMiGlass），否则自动回退圆角模糊或原生手势条。\n\n模块共存：若系统界面（com.android.systemui）中同时启用全局改写柔光玻璃参数的第三方模块（如 HyperLight 的负饱和度或极端亮度/暗化高级参数），会覆盖手势条光学着色导致反色或偏色，请关闭对方全局调参或在此关闭本开关。</string>
+  <string name="nav_backdrop_glass_coexistence_limit">「柔光玻璃手势条」使用系统界面原生的柔光玻璃参数；若同时启用对系统界面全局改写柔光玻璃参数的第三方模块（如 HyperLight），可能导致手势条偏色或反色，请关闭其中一项。</string>
   <string name="nav_backdrop_hide_launcher">在系统桌面隐藏手势条</string>
   <string name="nav_backdrop_hide_launcher_summary">仅在系统桌面隐藏底部手势条，不影响手势操作；切入应用后自动恢复显示。</string>
 </resources>

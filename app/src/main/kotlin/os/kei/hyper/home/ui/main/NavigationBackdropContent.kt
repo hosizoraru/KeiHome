@@ -289,9 +289,15 @@ internal fun NavigationBackdropContent(
           item("glass", contentType = "setting") {
             Card(Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
               GestureGlassPreview(choice?.glassHandle == true)
-              SwitchPreference(title = stringResource(R.string.nav_backdrop_glass),
-                summary = stringResource(R.string.nav_backdrop_glass_summary), checked = choice?.glassHandle == true,
-                enabled = editable, onCheckedChange = onGlassHandle, modifier = Modifier.testTag("nav-backdrop.glass"))
+              Os4ExplainedSwitchPreference(
+                title = stringResource(R.string.nav_backdrop_glass),
+                summary = stringResource(R.string.nav_backdrop_glass_summary),
+                explanation = stringResource(R.string.nav_backdrop_glass_help),
+                checked = choice?.glassHandle == true,
+                enabled = editable,
+                onCheckedChange = onGlassHandle,
+                tag = "nav-backdrop.glass",
+              )
             }
           }
           item("hide-launcher", contentType = "setting") {
@@ -461,6 +467,7 @@ internal fun NavigationBackdropContent(
         Os4ExplanationPointList(
           items = listOf(
             stringResource(R.string.nav_backdrop_limits_summary),
+            stringResource(R.string.nav_backdrop_glass_coexistence_limit),
             stringResource(R.string.nav_backdrop_ack_hint),
           ),
           baseStyle = MiuixTheme.textStyles.body1.copy(fontSize = 15.sp),

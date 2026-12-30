@@ -62,6 +62,8 @@
   <string name="nav_backdrop_artwork_solid">下部バーの色を反映済み</string>
   <string name="nav_backdrop_glass">ソフトガラスのジェスチャーバー</string>
   <string name="nav_backdrop_glass_summary">背景が透けて見えます。やわらかな光沢がジェスチャーに合わせて伸び、背景の明暗に応じて変化します。</string>
+  <string name="nav_backdrop_glass_help">HyperOS 4 のソフトガラス材質とウィンドウぼかしが有効な端末では、システム UI のジェスチャーバーへ専用の光学ガラスパラメーター（setMiGlass）を適用し、非対応時は角丸ぼかしまたは標準バーへ自動でフォールバックします。\n\nモジュール共存の注意：システム UI（com.android.systemui）でソフトガラス材質パラメーターを全体上書きする他モジュール（HyperLight の全体ソフトガラス詳細設定など、特に負の彩度や極端な輝度・暗化値）を併用すると、バー専用パラメーターが上書きされ色反転や変色が起きる場合があります。その場合は他モジュール側の全体上書きをオフにするか、ここで「ソフトガラスのジェスチャーバー」をオフにしてください。</string>
+  <string name="nav_backdrop_glass_coexistence_limit">「ソフトガラスのジェスチャーバー」はシステム UI ネイティブのソフトガラスパラメーターを使用します。システム UI でソフトガラス設定を全体上書きする他モジュール（HyperLight など）と併用すると変色・色反転が起きる場合があるため、どちらか一方をオフにしてください。</string>
   <string name="nav_backdrop_hide_launcher">ホーム画面でジェスチャーバーを非表示</string>
   <string name="nav_backdrop_hide_launcher_summary">システムホーム画面でのみ下部のジェスチャーバーを非表示にします。ジェスチャー操作には影響せず、アプリを開くと自動で再表示されます。</string>
 </resources>

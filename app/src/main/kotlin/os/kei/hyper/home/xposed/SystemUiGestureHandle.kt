@@ -92,7 +92,9 @@ internal fun shouldHideGestureHandleOnLauncher(
 internal class SystemUiGestureHandleController(
   private val context: Context,
   private val prefs: SharedPreferences,
+  logMirror: ((priority: Int, tag: String, message: String) -> Unit)? = null,
 ) {
+  @Volatile private var logMirror: ((Int, String, String) -> Unit)? = logMirror
   private val main = Handler(Looper.getMainLooper())
   private val keyguard = context.getSystemService(KeyguardManager::class.java)
   private val tasks = context.getSystemService(ActivityManager::class.java)
@@ -266,21 +268,34 @@ internal class SystemUiGestureHandleController(
     val prevGlass = glassOn
     glassOn = wantGlass
     if (prevGlass != wantGlass) {
-      Log.i(TAG, "Gesture glass preference changed: $prevGlass -> $wantGlass")
+      val msg = "Gesture glass preference changed: $prevGlass -> $wantGlass"
+      Log.i(TAG, msg)
+      mirrorLog(Log.INFO, msg)
     }
     val wantHide = nextChoice?.hideHandleOnLauncher == true
     val prevHide = hideOnLauncher
     hideOnLauncher = wantHide
     if (wantHide) scheduleLauncherVerification()
     if (prevHide != wantHide) {
-      Log.i(TAG, "Hide gesture handle on launcher preference changed: $prevHide -> $wantHide")
+      val msg = "Hide gesture handle on launcher preference changed: $prevHide -> $wantHide"
+      Log.i(TAG, msg)
+      mirrorLog(Log.INFO, msg)
     }
     if (owner != null && (wantGlass || nextChoice?.includesBilibiliArtwork(ownerUid) != true)) {
       resetTint()
     }
     if (wantGlass && glass == null) {
       glass = runCatching {
-        GestureHandleGlass(context, handleClass, onStateChanged = { invalidateHandles(bindGlass = glassOn && !hideOnLauncherActive) })
+        GestureHandleGlass(
+          context = context,
+          handleClass = handleClass,
+          onStateChanged = { invalidateHandles(bindGlass = glassOn && !hideOnLauncherActive) },
+          logMirror = logMirror,
+        )
+      }.onFailure { failure ->
+        val msg = "Failed to initialize GestureHandleGlass: ${failure.javaClass.simpleName}"
+        Log.w(TAG, msg, failure)
+        mirrorLog(Log.WARN, msg)
       }.getOrNull()
     }
     glass?.setEnabled(wantGlass)
@@ -592,9 +607,16 @@ internal class SystemUiGestureHandleController(
     return launcherWorker.isTerminated && workerThreads.none { it.isAlive }
   }
 
+  private fun mirrorLog(priority: Int, message: String) {
+    if (!closed) {
+      logMirror?.invoke(priority, TAG, message)
+    }
+  }
+
   private fun dispose(): Boolean {
     trackPlainHandle(null)
     closed = true
+    logMirror = null
     glassOn = false
     hideOnLauncher = false
     hideOnLauncherActive = false

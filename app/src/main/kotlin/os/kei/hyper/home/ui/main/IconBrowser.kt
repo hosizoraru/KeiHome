@@ -144,6 +144,12 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
       val animatingNames = hashSetOf<String>()
       val nightFancyNames = hashSetOf<String>()
       val formats = hashMapOf<String, IconResourceFormat>()
+      fun readBounded(path: String, maxBytes: Int): ByteArray? {
+        val entry = zip.getEntry(path) ?: return null
+        if (entry.isDirectory || entry.size !in 1..maxBytes.toLong()) return null
+        val bytes = zip.getInputStream(entry).use { it.readNBytes(maxBytes + 1) }
+        return bytes.takeIf { it.size <= maxBytes }
+      }
       val allEntries = zip.entries()
       while (allEntries.hasMoreElements()) {
         caller.ensureActive()
@@ -156,6 +162,18 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
         if (parts.size >= 3) {
           when (parts[0]) {
             "layer_animating_icons" -> {
+              if (parts[1] !in nights) {
+                if ("keihome_night" in parts) {
+                  nights += parts[1]
+                } else if (parts.last().endsWith(".xml", ignoreCase = true)) {
+                  val xmlText = readBounded(path, 256 * 1024)?.decodeToString()
+                  if (xmlText != null && (xmlText.contains("__darkmode", ignoreCase = true) ||
+                      xmlText.contains("keihome_night", ignoreCase = true))
+                  ) {
+                    nights += parts[1]
+                  }
+                }
+              }
               layerAnimatingNames += parts[1]
               animatingNames += parts[1]
               if (nightPrefixed) nightFancyNames += parts[1]
@@ -169,12 +187,6 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
             }
           }
         }
-      }
-      fun readBounded(path: String, maxBytes: Int): ByteArray? {
-        val entry = zip.getEntry(path) ?: return null
-        if (entry.isDirectory || entry.size !in 1..maxBytes.toLong()) return null
-        val bytes = zip.getInputStream(entry).use { it.readNBytes(maxBytes + 1) }
-        return bytes.takeIf { it.size <= maxBytes }
       }
       fun differs(first: String?, second: String?): Boolean {
         val a = first?.let { zip.getEntry(it) } ?: return false
@@ -233,6 +245,9 @@ internal suspend fun readBrowserSource(context: Context, report: SystemIconTheme
         val parsedDayNight = if (paletteBindings) null else {
           runCatching { os.kei.hyper.home.iconpack.NativeMamlPair.parse(xmlBytes) }.getOrNull()
         }
+        if (parsedDayNight != null && parsedDayNight.light != parsedDayNight.dark &&
+          differs("fancy_icons/$name/${parsedDayNight.light}", "fancy_icons/$name/${parsedDayNight.dark}")
+        ) nights += name
         if (paletteBindings) {
           palettes += name
           formats[name] = IconResourceFormat.PALETTE_MAML
@@ -323,8 +338,9 @@ internal fun currentIconBrowserRow(
   val name = effectiveEntry?.nativeName
   val dynamic = name in source?.dynamicNames.orEmpty()
   val resolved = if (effectiveEntry == null) app else app.copy(
-    nightMode = when { dynamic -> IconCapabilityStatus.UNKNOWN
+    nightMode = when {
       name in source?.nightNames.orEmpty() -> IconCapabilityStatus.DETECTED
+      dynamic -> IconCapabilityStatus.UNKNOWN
       else -> IconCapabilityStatus.NOT_DETECTED },
     monochrome = when { name in source?.paletteNames.orEmpty() -> IconCapabilityStatus.DETECTED
       dynamic -> IconCapabilityStatus.UNKNOWN; else -> IconCapabilityStatus.NOT_DETECTED },

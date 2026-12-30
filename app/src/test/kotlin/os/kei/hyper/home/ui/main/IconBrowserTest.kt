@@ -11,6 +11,14 @@ import os.kei.hyper.home.data.AppIconPreviews
 import os.kei.hyper.home.iconpack.*
 
 class IconBrowserTest {
+  @Test fun knownNightArtworkTakesPrecedenceOverDynamicUncertainty() {
+    val name = "os.demo.dynamic"
+    fun status(names: Set<String>) = browserRows(listOf(app(name)), source().copy(nightNames = names),
+      IconBrowserOptions(), "").single().app.nightMode
+    assertEquals(IconCapabilityStatus.UNKNOWN, status(emptySet()))
+    assertEquals(IconCapabilityStatus.DETECTED, status(setOf(name)))
+  }
+
   @Test fun generatedPaletteDiscoveryPreservesAtomicAndLegacyMonetAccess() {
     val day = NativeIconPngFixtures.rgba()
     for (legacy in listOf(false, true)) for (expanded in listOf(false, true)) {

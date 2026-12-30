@@ -4,6 +4,7 @@
   <string name="polish_about_system">システム</string>
   <string name="polish_about_launcher">システムランチャー</string>
   <string name="about_launcher_revision">HyperLauncher リビジョン</string>
+  <string name="about_launcher_source_revision">ソースリビジョン</string>
   <string name="about_launcher_ui_revision">HyperLauncherUI リビジョン</string>
   <string name="polish_about_rust">Rust ランタイム</string>
   <string name="polish_about_flutter">ランチャー Flutter</string>

@@ -37,7 +37,7 @@
 
   <string name="launcher_switch_console_target_open_ready">切替準備完了 · OpenMiuiHome %1$s</string>
   <string name="launcher_switch_console_target_stock_ready">復元先 · HyperOS 標準ホーム %1$s</string>
-  <string name="launcher_switch_console_target_upgrade">新しい APK を検出 · OpenMiuiHome %1$s（そのまま更新可）</string>
+  <string name="launcher_switch_console_target_upgrade">別ビルドをキャッシュ済み · OpenMiuiHome %1$s（そのまま更新可）</string>
   <string name="launcher_switch_console_target_open_missing">OpenMiuiHome の system 版 APK（com.miui.home）を読み込んでください。</string>
   <string name="launcher_switch_console_target_stock_missing">システム領域が OpenMiuiHome で上書きされています。戻すには標準ホーム APK を読み込んでください。</string>
 
@@ -87,7 +87,7 @@
   <string name="launcher_switch_confirm_upgrade_open_title">OpenMiuiHome を直接更新しますか？</string>
   <string name="launcher_switch_confirm_to_stock_title">HyperOS 標準ホームに戻しますか？</string>
   <string name="launcher_switch_confirm_body_open">OpenMiuiHome（%1$s）を再起動なしで com.miui.home に適用します。CorePatch の署名検証回避が有効か確認してください。更新済み標準ホームは自動で保持されます。</string>
-  <string name="launcher_switch_confirm_body_upgrade_open">新しい OpenMiuiHome（%1$s）をそのまま上書き適用します。標準ホームのバックアップと現在のレイアウトは保持されます。</string>
+  <string name="launcher_switch_confirm_body_upgrade_open">OpenMiuiHome（%1$s）をそのまま上書き適用します。標準ホームのバックアップと現在のレイアウトは保持されます。</string>
   <string name="launcher_switch_confirm_body_stock">HyperOS 標準ホーム（%1$s）を再起動なしで復元します。OpenMiuiHome のレイアウトは独立 DB に残り、ネイティブ機能は自動で再開します。</string>
   <string name="launcher_switch_confirm_downgrade_note">対象バージョンコードが現在より低いため、CorePatch でダウングレード許可が有効か確認してください。</string>
   <string name="launcher_switch_confirm_multi_user_warning">他のユーザープロファイルが検出されました。com.miui.home の切替は全ユーザーに反映されます。</string>
@@ -105,7 +105,7 @@
   <string name="launcher_switch_desktop_active_section">現在も有効な KeiHome 機能</string>
   <string name="launcher_switch_desktop_open_settings_section">OpenMiuiHome 設定</string>
   <string name="launcher_switch_desktop_open_setting_home">ホーム画面設定</string>
-  <string name="launcher_switch_desktop_open_setting_home_summary">グリッド・ジェスチャー・ホームモードなど</string>
+  <string name="launcher_switch_desktop_open_setting_home_summary">外観スタイル（HyperOS / iOS）・グリッド・ジェスチャーなど</string>
   <string name="launcher_switch_desktop_open_setting_icons">アイコンスタイルとサイズ</string>
   <string name="launcher_switch_desktop_open_setting_icons_summary">OpenMiuiHome のアイコン拡大率とラベルを調整</string>
   <string name="launcher_switch_desktop_open_setting_drawer">アプリドロワー設定</string>

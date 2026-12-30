@@ -155,7 +155,7 @@ internal fun DesktopPage(
   @Composable
   fun launcherSwitchCard() {
     val openVersion = engineSummary.openSlot?.let {
-      it.versionName?.trim()?.takeIf(String::isNotEmpty) ?: it.versionCode.toString()
+      OpenMiuiHomeSupport.formatOpenMiuiHomeBuildLabel(it.versionName, it.versionCode, it.vcsRevision)
     }
     val switchSummary = when {
       openMiuiHomeActive && !launcherVersion.isNullOrBlank() ->
@@ -183,7 +183,7 @@ internal fun DesktopPage(
 
     if (showLauncherSwitch && !openMiuiHomeActive && engineSummary.revertedAfterReboot) {
       val openVersion = engineSummary.openSlot?.let {
-        it.versionName?.trim()?.takeIf(String::isNotEmpty) ?: it.versionCode.toString()
+        OpenMiuiHomeSupport.formatOpenMiuiHomeBuildLabel(it.versionName, it.versionCode, it.vcsRevision)
       }
       if (openVersion != null) {
         Card(Modifier.fillMaxWidth().testTag("desktop.reboot_revert"), insideMargin = PaddingValues(16.dp)) {

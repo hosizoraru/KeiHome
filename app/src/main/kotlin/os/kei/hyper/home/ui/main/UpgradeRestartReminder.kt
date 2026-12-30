@@ -142,7 +142,7 @@ internal fun UpgradeRestartReminder(
         enabled = visible && !confirmed,
         tag = "upgrade.restart.launcher_settings",
         onClick = {
-          val launcher = activeLauncherPackage ?: SupportedLaunchers.resolveActive(context) ?: return@Os4DialogAction
+          val launcher = activeLauncherPackage ?: SupportedLaunchers.resolveActiveSystemLauncher(context) ?: return@Os4DialogAction
           try {
             val intent = Intent(
               Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

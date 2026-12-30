@@ -272,6 +272,53 @@ class LauncherBuildVersionsTest {
     assertEquals("Home 1036", compactLauncherVersion("RELEASE-8.01.03.1036-261123-12141725-R"))
     assertEquals("Home 1052", compactLauncherVersion("RELEASE-8.01.03.1052-261123-12221900-R"))
     assertEquals("Home 1383", compactLauncherVersion("RELEASE-8.01.03.1383-261215-12181020-R"))
+    assertEquals("Home 1675", compactLauncherVersion("RELEASE-8.01.03.1675-261221-12281611-R"))
+    assertEquals("OpenMiuiHome 1675", compactLauncherVersion("8.01.03.1675-open"))
+  }
+
+  @Test fun openMiuiHomeVcsRevisionAppearsInBuildInfoAndEnvironmentReport() {
+    val apk = File.createTempFile("open-home-1675", ".apk")
+    try {
+      ZipOutputStream(apk.outputStream()).use { zip ->
+        zip.putNextEntry(ZipEntry("META-INF/version-control-info.textproto"))
+        zip.write(
+          """
+          repositories {
+            system: GIT
+            revision: "e27f89fdb357985adeb0685531e052d7d478e3f2"
+          }
+          """.trimIndent().toByteArray(),
+        )
+        zip.closeEntry()
+      }
+      val parsed = LauncherBuildVersions.read(apk.path)
+      assertNull(parsed.launcherRevision)
+      assertEquals("e27f89f", parsed.vcsRevision)
+
+      val report = formatEnvironmentReport(
+        appName = "KeiHome",
+        moduleVersion = "1.25.0 (125001619)",
+        packageName = "os.kei.hyper.home",
+        details = AboutDeviceDetails(
+          marketName = "Xiaomi 17 Pro",
+          launcherVersion = "8.01.03.1675-open",
+          rustVersion = null,
+          launcherPackage = "com.miui.home",
+          launcherBuild = parsed,
+          launcherVersionCode = 801031675L,
+          launcherCompileSdk = 37,
+        ),
+        deviceCodename = "hongkong",
+        deviceModel = "M610BB",
+        systemBuild = "OS4.0.100.4.XFRCNXM",
+        androidRelease = "17",
+        androidSdk = 37,
+      )
+      assertTrue(report.contains("Launcher revision: e27f89f"))
+      assertTrue(!report.contains("HyperLauncher: e27f89f"))
+    } finally {
+      apk.delete()
+    }
   }
 
   @Test fun buildExtractionUsesDigitBoundariesRatherThanTruncatingLongNumbers() {

@@ -280,6 +280,13 @@ private fun LauncherIdentitySection(details: AboutDeviceDetails) {
         value = revision,
         monospace = true,
       )
+    } ?: details.launcherBuild.vcsRevision?.takeIf(String::isNotBlank)?.let { revision ->
+      Os4InsetDivider(start = 16.dp)
+      EnvironmentKeyValueRow(
+        title = stringResource(R.string.about_launcher_source_revision),
+        value = revision,
+        monospace = true,
+      )
     }
     details.launcherBuild.uiRevision?.takeIf(String::isNotBlank)?.let { revision ->
       Os4InsetDivider(start = 16.dp)
@@ -564,6 +571,7 @@ internal fun formatEnvironmentReport(
   }
   with(details.launcherBuild) {
     launcherRevision?.let { appendLine("HyperLauncher: $it") }
+      ?: vcsRevision?.let { appendLine("Launcher revision: $it") }
     uiRevision?.let { appendLine("HyperLauncherUI: $it") }
     hyperOsRustSdk?.let {
       val count = if (hyperOsRustSdkCount > 0) " ($hyperOsRustSdkCount crates)" else ""

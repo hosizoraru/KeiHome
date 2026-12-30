@@ -37,7 +37,7 @@
 
   <string name="launcher_switch_console_target_open_ready">Ready to switch · OpenMiuiHome %1$s</string>
   <string name="launcher_switch_console_target_stock_ready">Restore target · HyperOS Launcher %1$s</string>
-  <string name="launcher_switch_console_target_upgrade">Newer cached build · OpenMiuiHome %1$s (direct hot upgrade)</string>
+  <string name="launcher_switch_console_target_upgrade">Different cached build · OpenMiuiHome %1$s (direct hot update)</string>
   <string name="launcher_switch_console_target_open_missing">Import an OpenMiuiHome system variant APK (com.miui.home) to enable hot switching.</string>
   <string name="launcher_switch_console_target_stock_missing">System partition is replaced by OpenMiuiHome; import a stock APK to switch back.</string>
 
@@ -58,7 +58,7 @@
   <string name="launcher_switch_slot_open_current_uncached">Currently running %1$s · will be cached automatically before switching away</string>
 
   <string name="launcher_switch_action_to_open">Switch to OpenMiuiHome</string>
-  <string name="launcher_switch_action_upgrade_open">Hot-upgrade to OpenMiuiHome %1$s</string>
+  <string name="launcher_switch_action_upgrade_open">Hot-update to OpenMiuiHome %1$s</string>
   <string name="launcher_switch_action_to_stock">Switch to HyperOS Launcher</string>
   <string name="launcher_switch_action_go_home">Go to Home screen</string>
   <string name="launcher_switch_action_open_lsposed">Open LSPosed to check CorePatch</string>
@@ -84,7 +84,7 @@
   <string name="launcher_switch_note_reboot">Rebooting may revert to HyperOS Launcher depending on factory version code; unlock and hot-switch back anytime.</string>
 
   <string name="launcher_switch_confirm_to_open_title">Switch to OpenMiuiHome?</string>
-  <string name="launcher_switch_confirm_upgrade_open_title">Hot-upgrade OpenMiuiHome?</string>
+  <string name="launcher_switch_confirm_upgrade_open_title">Hot-update OpenMiuiHome?</string>
   <string name="launcher_switch_confirm_to_stock_title">Switch back to HyperOS Launcher?</string>
   <string name="launcher_switch_confirm_body_open">Install OpenMiuiHome (%1$s) over com.miui.home without rebooting. Confirm CorePatch allows cross-signature updates; upgraded stock builds are preserved automatically.</string>
   <string name="launcher_switch_confirm_body_upgrade_open">Install OpenMiuiHome (%1$s) directly over the current OpenMiuiHome build. Your stock backup and layout data stay untouched.</string>
@@ -92,11 +92,11 @@
   <string name="launcher_switch_confirm_downgrade_note">Target version code is lower than current; confirm CorePatch allows downgrade installs.</string>
   <string name="launcher_switch_confirm_multi_user_warning">Secondary Android users were detected. Replacing com.miui.home applies to all users on this device.</string>
   <string name="launcher_switch_confirm_proceed_open">Switch now</string>
-  <string name="launcher_switch_confirm_proceed_upgrade">Upgrade now</string>
+  <string name="launcher_switch_confirm_proceed_upgrade">Update now</string>
   <string name="launcher_switch_confirm_proceed_stock">Switch back</string>
 
   <string name="launcher_switch_result_success_open">Switched to OpenMiuiHome without rebooting.</string>
-  <string name="launcher_switch_result_success_upgrade_open">Upgraded OpenMiuiHome without rebooting.</string>
+  <string name="launcher_switch_result_success_upgrade_open">Updated OpenMiuiHome without rebooting.</string>
   <string name="launcher_switch_result_success_stock">Restored HyperOS Launcher without rebooting.</string>
   <string name="launcher_switch_import_success">Cached %1$s (%2$s).</string>
   <string name="launcher_switch_capture_success">Cached current APK (%1$s).</string>
@@ -105,7 +105,7 @@
   <string name="launcher_switch_desktop_active_section">Active KeiHome capabilities</string>
   <string name="launcher_switch_desktop_open_settings_section">OpenMiuiHome settings</string>
   <string name="launcher_switch_desktop_open_setting_home">Home screen settings</string>
-  <string name="launcher_switch_desktop_open_setting_home_summary">Grid layout, gestures, home mode, and options</string>
+  <string name="launcher_switch_desktop_open_setting_home_summary">Appearance style (HyperOS / iOS), grid layout, gestures, and options</string>
   <string name="launcher_switch_desktop_open_setting_icons">Icon style &amp; size</string>
   <string name="launcher_switch_desktop_open_setting_icons_summary">Configure OpenMiuiHome icon scale and labels</string>
   <string name="launcher_switch_desktop_open_setting_drawer">App drawer settings</string>

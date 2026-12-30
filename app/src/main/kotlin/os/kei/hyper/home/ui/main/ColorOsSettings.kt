@@ -229,7 +229,7 @@ internal fun HyperOsPackCard(activeLauncherPackage: String? = null) {
           insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp), textStyle = MiuixTheme.textStyles.footnote1,
           onClick = {
             val launcher = activeLauncherPackage
-              ?: os.kei.hyper.home.data.SupportedLaunchers.resolveActive(context)
+              ?: os.kei.hyper.home.data.SupportedLaunchers.resolveActiveSystemLauncher(context)
               ?: return@TextButton
             open(Intent("com.miui.home.action.ICON_CUSTOMIZE").setPackage(launcher))
           })

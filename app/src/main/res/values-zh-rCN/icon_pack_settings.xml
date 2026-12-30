@@ -34,6 +34,7 @@
   <string name="polish_about_system">系统版本</string>
   <string name="polish_about_launcher">系统桌面</string>
   <string name="about_launcher_revision">HyperLauncher 修订号</string>
+  <string name="about_launcher_source_revision">源码修订号</string>
   <string name="about_launcher_ui_revision">HyperLauncherUI 修订号</string>
   <string name="polish_about_rust">Rust 运行时</string>
   <string name="polish_about_flutter">桌面 Flutter</string>

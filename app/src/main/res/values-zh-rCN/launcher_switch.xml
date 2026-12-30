@@ -37,7 +37,7 @@
 
   <string name="launcher_switch_console_target_open_ready">目标就绪 · OpenMiuiHome %1$s</string>
   <string name="launcher_switch_console_target_stock_ready">切回目标 · HyperOS 原厂桌面 %1$s</string>
-  <string name="launcher_switch_console_target_upgrade">检测到新版缓存 · OpenMiuiHome %1$s（可直接热升级）</string>
+  <string name="launcher_switch_console_target_upgrade">已缓存另一构建 · OpenMiuiHome %1$s（可直接热更新）</string>
   <string name="launcher_switch_console_target_open_missing">请先导入 OpenMiuiHome 的 system 变体 APK（包名 com.miui.home）。</string>
   <string name="launcher_switch_console_target_stock_missing">系统分区已被 OpenMiuiHome 覆盖，切回原厂需先导入原厂 APK。</string>
 
@@ -58,7 +58,7 @@
   <string name="launcher_switch_slot_open_current_uncached">当前正在运行 %1$s · 切回原厂前会自动保留此版本</string>
 
   <string name="launcher_switch_action_to_open">切换到 OpenMiuiHome</string>
-  <string name="launcher_switch_action_upgrade_open">热升级至 OpenMiuiHome %1$s</string>
+  <string name="launcher_switch_action_upgrade_open">热更新至 OpenMiuiHome %1$s</string>
   <string name="launcher_switch_action_to_stock">切换回 HyperOS 桌面</string>
   <string name="launcher_switch_action_go_home">立即前往桌面</string>
   <string name="launcher_switch_action_open_lsposed">打开 LSPosed 检查 CorePatch</string>
@@ -84,19 +84,19 @@
   <string name="launcher_switch_note_reboot">重启设备后是否继续保留 OpenMiuiHome 取决于出厂桌面版本号；如回落原厂，解锁后可随时一键热切回来。</string>
 
   <string name="launcher_switch_confirm_to_open_title">切换到 OpenMiuiHome？</string>
-  <string name="launcher_switch_confirm_upgrade_open_title">热升级 OpenMiuiHome？</string>
+  <string name="launcher_switch_confirm_upgrade_open_title">热更新 OpenMiuiHome？</string>
   <string name="launcher_switch_confirm_to_stock_title">切换回 HyperOS 原厂桌面？</string>
   <string name="launcher_switch_confirm_body_open">即将把 OpenMiuiHome（%1$s）免重启覆装至 com.miui.home。请确认已启用 CorePatch 跨签名覆装；若原厂为升级版将自动保留。</string>
-  <string name="launcher_switch_confirm_body_upgrade_open">即将直接覆装新版 OpenMiuiHome（%1$s），保留原厂恢复槽位与当前布局数据。</string>
+  <string name="launcher_switch_confirm_body_upgrade_open">即将直接覆装 OpenMiuiHome（%1$s），保留原厂恢复槽位与当前布局数据。</string>
   <string name="launcher_switch_confirm_body_stock">即将免重启恢复 HyperOS 原厂桌面（%1$s）。OpenMiuiHome 布局保留在独立库中，原生增强将自动重新握手恢复。</string>
   <string name="launcher_switch_confirm_downgrade_note">目标版本号低于当前桌面，请确认 CorePatch 已开启允许降级。</string>
   <string name="launcher_switch_confirm_multi_user_warning">检测到设备存在其他分身用户，切换 com.miui.home 会同步影响全部用户空间。</string>
   <string name="launcher_switch_confirm_proceed_open">立即切换</string>
-  <string name="launcher_switch_confirm_proceed_upgrade">立即升级</string>
+  <string name="launcher_switch_confirm_proceed_upgrade">立即更新</string>
   <string name="launcher_switch_confirm_proceed_stock">确认切回</string>
 
   <string name="launcher_switch_result_success_open">已免重启切换至 OpenMiuiHome。</string>
-  <string name="launcher_switch_result_success_upgrade_open">已免重启热升级至新版 OpenMiuiHome。</string>
+  <string name="launcher_switch_result_success_upgrade_open">已免重启热更新 OpenMiuiHome。</string>
   <string name="launcher_switch_result_success_stock">已免重启切回 HyperOS 原厂桌面。</string>
   <string name="launcher_switch_import_success">已导入并缓存 %1$s（%2$s）。</string>
   <string name="launcher_switch_capture_success">已备份当前桌面 APK（%1$s）。</string>
@@ -105,7 +105,7 @@
   <string name="launcher_switch_desktop_active_section">当前仍生效的 KeiHome 能力</string>
   <string name="launcher_switch_desktop_open_settings_section">OpenMiuiHome 原生设置</string>
   <string name="launcher_switch_desktop_open_setting_home">桌面设置</string>
-  <string name="launcher_switch_desktop_open_setting_home_summary">布局网格、手势、桌面模式与选项</string>
+  <string name="launcher_switch_desktop_open_setting_home_summary">外观风格（HyperOS / iOS）、布局网格、手势与选项</string>
   <string name="launcher_switch_desktop_open_setting_icons">图标样式与大小</string>
   <string name="launcher_switch_desktop_open_setting_icons_summary">调整 OpenMiuiHome 图标缩放与标题样式</string>
   <string name="launcher_switch_desktop_open_setting_drawer">应用抽屉设置</string>

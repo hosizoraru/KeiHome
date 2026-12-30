@@ -163,10 +163,12 @@ internal fun LauncherSwitchScreen(model: HomeViewModel, onBack: () -> Unit) {
         LauncherSwitchStore.pruneStaleCapturedStock(context, env.factoryVersionCode, env.factoryIsOpenMiuiHome)
         val store = LauncherSwitchStore.readSnapshot(context)
         val bootCount = LauncherSwitchStore.currentBootCount(context)
-        // Compute current OpenMiuiHome SHA-256 only when versionCode & size match cached OpenMiuiHome
-        // so same-versionCode rebuilds still offer direct hot upgrade without slowing normal loads.
+        // Compute current OpenMiuiHome SHA-256 only when versionCode, VCS revision & size all match
+        // cached OpenMiuiHome so same-versionCode rebuilds still offer direct hot update without slowing normal loads.
         val openSlot = store.openMiuiHomeSlot
-        val installedOpenSha = if (env.isOpenMiuiHomeActive && openSlot != null &&
+        val vcsDiffers = env.currentVcsRevision != null && openSlot?.vcsRevision != null &&
+          env.currentVcsRevision != openSlot.vcsRevision
+        val installedOpenSha = if (env.isOpenMiuiHomeActive && openSlot != null && !vcsDiffers &&
           env.currentVersionCode == openSlot.versionCode &&
           (env.currentApkSizeBytes == null || env.currentApkSizeBytes == openSlot.sizeBytes)
         ) {
@@ -266,7 +268,11 @@ internal fun LauncherSwitchScreen(model: HomeViewModel, onBack: () -> Unit) {
           is ApkValidationResult.Valid -> SwitchFeedbackBanner(
             message = resources.getString(
               R.string.launcher_switch_import_success,
-              outcome.info.versionName ?: outcome.info.versionCode.toString(),
+              OpenMiuiHomeSupport.formatOpenMiuiHomeBuildLabel(
+                outcome.info.versionName,
+                outcome.info.versionCode,
+                outcome.info.vcsRevision,
+              ),
               Formatter.formatShortFileSize(context, outcome.info.sizeBytes),
             ),
             tone = StatusTone.READY,
@@ -629,6 +635,14 @@ private fun LauncherSwitchOverviewCard(
           color = desktopStatusColor(tone),
         )
       }
+      if (environment.isOpenMiuiHomeActive) {
+        environment.currentVcsRevision?.let { rev ->
+          MetadataPill(
+            label = rev,
+            color = MiuixTheme.colorScheme.onSurfaceSecondary,
+          )
+        }
+      }
       if (environment.isComMiuiHomeDefault) {
         MetadataPill(
           label = stringResource(
@@ -879,13 +893,18 @@ private fun PackageManagementDisclosureCard(
   val openSummary = when {
     openSlot != null -> stringResource(
       R.string.launcher_switch_slot_open_ready,
-      openSlot.versionName ?: openSlot.versionCode.toString(),
+      compactOpenLabel(openSlot),
       Formatter.formatShortFileSize(context, openSlot.sizeBytes),
     )
     environment.isOpenMiuiHomeActive -> stringResource(
       R.string.launcher_switch_slot_open_current_uncached,
-      environment.currentVersionName ?: environment.currentVersionCode?.toString()
-        ?: stringResource(R.string.status_unknown),
+      environment.currentVersionCode?.let { code ->
+        OpenMiuiHomeSupport.formatOpenMiuiHomeBuildLabel(
+          environment.currentVersionName,
+          code,
+          environment.currentVcsRevision,
+        )
+      } ?: environment.currentVersionName ?: stringResource(R.string.status_unknown),
     )
     else -> stringResource(R.string.launcher_switch_slot_open_empty)
   }
@@ -924,6 +943,13 @@ private fun PackageManagementDisclosureCard(
               color = MiuixTheme.colorScheme.onSurfaceSecondary,
               compact = true,
             )
+            slot.vcsRevision?.let { rev ->
+              MetadataPill(
+                label = rev,
+                color = MiuixTheme.colorScheme.onSurfaceSecondary,
+                compact = true,
+              )
+            }
           }
         },
         actions = {
@@ -1068,7 +1094,7 @@ private fun SlotDetailRow(
 }
 
 private fun compactOpenLabel(slot: CachedLauncherSlot): String =
-  slot.versionName?.trim()?.takeIf(String::isNotEmpty) ?: slot.versionCode.toString()
+  OpenMiuiHomeSupport.formatOpenMiuiHomeBuildLabel(slot.versionName, slot.versionCode, slot.vcsRevision)
 
 private fun progressPhaseLabel(context: Context, progress: LauncherSwitchProgress?): String = when (progress?.phase) {
   LauncherSwitchPhase.PREPARING -> context.getString(R.string.launcher_switch_phase_preparing)

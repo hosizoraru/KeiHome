@@ -96,7 +96,7 @@ object AppLogStore {
     val timeZone = TimeZone.getDefault()
     val grantedScope = runCatching { FrameworkConnection.service.value?.scope?.toSet() }.getOrNull().orEmpty()
     val details = runCatching { loadAboutDeviceDetails(context, grantedScope) }.getOrNull()
-    val active = details?.launcherPackage ?: SupportedLaunchers.resolveActive(context, grantedScope)
+    val active = details?.launcherPackage ?: SupportedLaunchers.resolveActiveSystemLauncher(context, grantedScope)
     val launcherPackage = active ?: MIUI_HOME_PACKAGE
     val fallbackLauncher = if (details == null && active != null) {
       runCatching { context.packageManager.getPackageInfo(active, 0) }.getOrNull()
@@ -116,7 +116,7 @@ object AppLogStore {
       moduleVersionCode = BuildConfig.VERSION_CODE,
       rustVersion = details?.rustVersion,
       flutterVersion = details?.launcherBuild?.flutter,
-      launcherRevision = details?.launcherBuild?.launcherRevision,
+      launcherRevision = details?.launcherBuild?.launcherRevision ?: details?.launcherBuild?.vcsRevision,
       uiRevision = details?.launcherBuild?.uiRevision,
       hyperTheme = details?.launcherBuild?.hyperTheme,
       hyperOs = details?.launcherBuild?.hyperOs,

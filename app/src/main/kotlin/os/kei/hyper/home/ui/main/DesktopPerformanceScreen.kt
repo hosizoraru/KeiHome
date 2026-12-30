@@ -398,7 +398,7 @@ internal fun DesktopPerformanceContent(
 }
 
 internal fun openLauncherAppInfo(context: Context, activeLauncherPackage: String? = null) {
-  val launcher = activeLauncherPackage ?: SupportedLaunchers.resolveActive(context) ?: return
+  val launcher = activeLauncherPackage ?: SupportedLaunchers.resolveActiveSystemLauncher(context) ?: return
   try {
     val intent = Intent(
       Settings.ACTION_APPLICATION_DETAILS_SETTINGS,

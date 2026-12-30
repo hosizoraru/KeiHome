@@ -102,7 +102,7 @@ internal data class SystemServerProfile(
       if (callbackUser != userId.invoke(owner) as Int) continue
       val verifiedUid = runCatching {
         val pm = NativeMonetPlatformMembers.forUser(context, callbackUser).packageManager
-        SupportedLaunchers.installedInfo(pm, name)?.uid
+        SupportedLaunchers.installedSystemLauncherInfo(pm, name)?.uid
       }.getOrNull()
       if (verifiedUid != uid) continue
       val callback = entry.callback as? IInterface ?: continue
@@ -111,7 +111,9 @@ internal data class SystemServerProfile(
     }
     return result.groupBy { it.userId }.flatMap { (user, listeners) ->
       if (listeners.all { it.packageName == listeners.first().packageName }) return@flatMap listeners
-      val active = runCatching { NativeMonetLauncherIdentity.forUser(context, user)?.packageName }.getOrNull()
+      val active = runCatching {
+        NativeMonetLauncherIdentity.forUserIncludingOpenMiuiHome(context, user)?.packageName
+      }.getOrNull()
       listeners.filter { it.packageName == active }.ifEmpty { listeners }
     }
   }

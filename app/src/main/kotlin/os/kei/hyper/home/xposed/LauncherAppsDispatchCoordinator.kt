@@ -1,10 +1,12 @@
 package os.kei.hyper.home.xposed
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.content.res.Configuration
+import android.os.Binder
 import android.os.IInterface
 import android.os.Process
 import android.os.RemoteCallbackList
@@ -177,7 +179,11 @@ internal class LauncherAppsDispatchCoordinator(
 
   fun recordActiveLauncher(target: NativeMonetLauncherIdentity?) {
     if (target != null) {
-      activeLaunchers[target.userId] = ResolvedSystemLauncher(target.packageName, target.uid % PER_USER_RANGE)
+      activeLaunchers[target.userId] = ResolvedSystemLauncher(
+        packageName = target.packageName,
+        appId = target.uid % PER_USER_RANGE,
+        isOpenMiuiHome = false,
+      )
     }
   }
 
@@ -185,14 +191,51 @@ internal class LauncherAppsDispatchCoordinator(
     val base = refreshContextHint ?: resolveActiveContext() ?: resolveSystemContextIfReady() ?: return
     try {
       val user = NativeMonetPlatformMembers.currentUser.invoke(null) as Int
-      val resolved = NativeMonetLauncherIdentity.forUser(base, user)
-      if (resolved != null) {
-        activeLaunchers[user] = ResolvedSystemLauncher(resolved.packageName, resolved.uid % PER_USER_RANGE)
+      val pm = NativeMonetPlatformMembers.forUser(base, user).packageManager
+      val openHome = if (os.kei.hyper.home.data.SupportedLaunchers.defaultHome(pm) ==
+        os.kei.hyper.home.data.MIUI_HOME_PACKAGE
+      ) {
+        os.kei.hyper.home.data.OpenMiuiHomeSupport.lookupInstalledOpenMiuiHome(pm)
+      } else null
+      if (openHome != null) {
+        activeLaunchers[user] = ResolvedSystemLauncher(
+          packageName = os.kei.hyper.home.data.MIUI_HOME_PACKAGE,
+          appId = openHome.uid % PER_USER_RANGE,
+          isOpenMiuiHome = true,
+        )
       } else {
-        activeLaunchers.remove(user)
+        val resolved = NativeMonetLauncherIdentity.forUser(base, user)
+        if (resolved != null) {
+          activeLaunchers[user] = ResolvedSystemLauncher(
+            packageName = resolved.packageName,
+            appId = resolved.uid % PER_USER_RANGE,
+            isOpenMiuiHome = false,
+          )
+        } else {
+          activeLaunchers.remove(user)
+        }
       }
     } catch (failure: Exception) {
       logFailure("could not resolve launcher", failure)
+    }
+  }
+
+  private fun sendOpenMiuiHomeThemeBroadcast(userId: Int, reason: String): Boolean {
+    val base = refreshContextHint ?: resolveActiveContext() ?: resolveSystemContextIfReady() ?: return false
+    val token = Binder.clearCallingIdentity()
+    return try {
+      val userContext = NativeMonetPlatformMembers.forUser(base, userId)
+      val intent = Intent(ACTION_MIUI_THEME_CHANGED)
+        .setPackage(os.kei.hyper.home.data.MIUI_HOME_PACKAGE)
+        .addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+      userContext.sendBroadcast(intent)
+      xposed.log(Log.INFO, TAG, "Sent targeted OpenMiuiHome THEME_CHANGED ($reason) user=$userId")
+      true
+    } catch (failure: Throwable) {
+      logFailure("OpenMiuiHome theme broadcast failed", failure)
+      false
+    } finally {
+      Binder.restoreCallingIdentity(token)
     }
   }
 
@@ -218,7 +261,11 @@ internal class LauncherAppsDispatchCoordinator(
       LauncherThemePoke.poke(launcher.packageName, user * PER_USER_RANGE + launcher.appId)
     }
     xposed.log(Log.INFO, TAG, "Launcher icon theme poke ($reason): $result")
-    result.startsWith("sent")
+    if (launcher?.isOpenMiuiHome == true) {
+      // Dispatch targeted THEME_CHANGED off any WM/UiMode lock so OpenMiuiHome reloads IconCustomizer cache.
+      worker.post { sendOpenMiuiHomeThemeBroadcast(user, reason) }
+    }
+    result.startsWith("sent") || launcher?.isOpenMiuiHome == true
   } catch (failure: Throwable) {
     logFailure("launcher icon theme poke failed", failure)
     false
@@ -485,6 +532,17 @@ internal class LauncherAppsDispatchCoordinator(
             }
             if (!refreshCurrent(generation)) return
             val shortcutsByPackage = shortcutsByPackage(launcherApps, user, requestedPackages)
+            val listenerUserId = profile.userId.invoke(user) as Int
+            if (requestedPackages == null &&
+              listener.packageName == os.kei.hyper.home.data.MIUI_HOME_PACKAGE &&
+              activeLaunchers[listenerUserId]?.isOpenMiuiHome == true &&
+              sendOpenMiuiHomeThemeBroadcast(listenerUserId, "full refresh ($cause)")
+            ) {
+              // OpenMiuiHome reloads its entire icon cache on a single targeted THEME_CHANGED broadcast;
+              // fall through to standard dispatch only if the broadcast fails.
+              sent += 1
+              continue
+            }
             // Native HyperOS frontends can own icon resources without an Android
             // MAIN/LAUNCHER activity. A targeted update must still reach their owner.
             val packages = (activityOwners + shortcutsByPackage.keys).toSortedSet()
@@ -725,10 +783,15 @@ internal class LauncherAppsDispatchCoordinator(
 
   companion object {
     const val TAG = "KeiHomeIconRefresh"
+    private const val ACTION_MIUI_THEME_CHANGED = "miui.intent.action.THEME_CHANGED"
     private const val SNAPSHOT_RETRY_MS = 250L
     private const val MAX_SNAPSHOT_RETRIES = 3
   }
 }
 
 private const val PER_USER_RANGE = 100_000
-internal data class ResolvedSystemLauncher(val packageName: String, val appId: Int)
+internal data class ResolvedSystemLauncher(
+  val packageName: String,
+  val appId: Int,
+  val isOpenMiuiHome: Boolean = false,
+)

@@ -799,10 +799,33 @@ internal class MonetColorSynchronizer(
         else -> SynchronizationResult.SelectionChanged
       }
     }
+    val openMiuiHomeActive = runCatching {
+      val pm = context.packageManager
+      os.kei.hyper.home.data.SupportedLaunchers.defaultHome(pm) == os.kei.hyper.home.data.MIUI_HOME_PACKAGE &&
+        os.kei.hyper.home.data.OpenMiuiHomeSupport.isInstalledOpenMiuiHome(pm)
+    }.getOrDefault(false)
+    val suspendedForOpenHome = Settings.Secure.getString(resolver, KEY_SUSPENDED_MONOCHROME) == "1"
     actionInterruption()?.let { return it }
     if (action?.enabled == false && !action.preserveEnabled) {
-      val reset = withdraw(context, excludingObserver, actionCurrent)
+      val reset = if (openMiuiHomeActive) {
+        val palette = publishMamlPalette(context, null, excludingObserver, actionCurrent)
+        if (palette == GeneratedPalettePublication.Result.SELECTION_CHANGED ||
+          palette == GeneratedPalettePublication.Result.NATIVE_UNAVAILABLE || !actionCurrent()
+        ) {
+          return actionInterruption() ?: SynchronizationResult.SelectionChanged
+        }
+        if (palette == GeneratedPalettePublication.Result.WRITE_FAILED) {
+          return SynchronizationResult.WriteFailed(0)
+        }
+        val changed = previousPolicy != null || palette == GeneratedPalettePublication.Result.CHANGED
+        previousPolicy = null
+        Settings.Secure.putString(resolver, KEY_SUSPENDED_MONOCHROME, null)
+        WithdrawResult(acknowledged = true, changed = changed)
+      } else {
+        withdraw(context, excludingObserver, actionCurrent)
+      }
       if (!reset.acknowledged) return actionInterruption() ?: SynchronizationResult.NativeUnavailable
+      Settings.Secure.putString(resolver, KEY_SUSPENDED_MONOCHROME, null)
       val disabled = MonetAction.applyDisabled(action, initial, actionStore, actionCurrent)
       if (disabled == MonetAction.ApplyResult.WRITE_FAILED) return SynchronizationResult.WriteFailed(0)
       if (disabled != MonetAction.ApplyResult.APPLIED) return SynchronizationResult.SelectionChanged
@@ -815,7 +838,38 @@ internal class MonetColorSynchronizer(
       }
       return SynchronizationResult.Applied(0, refreshPackages = initial.enabled == "1" || reset.changed)
     }
-    if (action == null && initial.enabled != "1") {
+    if (openMiuiHomeActive) {
+      val currentRaw = Settings.System.getString(resolver, KEY_MONOCHROME_COLOR)
+      val current = MonetColorPolicy.parseColor(currentRaw)
+      val marker = MonetColorPolicy.parseColor(Settings.Secure.getString(resolver, KEY_AUTO_COLOR))
+      val keiHomeOwnedActive = Settings.System.getInt(resolver, KEY_MONOCHROME, 0) == 1 &&
+        marker != null &&
+        MonetColorPolicy.mayReplace(true, current, marker)
+      if (keiHomeOwnedActive) {
+        if (!Settings.Secure.putString(resolver, KEY_SUSPENDED_MONOCHROME, "1")) {
+          return SynchronizationResult.WriteFailed(0)
+        }
+        if (!Settings.System.putInt(resolver, KEY_MONOCHROME, 0)) {
+          Settings.Secure.putString(resolver, KEY_SUSPENDED_MONOCHROME, null)
+          return SynchronizationResult.WriteFailed(0)
+        }
+        resolver.notifyChange(Settings.System.getUriFor(KEY_MONOCHROME), excludingObserver)
+        val palette = publishMamlPalette(context, null, excludingObserver, stillCurrent)
+        if (palette == GeneratedPalettePublication.Result.WRITE_FAILED) {
+          return SynchronizationResult.WriteFailed(0)
+        }
+        previousPolicy = null
+        return if (action != null) SynchronizationResult.NativeUnavailable else SynchronizationResult.Restored
+      }
+      if (action != null) return SynchronizationResult.NativeUnavailable
+      return SynchronizationResult.Disabled
+    }
+    val resumingFromOpenHome = action == null &&
+      suspendedForOpenHome &&
+      initial.enabled != "1" &&
+      MonetColorPolicy.parseColor(Settings.Secure.getString(resolver, KEY_AUTO_COLOR)) != null
+    if (action == null && initial.enabled != "1" && !resumingFromOpenHome) {
+      if (suspendedForOpenHome) Settings.Secure.putString(resolver, KEY_SUSPENDED_MONOCHROME, null)
       if (wallpaperChanged) ensureWallpaper(force = true)
       if (previousPolicy == null && !forceRefresh &&
         resetAck.matches(NativeMonetSocketBroker.latestProcess())
@@ -936,7 +990,7 @@ internal class MonetColorSynchronizer(
     actionInterruption()?.let { return it }
     // An explicit selection may have arrived while querying the wallpaper.
     if (action == null && (!stillCurrent() ||
-      Settings.System.getInt(resolver, KEY_MONOCHROME, 0) != 1 ||
+      (!resumingFromOpenHome && Settings.System.getInt(resolver, KEY_MONOCHROME, 0) != 1) ||
       Settings.System.getString(resolver, KEY_MONOCHROME_COLOR) != currentRaw)
     ) {
       return SynchronizationResult.SelectionChanged
@@ -990,6 +1044,7 @@ internal class MonetColorSynchronizer(
       )
       return when (applyResult) {
         MonetAction.ApplyResult.APPLIED -> {
+          if (suspendedForOpenHome) Settings.Secure.putString(resolver, KEY_SUSPENDED_MONOCHROME, null)
           previousPolicy = policy
           resetAck.invalidate()
           SynchronizationResult.Applied(selected, refreshPackages = true)
@@ -1008,6 +1063,38 @@ internal class MonetColorSynchronizer(
     if (!stillCurrent() || Settings.System.getString(resolver, KEY_MONOCHROME_COLOR) != currentRaw) {
       withdraw(context, excludingObserver, stillCurrent)
       return SynchronizationResult.SelectionChanged
+    }
+    if (resumingFromOpenHome) {
+      val latestRequest = MonetAction.read(actionPreferences)
+      val newerDisablePending = latestRequest != null &&
+        latestRequest.enabled == false &&
+        !latestRequest.preserveEnabled &&
+        MonetAction.pending(latestRequest, userId, actionStore.read(), System.currentTimeMillis()) == latestRequest
+      if (newerDisablePending) {
+        withdraw(context, excludingObserver, stillCurrent)
+        return SynchronizationResult.SelectionChanged
+      }
+      if (!Settings.System.putInt(resolver, KEY_MONOCHROME_COLOR, selected)) {
+        withdraw(context, excludingObserver, stillCurrent)
+        return SynchronizationResult.WriteFailed(selected)
+      }
+      if (!Settings.Secure.putString(resolver, KEY_AUTO_COLOR, selected.toString())) {
+        // Restore prior color while KEY_MONOCHROME is still 0 so automatic ownership stays intact.
+        Settings.System.putString(resolver, KEY_MONOCHROME_COLOR, currentRaw)
+        withdraw(context, excludingObserver, stillCurrent)
+        return SynchronizationResult.WriteFailed(selected)
+      }
+      if (!Settings.System.putInt(resolver, KEY_MONOCHROME, 1)) {
+        withdraw(context, excludingObserver, stillCurrent)
+        return SynchronizationResult.WriteFailed(selected)
+      }
+      Settings.Secure.putString(resolver, KEY_SUSPENDED_MONOCHROME, null)
+      publishPalette()?.let { return it }
+      previousPolicy = policy
+      resetAck.invalidate()
+      resolver.notifyChange(Settings.System.getUriFor(KEY_MONOCHROME), excludingObserver)
+      resolver.notifyChange(Settings.System.getUriFor(KEY_MONOCHROME_COLOR), excludingObserver)
+      return SynchronizationResult.Applied(selected, refreshPackages = true)
     }
     val changed = previousPolicy != policy
     if (current == selected && marker == current) {
@@ -1212,6 +1299,7 @@ internal class MonetColorSynchronizer(
     const val KEY_MONOCHROME = "key_monochrome"
     const val KEY_MONOCHROME_COLOR = "key_monochrome_color"
     const val KEY_AUTO_COLOR = "keihome_monet_auto_color"
+    const val KEY_SUSPENDED_MONOCHROME = "keihome_monet_suspended_for_open_home"
     const val AUTO_ENABLE_RETRY_COOLDOWN_MS = 60_000L
   }
 }

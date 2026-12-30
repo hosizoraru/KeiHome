@@ -37,7 +37,7 @@ internal object DesktopAppearanceTools {
       }
     } else null
     val userContext = NativeMonetPlatformMembers.forUser(context, request.userId)
-    val home = NativeMonetLauncherIdentity.forUser(context, request.userId)?.packageName
+    val home = NativeMonetLauncherIdentity.forUserIncludingOpenMiuiHome(context, request.userId)?.packageName
       ?: SupportedLaunchers.resolveActive(userContext)
     val service = runCatching {
       context.packageManager.resolveService(

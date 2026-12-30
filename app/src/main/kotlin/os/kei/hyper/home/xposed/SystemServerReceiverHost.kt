@@ -74,6 +74,16 @@ internal class SystemServerReceiverHost(
     onFailure = { failure -> logFailure("could not open framework manager", failure) },
   )
 
+  val launcherSwitch: LauncherSwitchReceiver = LauncherSwitchReceiver(
+    runActive = { work -> lifecycle.withActiveRuntime { work() } },
+    onLauncherSwitched = {
+      onDefaultLauncherChanged()
+      monetColorMonitor.request(immediate = true)
+    },
+    onLog = { priority, message -> xposed.log(priority, LauncherAppsDispatchCoordinator.TAG, "[LauncherSwitch] $message") },
+    onFailure = { failure -> logFailure("launcher switch operation failed", failure) },
+  )
+
   val navigationBackdrop: NativeNavigationBackdropRuntime =
     NativeNavigationBackdropRuntime(xposed) { launcherControl.requestNavigationStatus() }
 
@@ -90,8 +100,22 @@ internal class SystemServerReceiverHost(
     notifyLauncher = onNotifyLauncherAppearance,
     notifyIcon = onNotifyIcon,
     restartLauncher = { user, stillDue ->
-      launcherContext()?.let { NativeMonetLauncherIdentity.forUser(it, user) }?.let {
-        LauncherThemePoke.restart(it.packageName, it.uid, user, "KeiHome Dock mode switch", stillDue)
+      launcherContext()?.let { ctx ->
+        NativeMonetLauncherIdentity.forUser(ctx, user)?.let {
+          LauncherThemePoke.restart(it.packageName, it.uid, user, "KeiHome Dock mode switch", stillDue)
+        } ?: run {
+          val pm = NativeMonetPlatformMembers.forUser(ctx, user).packageManager
+          val openInfo = os.kei.hyper.home.data.OpenMiuiHomeSupport.lookupInstalledOpenMiuiHome(pm)
+          if (openInfo != null) {
+            LauncherThemePoke.restart(
+              os.kei.hyper.home.data.MIUI_HOME_PACKAGE,
+              openInfo.uid,
+              user,
+              "KeiHome launcher restart",
+              stillDue,
+            )
+          } else null
+        }
       } ?: "no-launcher-uid"
     },
     wallpaperPreferences = { xposed.getRemotePreferences(WallpaperDimmingPreferences.GROUP) },
@@ -101,6 +125,7 @@ internal class SystemServerReceiverHost(
         if (isHooksReady() && !lifecycle.retiring && !lifecycle.retired) {
           frameworkManager.start(context, handler)
           aiHdIconControl.start(context, handler)
+          launcherSwitch.start(context, handler)
         }
       }
     },
@@ -325,6 +350,7 @@ internal class SystemServerReceiverHost(
   fun requestStopAll() {
     synchronized(lock) { recentTaskIcons }?.requestStop()
     frameworkManager.stop()
+    launcherSwitch.stop()
     aiHdIconControl.stop()
     aiHdIconRuntime.stop()
     NativeMonetSocketBroker.stop()
@@ -354,6 +380,7 @@ internal class SystemServerReceiverHost(
   fun awaitAllStopped(deadlineNanos: Long): Boolean {
     return stopRecentTaskIcons(deadlineNanos) &&
       frameworkManager.awaitStopped(deadlineNanos) &&
+      launcherSwitch.awaitStopped(deadlineNanos) &&
       aiHdIconControl.awaitStopped(deadlineNanos) &&
       monetColorMonitor.awaitStopped(deadlineNanos) &&
       launcherControl.awaitStopped(deadlineNanos) &&

@@ -329,7 +329,7 @@ internal class SystemUiGestureHandleController(
           if (SupportedLaunchers.isReadOnlySystemApp(info)) {
             verified += pkg
           } else {
-            when (SupportedLaunchers.hasTrustedSignature(pm, pkg, matchUninstalled = true)) {
+            when (SupportedLaunchers.isInstalledSystemLauncher(pm, pkg)) {
               true -> verified += pkg
               false -> Unit
               null -> hadTransient = true
@@ -359,7 +359,7 @@ internal class SystemUiGestureHandleController(
         NativeMonetPlatformMembers.forUser(context, userId).packageManager
       }.getOrNull()
       val trusted: Boolean? = if (pm != null) {
-        SupportedLaunchers.hasTrustedSignature(pm, key.packageName)
+        SupportedLaunchers.isInstalledSystemLauncher(pm, key.packageName)
       } else null
       if (!closed) main.post {
         pendingChecks.remove(key)

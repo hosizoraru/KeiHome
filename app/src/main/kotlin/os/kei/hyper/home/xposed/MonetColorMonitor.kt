@@ -516,7 +516,14 @@ internal class MonetColorMonitor(
           val monetAdded = observeGreeting(synchronizer.lastGreeting)
           if (dirtyMaterials.isNotEmpty()) syncDirtyMaterials()
           onResult(result)
-          monetPendingRetry = monetAdded || needsMonetRetry(result)
+          val openMiuiHomeActive = result is MonetColorSynchronizer.SynchronizationResult.NativeUnavailable &&
+            runCatching {
+              val user = NativeMonetPlatformMembers.currentUser.invoke(null) as Int
+              val userPm = NativeMonetPlatformMembers.forUser(context, user).packageManager
+              SupportedLaunchers.defaultHome(userPm) == os.kei.hyper.home.data.MIUI_HOME_PACKAGE &&
+                os.kei.hyper.home.data.OpenMiuiHomeSupport.isInstalledOpenMiuiHome(userPm)
+            }.getOrDefault(false)
+          monetPendingRetry = if (openMiuiHomeActive) false else monetAdded || needsMonetRetry(result)
           if (monetPendingRetry) {
             nextDelay = retryDelay
             retryDelay = (retryDelay * 2).coerceAtMost(HEARTBEAT_MS)
@@ -677,6 +684,9 @@ internal class MonetColorMonitor(
             },
           ) { name ->
             if (!closed) {
+              if (name == os.kei.hyper.home.data.MIUI_HOME_PACKAGE) {
+                NativeMonetSocketBroker.invalidateChannelForLauncherChange()
+              }
               synchronizer.invalidateIconResources(name)
               onPackageResourcesChanged(name)
               request()

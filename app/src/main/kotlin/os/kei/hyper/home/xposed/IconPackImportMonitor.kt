@@ -141,7 +141,7 @@ internal class IconPackImportMonitor(
       if (closed || !rebuild.pending) return@Runnable
       try {
         val user = NativeMonetPlatformMembers.currentUser.invoke(null) as Int
-        val target = checkNotNull(NativeMonetLauncherIdentity.forUser(base, user)) { "No verified launcher" }
+        val target = checkNotNull(NativeMonetLauncherIdentity.forUserIncludingOpenMiuiHome(base, user)) { "No verified launcher" }
         val restore = if (interactive()) null else try {
           LauncherTaskReturn.capture(base, user, target.packageName, target.uid)
         } catch (failure: Exception) {

@@ -174,6 +174,7 @@ internal class FrameworkManagerRegistrationWorker<T : Any>(
   private val register: (T) -> Unit,
   private val unregister: (T) -> Unit,
   private val onFailure: (Throwable) -> Unit,
+  threadName: String = "KeiHomeFrameworkManager",
 ) : MonitorWorker {
   private val lock = java.lang.Object()
   private var stopRevision = 0L
@@ -184,7 +185,7 @@ internal class FrameworkManagerRegistrationWorker<T : Any>(
   @Volatile private var registered = false
   val accepting: Boolean get() = registered && !closed
 
-  override val thread = Thread(::run, "KeiHomeFrameworkManager").apply {
+  override val thread = Thread(::run, threadName).apply {
     isDaemon = true
     contextClassLoader = ClassLoader.getSystemClassLoader()
   }

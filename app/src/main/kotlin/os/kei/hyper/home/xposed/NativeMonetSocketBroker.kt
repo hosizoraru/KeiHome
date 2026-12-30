@@ -493,6 +493,19 @@ internal object NativeMonetSocketBroker {
     lease.close()
   }
 
+  /** Clears stale native channel state and invalidates any in-flight allocation across a live engine switch. */
+  fun invalidateChannelForLauncherChange() {
+    val stale = synchronized(lock) {
+      val previous = current
+      allocating = null
+      current = null
+      latestChannel = null
+      lock.notifyAll()
+      previous
+    }
+    stale?.close()
+  }
+
   fun stop() {
     val closing = synchronized(lock) {
       accepting = false
@@ -774,6 +787,27 @@ internal data class NativeMonetLauncherIdentity(val userId: Int, val packageName
         "launcher UID package ownership rejected"
       }
       return target
+    }
+
+    /**
+     * Resolves the foreground user's active system launcher for non-native system maintenance
+     * (icon theme refresh, launcher restart, appearance diagnostics), allowing system-installed
+     * OpenMiuiHome in addition to stock Xiaomi-signed launchers. Never use for native socket auth.
+     */
+    fun forUserIncludingOpenMiuiHome(context: Context, user: Int): NativeMonetLauncherIdentity? {
+      val pm = NativeMonetPlatformMembers.forUser(context, user).packageManager
+      val home = runCatching { SupportedLaunchers.defaultHome(pm) }.getOrNull()
+      if (home == os.kei.hyper.home.data.MIUI_HOME_PACKAGE) {
+        val openInfo = os.kei.hyper.home.data.OpenMiuiHomeSupport.lookupInstalledOpenMiuiHome(pm)
+        if (openInfo != null &&
+          openInfo.uid >= 0 &&
+          openInfo.uid / 100_000 == user &&
+          pm.getPackagesForUid(openInfo.uid)?.contains(os.kei.hyper.home.data.MIUI_HOME_PACKAGE) == true
+        ) {
+          return NativeMonetLauncherIdentity(user, os.kei.hyper.home.data.MIUI_HOME_PACKAGE, openInfo.uid)
+        }
+      }
+      return forUser(context, user)
     }
 
     fun authenticateCaller(context: Context, callerUid: Int): CallerAuth {

@@ -57,6 +57,29 @@ _wasRepaintBoundary == true`）——时，跳过一次 `Ticker.scheduleTick`。
 因此唤醒不检查图层是否已挂接，也不读取租约。关闭开关或租约过期后，
 已经停排的实例仍可在下次绘制时恢复。
 
+### 真机冷启 A/B 实测（`pandora` Home `1383`）
+
+`pandora`（Xiaomi 17 Pro, `OS4.0.10.0.XBLCNXM`, Home `801031383`），保持用户原有主题、
+布局、`drawer_idle = true` 与 **`carousel_idle = false`**。为消除打开 KeiHome 切后台触发
+`globalPaused(bg)` 暂停 `天气预报` 卡片的混杂变量，采用同口径冷启对照（`am force-stop`
+重启桌面后静置 `10 s`，在 `t = 10..14.5 s` 零触屏采样 `dumpsys SurfaceFlinger` `frN` 差值与
+`/sys/class/drm/card0-sde-crtc-0/measured_fps`，日志均确认 `mamlId=70` `天气预报` 在冷启时
+触发 `executeResume` 与 `FramerateController("Fra") play_anim`）：
+
+| 构建与开关状态 | `VRI-Launcher (V:0)` | `VRI-NavigationBar0` | DRM `measured_fps` | 面板 LTPO |
+| --- | ---: | ---: | ---: | --- |
+| `b1597` 关闭（`OFF`, `PID 28764`） | `+266`（`60.1 fps`） | `+241`（`54.5 fps`） | `59.5 fps`（`60` 帧） | 锁 `60 Hz` |
+| `b1597` 开启未含未绘边界分支（`PID 31097`） | `+266`（`60.4 fps`） | `+245`（`55.6 fps`） | `59.2 fps`（`60` 帧） | 锁 `60 Hz` |
+| **`b1598` 开启（含未绘脏边界加固，`PID 15469`）** | **`0`（`0.0 fps`）** | **`0`（`0.0 fps`）** | **`0.0 fps`（`0` 帧）** | **回落 `1 Hz`** |
+| `b1598` 滑至第 10 页唤醒再回首页（`PID 15469`） | **`0`（`0.0 fps`）** | **`0`（`0.0 fps`）** | **`0.0 fps`（`0` 帧）** | **复泊车 `1 Hz`** |
+
+实机堆内存只读排查坐实了 `b1597 → b1598` 的关键缺口：冷启后尚未翻到第 10 页时，离屏
+`天气预报`（`33 ms` Ticker）的最近 `RenderRepaintBoundary`（`hop 2`）满足
+`_wasRepaintBoundary == true`、`_needsPaint == true`、`_layerHandle != null`，但从未绘制过
+因此 `_layer == null`；仅检查已分配图层的 `layer._owner == null` 会穿透未绘边界。补齐
+未绘脏边界判定并校验同 `PipelineOwner`（`boundary._owner == rcp._owner`）后，冷启即刻泊车，
+划至第 10 页首次可见绘制由无条件 Hook 2 即时唤醒，返回首页后以 `layer._owner == null` 复泊车。
+
 ## 测量方法
 
 使用 [Perfetto 配置](../scripts/perfetto/launcher-folder.pbtxt)，将 duration_ms

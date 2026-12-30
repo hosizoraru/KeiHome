@@ -87,6 +87,26 @@ not extend to another fixture or device just to turn a blocked gate green.
 - **Performance.** Compare the same build type, scenario, device state, and
   workload before and after. Keep measured stages and cache states explicit.
   Use the Android profiler skill when a trace or allocation profile is needed.
+  For physical-device LTPO 1 Hz / idle-rendering A/B checks on `pandora`:
+  - Read `dumpsys SurfaceFlinger` `name[i]:... frN:<N>` deltas for
+    `VRI-com.miui.home/com.miui.home.launcher.Launcher` (`V:0`) and
+    `VRI-NavigationBar0`, alongside Qualcomm SDE hardware commit rate
+    `/sys/class/drm/card0-sde-crtc-0/measured_fps` and the on-screen LTPO
+    indicator (`1 Hz` vs `60 Hz`).
+  - Avoid the **backgrounding confounder**: opening KeiHome to toggle a switch
+    triggers `MamlSignals | globalPaused(bg)`, which pauses offscreen carousel
+    cards like `天气预报` and does not re-resume them upon returning Home.
+    Always prove cold-start idle fixes with **identical zero-backgrounding
+    cold-start windows** (e.g. `am force-stop com.miui.home` → `am start HOME`
+    → wait 10 s untouched → sample 4 s idle), verifying in `logcat` that the
+    same offscreen MAML widgets mounted and resumed in both arms, and confirm
+    visible wake when swiping to the offscreen widget page plus re-park on
+    return Home.
+  - On physical `pandora`, check whether `am force-stop com.miui.home` alone
+    already maps the new APK inode in `/proc/<pid>/maps` and reports updated
+    `capabilities` before ever touching `hyos_spawner` (and always verify
+    `readlink /proc/<ppid>/exe == /system_ext/bin/hyos_spawner`, since its
+    cmdline displays `usap64`).
 
 ## Preserve and verify state
 

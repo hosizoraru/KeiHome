@@ -313,7 +313,7 @@ class GenericMonetMaskTest {
     assertEquals(0, mask[54 * 65] ushr 24)
   }
 
-  @Test fun floatingShapedCutoutCarvesInteriorGlyph() {
+  @Test fun floatingCircularPlateExtractsInnerGlyphWithoutInverting() {
     val size = 64
     val pixels = IntArray(size * size) { i ->
       val x = i % size
@@ -328,8 +328,8 @@ class GenericMonetMaskTest {
     }
     val mask = requireNotNull(GenericMonetMask.foreground(pixels, size))
     assertEquals(0, mask[0] ushr 24)
-    assertEquals(255, mask[32 * size + 16] ushr 24)
-    assertEquals(0, mask[32 * size + 32] ushr 24)
+    assertEquals(0, mask[32 * size + 16] ushr 24)
+    assertEquals(255, mask[32 * size + 32] ushr 24)
   }
 
   @Test fun fourCornerGradientSquircleClearsAllCornersAndKeepsCenterMark() {

@@ -92,8 +92,9 @@ internal class ColorOsFallbackRenderer(
 
   fun render(
     target: IconPackComponent, dark: Boolean, sizePx: Int, mask: Bitmap? = null,
+    dimAtNight: Boolean = true,
     check: () -> Unit = {},
-  ): Bitmap? = load(target, dark, sizePx, mask, false, check)
+  ): Bitmap? = load(target, dark, sizePx, mask, false, check, dimAtNight = dimAtNight)
 
   fun renderExtra(
     icon: ExtraIcon, target: IconPackComponent, sizePx: Int,
@@ -294,7 +295,9 @@ internal class ColorOsFallbackRenderer(
         val pixels = IntArray(sizePx * sizePx)
         output.getPixels(pixels, 0, sizePx, 0, 0, sizePx, sizePx)
         val bitmapLayer = MonochromeMaskQuality.containsBitmapDrawable(mono)
-        if (MonochromeMaskQuality.isUnusable(pixels, sizePx, sizePx, bitmapLayer)) {
+        if (MonochromeMaskQuality.isUnusable(pixels, sizePx, sizePx, bitmapLayer) ||
+          GenericMonetMask.isMultiColorArtwork(pixels)
+        ) {
           throw Unavailable(SkipReason.UNUSABLE_MONOCHROME)
         }
         canvas.drawColor(Color.WHITE, PorterDuff.Mode.SRC_IN)

@@ -40,7 +40,7 @@ internal class LauncherIconRefreshRuntime(
     xposed = xposed,
     lifecycle = lifecycle,
     iconTheme = iconTheme,
-    onInvalidateIconResources = { receiverHost.monetColorSynchronizer.invalidateIconResources() },
+    onInvalidateIconResources = { receiverHost.monetColorSynchronizer.invalidateIconResources(clearMaskCache = false) },
     logFailure = ::logFailure,
   )
 

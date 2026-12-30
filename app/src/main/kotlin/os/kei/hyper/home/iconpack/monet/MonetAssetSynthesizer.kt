@@ -123,18 +123,18 @@ internal class MonetAssetSynthesizer(
     val maskAlpha = if (item.preserveAuthoredShape) null else paddingCoverage(size)
     val plateBundle by lazy { buildPlate(pixels, size, maskAlpha) }
     val target = item.officialTarget.takeIf { item.isShieldedOriginal }
-    val officialMask = if (context != null && target != null) {
+    val strictOfficialMask = if (context != null && target != null) {
       OriginalAppIcons.renderMonochromeMask(context, target, size, dark = false,
-        extractMultiColor = true, composite = pixels, check = check)
+        extractMultiColor = false, check = check)
     } else null
 
     val foreground: IntArray
     val actuallyInset: Boolean
-    if (officialMask != null) {
-      foreground = officialMask.takePixels(size)
+    val platePixels = plateBundle.pixels
+    if (strictOfficialMask != null) {
+      foreground = clipAlphaToPlate(strictOfficialMask.takePixels(size), platePixels)
       actuallyInset = false
     } else {
-      val platePixels = plateBundle.pixels
       val authored = nativeDay?.foreground ?: when {
         item.foregroundLayerInput != null -> {
           val input = item.foregroundLayerInput
@@ -144,9 +144,15 @@ internal class MonetAssetSynthesizer(
           renderForeground(listOf(item.flattenedForegroundPng), false, size, clip)
         else -> null
       }
+      val multiColorOfficial = if (authored == null && context != null && target != null) {
+        OriginalAppIcons.renderMonochromeMask(context, target, size, dark = false,
+          extractMultiColor = true, composite = pixels, check = check)
+          ?.let { clipAlphaToPlate(it.takePixels(size), platePixels) }
+      } else null
       val extracted = authored?.let {
         GenericMonetMask.layeredForeground(it, pixels, platePixels, size, check)
-      } ?: adaptiveMask(context, target, size, clip, pixels, platePixels)
+      } ?: multiColorOfficial
+        ?: adaptiveMask(context, target, size, clip, pixels, platePixels)
         ?: GenericMonetMask.foreground(pixels, size, platePixels, check) ?: return null
       foreground = if (insetFullBleed) {
         GenericMonetMask.insetFullBleed(extracted, size, maskAlpha, check)
@@ -182,7 +188,8 @@ internal class MonetAssetSynthesizer(
       val maskAlpha = paddingCoverage(size)
       val plateBundle = buildPlate(dayPixels, size, maskAlpha)
       val extracted = OriginalAppIcons.renderMonochromeMask(context, target, size, dark = false,
-        extractMultiColor = true, composite = dayPixels, check = check)?.takePixels(size)
+        extractMultiColor = true, composite = dayPixels, check = check)
+        ?.let { clipAlphaToPlate(it.takePixels(size), plateBundle.pixels) }
         ?: adaptiveMask(context, target, size, shape, dayPixels, plateBundle.pixels)
         ?: GenericMonetMask.foreground(dayPixels, size, plateBundle.pixels, check) ?: return null
       val foreground = if (insetFullBleed) {
@@ -272,6 +279,14 @@ internal class MonetAssetSynthesizer(
   private fun Bitmap.takePixels(size: Int): IntArray = try {
     IntArray(size * size).also { getPixels(it, 0, size, 0, 0, size, size) }
   } finally { recycle() }
+
+  private fun clipAlphaToPlate(mask: IntArray, plate: IntArray): IntArray {
+    for (i in mask.indices) {
+      val a = minOf(mask[i] ushr 24, plate[i] ushr 24)
+      mask[i] = (a shl 24) or (mask[i] and 0x00ffffff)
+    }
+    return mask
+  }
 
   private fun adaptiveMask(
     context: Context?, target: IconPackComponent?, size: Int, clip: NativeAdaptiveIconMask?,

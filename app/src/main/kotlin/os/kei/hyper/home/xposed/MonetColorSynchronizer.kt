@@ -458,8 +458,8 @@ internal class MonetColorSynchronizer(
   private val paletteQuery = AtomicReference<CancellationSignal?>()
 
   fun start(): Boolean = native.start()
-  fun invalidateIconResources(packageName: String? = null) {
-    resources.invalidate(packageName)
+  fun invalidateIconResources(packageName: String? = null, clearMaskCache: Boolean = true) {
+    resources.invalidate(packageName, clearMaskCache = clearMaskCache)
     if (packageName == null) {
       materialIdentityGeneration.incrementAndGet()
       themeIdentityCache.clear()

@@ -542,6 +542,7 @@ internal object PerfectNightScene {
     f[0] = 1.0
     val invW = 2.0 / max(1, p.width - 1)
     val invH = 2.0 / max(1, p.height - 1)
+    var minR = 255; var maxR = 0; var minG = 255; var maxG = 0; var minB = 255; var maxB = 0
     for (k in 0 until count) {
       if (k % 1024 == 0) check()
       val i = queue[k]
@@ -549,9 +550,13 @@ internal object PerfectNightScene {
       val v = (i / p.width) * invH - 1.0
       f[1] = u; f[2] = v; f[3] = u * u; f[4] = u * v; f[5] = v * v
       val px = p.pixels[i]
-      val rVal = (px ushr 16 and 255).toDouble()
-      val gVal = (px ushr 8 and 255).toDouble()
-      val bVal = (px and 255).toDouble()
+      val rInt = px ushr 16 and 255; val gInt = px ushr 8 and 255; val bInt = px and 255
+      if (rInt < minR) minR = rInt; if (rInt > maxR) maxR = rInt
+      if (gInt < minG) minG = gInt; if (gInt > maxG) maxG = gInt
+      if (bInt < minB) minB = bInt; if (bInt > maxB) maxB = bInt
+      val rVal = rInt.toDouble()
+      val gVal = gInt.toDouble()
+      val bVal = bInt.toDouble()
       for (row in 0 until 6) {
         val fr = f[row]
         for (col in row until 6) a[row][col] += fr * f[col]
@@ -580,6 +585,19 @@ internal object PerfectNightScene {
         val factor = m[r][col]
         if (factor == 0.0) continue
         for (j in col until 9) m[r][j] -= factor * m[col][j]
+      }
+    }
+    val mins = intArrayOf(minR, minG, minB)
+    val maxs = intArrayOf(maxR, maxG, maxB)
+    for (gy in -1..1) {
+      val v = gy * 0.5
+      for (gx in -1..1) {
+        val u = gx * 0.5
+        for (ch in 0..2) {
+          val pVal = m[0][6 + ch] + m[1][6 + ch] * u + m[2][6 + ch] * v +
+            m[3][6 + ch] * u * u + m[4][6 + ch] * u * v + m[5][6 + ch] * v * v
+          if (pVal < mins[ch] - 48.0 || pVal > maxs[ch] + 48.0) return null
+        }
       }
     }
     return QuadraticPlane(

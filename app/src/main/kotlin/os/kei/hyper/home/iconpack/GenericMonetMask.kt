@@ -118,8 +118,12 @@ internal object GenericMonetMask {
       return IntArray(pixels.size) { effectivePlate[it] or 0xffffff }
     }
     // Floating shaped icons (e.g. circles, padlocks, folders, shields on transparent canvas)
-    // graze the outer band slightly yet have no rectangular plate; extract internal details directly.
+    // graze the outer band slightly yet have no rectangular plate.
     if (transparent * 5 > pixels.size && borderCount * 10 < pixels.size) {
+      // First check whether the shaped object is a uniform colored plate enclosing a higher-contrast
+      // inner mark (e.g. Pixel circular icons or Material circle/folder badges): extract the inner
+      // glyph cleanly instead of inverting the entire disk into solid foreground.
+      extractFloatingPlateMark(pixels, size, effectivePlate, check)?.let { return it }
       layeredForeground(pixels, composite = null, plate = IntArray(pixels.size) { -1 }, size = size, check = check)
         ?.let { return clipToPlate(it, effectivePlate) }
     }
@@ -173,8 +177,8 @@ internal object GenericMonetMask {
         ((contrasts[i] - floor) * 255 / (peak - floor)).coerceIn(0, 255)
       extracted[i] = (alpha shl 24) or (pixels[i] and 0xffffff)
     }
-    if (usedSmooth || isMultiColorArtwork(extracted)) {
-      layeredForeground(extracted, pixels, effectivePlate, size, check)?.let { return it }
+    if (isMultiColorArtwork(extracted)) {
+      layeredForeground(extracted, if (usedSmooth) null else pixels, effectivePlate, size, check)?.let { return it }
     }
     var interior = 0
     var solid = 0
@@ -191,6 +195,79 @@ internal object GenericMonetMask {
     }
     if (solid * 100 > interior * 92 && clear * 100 < interior * 4) return null
     return extracted
+  }
+
+  private fun extractFloatingPlateMark(
+    pixels: IntArray, size: Int, plate: IntArray, check: () -> Unit,
+  ): IntArray? {
+    val ringBucket = IntArray(4096)
+    var ringCount = 0
+    var opaqueCount = 0
+    for (y in 0 until size) {
+      check()
+      for (x in 0 until size) {
+        val i = y * size + x
+        val c = pixels[i]
+        if (c ushr 24 < 224) continue
+        opaqueCount++
+        val onRim = x == 0 || x == size - 1 || y == 0 || y == size - 1 ||
+          pixels[i - 1] ushr 24 < 224 || pixels[i + 1] ushr 24 < 224 ||
+          pixels[i - size] ushr 24 < 224 || pixels[i + size] ushr 24 < 224
+        if (onRim) {
+          val b = ((c ushr 20 and 15) shl 8) or ((c ushr 12 and 15) shl 4) or (c ushr 4 and 15)
+          ringBucket[b]++
+          ringCount++
+        }
+      }
+    }
+    if (ringCount < 16 || opaqueCount < 32) return null
+    val dominant = ringBucket.indices.maxBy { ringBucket[it] }
+    val br = (dominant ushr 8 and 15) * 17
+    val bg = (dominant ushr 4 and 15) * 17
+    val bb = (dominant and 15) * 17
+    var ringUniform = 0
+    val contrasts = IntArray(pixels.size)
+    val histogram = IntArray(256)
+    var markCount = 0
+    for (y in 0 until size) {
+      check()
+      for (x in 0 until size) {
+        val i = y * size + x
+        val c = pixels[i]
+        if (c ushr 24 < 32) continue
+        val d = distance(c, br, bg, bb)
+        contrasts[i] = d
+        histogram[d]++
+        if (d >= 36 && c ushr 24 >= 192) markCount++
+        if (c ushr 24 >= 224 && d <= 28) {
+          val onRim = x == 0 || x == size - 1 || y == 0 || y == size - 1 ||
+            pixels[i - 1] ushr 24 < 224 || pixels[i + 1] ushr 24 < 224 ||
+            pixels[i - size] ushr 24 < 224 || pixels[i + size] ushr 24 < 224
+          if (onRim) ringUniform++
+        }
+      }
+    }
+    // Require a mostly uniform outer ring enclosing a crisp inner mark (1%..55% of opaque body).
+    if (ringUniform * 100 < ringCount * 72) return null
+    if (markCount * 100 < opaqueCount || markCount * 100 > opaqueCount * 55) return null
+    var remaining = (24..255).sumOf { histogram[it] } / 50
+    var peak = 255
+    while (peak > 0 && remaining >= histogram[peak]) remaining -= histogram[peak--]
+    if (peak < 36) return null
+    val floor = 20
+    if (peak <= floor) return null
+    val extracted = IntArray(pixels.size) { i ->
+      val a = pixels[i] ushr 24
+      val alpha = if (a < 32) 0 else ((contrasts[i] - floor) * 255 / (peak - floor)).coerceIn(0, 255)
+      (alpha shl 24) or (pixels[i] and 0xffffff)
+    }
+    if (isMultiColorArtwork(extracted)) {
+      layeredForeground(extracted, null, plate, size, check)?.let { return it }
+    }
+    return IntArray(pixels.size) { i ->
+      val a = minOf(plate[i] ushr 24, extracted[i] ushr 24)
+      (a shl 24) or 0x00ffffff
+    }
   }
 
   private fun clipToPlate(mask: IntArray, plate: IntArray): IntArray =
@@ -239,6 +316,7 @@ internal object GenericMonetMask {
     val rhs = Array(6) { DoubleArray(3) }
     val f = DoubleArray(6)
     f[0] = 1.0
+    var minR = 255; var maxR = 0; var minG = 255; var maxG = 0; var minB = 255; var maxB = 0
     for (k in 0 until count) {
       if (k % 1024 == 0) check()
       val i = queue[k]
@@ -246,9 +324,13 @@ internal object GenericMonetMask {
       val v = coord[i / side] * scale - 1.0
       f[1] = u; f[2] = v; f[3] = u * u; f[4] = u * v; f[5] = v * v
       val px = sample[i]
-      val rVal = (px ushr 16 and 255).toDouble()
-      val gVal = (px ushr 8 and 255).toDouble()
-      val bVal = (px and 255).toDouble()
+      val rInt = px ushr 16 and 255; val gInt = px ushr 8 and 255; val bInt = px and 255
+      if (rInt < minR) minR = rInt; if (rInt > maxR) maxR = rInt
+      if (gInt < minG) minG = gInt; if (gInt > maxG) maxG = gInt
+      if (bInt < minB) minB = bInt; if (bInt > maxB) maxB = bInt
+      val rVal = rInt.toDouble()
+      val gVal = gInt.toDouble()
+      val bVal = bInt.toDouble()
       for (row in 0 until 6) {
         val fr = f[row]
         for (col in row until 6) a[row][col] += fr * f[col]
@@ -258,8 +340,25 @@ internal object GenericMonetMask {
       }
     }
     for (row in 0 until 6) for (col in 0 until row) a[row][col] = a[col][row]
-    // Try full 6-term quadratic fit; fall back to 3-term linear fit if rank-deficient.
-    val coefs = solveLinearSystem(a, rhs, 6) ?: solveLinearSystem(a, rhs, 3)?.let { lin ->
+    // Try full 6-term quadratic fit if center extrapolation stays bounded; otherwise fall back to linear.
+    fun withinBounds(coefs: Array<DoubleArray>): Boolean {
+      val mins = intArrayOf(minR, minG, minB)
+      val maxs = intArrayOf(maxR, maxG, maxB)
+      for (gy in -1..1) {
+        val v = gy * 0.5
+        for (gx in -1..1) {
+          val u = gx * 0.5
+          for (ch in 0..2) {
+            val c = coefs[ch]
+            val p = c[0] + c[1] * u + c[2] * v + c[3] * u * u + c[4] * u * v + c[5] * v * v
+            if (p < mins[ch] - 48.0 || p > maxs[ch] + 48.0) return false
+          }
+        }
+      }
+      return true
+    }
+    val quad = solveLinearSystem(a, rhs, 6)?.takeIf(::withinBounds)
+    val coefs = quad ?: solveLinearSystem(a, rhs, 3)?.let { lin ->
       Array(3) { ch -> DoubleArray(6) { j -> if (j < 3) lin[ch][j] else 0.0 } }
     } ?: return null
     return SmoothPlate(QuadChannel(coefs[0]), QuadChannel(coefs[1]), QuadChannel(coefs[2]), scale)

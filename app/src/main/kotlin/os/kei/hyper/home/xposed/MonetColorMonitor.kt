@@ -35,6 +35,75 @@ import os.kei.hyper.home.data.ThemeEffectsPreferences
 import os.kei.hyper.home.status.IconRefreshReceipt
 import os.kei.hyper.home.status.RuntimeStatusProtocol
 
+internal class MonetSyncQueue {
+  enum class Change { KEEP, POST, PROMOTE }
+  private var queuedImmediate: Boolean? = null
+
+  fun request(immediate: Boolean): Change {
+    val queued = queuedImmediate
+    if (queued == true || queued == false && !immediate) return Change.KEEP
+    queuedImmediate = immediate
+    return if (queued == null) Change.POST else Change.PROMOTE
+  }
+
+  fun started() { queuedImmediate = null }
+}
+
+internal class LauncherReadyQueue {
+  private var queued = false
+  private var running = false
+  private var pendingResync = false
+  private var followUp = false
+
+  @Synchronized fun enqueue(needsResync: Boolean): Boolean {
+    pendingResync = pendingResync || needsResync
+    if (running) followUp = true
+    if (running || queued) return false
+    queued = true
+    return true
+  }
+
+  @Synchronized fun begin(): Boolean {
+    queued = false
+    running = true
+    return pendingResync.also { pendingResync = false }
+  }
+
+  @Synchronized fun finish(): Boolean {
+    running = false
+    queued = followUp
+    followUp = false
+    return queued
+  }
+}
+
+// Handler-confined. A reconnect epoch is not evidence that the launcher process changed.
+internal class LauncherReadyBackoff {
+  private var backoffProcess: NativeMonetProcessIdentity? = null
+  private var backoffStep = 0
+  private var backoffUntilElapsed = 0L
+
+  fun remaining(process: NativeMonetProcessIdentity, now: Long): Long {
+    if (process != backoffProcess) reset()
+    return (backoffUntilElapsed - now).coerceAtLeast(0L)
+  }
+
+  fun failed(process: NativeMonetProcessIdentity, now: Long) {
+    if (remaining(process, now) > 0) return
+    backoffProcess = process
+    backoffUntilElapsed = now + (250L shl backoffStep)
+    backoffStep = (backoffStep + 1).coerceAtMost(3)
+  }
+
+  fun reset() {
+    backoffProcess = null
+    backoffStep = 0
+    backoffUntilElapsed = 0L
+  }
+}
+
+private data class MaterialSyncOutcome(val transportFailed: Boolean = false, val observedGreeting: Boolean = false)
+
 internal fun needsPolicyHeartbeat(
   profileVersion: Int?, monetPendingRetry: Boolean, preferencesConnected: Boolean, materialsDirty: Boolean,
 ): Boolean = profileVersion != 2 || monetPendingRetry || !preferencesConnected || materialsDirty
@@ -191,10 +260,10 @@ internal class MonetColorMonitor(
       if (statusDiagnostics.getAndIncrement() < 16) onStatusDiagnostic(message)
     }
     private val statusListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-      if (key == null || key == RuntimeStatusProtocol.REQUEST_ID) {
-        statusDiagnostic("request notification")
-      }
-      requestStatus()
+      if (closed) return@OnSharedPreferenceChangeListener
+      val requestIdChanged = key == null || key == RuntimeStatusProtocol.REQUEST_ID
+      if (requestIdChanged) statusDiagnostic("request notification")
+      if (requestIdChanged || key == RuntimeStatusProtocol.REQUEST_STARTED) requestStatus()
     }
     private val changes = MaterialChanges(Material::class.java)
     private val collectChanges = Runnable {
@@ -303,6 +372,8 @@ internal class MonetColorMonitor(
 
     private fun observeGreeting(greeting: NativeMonetGreeting?): Boolean {
       if (greeting == null) return false
+      readyBackoff.reset()
+      handler.removeCallbacks(retryReady)
       if (greeting.process != lastObservedCapabilitiesProcess) {
         lastObservedCapabilitiesProcess = greeting.process
         lastObservedCapabilities = greeting.capabilities
@@ -332,9 +403,9 @@ internal class MonetColorMonitor(
 
     private val synchronizeMaterials = Runnable { syncDirtyMaterials() }
 
-    private fun syncDirtyMaterials(observedProcess: NativeMonetProcessIdentity? = null) {
+    private fun syncDirtyMaterials(): MaterialSyncOutcome {
       val canRun = synchronized(this@Watch) {
-        if (closed || monitorStopped) return
+        if (closed || monitorStopped) return MaterialSyncOutcome()
         synchronizer.start()
       }
       if (!canRun) {
@@ -342,29 +413,21 @@ internal class MonetColorMonitor(
           handler.removeCallbacks(synchronizeMaterials)
           handler.postDelayed(synchronizeMaterials, 1_000L)
         }
-        return
+        return MaterialSyncOutcome()
       }
       ensureBrokerStarted(context)
-      if (reconcileChannel(NativeMonetSocketBroker.latestChannelState())) request(immediate = true)
+      val resync = reconcileChannel(NativeMonetSocketBroker.latestChannelState())
       if (connectMaterialPreferences()) dirtyMaterials.addAll(Material.entries)
-      val activeProcess = observedProcess ?: NativeMonetSocketBroker.latestProcess()
+      val activeProcess = NativeMonetSocketBroker.latestProcess()
       if (activeProcess != null && activeProcess != lastFullMaterialSyncProcess) {
         dirtyMaterials.addAll(Material.entries)
       }
+      var observedGreeting = false
       var transportFailed = false
       for (channel in Material.entries) {
         if (closed) break
         if (channel !in dirtyMaterials) continue
         try {
-          if (transportFailed) {
-            if (channel == Material.THEME) {
-              // Still reconcile theme auto-enable preference without blocking on native I/O.
-              val _ = synchronizer.synchronizeThemeMaterials(
-                context, materialPreferences, { !closed }, skipNative = true,
-              )
-            }
-            continue
-          }
           val exchangesBefore = synchronizer.exchangeCount
           val changed = when (channel) {
             Material.BG_PRIORITY -> synchronizer.synchronizeBgThreadPriority(context, materialPreferences) { !closed }
@@ -388,10 +451,12 @@ internal class MonetColorMonitor(
             Material.THEME -> synchronizer.synchronizeThemeMaterials(context, materialPreferences, { !closed })
           }
           if (synchronizer.exchangeCount != exchangesBefore) {
-            observeGreeting(synchronizer.lastGreeting)
+            val greeting = synchronizer.lastGreeting
+            observedGreeting = observedGreeting || greeting != null
+            observeGreeting(greeting)
             if (synchronizer.lastExchangeNeedsRetry) {
               transportFailed = true
-              continue
+              break
             }
           }
           dirtyMaterials.remove(channel)
@@ -414,26 +479,31 @@ internal class MonetColorMonitor(
           if (!closed) onFailure(failure)
         }
       }
-      val syncedProcess = observedProcess ?: NativeMonetSocketBroker.latestProcess()
+      val syncedProcess = NativeMonetSocketBroker.latestProcess()
       if (!transportFailed && !closed && dirtyMaterials.isEmpty() && syncedProcess != null &&
         (activeProcess == null || syncedProcess == activeProcess)
       ) {
         lastFullMaterialSyncProcess = syncedProcess
       }
+      if (resync && !transportFailed) request(immediate = true)
       if (!shouldScheduleHeartbeat()) handler.removeCallbacks(heartbeat)
       else if (!closed && dirtyMaterials.isNotEmpty() && !handler.hasCallbacks(heartbeat)) {
         handler.postDelayed(heartbeat, HEARTBEAT_MS)
       }
+      return MaterialSyncOutcome(transportFailed, observedGreeting)
     }
 
+    private val statusQueued = AtomicBoolean()
+
     private fun requestStatus() {
-      if (closed) return
-      handler.removeCallbacks(checkStatus)
-      handler.postDelayed(checkStatus, 100L)
+      // Allow one RemotePreferences batch to settle without sliding the deadline.
+      if (!closed && statusQueued.compareAndSet(false, true)) handler.postDelayed(checkStatus, 25L)
     }
 
     private val checkStatus = Runnable {
       if (closed) return@Runnable
+      statusQueued.set(false)
+      var syncObservedLauncher = false
       try {
         val request = RuntimeStatusProtocol.readRequest(runtimePreferences) ?: run {
           statusDiagnostic("request missing fields=" + runtimePreferences?.all?.mapValues { it.value?.javaClass?.simpleName })
@@ -463,12 +533,8 @@ internal class MonetColorMonitor(
               if (channel?.profileVersion == 1 &&
                 synchronizer.hasExpiredV1Leases(observed, request.userId, SystemClock.elapsedRealtime())
               ) dirtyMaterials.addAll(Material.entries)
-              changes.drainTo(dirtyMaterials)
-              if (observed != lastFullMaterialSyncProcess || dirtyMaterials.isNotEmpty()) {
-                handler.removeCallbacks(synchronizeMaterials)
-                handler.removeCallbacks(collectChanges)
-                syncDirtyMaterials(observedProcess = observed)
-              }
+              if (observed != lastFullMaterialSyncProcess) dirtyMaterials.addAll(Material.entries)
+              syncObservedLauncher = dirtyMaterials.isNotEmpty()
             }
           },
         )
@@ -478,10 +544,14 @@ internal class MonetColorMonitor(
         }
       } catch (failure: Exception) {
         if (!closed) onFailure(failure)
+      } finally {
+        if (syncObservedLauncher && !closed) scheduleMaterialSync()
       }
     }
 
+    private val syncQueue = MonetSyncQueue()
     private val synchronize = Runnable {
+      synchronized(this@Watch) { syncQueue.started() }
       if (closed) return@Runnable
       try {
         connectStatusPreferences()
@@ -513,12 +583,18 @@ internal class MonetColorMonitor(
           val channel = NativeMonetSocketBroker.latestChannelState()
           reconcileChannel(channel)
           if (channel == null || channel.profileVersion == 1) dirtyMaterials.addAll(Material.entries)
-          if (dirtyMaterials.isNotEmpty()) syncDirtyMaterials()
+          val prePass = if (dirtyMaterials.isNotEmpty()) syncDirtyMaterials() else MaterialSyncOutcome()
+          val before = synchronizer.exchangeCount
+          val wallpaperChanged = wallpaperDirty.getAndSet(false)
           val result = synchronizer.synchronize(
-            context, observer, actionPreferences, wallpaperDirty.getAndSet(false),
+            context, observer, actionPreferences, wallpaperChanged,
+            transportUnavailable = prePass.transportFailed && !prePass.observedGreeting,
           ) { !closed }
-          val monetAdded = observeGreeting(synchronizer.lastGreeting)
-          if (dirtyMaterials.isNotEmpty()) syncDirtyMaterials()
+          if (wallpaperChanged && result is MonetColorSynchronizer.SynchronizationResult.NativeUnavailable) {
+            wallpaperDirty.set(true)
+          }
+          val monetAdded = before != synchronizer.exchangeCount && observeGreeting(synchronizer.lastGreeting)
+          if (!prePass.transportFailed && dirtyMaterials.isNotEmpty()) syncDirtyMaterials()
           onResult(result)
           val openMiuiHomeActive = result is MonetColorSynchronizer.SynchronizationResult.NativeUnavailable &&
             runCatching {
@@ -571,32 +647,66 @@ internal class MonetColorMonitor(
       return true
     }
 
+    private val readyQueue = LauncherReadyQueue()
+    private val readyBackoff = LauncherReadyBackoff()
+    private var deferredResync = false
+    private val retryReady = Runnable {
+      if (!closed && NativeMonetSocketBroker.hasPendingChannel()) onLauncherChannelReady(false)
+    }
+
     fun onLauncherChannelReady(needsResync: Boolean) {
-      if (closed) return
-      handler.post {
-        if (closed) return@post
-        val channel = NativeMonetSocketBroker.latestChannelState() ?: return@post
-        val resync = reconcileChannel(channel)
-        if (dirtyMaterials.isNotEmpty()) syncDirtyMaterials()
-        if (!closed && channel.profileVersion == 2 && NativeMonetSocketBroker.hasPendingChannel(channel.process)) {
-          val canAdopt = synchronized(this@Watch) {
-            if (closed || monitorStopped) return@post
-            synchronizer.start()
-          }
-          if (canAdopt) {
-            val adopted = synchronizer.adoptPendingChannel(context) { !closed }
-            observeGreeting(synchronizer.lastGreeting)
-            if (dirtyMaterials.isNotEmpty()) syncDirtyMaterials()
-            if (!adopted && NativeMonetSocketBroker.hasPendingChannel(channel.process) && !handler.hasCallbacks(heartbeat)) {
-              handler.postDelayed(heartbeat, 1_000L)
-            }
-          } else if (!handler.hasCallbacks(heartbeat)) {
-            handler.postDelayed(heartbeat, 1_000L)
-          }
+      if (!closed && readyQueue.enqueue(needsResync)) handler.post(handleLauncherChannelReady)
+    }
+
+    private val handleLauncherChannelReady: Runnable = object : Runnable {
+      override fun run() {
+        val needsResync = readyQueue.begin()
+        try {
+          if (!closed) processLauncherChannel(needsResync)
+        } finally {
+          if (readyQueue.finish() && !closed) handler.post(this)
         }
-        if (resync || needsResync || monetPendingRetry) request(immediate = true)
       }
     }
+
+    private fun processLauncherChannel(needsResync: Boolean) {
+      val channel = NativeMonetSocketBroker.latestChannelState() ?: return
+      deferredResync = deferredResync || needsResync
+      if (readyBackoff.remaining(channel.process, SystemClock.elapsedRealtime()) > 0) return
+      handler.removeCallbacks(retryReady)
+      val resync = reconcileChannel(channel) || deferredResync
+      deferredResync = false
+      var outcome = if (dirtyMaterials.isNotEmpty()) syncDirtyMaterials() else MaterialSyncOutcome()
+      if (!outcome.transportFailed && channel.profileVersion == 2 &&
+        NativeMonetSocketBroker.hasPendingChannel(channel.process)
+      ) {
+        val canAdopt = synchronized(this@Watch) {
+          if (closed || monitorStopped) return
+          synchronizer.start()
+        }
+        val before = synchronizer.exchangeCount
+        val adopted = canAdopt && synchronizer.adoptPendingChannel(context) { !closed }
+        val greeting = if (before != synchronizer.exchangeCount) synchronizer.lastGreeting else null
+        observeGreeting(greeting)
+        val second = if (adopted && dirtyMaterials.isNotEmpty()) syncDirtyMaterials() else MaterialSyncOutcome()
+        outcome = MaterialSyncOutcome(
+          !adopted || second.transportFailed, outcome.observedGreeting || greeting != null || second.observedGreeting,
+        )
+      }
+      if (closed) return
+      if (outcome.transportFailed) {
+        deferredResync = resync
+        if (!outcome.observedGreeting) {
+          val now = SystemClock.elapsedRealtime()
+          readyBackoff.failed(channel.process, now)
+          handler.postDelayed(retryReady, readyBackoff.remaining(channel.process, now))
+        }
+        if (!handler.hasCallbacks(heartbeat)) handler.postDelayed(heartbeat, HEARTBEAT_MS)
+        return
+      }
+      if (resync) request(immediate = true)
+    }
+
     private val observer by lazy {
       object : ContentObserver(handler) {
         override fun onChange(selfChange: Boolean, uri: Uri?) = request()
@@ -756,9 +866,13 @@ internal class MonetColorMonitor(
       }
     }
 
-    fun request(immediate: Boolean = false) {
+    @Synchronized fun request(immediate: Boolean = false) {
       if (closed) return
-      handler.removeCallbacks(synchronize)
+      when (syncQueue.request(immediate)) {
+        MonetSyncQueue.Change.KEEP -> return
+        MonetSyncQueue.Change.PROMOTE -> handler.removeCallbacks(synchronize)
+        MonetSyncQueue.Change.POST -> Unit
+      }
       handler.removeCallbacks(heartbeat)
       if (immediate) handler.post(synchronize) else handler.postDelayed(synchronize, DEBOUNCE_MS)
     }

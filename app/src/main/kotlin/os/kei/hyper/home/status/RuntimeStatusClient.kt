@@ -19,7 +19,7 @@ internal object RuntimeStatusProtocol {
   const val GROUP = "runtime_status"
   const val REQUEST_ID = "request_id"
   private const val REQUEST_USER = "request_user"
-  private const val REQUEST_STARTED = "request_started"
+  const val REQUEST_STARTED = "request_started"
   private const val REQUEST_THEME = "request_theme"
   private const val DESKTOP_ACTION = "desktop_action"
   // Serialize writes to the shared RemotePreferences mailbox so concurrent status and

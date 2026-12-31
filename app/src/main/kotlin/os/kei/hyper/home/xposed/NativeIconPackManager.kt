@@ -82,14 +82,18 @@ internal object NativeIconPackManager {
   fun identity(context: Context): Identity? = try {
     asSystemWorker {
       repeat(2) {
+        checkInterrupted()
         val before = readIdentityRow(context)
         val provider = Uri.parse(PROVIDER_URI)
+        checkInterrupted()
         val title = context.contentResolver.call(provider, "getUsingIconInfo", null, null)
           ?.getString("iconTitle")
+        checkInterrupted()
         val defaults = context.contentResolver.call(provider, "isDefaultIcon", null, null)
           ?: return@asSystemWorker null
         if (!defaults.containsKey("defaultIcon")) return@asSystemWorker null
         val componentId = NativeIconComponentIdentity.fromProvider(before[2], before[3])
+        checkInterrupted()
         if (before == readIdentityRow(context)) {
           return@asSystemWorker Identity(title.nonBlank() ?: before[1], componentId,
             defaults.getBoolean("defaultIcon"), before[3])
@@ -561,7 +565,7 @@ internal object NativeIconPackManager {
     if (selectionNames.isEmpty() || selectionNames.size > 16_384) null
     else asSystemWorker {
       ThemePcBridge.verifyInstalledContract(context)
-      ThemePcBridge.withNativeImporter(context) { pc ->
+      ThemePcBridge.withNativeImporter(context, bindTimeoutMs = 2_000L, retry = false) { pc ->
         ThemePcBridge.grantTransactOrNull(
           binder = pc,
           code = ThemeIconImportRuntime.OPEN_APPEARANCE_PRIMARY,

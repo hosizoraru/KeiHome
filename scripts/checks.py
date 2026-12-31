@@ -280,7 +280,7 @@ GROUPS = {
         "MonetActionTest", "MonetSchemesTest", "MonetCustomizationTest",
         "MonetColorPolicyTest", "MonetRuntimePolicyTest", "MonetPreservedSelectionTest",
         "GeneratedPalettePublicationTest",
-        "LauncherGlassLeaseTest", "NativeMonetClientTest", "NativeMonetSocketBrokerTest",
+        "LauncherGlassLeaseTest", "MonetMonitorSchedulingTest", "NativeMonetClientTest", "NativeMonetSocketBrokerTest",
         "GenericMonetMaskTest", "MonetPackPipelineTest")),
     "release-jvm": ("jvm", "Full JVM suite; opt in for broad changes or releases", ()),
 }

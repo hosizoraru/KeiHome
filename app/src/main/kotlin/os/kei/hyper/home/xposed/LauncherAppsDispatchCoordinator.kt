@@ -177,14 +177,14 @@ internal class LauncherAppsDispatchCoordinator(
     }
   }
 
-  fun recordActiveLauncher(target: NativeMonetLauncherIdentity?) {
-    if (target != null) {
-      activeLaunchers[target.userId] = ResolvedSystemLauncher(
-        packageName = target.packageName,
-        appId = target.uid % PER_USER_RANGE,
-        isOpenMiuiHome = false,
-      )
-    }
+  fun recordActiveLauncher(target: NativeMonetLauncherIdentity?): Boolean {
+    if (target == null) return false
+    val launcher = ResolvedSystemLauncher(
+      packageName = target.packageName,
+      appId = target.uid % PER_USER_RANGE,
+      isOpenMiuiHome = false,
+    )
+    return activeLaunchers.put(target.userId, launcher) != launcher
   }
 
   private fun refreshLauncherNow() {

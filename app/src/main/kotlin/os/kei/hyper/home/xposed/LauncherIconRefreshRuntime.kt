@@ -114,8 +114,9 @@ internal class LauncherIconRefreshRuntime(
           }
 
           override fun onLauncherChannelReady(needsResync: Boolean) {
-            dispatcher.recordActiveLauncher(NativeMonetSocketBroker.latestChannelState()?.target)
-            dispatcher.refreshLauncher()
+            if (dispatcher.recordActiveLauncher(NativeMonetSocketBroker.latestChannelState()?.target)) {
+              dispatcher.refreshLauncher()
+            }
             receiverHost.monetColorMonitor.onLauncherChannelReady(needsResync)
           }
 

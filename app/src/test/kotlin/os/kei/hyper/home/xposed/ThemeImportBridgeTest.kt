@@ -291,7 +291,8 @@ class ThemeImportBridgeTest {
       deleteOnExit()
       writeBytes(byteArrayOf(0x50, 0x4B, 0x05, 0x06))
     }
-    val cache = ActiveThemeIdentityCache(ActiveIconTheme(activeIcons = active))
+    var now = 0L
+    val cache = ActiveThemeIdentityCache(ActiveIconTheme(activeIcons = active)) { now }
     var lookups = 0
     val first = NativeIconPackManager.Identity("Apple", "local-1", default = false, hash = "h1")
     val second = NativeIconPackManager.Identity("Apple 2", "local-2", default = false, hash = "h2")
@@ -309,21 +310,31 @@ class ThemeImportBridgeTest {
     assertEquals(first, cache.resolve(userId = 0, generation = 2L) { lookups++; first })
     assertEquals(3, lookups)
 
-    // Missing archive bypasses file caching cleanly.
+    // Missing is a distinct cache key. Failed lookups cool down before retrying.
     assertTrue(active.delete())
     assertEquals(null, cache.resolve(userId = 0, generation = 2L) { lookups++; null })
+    assertEquals(null, cache.resolve(0, 2L) { error("cooldown") })
     assertEquals(4, lookups)
+    now += 15_000L
+    val default = first.copy(default = true)
+    assertEquals(default, cache.resolve(0, 2L) { default })
+    assertEquals(default, cache.resolve(0, 2L) { error("missing stamp cache") })
+    assertEquals(default, cache.peek(0, 2L))
+    assertEquals(null, cache.peek(1, 2L))
+    assertEquals(null, cache.peek(0, 3L))
   }
 
-  @Test fun appearancePrimaryResolverDoesNotCacheUnavailableAndClearResetsSameStampCache() {
+  @Test fun appearancePrimaryResolverCoolsDownUnavailableAndClearResetsSameStampCache() {
     val active = java.io.File.createTempFile("keihome-appearance-resolver-", ".zip").apply {
       deleteOnExit()
       writeBytes(byteArrayOf(0x50, 0x4B, 0x05, 0x06))
     }
     var hasVariants = true
+    var now = 0L
     val resolver = AppearancePrimaryResolver(
       iconTheme = ActiveIconTheme(activeIcons = active),
       hasAppearanceVariants = { hasVariants },
+      now = { now },
     )
     var lookups = 0
     val known = ThemeAppearanceVariants.ActiveAppearanceStatus(
@@ -333,8 +344,11 @@ class ThemeImportBridgeTest {
       appliedAtMillis = 1_700_000_000_000L,
     )
 
-    // Unavailable must never be negatively cached for the archive stamp.
+    // A failure is temporary and never substitutes for a known appearance.
     assertEquals(null, resolver.resolveStatus { lookups++; NativeIconPackManager.AppearancePrimaryQueryResult.Unavailable })
+    now += 14_999L
+    assertEquals(null, resolver.resolveStatus { error("cooldown") })
+    now++
     assertEquals(known, resolver.resolveStatus { lookups++; NativeIconPackManager.AppearancePrimaryQueryResult.Known(known) })
     assertEquals(2, lookups)
 
@@ -355,6 +369,13 @@ class ThemeImportBridgeTest {
     val updated = known.copy(mode = os.kei.hyper.home.status.SystemIconThemeReport.StaticAppearanceMode.DARK)
     assertEquals(updated, resolver.resolveStatus { lookups++; NativeIconPackManager.AppearancePrimaryQueryResult.Known(updated) })
     assertEquals(4, lookups)
+    assertEquals(known, resolver.resolveStatus(1, 2) { NativeIconPackManager.AppearancePrimaryQueryResult.Known(known) })
+    assertEquals(known, resolver.peek(1, 2))
+    assertEquals(null, resolver.peek(0, 2))
+    assertEquals(null, resolver.peek(1, 3))
+    assertTrue(active.delete())
+    assertEquals(null, resolver.peek(1, 2))
+    assertEquals(null, resolver.resolveStatus(1, 2) { error("missing archive must not query Themes") })
   }
 
   @Test fun aPresentPcServiceAlwaysLocksTheCnFamily() {

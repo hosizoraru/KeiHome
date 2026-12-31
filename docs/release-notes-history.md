@@ -223,3 +223,35 @@ CI hardening (consolidated native C++, Python, JVM, and `androidTest` suites
 with zero test compiler warnings, reusable `_verify.yml` running `native-host`
 ASan+UBSan and `release-notes-catalog`, and failure JUnit/Lint report uploads).
 See [Home 1383 compatibility](launcher-1383-compatibility.md).
+
+## 1.25.0
+
+The 1.25.0 notes cover `v1.24.0..v1.25.0`.
+The three localized entries cover `OpenMiuiHome` rebootless dual-slot hot
+switching and engine-aware desktop controls (with automatic Dark Monet
+protection, targeted `THEME_CHANGED` refreshes, staged progress UI,
+`8.01.03.1675` `rc1`/`open-23.1` VCS revision extraction from
+`META-INF/version-control-info.textproto`, privileged settings permission
+guards, and active-system-launcher fallback fixes), Semantic Dark v2 icon
+adaptation and the unified page-hoisted Light & Dark Icon sheet across all
+icon pack surfaces and Settings search alongside native `512`-entry Monet veto
+cap removal and custom-pack uncovered monochrome vector wrapping, Pad-style Dock
+`0–10` recent apps on Phones and Tablets, phone-only portrait/landscape Floating
+Dock trigger-zone customization (`B14`/`B15`), empty-recent spacing fallback,
+hidden Floating Dock idle guard (`B16–B19`), `HotseatLayer` folder-clipping fix,
+and full right-side Dock recent/split-pair dark dimming (`_activeTags`),
+offscreen MAML ticker idle park & wake guard restoring `LTPO 1 Hz` (with
+unpainted dirty `RepaintBoundary` hardening), HyperOS System Launcher `1675`,
+`OS4.0.100.4` built-in Home `1052`, and `0344` adaptation, theoretical POCO
+Launcher (`com.mi.android.globallauncher`, `0330`–`0346` / `1383`) support and
+dual-launcher / cross-region CN Launcher handling, Phone Themes `11.6.7.1`,
+Fold Themes (`80.8.4.0–81.0.3.0`, `DexKit v4` + `HostContract`), Pad Themes
+(`91.0.7.0-HD–91.3.2.0-HD`), Global Themes (`3.4.x`), and Pad SecurityCenter
+`14.2.2.pad` adaptation, AI HD icon (Taiyi) deoptimize & stale worker fixes,
+Soft glass gesture handle async `xposed.log` mirroring and third-party
+coexistence guidance, v2 connection-scoped native policy leases, SystemUI and
+`system_server` runtime overhead reduction with page-batched CAS GOT patching,
+MIUIX `beb68883` snapshot migration with aligned press feedback, shared
+dialog/sheet button truncation fixes (`Os4DialogButton`, `TextMeasurer`
+auto-stacking, `Os4DialogActionGrid`), the magazine-style Markdown release notes
+overhaul, and dependency alignment.

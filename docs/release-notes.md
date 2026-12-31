@@ -79,7 +79,7 @@ reminder guides users to force-stop and reopen System Launcher once (with a
 direct shortcut to Launcher app info) and fall back to rebooting the device only
 if the new native build still does not load. Releases with native library
 updates (including `1.11.0`, `1.13.0`, `1.14.0`, `1.18.0`, `1.19.0`, `1.20.0`,
-`1.21.0`, `1.22.0`, `1.23.0`, `1.24.0`, and `1.25.0`) enable `recommendSystemRestart = true`.
+`1.21.0`, `1.22.0`, `1.23.0`, `1.24.0`, `1.25.0`, and `1.25.1`) enable `recommendSystemRestart = true`.
 First activation independently requires a full system restart after module
 enablement and scope authorization, followed by unlocking to the home screen.
 Finishing or skipping the guide and confirming version advice cannot satisfy
@@ -127,6 +127,20 @@ Home screen performance optimizations with diagnostics, and OS4 Glass rewrites
 across the Icon Packs status card, Release Notes, Onboarding Guide, Open-source
 Notices, and Contributors screens. Chinese, English and Japanese use matching
 version entries and feature groupings.
+
+The 1.25.1 entry covers the runtime status query architecture overhaul
+(immediate `CORE` readiness decoupled from background theme/snapshot enrichment
+on the existing retired `ImportWatch` worker with zero new threads and
+`Deflater.NO_COMPRESSION`, unified single-flight `RuntimeProbeCoordinator`,
+independent atomic `DesktopAppearance` slot routed to `LauncherControlMonitor`,
+strict `NO_SERVER_RECEIPT` binder-refresh scoping, `3 → 15 s` exponential retry
+backoff, 12 localized actionable diagnostics, generation-scoped `60 s` sticky
+broker fault retention, compact Runtime-sheet stage timings, and correlated App
+log summaries), `system_server` launcher-callback coalescing and slow
+`ThemeManager` cold-start guards, and native policy peer authentication before
+mode setup with Linux `4.14–4.17` `socketpair` `SO_PEERSEC` port-ROM
+compatibility (retaining strict fail-closed enforcement on kernels below `4.14`
+and `4.18+`).
 
 The 1.25.0 entry covers `OpenMiuiHome` rebootless dual-slot hot switching and
 engine-aware desktop controls (with automatic Dark Monet protection, targeted

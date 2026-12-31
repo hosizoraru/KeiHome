@@ -255,3 +255,22 @@ MIUIX `beb68883` snapshot migration with aligned press feedback, shared
 dialog/sheet button truncation fixes (`Os4DialogButton`, `TextMeasurer`
 auto-stacking, `Os4DialogActionGrid`), the magazine-style Markdown release notes
 overhaul, and dependency alignment.
+
+## 1.25.1
+
+The 1.25.1 notes cover `v1.25.0..v1.25.1`.
+The three localized entries cover the runtime status query architecture
+overhaul (immediate `CORE` readiness decoupled from asynchronous icon-theme and
+preview snapshot enrichment on the existing retired `ImportWatch` worker with
+zero new threads, import preemption, and `Deflater.NO_COMPRESSION`, unified
+single-flight `RuntimeProbeCoordinator`, independent atomic `DesktopAppearance`
+slot routed to `LauncherControlMonitor`, strict `NO_SERVER_RECEIPT` framework
+binder refresh scoping, `3 → 15 s` exponential retry backoff, 12 localized
+actionable root-cause diagnostics, generation-scoped `60 s` sticky broker fault
+retention, compact Runtime-sheet stage timings, and correlated App log
+summaries), `system_server` launcher-ready callback coalescing with bounded
+backoff, dirty material sync yielding, and slow `ThemeManager` cold-start
+guards, plus native policy peer authentication before session mode setup with
+verified Linux `4.14–4.17` `socketpair` `SO_PEERSEC` port-ROM compatibility
+while preserving strict fail-closed enforcement on kernels below `4.14` and
+`4.18+`.

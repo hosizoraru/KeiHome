@@ -12,14 +12,29 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 internal object RuntimeStatusInbox {
   const val AUTHORITY = "os.kei.hyper.home.runtime"
   const val REPORT_METHOD = "report"
-  private val latest = MutableStateFlow<RuntimeStatusReport?>(null)
-  private val pending = ConcurrentHashMap<String, CompletableDeferred<RuntimeStatusReport>>()
+  const val REPORT_THEME_METHOD = "report_theme"
+  const val REPORT_PREVIEW_METHOD = "report_preview"
+
+  class Pending(val request: RuntimeStatusRequest) {
+    val core = CompletableDeferred<RuntimeStatusUiState>()
+    val theme = CompletableDeferred<ThemeReceipt>()
+    val preview = CompletableDeferred<ThemeReceipt>()
+    @Volatile var expectsEnrichment = false
+    @Volatile var metadata: ThemeReceipt? = null
+      private set
+
+    @Synchronized fun acceptMetadata(receipt: ThemeReceipt): Boolean {
+      if (metadata != null) return false
+      metadata = receipt
+      return theme.complete(receipt)
+    }
+  }
+
+  private val pending = ConcurrentHashMap<String, Pending>()
   private val logLock = Any()
   private var lastLoggedSummary: String? = null
   private var lastLoggedThemeSummary: String? = null
@@ -28,28 +43,54 @@ internal object RuntimeStatusInbox {
     runCatching { android.system.Os.sysconf(android.system.OsConstants._SC_CLK_TCK) }
       .getOrDefault(100L).takeIf { it > 0L } ?: 100L
   }
-  val reports = latest.asStateFlow()
+  fun register(request: RuntimeStatusRequest) = Pending(request).also { pending[request.id] = it }
 
-  fun register(requestId: String): CompletableDeferred<RuntimeStatusReport> {
-    val deferred = CompletableDeferred<RuntimeStatusReport>()
-    pending[requestId] = deferred
-    return deferred
+  fun unregister(waiter: Pending) {
+    pending.remove(waiter.request.id, waiter)
   }
 
-  fun unregister(requestId: String, deferred: CompletableDeferred<RuntimeStatusReport>) {
-    pending.remove(requestId, deferred)
-  }
-
-  fun accept(raw: String?, context: Context? = null, retirement: String? = null): Boolean {
-    val decoded = RuntimeStatusReport.decode(raw) ?: return false
-    val report = if (retirement == null) decoded else decoded.copy(retirement = RetirementSnapshot.decode(retirement))
-    latest.value = report
-    pending[report.requestId]?.let { waiter ->
-      if (report.userId == Process.myUid() / 100_000 &&
-        report.isFresh(SystemClock.elapsedRealtime())) {
-        waiter.complete(report)
-      }
+  fun acceptEnrichment(method: String, raw: String?, extras: Bundle, context: Context?): Boolean {
+    val waiter = pending[extras.getString("id") ?: return false] ?: return false
+    val request = waiter.request
+    if (!waiter.expectsEnrichment || !waiter.core.isCompleted ||
+      request.userId != extras.getInt("user", -1) || !request.isEnrichmentPending(SystemClock.elapsedRealtime())
+    ) return false
+    val stages = RuntimeStatusTimings.decode(extras.getIntArray("timings"))
+    if (method == REPORT_THEME_METHOD) {
+      val theme = SystemIconThemeReport.decode(raw)?.takeIf { it.previewKey == null } ?: return false
+      val available = theme.source != SystemIconThemeReport.Source.UNAVAILABLE
+      val receipt = ThemeReceipt(theme,
+        if (available) EnrichmentStageState.READY else EnrichmentStageState.UNAVAILABLE,
+        if (available && theme.archivePath != null) EnrichmentStageState.LOADING else EnrichmentStageState.UNAVAILABLE,
+        stages?.themeMs ?: -1)
+      if (!waiter.acceptMetadata(receipt)) return false
+      if (context != null) logTheme(context, theme)
+      return true
     }
+    val metadata = waiter.metadata ?: return false
+    val theme = metadata.theme ?: return false
+    if (theme.revision != extras.getString("revision") || metadata.previewState != EnrichmentStageState.LOADING) return false
+    val key = if (extras.getBoolean("ok")) {
+      extras.getString("previewKey")?.takeIf { CurrentIconSnapshotCache.KEY.matches(it) } ?: return false
+    } else null
+    return waiter.preview.complete(metadata.copy(theme = theme.copy(previewKey = key),
+      previewState = if (key != null) EnrichmentStageState.READY else EnrichmentStageState.FAILED,
+      previewMs = stages?.previewMs ?: -1))
+  }
+
+  fun accept(raw: String?, context: Context? = null, retirement: String? = null,
+    extras: Bundle? = null, now: Long = SystemClock.elapsedRealtime()): Boolean {
+    val id = extras?.getString("id") ?: raw?.substringAfter('|')?.substringBefore('|') ?: return false
+    val waiter = pending[id] ?: return false
+    val decoded = RuntimeStatusReport.decode(raw)
+    if (decoded == null || !decoded.matches(waiter.request, now)) {
+      waiter.core.complete(RuntimeStatusUiState(clientFailure = ClientQueryFailure.REPORT_INVALID, readFailed = true))
+      return false
+    }
+    val report = decoded.copy(retirement = RetirementSnapshot.decode(retirement))
+    val diagnostics = RuntimeStatusDiagnostics.decode(extras, report.detail)
+    waiter.expectsEnrichment = waiter.request.includeIconTheme && waiter.request.progressive && diagnostics.supportsProgressive
+    if (!waiter.core.complete(RuntimeStatusUiState(report = report, diagnostics = diagnostics))) return false
     if (context != null) {
       val nativeStale = if (report.launcherStartTicks != null) {
         launcherNeedsRestartAfterUpdate(
@@ -69,17 +110,20 @@ internal object RuntimeStatusInbox {
           true
         }
       }, nativeStale = nativeStale)
-      report.iconTheme?.let { theme ->
-        logThemeChange(theme) { summary ->
-          if (configured == AppLogStore.Level.OFF || AppLogStore.Level.INFO.priority < configured.priority) false
-          else {
-            AppLogStore.record(context, AppLogStore.Level.INFO, summary)
-            true
-          }
-        }
-      }
+      report.iconTheme?.let { logTheme(context, it) }
     }
     return true
+  }
+
+  private fun logTheme(context: Context, theme: SystemIconThemeReport) {
+    logThemeChange(theme) { summary ->
+      val configured = AppLogStore.level(context)
+      if (AppLogStore.Level.INFO.priority < configured.priority) false
+      else {
+        AppLogStore.record(context, AppLogStore.Level.INFO, summary)
+        true
+      }
+    }
   }
 
   private fun moduleLastUpdateTimeMs(context: Context): Long =
@@ -153,7 +197,9 @@ class RuntimeStatusProvider : ContentProvider() {
         "preview_ready" -> arg != null && runCatching {
           CurrentIconSnapshot.cache(requireNotNull(context)).ready(arg)
         }.getOrDefault(false)
-        RuntimeStatusInbox.REPORT_METHOD -> RuntimeStatusInbox.accept(arg, context, extras?.getString(RetirementSnapshot.EXTRA))
+        RuntimeStatusInbox.REPORT_METHOD -> RuntimeStatusInbox.accept(arg, context, extras?.getString(RetirementSnapshot.EXTRA), extras)
+        RuntimeStatusInbox.REPORT_THEME_METHOD, RuntimeStatusInbox.REPORT_PREVIEW_METHOD ->
+          extras != null && RuntimeStatusInbox.acceptEnrichment(method, arg, extras, context)
         IconPackImportProtocol.REPORT_METHOD -> IconPackImportProtocol.accept(requireNotNull(context), extras)
         AiHdIconProtocol.PROVIDER_PROGRESS_METHOD -> AiHdIconInbox.acceptProgress(extras)
         AiHdIconProtocol.PROVIDER_DONE_METHOD -> AiHdIconInbox.acceptDone(extras)

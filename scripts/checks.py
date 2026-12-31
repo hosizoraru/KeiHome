@@ -149,7 +149,8 @@ GROUPS = {
         UI + "MonetStatusContentTest",)),
     "startup-status": ("jvm", "Pending startup, stale binder refresh, bounded binding, theme cards and genuine status failures", (
         "FrameworkBinderRefreshTest", "StartupDesktopFeatureStatusTest",
-        "RuntimeStatusDashboardTest", "DesktopConnectionCardTest", "DesktopFeatureStatusTest",
+        "RuntimeStatusDashboardTest", "RuntimeStatusProtocolTest", "RuntimeProbeCoordinatorTest",
+        "DesktopConnectionCardTest", "DesktopFeatureStatusTest",
         "StaticScopeRequestsTest", "StatusDashboardTest", "SystemIconThemeCardTest",
         "OptionalScopeControllerTest", "DesktopAppearanceTest")),
     "ui-startup-status": ("device", "Pending status transitions, scope reads and genuine failures", (
@@ -234,7 +235,7 @@ GROUPS = {
         "CacheBudgetAndUsageTest", "AppLogExportCacheTest", "PerfectIconRepositoryTest")),
     "hook-hot-paths": ("jvm", "Reusable request keys and live authenticated connection contracts", (
         "SurfaceIconPipelineTest", "NativeMonetClientTest", "NativeMonetSocketBrokerTest",
-        "NativeRuntimeIdentitySelectionTest")),
+        "NativeRuntimeIdentitySelectionTest", "StatusEnrichmentTest")),
     "ui-desktop": ("device", "Desktop categories, scope viewer and wizard back stack", (
         UI + "DesktopNavigationTest", UI + "NavigationBackdropScreenTest")),
     "desktop-state": ("jvm", "Desktop acknowledgement, capability states and launcher build version parsing", (

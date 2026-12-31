@@ -57,6 +57,7 @@ import os.kei.hyper.home.status.FrameworkConnection
 import os.kei.hyper.home.status.FrameworkSnapshot
 import os.kei.hyper.home.status.LibxposedStaticScopeClient
 import os.kei.hyper.home.status.NativeThemeApplyWindow
+import os.kei.hyper.home.status.EnrichmentStageState
 import os.kei.hyper.home.status.RuntimeStatusProtocol
 import os.kei.hyper.home.status.RuntimeStatusUiState
 import os.kei.hyper.home.status.StaticScopeRequests
@@ -557,14 +558,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     val service: XposedService,
     val deferred: Deferred<Unit>,
   )
-  private class InFlightRuntimeProbe(
-    val service: XposedService,
-    val bindingRevision: Long,
-    val deferred: Deferred<Unit>,
-  )
+  private val probes = RuntimeProbeCoordinator(viewModelScope)
   private var frameworkRead: InFlightFrameworkRead? = null
-  private var runtimeProbe: InFlightRuntimeProbe? = null
-  private var homeScreenProbe: InFlightRuntimeProbe? = null
   private var browserSourceRead: Job? = null
   private var browserSourceTargetKey: String? = null
   private var browserBindingRevision = 0L
@@ -624,32 +619,26 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
         }
     }
     viewModelScope.launch {
-      var lastService: XposedService? = null
-      frameworkBindings(FrameworkConnection.service).collectLatest { binding ->
-        val service = binding.service
-        if (service !== lastService) {
-          lastService = service
-          browserBindingRevision++
-          clearBrowserSource()
-          frameworkRead?.deferred?.cancel()
-          frameworkRead = null
-          runtimeProbe?.deferred?.cancel()
-          runtimeProbe = null
-          homeScreenProbe?.deferred?.cancel()
-          homeScreenProbe = null
-        }
+      frameworkBindings(FrameworkConnection.binding).collectLatest { binding ->
+        val service = binding.service?.service
+        browserBindingRevision++
+        cancelBrowserSourceRead()
+        frameworkRead?.deferred?.cancel()
+        frameworkRead = null
+        probes.reset()
         scopeClient = service?.let { LibxposedStaticScopeClient(application, it) }
         scopeRequests.connect(scopeClient, checking = binding.waiting || service != null)
         framework.value = FrameworkUiState(connected = service != null, checking = binding.waiting || service != null)
-        runtime.value = RuntimeStatusUiState(checking = binding.waiting || service != null)
-        homeScreenRuntime.value = RuntimeStatusUiState(checking = binding.waiting || service != null)
+        probes.checking(SystemClock.elapsedRealtime(), binding.waiting || service != null)
+        publishRuntime()
+        if (runtime.value.report?.iconTheme == null) clearBrowserSource()
         desktopCoordinator.reset()
         if (service == null && !binding.waiting) initialActivation.observe(null)
         if (service == null) monetController.cancelPendingApply()
         if (service != null) coroutineScope {
           val frameworkJob = launch { readFramework() }
           if (visiblePage != 4) {
-            launch { readRuntimeStatus(includeIconTheme = visiblePage != 5) }
+            launch { readRuntimeStatus(includeIconTheme = visiblePage != 5, force = true) }
           }
           frameworkJob.join()
           // Run stale Java hot-reload check detached after initial status settles.
@@ -692,12 +681,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
       if (page in 0..3) launch {
         while (true) { readFramework(); delay(5_000) }
       }
-      if (page in 0..3) launch {
-        while (true) {
-          readRuntimeStatus(true)
-          delay(if (runtime.value.timedOut || runtime.value.readFailed) 3_000 else 10_000)
-        }
-      }
+      if (page in 0..3) launch { pollRuntime() }
       if (page in 0..2) launch {
         while (true) { readPalette(); delay(5_000) }
       }
@@ -707,13 +691,22 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     }
   }
 
+  private suspend fun pollRuntime() {
+    var failures = 0
+    while (true) {
+      readRuntimeStatus(includeIconTheme = failures == 0 && runtime.value.clientFailure == null)
+      failures = if (runtime.value.clientFailure != null) failures + 1 else 0
+      delay(if (failures > 0) runtimeRetryDelay(failures) else 10_000L)
+    }
+  }
+
   /** Keep the fallback controls current only while they are visible. */
   suspend fun observeFallbackResources(pageObserved: Boolean = false): Unit = coroutineScope {
+    if (!pageObserved) launch { pollRuntime() }
     if (!pageObserved) launch { packImportCoordinator.observeNativeImportReceipts() }
     if (!pageObserved) launch { if (packImportCoordinator.iconPacksDirty) packImportCoordinator.readIconPacks() }
     while (true) {
       appsCoordinator.scanIfDirty()
-      if (!pageObserved) readRuntimeStatus(true)
       delay(10_000)
     }
   }
@@ -745,6 +738,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
       FrameworkConnection.service.collectLatest { svc ->
         if (svc == null) return@collectLatest
         var fastPolls = 0
+        var failures = 0
         while (true) {
           refreshHomeScreenStatus()
           val current = homeScreenRuntime.value
@@ -752,7 +746,8 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
           val needsFastRetry = !openMiuiHomeActive && (current.timedOut || current.readFailed ||
             current.report?.nativeState != os.kei.hyper.home.status.NativeRuntimeState.READY ||
             desktopConfirmationPending())
-          val delayMs = desktopPollDelayMs(needsFastRetry, fastPolls)
+          failures = if (current.clientFailure != null) failures + 1 else 0
+          val delayMs = if (failures > 0) runtimeRetryDelay(failures) else desktopPollDelayMs(needsFastRetry, fastPolls)
           fastPolls = if (needsFastRetry) fastPolls + 1 else 0
           val woken = withTimeoutOrNull(delayMs) { desktopStatusPollWake.first(); true } == true
           if (woken) fastPolls = 0
@@ -762,7 +757,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
   }
 
   suspend fun observeCurrentIconAppearance(): Unit = coroutineScope {
-    launch { while (true) { readRuntimeStatus(true); delay(10_000) } }
+    launch { pollRuntime() }
     launch { while (true) { readPalette(); delay(5_000) } }
   }
 
@@ -838,17 +833,19 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     viewModelScope.launch {
       currentPreviews.clear()
       coroutineScope {
-        launch { readRuntimeStatus(includeIconTheme = true, force = true) }
+        launch { readRuntimeStatus(includeIconTheme = true, force = true, freshMetadata = true) }
         launch { desktopCoordinator.readThemeEffects() }
       }
     }
   }
 
   suspend fun awaitFreshAppliedIconTheme(timeoutMillis: Long = 2_000L): String? {
-    withTimeoutOrNull(timeoutMillis) {
-      readRuntimeStatus(includeIconTheme = true, force = true)
+    val before = probes.metadataGeneration
+    return withTimeoutOrNull(timeoutMillis) {
+      readRuntimeStatus(includeIconTheme = true, force = true, freshMetadata = true)
+      runtime.value.takeIf { probes.metadataGeneration > before && !it.checking && it.clientFailure == null &&
+        it.themeState == EnrichmentStageState.READY }?.report?.iconTheme?.localId
     }
-    return runtime.value.report?.iconTheme?.localId
   }
 
   fun clearPreviewCache() {
@@ -1025,8 +1022,7 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
       refreshDeviceEnvironment()
       if (FrameworkConnection.service.value != null) {
         readFramework(force = true)
-        readRuntimeStatus(includeIconTheme = true, force = true)
-        readRuntimeStatus(includeIconTheme = false, force = true)
+        readRuntimeStatus(includeIconTheme = true, force = true, freshMetadata = true)
         if (expectStockNative) {
           // Give the restored stock launcher a brief settle window to reconnect its native channel.
           repeat(4) {
@@ -1185,6 +1181,9 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     bindingRevision: Long,
     theme: SystemIconThemeReport?,
   ) {
+    if (runtime.value.previewState == EnrichmentStageState.LOADING ||
+      runtime.value.previewState == EnrichmentStageState.FAILED ||
+      runtime.value.themeState == EnrichmentStageState.FAILED) return
     val key = theme?.previewKey
     if (key == null) {
       clearBrowserSource()
@@ -1221,78 +1220,48 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
     }
   }
 
-  private suspend fun readRuntimeStatus(includeIconTheme: Boolean = true, force: Boolean = false) {
-    val requestedAt = SystemClock.elapsedRealtime()
+  private fun publishRuntime() {
+    homeScreenRuntime.value = probes.core
+    runtime.value = probes.full
+  }
+
+  private suspend fun readRuntimeStatus(
+    includeIconTheme: Boolean = true, force: Boolean = false, freshMetadata: Boolean = false,
+  ) {
     val service = FrameworkConnection.service.value ?: return
-    val bindingRevision = browserBindingRevision
-    val status: MutableStateFlow<RuntimeStatusUiState> = if (includeIconTheme) runtime else homeScreenRuntime
-    val previous = status.value.report
-    if (!force && !status.value.readFailed && !status.value.timedOut && previous != null &&
-      requestedAt - previous.checkedAtElapsed in 0..3_000 && (!includeIconTheme || previous.iconTheme != null)
+    val revision = browserBindingRevision
+    val previous = runtime.value.report
+    if (!force && runtime.value.clientFailure == null && previous != null &&
+      SystemClock.elapsedRealtime() - previous.checkedAtElapsed in 0..3_000 &&
+      (!includeIconTheme || runtime.value.themeState == EnrichmentStageState.READY)
     ) {
-      // Retry browserSource asynchronously if a prior snapshot parse failed or was cancelled.
-      if (includeIconTheme) syncBrowserSource(service, bindingRevision, previous.iconTheme)
+      if (includeIconTheme) syncBrowserSource(service, revision, previous.iconTheme)
       return
     }
-    // Single-flight coalescing: join an active probe for the same binding instead of returning early
-    // with a stranded checking=true state or queueing duplicate IPCs behind a mutex.
-    val existing = if (includeIconTheme) runtimeProbe else homeScreenProbe
-    if (existing != null && existing.service === service && existing.bindingRevision == bindingRevision &&
-      existing.deferred.isActive
-    ) {
-      awaitSupersededAware(existing.deferred)
-      return
-    }
-    status.update {
-      RuntimeStatusUiState(report = it.report?.takeIf { report ->
-        report.isFresh(SystemClock.elapsedRealtime())
-      }, checking = true)
-    }
-    val probeDeferred = viewModelScope.async {
-      try {
-        val report = RuntimeStatusProtocol.query(
-          service,
-          includeIconTheme,
-          timeoutMs = if (includeIconTheme) 9_500L else 6_000L,
-        )
-        if (FrameworkConnection.service.value === service && browserBindingRevision == bindingRevision) {
-          status.value = RuntimeStatusUiState(report = report, timedOut = report == null)
-          if (report != null) {
-            FrameworkBinderRefresher.onRuntimeStatusSuccess(getApplication())
-          } else {
-            FrameworkBinderRefresher.onRuntimeStatusTimeout(getApplication(), service, framework.value.snapshot)
+    fun current() = FrameworkConnection.service.value === service && browserBindingRevision == revision
+    probes.probe(service, revision, includeIconTheme, SystemClock::elapsedRealtime, ::publishRuntime, freshMetadata) { theme, core, enrich ->
+      RuntimeStatusProtocol.query(getApplication(), service, theme, onCore = { result ->
+        if (current()) {
+          core(result)
+          if (result.report?.nativeState == os.kei.hyper.home.status.NativeRuntimeState.INACTIVE_USER) clearBrowserSource()
+          FrameworkBinderRefresher.onRuntimeResult(getApplication(), service, framework.value.snapshot, result.clientFailure)
+        }
+      }, onTheme = { receipt ->
+        if (current()) {
+          val observed = receipt.theme
+          val prior = runtime.value.report?.iconTheme
+          if (observed != null && prior != null && observed.revision != prior.revision) clearBrowserSource()
+          enrich(receipt)
+          if (observed != null && observed.source != SystemIconThemeReport.Source.UNAVAILABLE &&
+            (observed.source == SystemIconThemeReport.Source.DEFAULT || observed.complete)
+          ) {
+            val identity = listOf(observed.source.name, observed.localId, observed.nativeHash, observed.revision)
+            appsCoordinator.observeThemeIdentity(identity.joinToString("|"))
           }
-          if (includeIconTheme) {
-            val theme = report?.iconTheme
-            if (theme != null && theme.source != SystemIconThemeReport.Source.UNAVAILABLE &&
-              (theme.source == SystemIconThemeReport.Source.DEFAULT || theme.complete)
-            ) {
-              // previewKey also includes the installed-package selection, so it is not a theme identity.
-              val identity = listOf(theme.source.name, theme.localId, theme.nativeHash, theme.revision).joinToString("|")
-              appsCoordinator.observeThemeIdentity(identity)
-            }
-            if (report != null) syncBrowserSource(service, bindingRevision, theme)
-          }
+          syncBrowserSource(service, revision, observed)
         }
-      } catch (cancellation: CancellationException) {
-        if (FrameworkConnection.service.value === service && browserBindingRevision == bindingRevision) {
-          status.update { it.copy(checking = false) }
-        }
-        throw cancellation
-      } catch (_: Exception) {
-        if (FrameworkConnection.service.value === service && browserBindingRevision == bindingRevision) {
-          status.value = RuntimeStatusUiState(readFailed = true)
-          if (includeIconTheme) clearBrowserSource()
-        }
-      } finally {
-        val currentJob = currentCoroutineContext()[Job]
-        if (includeIconTheme && runtimeProbe?.deferred === currentJob) runtimeProbe = null
-        if (!includeIconTheme && homeScreenProbe?.deferred === currentJob) homeScreenProbe = null
-      }
+      })
     }
-    val holder = InFlightRuntimeProbe(service, bindingRevision, probeDeferred)
-    if (includeIconTheme) runtimeProbe = holder else homeScreenProbe = holder
-    awaitSupersededAware(probeDeferred)
   }
 
   override fun onCleared() {

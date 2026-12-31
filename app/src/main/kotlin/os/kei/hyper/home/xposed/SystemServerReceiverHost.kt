@@ -96,6 +96,8 @@ internal class SystemServerReceiverHost(
   )
 
   val launcherControl = LauncherControlMonitor(
+    statusPreferences = { xposed.getRemotePreferences(RuntimeStatusProtocol.GROUP) },
+    desktop = { context, request, current -> monetColorSynchronizer.reportDesktop(context, request, current) },
     navigationStatus = { navigationBackdropReady to navigationBackdrop.fingerprint() },
     notifyLauncher = onNotifyLauncherAppearance,
     notifyIcon = onNotifyIcon,
@@ -179,6 +181,7 @@ internal class SystemServerReceiverHost(
 
   val monetColorMonitor = MonetColorMonitor(
     monetColorSynchronizer,
+    enqueueEnrichment = iconPackImportMonitor::enrich,
     onDefaultLauncherChanged = onDefaultLauncherChanged,
     onResult = { result ->
       val state = result.diagnosticName

@@ -1,5 +1,7 @@
 package os.kei.hyper.home.xposed
 
+import os.kei.hyper.home.status.NativeUnavailableReason
+
 import android.content.Context
 import android.net.LocalSocket
 import android.os.Process
@@ -296,7 +298,10 @@ internal class NativeMonetClient {
   var lastFailureWasUnsupportedCapability = false
     private set
 
-  /** Most recent attempt's authenticated greeting; capabilities never acknowledge a setting. */
+  /** Desktop controls can read the most recent authenticated capabilities during another exchange. */
+  @Volatile var authenticatedGreeting: NativeMonetGreeting? = null
+    private set
+  /** The current attempt only. Capabilities never acknowledge a setting. */
   @Volatile var lastGreeting: NativeMonetGreeting? = null
     private set
   val exchangeCount: Long get() = exchangeCounter.get()
@@ -334,6 +339,7 @@ internal class NativeMonetClient {
   fun stop() = synchronized(lifecycleLock) {
     val parked = synchronized(sessionLock) {
       clientStopped = true
+      authenticatedGreeting = null
       persistentSession.also { persistentSession = null }
     }
     parked?.let { NativeMonetSocketBroker.release(it.lease) }
@@ -380,11 +386,23 @@ internal class NativeMonetClient {
       acknowledgedProcessFor(command.channel)
     } else null
 
+  private var lastProbeFailure: NativeUnavailableReason? = null
+
+  fun probeForStatus(context: Context): NativeUnavailableReason? {
+    if (synchronized(sessionLock) { clientStopped }) return NativeUnavailableReason.WORKER_DRAINING
+    lastProbeFailure = null
+    execute(context, LauncherBridgeCommand.ProbeMonet, statusOnly = true)
+    val greeting = lastGreeting
+    if (greeting != null) return if (greeting.monetAvailable) null else NativeUnavailableReason.MONET_UNSUPPORTED
+    return statusProbeReason(lastProbeFailure, NativeMonetSocketBroker.statusReason())
+  }
+
   fun execute(
     context: Context,
     command: LauncherBridgeCommand,
     onWriteAttempted: () -> Unit = {},
     onEffectivePadDockOptions: (PadDockWireState) -> Unit = {},
+    statusOnly: Boolean = false,
   ): Boolean {
     exchangeCounter.incrementAndGet()
     lastExchangeSucceeded = false
@@ -399,12 +417,13 @@ internal class NativeMonetClient {
       recordFailure(command.channel, "caller: requires active system_server worker")
       return false
     }
-    val attempt = Attempt(context, command, request)
+    val attempt = Attempt(context, command, request, statusOnly)
     val task = FutureTask { attempt.exchange() }
     var succeeded = false
     var outerFailure: String? = null
     return try {
       if (!worker.submit(task, attempt::cancel)) {
+        if (statusOnly) attempt.probeFailure = NativeUnavailableReason.WORKER_DRAINING
         outerFailure = "worker: stopped or queue full"
         return false
       }
@@ -428,6 +447,7 @@ internal class NativeMonetClient {
       outerFailure = nativeMonetFailure(attempt.stage, failure)
       false
     } catch (failure: TimeoutException) {
+      if (statusOnly) attempt.probeFailure = NativeUnavailableReason.GREETING_FAILED
       outerFailure = nativeMonetFailure(attempt.stage, failure)
       false
     } catch (failure: ExecutionException) {
@@ -444,7 +464,9 @@ internal class NativeMonetClient {
       worker.release(task)
       lastExchangeSucceeded = succeeded
       lastFailureWasUnsupportedCapability = !succeeded && attempt.unsupportedCapability
-      lastGreeting = attempt.greeting
+      if (statusOnly) lastProbeFailure = attempt.probeFailure
+      lastGreeting = attempt.greeting.takeUnless { statusOnly && outerFailure != null }
+      lastGreeting?.let { authenticatedGreeting = it }
       recordFailure(
         command.channel,
         if (succeeded) null else outerFailure ?: attempt.failure ?: "exchange rejected",
@@ -457,6 +479,7 @@ internal class NativeMonetClient {
     private val context: Context,
     private val command: LauncherBridgeCommand,
     private val request: ByteArray?,
+    private val statusOnly: Boolean,
   ) {
     var process: NativeMonetProcessIdentity? = null
       private set
@@ -465,7 +488,7 @@ internal class NativeMonetClient {
     @Volatile var greeting: NativeMonetGreeting? = null
       private set
     val connected = CountDownLatch(1)
-    private val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(EXCHANGE_BUDGET_MS)
+    private val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(if (statusOnly) 400L else EXCHANGE_BUDGET_MS)
     val connectDeadline = minOf(deadline, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(CONNECT_BUDGET_MS))
     @Volatile private var cancelled = false
     private var lease: NativeMonetSocketBroker.Lease? = null
@@ -491,7 +514,16 @@ internal class NativeMonetClient {
       cancel()
     }
 
+    @Volatile var probeFailure: NativeUnavailableReason? = null
+
     private fun exchangeWithLauncher(): Boolean {
+      if (statusOnly) {
+        val home = os.kei.hyper.home.data.SupportedLaunchers.defaultHome(context.packageManager)
+        if (home != null && !os.kei.hyper.home.data.SupportedLaunchers.isSupported(home)) {
+          probeFailure = NativeUnavailableReason.UNSUPPORTED_DEFAULT_HOME
+          return false
+        }
+      }
       val target = NativeMonetLauncherIdentity.resolve(context)
       val parked = detachSession()
       if (parked != null) {
@@ -521,7 +553,7 @@ internal class NativeMonetClient {
       while (true) {
         stage = "native Binder endpoint"
         val acquireDeadline = if (connected.count == 0L) deadline else connectDeadline
-        val acquired = NativeMonetSocketBroker.take(target.userId, acquireDeadline)
+        val acquired = NativeMonetSocketBroker.take(target.userId, acquireDeadline, statusOnly)
         try {
           // A different supported launcher may have connected while we waited.
           return exchangeOnLease(acquired, null)
@@ -562,6 +594,7 @@ internal class NativeMonetClient {
           val resolved = NativeMonetLauncherIdentity.resolve(context)
           val peer = connection.peerCredentials
           if (peer.uid != Process.SYSTEM_UID || peer.pid != Process.myPid() || acquired.target != resolved) {
+            probeFailure = NativeUnavailableReason.BROKER_CALLER_REJECTED
             failure = "broker peer rejected: socketpair creator or registered launcher mismatch"
             return false
           }
@@ -592,6 +625,8 @@ internal class NativeMonetClient {
             onEffectivePadDockOptions = onEffectivePadDock,
             onUnsupportedCapability = onUnsupportedCapability)
         }
+        if (parked == null) NativeMonetSocketBroker.greeting(acquired,
+          if (greeting == null) NativeUnavailableReason.GREETING_FAILED else null)
         val authenticated = greeting
         val lazyCapability = command.readinessCapability and
           (NativeMonetProtocol.MAML_ZIP_SHARE_CAPABILITY or NativeMonetProtocol.MAML_ZIP_RELEASE_CAPABILITY)
@@ -630,6 +665,13 @@ internal class NativeMonetClient {
           keep = parked ?: keep ?: PersistentSession(acquired, confirmed)
         }
         return true
+      } catch (failure: Exception) {
+        if (activeIo && parked == null && greeting == null) {
+          NativeMonetSocketBroker.greeting(acquired, if (failure is PeerClosedBeforeGreeting)
+            NativeUnavailableReason.PEER_CLOSED_BEFORE_GREETING else NativeUnavailableReason.GREETING_FAILED)
+        }
+        if (statusOnly) greeting = null
+        throw failure
       } finally {
         if (activeIo) acquired.endIo()
         val released = synchronized(sessionLock) {
@@ -806,6 +848,12 @@ internal class NativeMonetWorker {
     }
   }
 }
+
+// An endpoint wait timeout supplies no new evidence about the peer.
+internal fun statusProbeReason(failure: NativeUnavailableReason?, broker: NativeUnavailableReason) =
+  if (broker == NativeUnavailableReason.BROKER_INACTIVE) broker else failure ?: broker
+
+internal class PeerClosedBeforeGreeting : EOFException("peer closed before greeting")
 
 /** Pure stream framing shared by the client and host unit tests. All words are uint32 LE. */
 internal object NativeMonetProtocol {
@@ -995,7 +1043,7 @@ internal object NativeMonetProtocol {
   ): Boolean {
     fun reject(reason: String): Boolean { onFailure(reason); return false }
     if (targetUid < 0 || peerUid != targetUid) return reject("registered launcher UID rejected")
-    val greeting = readWords(input, 4, beforeIo)
+    val greeting = readWords(input, 4, beforeIo, greeting = true)
     if (greeting[0] != MAGIC) return reject("native greeting magic mismatch")
     if (greeting[1] != VERSION) return reject("native greeting protocol mismatch")
     if (greeting[2] != targetUid) return reject("native greeting launcher UID mismatch")
@@ -1237,12 +1285,13 @@ internal object NativeMonetProtocol {
     .putInt(MAGIC).putInt(VERSION).putInt(flags)
     .putInt(foreground).putInt(background).putInt(count)
 
-  private fun readWords(input: InputStream, count: Int, beforeIo: () -> Unit): IntArray {
+  private fun readWords(input: InputStream, count: Int, beforeIo: () -> Unit, greeting: Boolean = false): IntArray {
     val bytes = ByteArray(count * Int.SIZE_BYTES)
     var offset = 0
     while (offset < bytes.size) {
       beforeIo()
       val read = input.read(bytes, offset, bytes.size - offset)
+      if (read < 0 && offset == 0 && greeting) throw PeerClosedBeforeGreeting()
       if (read <= 0) throw EOFException("Incomplete Monet response")
       offset += read
     }

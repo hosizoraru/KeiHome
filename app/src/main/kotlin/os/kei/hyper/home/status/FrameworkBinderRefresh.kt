@@ -29,6 +29,9 @@ import os.kei.hyper.home.BuildConfig
 
 private const val TAG = "KeiHomeFramework"
 
+internal val ClientQueryFailure.requiresBinderRefresh: Boolean
+  get() = this == ClientQueryFailure.NO_SERVER_RECEIPT
+
 internal enum class BinderRefreshReason {
   POST_UPDATE_SETTLED,
   RUNTIME_STATUS_TIMEOUT,
@@ -221,7 +224,13 @@ internal object FrameworkBinderRefresher {
     launchRefresh(context.applicationContext, record.generation, reason)
   }
 
-  fun onRuntimeStatusTimeout(context: Context, service: XposedService, snapshot: FrameworkSnapshot?) {
+  fun onRuntimeResult(context: Context, service: XposedService, snapshot: FrameworkSnapshot?,
+    failure: ClientQueryFailure?) {
+    if (failure == null) onRuntimeStatusSuccess(context)
+    else if (failure.requiresBinderRefresh) onRuntimeStatusTimeout(context, service, snapshot)
+  }
+
+  private fun onRuntimeStatusTimeout(context: Context, service: XposedService, snapshot: FrameworkSnapshot?) {
     val record = FrameworkConnection.bindingOf(service) ?: return
     val reason = policyFor(context).onRuntimeStatusTimeout(
       generation = record.generation,

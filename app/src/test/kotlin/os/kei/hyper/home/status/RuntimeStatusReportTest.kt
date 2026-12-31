@@ -7,17 +7,38 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RuntimeStatusReportTest {
+  private fun accepted(retirement: String? = null) = kotlinx.coroutines.runBlocking {
+    val waiter = RuntimeStatusInbox.register(request)
+    try {
+      assertTrue(RuntimeStatusInbox.accept(ready.encode(), retirement = retirement, now = ready.checkedAtElapsed))
+      waiter.core.await().report
+    } finally {
+      RuntimeStatusInbox.unregister(waiter)
+    }
+  }
+
+  @Test fun invalidAndUnregisteredReportsCannotPublishState() {
+    assertFalse(RuntimeStatusInbox.accept(ready.encode(), now = ready.checkedAtElapsed))
+    for (report in listOf(ready.copy(userId = 1), ready.copy(checkedAtElapsed = 99_999))) {
+      val waiter = RuntimeStatusInbox.register(request)
+      try {
+        assertFalse(RuntimeStatusInbox.accept(report.encode(), now = ready.checkedAtElapsed))
+        assertEquals(ClientQueryFailure.REPORT_INVALID, kotlinx.coroutines.runBlocking { waiter.core.await().clientFailure })
+      } finally {
+        RuntimeStatusInbox.unregister(waiter)
+      }
+    }
+  }
+
   @Test fun retirementDiagnosticsAreOptionalAndDoNotChangeLegacyReports() {
     val sample = RetirementSnapshot(4, 12, RetirementSnapshot.Maintenance.REQUESTED)
     assertEquals(sample, RetirementSnapshot.decode(sample.encode()))
-    assertTrue(RuntimeStatusInbox.accept(ready.encode(), retirement = sample.encode()))
-    assertEquals(ready.copy(retirement = sample), RuntimeStatusInbox.reports.value)
+    assertEquals(ready.copy(retirement = sample), accepted(sample.encode()))
     assertEquals(ready.encode(), ready.copy(retirement = sample).encode())
     for (invalid in listOf(null, "", "1|0|REQUESTED|", "-1|1|NONE", "17|2|NONE",
       "3|-1|RUNNING", "3|${Long.MAX_VALUE}|NONE", "0|2|UNKNOWN")) {
       assertNull(RetirementSnapshot.decode(invalid))
-      assertTrue(RuntimeStatusInbox.accept(ready.encode(), retirement = invalid))
-      assertEquals(ready, RuntimeStatusInbox.reports.value)
+      assertEquals(ready, accepted(invalid))
     }
   }
 
@@ -264,7 +285,7 @@ class RuntimeStatusReportTest {
     }
     RuntimeStatusInbox.resetLogForTests()
     try {
-      assertTrue(RuntimeStatusInbox.accept(ready.encode()))
+      assertEquals(ready, accepted())
       // Filtered-out entries must not suppress logging once the level enables them.
       RuntimeStatusInbox.logStatusChange(ready, record)
       assertTrue(logged.isEmpty())

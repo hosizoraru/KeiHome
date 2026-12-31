@@ -75,11 +75,18 @@ internal object NativeRuntimeDiagnostic {
 internal data class RuntimeStatusRequest(
   val id: String, val userId: Int, val startedAtElapsed: Long, val includeIconTheme: Boolean = false,
   val desktopAction: DesktopAppearanceAction? = null,
+  val progressive: Boolean = false,
 ) {
-  fun isPending(now: Long): Boolean = id.isNotBlank() && userId >= 0 && startedAtElapsed >= 0 &&
-    now >= startedAtElapsed && now - startedAtElapsed <= REQUEST_LIFETIME_MS
+  fun isPending(now: Long) = pendingWithin(now, REQUEST_LIFETIME_MS)
+  fun isEnrichmentPending(now: Long) = pendingWithin(now, ENRICHMENT_LIFETIME_MS)
 
-  companion object { const val REQUEST_LIFETIME_MS = 10_000L }
+  private fun pendingWithin(now: Long, lifetime: Long) = id.isNotBlank() && userId >= 0 &&
+    startedAtElapsed >= 0 && now >= startedAtElapsed && now - startedAtElapsed <= lifetime
+
+  companion object {
+    const val REQUEST_LIFETIME_MS = 10_000L
+    const val ENRICHMENT_LIFETIME_MS = 20_000L
+  }
 }
 
 /** A nonce-bound observation of the resident native endpoint, not a pixel/rendering receipt. */
@@ -455,6 +462,10 @@ internal data class RuntimeStatusUiState(
   val checking: Boolean = false,
   val timedOut: Boolean = false,
   val readFailed: Boolean = false,
+  val clientFailure: ClientQueryFailure? = null,
+  val diagnostics: RuntimeStatusDiagnostics? = null,
+  val themeState: EnrichmentStageState = EnrichmentStageState.IDLE,
+  val previewState: EnrichmentStageState = EnrichmentStageState.IDLE,
 )
 
 /**

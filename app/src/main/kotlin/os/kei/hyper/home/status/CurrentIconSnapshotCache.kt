@@ -161,7 +161,7 @@ internal class CurrentIconSnapshotCache(
   }
 
   companion object {
-    private val KEY = Regex("[a-f0-9]{64}")
+    internal val KEY = Regex("[a-f0-9]{64}")
     // Provider calls may arrive on different binder threads and create separate helper instances.
     private var verified: Stamp? = null
     private val lock = Any()

@@ -10,9 +10,13 @@ import os.kei.hyper.home.data.supportsLowBrightnessContrast
 import os.kei.hyper.home.data.supportsSystemDarkStyle
 import os.kei.hyper.home.status.NavigationBackdropInbox
 import os.kei.hyper.home.status.NavigationReceipt
+import os.kei.hyper.home.status.RuntimeStatusProtocol
+import os.kei.hyper.home.status.RuntimeStatusRequest
 
 /** Short control operations that do not depend on completing an icon sweep. */
 internal class LauncherControlMonitor(
+  private val statusPreferences: () -> SharedPreferences,
+  private val desktop: (Context, RuntimeStatusRequest, () -> Boolean) -> Unit,
   private val navigationStatus: () -> Pair<Boolean, String>,
   private val notifyIcon: (Context, String, Long, () -> Boolean) -> Int,
   private val notifyLauncher: (Context, () -> Boolean) -> Int,
@@ -120,10 +124,39 @@ internal class LauncherControlMonitor(
       handler.postDelayed(launcherUpdate, 100L)
     }
 
+    private var status: SharedPreferences? = null
+    private var lastDesktopId: String? = null
+    private val readDesktop = Runnable {
+      if (closed) return@Runnable
+      try {
+        fun read() = RuntimeStatusProtocol.decodeDesktop(status?.getString(RuntimeStatusProtocol.DESKTOP_REQUEST, null))
+        val request = read() ?: return@Runnable
+        if (request.id == lastDesktopId || !request.isPending(android.os.SystemClock.elapsedRealtime())) return@Runnable
+        lastDesktopId = request.id
+        desktop(context, request) {
+          !closed && request.isPending(android.os.SystemClock.elapsedRealtime()) && read() == request
+        }
+      } catch (failure: Exception) {
+        if (!closed) onFailure(failure)
+      }
+    }
+    private val desktopListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+      if (!closed && (key == null || key == RuntimeStatusProtocol.DESKTOP_REQUEST)) handler.post(readDesktop)
+    }
+
     override fun start() {
       thread.start()
       handler.post {
         if (closed) return@post
+        try {
+          val preferences = statusPreferences()
+          status = preferences
+          registrations.own { preferences.unregisterOnSharedPreferenceChangeListener(desktopListener) }
+          preferences.registerOnSharedPreferenceChangeListener(desktopListener)
+          handler.post(readDesktop)
+        } catch (failure: Exception) {
+          if (!closed) onFailure(failure)
+        }
         try {
           onReady(context, handler)
         } catch (failure: Exception) {

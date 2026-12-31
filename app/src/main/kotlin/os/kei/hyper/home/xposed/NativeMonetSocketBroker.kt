@@ -1,5 +1,7 @@
 package os.kei.hyper.home.xposed
 
+import os.kei.hyper.home.status.NativeUnavailableReason
+
 import android.content.Context
 import android.net.LocalSocket
 import android.os.Binder
@@ -31,6 +33,21 @@ internal data class ChannelState(
   val resyncEpoch: Long,
 )
 
+internal class GreetingObservation {
+  private var process: NativeMonetProcessIdentity? = null
+  private var reason: NativeUnavailableReason? = null
+  private var at = 0L
+
+  fun record(owner: NativeMonetProcessIdentity?, failure: NativeUnavailableReason?, now: Long) {
+    process = owner
+    reason = failure
+    at = now
+  }
+
+  fun recent(owner: NativeMonetProcessIdentity?, now: Long) =
+    reason.takeIf { owner == process && now - at in 0..60_000_000_000L }
+}
+
 /**
  * system_server owns both socketpair endpoints until an authenticated Binder reply transfers one.
  * No bind/connect, service registration, JNI library or SELinux mutation is involved. This object
@@ -51,6 +68,24 @@ internal object NativeMonetSocketBroker {
   private const val STATUS_INACTIVE = 3
   @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
   private val lock = java.lang.Object()
+  private val observation = GreetingObservation()
+  private var rejectedAt: Long? = null
+
+  fun greeting(lease: Lease, reason: NativeUnavailableReason?) = synchronized(lock) {
+    if (accepting && lease.generation == generation && lease.process == latestChannel?.process) {
+      observation.record(lease.process, reason, System.nanoTime())
+      rejectedAt = null
+    }
+  }
+
+  fun statusReason(): NativeUnavailableReason = synchronized(lock) {
+    if (!accepting) return NativeUnavailableReason.BROKER_INACTIVE
+    val now = System.nanoTime()
+    observation.recent(latestChannel?.process, now)
+      ?: if (rejectedAt?.let { now - it in 0..60_000_000_000L } == true)
+        NativeUnavailableReason.BROKER_CALLER_REJECTED else NativeUnavailableReason.NO_CHANNEL_YET
+  }
+
   private var accepting = false
   private var context: Context? = null
   private var generation = 0L
@@ -110,6 +145,8 @@ internal object NativeMonetSocketBroker {
     worker = NativeMonetBrokerWorker()
     generation += 1
     latestChannel = null
+    observation.record(null, null, 0)
+    rejectedAt = null
     lastFailure = null
     lastOutcome = BrokerOutcome(null, 0L)
     context = owner
@@ -148,7 +185,9 @@ internal object NativeMonetSocketBroker {
       // Capture the kernel caller BEFORE clearing identity for PackageManager/current-user reads.
       val token = Binder.clearCallingIdentity()
       try {
-        val target = resolveCaller(owner.context, callerUid)
+        val target = resolveCaller(owner.context, callerUid) {
+          synchronized(lock) { if (matchesOwner(owner)) rejectedAt = System.nanoTime() }
+        }
           ?: return replyStatus(reply, STATUS_REJECTED)
         // Request admission already checked the captured caller PID against the broker PID.
         require(callerUid == target.uid) {
@@ -340,12 +379,15 @@ internal object NativeMonetSocketBroker {
 
   // Single-snapshot caller authentication: avoids TOCTOU and prevents dormant sibling or
   // background-user polling from poisoning the active channel's diagnostics.
-  private fun resolveCaller(context: Context, callerUid: Int): NativeMonetLauncherIdentity? =
+  private fun resolveCaller(context: Context, callerUid: Int, onRejected: () -> Unit = {}): NativeMonetLauncherIdentity? =
     when (val auth = NativeMonetLauncherIdentity.authenticateCaller(context, callerUid)) {
       is NativeMonetLauncherIdentity.CallerAuth.Authorized -> auth.target
       NativeMonetLauncherIdentity.CallerAuth.SilentReject -> null
       is NativeMonetLauncherIdentity.CallerAuth.Transient -> throw IOException(auth.reason)
-      is NativeMonetLauncherIdentity.CallerAuth.Unauthorized -> throw IllegalArgumentException(auth.reason)
+      is NativeMonetLauncherIdentity.CallerAuth.Unauthorized -> {
+        onRejected()
+        throw IllegalArgumentException(auth.reason)
+      }
     }
 
   private data class Owner(val context: Context, val generation: Long, val worker: NativeMonetBrokerWorker)
@@ -375,7 +417,7 @@ internal object NativeMonetSocketBroker {
           requestedProfile == NativeMonetBrokerRequest.CHANNEL_PROFILE_V2_NEEDS_RESYNC
         if (needsResync) resyncEpoch + 1 else resyncEpoch
       }
-      val candidate = Lease(target, process, profileVersion, epoch, pair[0], owner.worker)
+      val candidate = Lease(target, process, profileVersion, epoch, pair[0], owner.worker, owner.generation)
       lease = candidate
       synchronized(lock) { owned.add(candidate) }
       // Reauthenticate after allocation. Neither the PID nor the foreground user is pinned
@@ -414,6 +456,8 @@ internal object NativeMonetSocketBroker {
         ) {
           current = candidate
           resyncEpoch = epoch
+          if (latestChannel?.process != process) observation.record(null, null, 0)
+          rejectedAt = null
           latestChannel = ChannelState(target, process, profileVersion, epoch)
           lastFailure = null
           lastOutcome = BrokerOutcome(null, System.nanoTime())
@@ -452,7 +496,7 @@ internal object NativeMonetSocketBroker {
     return true
   }
 
-  fun take(userId: Int, deadlineNanos: Long): Lease {
+  fun take(userId: Int, deadlineNanos: Long, immediate: Boolean = false): Lease {
     while (true) {
       var expired: Lease? = null
       val taken = synchronized(lock) {
@@ -472,6 +516,7 @@ internal object NativeMonetSocketBroker {
             lease
           }
         } else {
+          if (immediate) throw SocketTimeoutException("no pending native channel")
           TimeUnit.NANOSECONDS.timedWait(lock, remaining)
           null
         }
@@ -500,6 +545,8 @@ internal object NativeMonetSocketBroker {
       allocating = null
       current = null
       latestChannel = null
+      observation.record(null, null, 0)
+      rejectedAt = null
       lock.notifyAll()
       previous
     }
@@ -512,6 +559,8 @@ internal object NativeMonetSocketBroker {
       context = null
       current = null
       latestChannel = null
+      observation.record(null, null, 0)
+      rejectedAt = null
       lock.notifyAll()
       owned.toList()
     }
@@ -557,6 +606,7 @@ internal object NativeMonetSocketBroker {
     val resyncEpoch: Long,
     private val descriptor: ParcelFileDescriptor,
     private val cleanup: NativeMonetBrokerWorker,
+    val generation: Long,
   ) : Closeable {
     private val fdLock = Any()
     private var activeIo = 0

@@ -33,6 +33,7 @@ import os.kei.hyper.home.data.LauncherPerformancePreferences
 import os.kei.hyper.home.data.MonetAction
 import os.kei.hyper.home.data.ThemeEffectsPreferences
 import os.kei.hyper.home.status.IconRefreshReceipt
+import os.kei.hyper.home.status.NativeUnavailableReason
 import os.kei.hyper.home.status.RuntimeStatusProtocol
 
 internal class MonetSyncQueue {
@@ -164,6 +165,7 @@ internal class MonetColorMonitor(
   private val onResult: (MonetColorSynchronizer.SynchronizationResult) -> Unit,
   private val onFailure: (Throwable) -> Unit,
   private val requestPreferences: () -> SharedPreferences? = { null },
+  private val enqueueEnrichment: (StatusEnrichment) -> Unit = {},
   private val statusPreferences: () -> SharedPreferences? = { null },
   private val refreshReceipt: () -> IconRefreshReceipt? = { null },
   private val themePreferences: () -> SharedPreferences? = { null },
@@ -255,14 +257,18 @@ internal class MonetColorMonitor(
       if (key == null || key == MonetAction.REQUEST_REVISION || key == MonetAction.REQUEST_USER ||
         key == MonetAction.REFRESH_REVISION || key == MonetAction.REFRESH_USER) request(immediate = true)
     }
-    private val statusDiagnostics = java.util.concurrent.atomic.AtomicInteger()
-    private fun statusDiagnostic(message: String) {
-      if (statusDiagnostics.getAndIncrement() < 16) onStatusDiagnostic(message)
+    private var nextStatusLog = 0L
+    private var lastStatusReason: NativeUnavailableReason? = null
+    private fun statusDiagnostic(message: String, important: Boolean = false) {
+      val now = SystemClock.elapsedRealtime()
+      if (important || now >= nextStatusLog) {
+        nextStatusLog = now + 30_000L
+        onStatusDiagnostic(message)
+      }
     }
     private val statusListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
       if (closed) return@OnSharedPreferenceChangeListener
       val requestIdChanged = key == null || key == RuntimeStatusProtocol.REQUEST_ID
-      if (requestIdChanged) statusDiagnostic("request notification")
       if (requestIdChanged || key == RuntimeStatusProtocol.REQUEST_STARTED) requestStatus()
     }
     private val changes = MaterialChanges(Material::class.java)
@@ -426,6 +432,7 @@ internal class MonetColorMonitor(
       var transportFailed = false
       for (channel in Material.entries) {
         if (closed) break
+        if (statusQueued.get()) break
         if (channel !in dirtyMaterials) continue
         try {
           val exchangesBefore = synchronizer.exchangeCount
@@ -503,13 +510,11 @@ internal class MonetColorMonitor(
     private val checkStatus = Runnable {
       if (closed) return@Runnable
       statusQueued.set(false)
-      var syncObservedLauncher = false
       try {
         val request = RuntimeStatusProtocol.readRequest(runtimePreferences) ?: run {
           statusDiagnostic("request missing fields=" + runtimePreferences?.all?.mapValues { it.value?.javaClass?.simpleName })
           return@Runnable
         }
-        statusDiagnostic("check id=${request.id.take(8)} age=${SystemClock.elapsedRealtime() - request.startedAtElapsed}")
         if (request.id == lastStatusRequest || !request.isPending(SystemClock.elapsedRealtime())) return@Runnable
         synchronized(this@Watch) {
           if (closed || monitorStopped) return@Runnable
@@ -523,8 +528,14 @@ internal class MonetColorMonitor(
             RuntimeStatusProtocol.readRequest(runtimePreferences) == request
         }
         val started = SystemClock.elapsedRealtime()
+        var changed = false
         val reported = synchronizer.reportRuntimeStatus(
           context, request, refreshReceipt(), isCurrent, onStatusDiagnostic,
+          enqueue = enqueueEnrichment, cancelled = { closed || statusQueued.get() },
+          onReason = {
+            changed = it != lastStatusReason
+            lastStatusReason = it
+          },
           onLauncherObserved = { observed ->
             if (!closed && !monitorStopped && isCurrent()) {
               val channel = NativeMonetSocketBroker.latestChannelState()
@@ -534,18 +545,19 @@ internal class MonetColorMonitor(
                 synchronizer.hasExpiredV1Leases(observed, request.userId, SystemClock.elapsedRealtime())
               ) dirtyMaterials.addAll(Material.entries)
               if (observed != lastFullMaterialSyncProcess) dirtyMaterials.addAll(Material.entries)
-              syncObservedLauncher = dirtyMaterials.isNotEmpty()
             }
           },
         )
-        statusDiagnostic("report id=${request.id.take(8)} sent=$reported elapsed=${SystemClock.elapsedRealtime() - started}")
+        val elapsed = SystemClock.elapsedRealtime() - started
+        statusDiagnostic("report id=${request.id.take(8)} sent=$reported reason=$lastStatusReason elapsed=$elapsed",
+          changed || !reported || elapsed >= 500)
         if (reported) {
           lastStatusRequest = request.id
         }
       } catch (failure: Exception) {
         if (!closed) onFailure(failure)
       } finally {
-        if (syncObservedLauncher && !closed) scheduleMaterialSync()
+        if (!closed && dirtyMaterials.isNotEmpty()) scheduleMaterialSync()
       }
     }
 
@@ -584,6 +596,10 @@ internal class MonetColorMonitor(
           reconcileChannel(channel)
           if (channel == null || channel.profileVersion == 1) dirtyMaterials.addAll(Material.entries)
           val prePass = if (dirtyMaterials.isNotEmpty()) syncDirtyMaterials() else MaterialSyncOutcome()
+          if (statusQueued.get()) {
+            request()
+            return@Runnable
+          }
           val before = synchronizer.exchangeCount
           val wallpaperChanged = wallpaperDirty.getAndSet(false)
           val result = synchronizer.synchronize(
@@ -677,7 +693,7 @@ internal class MonetColorMonitor(
       val resync = reconcileChannel(channel) || deferredResync
       deferredResync = false
       var outcome = if (dirtyMaterials.isNotEmpty()) syncDirtyMaterials() else MaterialSyncOutcome()
-      if (!outcome.transportFailed && channel.profileVersion == 2 &&
+      if (!statusQueued.get() && !outcome.transportFailed && channel.profileVersion == 2 &&
         NativeMonetSocketBroker.hasPendingChannel(channel.process)
       ) {
         val canAdopt = synchronized(this@Watch) {

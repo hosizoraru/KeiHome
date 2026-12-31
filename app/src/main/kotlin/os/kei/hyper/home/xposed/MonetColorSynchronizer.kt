@@ -1,5 +1,9 @@
 package os.kei.hyper.home.xposed
 
+import os.kei.hyper.home.status.NativeUnavailableReason
+import os.kei.hyper.home.status.RuntimeStatusDiagnostics
+import os.kei.hyper.home.status.RuntimeStatusTimings
+
 import os.kei.hyper.home.ui.main.isTabletLauncherDevice
 import os.kei.hyper.home.status.RetirementSnapshot
 
@@ -37,8 +41,6 @@ import os.kei.hyper.home.status.ThemeMaterialAutoEnable
 private const val STATUS_DELIVERY_MARGIN_MS = 2_000L
 private const val THEME_FAILURE_COOLDOWN_MS = 15_000L
 
-private data class ThemeLookupKey(val userId: Int, val stamp: ActiveIconTheme.SourceStamp, val generation: Long)
-
 private data class ThemeLookup<T>(val key: ThemeLookupKey, val value: T?, val retryAt: Long)
 
 internal class ActiveThemeIdentityCache(
@@ -56,15 +58,17 @@ internal class ActiveThemeIdentityCache(
     lookup: () -> NativeIconPackManager.Identity?,
   ): NativeIconPackManager.Identity? {
     val key = ThemeLookupKey(userId, iconTheme.activeArchiveStamp(), generation)
-    cached?.takeIf { it.key == key && (it.value != null || now() < it.retryAt) }?.let { return it.value }
+    val previous = cached
+    previous?.takeIf { it.key == key && (it.value != null || now() < it.retryAt) }?.let { return it.value }
     val identity = lookup()
-    cached = if (key.stamp.kind == ActiveIconTheme.Kind.FILE || key.stamp.kind == ActiveIconTheme.Kind.MISSING) {
+    val next = if (key.stamp.kind == ActiveIconTheme.Kind.FILE || key.stamp.kind == ActiveIconTheme.Kind.MISSING) {
       ThemeLookup(key, identity, now() + THEME_FAILURE_COOLDOWN_MS)
     } else null
+    synchronized(this) { if (cached === previous) cached = next }
     return identity
   }
 
-  fun clear() { cached = null }
+  @Synchronized fun clear() { cached = null }
 }
 
 internal class AppearancePrimaryResolver(
@@ -74,7 +78,7 @@ internal class AppearancePrimaryResolver(
 ) {
   @Volatile private var cached: ThemeLookup<ThemeAppearanceVariants.ActiveAppearanceStatus>? = null
 
-  fun clear() { cached = null }
+  @Synchronized fun clear() { cached = null }
 
   fun peek(userId: Int, generation: Long): ThemeAppearanceVariants.ActiveAppearanceStatus? =
     cached?.takeIf { it.key == ThemeLookupKey(userId, iconTheme.activeArchiveStamp(), generation) }?.value
@@ -89,15 +93,23 @@ internal class AppearancePrimaryResolver(
       clear()
       return null
     }
-    cached?.takeIf { it.key == key && (it.value != null || now() < it.retryAt) }?.let { return it.value }
+    val previous = cached
+    previous?.takeIf { it.key == key && (it.value != null || now() < it.retryAt) }?.let { return it.value }
     val status = (lookup() as? NativeIconPackManager.AppearancePrimaryQueryResult.Known)?.status
-    cached = ThemeLookup(key, status, now() + THEME_FAILURE_COOLDOWN_MS)
+    synchronized(this) {
+      if (cached === previous) cached = ThemeLookup(key, status, now() + THEME_FAILURE_COOLDOWN_MS)
+    }
     return status
   }
 }
 
-internal fun hasStatusLookupBudget(startedAtElapsed: Long, now: Long): Boolean =
-  RuntimeStatusRequest.REQUEST_LIFETIME_MS - (now - startedAtElapsed) - STATUS_DELIVERY_MARGIN_MS >= 2_500L
+internal fun statusWorkRemaining(startedAtElapsed: Long, now: Long, progressive: Boolean): Long {
+  val lifetime = if (progressive) RuntimeStatusRequest.ENRICHMENT_LIFETIME_MS else RuntimeStatusRequest.REQUEST_LIFETIME_MS
+  return lifetime - (now - startedAtElapsed) - STATUS_DELIVERY_MARGIN_MS
+}
+
+internal fun hasStatusLookupBudget(startedAtElapsed: Long, now: Long, progressive: Boolean = false): Boolean =
+  statusWorkRemaining(startedAtElapsed, now, progressive) >= 2_500L
 
 /**
  * Keeps HyperOS's selected monochrome icon color aligned with its live
@@ -188,8 +200,8 @@ internal class MonetColorSynchronizer(
       activeAppearanceStatusLookup?.invoke(context) ?: NativeIconPackManager.activeAppearanceStatus(context)
     }
 
-  private fun resolveThemeIdentity(context: Context, userId: Int): NativeIconPackManager.Identity? =
-    themeIdentityCache.resolve(userId, materialIdentityGeneration.get()) {
+  private fun resolveThemeIdentity(context: Context, userId: Int, generation: Long): NativeIconPackManager.Identity? =
+    themeIdentityCache.resolve(userId, generation) {
       NativeIconPackManager.identity(context)
     }
 
@@ -512,7 +524,7 @@ internal class MonetColorSynchronizer(
         defaultMaterialIdentityGeneration = identityGeneration
         defaultMaterialIdentityUser = userId
       } else {
-        when (resolveThemeIdentity(context, userId)?.default) {
+        when (resolveThemeIdentity(context, userId, identityGeneration)?.default) {
           true -> {
             defaultMaterialIdentityGeneration = identityGeneration
             defaultMaterialIdentityUser = userId
@@ -549,7 +561,11 @@ internal class MonetColorSynchronizer(
     isCurrent: () -> Boolean,
     diagnostic: (String) -> Unit = {},
     onLauncherObserved: (NativeMonetProcessIdentity) -> Unit = {},
+    enqueue: (StatusEnrichment) -> Unit,
+    onReason: (NativeUnavailableReason?) -> Unit,
+    cancelled: () -> Boolean,
   ): Boolean {
+    val started = SystemClock.elapsedRealtime()
     if (!isCurrent()) return false
     val context = contextForUser(baseContext, request.userId) ?: return false
     if (request.desktopAction != null) {
@@ -565,8 +581,15 @@ internal class MonetColorSynchronizer(
     }
     val activeUser = currentUserId()
     val identities = NativeRuntimeIdentitySelection()
-    if (activeUser == request.userId) {
-      native.isAvailable(context)
+    val nativeStart = SystemClock.elapsedRealtime()
+    val reason = when (activeUser) {
+      null -> NativeUnavailableReason.FOREGROUND_USER_UNKNOWN
+      request.userId -> native.probeForStatus(context)
+      else -> NativeUnavailableReason.INACTIVE_USER
+    }
+    val nativeMs = (SystemClock.elapsedRealtime() - nativeStart).toInt()
+    onReason(reason)
+    if (activeUser == request.userId && reason != NativeUnavailableReason.WORKER_DRAINING) {
       identities.observe(native.lastGreeting)
       val observed = identities.process
       if (observed != null && isCurrent()) {
@@ -574,7 +597,6 @@ internal class MonetColorSynchronizer(
       }
     }
     // The authenticated greeting already carries dock capability. Never open a second endpoint.
-    fun hasBudget() = hasStatusLookupBudget(request.startedAtElapsed, SystemClock.elapsedRealtime())
     val greeting = identities.greeting
     val dockAvailable = greeting != null &&
       greeting.capabilities and NativeMonetProtocol.DOCK_GLASS_CAPABILITY != 0 &&
@@ -697,57 +719,17 @@ internal class MonetColorSynchronizer(
       launcherSearchCapsuleEnabled = searchCapsule.acknowledgedEnabled(
         acknowledgementProcess.takeIf { searchCapsuleAvailable }, request.userId, perfCheckedAt,
       ),
-      iconTheme = if (request.includeIconTheme && activeUser == request.userId) {
-        fun describeForStatus(s: ThemeAppearanceVariants.ActiveAppearanceStatus?): SystemIconThemeReport {
-          val primarySha = s?.primarySha256?.takeIf {
-            s.mode == SystemIconThemeReport.StaticAppearanceMode.LIGHT ||
-              s.mode == SystemIconThemeReport.StaticAppearanceMode.DARK
-          }
-          val nightOverride = s?.primaryNightCount?.takeIf {
-            s.mode == SystemIconThemeReport.StaticAppearanceMode.DARK && it >= 0
-          }
-          val fallbackMode = if (hasAppearanceVariants()) {
-            SystemIconThemeReport.StaticAppearanceMode.UNKNOWN
-          } else {
-            SystemIconThemeReport.StaticAppearanceMode.NONE
-          }
-          return iconTheme.describe(
-            primaryIdentity = primarySha,
-            staticAppearanceMode = s?.mode ?: fallbackMode,
-            nightResourceCountOverride = nightOverride,
-            appliedAtMillisOverride = s?.appliedAtMillis?.takeIf { it > 0L },
-          )
-        }
-        val generation = materialIdentityGeneration.get()
-        val stamp = iconTheme.activeArchiveStamp()
-        val status = if (hasBudget()) {
-          resolveAppearanceStatus(context, request.userId, generation)
-        } else appearancePrimary.peek(request.userId, generation)
-        val primarySha256 = status?.primarySha256?.takeIf {
-          status.mode == SystemIconThemeReport.StaticAppearanceMode.LIGHT ||
-            status.mode == SystemIconThemeReport.StaticAppearanceMode.DARK
-        }
-        val inventory = describeForStatus(status)
-        val identity = if (hasBudget()) {
-          resolveThemeIdentity(context, request.userId)
-        } else themeIdentityCache.peek(request.userId, generation)
-        val exportPrimary: ((Set<String>) -> java.io.File?)? = if (primarySha256 == null) null else ({ names ->
-          if (hasBudget()) NativeIconPackManager.exportAppearancePrimaryPreview(context, primarySha256, names) else null
-        })
-        inventory.withIdentity(
-          identity?.title, identity?.localId, identity?.default, identity?.hash).copy(
-          previewKey = if (!hasBudget()) null else CurrentIconSnapshotPublisher.publish(
-            context, inventory, {
-              isCurrent() && SystemClock.elapsedRealtime() - request.startedAtElapsed <
-                RuntimeStatusRequest.REQUEST_LIFETIME_MS - STATUS_DELIVERY_MARGIN_MS
-            }, request.userId, exportPrimary,
-          )?.takeIf {
-            isCurrent() && generation == materialIdentityGeneration.get() && stamp == iconTheme.activeArchiveStamp()
-          })
+      iconTheme = if (!request.progressive && request.includeIconTheme && activeUser == request.userId) {
+        enrichTheme(context, request, themeKey(request.userId), null, cancelled)
       } else null,
       detail = if (state == NativeRuntimeState.UNAVAILABLE) {
-        composeUnavailableDiagnostic(activeUser, greeting, NativeMonetClient.lastTransportFailure,
-          recentBrokerFailure(), nativeBrokerInstallFailure())
+        when (reason) {
+          NativeUnavailableReason.PEER_CLOSED_BEFORE_GREETING -> "Native peer closed before greeting"
+          NativeUnavailableReason.UNSUPPORTED_DEFAULT_HOME -> "Default home does not support native policies"
+          NativeUnavailableReason.WORKER_DRAINING -> "Native worker draining"
+          else -> composeUnavailableDiagnostic(activeUser, greeting, NativeMonetClient.lastTransportFailure,
+            recentBrokerFailure(), nativeBrokerInstallFailure()) ?: reason?.name?.lowercase()?.replace('_', ' ')
+        }
       } else null,
     )
     val handshake = formatLauncherHandshakeDiagnostic(state, process, greeting?.capabilities)
@@ -756,10 +738,119 @@ internal class MonetColorSynchronizer(
       diagnostic(handshake)
     }
     if (!isCurrent() || currentUserId() != activeUser) return false
-    return context.contentResolver.call(
+    val timings = RuntimeStatusTimings(dispatchAgeMs = (started - request.startedAtElapsed).toInt(),
+      nativeMs = nativeMs, coreMs = (SystemClock.elapsedRealtime() - started).toInt())
+    val accepted = context.contentResolver.call(
       RuntimeStatusInbox.AUTHORITY, RuntimeStatusInbox.REPORT_METHOD, report.encode(),
-      android.os.Bundle().apply { putString(RetirementSnapshot.EXTRA, retirementSnapshot().encode()) },
+      android.os.Bundle().apply {
+        putString("id", request.id)
+        putString(RetirementSnapshot.EXTRA, retirementSnapshot().encode())
+        RuntimeStatusDiagnostics(reason, report.detail, timings, supportsProgressive = true,
+          supportsDesktopSlot = true).writeTo(this)
+      },
     )?.getBoolean("accepted") == true
+    if (accepted && request.progressive && request.includeIconTheme && activeUser == request.userId) {
+      enqueue(StatusEnrichment(themeKey(request.userId), request) { task ->
+        enrichTheme(context, request, task.key, task) { task.cancelled }
+      })
+    }
+    return accepted
+  }
+
+  private fun themeKey(userId: Int) =
+    ThemeLookupKey(userId, iconTheme.activeArchiveStamp(), materialIdentityGeneration.get())
+
+  private fun enrichTheme(context: Context, request: RuntimeStatusRequest, key: ThemeLookupKey,
+    task: StatusEnrichment?, cancelled: () -> Boolean): SystemIconThemeReport? {
+    val start = SystemClock.elapsedRealtime()
+    val generation = key.generation
+    fun active() = !cancelled() && !Thread.currentThread().isInterrupted
+    fun startedAt() = (task?.request ?: request).startedAtElapsed
+    fun hasBudget() = active() && statusWorkRemaining(startedAt(), SystemClock.elapsedRealtime(), task != null) > 0
+    fun canLookup() = hasStatusLookupBudget(startedAt(), SystemClock.elapsedRealtime(), task != null)
+    fun current() = !cancelled() && currentUserId() == key.userId && themeKey(key.userId) == key
+    fun valid() = hasBudget() && current()
+    if (!valid()) return null
+    fun describeForStatus(s: ThemeAppearanceVariants.ActiveAppearanceStatus?): SystemIconThemeReport {
+      val primarySha = s?.primarySha256?.takeIf {
+        s.mode == SystemIconThemeReport.StaticAppearanceMode.LIGHT ||
+          s.mode == SystemIconThemeReport.StaticAppearanceMode.DARK
+      }
+      val nightOverride = s?.primaryNightCount?.takeIf {
+        s.mode == SystemIconThemeReport.StaticAppearanceMode.DARK && it >= 0
+      }
+      val fallbackMode = if (hasAppearanceVariants()) {
+        SystemIconThemeReport.StaticAppearanceMode.UNKNOWN
+      } else {
+        SystemIconThemeReport.StaticAppearanceMode.NONE
+      }
+      return iconTheme.describe(
+        primaryIdentity = primarySha,
+        staticAppearanceMode = s?.mode ?: fallbackMode,
+        nightResourceCountOverride = nightOverride,
+        appliedAtMillisOverride = s?.appliedAtMillis?.takeIf { it > 0L },
+      )
+    }
+    val status = if (canLookup()) {
+      resolveAppearanceStatus(context, request.userId, generation)
+    } else appearancePrimary.peek(request.userId, generation)
+    val primarySha256 = status?.primarySha256?.takeIf {
+      status.mode == SystemIconThemeReport.StaticAppearanceMode.LIGHT ||
+        status.mode == SystemIconThemeReport.StaticAppearanceMode.DARK
+    }
+    if (!valid()) return null
+    val inventory = describeForStatus(status)
+    val identity = if (valid() && canLookup()) {
+      resolveThemeIdentity(context, request.userId, generation)
+    } else themeIdentityCache.peek(request.userId, generation)
+    val exportPrimary: ((Set<String>) -> java.io.File?)? = if (primarySha256 == null) null else ({ names ->
+      if (hasBudget()) NativeIconPackManager.exportAppearancePrimaryPreview(context, primarySha256, names) else null
+    })
+    if (!valid()) return null
+    val theme = inventory.withIdentity(identity?.title, identity?.localId, identity?.default, identity?.hash)
+    val previewStart = SystemClock.elapsedRealtime()
+    val themeMs = (previewStart - start).toInt()
+    var delivered: String? = null
+    fun sendMetadata(recipient: RuntimeStatusRequest) {
+      if (delivered == recipient.id || !current()) return
+      val extras = android.os.Bundle().apply {
+        putString("id", recipient.id)
+        putInt("user", recipient.userId)
+        putIntArray("timings", RuntimeStatusTimings(themeMs = themeMs).serverStages())
+      }
+      context.contentResolver.call(RuntimeStatusInbox.AUTHORITY, RuntimeStatusInbox.REPORT_THEME_METHOD,
+        theme.encode(), extras)
+      delivered = recipient.id
+    }
+    val previewNeeded = theme.archivePath != null && theme.source != SystemIconThemeReport.Source.UNAVAILABLE
+    task?.deliver(final = !previewNeeded, ::sendMetadata)
+    if (!previewNeeded) return theme
+    val preview = if (valid()) CurrentIconSnapshotPublisher.publish(context, inventory, ::active,
+      request.userId, ::valid, exportPrimary) else null
+    if (task == null) return if (valid()) theme.copy(previewKey = preview) else null
+    val previewMs = (SystemClock.elapsedRealtime() - previewStart).toInt()
+    task.deliverPreview(preview, ::sendMetadata, ::current) { recipient, previewKey ->
+      context.contentResolver.call(RuntimeStatusInbox.AUTHORITY, RuntimeStatusInbox.REPORT_PREVIEW_METHOD,
+        null, android.os.Bundle().apply {
+          putString("id", recipient.id)
+          putInt("user", recipient.userId)
+          putString("revision", theme.revision)
+          putString("previewKey", previewKey)
+          putBoolean("ok", previewKey != null)
+          putIntArray("timings", RuntimeStatusTimings(previewMs = previewMs).serverStages())
+        })
+    }
+    return theme.copy(previewKey = preview)
+  }
+
+  fun reportDesktop(base: Context, request: RuntimeStatusRequest, current: () -> Boolean) {
+    val context = contextForUser(base, request.userId) ?: return
+    val channel = NativeMonetSocketBroker.latestChannelState()
+    val cached = native.authenticatedGreeting?.takeIf {
+      channel?.target?.userId == request.userId && it.process == channel.process && currentUserId() == request.userId
+    }
+    DesktopAppearanceTools.handle(context, request, current, systemClassLoader(),
+      cached?.let { it.capabilities and LauncherRuntimeCapabilities.WALLPAPER_RECONNECT != 0 }) {}
   }
 
   fun synchronize(

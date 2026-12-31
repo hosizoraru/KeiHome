@@ -27,11 +27,16 @@ import os.kei.hyper.home.iconpack.nativeFallbackProtectedNames
 
 /** Worker-only copy; neither a launcher hook nor the UI reads protected theme files. */
 internal object CurrentIconSnapshotPublisher {
+  fun archive(output: java.io.OutputStream) = ZipOutputStream(output).apply {
+    setLevel(java.util.zip.Deflater.NO_COMPRESSION)
+  }
+
   fun publish(
     context: Context,
     report: SystemIconThemeReport,
     current: () -> Boolean,
     userId: Int = 0,
+    validate: () -> Boolean = current,
     exportPrimary: ((Set<String>) -> File?)? = null,
   ): String? { return try {
     val path = report.archivePath ?: return null
@@ -63,9 +68,10 @@ internal object CurrentIconSnapshotPublisher {
     var preservedResources: os.kei.hyper.home.iconpack.PreservedIconResources? = null
     val budget = CurrentIconSnapshotBudget(limits, checkCurrent)
     try {
+      check(validate())
       require(sourceFile.isFile && sourceFile.length() in 1..limits.maxInputBytes)
       context.contentResolver.openOutputStream(CurrentIconSnapshot.uri(key), "w")!!.use { stream ->
-        ZipOutputStream(budget.boundedOutput(stream)).use { output ->
+        archive(budget.boundedOutput(stream)).use { output ->
           fun recordOwner(entryName: String) {
             CustomIconResources.owner(entryName)?.let { nativeArt += "$it.png" }
           }
@@ -143,6 +149,7 @@ internal object CurrentIconSnapshotPublisher {
       }
     }
     checkCurrent()
+    check(validate())
     val publishedReady = context.contentResolver.call(RuntimeStatusInbox.AUTHORITY, "preview_ready", key, null)
       ?.getBoolean("accepted") == true
     if (publishedReady) key else null

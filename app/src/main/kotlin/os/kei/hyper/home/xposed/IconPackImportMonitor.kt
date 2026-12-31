@@ -66,6 +66,8 @@ internal class IconPackImportMonitor(
     }
   }
 
+  fun enrich(task: StatusEnrichment) = importLifecycle.withWorker { (it as ImportWatch).enrich(task) }
+
   fun request() = importLifecycle.withWorker { (it as ImportWatch).request() }
 
   /** Coalesced on the dedicated appearance worker so slow native imports never starve night swaps. */
@@ -341,11 +343,36 @@ internal class IconPackImportMonitor(
     private val retryDelivery = Runnable { if (!closed) request() }
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> request() }
 
-    fun request() {
+    private var enrichment: StatusEnrichment? = null
+    private val enrichStatus = Runnable {
+      val task = synchronized(this) { enrichment } ?: return@Runnable
+      try {
+        if (!closed && !task.cancelled) task.run(task)
+      } catch (failure: Exception) {
+        if (!closed && !task.cancelled) onFailure(failure)
+      } finally {
+        synchronized(this) { if (enrichment === task) enrichment = null }
+      }
+    }
+
+    @Synchronized fun enrich(task: StatusEnrichment) {
       if (closed) return
+      val existing = enrichment
+      if (existing?.key == task.key && existing.rebind(task.request)) return
+      existing?.cancel()
+      enrichment = task
+      handler.removeCallbacks(enrichStatus)
+      handler.post(enrichStatus)
+    }
+
+    @Synchronized fun request() {
+      if (closed) return
+      enrichment?.cancel()
+      enrichment = null
+      handler.removeCallbacks(enrichStatus)
       handler.removeCallbacks(retryDelivery)
       handler.removeCallbacks(import)
-      handler.postDelayed(import, 100)
+      handler.postAtFrontOfQueue(import)
     }
 
     fun requestPostApplyPrune(delayMs: Long = POST_APPLY_PRUNE_DELAY_MS, retry: Boolean = false) {
@@ -761,13 +788,16 @@ internal class IconPackImportMonitor(
             registrations.own { current.unregisterOnSharedPreferenceChangeListener(listener) }
             current.registerOnSharedPreferenceChangeListener(listener)
           }
-          request()
+          // The initial mailbox scan runs ahead of any status work queued during startup.
+          handler.postAtFrontOfQueue(import)
         } catch (failure: Exception) { if (!closed) onFailure(failure) }
       }
     }
 
-    override fun stop() {
+    @Synchronized override fun stop() {
       closed = true
+      enrichment?.cancel()
+      enrichment = null
       handler.removeCallbacksAndMessages(null)
       handler.post {
         if (registrations.release(onFailure)) {

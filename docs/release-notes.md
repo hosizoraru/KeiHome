@@ -130,8 +130,14 @@ version entries and feature groupings.
 
 The 1.25.0 entry covers `OpenMiuiHome` rebootless dual-slot hot switching and
 engine-aware desktop controls (with automatic Dark Monet protection, targeted
-`THEME_CHANGED` refreshes, and staged progress UI), Semantic Dark v2 icon
-adaptation with live preview plus native `512`-entry Monet veto cap removal and
+`THEME_CHANGED` refreshes, staged progress UI, `8.01.03.1675` `rc1`/`open-23.1`
+VCS revision extraction from `META-INF/version-control-info.textproto` to
+distinguish same-`versionCode` hot updates and report `Source revision`,
+privileged settings permission guards, and active-system-launcher fallback
+fixes), Semantic Dark v2 icon adaptation with live preview plus the unified
+page-hoisted Light & Dark Icon sheet across all icon pack surfaces/search
+(atomic dimming preferences, honest scope/conflict notices, and Perfect options
+normalization) alongside native `512`-entry Monet veto cap removal and
 custom-pack uncovered monochrome vector wrapping, Pad-style Dock upgrades
 (`0–10` recent apps on Phones and Tablets, empty-recent spacing fallback,
 phone-only portrait/landscape Floating Dock trigger-zone subpage via `B14`/`B15`
@@ -153,8 +159,10 @@ coexistence guidance, v2 connection-scoped native policy leases, SystemUI and
 MIUIX `beb68883` snapshot migration (HWUI 64 px offscreen squircle bounds &
 auto-invalidation fix, Adreno 830 Vulkan `#563` glass blend split, Android spatial
 backdrop filter caching, symbol normalization) with aligned press-feedback
-clipping, the magazine-style Markdown release notes overhaul, and verified
-dependency alignment.
+clipping, dialog/sheet button truncation fixes (`Os4DialogButton` margin
+calibration, `TextMeasurer` single-line auto-stacking, and `Os4DialogActionGrid`),
+the magazine-style Markdown release notes overhaul, and verified dependency
+alignment.
 
 The 1.24.0 entry covers full HyperOS System Launcher 1383 (plus HyperOS 4.1 Home
 1032 Phone/Pad), Themes 11.6.7.0, and SecurityCenter 14.2.2 support, dual-path

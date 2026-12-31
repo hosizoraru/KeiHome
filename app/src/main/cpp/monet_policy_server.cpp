@@ -32,7 +32,9 @@
 #include <stdio.h>
 #if defined(__linux__)
 #include <sys/eventfd.h>
+#include <sys/utsname.h>
 #endif
+#include <stddef.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include <sys/un.h>
@@ -313,12 +315,64 @@ void WriteLe32(uint8_t* bytes, uint32_t value) {
     }
 }
 
-bool IsSystemServerPeer(uint32_t uid, const char* context, size_t length) {
-    if (uid != kSystemUid || context == nullptr) return false;
-    // Linux may return the context with or without its terminating NUL.
-    return (length == sizeof(kSystemServerContext) - 1u ||
-            (length == sizeof(kSystemServerContext) && context[length - 1u] == '\0')) &&
-            memcmp(context, kSystemServerContext, sizeof(kSystemServerContext) - 1u) == 0;
+enum class PeerOrigin { Unverified, PackageBinderReply };
+enum class PeerSec { SystemServer, Unlabeled, NoProtoOpt, Other };
+
+bool IsLegacySocketpairPeersecKernel(const char* release) {
+    if (!release) return false;
+    auto number = [&release](unsigned* value) {
+        if (*release < '0' || *release > '9') return false;
+        do {
+            const unsigned digit = *release++ - '0';
+            if (*value > (UINT_MAX - digit) / 10u) return false;
+            *value = *value * 10u + digit;
+        } while (*release >= '0' && *release <= '9');
+        return true;
+    };
+    unsigned major_version = 0, minor_version = 0;
+    return number(&major_version) && *release++ == '.' && number(&minor_version) &&
+            (*release == '.' || *release == '-' || *release == '\0') &&
+            major_version == 4 && minor_version >= 14 && minor_version <= 17;
+}
+
+PeerSec ClassifyPeerSec(int rc, int err, const char* context, size_t length) {
+    if (rc != 0) return err == ENOPROTOOPT ? PeerSec::NoProtoOpt : PeerSec::Other;
+    if (!context || !length || length > 128u) return PeerSec::Other;
+    if (context[length - 1] == '\0') --length;
+    constexpr char unlabeled[] = "u:object_r:unlabeled:s0";
+    if (length == sizeof(kSystemServerContext) - 1 &&
+            !memcmp(context, kSystemServerContext, length)) return PeerSec::SystemServer;
+    if (length == sizeof(unlabeled) - 1 && !memcmp(context, unlabeled, length)) return PeerSec::Unlabeled;
+    return PeerSec::Other;
+}
+
+bool HasLabeledSelfContext(const char* label) {
+    if (!label || strncmp(label, "u:r:", 4) || label[4] == ':' || strstr(label, ":unlabeled:")) {
+        return false;
+    }
+    const char* level = strchr(label + 4, ':');
+    return level && level[1] == 's' && level[2] >= '0' && level[2] <= '9';
+}
+
+bool ValidPeerCredentials(bool exact, unsigned uid, unsigned gid, int pid, int self) {
+    return exact && uid == kSystemUid && gid == kSystemUid && pid > 1 && pid != self;
+}
+
+bool ValidPeerSocket(int domain, int type, int family, size_t length) {
+    return domain == AF_UNIX && type == SOCK_STREAM && family == AF_UNIX &&
+            length == offsetof(sockaddr_un, sun_path);
+}
+
+bool DecidePeerAuthentication(bool socket_ok, bool credentials_ok, PeerSec peer, bool legacy,
+                              PeerOrigin origin, PeerSec probe, bool selinux_active) {
+    if (!socket_ok || !credentials_ok) return false;
+    if (peer == PeerSec::SystemServer) return true;
+    if (!legacy || origin != PeerOrigin::PackageBinderReply || peer != probe) return false;
+    return peer == PeerSec::Unlabeled || (peer == PeerSec::NoProtoOpt && selinux_active);
+}
+
+uint32_t NextPeerAuthRetryMs(uint32_t current) {
+    return current >= 7500u ? 15000u : current * 2u;
 }
 
 bool IsSafePackageName(const char* name, uint32_t length) {
@@ -730,6 +784,12 @@ void ConfigureChannelMode(PolicyState* state, uint32_t profile, uint64_t now_boo
     state->expires_at = state->expiration ? expiry : 0u;
 }
 
+bool BeginPolicyChannel(PolicyState* state, bool authenticated, uint32_t profile, uint64_t now) {
+    if (!authenticated || !now) return false;
+    ConfigureChannelMode(state, profile, now);
+    return true;
+}
+
 uint32_t NextChannelProfile(uint32_t current_profile, int32_t reply_status) {
     return current_profile != kNativeMonetProfileVersion && reply_status == 1
             ? kNativeMonetProfileVersion : 0u;
@@ -1111,13 +1171,14 @@ struct ServerState {
 
 enum ChannelStage {
     kChannelOk, kChannelNoService, kChannelAssociateFailed, kChannelTransactFailed,
-    kChannelReplyRejected, kChannelNoFd, kChannelGreetingFailed,
+    kChannelReplyRejected, kChannelNoFd, kChannelGreetingFailed, kChannelPeerAuthFailed,
 };
 
 struct ChannelAttempt {
     ChannelStage stage = kChannelNoService;
     int32_t code = 0;
     int32_t reply_status = 0;
+    PeerOrigin origin = PeerOrigin::Unverified;
 };
 
 #if defined(__ANDROID__)
@@ -1157,6 +1218,11 @@ AIBinder* AcquireAssociatedPackageBinder(ChannelStage* stage_out) {
     AIBinder* service = fn_check != nullptr ? fn_check("package") : nullptr;
     if (service == nullptr) {
         if (stage_out) *stage_out = kChannelNoService;
+        return nullptr;
+    }
+    if (!AIBinder_isRemote(service)) {
+        AIBinder_decStrong(service);
+        if (stage_out) *stage_out = kChannelAssociateFailed;
         return nullptr;
     }
     const AIBinder_Class* existing = AIBinder_getClass(service);
@@ -1209,7 +1275,12 @@ int OpenPolicyChannel(uint32_t profile, ChannelAttempt* out) {
                 if (result >= 0) close(result);
                 result = -1;
                 out->stage = kChannelNoFd;
+            } else if (AParcel_getDataPosition(reply) != AParcel_getDataSize(reply)) {
+                close(result);
+                result = -1;
+                out->stage = kChannelReplyRejected;
             } else {
+                out->origin = PeerOrigin::PackageBinderReply;
                 out->stage = kChannelOk;
             }
         }
@@ -1238,36 +1309,88 @@ int RequestPolicyChannel(uint32_t profile, uint32_t* negotiated_profile, Channel
     return -1;
 }
 
-bool AuthenticatePeer(int fd) {
+struct PeerSecurity {
+    char context[128]{};
+    socklen_t length = sizeof(context);
+    int error = 0;
+};
+
+PeerSec ReadPeerSec(int fd, PeerSecurity* security) {
+    const int rc = getsockopt(fd, SOL_SOCKET, SO_PEERSEC, security->context, &security->length);
+    security->error = rc == 0 ? 0 : errno;
+    return ClassifyPeerSec(rc, security->error, security->context, security->length);
+}
+
+bool SelfHasSelinuxContext() {
+    FILE* file = fopen("/proc/self/attr/current", "re");
+    if (!file) return false;
+    char label[256]{};
+    const bool read = fgets(label, sizeof(label), file) != nullptr;
+    fclose(file);
+    return read && HasLabeledSelfContext(label);
+}
+
+struct SelfProbe {
+    PeerSec security = PeerSec::Other;
+    bool selinux_active = false;
+};
+
+SelfProbe ProbeSocketpair() {
+    int pair[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair) != 0) return {};
+    PeerSecurity info;
+    const PeerSec security = ReadPeerSec(pair[0], &info);
+    close(pair[0]);
+    close(pair[1]);
+    return {security, security == PeerSec::NoProtoOpt && SelfHasSelinuxContext()};
+}
+
+// Only the specialized launcher's single policy worker calls this function.
+bool AuthenticatePeer(int fd, PeerOrigin origin) {
+    static utsname kernel{};
+    static const bool legacy = uname(&kernel) == 0 && IsLegacySocketpairPeersecKernel(kernel.release);
+    int domain = 0, type = 0;
+    auto option = [fd](int key, int* value) {
+        socklen_t n = sizeof(*value);
+        return getsockopt(fd, SOL_SOCKET, key, value, &n) == 0 && n == sizeof(*value);
+    };
+    sockaddr_un address{};
+    socklen_t size = sizeof(address);
+    const bool socket_ok = option(SO_DOMAIN, &domain) && option(SO_TYPE, &type) &&
+            getpeername(fd, reinterpret_cast<sockaddr*>(&address), &size) == 0 &&
+            ValidPeerSocket(domain, type, address.sun_family, size);
+    ucred cred{};
+    socklen_t length = sizeof(cred);
+    const bool exact = getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &cred, &length) == 0 &&
+            length == sizeof(cred);
+    const bool credentials_ok = ValidPeerCredentials(exact, cred.uid, cred.gid, cred.pid, getpid());
+    PeerSecurity info;
+    const PeerSec peer = ReadPeerSec(fd, &info);
+    SelfProbe probe;
+    if (socket_ok && credentials_ok && legacy && origin == PeerOrigin::PackageBinderReply &&
+            (peer == PeerSec::Unlabeled || peer == PeerSec::NoProtoOpt)) {
+        static const SelfProbe cached = ProbeSocketpair();
+        probe = cached;
+    }
+    const bool accepted = DecidePeerAuthentication(socket_ok, credentials_ok, peer, legacy,
+            origin, probe.security, probe.selinux_active);
 #if defined(__ANDROID__)
-    enum class PeerCheck { Ok, Credentials, Security };
-    static PeerCheck last_check = PeerCheck::Ok;
-#endif
-    ucred credentials{};
-    socklen_t length = sizeof(credentials);
-    if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials, &length) != 0 ||
-            length != sizeof(credentials) || credentials.uid != kSystemUid) {
-#if defined(__ANDROID__)
-        if (last_check != PeerCheck::Credentials) {
-            __android_log_print(ANDROID_LOG_WARN, "KeiHomeMonet",
-                    "policy peer rejected: peercred uid=%u len=%u", credentials.uid, length);
-            last_check = PeerCheck::Credentials;
+    static bool warned = false, audited = false;
+    if ((!accepted && !warned) || (accepted && peer != PeerSec::SystemServer && !audited)) {
+        (accepted ? audited : warned) = true;
+        unsigned count = info.length < sizeof(info.context) ? info.length : sizeof(info.context);
+        if (info.error == 0 && count > 0 && info.context[count - 1] == '\0') --count;
+        for (unsigned i = 0; i < count; ++i) {
+            char& c = info.context[i];
+            if (c < 32 || c > 126) c = '?';
         }
-#endif
-        return false;
+        __android_log_print(accepted ? ANDROID_LOG_INFO : ANDROID_LOG_WARN, "KeiHomeMonet",
+                "policy peer %s kernel=%s pid=%d uid=%u gid=%u errno=%d len=%u context=%.*s",
+                accepted ? "legacy fallback" : "rejected", kernel.release, cred.pid, cred.uid,
+                cred.gid, info.error, info.length, info.error ? 0 : static_cast<int>(count), info.context);
     }
-    char context[sizeof(kSystemServerContext)] = {};
-    length = sizeof(context);
-    const bool authenticated = getsockopt(fd, SOL_SOCKET, SO_PEERSEC, context, &length) == 0 &&
-            IsSystemServerPeer(credentials.uid, context, length);
-#if defined(__ANDROID__)
-    if (!authenticated && last_check != PeerCheck::Security) {
-        __android_log_print(ANDROID_LOG_WARN, "KeiHomeMonet",
-                "policy peer rejected: peersec len=%u", length);
-    }
-    last_check = authenticated ? PeerCheck::Ok : PeerCheck::Security;
 #endif
-    return authenticated;
+    return accepted;
 }
 
 #endif  // defined(__linux__)
@@ -1485,7 +1608,6 @@ bool HandleConnection(ServerState* server, int fd, uint64_t accepted_at,
                       bool* rejected_out = nullptr, bool* empty_out = nullptr) {
     if (rejected_out) *rejected_out = false;
     if (empty_out) *empty_out = false;
-    if (!AuthenticatePeer(fd)) return false;
     const timeval timeout{1, 0};
     if (setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) != 0 ||
             setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout)) != 0) {
@@ -1584,6 +1706,7 @@ void* PolicyWorker(void* data) {
     auto* server = static_cast<ServerState*>(data);
     if (getpid() == server->pid && getuid() == server->uid && IsLauncherProcess()) {
         uint32_t retry_ms = kMinPolicyRetryMs;
+        uint32_t auth_retry_ms = 1000u;
         uint32_t consecutive_empty = 0u;
 #if defined(__ANDROID__)
         ChannelAttempt last_attempt{kChannelOk};
@@ -1615,18 +1738,27 @@ void* PolicyWorker(void* data) {
             bool rejected = false;
             bool empty = false;
             if (connection >= 0) {
-                if (!revoked) ConfigureChannelMode(&policies, negotiated, accepted_at);
-                const bool greeted = !revoked && accepted_at != 0u &&
-                        HandleConnection(server, connection, accepted_at, &rejected, &empty);
+                const bool authenticated = AuthenticatePeer(connection, attempt.origin);
+                if (!authenticated) {
+                    attempt.stage = kChannelPeerAuthFailed;
+                } else {
+                    auth_retry_ms = 1000u;
+                    attempt.stage = kChannelGreetingFailed;
+                }
+                if (BeginPolicyChannel(&policies, authenticated && !revoked, negotiated, accepted_at)) {
+                    if (HandleConnection(server, connection, accepted_at, &rejected, &empty)) {
+                        attempt.stage = kChannelOk;
+                    }
+                    MaintainPolicy(&policies, NowNs());
+                    const uint64_t disconnected = NowMonotonicNs();
+                    MaintainDisconnectGrace(&policies, disconnected);
+                    ArmDisconnectGrace(&policies, disconnected);
+                }
                 close(connection);  // Only the worker owns accepted descriptors.
-                MaintainPolicy(&policies, NowNs());
-                const uint64_t disconnected = NowMonotonicNs();
-                MaintainDisconnectGrace(&policies, disconnected);
-                ArmDisconnectGrace(&policies, disconnected);
-                if (!greeted) attempt.stage = kChannelGreetingFailed;
             }
 #if defined(__ANDROID__)
-            if (attempt.stage != kChannelOk && (attempt.stage != last_attempt.stage ||
+            if (attempt.stage != kChannelOk && attempt.stage != kChannelPeerAuthFailed &&
+                    (attempt.stage != last_attempt.stage ||
                     attempt.code != last_attempt.code || attempt.reply_status != last_attempt.reply_status)) {
                 constexpr const char* stages[] = {
                     "ok", "package service unavailable", "class association failed", "transaction failed",
@@ -1654,8 +1786,10 @@ void* PolicyWorker(void* data) {
             if (after_request == 0u) break;
             MaintainPolicy(&server->policies, after_request);
             if (attempt.reply_status == kBrokerStatusBusy) retry_ms = kMinPolicyRetryMs;
+            const bool auth_failure = attempt.stage == kChannelPeerAuthFailed;
+            const uint32_t retry_delay_ms = auth_failure ? auth_retry_ms : retry_ms;
             const uint64_t delay_ns = ClampToGrace(&policies, NextMaintenanceWake(&policies,
-                    after_request + retry_ms * kNanosecondsPerMs) - after_request, NowMonotonicNs());
+                    after_request + retry_delay_ms * kNanosecondsPerMs) - after_request, NowMonotonicNs());
             const int efd = __atomic_load_n(&kh_search_capsule_eventfd, __ATOMIC_ACQUIRE);
             if (efd >= 0) {
                 pollfd wake_fd{efd, POLLIN, 0};
@@ -1668,7 +1802,8 @@ void* PolicyWorker(void* data) {
                                static_cast<long>(delay_ns % 1000000000u)};
                 nanosleep(&delay, nullptr);
             }
-            retry_ms = NextPolicyRetryMs(retry_ms, attempt.reply_status);
+            if (auth_failure) auth_retry_ms = NextPeerAuthRetryMs(auth_retry_ms);
+            else retry_ms = NextPolicyRetryMs(retry_ms, attempt.reply_status);
         }
     }
     free(server->decode_scratch);

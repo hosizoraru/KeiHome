@@ -119,23 +119,81 @@ void Clear(PolicyState* state) {
 }
 
 void TestPeerIdentityPredicate() {
-    const char exact[] = "u:r:system_server:s0";
-    assert(IsSystemServerPeer(1000u, exact, sizeof(exact) - 1u));
-    assert(IsSystemServerPeer(1000u, exact, sizeof(exact)));
-    for (uint32_t uid : {0u, 1001u, 2000u, 101000u}) {
-        assert(!IsSystemServerPeer(uid, exact, sizeof(exact)));
+    for (auto release : {"4.14", "4.15.0", "4.16-gki", "4.17.99-vendor"})
+        assert(IsLegacySocketpairPeersecKernel(release));
+    assert(!IsLegacySocketpairPeersecKernel(nullptr));
+    for (auto release : {"", "4", "4.", ".14", "3.14", "4.13", "4.18", "5.14", "6.1",
+                         " 4.14", "+4.14", "4.-14", "4.14x", "4294967300.14", "4.4294967310"})
+        assert(!IsLegacySocketpairPeersecKernel(release));
+
+    using S = PeerSec;
+    for (const std::string context : {"u:r:system_server:s0", "u:object_r:unlabeled:s0"}) {
+        const auto expected = context.size() == 20 ? S::SystemServer : S::Unlabeled;
+        for (size_t n : {context.size(), context.size() + 1})
+            assert(ClassifyPeerSec(0, EACCES, context.c_str(), n) == expected);
+        for (int error : {ERANGE, EACCES, EPERM, EINVAL, 0})
+            assert(ClassifyPeerSec(-1, error, context.c_str(), context.size()) == S::Other);
+        for (auto bad : {context + "x", context + std::string(2, '\0'), context.substr(1), context}) {
+            if (bad == context) bad[4] = '\0';
+            assert(ClassifyPeerSec(0, 0, bad.data(), bad.size()) == S::Other);
+        }
     }
-    for (const std::string& context : std::vector<std::string>{
-            "", "u:r:system_server:s", "u:r:system_server:s0:c1",
-            "u:r:system_server:s00", "u:r:system_app:s0", "u:r:su:s0",
-            "u:r:system_server:s0 "}) {
-        assert(!IsSystemServerPeer(1000u, context.data(), context.size()));
+    for (const std::string bad : {"", "u:r:system_app:s0", "u:r:system_server:s0:c1", "u:r:su:s0"})
+        assert(ClassifyPeerSec(0, 0, bad.data(), bad.size()) == S::Other);
+    assert(ClassifyPeerSec(0, 0, nullptr, 0) == S::Other);
+    assert(ClassifyPeerSec(0, 0, "x", 129) == S::Other);
+    assert(ClassifyPeerSec(-1, ENOPROTOOPT, nullptr, 0) == S::NoProtoOpt);
+
+    assert(HasLabeledSelfContext("u:r:untrusted_app:s0:c123,c456"));
+    for (auto label : {"", "unlabeled", "u:object_r:unlabeled:s0", "u:r:unlabeled:s0",
+                       "u:r::s0", "u:r:domain:", "u:r:domain", "docker-default (enforce)"})
+        assert(!HasLabeledSelfContext(label));
+
+    constexpr auto unnamed = offsetof(sockaddr_un, sun_path);
+    assert(ValidPeerSocket(AF_UNIX, SOCK_STREAM, AF_UNIX, unnamed));
+    assert(!ValidPeerSocket(AF_INET, SOCK_STREAM, AF_UNIX, unnamed));
+    assert(!ValidPeerSocket(AF_UNIX, SOCK_DGRAM, AF_UNIX, unnamed));
+    assert(!ValidPeerSocket(AF_UNIX, SOCK_STREAM, AF_INET, unnamed));
+    assert(!ValidPeerSocket(AF_UNIX, SOCK_STREAM, AF_UNIX, unnamed + 1));
+    assert(ValidPeerCredentials(true, 1000, 1000, 123, 234));
+    assert(!ValidPeerCredentials(false, 1000, 1000, 123, 234));
+    for (int pid : {-1, 0, 1, 234}) assert(!ValidPeerCredentials(true, 1000, 1000, pid, 234));
+    for (unsigned id : {0u, 1001u, 2000u, 101000u}) {
+        assert(!ValidPeerCredentials(true, id, 1000, 123, 234));
+        assert(!ValidPeerCredentials(true, 1000, id, 123, 234));
     }
-    assert(!IsSystemServerPeer(1000u, nullptr, 0u));
-    char embedded[sizeof(exact)];
-    memcpy(embedded, exact, sizeof(exact));
-    embedded[5] = '\0';
-    assert(!IsSystemServerPeer(1000u, embedded, sizeof(embedded)));
+
+    constexpr S labels[] = {S::Other, S::SystemServer, S::Unlabeled, S::NoProtoOpt};
+    for (auto peer : labels)
+    for (auto probe : labels)
+    for (auto origin : {PeerOrigin::Unverified, PeerOrigin::PackageBinderReply})
+    for (bool legacy : {false, true})
+    for (bool active : {false, true}) {
+        const bool compatible = legacy && origin == PeerOrigin::PackageBinderReply &&
+                ((peer == S::Unlabeled && probe == S::Unlabeled) ||
+                 (peer == S::NoProtoOpt && probe == S::NoProtoOpt && active));
+        assert(DecidePeerAuthentication(true, true, peer, legacy, origin, probe, active) ==
+                (peer == S::SystemServer || compatible));
+        assert(!DecidePeerAuthentication(false, true, peer, legacy, origin, probe, active));
+        assert(!DecidePeerAuthentication(true, false, peer, legacy, origin, probe, active));
+    }
+
+    PolicyState state{};
+    state.connection_scoped = true;
+    state.expires_at = 55;
+    state.disconnect_grace_deadline = 99;
+    assert(!BeginPolicyChannel(&state, false, kNativeMonetProfileVersion, 12));
+    assert(state.connection_scoped && state.expires_at == 55 && state.disconnect_grace_deadline == 99);
+    state.connection_scoped = false;
+    assert(!BeginPolicyChannel(&state, false, kNativeMonetProfileV2Clean, 12));
+    assert(!state.connection_scoped && state.expires_at == 55 && state.disconnect_grace_deadline == 99);
+    assert(BeginPolicyChannel(&state, true, kNativeMonetProfileV2Clean, 12));
+    assert(state.connection_scoped);
+    uint32_t delay = 1000;
+    for (unsigned expected : {2000u, 4000u, 8000u, 15000u, 15000u}) {
+        delay = NextPeerAuthRetryMs(delay);
+        assert(delay == expected);
+    }
 }
 
 void TestIdleWithoutServiceStaysNull() {

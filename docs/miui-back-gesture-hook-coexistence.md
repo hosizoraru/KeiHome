@@ -33,7 +33,7 @@ Full-patch dumps (`native_resolver_fingerprint_test --dump-patches` vs. MBGH `re
 
 ### 1.3 Native IPC / Binder Separation
 
-- **KeiHome**: `IPackageManager$Stub.onTransact` private transaction `0x4b484d` → authenticated `socketpair` FD transfer (`SO_PEERCRED` + `SO_PEERSEC`).
+- **KeiHome**: `IPackageManager$Stub.onTransact` private transaction `0x4b484d` → authenticated `socketpair` FD transfer (`SO_PEERCRED` + `SO_PEERSEC`; restricted Binder-provenance fallback only on Linux `4.14–4.17` kernels verified via self-probe to lack Linux `4.18` socketpair `SO_PEERSEC`).
 - **MBGH**: Links only `log dl lsplt::lsplt` (no `libbinder_ndk`, no `IPackageManager` hook, no `0x4b484d`). Native-to-SystemUI IPC uses Rust private broadcasts (`Broadcast_send_broadcast` + `broadcastIntentWithFeature` GOT hook) under `dev.codex.miuibackgesturehook.action.*`. **Zero overlap.**
 
 ---

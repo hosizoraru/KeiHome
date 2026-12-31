@@ -115,6 +115,7 @@ internal fun RuntimeStatusSection(
   RuntimeStatusCard(
     state = framework,
     runtime = native,
+    runtimeState = current,
     activation = activation,
     reloadingTargets = reloadingTargets,
     onReloadTarget = onReloadTarget,
@@ -236,6 +237,7 @@ private fun frameworkVersionLabel(version: String?, code: Long?): String = when 
 private fun RuntimeStatusCard(
   state: FrameworkCardState,
   runtime: RuntimeCardState,
+  runtimeState: RuntimeStatusUiState,
   activation: InitialActivationStatus,
   reloadingTargets: Set<String>,
   onReloadTarget: ((String, Int) -> Unit)?,
@@ -376,10 +378,8 @@ private fun RuntimeStatusCard(
       )
       DashboardDetailDivider()
     }
-    report?.detail?.takeIf { it.isNotBlank() }?.let { detail ->
-      DashboardDetail(title = stringResource(R.string.runtime_diagnostic), value = detail, stacked = true)
-      DashboardDetailDivider()
-    }
+    val failureSummaryRes = runtimeFailureSummaryRes(runtimeState)
+    val technicalDetail = formatRuntimeTechnicalDetail(runtimeState)
     if (activation != InitialActivationStatus.COMPLETE) {
       DashboardFootnote(
         stringResource(if (activation == InitialActivationStatus.UNKNOWN)
@@ -396,6 +396,20 @@ private fun RuntimeStatusCard(
         text = stringResource(R.string.runtime_capability_missing_note),
         modifier = Modifier.padding(bottom = 8.dp),
       )
+    } else if (failureSummaryRes != null) {
+      DashboardFootnote(
+        text = stringResource(failureSummaryRes),
+        modifier = Modifier.padding(bottom = 8.dp),
+      )
+    }
+    technicalDetail?.let { detail ->
+      DashboardDetail(
+        title = stringResource(R.string.runtime_diagnostic),
+        value = detail,
+        stacked = true,
+        modifier = Modifier.testTag("status.runtime.diagnostic"),
+      )
+      DashboardDetailDivider()
     }
     DashboardPillRow(Modifier.padding(bottom = 6.dp)) {
       report?.launcherPid?.let { pid ->

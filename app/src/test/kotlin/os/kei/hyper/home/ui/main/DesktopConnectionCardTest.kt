@@ -5,11 +5,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import os.kei.hyper.home.R
+import os.kei.hyper.home.status.ClientQueryFailure
 import os.kei.hyper.home.status.FrameworkSnapshot
 import os.kei.hyper.home.status.FrameworkTarget
 import os.kei.hyper.home.status.NativeRuntimeDiagnostic
 import os.kei.hyper.home.status.NativeRuntimeState
+import os.kei.hyper.home.status.NativeUnavailableReason
+import os.kei.hyper.home.status.RuntimeStatusDiagnostics
 import os.kei.hyper.home.status.RuntimeStatusReport
+import os.kei.hyper.home.status.RuntimeStatusTimings
 import os.kei.hyper.home.status.RuntimeStatusUiState
 
 class DesktopConnectionCardTest {
@@ -173,5 +178,32 @@ class DesktopConnectionCardTest {
       launcherCapabilities = 0, dockGlassEnabled = false, launcherGlassAvailable = false,
       launcherLabelMode = -1,
     ))).primary)
+  }
+
+  @Test fun concreteClientAndNativeReasonsOverrideGenericTimeoutAndUnavailableSummaries() {
+    val noReceipt = RuntimeStatusUiState(timedOut = true, clientFailure = ClientQueryFailure.NO_SERVER_RECEIPT)
+    assertEquals(R.string.runtime_reason_no_server_receipt,
+      desktopConnectionSummaryRes(present(runtime = noReceipt), noReceipt))
+
+    val peerClosed = RuntimeStatusUiState(
+      report = report.copy(nativeState = NativeRuntimeState.UNAVAILABLE),
+      diagnostics = RuntimeStatusDiagnostics(
+        reason = NativeUnavailableReason.PEER_CLOSED_BEFORE_GREETING,
+        detail = "Native peer closed before greeting",
+        timings = RuntimeStatusTimings(waitMs = 45, nativeMs = 12, coreMs = 19),
+      ),
+    )
+    assertEquals(R.string.runtime_reason_peer_closed,
+      desktopConnectionSummaryRes(present(runtime = peerClosed), peerClosed))
+    assertEquals(
+      "PEER_CLOSED_BEFORE_GREETING — Native peer closed before greeting\ncore 19ms · native 12ms · wait 45ms",
+      formatRuntimeTechnicalDetail(peerClosed),
+    )
+
+    val monetUnsupported = RuntimeStatusUiState(
+      report = report.copy(nativeState = NativeRuntimeState.UNAVAILABLE),
+      diagnostics = RuntimeStatusDiagnostics(reason = NativeUnavailableReason.MONET_UNSUPPORTED),
+    )
+    assertEquals(DesktopConnectionStatus.NATIVE_UNSUPPORTED, present(runtime = monetUnsupported).primary)
   }
 }

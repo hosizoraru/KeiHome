@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import os.kei.hyper.home.status.EnrichmentStageState
 import os.kei.hyper.home.status.RuntimeStatusUiState
 import os.kei.hyper.home.status.SystemIconThemeReport
 
@@ -33,6 +34,13 @@ class SystemIconThemeCardTest {
     assertEquals(
       StatusTone.CHECKING,
       resolveSystemIconThemeTone(RuntimeStatusUiState(checking = true), theme = null),
+    )
+    assertEquals(
+      StatusTone.CHECKING,
+      resolveSystemIconThemeTone(
+        RuntimeStatusUiState(checking = false, themeState = EnrichmentStageState.LOADING),
+        theme = null,
+      ),
     )
     assertEquals(
       StatusTone.ERROR,

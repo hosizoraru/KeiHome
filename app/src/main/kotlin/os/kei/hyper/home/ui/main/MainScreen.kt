@@ -270,7 +270,7 @@ private fun StatusPage(model: HomeViewModel, onOpenApps: () -> Unit, onOpenMonet
     appsLoading = appSummary.scanning,
     runtime = runtime,
     iconSource = effectiveIconTheme, coveredApps = appSummary.coveredApps,
-    packChecking = framework.checking || runtime.checking,
+    packChecking = framework.checking || isThemeEnrichmentPending(runtime, effectiveIconTheme),
     coverageLoading = appSummary.coverageLoading,
     activePack = activePack,
     deviceEnvironment = deviceEnvironment,

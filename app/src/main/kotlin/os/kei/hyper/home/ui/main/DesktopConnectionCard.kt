@@ -23,6 +23,7 @@ import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.R
 import os.kei.hyper.home.status.FrameworkTarget
 import os.kei.hyper.home.status.NativeRuntimeState
+import os.kei.hyper.home.status.NativeUnavailableReason
 import os.kei.hyper.home.status.RuntimeStatusReport
 import os.kei.hyper.home.status.RuntimeStatusUiState
 import os.kei.hyper.home.ui.theme.LocalKeiHomeDarkTheme
@@ -137,11 +138,28 @@ private fun desktopNativeConnectionStatus(
   if (report.moduleVersion != installedVersion) return DesktopConnectionStatus.GENERATION_MISMATCH
   return when (report.nativeState) {
     NativeRuntimeState.INACTIVE_USER -> DesktopConnectionStatus.INACTIVE_USER
-    NativeRuntimeState.UNAVAILABLE -> if (report.hasMissingMonetCapability) DesktopConnectionStatus.NATIVE_UNSUPPORTED
+    NativeRuntimeState.UNAVAILABLE ->
+      if (report.hasMissingMonetCapability ||
+        runtime.diagnostics?.reason == NativeUnavailableReason.MONET_UNSUPPORTED
+      ) DesktopConnectionStatus.NATIVE_UNSUPPORTED
       else DesktopConnectionStatus.NATIVE_UNAVAILABLE
     NativeRuntimeState.READY -> if ((report.launcherPid ?: 0) > 0 && (report.launcherStartTicks ?: 0) > 0)
       DesktopConnectionStatus.READY else DesktopConnectionStatus.NATIVE_UNAVAILABLE
   }
+}
+
+@StringRes
+internal fun desktopConnectionSummaryRes(
+  state: DesktopConnectionPresentation,
+  runtime: RuntimeStatusUiState,
+): Int {
+  val specific = when (state.primary) {
+    DesktopConnectionStatus.TIMED_OUT,
+    DesktopConnectionStatus.READ_FAILED,
+    DesktopConnectionStatus.NATIVE_UNAVAILABLE -> runtimeFailureSummaryRes(runtime)
+    else -> null
+  }
+  return specific ?: state.primary.summary
 }
 
 @Composable
@@ -171,7 +189,7 @@ internal fun DesktopConnectionCard(model: HomeViewModel) {
   val state = desktopConnectionPresentation(framework, runtime, maxOf(elapsed, SystemClock.elapsedRealtime()))
   StatusOverviewCard(
     title = stringResource(R.string.desktop_connection_title),
-    summary = stringResource(state.primary.summary),
+    summary = stringResource(desktopConnectionSummaryRes(state, runtime)),
     details = emptyList(),
     tone = state.tone,
     onRefresh = { model.refresh(5) },

@@ -17,10 +17,14 @@ import io.github.libxposed.service.HookedTarget
 import kotlinx.coroutines.delay
 import os.kei.hyper.home.BuildConfig
 import os.kei.hyper.home.R
+import os.kei.hyper.home.status.ClientQueryFailure
+import os.kei.hyper.home.status.EnrichmentStageState
 import os.kei.hyper.home.status.FrameworkSnapshot
 import os.kei.hyper.home.status.NativeRuntimeState
+import os.kei.hyper.home.status.NativeUnavailableReason
 import os.kei.hyper.home.status.PendingFrameworkTarget
 import os.kei.hyper.home.status.RuntimeStatusReport
+import os.kei.hyper.home.status.RuntimeStatusTimings
 import os.kei.hyper.home.status.RuntimeStatusUiState
 import os.kei.hyper.home.status.effectiveTargetState
 
@@ -144,14 +148,67 @@ internal fun runtimeCardState(
     }
     else -> when (report.nativeState) {
       NativeRuntimeState.INACTIVE_USER -> NativeStatusKind.INACTIVE_USER
-      NativeRuntimeState.UNAVAILABLE -> if (report.hasMissingMonetCapability) NativeStatusKind.CAPABILITY_MISSING
-      else NativeStatusKind.UNAVAILABLE
+      NativeRuntimeState.UNAVAILABLE ->
+        if (report.hasMissingMonetCapability ||
+          runtime.diagnostics?.reason == NativeUnavailableReason.MONET_UNSUPPORTED
+        ) NativeStatusKind.CAPABILITY_MISSING
+        else NativeStatusKind.UNAVAILABLE
       NativeRuntimeState.READY -> if (report.moduleVersion == installedVersion) NativeStatusKind.READY
       else NativeStatusKind.GENERATION_MISMATCH
     }
   }
   return RuntimeCardState(kind, report)
 }
+
+@StringRes
+internal fun runtimeFailureSummaryRes(runtime: RuntimeStatusUiState): Int? {
+  when (runtime.clientFailure) {
+    ClientQueryFailure.NO_SERVER_RECEIPT -> return R.string.runtime_reason_no_server_receipt
+    ClientQueryFailure.SUBMIT_FAILED -> return R.string.runtime_reason_submit_failed
+    ClientQueryFailure.REPORT_INVALID -> return R.string.runtime_reason_report_invalid
+    ClientQueryFailure.SUPERSEDED -> return R.string.runtime_reason_superseded
+    ClientQueryFailure.FRAMEWORK_UNBOUND, null -> Unit
+  }
+  if (runtime.report?.nativeState != NativeRuntimeState.UNAVAILABLE) return null
+  return when (runtime.diagnostics?.reason) {
+    NativeUnavailableReason.PEER_CLOSED_BEFORE_GREETING -> R.string.runtime_reason_peer_closed
+    NativeUnavailableReason.NO_CHANNEL_YET -> R.string.runtime_reason_no_channel
+    NativeUnavailableReason.UNSUPPORTED_DEFAULT_HOME -> R.string.runtime_reason_unsupported_home
+    NativeUnavailableReason.BROKER_INACTIVE -> R.string.runtime_reason_broker_inactive
+    NativeUnavailableReason.WORKER_DRAINING -> R.string.runtime_reason_worker_draining
+    NativeUnavailableReason.BROKER_CALLER_REJECTED -> R.string.runtime_reason_caller_rejected
+    NativeUnavailableReason.GREETING_FAILED -> R.string.runtime_reason_greeting_failed
+    NativeUnavailableReason.FOREGROUND_USER_UNKNOWN -> R.string.runtime_reason_foreground_user_unknown
+    NativeUnavailableReason.MONET_UNSUPPORTED -> R.string.runtime_capability_missing_note
+    NativeUnavailableReason.INACTIVE_USER, NativeUnavailableReason.UNKNOWN, null -> null
+  }
+}
+
+internal fun formatRuntimeTimings(timings: RuntimeStatusTimings?): String? {
+  if (timings == null) return null
+  val parts = buildList {
+    if (timings.coreMs >= 0) add("core ${timings.coreMs}ms")
+    if (timings.nativeMs >= 0) add("native ${timings.nativeMs}ms")
+    if (timings.waitMs >= 0) add("wait ${timings.waitMs}ms")
+    if (timings.queueMs > 0) add("queue ${timings.queueMs}ms")
+    if (timings.themeMs >= 0) add("theme ${timings.themeMs}ms")
+    if (timings.previewMs >= 0) add("preview ${timings.previewMs}ms")
+  }
+  return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
+internal fun formatRuntimeTechnicalDetail(runtime: RuntimeStatusUiState): String? {
+  val code = runtime.clientFailure?.name
+    ?: runtime.diagnostics?.reason?.takeIf { runtime.report?.nativeState == NativeRuntimeState.UNAVAILABLE }?.name
+  val detail = (runtime.diagnostics?.detail ?: runtime.report?.detail)?.trim()?.takeIf { it.isNotEmpty() }
+  val timings = formatRuntimeTimings(runtime.diagnostics?.timings)
+  val head = listOfNotNull(code, detail).distinct().joinToString(" — ").takeIf { it.isNotEmpty() }
+  return listOfNotNull(head, timings).joinToString("\n").takeIf { it.isNotEmpty() }
+}
+
+internal fun isThemeEnrichmentPending(runtime: RuntimeStatusUiState, theme: os.kei.hyper.home.status.SystemIconThemeReport?): Boolean =
+  theme == null && !runtime.readFailed && !runtime.timedOut &&
+    (runtime.checking || runtime.themeState == EnrichmentStageState.LOADING)
 
 @Immutable
 internal data class ModuleStatusPresentation(@param:StringRes val title: Int, val tone: StatusTone)

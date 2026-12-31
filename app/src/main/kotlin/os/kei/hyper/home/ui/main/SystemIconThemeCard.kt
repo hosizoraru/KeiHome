@@ -88,7 +88,7 @@ internal fun resolveSystemIconThemeTone(
 ): StatusTone {
   val available = theme != null && theme.source != SystemIconThemeReport.Source.UNAVAILABLE
   val complete = theme?.complete == true && available
-  val checking = theme == null && runtime.checking && !runtime.readFailed && !runtime.timedOut
+  val checking = isThemeEnrichmentPending(runtime, theme)
   return when {
     runtime.readFailed -> StatusTone.ERROR
     checking -> StatusTone.CHECKING
